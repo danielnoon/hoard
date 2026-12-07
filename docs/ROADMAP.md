@@ -15,7 +15,7 @@ Prove the risky assumptions and set up the rails before building on them. A spik
 output is a finding written into the design documents (and a decision record if it
 changes one); its code is thrown away.
 
-- [ ] `repo-scaffold`: GitHub repository, Cargo workspace with empty crates, licences,
+- [x] `repo-scaffold`: GitHub repository, Cargo workspace with empty crates, licences,
   `cargo xtask check`, CI running it with path filters, branch protection on `main`,
   a check that `docs/slices/` is empty on `main`.
 - [ ] `spike-flatpak-background`: a windowless app process supervising a child server

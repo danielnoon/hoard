@@ -33,7 +33,7 @@ Resolve each in the slice named, by asking the owner.
 | Question | Where it blocks |
 |---|---|
 | Strings catalog file format | First slice that shows UI text ([core.md](core.md#strings)) |
-| Thumbnail size ladder and video preview format | Ingest pipeline ([server.md](server.md#derivatives)) |
+| Short video preview format | Ingest pipeline ([server.md](server.md#derivatives)) |
 | Exact built-in field list and custom field types | Data model slice ([data-model.md](data-model.md#fields)) |
 | Query language keys and sort syntax | Query slice ([search-and-viewing.md](search-and-viewing.md#query-language)) |
 | Add-by-URL fetch limits (size, private addresses) | URL ingest slice ([server.md](server.md#ingest)) |

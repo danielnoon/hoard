@@ -22,7 +22,7 @@ before it is added.
 | Still images | image, fast_image_resize, jxl-oxide | 0.25.10, 6.2.0, 0.12.6 | Mostly pure Rust, easy to build everywhere |
 | AVIF decode | dav1d through the image crate | | Needs the C library |
 | HEIC | libheif-rs, optional feature | 3.0.0 | LGPL C library, dynamically linked, off by default |
-| Thumbnail format | AVIF | | Owner's choice: smallest files. Slower to encode than WebP |
+| Thumbnail format | AVIF through image (ravif, rav1e) | 0.25.10 (0.13.0, 0.8.1) | Owner's choice: smallest files. Measured 2026-12-06: 12 % smaller than WebP at equal quality over a photo-heavy mix (about the same on opaque photos), about 2.4× the CPU per item ([server.md](server.md#measured-thumbnail-cost)) |
 | Video and audio | Spawn ffmpeg and ffprobe | | No licence entanglement; present in the GNOME 51 Flatpak runtime; distro package in a container |
 | Metadata | nom-exif, lofty; kamadak-exif as fallback | 3.8.0, 0.26.0, 0.6.2 | Pure Rust; covers images, MP4/MOV/MKV and audio tags |
 | Uploads | tus protocol, own implementation | | Owner's choice of an open standard. No Rust server or client crate is mature |
@@ -106,3 +106,12 @@ Build and CI tools. None of these ships in Hoard. How they are used:
   applies only if the core ever uses reqwest on Android.
 - `tailscale serve` can front the server's port for HTTPS but needs HTTPS enabled in the
   tailnet's admin console and one terminal command on the host.
+- `image`'s `nasm` feature builds rav1e's assembly and needs the `nasm` program wherever
+  the server is built (dev container, CI, the Flatpak build); without it AVIF encoding
+  is 2.5× slower. Seen 2026-12-06.
+- `image`'s `avif-native` feature (AVIF decoding through dav1d) needs the libdav1d
+  system library and pulls mp4parse 0.17.0, which is MPL-2.0: `deny.toml` needs MPL-2.0
+  on its allow-list, or an exception, before the server enables it. Seen 2026-12-06.
+- ravif always encodes 4:4:4 chroma. `image` 0.25.10's AVIF encoder fixes 8-bit output
+  and sets alpha quality equal to colour quality, with no setting for either; ravif's
+  own default would be 10-bit.

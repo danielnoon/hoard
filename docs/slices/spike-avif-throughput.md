@@ -79,10 +79,37 @@ thumbnail size ladder and encoder settings the owner chose from those numbers.
 
 ## Decisions made here
 
+2026-12-06, owner:
+
+- Plan approved; model size medium, this session on Opus 5.5.
+- Test originals: public-domain or CC0 files from Wikimedia Commons, kept in the
+  session scratchpad, never committed.
+- `nasm` 3.01, `libdav1d-dev` 1.5.4 and `pkg-config` installed in the dev container
+  (apt) so rav1e's assembly is built and AVIF thumbnails can be decoded for scoring.
+- Benchmark crates, each approved on its own, none merged: image 0.25.10 (features jpeg,
+  png, webp, avif, nasm, avif-native), fast_image_resize 6.2.0, libwebp-sys 0.14.5 for
+  lossy WebP, ssimulacra2 0.5.1 for the quality score. `avif-native` pulls dav1d 0.11
+  (MIT) and mp4parse 0.17.0 (MPL-2.0).
+
 ## State
 
-Slice file written; plan not yet approved.
+Benchmark in `spikes/avif-throughput/` builds (release, default target, rav1e assembly
+linked). Single-thread matrix running.
+
+Test originals, all from Wikimedia Commons, licence as stated on the file page:
+
+| Name here | Pixels | Bytes | Commons file | Licence |
+|---|---|---|---|---|
+| small-1280.jpg | 1280×960 | 0.5 MB | Commons' 1280 px rendering of `File:Mamões.jpg` | CC0 |
+| phone-12mp.jpg | 4032×3024 | 5.7 MB | `File:Mill Creek Canyon Earthworks, Double Ring Pond - 2.jpg` | CC0 |
+| camera-24mp.jpg | 6000×4000 | 12.1 MB | `File:Man playing an acoustic brazilian guitar (Violão) on Marco Zero Square, Refice, Pernambuco, Brazil.jpg` | CC0 |
+| large-45mp.jpg | 8256×5504 | 54 MB | `File:Jacques-Cartier River rapids below the Montagne de la Sautauriski.jpg` | CC0 |
+| alpha-photo-31mp.png | 5401×5722 RGBA | 15.1 MB | `File:Ficus lyrata indoor house second floor Transparent - July 2026.png` | CC0 |
+| alpha-small.png | 1028×1370 RGBA | 0.6 MB | `File:Little white dog on transparent background PNG.png` | CC0 |
+| screenshot.png | 2438×1254 RGBA | 0.3 MB | `File:Wikidata screenshot add reference choose ref type 2025 en.png` | CC0 |
+| logo-alpha.png | 4020×1601 RGBA | 0.1 MB | `File:Wikimania 2024 logo (transparent background, blue).png` | CC0 |
 
 ## Next step
 
-Get the plan, the test-image source and each benchmark crate approved by the owner.
+When the matrix finishes, run the throughput sweep (workers 1, 2, 4, 6, 8, 12) for the
+candidate ladders and settings, then the no-assembly comparison.

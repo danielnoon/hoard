@@ -15,7 +15,9 @@ directly; the Android app calls it through generated Kotlin bindings.
 | `hoard-import-wtag` | The wtag importer |
 | `xtask` | Repository tasks: the check command, generators, strings export and apply |
 
-The Android Gradle project sits beside the Cargo workspace in the same repository.
+The Hoard crates live under `crates/` and `xtask` at the repository root. The Android
+Gradle project sits beside the Cargo workspace in `android/`. Layout, the check command
+and CI are described in [tooling.md](tooling.md).
 
 ## What lives in the core
 

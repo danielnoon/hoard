@@ -17,6 +17,7 @@ Read only the area you are working on.
 | [gnome.md](gnome.md) | The GNOME app, Flatpak packaging, the bundled server's lifetime |
 | [android.md](android.md) | The Android app |
 | [dependencies.md](dependencies.md) | Which library fills which slot, why, and what was ruled out |
+| [tooling.md](tooling.md) | The build environment, `cargo xtask check`, CI, branch protection, how pull requests merge |
 
 ## Level of detail
 
@@ -37,3 +38,4 @@ Resolve each in the slice named, by asking the owner.
 | Query language keys and sort syntax | Query slice ([search-and-viewing.md](search-and-viewing.md#query-language)) |
 | Add-by-URL fetch limits (size, private addresses) | URL ingest slice ([server.md](server.md#ingest)) |
 | How a re-added file that matches a trashed item behaves | Ingest pipeline ([data-model.md](data-model.md#duplicates)) |
+| Keeping the Flatpak SDK's Rust compatible with the pinned toolchain | GNOME packaging slice ([tooling.md](tooling.md#build-environment)) |

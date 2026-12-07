@@ -49,6 +49,8 @@ Evaluate each finding on its merits, fix the real ones, and rerun step 2.
 - File each follow-up or discovery that is not being done now as a GitHub issue.
 - Delete `docs/slices/<slug>.md`. Its content worth keeping is already in the design
   files, a decision record, or an issue.
+- Run `cargo xtask check --for-main`, which also enforces that `docs/slices/` holds no
+  files, as CI will. Paste this run's output under Evidence.
 
 ## 6. Pull request
 

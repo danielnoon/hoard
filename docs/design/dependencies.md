@@ -56,6 +56,21 @@ before it is added.
 | QR scanning | CameraX, zxing-cpp | 1.7.0, 3.2.1 | Open source; no Play Services |
 | Background work | WorkManager | 2.12.0 | Reliable uploads as a foreground data-sync task |
 
+## Tooling
+
+Build and CI tools. None of these ships in Hoard. How they are used:
+[tooling.md](tooling.md).
+
+| Slot | Choice | Version seen | Why |
+|---|---|---|---|
+| Rust toolchain | Exact pin in `rust-toolchain.toml` | 1.100.1 | A new compiler's lints never fail an unrelated pull request |
+| Licence check | cargo-deny | 0.22.3 | Allow-list with per-crate exceptions; can later check advisories and duplicates |
+| xtask arguments | clap (derive) | 4.6.10 | Owner's choice. Subcommands and help for a task runner that will grow |
+| CI: cargo-deny | EmbarkStudios/cargo-deny-action | v2.1.5 | Owner's choice. Bundles cargo-deny 0.22.2 |
+| CI: build cache | Swatinem/rust-cache | v2.9.3 | The usual Rust cache action. LGPL-3.0 itself, run as a separate program |
+| CI: checkout | actions/checkout | v7.0.1 | GitHub's own |
+| CI: path filters | A shell script over `git diff` | | No third-party action for a dozen lines |
+
 ## Ruled out
 
 | What | Why |
@@ -72,6 +87,12 @@ before it is added.
 | reqwest-eventsource | Pinned to reqwest 0.12, idle since 2024 |
 | Gobley Gradle plugin | Pinned to UniFFI 0.29, no release in 14 months |
 | Embedding Tailscale in the server | The Rust crates are unfinished or unmaintained |
+| cargo-about, cargo-license | The first is built for licence notices, a weaker gate; the second only lists licences |
+| Own licence check in xtask | Would own SPDX expression logic that cargo-deny already has |
+| xshell | Last released in 2024 |
+| taiki-e/install-action, `cargo install` in CI | Owner chose cargo-deny's own action |
+| dorny/paths-filter | A third-party action for what a short script does |
+| Workflow-level `paths:` filters | A skipped workflow cannot be a required check |
 | In-app passkeys | See [decision 0001](../decisions/0001-pairing-before-passkeys.md) |
 
 ## Facts to keep in mind

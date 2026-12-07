@@ -144,9 +144,18 @@ Answered by the owner on 2026-12-06; each is written into `docs/design/tooling.m
 
 ## State
 
-Planning done, nothing implemented. Worktree `.claude/worktrees/repo-scaffold`, branch
-`slice/repo-scaffold`, based on `87ca0fb`. No GitHub repository exists yet.
+2026-12-06. Plan steps 1 to 6 are done and committed on `slice/repo-scaffold`:
+workspace, licences, README, xtask check, `deny.toml`, the CI workflow and the
+documentation. `cargo xtask check` passes locally; each step was shown failing when it
+should (formatting, a dead-code warning, a failing test, a crate relicensed GPL-3.0-only,
+this file under `--for-main`). cargo-deny 0.22.3 is installed in `~/.cargo/bin`.
+
+Nothing has touched GitHub yet. The CI workflow has never run, so
+`rustup show active-toolchain || rustup toolchain install` on the runner and the
+cargo-deny action inside its container are unproven.
 
 ## Next step
 
-Get the owner's approval of this plan, then start plan step 1.
+Plan step 7: `gh repo create danielnoon/hoard --public`, add it as `origin`, push
+`main`, set merge settings and branch protection, push `slice/repo-scaffold`. Then the
+`finish-slice` skill.

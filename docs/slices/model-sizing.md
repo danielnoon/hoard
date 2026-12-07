@@ -2,7 +2,7 @@
 
 - Milestone: M0
 - Design areas: none (working norms: `CLAUDE.md`, `.claude/skills/`)
-- Model: largest. It sets a norm every later session follows.
+- Model: large. It sets a norm every later session follows. Run on: Fable
 
 ## Goal
 
@@ -50,8 +50,8 @@ Answered by the owner through the question tool on 2026-12-06:
 
 ## State
 
-Slice file written. No edits yet.
+Norm written; independent review done and its findings applied. Closing out.
 
 ## Next step
 
-Step 1 of the plan.
+Close out with the `finish-slice` skill from step 5.

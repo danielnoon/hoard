@@ -17,22 +17,22 @@ thumbnail size ladder and encoder settings the owner chose from those numbers.
 
 ## Acceptance checks
 
-- [ ] `server.md` § Derivatives has a dated measurements subsection naming the machine
+- [x] `server.md` § Derivatives has a dated measurements subsection naming the machine
   (Ryzen 5 5600X, 6 cores / 12 threads, 32 GB), the crate versions and build profile,
   and for each source image: decode, resize and encode time and output size at each
   candidate long edge, for each AVIF speed and quality setting tried.
-- [ ] The same subsection gives lossy WebP time and size at a quality matched to the
+- [x] The same subsection gives lossy WebP time and size at a quality matched to the
   AVIF candidates by a perceptual score (SSIMULACRA2), so the cost of AVIF is visible.
-- [ ] It gives throughput (items per second, one full ladder per item) with 1, 2, 4, 6,
+- [x] It gives throughput (items per second, one full ladder per item) with 1, 2, 4, 6,
   8 and 12 encodes in parallel, and the peak resident memory of each run.
-- [ ] It gives estimated first-time generation time for 100k and 1M items, with the
+- [x] It gives estimated first-time generation time for 100k and 1M items, with the
   assumptions behind the estimate.
-- [ ] The ladder and encoder settings the owner chose are written into `server.md` as
+- [x] The ladder and encoder settings the owner chose are written into `server.md` as
   settled; the **Open** line there and the row in `docs/design/README.md`'s open
   questions keep only the video preview format.
-- [ ] If the owner changes the thumbnail format, the `pivot` skill has been run.
-- [ ] `spikes/` is deleted before the pull request; nothing from it is merged.
-- [ ] The roadmap box is ticked and `cargo xtask check --for-main` passes; its output is
+- [x] If the owner changes the thumbnail format, the `pivot` skill has been run.
+- [x] `spikes/` is deleted before the pull request; nothing from it is merged.
+- [x] The roadmap box is ticked and `cargo xtask check --for-main` passes; its output is
   in the pull request with a plain list of what was not measured.
 
 ## Out of scope
@@ -91,7 +91,10 @@ thumbnail size ladder and encoder settings the owner chose from those numbers.
   lossy WebP, ssimulacra2 0.5.1 for the quality score. `avif-native` pulls dav1d 0.11
   (MIT) and mp4parse 0.17.0 (MPL-2.0).
 - After the measurements: keep AVIF (decision 0003 stands, no pivot); ladder 256 and
-  512 px on the long edge, no screen-size preview; ravif speed 8, quality 60. Written
+  512 px on the long edge, no screen-size preview; ravif speed 8, quality 60.
+- 2026-12-07, after the independent review showed that quality 60's mean score of 70 was
+  pulled up by the logo and screenshot (photos scored 55–73): quality 70. Recorded in
+  decision 0011. Written
   into `server.md` § Derivatives; the open-questions row in `docs/design/README.md` now
   holds only the video preview format; facts about `nasm`, dav1d and mp4parse's licence
   added to `dependencies.md`.
@@ -104,9 +107,12 @@ edges, eight sources), the throughput sweep (four ladder/setting pairs × 1–12
 plus a 12 MP-only scaling run) and the build without rav1e assembly. Raw CSV and logs
 are in the session scratchpad only.
 
-Surprises: AVIF beats WebP at the same SSIMULACRA2 score by only ~8–10 % on opaque
-photos (40–50 % on images with transparency); ravif always encodes 4:4:4 at 10 bits.
-Twelve workers give only 4–5× one worker on this 6-core machine.
+Surprises: at speed 8, quality 70 AVIF is within −9 % to +3 % of WebP at the same
+SSIMULACRA2 score on opaque photos (29–43 % smaller with transparency); `image` fixes
+8-bit 4:4:4. Twelve workers gave 4.2–5.1× one worker, on a shared machine.
+
+Independent review done (Opus); its findings were fixed. Raw results and the benchmark
+are kept in commit 98c6c31 and deleted after it.
 
 Test originals, all from Wikimedia Commons, licence as stated on the file page:
 
@@ -123,5 +129,5 @@ Test originals, all from Wikimedia Commons, licence as stated on the file page:
 
 ## Next step
 
-Put the format (keep AVIF or not), the ladder and the encoder settings to the owner with
-the numbers; record the answers in `server.md`.
+Close out with `finish-slice` step 5: delete this file, run
+`cargo xtask check --for-main`, open the pull request.

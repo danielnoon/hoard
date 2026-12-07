@@ -52,4 +52,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0008](0008-model-sizing.md) | Models are sized to the hardest decision in the work | Accepted |
 | [0009](0009-flatpak-built-in-ci.md) | The GNOME Flatpak is built in CI | Accepted |
 | [0010](0010-quit-on-close-when-background-refused.md) | When background running is refused, closing the window quits the app | Accepted |
-| [0011](0011-avif-kept-after-measurement.md) | AVIF stays after measurement; thumbnails at 256 and 512 px, speed 8, quality 60 | Accepted |
+| [0011](0011-avif-kept-after-measurement.md) | AVIF stays after measurement, at 256 and 512 px, speed 8, quality 70 | Accepted |

@@ -45,8 +45,9 @@ as new job kinds.
   can be added later as its own derivative if viewing huge originals remotely is slow.
 - Thumbnails are encoded with ravif (through `image`) at speed 8, quality 60, one
   thread per encode: SSIMULACRA2 about 70, about 35 KiB per item for both sizes
-  ([measurements](#measured-thumbnail-cost)). Building rav1e's assembly needs `nasm`;
-  without it encoding is 2.5× slower.
+  ([measurements](#measured-thumbnail-cost),
+  [decision 0011](../decisions/0011-avif-kept-after-measurement.md)). Building rav1e's
+  assembly needs `nasm`; without it encoding is 2.5× slower.
 - Still images are decoded by Rust image crates; HEIC is an optional build feature.
 - Video and audio are probed, and poster frames extracted, by spawning `ffprobe` and
   `ffmpeg`.

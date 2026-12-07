@@ -32,7 +32,8 @@ changes one); its code is thrown away.
   ([decision 0005](decisions/0005-platform-http-behind-a-trait.md))
 - [ ] `spike-grid-100k`: a `GtkGridView` over a sparse model stays smooth at 100k tiles.
 - [x] `spike-avif-throughput`: measure thumbnail encode time; choose the size ladder and
-  encoder settings. ([decision 0003](decisions/0003-avif-thumbnails.md), findings in
+  encoder settings. ([decision 0003](decisions/0003-avif-thumbnails.md),
+  [decision 0011](decisions/0011-avif-kept-after-measurement.md), findings in
   [server.md](design/server.md#measured-thumbnail-cost))
 - [ ] `strings-catalog`: choose the catalog format with the owner; build generation,
   export, apply and the staleness check.

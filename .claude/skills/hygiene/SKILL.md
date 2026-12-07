@@ -45,6 +45,10 @@ Reread `CLAUDE.md` line by line. Delete any line that no longer changes what a s
 does, restates something the repository shows on inspection, or has gone stale. Do the
 same for each skill under `.claude/skills/`. Then consolidate the memory directory.
 
+Check the model names in the Models section of `CLAUDE.md` against the models the
+session's tooling offers, asking the owner when that is unclear, and update the names
+and their date.
+
 ## 7. Dependencies
 
 Compare `docs/design/dependencies.md` against the manifests. Record additions, remove

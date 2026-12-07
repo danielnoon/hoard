@@ -16,7 +16,7 @@ last step.
 - List existing work with `git branch --list 'slice/*'` and `git worktree list`.
 - **If a `slice/<slug>` branch already exists**, this is a resume: open its worktree,
   read `docs/slices/<slug>.md`, rebase onto `main`, and go to step 5 to re-validate the
-  plan against what changed on `main`.
+  plan against what changed on `main`. Step 6's model check applies to a resume too.
 - **If the work is not on the roadmap**, add it to the roadmap as part of this slice, or
   file it as an issue if it is not being done now.
 
@@ -49,14 +49,22 @@ Create `docs/slices/<slug>.md` from [`slice-template.md`](slice-template.md).
   through the question tool, and the answers go into the design file as part of this
   slice.
 - Any new dependency is asked about individually (see `docs/design/dependencies.md`).
+- The `Model` line is filled in as the Models section of `CLAUDE.md` describes.
 
 Commit the slice file as the branch's first commit.
 
 ## 6. Get the plan approved
 
-Show the owner the goal, acceptance checks, out-of-scope list and steps. Implementation
-begins when the owner approves. A spike or a change of a few lines may proceed on the
-owner's standing go-ahead if they have given one.
+Show the owner the goal, acceptance checks, out-of-scope list, steps and model size.
+
+Compare the size on the `Model` line with the model this session is running on. When
+they differ, say so and let the owner choose between continuing here and restarting the
+slice in a session on the named model. Either way, add the model this session runs on
+to the `Model` line. When handing the slice to a new session through a tool that
+accepts a model, pass the named one.
+
+Implementation begins when the owner approves. A spike or a change of a few lines may
+proceed on the owner's standing go-ahead if they have given one.
 
 ## While implementing
 

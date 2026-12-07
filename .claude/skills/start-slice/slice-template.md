@@ -2,6 +2,7 @@
 
 - Milestone: <M0 | M1 | ...>
 - Design areas: <links to the docs/design files this touches>
+- Model: <large | medium | small, and the hardest decision that sets it>. Run on: <each model that has worked on this slice>
 
 ## Goal
 

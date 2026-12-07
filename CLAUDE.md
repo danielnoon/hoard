@@ -48,8 +48,35 @@ Design discussion happens in its own session and ends in a document, not in code
 
 Use a subagent for wide read-only exploration, for research, and for an independent
 review of a diff (give it the diff and the slice file, never your conclusion). Do small
-lookups and context-dependent work yourself. A finding a later session will need is
-written into a document with its date.
+lookups and context-dependent work yourself. Size each one by the Models section below.
+A finding a later session will need is written into a document with its date.
+
+## Models
+
+Size the model to the **hardest decision** in the work. Length and volume do not count.
+
+| Size | For |
+|---|---|
+| Large | Design sessions; pivots; slices whose difficulty is judgement or subtle correctness (data model, parser, auth, protocols, concurrency) |
+| Medium | Implementation that follows an approved plan and established patterns; research and summarising documentation |
+| Small | Mechanical work: renames, regenerating files, pruning; file search and exploration |
+
+As of 2026-12-06 the models are, smallest first: Haiku, Sonnet, Opus, Fable. Large is
+Fable. Medium is Opus for a slice's session and Sonnet for a subagent. Small is Haiku.
+
+- **Slices:** the slice file's `Model` line names a size and the hardest decision that
+  sets it. The owner approves it with the plan and chooses the model for the session
+  that implements the slice. Each session that works on the slice adds the model it ran
+  on to that line.
+- **Subagents:** size each by the table, through the subagent tool's model option. An
+  independent review runs on a model at least as large as the largest recorded on the
+  slice's `Model` line.
+- **Harder than sized for:** after two failed attempts at the same problem, put that one
+  question, with the context it needs, to a subagent on a larger model and continue with
+  its answer. When the answer is a design decision, it goes to the owner as the
+  recommended option, and the `pivot` skill applies if it changes a design file. When no
+  larger model can be reached, or the session is already on the largest, record the
+  state in the slice file and ask the owner how to proceed.
 
 ## Working with the owner
 

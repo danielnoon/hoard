@@ -51,6 +51,28 @@ review of a diff (give it the diff and the slice file, never your conclusion). D
 lookups and context-dependent work yourself. A finding a later session will need is
 written into a document with its date.
 
+## Models
+
+Size the model to the **hardest decision** in the work. Length and volume do not count.
+
+| Size | For |
+|---|---|
+| Large | Design sessions; pivots; slices whose difficulty is judgement or subtle correctness (data model, parser, auth, protocols, concurrency) |
+| Medium | Implementation that follows an approved plan and established patterns; research and summarising documentation |
+| Small | Mechanical work: renames, regenerating files, pruning; file search and exploration |
+
+As of 2026-12-06: large is Fable, medium is Opus (Sonnet for the routine end), small is
+Haiku.
+
+- **Slices:** the slice file's `Model` line names a size with a one-line reason. The
+  owner approves it with the plan and selects that model when starting the session.
+- **Subagents:** size each by the table. The independent review of a diff runs on a
+  model at least as large as the one that wrote it.
+- **Harder than sized for** (two failed attempts at the same problem, or an unplanned
+  design decision): delegate that one question to a larger-model subagent and continue
+  with its answer. If a larger model cannot be reached from the session, write the state
+  into the slice file and recommend resuming on a larger model.
+
 ## Working with the owner
 
 - Put decisions to the owner with the question tool, recommended option first.

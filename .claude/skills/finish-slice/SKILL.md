@@ -37,7 +37,8 @@ Done when every design file the slice touched has been compared and matches.
 
 ## 4. Independent review
 
-Give a fresh subagent the full diff against `main` and the slice file. Ask it for
+Give a fresh subagent, on a model at least as large as the one that wrote the diff, the
+full diff against `main` and the slice file. Ask it for
 defects, for behaviour outside the slice's scope, and for places where code and design
 files disagree. Give it no summary of your own view.
 

@@ -49,3 +49,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0005](0005-platform-http-behind-a-trait.md) | The core's HTTP is supplied by each platform | Accepted |
 | [0006](0006-multi-file-items.md) | An item is pages, versions and attachments | Accepted |
 | [0007](0007-merge-commits.md) | Pull requests land as merge commits | Accepted |
+| [0008](0008-model-sizing.md) | Models are sized to the hardest decision in the work | Accepted |

@@ -18,6 +18,8 @@ changes one); its code is thrown away.
 - [x] `repo-scaffold`: GitHub repository, Cargo workspace with empty crates, licences,
   `cargo xtask check`, CI running it with path filters, branch protection on `main`,
   a check that `docs/slices/` is empty on `main`.
+- [ ] `model-sizing`: a working norm for choosing the model size of each slice and
+  subagent. ([decision 0008](decisions/0008-model-sizing.md))
 - [ ] `spike-flatpak-background`: a windowless app process supervising a child server
   shows in Background Apps, stops from there, reattaches on relaunch, and its port is
   reachable from another device over Tailscale on Bazzite.

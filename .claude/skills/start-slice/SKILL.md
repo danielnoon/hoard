@@ -49,13 +49,18 @@ Create `docs/slices/<slug>.md` from [`slice-template.md`](slice-template.md).
   through the question tool, and the answers go into the design file as part of this
   slice.
 - Any new dependency is asked about individually (see `docs/design/dependencies.md`).
+- The `Model` line names the size this slice needs, chosen by the Models section of
+  `CLAUDE.md`, with the hardest decision that sets it.
 
 Commit the slice file as the branch's first commit.
 
 ## 6. Get the plan approved
 
-Show the owner the goal, acceptance checks, out-of-scope list and steps. Implementation
-begins when the owner approves. A spike or a change of a few lines may proceed on the
+Show the owner the goal, acceptance checks, out-of-scope list, steps and model size. If
+this session is running on a different size than the slice file names, say so and let
+the owner choose between continuing here and restarting the slice on the named model.
+When proposing a slice as a new session, set that model on the proposal.
+Implementation begins when the owner approves. A spike or a change of a few lines may proceed on the
 owner's standing go-ahead if they have given one.
 
 ## While implementing

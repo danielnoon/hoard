@@ -1,0 +1,32 @@
+{
+  "id": "dev.beaw.HoardSpike",
+  "runtime": "org.gnome.Platform",
+  "runtime-version": "51",
+  "sdk": "org.gnome.Sdk",
+  "command": "hoard-spike",
+  "finish-args": [
+    "--share=network",
+    "--share=ipc",
+    "--socket=wayland",
+    "--socket=fallback-x11",
+    "--device=dri"
+  ],
+  "modules": [
+    {
+      "name": "hoard-spike",
+      "buildsystem": "simple",
+      "build-commands": [
+        "install -Dm755 hoard-spike /app/bin/hoard-spike",
+        "install -Dm755 hoard-spike-child /app/bin/hoard-spike-child",
+        "install -Dm644 dev.beaw.HoardSpike.desktop /app/share/applications/dev.beaw.HoardSpike.desktop",
+        "install -Dm644 dev.beaw.HoardSpike.svg /app/share/icons/hicolor/scalable/apps/dev.beaw.HoardSpike.svg"
+      ],
+      "sources": [
+        { "type": "file", "path": "hoard-spike" },
+        { "type": "file", "path": "hoard-spike-child" },
+        { "type": "file", "path": "dev.beaw.HoardSpike.desktop" },
+        { "type": "file", "path": "dev.beaw.HoardSpike.svg" }
+      ]
+    }
+  ]
+}

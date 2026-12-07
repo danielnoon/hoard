@@ -8,7 +8,7 @@ How the repository is built, checked and merged.
 |---|---|
 | `crates/` | The Hoard crates listed in [core.md](core.md#workspace) |
 | `xtask/` | Repository tasks, run as `cargo xtask <command>` |
-| `android/` | The Android Gradle project (a placeholder until `spike-android-bindings`) |
+| `android/` | The Android Gradle project (a placeholder until `android-skeleton`) |
 | `deny.toml` | Dependency licence rules |
 | `.github/` | The CI workflow, its path-filter script, the pull request template |
 
@@ -31,6 +31,33 @@ One tool has to be installed by hand, once:
 ```bash
 cargo install --locked cargo-deny@0.22.3
 ```
+
+### Android toolchain
+
+The Android build also runs in the container (owner's choice, 2026-12-06). None of it
+touches the host image; it lives in the home directory the container shares with the
+host. Versions are in [dependencies.md](dependencies.md#tooling).
+
+| Piece | Where it comes from |
+|---|---|
+| JDK 21 | `sudo apt install openjdk-21-jdk-headless`, inside the container |
+| Android SDK | Google's command-line tools unpacked to `~/Android/Sdk/cmdline-tools/latest`, then `sdkmanager "platform-tools" "platforms;android-37.2" "build-tools;37.0.0" "ndk;30.0.16248370"` |
+| Rust targets | `rustup target add aarch64-linux-android` (and `x86_64-linux-android` for an emulator) |
+| cargo-ndk | `cargo install --locked cargo-ndk@4.1.2` |
+| Gradle | Fetched by the wrapper in `android/`, pinned by version and SHA-256 |
+
+Every Gradle run needs `ANDROID_HOME=$HOME/Android/Sdk`, and `cargo` on the `PATH`.
+
+Inside a development session's container the JVM prints a cgroup warning on standard
+output, and the Android Gradle Plugin, which parses the output of `jlink --version`,
+then fails with "Could not determine Java version". Setting
+`JAVA_TOOL_OPTIONS=-XX:-UseContainerSupport` for the Gradle run avoids it. Seen on
+2026-12-06 with OpenJDK 21.0.13; it is a property of that sandbox, not of the project.
+
+An APK reaches the owner's phone with `adb` over wireless debugging, from the container,
+which shares the host's network.
+
+### Flatpak
 
 The GNOME app's Flatpak is built in CI, not on the owner's machine
 ([decision 0009](../decisions/0009-flatpak-built-in-ci.md)): a job runs
@@ -85,7 +112,7 @@ to `main`. Third-party actions are pinned by commit hash.
 | `changes` | Always | Feeds the changed paths to `.github/scripts/changed-areas.sh`, which decides which optional jobs are needed |
 | `check` | Always | `cargo xtask check --for-main --skip licences`, with the build cached |
 | `licences` | Always | The `licences` step, through cargo-deny's own action against the same `deny.toml` |
-| `android` | When `changes` says so | A placeholder until the Android project exists |
+| `android` | When `changes` says so | A placeholder until `android-skeleton` adds the Android project |
 | `ci` | Always, last | Fails if any job above failed or was cancelled; a skipped job counts as passing |
 
 `check` and `licences` together are exactly `cargo xtask check --for-main`. The licence

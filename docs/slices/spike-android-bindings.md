@@ -294,8 +294,21 @@ Observed so far (to be written into the design files in step 8):
   - The generated code imports `androidx.annotation` and launches Kotlin
     implementations of async trait methods on `GlobalScope`.
 
+- **16 KB emulator, not observed.** Tried 2026-12-06 in the container (KVM usable),
+  emulator 37.3.10 with `system-images;android-37.0;google_apis_ps16k;x86_64` rev 8
+  (5.3 GB unpacked, more than the 3 GB the owner was told). With
+  `-gpu swiftshader_indirect` the emulator segfaults about 17 s in. With
+  `-gpu swangle_indirect` it stays up and `getconf PAGE_SIZE` reports 16384, but
+  `system_server` crash-loops (`IllegalArgumentException: Invalid feature flag:
+  android.security.aapm_feature_disable_insecure_wifi_autojoin`), so Android never
+  finishes booting and no app can be installed. The image and the AVD were deleted. An
+  x86_64 build of the APK (`-Pabis=arm64-v8a,x86_64`) passes the static 16 KB check
+  too. Another image (Android 16, `android-36.1` ps16k) is a further multi-GB download:
+  ask the owner before trying it, and only if the phone reports 4 KB pages.
+
 Acceptance checks done: the three **Build** checks and the static half of the 16 KB
-check. Everything marked **phone** is still to do.
+check. Everything marked **phone** is still to do. The test server is running in the
+background of this session on port 8787 (Tailscale, LAN and loopback addresses).
 
 ## Next step
 

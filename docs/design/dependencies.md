@@ -33,7 +33,9 @@ before it is added.
 
 | Slot | Choice | Version seen | Why |
 |---|---|---|---|
-| Kotlin bindings | UniFFI | 0.33.0 | Mature; async as suspend functions; Kotlin can implement Rust traits. No stream type |
+| Kotlin bindings | UniFFI, proc macros, with its standard JNA-based Kotlin generator | 0.33.0 | Mature; async as suspend functions; Kotlin can implement Rust traits. No stream type. MPL-2.0, which the owner accepted on 2026-12-06 ([facts](#facts-to-keep-in-mind)) |
+| Async runtime | tokio | 1.54.1 | Owner's choice. UniFFI supports it directly; the desktop's reqwest needs it anyway |
+| Async methods on platform traits | async-trait | 0.1.92 | UniFFI requires it for a trait with async methods that Kotlin implements. A proc macro only |
 | HTTP | Platform client behind a trait | | Owner's choice. reqwest 0.13.5 on desktop, OkHttp on Android |
 | Event-stream parsing | A transport-agnostic parser plus own reconnect logic | | The popular reqwest add-on is stuck on reqwest 0.12 |
 
@@ -50,7 +52,12 @@ before it is added.
 
 | Slot | Choice | Version seen | Why |
 |---|---|---|---|
-| Rust build | cargo-ndk from a Gradle task | 4.1.2 | No plugin to wait on |
+| Rust build | cargo-ndk from a Gradle task | 4.1.2 | No plugin to wait on. No release since 2025-08-09, though the repository had commits up to 2026-10-17; a pure-Rust crate also builds with one cargo linker variable and no cargo-ndk ([android.md](android.md#building-the-core-in)) |
+| NDK | r30 | 30.0.16248370 | The current long-term-support release, which is what Rust's Android target supports. Links 16 KB-aligned by default |
+| HTTP | OkHttp | 5.5.1 | Implements the core's HTTP trait; later shared with Coil and Media3 ([decision 0005](../decisions/0005-platform-http-behind-a-trait.md)) |
+| Binding runtime | JNA, as an AAR | 5.19.1 | UniFFI's generated Kotlin calls the Rust library through it. Dual-licensed; taken under Apache-2.0. Its `libjnidispatch.so` is 16 KB-aligned |
+| Coroutines | kotlinx-coroutines-android | 1.11.0 | The generated suspend functions need it, and Flows wrap the core's listeners |
+| UI | Jetpack Compose, through the Compose BOM; activity-compose | 2026.12.00; 1.13.0 | The BOM pins Compose 1.13.1, which needs `compileSdk` 37.1 or later |
 | Images | Coil 3 | 3.6.3 | Compose-native; auth headers; animated formats; zoom companion (Telephoto 0.19.0) |
 | Playback | AndroidX Media3 | 1.11.1 | Standard; background audio through a media session service |
 | QR scanning | CameraX, zxing-cpp | 1.7.0, 3.2.1 | Open source; no Play Services |
@@ -66,6 +73,10 @@ Build and CI tools. None of these ships in Hoard. How they are used:
 | Rust toolchain | Exact pin in `rust-toolchain.toml` | 1.100.1 | A new compiler's lints never fail an unrelated pull request |
 | Licence check | cargo-deny | 0.22.3 | Allow-list with per-crate exceptions; can later check advisories and duplicates |
 | xtask arguments | clap (derive) | 4.6.10 | Owner's choice. Subcommands and help for a task runner that will grow |
+| JDK for the Android build | OpenJDK, from the container's packages | 21 | Owner's choice. Long-term support; the Android Gradle Plugin needs 17 or later |
+| Android build | Gradle through its wrapper; Android Gradle Plugin | 9.9.3; 9.5.3 | Owner's choice of the newest of each. Built together without warnings on 2026-12-06, although Kotlin's compatibility table did not yet list the pair |
+| Kotlin | Selected by the Compose compiler plugin's version | 2.4.21 | Owner's choice. The Android Gradle Plugin has Kotlin built in and brings 2.2.10 by default; 2.5.0 was four days old |
+| Android SDK | Platform, build-tools, platform-tools, from `sdkmanager` | 37.2, 37.0.0, 37.0.3 | `compileSdk` 37.2, `targetSdk` 37, `minSdk` 31 |
 | CI: cargo-deny | EmbarkStudios/cargo-deny-action | v2.1.5 | Owner's choice. Bundles cargo-deny 0.22.2 |
 | CI: build cache | Swatinem/rust-cache | v2.9.3 | The usual Rust cache action. LGPL-3.0 itself, run as a separate program |
 | CI: checkout | actions/checkout | v7.0.1 | GitHub's own |
@@ -87,6 +98,9 @@ Build and CI tools. None of these ships in Hoard. How they are used:
 | apalis | Its SQLite backend needs sqlx |
 | reqwest-eventsource | Pinned to reqwest 0.12, idle since 2024 |
 | Gobley Gradle plugin | Pinned to UniFFI 0.29, no release in 14 months |
+| UniFFI's experimental JNI Kotlin backend (`uniffi-bindgen-kotlin-jni`, new in 0.33) | Would remove JNA, but upstream calls it experimental. Not tried; worth another look when it is stable |
+| `uniffi-bindgen generate src:<crate>` (bindings from sources, new in 0.33) | Needs no built library, but leaves out the checksum verification that generating from the library includes |
+| Kotlin 2.5.0, Android Gradle Plugin 9.6 alpha | Too new on 2026-12-06 to record findings against |
 | Embedding Tailscale in the server | The Rust crates are unfinished or unmaintained |
 | cargo-about, cargo-license | The first is built for licence notices, a weaker gate; the second only lists licences |
 | Own licence check in xtask | Would own SPDX expression logic that cargo-deny already has |
@@ -100,7 +114,13 @@ Build and CI tools. None of these ships in Hoard. How they are used:
 
 ## Facts to keep in mind
 
-- Android blocks plain HTTP by default; the app permits it globally.
+- Android blocks plain HTTP by default; the app permits it globally, through a network
+  security configuration. `android:usesCleartextTraffic` is deprecated and is ignored
+  for apps targeting API 38 and later.
+- UniFFI is MPL-2.0: file-level copyleft. Depending on it unmodified leaves Hoard's own
+  files MIT/Apache-2.0; a change to a UniFFI file would have to be published. `deny.toml`
+  does not allow MPL-2.0 yet; the `android-skeleton` slice adds it when `hoard-core`
+  first depends on UniFFI.
 - Play requires 16 KB page-size compliance for native libraries from February 2027.
 - `rustls-platform-verifier` on Android needs a Kotlin helper and a one-time init. This
   applies only if the core ever uses reqwest on Android.

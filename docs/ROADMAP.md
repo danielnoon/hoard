@@ -30,6 +30,10 @@ changes one); its code is thrown away.
   call, the HTTP trait implemented with OkHttp, a callback stream, built by a Gradle task
   with cargo-ndk, 16 KB compliant, reaching a plain-HTTP server over Tailscale.
   ([decision 0005](decisions/0005-platform-http-behind-a-trait.md))
+- [ ] `android-skeleton`: the Android project the spike proved, kept: `android/` builds
+  a minimal UniFFI surface of `hoard-core` into an APK through its own Gradle task, the
+  CI `android` job builds it, the check verifies 16 KB alignment, and `deny.toml` allows
+  UniFFI's MPL-2.0. Follows `spike-android-bindings`.
 - [ ] `spike-grid-100k`: a `GtkGridView` over a sparse model stays smooth at 100k tiles.
 - [ ] `spike-avif-throughput`: measure thumbnail encode time; choose the size ladder and
   encoder settings. ([decision 0003](decisions/0003-avif-thumbnails.md))

@@ -34,7 +34,7 @@ before it is added.
 | Slot | Choice | Version seen | Why |
 |---|---|---|---|
 | Kotlin bindings | UniFFI, proc macros, with its standard JNA-based Kotlin generator | 0.33.0 | Mature; async as suspend functions; Kotlin can implement Rust traits. No stream type. MPL-2.0, which the owner accepted on 2026-12-06 ([facts](#facts-to-keep-in-mind)) |
-| Async runtime | tokio | 1.54.1 | Owner's choice. UniFFI supports it directly; the desktop's reqwest needs it anyway |
+| Async runtime | tokio | 1.54.1 | Owner's choice. The core runs its own tokio runtime and spawns exported work on it ([core.md](core.md#async-functions-and-the-runtime)); the desktop's reqwest needs tokio anyway. UniFFI's `tokio` feature, which the spike enabled to compare, belongs to the shape that was not chosen |
 | Async methods on platform traits | async-trait | 0.1.92 | UniFFI requires it for a trait with async methods that Kotlin implements. A proc macro only |
 | HTTP | Platform client behind a trait | | Owner's choice. reqwest 0.13.5 on desktop, OkHttp on Android |
 | Event-stream parsing | A transport-agnostic parser plus own reconnect logic | | The popular reqwest add-on is stuck on reqwest 0.12 |
@@ -115,8 +115,9 @@ Build and CI tools. None of these ships in Hoard. How they are used:
 ## Facts to keep in mind
 
 - Android blocks plain HTTP by default; the app permits it globally, through a network
-  security configuration. `android:usesCleartextTraffic` is deprecated and is ignored
-  for apps targeting API 38 and later.
+  security configuration. Android's documentation, read on 2026-12-06, says
+  `android:usesCleartextTraffic` is deprecated and ignored for apps targeting API 38 and
+  later.
 - UniFFI is MPL-2.0: file-level copyleft. Depending on it unmodified leaves Hoard's own
   files MIT/Apache-2.0; a change to a UniFFI file would have to be published. `deny.toml`
   does not allow MPL-2.0 yet; the `android-skeleton` slice adds it when `hoard-core`

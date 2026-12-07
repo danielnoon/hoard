@@ -214,6 +214,8 @@ All from the owner on 2026-12-06. Each is written into the named file during ste
 
 | Try a 16 KB emulator in the container, time-boxed (approved with the plan); after the Android 17 image proved broken, stop there (2026-12-07) | android.md |
 | SDK platform 37.2 in place of 37.0, because Compose 1.13 needs it (told to the owner 2026-12-06 with the build report) | dependencies.md |
+| The streamed response is pulled, not pushed (owner, question tool, 2026-12-07, through the `pivot` skill) | decision 0012, core.md |
+| Declare `ACCESS_LOCAL_NETWORK` and ask only for a local server (owner, question tool, 2026-12-07, through the `pivot` skill) | decision 0013, android.md |
 
 ## Research read on 2026-12-06 (to verify, not yet findings)
 

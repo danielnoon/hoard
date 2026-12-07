@@ -39,4 +39,5 @@ Resolve each in the slice named, by asking the owner.
 | Add-by-URL fetch limits (size, private addresses) | URL ingest slice ([server.md](server.md#ingest)) |
 | How a re-added file that matches a trashed item behaves | Ingest pipeline ([data-model.md](data-model.md#duplicates)) |
 | Keeping the Flatpak SDK's Rust compatible with the pinned toolchain | GNOME packaging slice ([tooling.md](tooling.md#build-environment)) |
-| R8 keep rules for JNA and the generated bindings; a run on a 16 KB system; which ABIs ship | First Android release build ([android.md](android.md#open)) |
+| R8 keep rules for JNA and the generated bindings; a run on a 16 KB system; which ABIs ship; release signing; MagicDNS names | First Android release build ([android.md](android.md#open)) |
+| The HTTP trait's timeouts, redirects and retries; how a streamed response ends | Core HTTP trait slice ([core.md](core.md#not-settled-by-the-spike)) |

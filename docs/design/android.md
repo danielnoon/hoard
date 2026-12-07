@@ -10,9 +10,9 @@ Kotlin and Jetpack Compose over the UniFFI bindings to `hoard-core`.
   against 37.0.
 - No Google Play Services anywhere, so the app can ship on F-Droid, as a direct APK, and
   on Play.
-- Native libraries must be 16 KB page-size compliant; the check command verifies it
-  ([how](#16-kb-page-size)).
-- ABIs: `arm64-v8a`. Which others ship is **open**; the spike also built `x86_64`.
+- Native libraries must be 16 KB page-size compliant. [How it is checked](#16-kb-page-size)
+  is known; the check command gains that step in the `android-skeleton` slice.
+- ABIs: `arm64-v8a`. Which others ship is [open](#open); the spike also built `x86_64`.
 
 ## Building the core in
 
@@ -20,7 +20,7 @@ Two Gradle tasks, written in `android/app/build.gradle.kts`, build the core into
 app. No third-party Gradle plugin sits between the build and the Rust toolchain; the
 only plugins applied are the Android application plugin and the Compose compiler plugin.
 The `spike-android-bindings` spike built this on 2026-12-06 with the versions in
-[dependencies.md](dependencies.md#tooling), with no warnings.
+[dependencies.md](dependencies.md) (its Android and Tooling tables), with no warnings.
 
 1. **`cargoNdk<Variant>`** runs
    `cargo ndk -t <abi> --platform <minSdk> -o <dir> build --release --locked -p <crate>`
@@ -56,12 +56,15 @@ androidComponents {
   generator reports "No UniFFI metadata found". The Android plugin strips the copy it
   packages.
 - The generator reads the built library ("library mode"). It runs on the x86_64 host
-  against the arm64 library, and its output is the same whichever ABI it reads.
+  against the arm64 library. Its output was byte-identical from the `arm64-v8a` and the
+  `x86_64` library (compared 2026-12-07), so the task reads the first ABI's.
   `generate src:<crate>`, which needs no build, omits the checksum verification that
   library mode generates, so it is not used.
 - `uniffi.toml` sets `[bindings.kotlin]` `package_name` and `android = true`.
 - The generated Kotlin calls the library through JNA, taken as the AAR
-  (`net.java.dev.jna:jna:<version>@aar`), which carries `libjnidispatch.so`.
+  (`net.java.dev.jna:jna:<version>@aar`), which carries `libjnidispatch.so`. It also
+  imports `androidx.annotation` and `kotlinx.coroutines`. The spike got
+  `androidx.annotation` through Compose; a module without Compose declares it.
 - **Without cargo-ndk** the same library comes from plain cargo with one variable:
   `CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=<ndk>/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android31-clang`
   and `cargo build --release --target aarch64-linux-android`. Same size, same `NEEDED`
@@ -69,8 +72,9 @@ androidComponents {
   `jniLibs/<abi>/` copy, the loop over ABIs, and the `CC` and `AR` variables a crate
   with C code needs.
 
-The spike's task classes, app and stub core are in commit `5287c43` on the repository,
-under `android/`. The `android-skeleton` slice builds the kept version from them.
+The spike's task classes, app, stub core and its 16 KB check script
+(`android/spike/check-16kb.sh`) are in commit `5287c43`, under `android/`. The
+`android-skeleton` slice builds the kept version from them.
 
 ### 16 KB page size
 
@@ -88,9 +92,13 @@ plugin reports that it cannot strip `libjnidispatch.so` and packages it as it is
 
 **Not observed: the app running on a 16 KB system.** The owner's phone runs 4 KB pages
 and stays stock. The 16 KB emulator image for Android 17
-(`system-images;android-37.0;google_apis_ps16k;x86_64`, revision 8) did not finish
-booting in the build container on 2026-12-06: `system_server` crash-looped on an
-unknown feature flag. No other image was tried.
+(`system-images;android-37.0;google_apis_ps16k;x86_64`, revision 8, 5.3 GB unpacked)
+did not finish booting in the build container on 2026-12-06, with emulator 37.3.10 and
+KVM. With `-gpu swiftshader_indirect` the emulator crashed about 17 seconds in. With
+`-gpu swangle_indirect` it stayed up and reported a page size of 16384, but
+`system_server` crash-looped on an unknown feature flag, so nothing could be installed.
+The owner chose on 2026-12-07 not to try another image; the Android 16 one
+(`android-36.1`, `ps16k`) is the next candidate.
 
 ## Scope
 
@@ -124,9 +132,16 @@ unknown feature flag. No other image was tried.
 What the spike's OkHttp implementation needed, beyond calling OkHttp:
 
 - A call is awaited with `suspendCancellableCoroutine`, and `invokeOnCancellation`
-  cancels the OkHttp call. That is the whole path by which a cancelled core task closes
-  the connection.
-- Blocking reads of a body run on `Dispatchers.IO`.
+  cancels the OkHttp call. This is the path that was observed closing the connection
+  when a core task was cancelled, and it covers the wait for the response head only.
+- Blocking reads of a body run on `Dispatchers.IO`. A blocking read does not notice
+  that its coroutine was cancelled; only cancelling the OkHttp call ends it. The spike's
+  `send` read the whole body with nothing watching for cancellation, so a cancelled
+  `send` would have finished its download. The real implementation cancels the call
+  when the coroutine is cancelled during a body read as well.
+- OkHttp reports its own cancellation as an `IOException`. The implementation turns
+  that back into a `CancellationException` when its coroutine is no longer active;
+  otherwise a cancelled call would be reported as `Unexpected`.
 - A response body handed to the core holds the OkHttp response open until the core
   calls `release`, which cancels the call and closes the response. A release can arrive
   while a read is blocked on another thread; cancelling the call ends that read.
@@ -137,8 +152,8 @@ What the spike's OkHttp implementation needed, beyond calling OkHttp:
 
 ## Network
 
-The server may be reached over plain HTTP at an address the user supplies, so the app
-permits cleartext traffic for every host, through a network security config:
+The server may be reached over plain HTTP at whatever address its pairing code carries,
+so the app permits cleartext traffic for every host, through a network security config:
 
 ```xml
 <network-security-config>
@@ -146,19 +161,21 @@ permits cleartext traffic for every host, through a network security config:
 </network-security-config>
 ```
 
-`android:usesCleartextTraffic` is not used: it is deprecated, and ignored for apps that
-target API 38 or later.
+`android:usesCleartextTraffic` is not used: Android's documentation, read on 2026-12-06,
+says it is deprecated and ignored for apps that target API 38 or later. The spike did
+not test the attribute.
 
 **Local-network permission.** Android 17 blocks an app that targets 37 from addresses on
 the local network until the user grants `ACCESS_LOCAL_NETWORK`. The app declares the
-permission and shows the system prompt only when the server address the user gives is
-local: a private or link-local address, or a `.local` name
-([decision 0013](../decisions/0013-local-network-permission-when-needed.md)).
+permission and shows the system prompt only when the server it pairs with is at a
+local address: a private or link-local address, or a name that resolves to one
+([decision 0013](../decisions/0013-local-network-permission-when-needed.md)). The exact
+rule is written by the slice that builds pairing.
 
 - A server reached at its Tailscale address needs no permission.
-- A blocked connection is not refused: it times out. When a local address times out,
-  the app checks whether it holds the permission, so it can say which of the two
-  happened.
+- A blocked connection is not refused. It fails when the client's own connect timeout
+  runs out (5 seconds in the spike). When a local address times out, the app checks
+  whether it holds the permission, so it can say which of the two happened.
 
 ## Observed on the owner's phone
 
@@ -173,11 +190,11 @@ the screen showed every row filled in and none failed.
 | An async Rust function as a suspend function | Works. The call ran on the core's runtime threads and resumed the caller on the main thread. Cancelling the coroutine dropped the Rust future within 2 ms |
 | The HTTP trait implemented with OkHttp | Works. The core made a GET through it and parsed the answer. Bodies of 64 KiB, 1 MiB and 4 MiB arrived intact in both directions. A refused connection, an exception thrown in Kotlin and a 404 each arrived in Rust as the expected typed result. Cancelling the core's task cancelled the OkHttp call 14 ms later and the server saw the connection close |
 | A stream of updates as a Flow | Works. 1,000 callbacks arrived in order; cancelling the collection stopped the core's task. Each callback arrives on a new Java thread object: 100,000 took 5.3 seconds |
-| A streamed HTTP response through the trait | Works in both shapes tried, each collected for 60 seconds from a server sending an event every 250 ms: pushed into a sink, 239 events; pulled by the core, 240. None batched. The pulled shape is the design ([decision 0012](../decisions/0012-streamed-responses-are-pulled.md)) |
+| A streamed HTTP response through the trait | Works in both shapes tried, each collected for 60 seconds from a server sending an event every 250 ms: pushed into a sink, 239 events; pulled by the core, 240. The longest gap between two events was 411 ms. The pulled shape is the design ([decision 0012](../decisions/0012-streamed-responses-are-pulled.md)) |
 | Built by a plain Gradle task | Works, as [above](#building-the-core-in) |
 | 16 KB | Alignment verified on the APK. Not run on a 16 KB system |
 | Plain HTTP over Tailscale | Works with the network security config above, to the desktop's `100.x` address, with no permission declared |
-| The local-network permission | Not involved for the Tailscale address. Required for the desktop's LAN address (`192.168.x`): the connection timed out without it, whether the permission was undeclared or declared and not yet granted, and worked once the owner tapped Allow. The same LAN address answered from the phone's `adb` shell throughout |
+| The local-network permission | Not involved for the Tailscale address. Required for the desktop's LAN address (`192.168.x`): the connection timed out without it, whether the permission was undeclared or declared and not yet granted, and worked once the owner tapped Allow. The same LAN address answered from the phone's `adb` shell while the app's request timed out |
 
 Not observed:
 
@@ -186,7 +203,9 @@ Not observed:
 - mobile data with Wi-Fi off;
 - a tailnet subnet router in front of a LAN address;
 - Android 16 or earlier;
-- a minified release build.
+- a minified release build;
+- a stream the server ends, a read that fails part-way, and a stream that goes quiet
+  ([core.md](core.md#not-settled-by-the-spike)).
 
 ## Open
 
@@ -194,5 +213,6 @@ Not observed:
   code. The spike ran a debug build only; the first minified build has to find the keep
   rules they need.
 - **A run on a 16 KB system**, on an emulator image that boots or a device set to 16 KB.
+- **Which ABIs ship** besides `arm64-v8a`, and **release signing**.
 - **MagicDNS names.** A tailnet name resolves to a `100.x` address, which worked; the
   name itself was not tried.

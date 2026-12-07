@@ -63,10 +63,11 @@ suspend functions, and Kotlin implements the platform traits. The binding tool h
 stream type: a continuous update to the UI is a listener callback, and a streamed HTTP
 body is pulled.
 
-The shapes below ran on the owner's phone in the `spike-android-bindings` spike (Pixel
-11 Pro, Android 17, UniFFI 0.33.0, 2026-12-07). They fix the form; the exact fields and
-methods are written by the slice that builds the real trait. How the library gets into
-the app is in [android.md](android.md#building-the-core-in).
+The shapes below are the ones the `spike-android-bindings` spike ran on the owner's
+phone (Pixel 11 Pro, Android 17, UniFFI 0.33.0, 2026-12-07), simplified. They fix the
+form; the exact fields and methods are written by the slice that builds the real trait.
+What the phone did not exercise is listed [at the end](#not-settled-by-the-spike). How
+the library gets into the app is in [android.md](android.md#building-the-core-in).
 
 ### The HTTP trait
 
@@ -95,20 +96,26 @@ pub trait ResponseBody: Send + Sync {
     fn release(&self);
 }
 
-#[derive(uniffi::Error)]
+#[derive(Debug, uniffi::Error)] // and `Display` and `std::error::Error`
 pub enum HttpError {
+    /// No connection: refused, unreachable, or the name did not resolve.
     Connect { detail: String },
     Timeout { detail: String },
+    /// The request was cancelled, or its body was released while being read.
     Cancelled,
+    /// A response arrived that the core cannot use. Raised by the core, not the platform.
     Protocol { detail: String },
+    /// Anything the platform did not classify.
     Unexpected { detail: String },
 }
 ```
 
-- A status such as 404 is a response, not an error. `HttpError` is for a request that
-  got no response.
+- A status such as 404 is a response, not an error. The platform raises `Connect`,
+  `Timeout`, `Cancelled` and `Unexpected`; the core raises `Protocol` itself and shares
+  the type.
 - Which platform failure becomes which `HttpError` is part of the contract. The Kotlin
-  implementation does that mapping in one place.
+  implementation does that mapping in one place
+  ([android.md](android.md#the-http-trait-in-kotlin)).
 - `HttpError` implements `From<uniffi::UnexpectedUniFFICallbackError>`, mapping to
   `Unexpected`. That is how an exception the implementation did not classify arrives;
   observed with an `IllegalStateException` thrown in Kotlin.
@@ -118,9 +125,9 @@ pub enum HttpError {
   in-memory `HttpClient`, as
   [decision 0005](../decisions/0005-platform-http-behind-a-trait.md) expects.
 - Bytes are copied each way (`Vec<u8>` is a Kotlin `ByteArray`). A 4 MiB request body
-  answered by a 4 MiB response took 217 ms from the phone to the desktop and back, 1 MiB
-  took 124 ms and 64 KiB took 19 ms, network included. The binding layer does not limit
-  upload chunks of a few MiB.
+  answered by a 4 MiB response took 217 ms from the phone to the desktop and back over
+  Tailscale, 1 MiB took 124 ms and 64 KiB took 19 ms, network included (the second of
+  two runs of each size). The binding layer does not limit upload chunks of a few MiB.
 
 ### Async functions and the runtime
 
@@ -141,14 +148,16 @@ impl Core {
     fn run<T: Send + 'static>(
         &self,
         work: impl Future<Output = T> + Send + 'static,
-    ) -> impl Future<Output = T> {
-        AbortOnDrop(self.runtime.spawn(work)) // a JoinHandle that aborts when dropped
+    ) -> impl Future<Output = T> + Send + 'static {
+        AbortOnDrop(self.runtime().spawn(work)) // a JoinHandle that aborts when dropped
     }
 }
 ```
 
-- The work ran on the core's threads and the calling coroutine resumed on the thread it
-  was called from (the main thread in the spike).
+- The work ran on the core's threads. The calling coroutine resumed on its own
+  dispatcher, which was the main thread in the spike.
+- The spike's wrapper panics if the task panicked. What a panic in a core task should
+  become for the caller is for the real core to decide.
 - Cancelling the calling coroutine drops the Rust future; the task was gone 2 ms later.
   When the task was waiting on HTTP, the Kotlin implementation's coroutine was cancelled
   in turn and the OkHttp call with it, 14 ms after the cancel, and the server saw the
@@ -156,8 +165,8 @@ impl Core {
 - UniFFI's `async_runtime = "tokio"` attribute, which lets the exported future use tokio
   directly, also worked. It is not used: the work then runs on whichever Kotlin thread
   polls it, which is what "the core owns its runtime" rules out.
-- The core's `Drop` shuts the runtime down with `shutdown_background`, because dropping
-  a runtime on a thread that is inside one panics.
+- The core holds the runtime in an `Option` so that its `Drop` can take it and call
+  `shutdown_background`: dropping a runtime on a thread that is inside one panics.
 - The generated code launches a Kotlin implementation of an async trait method on
   `GlobalScope`. The implementation moves blocking reads to `Dispatchers.IO`.
 
@@ -167,7 +176,8 @@ impl Core {
 #[uniffi::export(foreign)]
 pub trait EventListener: Send + Sync {
     fn on_event(&self, event: ServerEvent);
-    /// The stream ended by itself, cleanly or with an error.
+    /// The stream ended by itself, cleanly or with an error. Not called when the
+    /// subscription is cancelled.
     fn on_end(&self, error: Option<HttpError>);
 }
 
@@ -187,16 +197,18 @@ fun Core.events(): Flow<ServerEvent> = callbackFlow {
 
 - A listener's methods are synchronous and are called on a core runtime thread. They
   return at once: `trySend`, never a blocking send.
-- **The core coalesces updates.** Each call into Kotlin from a core thread arrives on a
-  new Java thread object, because JNA attaches the native thread for the call: 100,000
-  callbacks took 5.3 seconds on the phone, about 18,800 a second. A view-model sends its
-  state when it changes, never one callback per row of a large result.
+- **The core coalesces updates.** Each call into Kotlin from a core thread arrived on a
+  new Java thread object: 1,000 callbacks came on 1,001 thread objects over 2 OS
+  threads, and 100,000 callbacks took 5.3 seconds on the phone, about 18,800 a second.
+  JNA attaching the native thread for each call is the likely cause; that was not
+  confirmed. A view-model sends its state when it changes, never one callback per row
+  of a large result.
 - 1,000 callbacks at 1 ms intervals arrived in order as a Flow. Collecting the event
-  stream for 60 seconds delivered about four events a second as the server sent them,
-  none batched; cancelling the collection stopped the core's task and closed the
-  connection.
+  stream for 60 seconds delivered about four events a second, as the server sent them:
+  the longest gap between two events was 411 ms. Cancelling the collection stopped the
+  core's task and closed the connection.
 
-### What UniFFI 0.33.0 does not accept
+### UniFFI 0.33.0: names and shapes to avoid
 
 Found by compiling, 2026-12-06:
 
@@ -210,6 +222,18 @@ Found by compiling, 2026-12-06:
 
 A Rust error named `HttpError` is the sealed class `HttpException` in Kotlin. It can
 also be passed as a value, as `on_end` does.
+
+### Not settled by the spike
+
+- **Timeouts, redirects and retries.** Decision 0005 wants the trait's contract explicit
+  about them. The spike set a 5-second connect timeout and otherwise ran OkHttp's
+  defaults; the request record has no timeout field. An event stream that goes quiet
+  was not observed: the test server sent an event every 250 ms. OkHttp's default read
+  timeout would end a quiet stream, so the streamed request needs its own rule.
+- **How a stream ends.** On the phone every stream was ended by cancelling it. A stream
+  the server ends, a read that fails part-way, and `on_end` carrying an error ran only
+  in the Rust tests against the in-memory client, and there only the clean end.
+- **A listener method that throws** in Kotlin, and what that does to the core's task.
 
 ## Strings
 

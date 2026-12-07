@@ -14,10 +14,10 @@ The `spike-android-bindings` spike built both shapes with UniFFI 0.33.0 and ran 
 event stream and a parser in Rust turning it into events:
 
 - **Push:** `async fn stream(request, sink)`. Kotlin reads the body and feeds a sink
-  object the core owns. 239 events, none batched; cancelling closed the connection.
+  object the core owns. 239 events, arriving as sent; cancelling closed the connection.
 - **Pull:** `async fn open(request)` returns the response head and a body handle Kotlin
-  implements; the core calls `async fn next_chunk()` on it. 240 events, none batched;
-  cancelling closed the connection.
+  implements; the core calls `async fn next_chunk()` on it. 240 events, arriving as
+  sent; cancelling closed the connection.
 
 Both work. They differ in what has to be written around them:
 
@@ -34,7 +34,7 @@ Both work. They differ in what has to be written around them:
 
 The HTTP trait's streamed response is pulled: the platform returns the response head
 with a body the core reads chunk by chunk and releases when it stops. The owner chose
-this over keeping the push shape and over leaving the choice to M1.
+this on 2026-12-07 over keeping the push shape and over leaving the choice to M1.
 
 ## Consequences
 

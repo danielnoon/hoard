@@ -35,8 +35,9 @@ cargo install --locked cargo-deny@0.22.3
 ### Android toolchain
 
 The Android build also runs in the container (owner's choice, 2026-12-06). None of it
-touches the host image; it lives in the home directory the container shares with the
-host. Versions are in [dependencies.md](dependencies.md#tooling).
+touches the host image. The JDK is a package inside the container, so a new container
+needs it installed again; everything else lives in the home directory, which the
+container shares with the host. Versions are in [dependencies.md](dependencies.md#tooling).
 
 | Piece | Where it comes from |
 |---|---|

@@ -1,0 +1,18 @@
+# Throwaway benchmark for the spike-avif-throughput slice. Deleted before the PR.
+[package]
+name = "avif-throughput"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[features]
+default = ["asm"]
+asm = ["image/nasm"]
+
+[dependencies]
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "webp", "avif", "avif-native", "rayon"] }
+fast_image_resize = { version = "=6.2.0", features = ["image"] }
+libwebp-sys = "=0.14.5"
+ssimulacra2 = "=0.5.1"

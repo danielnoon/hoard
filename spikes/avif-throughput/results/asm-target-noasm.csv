@@ -1,0 +1,5 @@
+image,src_w,src_h,src_bytes,decode_ms,long_edge,w,h,resize_ms,codec,speed_or_method,quality,encode_ms,bytes,ssimulacra2
+phone-12mp.jpg,4032,3024,5743705,81.88,256,256,192,9.27,avif,6,60,130.26,7095,61.80
+phone-12mp.jpg,4032,3024,5743705,81.88,256,256,192,9.27,avif,8,60,111.82,7182,61.69
+phone-12mp.jpg,4032,3024,5743705,81.88,512,512,384,11.49,avif,6,60,468.69,28562,56.90
+phone-12mp.jpg,4032,3024,5743705,81.88,512,512,384,11.49,avif,8,60,385.32,28860,56.96

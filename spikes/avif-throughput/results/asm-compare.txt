@@ -1,0 +1,4 @@
+build=target codec=avif speed_or_method=6 quality=60 ladder=256/512 workers=1 items=20 thumbs=40 secs=6.67 items_per_s=2.999 ms_per_item_per_worker=333.4 out_bytes=713140 base_rss_mib=10 peak_rss_mib=107
+build=target codec=avif speed_or_method=6 quality=60 ladder=256/512 workers=12 items=240 thumbs=480 secs=16.21 items_per_s=14.805 ms_per_item_per_worker=810.6 out_bytes=8557680 base_rss_mib=9 peak_rss_mib=628
+build=target-noasm codec=avif speed_or_method=6 quality=60 ladder=256/512 workers=1 items=20 thumbs=40 secs=13.71 items_per_s=1.458 ms_per_item_per_worker=685.7 out_bytes=713140 base_rss_mib=9 peak_rss_mib=110
+build=target-noasm codec=avif speed_or_method=6 quality=60 ladder=256/512 workers=12 items=240 thumbs=480 secs=35.83 items_per_s=6.697 ms_per_item_per_worker=1791.7 out_bytes=8557680 base_rss_mib=9 peak_rss_mib=628

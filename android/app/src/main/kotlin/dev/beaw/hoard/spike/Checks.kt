@@ -8,7 +8,6 @@ import android.system.OsConstants
 import android.util.Log
 import dev.beaw.hoard.spike.core.Core
 import dev.beaw.hoard.spike.core.StreamShape
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -102,7 +101,8 @@ object Spike {
     }
 
     private fun set(id: String, state: State, detail: String, log: Boolean = true) {
-        checks.update { list -> list.map { if (it.id == id) it.copy(state = state, detail = detail) else it } }
+        val shown = if (detail.length > 600) detail.take(600) + "..." else detail
+        checks.update { list -> list.map { if (it.id == id) it.copy(state = state, detail = shown) else it } }
         if (log) Log.i(TAG, "CHECK $id $state $detail")
     }
 
@@ -175,7 +175,7 @@ object Spike {
             }
 
             "ticks" -> {
-                val threads = ConcurrentHashMap.newKeySet<String>()
+                val threads = CallbackThreads()
                 val started = SystemClock.elapsedRealtime()
                 val seen = core.ticks(1u, 0u, threads).take(1_000).toList()
                 val elapsed = SystemClock.elapsedRealtime() - started
@@ -185,16 +185,16 @@ object Spike {
                     true
                 }
                 require(stopped == true) { "task still running after the Flow was cancelled" }
-                "1,000 in order in $elapsed ms; callback threads $threads; task stopped on cancel"
+                "1,000 in order in $elapsed ms; callbacks on $threads; task stopped on cancel"
             }
 
             "flood" -> {
-                val threads = ConcurrentHashMap.newKeySet<String>()
+                val threads = CallbackThreads()
                 val started = SystemClock.elapsedRealtime()
-                val n = core.ticks(0u, 200_000u, threads).count()
+                val n = core.ticks(0u, 100_000u, threads).count()
                 val elapsed = (SystemClock.elapsedRealtime() - started).coerceAtLeast(1)
-                require(n == 200_000) { "got $n of 200,000" }
-                Info("200,000 callbacks in $elapsed ms (${200_000L * 1000 / elapsed}/s) on $threads")
+                require(n == 100_000) { "got $n of 100,000" }
+                Info("100,000 callbacks in $elapsed ms (${100_000L * 1000 / elapsed}/s) on $threads")
             }
 
             "events-push" -> events(tailscale, StreamShape.PUSH, seconds, id)

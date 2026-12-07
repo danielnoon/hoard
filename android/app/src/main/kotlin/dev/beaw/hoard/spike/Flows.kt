@@ -1,11 +1,13 @@
 package dev.beaw.hoard.spike
 
+import android.os.Process
 import dev.beaw.hoard.spike.core.Core
 import dev.beaw.hoard.spike.core.EventListener
 import dev.beaw.hoard.spike.core.HttpException
 import dev.beaw.hoard.spike.core.ServerEvent
 import dev.beaw.hoard.spike.core.StreamShape
 import dev.beaw.hoard.spike.core.TickListener
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -17,11 +19,25 @@ import kotlinx.coroutines.flow.callbackFlow
 // an unlimited buffer for events that must all arrive. A view-model's state would use
 // `conflate()` instead and keep only the latest.
 
-fun Core.ticks(intervalMs: ULong, limit: ULong, threads: MutableSet<String>): Flow<ULong> =
+/** Which threads a listener was called on: Java thread objects, and OS threads under them. */
+class CallbackThreads {
+    val javaThreads: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    val osThreads: MutableSet<Int> = ConcurrentHashMap.newKeySet()
+
+    fun note() {
+        javaThreads.add(Thread.currentThread().name)
+        osThreads.add(Process.myTid())
+    }
+
+    override fun toString() =
+        "${javaThreads.size} Java threads (such as ${javaThreads.take(2)}) over ${osThreads.size} OS threads"
+}
+
+fun Core.ticks(intervalMs: ULong, limit: ULong, threads: CallbackThreads): Flow<ULong> =
     callbackFlow {
         val subscription = subscribeTicks(intervalMs, limit, object : TickListener {
             override fun onTick(tick: ULong) {
-                threads.add(Thread.currentThread().name)
+                threads.note()
                 trySend(tick)
             }
 

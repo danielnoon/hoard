@@ -37,25 +37,25 @@ Build:
 
 Bindings (**phone**):
 
-- [ ] An async Rust function that awaits a tokio timer is called as a Kotlin `suspend
+- [x] An async Rust function that awaits a tokio timer is called as a Kotlin `suspend
   fun` and returns its value.
-- [ ] Cancelling the calling coroutine drops the Rust future: a drop guard in Rust logs
+- [x] Cancelling the calling coroutine drops the Rust future: a drop guard in Rust logs
   it.
-- [ ] `HttpClient`, a Rust trait with async methods, is implemented in Kotlin with
+- [x] `HttpClient`, a Rust trait with async methods, is implemented in Kotlin with
   OkHttp. Through it the core GETs a JSON body from the desktop server and returns a
   value parsed in Rust.
-- [ ] A 4 MiB request body and a 4 MiB response body cross the trait intact (BLAKE3 or
+- [x] A 4 MiB request body and a 4 MiB response body cross the trait intact (BLAKE3 or
   length-plus-checksum computed on both sides match). The time taken is recorded, as
   input to the tus chunk size.
-- [ ] Errors cross as typed values: a refused connection arrives in Rust as the trait's
+- [x] Errors cross as typed values: a refused connection arrives in Rust as the trait's
   connect error, and an unexpected Kotlin exception arrives as the catch-all error, not
   a crash.
-- [ ] Cancelling a core call that is waiting on HTTP cancels the OkHttp call: the server
+- [x] Cancelling a core call that is waiting on HTTP cancels the OkHttp call: the server
   logs the client disconnect.
-- [ ] A listener callback delivers 1,000 ticks from a core task, in order, to a Kotlin
+- [x] A listener callback delivers 1,000 ticks from a core task, in order, to a Kotlin
   `Flow`. Cancelling the collection stops the Rust task (logged). The thread the
   callback arrives on is recorded.
-- [ ] A streamed HTTP response crosses the trait: the server's event stream arrives in
+- [x] A streamed HTTP response crosses the trait: the server's event stream arrives in
   Kotlin as a `Flow` by way of OkHttp, the trait, a parser in Rust and the listener.
   Events arrive as they are sent (timestamps, not one batch), for at least 60 seconds;
   cancelling closes the connection (server log). Both candidate shapes are tried (see
@@ -63,12 +63,12 @@ Bindings (**phone**):
 
 Platform:
 
-- [ ] `zipalign -c -P 16 -v 4` passes on the APK, and `llvm-readelf -lW` shows every
+- [x] `zipalign -c -P 16 -v 4` passes on the APK, and `llvm-readelf -lW` shows every
   `LOAD` segment of every arm64 `.so` in it (ours and JNA's `libjnidispatch.so`) aligned
   to 0x4000. The phone's own page size (`adb shell getconf PAGE_SIZE`) is recorded.
-- [ ] **phone**: with cleartext permitted by a network security configuration, a
+- [x] **phone**: with cleartext permitted by a network security configuration, a
   plain-HTTP request to the desktop's Tailscale address (`100.86.205.45`) succeeds.
-- [ ] **phone**: the local-network permission, with the app targeting API 37: (a) the
+- [x] **phone**: the local-network permission, with the app targeting API 37: (a) the
   Tailscale address without `ACCESS_LOCAL_NETWORK`; (b) the desktop's LAN address
   (`192.168.0.141`) without it, as the control that shows the restriction is active;
   (c) the LAN address with the permission granted. All three outcomes are recorded.
@@ -212,8 +212,8 @@ All from the owner on 2026-12-06. Each is written into the named file during ste
 | The phone is not put into 16 KB mode | android.md |
 | The Android skeleton is kept, in a separate slice `android-skeleton` after this one | ROADMAP.md |
 
-Still to settle with the plan: whether to also try a 16 KB emulator in the container
-when the phone reports 4 KB pages.
+| Try a 16 KB emulator in the container, time-boxed (approved with the plan); after the Android 17 image proved broken, stop there (2026-12-07) | android.md |
+| SDK platform 37.2 in place of 37.0, because Compose 1.13 needs it (told to the owner 2026-12-06 with the build report) | dependencies.md |
 
 ## Research read on 2026-12-06 (to verify, not yet findings)
 
@@ -306,14 +306,48 @@ Observed so far (to be written into the design files in step 8):
   too. Another image (Android 16, `android-36.1` ps16k) is a further multi-GB download:
   ask the owner before trying it, and only if the phone reports 4 KB pages.
 
-Acceptance checks done: the three **Build** checks and the static half of the 16 KB
-check. Everything marked **phone** is still to do. The test server is running in the
-background of this session on port 8787 (Tailscale, LAN and loopback addresses).
+**Phone session, 2026-12-07.** Pixel 11 Pro, Android 17 (API 37.0, build
+CD1A.261005.003), stock, 4 KB pages (`getconf PAGE_SIZE` 4096), Tailscale connected
+(`tun0` 100.95.194.119), Wi-Fi on the desktop's LAN (192.168.0.39). Debug APK, arm64.
+Results read from logcat over adb; the owner confirmed the screen showed the rows
+filling in with no red and no dialog.
+
+| Check | Result |
+|---|---|
+| Library loads | pass |
+| Async call as suspend fun | pass, both runtime shapes. Direct: polled on Kotlin's threads. Spawned: ran on `hoard-core`. The caller resumed on `main` |
+| Cancel drops the Rust future | pass, 2 ms in both shapes |
+| GET through OkHttp | pass: 200, `n=42` parsed in Rust |
+| Bodies each way | pass: 64 KiB 19 ms, 1 MiB 124 ms, 4 MiB 217 ms round trip, intact both ways (server and core agree) |
+| Typed errors | pass: refused port -> `Connect`; `IllegalStateException` thrown in Kotlin -> `Unexpected`; 404 -> `Ok 404` |
+| Cancel reaches OkHttp | pass: call cancelled and Rust task dropped 14 ms after cancel; server logged the disconnect at 1.0 s |
+| 1,000 ticks as a Flow | pass, in order; 1,001 Java threads over 2 OS threads; task stopped on cancel. 3.9 s for 1,000 ticks at a 1 ms interval |
+| Callback throughput | 100,000 callbacks in 5.3 s (18,800/s), each on a new Java thread object |
+| Event stream, push | pass: 239 events in 60 s, first after 278 ms, gaps 100-411 ms; server logged the disconnect at 59.8 s |
+| Event stream, pull | pass: 240 events in 60 s, first after 31 ms, gaps 60-406 ms; server logged the disconnect at 60.0 s |
+| Tailscale address, permission not declared | `Ok 200` (server saw 100.95.194.119) |
+| LAN address, permission not declared | connect timeout after the 5 s limit |
+| Both, permission declared but not granted | same: Tailscale `Ok 200`, LAN timeout |
+| LAN address, permission granted (owner tapped Allow in the system dialog) | `Ok 200` (server saw 192.168.0.39) |
+| Control: LAN address from the phone's adb shell (`nc`) | answered, so the path and firewall were open while the app timed out |
+
+Other things seen in the session:
+
+- The first run froze the screen: the app tried to draw a row holding 200,000 thread
+  names. An app bug, fixed (rows now show counts, capped at 600 characters). It is how
+  the per-callback thread behaviour was noticed.
+- `adb pair` to the phone's Tailscale address failed ("protocol fault"); pairing and
+  connecting on its LAN address, found by `adb mdns services`, worked.
+- 16 KB: the owner chose on 2026-12-07 not to try a second emulator image. Alignment is
+  verified statically; no run on a 16 KB system was observed.
+- Not observed: a MagicDNS name instead of the 100.x address; mobile data with Wi-Fi
+  off; a minified release build.
+
+Cleaned up: app uninstalled from the phone, adb disconnected, test server stopped,
+emulator package removed. `~/Android/Sdk` (2.7 GB) stays for `android-skeleton`.
+
+All acceptance checks above **Close-out** are done.
 
 ## Next step
 
-Start `android/spike/server.py 8787 100.86.205.45 192.168.0.141` in the background, ask
-the owner to pair wireless debugging (Phone session steps 1 and 2), `adb install` the
-debug APK, and run the checks with
-`adb shell am start -n dev.beaw.hoard.spike/.MainActivity --ez run true`, reading
-`adb logcat -s HoardSpike`.
+Write the findings into `android.md` and `core.md` (Plan step 8), then `finish-slice`.

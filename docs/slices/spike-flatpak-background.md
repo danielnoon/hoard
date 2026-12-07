@@ -107,10 +107,17 @@ window closed the spike was listed in Background Apps. The owner's Pixel
 (100.95.194.119) got the child's response on 100.86.205.45:47800 while windowless.
 Relaunching activated the same instance (app pid 2 in the sandbox, `activate #2`). The
 app runs as pid 2 under bwrap as pid 1, child pid 8. The quit at 22:29:36 came while the
-window was open, so the Background Apps close button is still untested.
+window was open, so the close button was tested again: at 22:31:16, windowless, the
+owner pressed close in Background Apps; the log shows `quit action activated`, the child
+got SIGTERM and exited, the app shut down. Afterwards `flatpak ps` had no spike instance,
+nothing listened on 47800, and the monitor's `BackgroundApps` no longer listed it. The
+Shell took the `quit` action path, not a kill.
+
+Run B: permission set to `no` with `flatpak permission-set background background
+dev.beaw.HoardSpike no`.
 
 ## Next step
 
-Owner: launch, close the window, press the close button in Background Apps; then set the
-permission to `no` and do run B. Read the log, `flatpak ps`, the monitor property and
+Owner: launch, close the window, wait 30 s or more, report Background Apps and anything
+else seen. Read the log, `flatpak ps`, the monitor property and
 port 47800 after each step.

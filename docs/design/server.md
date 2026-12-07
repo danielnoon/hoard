@@ -39,14 +39,171 @@ as new job kinds.
 
 ## Derivatives
 
-- Thumbnails are AVIF, in a small ladder of sizes.
+- Thumbnails are AVIF in two sizes, 256 and 512 pixels on the long edge, never
+  upscaled: 256 for dense grids and lists, 512 for larger and HiDPI tiles. A square crop
+  of a 4:3 photo keeps 192 or 384 pixels on its short edge. The full-screen viewer shows
+  originals, so there is no screen-size preview; one can be added later as its own
+  derivative if viewing huge originals remotely is slow.
+- Thumbnails are encoded with ravif (through `image`, which fixes 8-bit output) at speed
+  8, quality 70, one thread per encode: SSIMULACRA2 63 to 78 on photos, about 44 KiB per
+  item for both sizes ([measurements](#measured-thumbnail-cost),
+  [decision 0011](../decisions/0011-avif-kept-after-measurement.md)). Building rav1e's
+  assembly needs `nasm`; without it encoding is 2.5× slower.
 - Still images are decoded by Rust image crates; HEIC is an optional build feature.
 - Video and audio are probed, and poster frames extracted, by spawning `ffprobe` and
   `ffmpeg`.
 - Embedded metadata (EXIF, XMP, audio tags) is read in-process and mapped onto built-in
   fields.
 
-**Open:** the size ladder, and the format of short video previews.
+**Open:** the format of short video previews.
+
+### Measured thumbnail cost
+
+Measured on 2026-12-06 by the throwaway `spike-avif-throughput` benchmark, on the
+owner's desktop: AMD Ryzen 5 5600X (6 cores, 12 threads), 32 GB, Bazzite, in the Ubuntu
+26.10 dev container, Rust 1.100.1, default release profile for the default x86-64
+target (no `target-cpu=native`). Stack: image 0.25.10, whose AVIF encoder is ravif
+0.13.0 over rav1e 0.8.1 with its assembly built (the `nasm` feature), 8-bit 4:4:4;
+fast_image_resize 6.2.0, Lanczos3; lossy WebP from libwebp through libwebp-sys 0.14.5
+at method 4, alpha lossless (libwebp's default). Quality is scored with SSIMULACRA2
+(ssimulacra2 0.5.1) against the resized source, alpha composited over mid grey, which
+hides some alpha errors; about 90 is visually lossless, 70 high, 50 medium. The
+benchmark, its raw results and the list of sources are in commit `98c6c31`
+(`spikes/avif-throughput/`), deleted in the commit after it.
+
+Sources were eight CC0 files from Wikimedia Commons, read into memory first so disk is
+not counted: a 1280×960 JPEG, JPEGs of 12, 24 and 45 MP, a 31 MP PNG photo with
+transparency, a 1.4 MP PNG with transparency, a 2438×1254 PNG screenshot and a 4020×1601
+PNG logo with transparency. Each timing is the median of up to five runs, one thread per
+encode. For images with transparency ravif encodes the colour and alpha planes at the
+same time, so those encodes can use two threads and their times understate CPU cost. The
+desktop was in use during the runs (load average 2 to 10). Encode times repeated within
+about 4 % between runs; decode and especially resize times were noisier.
+
+**Decode and resize, per source (ms).** Resize is to one long edge from the full decode;
+the range covers all target sizes and two runs.
+
+| Source | Decode | Resize |
+|---|---|---|
+| 1280×960 JPEG | 6 | 1–3 |
+| 12 MP JPEG | 80 | 8–15 |
+| 24 MP JPEG | 159 | 20–28 |
+| 45 MP JPEG | 598 | 26–118 (the same cell measured 49 and 118) |
+| 31 MP PNG, transparency | 188 | 115–138 |
+| 1.4 MP PNG, transparency | 6 | 2–3 |
+| Screenshot PNG | 9 | 3–16 |
+| Logo PNG, transparency | 25 | 10–17 |
+
+**Per source, AVIF s8 q70 (the chosen setting), 256 / 512 px.** WebP bytes are
+interpolated to the AVIF thumbnail's SSIMULACRA2 score.
+
+| Source | Encode ms | KiB | SSIMULACRA2 | AVIF ÷ WebP bytes |
+|---|---|---|---|---|
+| 1280×960 JPEG | 59 / 208 | 16.9 / 50.3 | 73.8 / 72.6 | 0.69 / 0.83 |
+| 12 MP JPEG | 44 / 166 | 8.8 / 35.1 | 68.0 / 64.9 | 0.94 / 0.93 |
+| 24 MP JPEG | 39 / 135 | 6.9 / 21.6 | 77.6 / 74.8 | 1.03 / 0.96 |
+| 45 MP JPEG | 48 / 171 | 7.5 / 28.7 | 66.5 / 63.0 | 0.91 / 0.94 |
+| 31 MP PNG, transparency | 55 / 163 | 11.6 / 27.5 | 76.8 / 73.8 | 0.71 / 0.69 |
+| 1.4 MP PNG, transparency | 35 / 239 | 13.0 / 38.1 | 85.3 / 86.2 | 0.67 / 0.65 |
+| Screenshot PNG | 52 / 89 | 3.1 / 10.3 | 79.0 / 80.0 | 1.11 / 1.11 |
+| Logo PNG, transparency | 25 / 69 | 5.0 / 10.1 | 84.0 / 86.5 | below WebP's range / 0.57 |
+
+At q60 the photos score 4 to 8 points lower (12 MP: 61.7 / 57.0; 45 MP: 59.0 / 54.7).
+Every source at every size and setting is in the raw results.
+
+**Encode time (ms) and size (KiB), mean over the sources, by long edge.** AVIF speed is
+rav1e's 0 to 10 (10 fastest); quality is ravif's 1 to 100. Score is the mean
+SSIMULACRA2, which the logo, the small transparent PNG and the screenshot pull up; the
+photos score lower (see above). The 1600 column covers six sources, since the two small
+ones are not upscaled.
+
+| Setting | 256 | 384 | 512 | 768 | 1024 | 1600 | Score at 512 |
+|---|---|---|---|---|---|---|---|
+| AVIF s4 q60 | 72 ms, 7.3 | 133, 13.7 | 220, 21.8 | 444, 42.2 | 772, 68.6 | 1604, 130 | 70.6 |
+| AVIF s4 q80 | 237, 9.8 | 445, 18.7 | 761, 30.0 | 1522, 59.3 | 2671, 96.8 | 5233, 192 | 80.2 |
+| AVIF s6 q50 | 41, 6.3 | 67, 11.6 | 113, 18.4 | 238, 35.4 | 410, 57.2 | 851, 105 | 64.1 |
+| AVIF s6 q60 | 53, 7.5 | 95, 14.2 | 164, 22.5 | 348, 43.7 | 605, 70.7 | 1292, 131 | 70.1 |
+| AVIF s6 q70 | 58, 9.0 | 99, 17.1 | 189, 27.2 | 368, 53.3 | 648, 86.6 | 1358, 164 | 75.3 |
+| AVIF s6 q80 | 66, 10.6 | 105, 20.3 | 183, 32.6 | 390, 64.2 | 681, 104 | 1564, 199 | 79.6 |
+| AVIF s8 q50 | 32, 6.4 | 50, 11.9 | 89, 18.8 | 235, 36.3 | 312, 58.5 | 690, 107 | 64.0 |
+| AVIF s8 q60 | 44, 7.6 | 77, 14.4 | 137, 23.0 | 326, 44.7 | 505, 72.2 | 1121, 133 | 70.0 |
+| AVIF s8 q70 | 44, 9.1 | 82, 17.3 | 155, 27.7 | 308, 54.4 | 537, 88.3 | 1155, 166 | 75.2 |
+| AVIF s8 q80 | 51, 10.7 | 94, 20.6 | 148, 33.1 | 315, 65.4 | 533, 106 | 1168, 201 | 79.7 |
+| AVIF s10 q60 | 16, 9.1 | 25, 17.3 | 41, 27.3 | 82, 52.6 | 139, 84.1 | 312, 152 | 69.3 |
+| AVIF s10 q70 | 16, 10.9 | 27, 20.8 | 43, 32.8 | 84, 63.8 | 145, 102 | 324, 188 | 74.3 |
+| WebP q40 | 4, 9.5 | 9, 18.0 | 13, 28.4 | 27, 54.9 | 46, 88.0 | 141, 154 | 67.4 |
+| WebP q50 | 4, 10.3 | 9, 19.5 | 14, 31.1 | 28, 60.3 | 48, 96.9 | 144, 173 | 71.3 |
+| WebP q60 | 5, 11.0 | 10, 21.1 | 16, 33.7 | 30, 65.9 | 54, 106 | 146, 190 | 74.3 |
+| WebP q75 | 5, 12.3 | 11, 23.6 | 16, 38.1 | 31, 74.8 | 53, 121 | 162, 223 | 78.3 |
+
+Speeds 4, 6, 8 and 10 were each run at qualities 50, 60, 70 and 80, and WebP at 20 to
+90; the rows above are the useful ones. Speed barely changes the score at a given
+quality; it trades time against bytes. Speed 4 at quality 80 is three times slower than
+at 70.
+
+**AVIF against WebP at the same score.** For each source and size, the WebP size and
+time were interpolated to the AVIF thumbnail's SSIMULACRA2 score; the ratios are means
+over the sources.
+
+| AVIF setting | AVIF bytes ÷ WebP bytes (256 / 512 / 1600) | AVIF time ÷ WebP time |
+|---|---|---|
+| s4 q60 | 0.76 / 0.75 / 0.71 | 15–21× |
+| s6 q60 | 0.79 / 0.79 / 0.74 | 12–16× |
+| s6 q70 | 0.81 / 0.82 / 0.77 | 12–14× |
+| s8 q60 | 0.79 / 0.80 / 0.76 | 10–13× |
+| s8 q70 | 0.82 / 0.84 / 0.79 | 9–11× |
+| s10 q60 | 1.00 / 1.01 / 0.96 | 3–5× |
+
+The saving depends on content: at s8 q70, opaque photos range from 9 % smaller to 3 %
+larger, images with transparency are 29 to 43 % smaller, and the screenshot is 11 %
+larger. Over the library mix below, a 256+512 item is 43.8 KiB in AVIF against 49.7 KiB
+in WebP at the same scores, 12 % smaller. The transparency figures favour AVIF partly
+because its alpha is lossy at the colour quality while libwebp's is lossless. Whether
+4:2:0 chroma, which ravif does not offer, would help photos was not tested.
+
+**Throughput, whole items.** Each item is decoded from memory, resized to each size of
+the ladder and encoded; workers are threads, each taking the next item. Peak memory is
+the process's resident peak, including the sources held in memory (about 88 MB for all
+eight, 10 MB for the 12 MP JPEG alone). Runs lasted 5 to 26 seconds for the two-size
+ladders and 39 to 142 for the three-size one. The load average before each run ranged
+from 1.2 to 6.4, mostly the decaying load of the previous run, so the counts above one
+worker carry more noise than the single-thread timings.
+
+| Ladder, setting | 1 worker | 2 | 4 | 6 | 8 | 12 |
+|---|---|---|---|---|---|---|
+| 256+512, AVIF s6 q60, all eight sources | 2.6 items/s, 416 MB | 4.5, 523 | 7.1, 757 | 7.8, 984 | 10.1, 1185 | 10.9, 1621 |
+| 256+512, AVIF s8 q60, all eight | 2.8, 421 | 5.1, 531 | 8.5, 782 | 10.8, 977 | 11.4, 1213 | 13.0, 1586 |
+| 256+512, WebP q50, all eight | 5.0, 381 | 9.3, 589 | 17.4, 826 | 23.5, 1089 | 25.9, 1482 | 27.9, 1975 |
+| 256+512+1600, AVIF s6 q60, all eight | 0.62, 690 | 0.96, 854 | 1.5, 1175 | 1.6, 1414 | 1.8, 1640 | 2.0, 1862 |
+| 256+512, AVIF s6 q60, 12 MP JPEG only | 3.0, 111 | 5.4, 168 | 9.8, 258 | 12.5, 351 | 13.5, 454 | 15.2, 619 |
+
+- Twelve workers gave 4.2 to 5.1× one worker for AVIF and 5.6× for WebP; six workers
+  gave most of that (4.2× for the 12 MP photo). Why AVIF scaled less was not isolated:
+  the runs were short and shared the machine.
+- Memory per worker is roughly the decoded original: about 45 MB for a 12 MP JPEG and up
+  to about 130 MB for the 31 and 45 MP sources. The encoder's own memory is small.
+- Without rav1e's assembly (a build without `nasm`) AVIF encodes are 2.5× slower and a
+  256+512 item about 2× slower (12 MP photo, s6 q60: 333 ms against 686 ms per item).
+
+**First-time generation, estimated.** Single-thread cost per item, weighted for a
+library of 60 % 12 MP photos, 10 % 24 MP, 5 % 45 MP, 15 % small JPEGs, 5 % screenshots
+and 5 % images with transparency, divided by the speed-up measured with all 12 threads
+busy (4.2 to 5.1×; for the ladder with 1600, 3.3 to 5.1×; WebP measured 5.6×, and 4.2×
+is used as its lower bound). Sources smaller than a ladder size are costed at their
+largest measured size, so the ladder with 1600 is slightly underestimated.
+
+| Ladder, setting | ms per item, one thread | KiB per item | 100k items | 1M items |
+|---|---|---|---|---|
+| 256+512, AVIF s8 q70 (chosen) | 335 | 43.8 | 1.8–2.2 h | 18–22 h |
+| 256+512, AVIF s8 q60 | 319 | 35.5 | 1.7–2.1 h | 17–21 h |
+| 256+512, AVIF s6 q60 | 362 | 35.1 | 2.0–2.4 h | 20–24 h |
+| 384+768, AVIF s8 q60 | 594 | 76.8 | 3.2–3.9 h | 32–39 h |
+| 256+512+1600, AVIF s8 q70 | 1649 | 332 | 9–14 h | 3.7–5.8 days |
+| 256+512, WebP q60 (about the scores of AVIF s8 q70) | 142 | 47.5 | 0.7–0.9 h | 7–9 h |
+
+Video items, ffmpeg poster frames, HEIC, JPEG XL and AVIF originals, reading originals
+from disk and any other machine were not measured; a low-power always-on server would be
+several times slower.
 
 ## HTTP API
 

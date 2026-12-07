@@ -35,8 +35,10 @@ changes one); its code is thrown away.
   CI `android` job builds it, the check verifies 16 KB alignment, and `deny.toml` allows
   UniFFI's MPL-2.0. Follows `spike-android-bindings`.
 - [ ] `spike-grid-100k`: a `GtkGridView` over a sparse model stays smooth at 100k tiles.
-- [ ] `spike-avif-throughput`: measure thumbnail encode time; choose the size ladder and
-  encoder settings. ([decision 0003](decisions/0003-avif-thumbnails.md))
+- [x] `spike-avif-throughput`: measure thumbnail encode time; choose the size ladder and
+  encoder settings. ([decision 0003](decisions/0003-avif-thumbnails.md),
+  [decision 0011](decisions/0011-avif-kept-after-measurement.md), findings in
+  [server.md](design/server.md#measured-thumbnail-cost))
 - [ ] `strings-catalog`: choose the catalog format with the owner; build generation,
   export, apply and the staleness check.
 

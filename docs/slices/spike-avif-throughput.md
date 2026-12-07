@@ -93,8 +93,15 @@ thumbnail size ladder and encoder settings the owner chose from those numbers.
 
 ## State
 
-Benchmark in `spikes/avif-throughput/` builds (release, default target, rav1e assembly
-linked). Single-thread matrix running.
+Measurements done and written into `server.md` § Measured thumbnail cost: the
+single-thread matrix (all four AVIF speeds × four qualities, WebP q20–q90, six long
+edges, eight sources), the throughput sweep (four ladder/setting pairs × 1–12 workers,
+plus a 12 MP-only scaling run) and the build without rav1e assembly. Raw CSV and logs
+are in the session scratchpad only.
+
+Surprises: AVIF beats WebP at the same SSIMULACRA2 score by only ~8–10 % on opaque
+photos (40–50 % on images with transparency); ravif always encodes 4:4:4 at 10 bits.
+Twelve workers give only 4–5× one worker on this 6-core machine.
 
 Test originals, all from Wikimedia Commons, licence as stated on the file page:
 
@@ -111,5 +118,5 @@ Test originals, all from Wikimedia Commons, licence as stated on the file page:
 
 ## Next step
 
-When the matrix finishes, run the throughput sweep (workers 1, 2, 4, 6, 8, 12) for the
-candidate ladders and settings, then the no-assembly comparison.
+Put the format (keep AVIF or not), the ladder and the encoder settings to the owner with
+the numbers; record the answers in `server.md`.

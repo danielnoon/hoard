@@ -165,7 +165,7 @@ fn list_csv<T: std::str::FromStr>(s: &str) -> Vec<T>
 where
     T::Err: std::fmt::Debug,
 {
-    s.split(',').map(|x| x.trim().parse().unwrap()).collect()
+    s.split(',').filter(|x| !x.trim().is_empty()).map(|x| x.trim().parse().unwrap()).collect()
 }
 
 fn env_or(name: &str, default: &str) -> String {

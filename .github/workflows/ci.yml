@@ -14,9 +14,17 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request replaces its running check; every commit on main gets
+# its own run and is never cancelled.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    # Naming the shell makes GitHub run it with `-eo pipefail`, so a failure anywhere in
+    # a pipeline fails the step.
+    shell: bash
 
 jobs:
   changes:
@@ -34,12 +42,14 @@ jobs:
         id: areas
         run: |
           if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
-            git diff --name-only HEAD^1 HEAD \
+            # --no-renames lists both ends of a move; quotePath=false keeps non-ASCII
+            # paths readable by the script.
+            git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD \
               | .github/scripts/changed-areas.sh \
               | tee -a "$GITHUB_OUTPUT"
           else
             # On main, run everything.
-            echo "android=true" | tee -a "$GITHUB_OUTPUT"
+            .github/scripts/changed-areas.sh --all | tee -a "$GITHUB_OUTPUT"
           fi
 
   check:
@@ -69,7 +79,8 @@ jobs:
 
   android:
     needs: changes
-    if: needs.changes.outputs.android == 'true'
+    # Runs unless `changes` said no, so a missing answer errs towards running.
+    if: needs.changes.outputs.android != 'false'
     runs-on: ubuntu-latest
     steps:
       # Placeholder until the Android project exists (roadmap: spike-android-bindings).

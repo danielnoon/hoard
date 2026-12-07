@@ -1,2 +1,4 @@
 [alias]
-xtask = "run --quiet --package xtask --"
+# --locked: building xtask must not quietly rewrite a stale Cargo.lock before the
+# check looks at it.
+xtask = "run --quiet --locked --package xtask --"

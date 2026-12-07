@@ -50,6 +50,9 @@ at the first failure.
 | `slices` | `docs/slices/` holds no files |
 
 - `--skip <step>` leaves a step out and may be repeated.
+- The `cargo xtask` alias builds with `--locked`, as do the steps, so a `Cargo.lock`
+  that does not match the manifests fails the check. After changing a dependency, run
+  `cargo check` once to update the lock file.
 - The `slices` step is enforced when the checked-out branch is `main` or when
   `--for-main` is given. On a slice branch without the flag it reports itself skipped,
   because the slice file is meant to exist there. Run `cargo xtask check --for-main`
@@ -86,10 +89,11 @@ to it when bumping either.
 A change triggers the `android` job when it touches `android/`, a crate the app
 compiles (`hoard-core`, `hoard-api`, `hoard-query`), the root Cargo files, the toolchain
 pin, `.cargo/` or `.github/`. A server-only or GNOME-only change does not. On `main`
-every job runs.
+every job runs: the script is called with `--all`.
 
-A new optional job gets a new output in `changed-areas.sh`, an `if:` on the job, and a
-place in the `needs:` list of `ci`. Jobs are never filtered with the workflow-level
+A new optional job gets a new output in `changed-areas.sh`, a matching output on the
+`changes` job, an `if:` on the new job that skips it only when the output is `false`,
+and a place in the `needs:` list of `ci`. Jobs are never filtered with the workflow-level
 `paths:` trigger: a workflow skipped that way reports nothing, and a required check
 that reports nothing blocks the merge.
 

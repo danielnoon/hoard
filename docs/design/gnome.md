@@ -7,7 +7,8 @@ GNOME Human Interface Guidelines. Application ID `dev.beaw.Hoard`.
 
 One Flatpak contains the app and the `hoard-server` binary. Nothing is installed on the
 host, which matters on an immutable system like Bazzite. The Flatpak needs network
-access so the server can listen for other devices.
+access so the server can listen for other devices. It is built in CI
+([tooling.md](tooling.md#build-environment)).
 
 ## The bundled server's lifetime
 

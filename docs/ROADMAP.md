@@ -49,8 +49,9 @@ over the core. Areas, to be cut into slices when M0 ends:
 
 ## M2: Basic clients
 
-- GNOME: supervise the bundled server, browse the grid, view images, video and audio,
-  add files.
+- GNOME: the Flatpak and its CI build
+  ([decision 0009](decisions/0009-flatpak-built-in-ci.md)); supervise the bundled
+  server, browse the grid, view images, video and audio, add files.
 - Android: pair with a server, browse, search, view.
 
 ## M3: GNOME complete

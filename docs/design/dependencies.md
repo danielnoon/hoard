@@ -70,6 +70,7 @@ Build and CI tools. None of these ships in Hoard. How they are used:
 | CI: build cache | Swatinem/rust-cache | v2.9.3 | The usual Rust cache action. LGPL-3.0 itself, run as a separate program |
 | CI: checkout | actions/checkout | v7.0.1 | GitHub's own |
 | CI: path filters | A shell script over `git diff` | | No third-party action for a dozen lines |
+| CI: Flatpak build | flatpak/flatpak-github-actions (`flatpak-builder`), in `ghcr.io/flathub-infra/flatpak-github-actions:gnome-51` | v6.8 (commit `79327416`, 2026-08-30) | Owner's choice, 2026-12-06. The Flatpak project's own action; MIT. Added to CI by the first slice that packages the GNOME app ([decision 0009](../decisions/0009-flatpak-built-in-ci.md)) |
 
 ## Ruled out
 

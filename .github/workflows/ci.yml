@@ -1,0 +1,104 @@
+# Everything `cargo xtask check` runs, on every pull request and on every push to main.
+# Design: docs/design/tooling.md.
+#
+# The job named `ci` is the one check branch protection requires. It runs last, always,
+# and fails if any other job failed. Jobs that a change cannot affect are skipped by the
+# `changes` job, and a skipped job counts as passing.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push to a pull request replaces its running check; every commit on main gets
+# its own run and is never cancelled.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    # Naming the shell makes GitHub run it with `-eo pipefail`, so a failure anywhere in
+    # a pipeline fails the step.
+    shell: bash
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      android: ${{ steps.areas.outputs.android }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # A pull request is checked out as its merge commit, whose first parent is
+          # the tip of main. Two commits are enough to diff against it.
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Decide which areas changed
+        id: areas
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            # --no-renames lists both ends of a move; quotePath=false keeps non-ASCII
+            # paths readable by the script.
+            git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD \
+              | .github/scripts/changed-areas.sh \
+              | tee -a "$GITHUB_OUTPUT"
+          else
+            # On main, run everything.
+            .github/scripts/changed-areas.sh --all | tee -a "$GITHUB_OUTPUT"
+          fi
+
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain pinned in rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # The licences step runs in its own job below.
+      - run: cargo xtask check --for-main --skip licences
+
+  licences:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The same check as the `licences` step of `cargo xtask check`, against the same
+      # deny.toml: `cargo deny --all-features check licenses`.
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check
+          command-arguments: licenses
+
+  android:
+    needs: changes
+    # Runs unless `changes` said no, so a missing answer errs towards running.
+    if: needs.changes.outputs.android != 'false'
+    runs-on: ubuntu-latest
+    steps:
+      # Placeholder until the Android project exists (roadmap: spike-android-bindings).
+      - run: echo "No Android project yet; nothing to build."
+
+  ci:
+    if: always()
+    needs: [changes, check, licences, android]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail unless every job passed or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "job results: $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success | skipped) ;;
+              *) exit 1 ;;
+            esac
+          done

@@ -48,3 +48,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0004](0004-tus-uploads.md) | Uploads use the tus protocol, implemented in-house | Accepted |
 | [0005](0005-platform-http-behind-a-trait.md) | The core's HTTP is supplied by each platform | Accepted |
 | [0006](0006-multi-file-items.md) | An item is pages, versions and attachments | Accepted |
+| [0007](0007-merge-commits.md) | Pull requests land as merge commits | Accepted |

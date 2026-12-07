@@ -1,0 +1,187 @@
+//! `cargo xtask check`: everything CI runs, in one command.
+
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use clap::{Args, ValueEnum};
+
+use crate::slices;
+
+/// The version of cargo-deny the project is checked with.
+const CARGO_DENY_VERSION: &str = "0.22.3";
+
+#[derive(Args)]
+pub struct CheckArgs {
+    /// Apply the rules for `main` whatever branch is checked out: `docs/slices/` must
+    /// hold no files. CI passes this; so does a slice just before its pull request.
+    #[arg(long)]
+    for_main: bool,
+
+    /// Leave a step out. May be given more than once.
+    #[arg(long, value_name = "STEP")]
+    skip: Vec<Step>,
+}
+
+/// One step of the check, in the order they run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum Step {
+    /// Formatting: `cargo fmt --all --check`
+    Fmt,
+    /// Lints, warnings as errors: `cargo clippy`
+    Clippy,
+    /// Tests: `cargo test`
+    Test,
+    /// Dependency licences: `cargo deny --all-features check licenses`
+    Licences,
+    /// `docs/slices/` holds no files on `main`
+    Slices,
+}
+
+impl Step {
+    const ALL: [Step; 5] = [
+        Step::Fmt,
+        Step::Clippy,
+        Step::Test,
+        Step::Licences,
+        Step::Slices,
+    ];
+}
+
+impl fmt::Display for Step {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Step::Fmt => "fmt",
+            Step::Clippy => "clippy",
+            Step::Test => "test",
+            Step::Licences => "licences",
+            Step::Slices => "slices",
+        })
+    }
+}
+
+/// How a step ended when it did not fail.
+enum Outcome {
+    Passed,
+    Skipped(String),
+}
+
+/// Runs the steps in order and stops at the first failure.
+pub fn run(args: &CheckArgs) -> Result<(), String> {
+    let root = workspace_root();
+    for step in Step::ALL {
+        eprintln!("==> {step}");
+        let outcome = if args.skip.contains(&step) {
+            Outcome::Skipped("left out with --skip".to_owned())
+        } else {
+            run_step(step, &root, args.for_main).map_err(|error| format!("{step}: {error}"))?
+        };
+        match outcome {
+            Outcome::Passed => eprintln!("    {step}: passed"),
+            Outcome::Skipped(why) => eprintln!("    {step}: skipped ({why})"),
+        }
+    }
+    eprintln!("check: passed");
+    Ok(())
+}
+
+fn run_step(step: Step, root: &Path, for_main: bool) -> Result<Outcome, String> {
+    match step {
+        Step::Fmt => cargo(root, &["fmt", "--all", "--check"]),
+        Step::Clippy => cargo(
+            root,
+            &[
+                "clippy",
+                "--workspace",
+                "--all-targets",
+                "--locked",
+                "--",
+                "-D",
+                "warnings",
+            ],
+        ),
+        Step::Test => cargo(root, &["test", "--workspace", "--locked"]),
+        Step::Licences => licences(root),
+        Step::Slices => slices_step(root, for_main),
+    }
+}
+
+/// The repository root: the directory above this crate's manifest.
+fn workspace_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the xtask crate sits one level below the workspace root")
+        .to_path_buf()
+}
+
+fn cargo_command(root: &Path) -> Command {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let mut command = Command::new(cargo);
+    command.current_dir(root);
+    command
+}
+
+fn cargo(root: &Path, args: &[&str]) -> Result<Outcome, String> {
+    eprintln!("    cargo {}", args.join(" "));
+    let status = cargo_command(root)
+        .args(args)
+        .status()
+        .map_err(|error| format!("could not run cargo: {error}"))?;
+    if status.success() {
+        Ok(Outcome::Passed)
+    } else {
+        Err(format!("`cargo {}` failed ({status})", args.join(" ")))
+    }
+}
+
+fn licences(root: &Path) -> Result<Outcome, String> {
+    let installed = cargo_command(root)
+        .args(["deny", "--version"])
+        .output()
+        .is_ok_and(|output| output.status.success());
+    if !installed {
+        return Err(format!(
+            "cargo-deny is not installed; install it with \
+             `cargo install --locked cargo-deny@{CARGO_DENY_VERSION}`"
+        ));
+    }
+    cargo(root, &["deny", "--all-features", "check", "licenses"])
+}
+
+fn slices_step(root: &Path, for_main: bool) -> Result<Outcome, String> {
+    let branch = current_branch(root);
+    if !slices::enforced(for_main, branch.as_deref()) {
+        return Ok(Outcome::Skipped(
+            "not on main; CI enforces it with --for-main".to_owned(),
+        ));
+    }
+    let stray = slices::stray_files(&root.join("docs").join("slices"))
+        .map_err(|error| format!("could not read docs/slices: {error}"))?;
+    if stray.is_empty() {
+        return Ok(Outcome::Passed);
+    }
+    let mut message = String::from(
+        "docs/slices/ must hold no files on main; delete each slice file before its \
+         slice merges:",
+    );
+    for path in &stray {
+        let shown = path.strip_prefix(root).unwrap_or(path);
+        message.push_str(&format!("\n      {}", shown.display()));
+    }
+    Err(message)
+}
+
+/// The checked-out branch, or `None` on a detached head or outside a git checkout.
+fn current_branch(root: &Path) -> Option<String> {
+    let output = Command::new("git")
+        .current_dir(root)
+        .args(["branch", "--show-current"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let branch = String::from_utf8(output.stdout).ok()?;
+    let branch = branch.trim();
+    (!branch.is_empty()).then(|| branch.to_owned())
+}

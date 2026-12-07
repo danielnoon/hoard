@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The server is reached at an address the user types, often plain HTTP on a tailnet,
+     so cleartext is permitted for every host. `android:usesCleartextTraffic` is not
+     used: it is deprecated and ignored for apps targeting API 38 and later. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

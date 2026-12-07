@@ -23,15 +23,15 @@ in **State** with its date before it goes into a design file.
 
 Build:
 
-- [ ] `./gradlew :app:assembleDebug` in `android/`, from a clean tree, produces an APK
+- [x] `./gradlew :app:assembleDebug` in `android/`, from a clean tree, produces an APK
   holding `lib/arm64-v8a/libhoard_spike.so` and the generated Kotlin bindings. The only
   Gradle plugins applied are `com.android.application` and
   `org.jetbrains.kotlin.plugin.compose`; the Rust build and the binding generator run in
   tasks written in the build file.
-- [ ] A second `./gradlew :app:assembleDebug` with nothing changed reports the Rust and
+- [x] A second `./gradlew :app:assembleDebug` with nothing changed reports the Rust and
   bindgen tasks `UP-TO-DATE`, and touching a `.rs` file reruns them. If not achievable,
   the reason is recorded.
-- [ ] The same library builds with no cargo-ndk, using only cargo's linker environment
+- [x] The same library builds with no cargo-ndk, using only cargo's linker environment
   variables, or the failure is recorded. The finding says whether cargo-ndk earns its
   place.
 
@@ -109,7 +109,7 @@ the root workspace, `Cargo.lock` and `cargo xtask check` are untouched, and
 1. **Toolchain in the container** (owner approved each; nothing on the host image):
    `sudo apt install openjdk-21-jdk-headless`; Android command-line tools unpacked to
    `~/Android/Sdk/cmdline-tools/latest`; licences accepted on the owner's behalf
-   (authorised 2026-12-06) for `platform-tools`, `platforms;android-37.0`,
+   (authorised 2026-12-06) for `platform-tools`, `platforms;android-37.2`,
    `build-tools;37.0.0`, `ndk;30.0.16248370`; `rustup target add aarch64-linux-android`;
    `cargo install --locked cargo-ndk@4.1.2`; Gradle 9.9.3 fetched once to generate the
    wrapper, pinned with its SHA-256.
@@ -238,13 +238,69 @@ when the phone reports 4 KB pages.
 
 ## State
 
-2026-12-06: worktree and branch created; design files read; versions checked against
-crates.io, Maven Central, Google Maven, Gradle's version service and the SDK repository;
-every dependency and tool put to the owner and chosen (table above). The container has
-no JDK, SDK, NDK, Gradle or cargo-ndk yet; it has sudo, KVM, and the host's network
-(`tailscale0` 100.86.205.45, LAN 192.168.0.141). No code written.
+2026-12-06, before the phone session. Toolchain installed in the container (JDK 21 by
+apt; SDK at `~/Android/Sdk` with platform-tools 37.0.3, platform 37.2, build-tools
+37.0.0, NDK r30; Rust targets `aarch64-linux-android` and `x86_64-linux-android`;
+cargo-ndk 4.1.2). The spike is written and builds: `android/` (Gradle project),
+`android/spike/` (Rust workspace, `server.py`, `check-16kb.sh`). 22 Rust tests pass
+(`cargo test` in `android/spike`). Environment needed for every Gradle run in this
+container: `ANDROID_HOME=$HOME/Android/Sdk` and
+`JAVA_TOOL_OPTIONS=-XX:-UseContainerSupport` (see the first finding).
+
+Observed so far (to be written into the design files in step 8):
+
+- **Build passes** with Gradle 9.9.3, AGP 9.5.3, Kotlin 2.4.21, Compose BOM 2026.12.00,
+  JDK 21: no warnings, no fallback needed. `./gradlew :app:assembleDebug` builds the
+  Rust library and the bindings; plugins applied are only the Android application
+  plugin and the Compose compiler plugin.
+- **This container only:** the JVM prints a cgroup warning on stdout here, and AGP's
+  JDK-image step parses `jlink --version` output and fails on it ("Could not determine
+  Java version"). `JAVA_TOOL_OPTIONS=-XX:-UseContainerSupport` silences it. Not a
+  project problem; goes into tooling.md as a note on the build environment.
+- **Compose BOM 2026.12.00 (Compose 1.13.1) needs compileSdk 37.1 or later.** Platform
+  `android-37.0` was swapped for `android-37.2`
+  (`compileSdk { version = release(37) { minorApiLevel = 2 } }`). The owner approved
+  "platform 37"; this is a different minor of it and they are to be told.
+- **Up-to-date checks work:** second build reports `cargoNdkDebug` and
+  `uniffiBindgenDebug` `UP-TO-DATE`; appending a line to a `.rs` file reruns both.
+  Configuration cache is on and reused.
+- **The binding generator needs an unstripped library.** With `strip = true` in the
+  cargo release profile it reports "No UniFFI metadata found". Cargo must not strip; AGP
+  strips the packaged copy itself.
+- **Library mode against the arm64 `.so` works on the x86_64 host**, and the output is
+  byte-identical whichever build produced the library. `generate src:<crate>` (new in
+  0.33, no build needed) gives the same API but omits the checksum verification that
+  library mode generates, so library mode is the one to use.
+- **cargo-ndk 4.1.2 works with NDK r30 and Rust 1.100.1.** Without it, one variable is
+  enough for this pure-Rust crate:
+  `CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=<ndk>/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android31-clang`
+  with `cargo build --target aarch64-linux-android`: same size, same `NEEDED` list, same
+  alignment, identical bindings. cargo-ndk adds the `jniLibs/<abi>/` copy, the
+  multi-ABI loop and the `CC`/`AR` variables a crate with C code would need.
+- **16 KB, static:** `zipalign -c -P 16 -v 4` passes; all three arm64 libraries in the
+  APK have `LOAD` alignment 0x4000: `libhoard_spike.so` (no linker flags added),
+  JNA 5.19.1's `libjnidispatch.so`, and Compose's `libandroidx.graphics.path.so`.
+  AGP reports it cannot strip `libjnidispatch.so` and packages it as is.
+- **UniFFI 0.33.0 shape findings from compiling:**
+  - A Kotlin-implemented trait's async method cannot return `Arc<dyn OtherTrait>`
+    directly: "implementation of `FfiConverterArc` is not general enough". Returning a
+    record that holds the `Arc<dyn OtherTrait>` compiles.
+  - A trait method named `close` (or `destroy`) collides with the `AutoCloseable` class
+    generated for the trait: "Conflicting overloads". Named `release` instead.
+  - An error variant field named `message` shadows `Throwable.message` in Kotlin, which
+    then reads `message=...`. Named `detail` instead.
+  - An error enum can be passed as a value (`Option<HttpError>` arrives as
+    `HttpException?`).
+  - The generated code imports `androidx.annotation` and launches Kotlin
+    implementations of async trait methods on `GlobalScope`.
+
+Acceptance checks done: the three **Build** checks and the static half of the 16 KB
+check. Everything marked **phone** is still to do.
 
 ## Next step
 
-Get the owner's approval of this plan and the 16 KB emulator answer, then start Plan
-step 1 (install the toolchain in the container).
+Start `android/spike/server.py 8787 100.86.205.45 192.168.0.141` in the background, ask
+the owner to pair wireless debugging (Phone session steps 1 and 2), `adb install` the
+debug APK, and run the checks with
+`adb shell am start -n dev.beaw.hoard.spike/.MainActivity --ez run true`, reading
+`adb logcat -s HoardSpike`.

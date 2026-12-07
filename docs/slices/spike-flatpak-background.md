@@ -18,25 +18,25 @@ as decision 0002 assumes.
 Each is answered by the owner running the spike Flatpak on the host and reporting what
 they saw; the answer, with its date, goes into `gnome.md`.
 
-- [ ] **Background Apps:** with the window closed and the child running, the spike
+- [x] **Background Apps:** with the window closed and the child running, the spike
   appears in GNOME's Background Apps list (Quick Settings), or the owner reports that it
   does not.
-- [ ] **Stop:** pressing its close button in Background Apps ends the app process and the
+- [x] **Stop:** pressing its close button in Background Apps ends the app process and the
   child; `flatpak ps` shows no instance and nothing answers on port 47800 afterwards. The
   spike's log says which path stopped it (the app's `quit` action, or a kill).
-- [ ] **Reattach:** launching the spike again while it runs windowless brings back the
+- [x] **Reattach:** launching the spike again while it runs windowless brings back the
   same instance's window (same process ids shown in the window and the log) and
   `flatpak ps` shows one instance.
-- [ ] **Tailscale:** another device on the owner's tailnet gets the child's response from
+- [x] **Tailscale:** another device on the owner's tailnet gets the child's response from
   `http://<bazzite-tailscale-address>:47800/`, or the owner reports the failure and
   which firewall zone `tailscale0` is in.
-- [ ] **Refusal:** with the background permission refused (through the portal's dialog if
+- [x] **Refusal:** with the background permission refused (through the portal's dialog if
   one appears, otherwise set with `flatpak permission-set`), the owner reports what the
   portal returned to the app, whether the app still appears in Background Apps once its
   window closes, and whether anything kills it.
-- [ ] Every answer above is written into `gnome.md` with the date; if any contradicts
+- [x] Every answer above is written into `gnome.md` with the date; if any contradicts
   decision 0002, the `pivot` skill has been run.
-- [ ] The spike's code is deleted from the branch before the pull request.
+- [x] The spike's code is deleted from the branch before the pull request.
 
 ## Out of scope
 

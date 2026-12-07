@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Hoard Spike
-Comment=Throwaway test of running windowless with a child server
-Exec=hoard-spike
-Icon=dev.beaw.HoardSpike
-Terminal=false
-Categories=Utility;
-StartupNotify=true

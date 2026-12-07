@@ -89,8 +89,18 @@ they saw; the answer, with its date, goes into `gnome.md`.
 
 ## State
 
-Plan approved; decision 0009 recorded. Writing the spike.
+Plan approved; decision 0009 recorded. Spike written and built on the host on
+2026-12-06 with `org.flatpak.Builder` (build dir `~/.cache/hoard-spike-build`), installed
+as user Flatpak `dev.beaw.HoardSpike`. Host facts read the same day: GNOME Shell 51.1,
+Bazzite 45; Tailscale address 100.86.205.45; `tailscale0` has no firewall zone of its
+own, so it falls to the default `FedoraWorkstation`, which admits TCP 1025-65535. The
+Background Apps list can be read from the session through `distrobox-host-exec gdbus
+call --session --dest org.freedesktop.background.Monitor --object-path
+/org/freedesktop/background/monitor --method org.freedesktop.DBus.Properties.Get
+org.freedesktop.background.Monitor BackgroundApps`. The spike logs to
+`~/.var/app/dev.beaw.HoardSpike/data/spike.log`.
 
 ## Next step
 
-Write `spikes/flatpak-background/` (app, child, manifest, desktop file, icon).
+The owner runs the checklist (run A with the permission granted, run B refused); read
+the log, `flatpak ps`, the monitor property and port 47800 after each step.

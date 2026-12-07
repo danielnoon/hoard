@@ -55,7 +55,8 @@ then fails with "Could not determine Java version". Setting
 2026-12-06 with OpenJDK 21.0.13; it is a property of that sandbox, not of the project.
 
 An APK reaches the owner's phone with `adb` over wireless debugging, from the container,
-which shares the host's network.
+which shares the host's network. Pair and connect on the phone's LAN address, which
+`adb mdns services` lists; pairing on its Tailscale address failed on 2026-12-07.
 
 ### Flatpak
 

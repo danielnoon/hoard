@@ -75,10 +75,10 @@ Platform:
 
 Close-out:
 
-- [ ] Every item above has a dated finding in `android.md` or `core.md`;
+- [x] Every item above has a dated finding in `android.md` or `core.md`;
   `dependencies.md` carries the versions used and the new entries; anything that
   contradicts decision 0005 or a design file went through the `pivot` skill.
-- [ ] The roadmap has the `android-skeleton` slice with a pointer to the commit that
+- [x] The roadmap has the `android-skeleton` slice with a pointer to the commit that
   holds the spike's code, and this slice's box is ticked.
 - [ ] The spike's code and this file are deleted, and `cargo xtask check --for-main`
   passes.
@@ -350,4 +350,9 @@ All acceptance checks above **Close-out** are done.
 
 ## Next step
 
-Write the findings into `android.md` and `core.md` (Plan step 8), then `finish-slice`.
+2026-12-07: the findings are written (`core.md`, `android.md`, `tooling.md`,
+`dependencies.md`, decisions 0012 and 0013, the roadmap, the open-questions table) and
+`main` is merged in. What remains is `finish-slice`: independent review on Fable, delete
+`android/` except `README.md` (restore it from `main` and point it at
+`android-skeleton`) and this file, `cargo xtask check --for-main`, pull request. The
+spike's code stays reachable in commit `5287c43`.

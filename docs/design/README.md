@@ -39,3 +39,4 @@ Resolve each in the slice named, by asking the owner.
 | Add-by-URL fetch limits (size, private addresses) | URL ingest slice ([server.md](server.md#ingest)) |
 | How a re-added file that matches a trashed item behaves | Ingest pipeline ([data-model.md](data-model.md#duplicates)) |
 | Keeping the Flatpak SDK's Rust compatible with the pinned toolchain | GNOME packaging slice ([tooling.md](tooling.md#build-environment)) |
+| R8 keep rules for JNA and the generated bindings; a run on a 16 KB system; which ABIs ship | First Android release build ([android.md](android.md#open)) |

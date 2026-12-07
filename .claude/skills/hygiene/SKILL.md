@@ -1,0 +1,61 @@
+---
+name: hygiene
+description: Run a hygiene pass over the Hoard repository, pruning stale branches, issues and documents and checking design files against the code. Use when a milestone's last slice has merged or the owner asks for cleanup.
+---
+
+# Hygiene
+
+A maintenance pass that keeps the repository cheap to load into a fresh session. Do it
+as its own slice so the changes are reviewed. Work through every step and report the
+result of each.
+
+## 1. Branches and worktrees
+
+List `slice/*` branches and worktrees. Remove those already merged. For each unmerged
+one, read its slice file and report its state and age to the owner for a keep or drop
+decision.
+
+## 2. Slice files
+
+`docs/slices/` on `main` holds no files. Any found there is a slice that merged without
+closing out: move what matters into design files or issues, then delete it.
+
+## 3. Issues
+
+Go through every open issue. Close those that are done or overtaken, merge duplicates,
+and flag any that should become slices in the next milestone.
+
+## 4. Design drift
+
+For each file under `docs/design/`, dispatch a read-only subagent with that one file
+and the code area it describes, asking for every statement the code contradicts and
+every significant behaviour the file omits. Fix the document, or file an issue when the
+code is what is wrong.
+
+Done when every design file has been compared.
+
+## 5. Decision records
+
+Check that the index in `docs/decisions/README.md` lists every record with its correct
+status, and that no design file contradicts an accepted record.
+
+## 6. Always-loaded text
+
+Reread `CLAUDE.md` line by line. Delete any line that no longer changes what a session
+does, restates something the repository shows on inspection, or has gone stale. Do the
+same for each skill under `.claude/skills/`. Then consolidate the memory directory.
+
+## 7. Dependencies
+
+Compare `docs/design/dependencies.md` against the manifests. Record additions, remove
+what is gone, and note anything that has since been abandoned upstream.
+
+## 8. Roadmap
+
+Collapse the finished milestone to a single line. With the owner, cut the next milestone
+into slices, each with a one-line goal. Leave later milestones coarse.
+
+## Report
+
+Tell the owner what was removed, what was fixed, what drift was found, and what needs
+their decision.

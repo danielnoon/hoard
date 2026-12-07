@@ -1,0 +1,68 @@
+# Roadmap
+
+The order of work. This is the only place "what's next" lives.
+
+- Only the current milestone is broken into slices. Later milestones stay coarse until
+  the one before them finishes, so a change of direction has little to invalidate.
+- A box is ticked in the pull request that completes the slice.
+- A slice is **active** or **parked** when a `slice/<slug>` branch exists for it; that is
+  read from git, never written here.
+- Ideas and follow-ups that are not yet slices are GitHub issues.
+
+## M0: Foundations (current)
+
+Prove the risky assumptions and set up the rails before building on them. A spike's
+output is a finding written into the design documents (and a decision record if it
+changes one); its code is thrown away.
+
+- [ ] `repo-scaffold`: GitHub repository, Cargo workspace with empty crates, licences,
+  `cargo xtask check`, CI running it with path filters, branch protection on `main`,
+  a check that `docs/slices/` is empty on `main`.
+- [ ] `spike-flatpak-background`: a windowless app process supervising a child server
+  shows in Background Apps, stops from there, reattaches on relaunch, and its port is
+  reachable from another device over Tailscale on Bazzite.
+  ([decision 0002](decisions/0002-app-supervises-bundled-server.md))
+- [ ] `spike-android-bindings`: a stub core on a real phone through UniFFI: an async
+  call, the HTTP trait implemented with OkHttp, a callback stream, built by a Gradle task
+  with cargo-ndk, 16 KB compliant, reaching a plain-HTTP server over Tailscale.
+  ([decision 0005](decisions/0005-platform-http-behind-a-trait.md))
+- [ ] `spike-grid-100k`: a `GtkGridView` over a sparse model stays smooth at 100k tiles.
+- [ ] `spike-avif-throughput`: measure thumbnail encode time; choose the size ladder and
+  encoder settings. ([decision 0003](decisions/0003-avif-thumbnails.md))
+- [ ] `strings-catalog`: choose the catalog format with the owner; build generation,
+  export, apply and the staleness check.
+
+## M1: Server and core
+
+Everything behind the UI, exercised by tests and a small developer command-line client
+over the core. Areas, to be cut into slices when M0 ends:
+
+- Schema and migrations; blob store.
+- tus uploads and the commit step; ingest jobs (probe, metadata, derivatives).
+- Items and media serving; tags; collections; fields; Inbox; Trash.
+- The query language crate; search execution.
+- Local-socket trust, pairing, device tokens, capabilities, the sensitive filter.
+- The event stream.
+- Core: HTTP trait and API client; view-models for library, item and upload queue.
+
+## M2: Basic clients
+
+- GNOME: supervise the bundled server, browse the grid, view images, video and audio,
+  add files.
+- Android: pair with a server, browse, search, view.
+
+## M3: GNOME complete
+
+Tag editor and tag tree, collections and smart collections, chips builder, selection
+and bulk operations, Inbox and Trash, multi-file items, slideshows, rotate and crop,
+custom fields, users and devices, sharing and pairing, add by URL, export and import,
+wtag import, polish.
+
+## M4: Android parity
+
+Everything the GNOME app does, then polish.
+
+## Later
+
+Standalone server packaging for an always-on machine; web client with passkeys; public
+share links; casting; media analysis; offline pinning.

@@ -1,0 +1,84 @@
+# Dependencies
+
+Which library fills which slot, and why. Versions were checked against crates.io,
+Maven and upstream repositories on **2026-12-06**; re-check before adding each one,
+since this is a record of a decision and not a lock file.
+
+The project is MIT/Apache-2.0. A dependency under GPL or AGPL is not acceptable. LGPL is
+acceptable only when dynamically linked or run as a separate program.
+
+Every significant new dependency is put to the owner as a question with alternatives
+before it is added.
+
+## Server
+
+| Slot | Choice | Version seen | Why |
+|---|---|---|---|
+| HTTP framework | axum, tower-http | 0.8.9, 0.7.1 | Built-in event streams and streaming bodies; tower-http serves files with range requests; largest ecosystem |
+| OpenAPI | utoipa, utoipa-axum | 6.0.0, 0.3.0 | Generated from the shared types; current with axum 0.8 |
+| SQLite | rusqlite (bundled) | 0.43.0 | Bundles SQLite with FTS5; direct control; queries are dynamic so compile-time-checked macros add little |
+| Migrations | rusqlite_migration | 2.9.0 | Pairs with rusqlite |
+| Jobs | Own table and workers | | Enqueue in the same transaction as the change; the one mature crate needs sqlx |
+| Still images | image, fast_image_resize, jxl-oxide | 0.25.10, 6.2.0, 0.12.6 | Mostly pure Rust, easy to build everywhere |
+| AVIF decode | dav1d through the image crate | | Needs the C library |
+| HEIC | libheif-rs, optional feature | 3.0.0 | LGPL C library, dynamically linked, off by default |
+| Thumbnail format | AVIF | | Owner's choice: smallest files. Slower to encode than WebP |
+| Video and audio | Spawn ffmpeg and ffprobe | | No licence entanglement; present in the GNOME 51 Flatpak runtime; distro package in a container |
+| Metadata | nom-exif, lofty; kamadak-exif as fallback | 3.8.0, 0.26.0, 0.6.2 | Pure Rust; covers images, MP4/MOV/MKV and audio tags |
+| Uploads | tus protocol, own implementation | | Owner's choice of an open standard. No Rust server or client crate is mature |
+| Hash | blake3 | 1.8.9 | Much faster than SHA-256 on large files; IDs carry the algorithm |
+| Query parser | Hand-written | | Small grammar; needs tolerant trees and expected-at-cursor sets |
+
+## Core
+
+| Slot | Choice | Version seen | Why |
+|---|---|---|---|
+| Kotlin bindings | UniFFI | 0.33.0 | Mature; async as suspend functions; Kotlin can implement Rust traits. No stream type |
+| HTTP | Platform client behind a trait | | Owner's choice. reqwest 0.13.5 on desktop, OkHttp on Android |
+| Event-stream parsing | A transport-agnostic parser plus own reconnect logic | | The popular reqwest add-on is stuck on reqwest 0.12 |
+
+## GNOME
+
+| Slot | Choice | Version seen | Why |
+|---|---|---|---|
+| Toolkit | gtk4, libadwaita | 0.11.5, 0.9.2 | Tracks GTK 4.24 and libadwaita 1.10; GNOME Platform runtime 51 |
+| Images | glycin | 4.0.5 | Sandboxed; handles GIF, APNG, WebP, AVIF, HEIF, JXL; MPL/LGPL used as a library |
+| Playback | gstreamer-rs, gst-plugin-gtk4 | 0.25.4, 0.15.2 | Custom HTTP headers, seeking, hardware decoding |
+| Background portal | ashpd | 0.14.3 | Request background running and autostart |
+
+## Android
+
+| Slot | Choice | Version seen | Why |
+|---|---|---|---|
+| Rust build | cargo-ndk from a Gradle task | 4.1.2 | No plugin to wait on |
+| Images | Coil 3 | 3.6.3 | Compose-native; auth headers; animated formats; zoom companion (Telephoto 0.19.0) |
+| Playback | AndroidX Media3 | 1.11.1 | Standard; background audio through a media session service |
+| QR scanning | CameraX, zxing-cpp | 1.7.0, 3.2.1 | Open source; no Play Services |
+| Background work | WorkManager | 2.12.0 | Reliable uploads as a foreground data-sync task |
+
+## Ruled out
+
+| What | Why |
+|---|---|
+| jpegxl-rs | GPL-3.0 |
+| `heic` crate | AGPL or commercial |
+| rexiv2 | GPL-3.0, needs C++ exiv2 |
+| Clapper Rust bindings | GPL-3.0 |
+| libvips | Not in the GNOME runtime; would need bundling |
+| Linking ffmpeg libraries | Binding crate is maintenance-only; makes the binary LGPL or GPL |
+| GTK's built-in video widget | No way to add request headers; meant for previews |
+| Turso (Rust SQLite rewrite) | Pre-1.0; no FTS5 |
+| apalis | Its SQLite backend needs sqlx |
+| reqwest-eventsource | Pinned to reqwest 0.12, idle since 2024 |
+| Gobley Gradle plugin | Pinned to UniFFI 0.29, no release in 14 months |
+| Embedding Tailscale in the server | The Rust crates are unfinished or unmaintained |
+| In-app passkeys | See [decision 0001](../decisions/0001-pairing-before-passkeys.md) |
+
+## Facts to keep in mind
+
+- Android blocks plain HTTP by default; the app permits it globally.
+- Play requires 16 KB page-size compliance for native libraries from February 2027.
+- `rustls-platform-verifier` on Android needs a Kotlin helper and a one-time init. This
+  applies only if the core ever uses reqwest on Android.
+- `tailscale serve` can front the server's port for HTTPS but needs HTTPS enabled in the
+  tailnet's admin console and one terminal command on the host.

@@ -1,0 +1,99 @@
+# Overview
+
+Hoard is a self-hosted **collection manager**: a place to gather media you have
+collected (art, reference, memes, clips, downloads), organize it with your own tags and
+collections, and browse, search and view it comfortably from a desktop and a phone.
+
+It is the successor to wtag. Lessons carried over are in
+[`../wtag-learnings.md`](../wtag-learnings.md); no wtag code or structure is reused.
+
+## Shape
+
+- **Server** (`hoard-server`): one Rust binary with an embedded database and a
+  content-addressed file store on local disk. It runs bundled inside the desktop app, or
+  on its own on an always-on machine.
+- **Core** (`hoard-core`): a Rust library shared by every native client. It holds the API
+  client, the query-language parser and the view-model state.
+- **GNOME app**: Rust, GTK4 and libadwaita, shipped as one Flatpak that also contains the
+  server.
+- **Android app**: Kotlin and Jetpack Compose over generated bindings to the core.
+- **Web client**: later. Passkey sign-in arrives with it.
+
+Everything lives in one monorepo under MIT/Apache-2.0. Application ID: `dev.beaw.Hoard`.
+
+## Who it is for
+
+Built for the owner's setup first (Bazzite with GNOME, Android, Tailscale) and published
+as open source as-is. Other people's deployment environments are not a design constraint.
+A handful of trusted users share one library. Sized for 100k to 1M items on one node.
+
+## In v1
+
+- Images, animated images, video and audio as first-class kinds; any other file is stored
+  as an opaque item with a generic icon.
+- Direct play of originals. Thumbnails and previews are generated ahead of time.
+- Adding media graphically: desktop file picker, drag and drop, paste; Android share
+  target and picker; add by direct URL.
+- Tags in a tree, nestable ordered collections, smart collections, typed fields.
+- A query language with AND, OR, NOT and grouping, usable as text or as chips.
+- Selection and bulk operations.
+- Full-screen viewing and slideshows with optional soundtrack.
+- Rotate and crop, saved as an alternate version.
+- Invite-only users with three roles; devices paired by QR or one-time link.
+- Export to a readable folder; import of a wtag library.
+
+## Later, by design
+
+Each of these has a seam but no implementation in v1.
+
+- Web client with passkey sign-in.
+- Public share links (needs the web client).
+- Casting to a TV.
+- Media analysis: near-duplicate detection, suggested tags, search by description. These
+  become extra job types.
+- Read-only offline pinning on the phone.
+- A public-domain deployment with HTTPS in front.
+
+## Out of scope
+
+- Metadata scraping from external databases.
+- Automatic phone backup, timelines, faces, places.
+- Live transcoding.
+- Watched folders. The server owns its store; files enter through the app.
+- Offline editing with later sync.
+
+## Build order
+
+1. Server and core.
+2. Basic GNOME and Android apps: connect and view.
+3. GNOME app complete and polished.
+4. Android app brought to full parity and polished.
+
+Milestones and their slices are in [`../ROADMAP.md`](../ROADMAP.md).
+
+## Glossary
+
+Use these words, with these meanings, in code, API, UI and documents.
+
+| Word | Meaning |
+|---|---|
+| **Library** | Everything one server holds: database, stored files, users and devices. |
+| **Item** | The unit you browse, tag and search. One tile in a grid. Holds one or more files. |
+| **Page** | One step in an item's ordered content. Most items have exactly one. |
+| **Version** | One rendition of a page. A page has one default version and may have alternates. |
+| **Attachment** | A supporting file on an item: subtitles, cover art, lyrics, notes. |
+| **Blob** | Stored bytes, identified by their hash. Pages, versions and attachments point at blobs. |
+| **Kind** | What an item fundamentally is: image, animation, video, audio or other. |
+| **Tag** | A named label in a tree. A tag implies all of its ancestors. |
+| **Alias** | An alternate name that resolves to a tag. |
+| **Collection** | A named, nestable group of items. A **regular** collection is hand-curated and ordered; a **smart** collection is a saved query. |
+| **Field** | A typed piece of metadata on an item, built in or user-defined. |
+| **Inbox** | The state of an item nobody has triaged yet. |
+| **Trash** | Where deleted items wait until an admin purges them. |
+| **Sensitive** | A flag on an item that hides it unless the user is allowed and has opted in on that device. |
+| **User** | A person, with a role. |
+| **Device** | One paired client installation belonging to a user, holding its own token. |
+| **Invite** | A single-use code that creates a user and pairs their first device. |
+| **Derivative** | Anything generated from a blob: thumbnails, previews, extracted metadata. Always disposable. |
+| **Job** | A unit of background work on the server. |
+| **Slice** | A unit of development work: one branch, one session, one pull request. See [`../../CLAUDE.md`](../../CLAUDE.md). |

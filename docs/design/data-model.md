@@ -1,0 +1,104 @@
+# Data model
+
+Words in bold are defined in the [glossary](overview.md#glossary).
+
+## Items and their files
+
+An **item** is the unit of organization. Its content is an ordered list of **pages**.
+Each page has one or more **versions**, exactly one of which is the default. An item also
+has zero or more **attachments**.
+
+```
+Item
+├── pages (ordered)
+│   └── Page
+│       └── versions (one default)
+│           └── Version ──▶ Blob
+└── attachments
+    └── Attachment (subtitles | cover | lyrics | notes | other) ──▶ Blob
+```
+
+- A typical item has one page with one version.
+- An item with several pages opens in a paged viewer. Pages are not items: they carry no
+  tags or fields and never appear in search on their own. To organize things separately,
+  keep them as separate items in an ordered collection.
+- An alternate version is another rendition of the same page: a higher resolution, an
+  edit, another format. Rotate and crop create one.
+- The item's **kind** comes from the default version of its first page.
+- Items have a server-assigned, time-ordered ID. Identity never depends on content,
+  because an item's files can change.
+
+### Adding and reshaping
+
+- Several files added at once become separate items unless the user chooses to add them
+  as one item.
+- Existing items can be combined into one paged item, files can be attached to an item,
+  and pages, versions or attachments can be split back out into their own items.
+
+### Duplicates
+
+A **blob** is identified by the hash of its exact bytes. When an uploaded file's bytes
+already back a page or version of an existing item, no new item is made: the tags and
+collections chosen for the upload are added to the existing item, and the uploader is
+shown that item.
+
+**Open:** what happens when the match is an item in the Trash (offer restore?), and
+whether a match on an attachment counts.
+
+## Tags
+
+- A tag has a name, an optional parent, and any number of **aliases**. Names and aliases
+  share one namespace, compared without regard to case.
+- Single parent only. The structure is a forest.
+- A tag implies its ancestors. This is computed when querying, never copied onto items,
+  so moving a tag takes effect everywhere at once.
+- Tags are entities that items reference. Renaming a tag touches one row.
+- Tagging is recorded as add and remove operations on (item, tag) pairs, with who and
+  when. Two people editing the same item never overwrite each other's tags.
+- Using a name that does not exist creates the tag at the root.
+
+## Collections
+
+- A collection has a name and an optional parent collection.
+- **Regular** collections hold items in a manual order. An item can be in any number of
+  collections.
+- **Smart** collections hold a query and a sort order. Their contents are always the
+  current matches. Items cannot be hand-added and there is no manual order.
+- Saving a search offers both: "Smart Collection" keeps it live, "Regular Collection"
+  copies the current results.
+- A collection can remember slideshow settings.
+
+## Fields
+
+Built-in fields are typed, extracted where possible, and editable where it makes sense.
+User-defined fields are typed and defined by an admin. Any field can be searched, sorted
+and filtered by range.
+
+**Proposed built-in fields:** title, description, source URL, rating, content date
+(extracted from the file or set by hand), added date, added by, changed date, changed
+by, kind, media type, size, width, height, duration, page count.
+
+**Proposed custom field types:** text, number, date, URL, single choice, yes/no.
+
+## State
+
+System state is always a real field. It is never expressed as a tag.
+
+- **Inbox**: new items start in the Inbox and leave it when someone marks them triaged,
+  one at a time or in bulk. "Has no tags" is a separate, searchable condition.
+- **Sensitive**: hidden from everyone who has not been granted and opted in. See
+  [auth.md](auth.md#sensitive-items).
+- **Trash**: deleting moves an item to the Trash. Trashed items are hidden everywhere
+  else and can be restored. Nothing is purged until an admin empties the Trash; only then
+  are blobs with no remaining references removed, by a background job.
+
+## Attribution
+
+Each item records who added it and when, and who last changed it and when. There is no
+change log. Undo is a short-lived client-side action that reverses the last operation,
+including a bulk one.
+
+## Users and devices
+
+Defined in [auth.md](auth.md). Users and devices live in the same database as the
+library so an export can carry them.

@@ -1,0 +1,76 @@
+# Users, devices and access
+
+The aim is the least machinery that is still safe for a handful of trusted people.
+There are no passwords and, in v1, no sign-in screen.
+
+## Users and roles
+
+A user is a person with one of three roles. Roles are bundles of capabilities;
+operations check capabilities, never role names.
+
+| Capability | Viewer | Editor | Admin |
+|---|---|---|---|
+| Browse, search, view, play slideshows | yes | yes | yes |
+| Add items; tag; file into collections; edit fields | | yes | yes |
+| Create tags and collections | | yes | yes |
+| Mark triaged; mark sensitive; move to Trash; restore | | yes | yes |
+| Combine and split items; rotate and crop | | yes | yes |
+| Rename, move, merge or delete tags | | | yes |
+| Define custom fields | | | yes |
+| Empty the Trash | | | yes |
+| Export and import | | | yes |
+| Manage users, invites and devices; server settings | | | yes |
+
+Every user can list and revoke their own devices and add a device for themselves.
+
+## Devices and tokens
+
+A **device** is one paired client installation. It belongs to a user and holds a random
+token, stored hashed on the server and sent as a bearer credential. Tokens do not expire;
+they are revoked. The server records when each device was last seen. Admins can list and
+revoke any device.
+
+## Pairing
+
+Pairing codes are single-use, short-lived, and consumed atomically.
+
+- **Invite (new user):** an admin creates an invite carrying a name and a role, shown as
+  a QR code and a link. Opening it in a client creates the user and pairs that device.
+- **Add a device (existing user):** a signed-in device shows a QR code; the new device
+  scans it and is paired to the same user.
+- The code payload includes the server's address, so nothing is typed.
+
+## Local trust and bootstrap
+
+- The desktop app on the server's own machine connects over a local socket and is
+  trusted as the library's owner (an admin) without pairing.
+- A standalone server's first admin is created by an invite generated on its command
+  line. There is no unauthenticated bootstrap endpoint.
+- The same command-line invite is the recovery path when every device is lost.
+
+## Sensitive items
+
+Two switches, both must be on:
+
+1. An admin grants a user the right to see sensitive items.
+2. That user turns them on for a particular device. Off by default.
+
+The filter is applied by the server to every response, including media bytes and
+thumbnails.
+
+## Network
+
+- Clients reach the server over Tailscale today. A public domain is a possible later
+  deployment.
+- The server speaks plain HTTP and relies on the overlay for encryption. Clients accept
+  HTTP or HTTPS. Putting HTTPS in front is supported, not required.
+- The bundled desktop server accepts only local connections until the user turns on
+  "Share with other devices", which opens the listener and reveals pairing.
+- A client keeps a list of paired servers with one active. On the desktop, the bundled
+  library is the first entry.
+
+## Passkeys, later
+
+Passkeys arrive with the web client, as its sign-in. The ceremony will always run in a
+real browser against the server's own HTTPS hostname; native apps keep using paired
+device tokens. Reasons and research: [decision 0001](../decisions/0001-pairing-before-passkeys.md).

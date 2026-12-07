@@ -1,0 +1,39 @@
+# Hoard design
+
+These documents describe what Hoard is intended to be **now**. They carry no history:
+when a decision changes, the affected document is edited to the new state and the change
+is recorded in [`../decisions/`](../decisions/README.md).
+
+Read only the area you are working on.
+
+| Read this | When the work touches |
+|---|---|
+| [overview.md](overview.md) | Scope, what is in or out of v1, the glossary of domain words |
+| [data-model.md](data-model.md) | Items, files, tags, collections, fields, Inbox, Trash, sensitivity |
+| [search-and-viewing.md](search-and-viewing.md) | The query language, browse views, selection, viewers, slideshows |
+| [server.md](server.md) | Storage, database, jobs, the HTTP API, uploads, ingest, export, import |
+| [auth.md](auth.md) | Users, devices, pairing, roles, network exposure |
+| [core.md](core.md) | The shared Rust core, bindings, platform seams, the strings catalog |
+| [gnome.md](gnome.md) | The GNOME app, Flatpak packaging, the bundled server's lifetime |
+| [android.md](android.md) | The Android app |
+| [dependencies.md](dependencies.md) | Which library fills which slot, why, and what was ruled out |
+
+## Level of detail
+
+Each document fixes the decisions and the shape. Detailed design (exact schemas, endpoint
+lists, grammar productions, screen layouts) is written by the slice that builds the thing
+and lands in the same document. Sections marked **Proposed** are a starting point the
+owner has not confirmed; sections marked **Open** have no answer yet.
+
+## Open questions
+
+Resolve each in the slice named, by asking the owner.
+
+| Question | Where it blocks |
+|---|---|
+| Strings catalog file format | First slice that shows UI text ([core.md](core.md#strings)) |
+| Thumbnail size ladder and video preview format | Ingest pipeline ([server.md](server.md#derivatives)) |
+| Exact built-in field list and custom field types | Data model slice ([data-model.md](data-model.md#fields)) |
+| Query language keys and sort syntax | Query slice ([search-and-viewing.md](search-and-viewing.md#query-language)) |
+| Add-by-URL fetch limits (size, private addresses) | URL ingest slice ([server.md](server.md#ingest)) |
+| How a re-added file that matches a trashed item behaves | Ingest pipeline ([data-model.md](data-model.md#duplicates)) |

@@ -1,0 +1,50 @@
+# Decision records
+
+A decision record explains **why** the design is the way it is, at a point where a
+future reader would otherwise ask. The design documents say what is true now; these say
+how it came to be.
+
+## When to write one
+
+- A decision was contested, surprising, or went against a recommendation.
+- A decision reverses or changes an earlier one (a pivot).
+- A constraint was discovered that the design now depends on.
+
+Routine choices need no record.
+
+## Rules
+
+- One decision per file, named `NNNN-short-slug.md`, numbered in order.
+- A record is never edited after it merges, except to change its status line.
+- To change a decision, write a new record and set the old one's status to
+  `Superseded by NNNN`. Update the design documents in the same pull request.
+- Keep it under a page.
+
+## Template
+
+```markdown
+# NNNN: Title stating the decision
+
+- Date: YYYY-MM-DD
+- Status: Accepted | Superseded by NNNN
+
+## Context
+What forced a decision. Facts, with dates if they may go stale.
+
+## Decision
+What was decided.
+
+## Consequences
+What this makes easy, what it makes hard, what must be watched.
+```
+
+## Index
+
+| No. | Decision | Status |
+|---|---|---|
+| [0001](0001-pairing-before-passkeys.md) | Device pairing in v1; passkeys arrive with the web client | Accepted |
+| [0002](0002-app-supervises-bundled-server.md) | The desktop app stays alive windowless and supervises the bundled server | Accepted |
+| [0003](0003-avif-thumbnails.md) | Thumbnails are AVIF; Android 12 is the minimum | Accepted |
+| [0004](0004-tus-uploads.md) | Uploads use the tus protocol, implemented in-house | Accepted |
+| [0005](0005-platform-http-behind-a-trait.md) | The core's HTTP is supplied by each platform | Accepted |
+| [0006](0006-multi-file-items.md) | An item is pages, versions and attachments | Accepted |

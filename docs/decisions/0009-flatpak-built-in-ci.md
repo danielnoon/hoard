@@ -29,5 +29,8 @@ by the slice that first packages the real app.
   downloaded artifact), which needs only the runtime, not the SDK.
 - The GNOME runtime version is named in the manifest and the container tag; both move
   together when GNOME is bumped.
-- The open question of keeping the SDK's Rust compatible with the pinned toolchain is
-  now a question about that container.
+- The action installs the SDK and its extensions, the Rust one included, from Flathub,
+  so the open question of keeping the SDK's Rust compatible with the pinned toolchain
+  is unchanged by this decision.
+- The container is named by a tag, which can move; the job that adds it decides whether
+  to pin it by digest.

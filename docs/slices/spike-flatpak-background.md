@@ -114,10 +114,27 @@ nothing listened on 47800, and the monitor's `BackgroundApps` no longer listed i
 Shell took the `quit` action path, not a kill.
 
 Run B: permission set to `no` with `flatpak permission-set background background
-dev.beaw.HoardSpike no`.
+dev.beaw.HoardSpike no`. The owner launched from the app grid (no dialog), closed the
+window and waited 30 s or more; the spike never appeared in Background Apps. Log:
+
+    22:31:50 app[2] startup (primary instance), ppid=1
+    22:31:50 app[2] child started pid=8
+    22:31:50 app[2] RequestBackground reply: response=1 (cancelled by user)
+             results={'background': False, 'autostart': False}
+    22:31:50 child[8] listening on 0.0.0.0:47800, parent pid 2
+    22:32:12 app[2] window closed (hidden); app keeps running
+    (nothing further: no quit action, no signal handled, no shutdown, no child signal)
+
+Afterwards `flatpak ps` had no spike instance, the monitor's `BackgroundApps` listed only
+Calendar and Epiphany, nothing answered on 100.86.205.45:47800, and the permission store
+still held `no`. The host's user journal shows no line about the kill. Upstream
+xdg-desktop-portal `desktop-portal/background.c` (main, read 2026-12-06) checks 5 s and
+10 s after a change and sends SIGKILL to windowless instances whose permission is `no`.
+
+Independent review (Opus) found claims stated beyond the evidence and two design gaps
+(a kill while already windowless; every request rewrites autostart); fixed in
+gnome.md and decisions 0009 and 0010.
 
 ## Next step
 
-Owner: launch, close the window, wait 30 s or more, report Background Apps and anything
-else seen. Read the log, `flatpak ps`, the monitor property and
-port 47800 after each step.
+Close out: delete this file, tick the roadmap, file issues, open the pull request.

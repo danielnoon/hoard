@@ -1,0 +1,20 @@
+# Dependency licence rules, checked by `cargo xtask check` (step `licences`) and in CI.
+#
+# Hoard is MIT/Apache-2.0. This is an allow-list: a dependency under any licence not
+# named here fails the check, which is how GPL and AGPL are rejected. Add a licence only
+# after checking it against docs/design/dependencies.md. LGPL is acceptable only when
+# dynamically linked or run as a separate program, so it is never allowed here outright;
+# such a crate gets its own entry under [[licenses.exceptions]].
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    # unicode-ident, reached through clap's derive macros.
+    "Unicode-3.0",
+]
+confidence-threshold = 0.93
+
+[licenses.private]
+# Workspace crates are unpublished but still have to declare an allowed licence.
+ignore = false

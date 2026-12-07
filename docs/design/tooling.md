@@ -32,6 +32,15 @@ One tool has to be installed by hand, once:
 cargo install --locked cargo-deny@0.22.3
 ```
 
+The GNOME app's Flatpak is built in CI, not on the owner's machine
+([decision 0009](../decisions/0009-flatpak-built-in-ci.md)): a job runs
+`flatpak/flatpak-github-actions` inside the GNOME build container and uploads the bundle
+as a run artifact. A local build on the host, with `org.flatpak.Builder`, is for
+debugging and uses the same manifest. It is the one exception to building in the
+container: `org.flatpak.Builder`, the GNOME SDK and the app under test are installed as
+the owner's user Flatpaks, which leaves the host image untouched. The job is added by the first slice that packages
+the real app.
+
 **Open:** the GNOME app will be built in the Flatpak SDK, whose Rust extension (1.98.0
 seen on 2026-12-06) trails the pinned toolchain. The slice that packages the Flatpak
 decides how the two are kept compatible.

@@ -100,7 +100,17 @@ call --session --dest org.freedesktop.background.Monitor --object-path
 org.freedesktop.background.Monitor BackgroundApps`. The spike logs to
 `~/.var/app/dev.beaw.HoardSpike/data/spike.log`.
 
+Run A, 2026-12-06 (owner's report plus `spike.log`): no permission dialog appeared;
+`RequestBackground` replied `response=0` with `background: True` within a second, and the
+permission store then held `background background dev.beaw.HoardSpike yes`. With the
+window closed the spike was listed in Background Apps. The owner's Pixel
+(100.95.194.119) got the child's response on 100.86.205.45:47800 while windowless.
+Relaunching activated the same instance (app pid 2 in the sandbox, `activate #2`). The
+app runs as pid 2 under bwrap as pid 1, child pid 8. The quit at 22:29:36 came while the
+window was open, so the Background Apps close button is still untested.
+
 ## Next step
 
-The owner runs the checklist (run A with the permission granted, run B refused); read
-the log, `flatpak ps`, the monitor property and port 47800 after each step.
+Owner: launch, close the window, press the close button in Background Apps; then set the
+permission to `no` and do run B. Read the log, `flatpak ps`, the monitor property and
+port 47800 after each step.

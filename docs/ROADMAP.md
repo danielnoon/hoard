@@ -20,10 +20,12 @@ changes one); its code is thrown away.
   a check that `docs/slices/` is empty on `main`.
 - [x] `model-sizing`: a working norm for choosing the model size of each slice and
   subagent. ([decision 0008](decisions/0008-model-sizing.md))
-- [ ] `spike-flatpak-background`: a windowless app process supervising a child server
+- [x] `spike-flatpak-background`: a windowless app process supervising a child server
   shows in Background Apps, stops from there, reattaches on relaunch, and its port is
   reachable from another device over Tailscale on Bazzite.
-  ([decision 0002](decisions/0002-app-supervises-bundled-server.md))
+  ([decision 0002](decisions/0002-app-supervises-bundled-server.md), findings in
+  [gnome.md](design/gnome.md#observed-on-the-owners-desktop),
+  [decision 0010](decisions/0010-quit-on-close-when-background-refused.md))
 - [ ] `spike-android-bindings`: a stub core on a real phone through UniFFI: an async
   call, the HTTP trait implemented with OkHttp, a callback stream, built by a Gradle task
   with cargo-ndk, 16 KB compliant, reaching a plain-HTTP server over Tailscale.

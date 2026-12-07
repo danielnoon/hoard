@@ -39,14 +39,21 @@ as new job kinds.
 
 ## Derivatives
 
-- Thumbnails are AVIF, in a small ladder of sizes.
+- Thumbnails are AVIF in two sizes, 256 and 512 pixels on the long edge, never
+  upscaled. 256 serves dense grids, lists and phone grids; 512 serves HiDPI desktop
+  tiles. The full-screen viewer shows originals, so there is no screen-size preview; one
+  can be added later as its own derivative if viewing huge originals remotely is slow.
+- Thumbnails are encoded with ravif (through `image`) at speed 8, quality 60, one
+  thread per encode: SSIMULACRA2 about 70, about 35 KiB per item for both sizes
+  ([measurements](#measured-thumbnail-cost)). Building rav1e's assembly needs `nasm`;
+  without it encoding is 2.5× slower.
 - Still images are decoded by Rust image crates; HEIC is an optional build feature.
 - Video and audio are probed, and poster frames extracted, by spawning `ffprobe` and
   `ffmpeg`.
 - Embedded metadata (EXIF, XMP, audio tags) is read in-process and mapped onto built-in
   fields.
 
-**Open:** the size ladder, and the format of short video previews.
+**Open:** the format of short video previews.
 
 ### Measured thumbnail cost
 

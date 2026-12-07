@@ -90,6 +90,11 @@ thumbnail size ladder and encoder settings the owner chose from those numbers.
   png, webp, avif, nasm, avif-native), fast_image_resize 6.2.0, libwebp-sys 0.14.5 for
   lossy WebP, ssimulacra2 0.5.1 for the quality score. `avif-native` pulls dav1d 0.11
   (MIT) and mp4parse 0.17.0 (MPL-2.0).
+- After the measurements: keep AVIF (decision 0003 stands, no pivot); ladder 256 and
+  512 px on the long edge, no screen-size preview; ravif speed 8, quality 60. Written
+  into `server.md` § Derivatives; the open-questions row in `docs/design/README.md` now
+  holds only the video preview format; facts about `nasm`, dav1d and mp4parse's licence
+  added to `dependencies.md`.
 
 ## State
 

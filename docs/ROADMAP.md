@@ -61,9 +61,28 @@ over the core. Areas, to be cut into slices when M0 ends:
 - The query language crate; search execution.
 - Local-socket trust, pairing, device tokens, capabilities, the sensitive filter.
 - The event stream.
-- Core: HTTP trait and API client; view-models for library, item and upload queue.
+- Core: HTTP trait and API client; view-models for library, item and upload queue. The
+  view-models wait for the [design track](#design-track-alongside-m1)'s interaction
+  model.
+
+## Design track (alongside M1)
+
+Design sessions, each in its own session and ending in a design document the owner
+approves: a written interaction model with rendered mockups of the key screens. No app
+code is written for a screen or flow without one
+([decision 0016](decisions/0016-app-design-before-app-code.md)). To be cut into sessions
+when M0 ends:
+
+- The interaction model both apps share: every area of v1 and how the user moves between
+  them, laid out coarsely; then pairing, browsing, search, viewing and adding in detail.
+  This comes first: it chooses the format of the mockups and where they are kept, and
+  M1's view-models wait for it.
+- The basic GNOME app's screens and flows. M2's GNOME slices wait for it.
+- The basic Android app's screens and flows. M2's Android slices wait for it.
 
 ## M2: Basic clients
+
+Each app is built to its approved design from the design track.
 
 - GNOME: the Flatpak and its CI build
   ([decision 0009](decisions/0009-flatpak-built-in-ci.md)); supervise the bundled
@@ -72,6 +91,8 @@ over the core. Areas, to be cut into slices when M0 ends:
 
 ## M3: GNOME complete
 
+Designed in detail, with mockups, before its slices are cut.
+
 Tag editor and tag tree, collections and smart collections, chips builder, selection
 and bulk operations, Inbox and Trash, multi-file items, slideshows, rotate and crop,
 custom fields, users and devices, sharing and pairing, add by URL, export and import,
@@ -79,7 +100,8 @@ wtag import, polish.
 
 ## M4: Android parity
 
-Everything the GNOME app does, then polish.
+Designed in detail, with mockups, before its slices are cut. Everything the GNOME app
+does, then polish.
 
 ## Later
 

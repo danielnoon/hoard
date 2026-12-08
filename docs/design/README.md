@@ -22,9 +22,16 @@ Read only the area you are working on.
 ## Level of detail
 
 Each document fixes the decisions and the shape. Detailed design (exact schemas, endpoint
-lists, grammar productions, screen layouts) is written by the slice that builds the thing
-and lands in the same document. Sections marked **Proposed** are a starting point the
-owner has not confirmed; sections marked **Open** have no answer yet.
+lists, grammar productions) is written by the slice that builds the thing and lands in
+the same document. Sections marked **Proposed** are a starting point the owner has not
+confirmed; sections marked **Open** have no answer yet.
+
+**Screens and interaction are the exception.** Navigation, screens and flows are
+designed in a design session, as a written interaction model with rendered mockups of
+the key screens, and approved by the owner before any slice builds them
+([decision 0016](../decisions/0016-app-design-before-app-code.md)). The sessions are on
+the [roadmap's design track](../ROADMAP.md#design-track-alongside-m1). A slice that
+would build a screen or flow with no approved design stops and says so.
 
 ## Open questions
 
@@ -41,4 +48,5 @@ Resolve each in the slice named, by asking the owner.
 | Keeping the Flatpak SDK's Rust compatible with the pinned toolchain | GNOME packaging slice ([tooling.md](tooling.md#build-environment)) |
 | R8 keep rules for JNA and the generated bindings; a run on a 16 KB system; which ABIs ship; release signing; MagicDNS names | First Android release build ([android.md](android.md#open)) |
 | The HTTP trait's timeouts, redirects and retries; how a streamed response ends | Core HTTP trait slice ([core.md](core.md#not-settled-by-the-spike)) |
+| The interaction model both apps share; each app's screens and flows; the format of mockups and where they are kept | The core's view-models, and each app's first slice ([design track](../ROADMAP.md#design-track-alongside-m1)) |
 | Who owns a grid's selection; how a large selection is named for a bulk operation; how the grid and selection follow a result that changes | Selection and bulk operations ([gnome.md](gnome.md#grid)) |

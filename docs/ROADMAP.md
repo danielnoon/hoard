@@ -39,7 +39,10 @@ changes one); its code is thrown away.
   CI `android` job builds it, the check verifies 16 KB alignment, and `deny.toml` allows
   UniFFI's MPL-2.0. Starts from the spike's code, which is in commit `5287c43` under
   `android/`. ([android.md](design/android.md#building-the-core-in))
-- [ ] `spike-grid-100k`: a `GtkGridView` over a sparse model stays smooth at 100k tiles.
+- [x] `spike-grid-100k`: a `GtkGridView` over a sparse model stays smooth at 100k tiles.
+  ([decision 0014](decisions/0014-grid-fetched-by-position.md),
+  [decision 0015](decisions/0015-grid-own-selection-model.md), findings in
+  [gnome.md](design/gnome.md#grid-measured-on-the-owners-desktop))
 - [x] `spike-avif-throughput`: measure thumbnail encode time; choose the size ladder and
   encoder settings. ([decision 0003](decisions/0003-avif-thumbnails.md),
   [decision 0011](decisions/0011-avif-kept-after-measurement.md), findings in

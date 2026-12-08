@@ -48,8 +48,11 @@ collection ([data-model.md](data-model.md#collections)).
 - The **All** view and every search result are flat grids.
 - Every other view is hierarchical: opening a collection or a tag shows its children as
   folder tiles, followed by the items directly inside it.
-- Results are fetched with cursor pagination. Previous and next in a viewer work across
-  the whole result, loading more as needed.
+- A grid's contents are fetched by position: the client asks for a range by offset and
+  limit and learns the total count, so it can size the grid and load any range directly
+  when the user jumps or drags the scrollbar
+  ([decision 0014](../decisions/0014-grid-fetched-by-position.md)). Previous and
+  next in a viewer work across the whole result by position, loading ranges as needed.
 - Grids are virtualized and must stay smooth at the full library size.
 
 ## Selection and bulk operations

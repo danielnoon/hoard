@@ -96,7 +96,9 @@ details: nothing here should be ported, only the lessons.
 - Query parsing was ad hoc and lived in the HTTP layer. → One query language with a
   real grammar and AST, shared by every client and the server.
 - Sort keys went from the client to the database unvalidated.
-- Offset pagination with huge pages. → Cursor pagination.
+- Offset pagination with huge pages. → Small ranges fetched by position only where the
+  grid needs them ([decision 0014](decisions/0014-grid-fetched-by-position.md));
+  cursors for other lists.
 - Previous/next only worked across items already loaded into the grid.
 - No selection and no bulk operations: tagging was strictly one item at a time.
 - Search state was not addressable: no deep links, no back-button, no saved searches.

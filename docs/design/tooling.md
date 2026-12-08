@@ -67,7 +67,16 @@ The GNOME app's Flatpak is built in CI, not on the owner's machine
 as a run artifact. A local build on the host, with `org.flatpak.Builder`, is for
 debugging and uses the same manifest. It is the one exception to building in the
 container: `org.flatpak.Builder`, the GNOME SDK and the app under test are installed as
-the owner's user Flatpaks, which leaves the host image untouched. The job is added by the first slice that packages
+the owner's user Flatpaks, which leaves the host image untouched.
+
+Throwaway GTK code can be tried on the host without a manifest: build it with
+`flatpak run --share=network --filesystem=<dir> --command=sh org.gnome.Sdk//51` after
+sourcing `/usr/lib/sdk/rust-stable/enable.sh`, and run the binary with
+`flatpak run --socket=wayland --device=dri --share=ipc --socket=session-bus
+--filesystem=<dir> --command=<binary> --system runtime/org.gnome.Platform/x86_64/51`.
+The runtime must be named in full when it is installed both system-wide and per user.
+This is how `spike-grid-100k` ran on 2026-12-08, with the runtime's GTK and graphics
+driver. The job is added by the first slice that packages
 the real app.
 
 **Open:** the GNOME app will be built in the Flatpak SDK, whose Rust extension (1.98.0

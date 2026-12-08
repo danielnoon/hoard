@@ -136,6 +136,22 @@ Seen so far (first run, 100k items, window 1616×1000, GskVulkanRenderer, monito
   bound tiles took about 1.9 s to fill, which is the simulated loader (6 connections,
   25 ms each), not GTK.
 
+- Owner's run 2026-12-08 01:17–01:22 (100k, maximised 3440×1408, 13 columns, 418
+  tile widgets): benchmarks with tooltips off and on, then the manual tests at 100k.
+  The owner saw smooth scrolling throughout; placeholders were visible for a while
+  after scrolling or jumping but tiles loaded in a reasonable time; tooltips appeared;
+  the mouse has a free-spinning, high-resolution wheel. 512 px, 1M and columns 64 were
+  not run then.
+- In that run's manual tests the worst frame cost was about 500 ms in almost every
+  test: a measuring artefact. Flush-events also runs in frames that never paint
+  (pointer motion), so the frame start was kept until the next paint, at worst the
+  HUD's 500 ms refresh. The start is now tied to the frame counter. The "visible
+  tiles" count was also wrong (about 400): GTK hides off-screen tiles with
+  child-visible false and leaves their old allocation, so position cannot tell; the
+  spike now counts mapped tiles. Manual-test numbers from that run are not used.
+- The scripted benchmarks were rerun by the session on the owner's screen with the
+  fixed measurements (`bench2.log`).
+
 ## Next step
 
 The owner runs the checklist below on the desktop and reports; then read

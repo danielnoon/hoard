@@ -214,7 +214,8 @@ several times slower.
 - Input is validated at the boundary. Errors use one shape with a stable machine-readable
   code; status codes mean what they say.
 - What a grid shows (the All view, search results, a collection's or tag's contents) is
-  paged by position: offset and limit in, that range of items and the total count out
+  fetched by position: offset and limit in, that range of the grid's contents and the
+  total count out
   ([decision 0014](../decisions/0014-grid-fetched-by-position.md)). Other lists
   use cursor pagination.
 - Edits are operations (add this tag, remove that one), never whole-object replacement.

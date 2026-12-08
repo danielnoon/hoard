@@ -97,7 +97,9 @@ runtime and its automatically installed codecs extension.
 ## Grid
 
 A `GtkGridView` over a sparse list model with its own bitset selection. Measured to
-hold at 100k and 1M items ([below](#grid-measured-on-the-owners-desktop)).
+hold at 100k and 1M items with 256 px textures at scale 1; 512 px textures cost frames
+when scrolling fast, and HiDPI was not measured
+([below](#grid-measured-on-the-owners-desktop)).
 
 - **Model.** A `gio::ListModel` whose size is the result's total count
   ([decision 0014](../decisions/0014-grid-fetched-by-position.md)). `item(position)`
@@ -109,14 +111,14 @@ hold at 100k and 1M items ([below](#grid-measured-on-the-owners-desktop)).
 - **Selection.** Its own `GtkSelectionModel`: a `gtk::Bitset` of positions that never
   asks the model for items. Not `GtkMultiSelection`, which fetches and keeps every
   item whose selection changes
-  ([decision 0015](../decisions/0015-grid-own-selection-model.md)). When the result
-  changes, the bitset is spliced by the change; bulk operations turn positions into
-  item IDs through the core. Rubber-band selection is on.
+  ([decision 0015](../decisions/0015-grid-own-selection-model.md)). Rubber-band
+  selection is on.
 - **Columns.** `max-columns` is kept at what fits: the grid's width divided by the
   tile width, recomputed on resize. GTK keeps `max-columns × 32` tile widgets alive
   however many fit on screen (`GTK_GRID_VIEW_MAX_VISIBLE_ROWS` is 30, plus a row above
-  and below; `gtkgridview.c`, GTK 4.24.1), so the default of 7 starves a wide window
-  and a generous value wastes widgets: at 64, 2,050 widgets instead of 418.
+  and below; `gtkgridview.c`, GTK 4.24.1). With the default of 7 a wide window gets 7
+  stretched columns; a generous value wastes widgets: at 64, 2,050 widgets instead of
+  418.
 - **Tiles.** A `SignalListItemFactory`. Setup builds the tile once (a `GtkPicture`
   with a placeholder style, plus an overlay). Bind shows the cached texture if there
   is one, otherwise the placeholder, and asks for the thumbnail; unbind drops the
@@ -125,15 +127,21 @@ hold at 100k and 1M items ([below](#grid-measured-on-the-owners-desktop)).
   to the GLib main loop ([Async](#async)). The texture can be made off the main thread
   (`gdk::Texture` is `Send` in gtk4-rs 0.11). Requests are served newest first and
   dropped if their tile is no longer bound by the time they run. Tiles GTK is showing
-  (mapped) must be loaded before the rest: GTK binds about 32 rows at once and only
-  about 5 are on screen, and in the spike the visible tiles often waited behind
-  off-screen ones.
+  (mapped) must be loaded before the rest: GTK binds about 32 rows at once and only 5
+  or 6 are on screen. Served in no particular order, the visible tiles filled in
+  0.5–1.9 s while all bound tiles took 1.9 s.
 - **Texture size.** 256 px textures for grid tiles; 512 px only where tiles are drawn
-  that large. Decoded textures are kept only near the view, with the cache bounded by
+  larger than 256 device pixels (large tiles, or HiDPI). Decoded textures are kept only near the view, with the cache bounded by
   bytes rather than count.
 
-Tooltips on tiles cost nothing measurable. Kinetic scrolling with a touchpad was not
-observed.
+Tooltips on tiles added no frames over budget.
+
+**Open:** who owns the selection (the core's library view-model lists one, and Android
+needs the same state), how a selection is named to the server for a bulk operation
+(after "select all" over 1M items almost no selected positions are loaded), and how
+the grid and a selection held as positions follow a result that changes while it is
+shown (the event stream says only that it changed). To be settled before selection and
+bulk operations are built (M3).
 
 ### Grid: measured on the owner's desktop
 
@@ -149,7 +157,7 @@ everything itself.
 "Frame cost" is the main thread's time from the start of a frame to the end of its
 paint; the budget at 60 Hz is 16.7 ms. A fling is a decelerating scroll driven by the
 frame clock (6,000 px/s, or 40,000 px/s for the fast one). A sweep is a steady
-60,000 px/s scroll, about 14 screens a second, like a quick scrollbar drag. A jump is
+60,000 px/s scroll, about 40 screens a second, faster than any fling. A jump is
 `scroll_to` a random position.
 
 | Items, tile size | Tile widgets | Fast fling: cost p95, frames over budget | Sweep: cost p95, over budget | Visible tiles filled after a jump | Peak resident memory |
@@ -162,22 +170,22 @@ frame clock (6,000 px/s, or 40,000 px/s for the fast one). A sweep is a steady
 
 | Question | Observed |
 |---|---|
-| Is scrolling smooth at 100k? | Yes. Slow flings cost 0.7 ms per frame at the median and 3–4 ms at p99. Fast flings and sweeps stay within budget on all but 1–4 frames. The owner scrolled by wheel (a free-spinning, high-resolution one), by scrollbar drag, by keyboard and by jumping, and saw it smooth throughout |
-| At 1M? | The same as at 100k on every measure: the number of items does not change the cost |
-| How many tile widgets, and how much memory? | `max-columns × 32` widgets, whatever the window shows: 418 at 13 columns, 193 at 6. Item objects alive equalled the bound tiles (417–418); `item()` is called only for bound positions. Resident memory was 385 MB at rest after the first screen loaded, and 450–720 MB while scrolling fast with up to 600 cached 256 px textures (150 MB of pixels). With a smaller window and 225 textures loaded it was 316 MB |
+| Is scrolling smooth at 100k? | Yes. Slow flings cost 0.7–1.1 ms per frame at the median and 3–4 ms at p99. Fast flings and sweeps stay within budget on all but 1–4 frames. The owner scrolled by wheel (a free-spinning, high-resolution one), by scrollbar drag, by keyboard and by jumping, and saw it smooth throughout |
+| At 1M? | The same frame cost as at 100k: the number of items does not change it. Filling after jumps was a little slower (5 of 10 jumps took 1.9 s for the visible tiles, against 3 of 10) |
+| How many tile widgets, and how much memory? | `max-columns × 32` widgets at most, whatever the window shows: 418 at 13 columns, 194 at 6. Item objects alive equalled the bound tiles (417–418); `item()` is called only for bound positions. Resident memory was 385 MB at rest after the first screen loaded, and 450–720 MB while scrolling fast with up to 600 cached 256 px textures (150 MB of pixels). In a 1951×1000 window with 225 textures loaded it was 319 MB |
 | Placeholders | Shown at once and filled as textures arrived. After a jump, the visible 65–78 tiles filled in 0.5–1.9 s and all 418 bound tiles in 1.9 s: the simulated loader's rate (6 connections × 25 ms), not GTK. The owner found the time reasonable but saw the placeholders |
 | Multi-selection over a large range | With the bitset selection: select all 0.6 ms at 100k and at 1M, selecting 500k of 1M 0.4 ms, clear under 0.1 ms; no item objects or memory added; sweeping through 1M selected items cost the same as unselected (p95 8.2 against 8.8 ms). By hand, shift-click and rubber-band selection worked over ranges of up to about 115 items; a hand-made range across tens of thousands was not tried. `GtkMultiSelection` was measured too ([decision 0015](../decisions/0015-grid-own-selection-model.md)) |
-| Do tooltips degrade scrolling at tens of thousands of items? | Not here. With a tooltip on every tile the frame costs matched those without (fast fling p95 7.6 against 6.7 ms, sweep 11.5 against 9.9 ms, the same frames over budget), and the owner saw tooltips appear and scrolling stay smooth while hovering |
-| Does kinetic scrolling jump with large thumbnails? | No jump was seen. In every scripted fling and sweep, at 256 and 512 px and at 100k and 1M items, the view never moved the scroll position by more than 2 px from where it was set. Large tiles cost elsewhere: at 512 px, a 60,000 px/s sweep went over budget on 43 of 163 frames (p95 48 ms), and memory reached 1.9 GB with 600 cached 1 MB textures |
+| Do tooltips degrade scrolling at tens of thousands of items? | Not here. With a tooltip on every tile no more frames went over budget, and p95 cost was within 2 ms of the run without (fast fling 7.6 against 6.7 ms, sweep 11.5 against 9.9 ms; one run each), and the owner saw tooltips appear and scrolling stay smooth while hovering |
+| Does kinetic scrolling jump with large thumbnails? | No jump was seen. In every scripted fling and sweep of the runs in the table, at 256 and 512 px and at 100k and 1M items, the view never moved the scroll position by more than 2 px from where it was set. Resizing the window during a scroll did move it (by up to 21,746 px while maximising), as reflowing the columns does. Large tiles cost elsewhere: at 512 px, a 60,000 px/s sweep went over budget on 43 of 163 frames (p95 48 ms), and memory reached 1.9 GB with 600 cached 1 MB textures |
 
-Frame intervals, which include GPU and compositor time, were 17–24 ms at p95 in the
-scripted runs. Most runs also had a few single intervals of 120–220 ms that matched no
-main-thread cost; their cause was not found.
+Frame intervals, which include GPU and compositor time, were 17–28 ms at p95 in the
+256 px runs, up to 64 ms at 512 px and up to 35 ms at `max-columns` 64. Most runs also
+had a few single intervals of 110–240 ms that matched no main-thread cost; their cause
+was not found (issue #18).
 
 Not observed: kinetic scrolling with a touchpad (the desktop has none; the scripted
 flings stand in for it); frame costs under real wheel, scrollbar and keyboard input
-(the owner judged it smooth by eye; the measuring was wrong in that run and was
-fixed afterwards); a scale factor above 1; other GPUs and the GL renderer; real AVIF
+(the owner judged it smooth by eye); a scale factor above 1; other GPUs and the GL renderer; real AVIF
 decoding and a real network; GPU memory; a screen reader at 1M items.
 
 ## Adding media

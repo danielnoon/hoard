@@ -19,12 +19,13 @@ selection was cleared. A selection model that is only a bitset of positions took
 
 The GNOME grid uses its own `GtkSelectionModel`: a `gtk::Bitset` of positions over the
 sparse list model, which never asks the model for items. `GtkMultiSelection` is not
-used for the library grid.
+used for the library grid. The owner accepted this on 2026-12-08.
 
 ## Consequences
 
 - Selecting any range costs the same at 1M items as at 100.
-- The selection does not follow items on its own: when the result changes, the model
-  must splice the bitset by the reported change, and a bulk operation turns positions
-  into item IDs through the core, which knows what each position holds.
+- The selection does not follow items on its own, and after "select all" over 1M items
+  almost none of the selected positions are loaded. How a selection is named to the
+  server for a bulk operation, and kept correct when the result changes, is open
+  ([gnome.md](../design/gnome.md#grid)).
 - Small lists elsewhere in the app may still use GTK's selection models.

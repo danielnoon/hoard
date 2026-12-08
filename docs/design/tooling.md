@@ -11,7 +11,7 @@ How the repository is built, checked and merged.
 | `android/` | The Android Gradle project ([android.md](android.md#building-the-core-in)) |
 | `strings/` | `catalog.toml`, every user-facing string ([strings.md](strings.md)) |
 | `deny.toml` | Dependency licence rules |
-| `.github/` | The CI workflow, its path-filter script, the pull request template |
+| `.github/` | The CI workflow, its path-filter script, the pull request template, Dependabot's configuration |
 
 Every crate inherits version, edition (2024), licence and repository from
 `[workspace.package]` in the root `Cargo.toml`. `Cargo.lock` is committed.
@@ -24,8 +24,9 @@ with rustup in the home directory. Toolchains live in `~/.rustup` and cargo tool
 `~/.cargo/bin`.
 
 The Rust toolchain is pinned to an exact version in `rust-toolchain.toml`; rustup
-installs it on first use, locally and in CI. It is bumped deliberately, in its own
-change, so a new compiler's lints never fail an unrelated pull request.
+installs it on first use, locally and in CI. It is bumped in its own change, so a new
+compiler's lints never fail an unrelated pull request; [Dependabot](#dependabot)
+proposes each new release that way.
 
 One tool has to be installed by hand, once:
 
@@ -93,8 +94,9 @@ and run the binary inside the platform runtime:
 The runtime is named in full because it is installed both system-wide and per user.
 
 **Open:** the GNOME app will be built in the Flatpak SDK, whose Rust extension (1.98.0
-seen on 2026-12-06) trails the pinned toolchain. The slice that packages the Flatpak
-decides how the two are kept compatible.
+seen on 2026-12-06) trails the pinned toolchain, and Dependabot moves the pin to each
+new stable release, so the gap widens with every one. The slice that packages the
+Flatpak decides how the two are kept compatible.
 
 ### Development sessions
 
@@ -207,6 +209,100 @@ A new optional job gets a new output in `changed-areas.sh`, a matching output on
 and a place in the `needs:` list of `ci`. Jobs are never filtered with the workflow-level
 `paths:` trigger: a workflow skipped that way reports nothing, and a required check
 that reports nothing blocks the merge.
+
+## Dependabot
+
+Dependabot keeps the pinned versions current
+([decision 0018](../decisions/0018-dependabot-keeps-pins-current.md)). It is configured
+by `.github/dependabot.yml`, which is all it takes to turn version updates on; Dependabot
+alerts and Dependabot security updates are separate repository settings, both on
+([decision 0020](../decisions/0020-dependabot-security-updates-on.md)).
+
+What it follows, each ecosystem weekly on Monday (owner's choices, 2026-12-08):
+
+| Ecosystem | Directory | Follows |
+|---|---|---|
+| `rust-toolchain` | `/` | The exact `channel` in `rust-toolchain.toml`; only the version is rewritten |
+| `cargo` | `/` | `Cargo.lock` and the requirements in the `Cargo.toml` files (`versioning-strategy: increase`, so the manifests show the versions in use and major updates are proposed) |
+| `github-actions` | `/` | The actions in `.github/workflows`, pinned by commit, with the `# vX.Y.Z` comment beside each pin |
+| `gradle` | `/android` | The plugins in `android/build.gradle.kts`, the libraries and the Compose BOM in `android/app/build.gradle.kts`, and the Gradle wrapper |
+
+Within an ecosystem, minor and patch updates arrive together in one pull request and
+each major update gets its own, so a breaking release does not hold up the routine
+ones. For crates Dependabot uses Cargo's rule below 1.0: 0.8 to 0.9 is major. The
+toolchain is one dependency, so a new compiler always arrives on its own, as
+[the build environment](#build-environment) asks. A version newer than three days is
+left for the next run (Dependabot's default cooldown). Security updates arrive as soon
+as an advisory has a fix, outside the schedule; the groups apply to version updates only
+(`applies-to` is left at its default), so each security update is a pull request of its
+own. UniFFI is left out of the crates' group, so even its patch updates arrive alone
+(see [below](#pull-requests-that-need-more-than-a-merge)).
+
+**The Gradle wrapper.** Dependabot finds the wrapper with no configuration. It runs
+Gradle's `wrapper` task, so `gradlew`, `gradlew.bat` and the jar are regenerated, and it
+rewrites `distributionUrl` and `distributionSha256Sum` in `gradle-wrapper.properties`,
+taking the checksum Gradle publishes for the new distribution; every other line of the
+file is kept. Read in dependabot-core's source on 2026-12-08 (its Gradle
+`requirements_updater.rb` and `wrapper/properties_reconciler.rb`); the documentation
+says only that the wrapper files are updated. Not yet seen working: the `wrapper` task
+configures the Android build in Dependabot's copy of `android/`, which has no Android SDK
+and no Rust workspace beside it, and when it fails Dependabot leaves the files as they
+were. If the first wrapper update arrives without the new checksum, or does not arrive,
+bump it by hand: `./gradlew wrapper --gradle-version <version>
+--gradle-distribution-sha256-sum <checksum>` in `android/`, with the checksum Gradle
+publishes beside the distribution, and record here that Dependabot does not.
+
+Its pull requests go through the protected `main` like any other: CI runs on them (with a
+read-only token and no Actions secrets, which CI does not need), and the owner merges
+them; nothing is merged automatically. Dependabot rebases its own pull request only when
+it conflicts with `main`, so after one merges the others are merely behind, which `main`
+does not accept: comment `@dependabot rebase` on the next one. "Update branch" works too,
+but Dependabot stops rebasing a pull request once anyone else has pushed to it, and
+`@dependabot recreate` would throw such a commit away. A security update arrives alone,
+without a change that a group would have carried with it.
+
+The pins in ordinary files are beyond it. They are listed in
+[dependencies.md](dependencies.md#tooling) and checked by the hygiene pass. Dependabot
+resolves crates with the toolchain the pin names, because its cargo updater copies
+`rust-toolchain.toml` in (read in its source on 2026-12-08). An update to a crate
+version that needs a newer compiler therefore fails there rather than in CI.
+
+### Pull requests that need more than a merge
+
+Some updates are tied to a version Dependabot does not edit, or to code. Worked out on
+2026-12-08 against the files as they stood:
+
+- **The toolchain.** A new compiler can bring clippy lints that fail `-D warnings`, and a
+  new rustfmt can change the generated string files, which the `strings` step then
+  reports; run `cargo xtask strings` on the branch. Fix either on the branch.
+- **A newer Android SDK.** The Android Gradle Plugin, the Compose BOM or an AndroidX
+  library can require a newer `compileSdk` or build-tools. Those are pinned by hand in
+  five places, all changed together: `android/app/build.gradle.kts`, the `sdkmanager`
+  line in `ci.yml`, the [Android toolchain](#android-toolchain) table,
+  [dependencies.md](dependencies.md#tooling) and [android.md](android.md).
+- **The Android build chain.** The Android Gradle Plugin, Kotlin (through the Compose
+  compiler plugin) and the Gradle wrapper are in one ecosystem, so their minor updates
+  move together and one incompatible member fails the group: hold it back with
+  `@dependabot ignore <dependency> minor version` on the pull request, which Dependabot
+  remembers for the whole repository until `@dependabot unignore <dependency>`. Their
+  majors come one
+  per pull request; when a plugin's major needs a newer Gradle, merge the wrapper's
+  first.
+- **setup-gradle's major updates.** Read the release notes for `cache-provider` before
+  merging: an input that is renamed or dropped only warns, and the job would fall back to
+  the proprietary default provider with CI still passing.
+- **cargo-deny's action.** A new action bundles a new cargo-deny; bring
+  `CARGO_DENY_VERSION` in `xtask/src/check.rs` and the install command
+  [above](#build-environment) close to it, and if the new version rejects `deny.toml`,
+  the `licences` job fails, as it should.
+- **UniFFI.** A UniFFI update, a patch included, changes the generated Kotlin and can
+  invalidate the names and shapes
+  [core.md](core.md#uniffi-0330-names-and-shapes-to-avoid) records for its version: take
+  it as a slice, not a merge. `dependabot.yml` keeps it out of the crates' group so it
+  always arrives on its own.
+
+The "Version seen" columns of [dependencies.md](dependencies.md) record the version last
+checked. A Dependabot pull request does not update them; the hygiene pass does.
 
 ## The repository
 

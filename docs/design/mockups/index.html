@@ -29,9 +29,27 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <p>Every mockup in <code>docs/design/mockups/</code>, as rendered. The numbers on a picture are callouts, not part of the screen; the list under it says what each marks. What the screens do is written in <code>docs/design/interaction.md</code>.</p>
 
 <nav>
+<a href="#map">The whole of v1</a>
 <a href="#gnome">GNOME</a>
 <a href="#android">Android</a>
 </nav>
+<h2 id="map">The whole of v1</h2>
+<section><h3>Map: the GNOME app, every area of v1<small>map/gnome.html</small></h3>
+<div class="pic"><img src="map/gnome.png" alt="Map: the GNOME app, every area of v1" loading="lazy"></div>
+<ol><li>One window. Everything is reached from it; nothing but dialogs opens over it.</li>
+  <li>A search belongs to the place it was started in and can be widened to everywhere. It is a grid like any other.</li>
+  <li>A place and a search differ only in what fills the grid. Both lead to the same viewer.</li>
+  <li>The viewer replaces the grid and the sidebar in the same window and returns to the grid at the item last shown.</li>
+  <li>One details pane for the life of the app: beside the viewer in M2, beside the grid as well and editable from M3.</li>
+  <li>Pulled into M2 so that the Android app has something to pair with (owner, 2026-12-08).</li></ol>
+</section>
+<section><h3>Map: the Android app, every area of v1<small>map/android.html</small></h3>
+<div class="pic"><img src="map/android.png" alt="Map: the Android app, every area of v1" loading="lazy"></div>
+<ol><li>Pairing is the whole app until it has succeeded once.</li>
+  <li>Four top-level places, one tap apart. Going into a collection or tag keeps the bar; search and the viewer cover it.</li>
+  <li>Everything that is not items lives behind the avatar.</li>
+  <li>The viewer is a screen of its own; back returns to the grid at the item last shown.</li></ol>
+</section>
 <h2 id="gnome">GNOME</h2>
 <section><h3>GNOME: the library window, All<small>gnome/library.html</small></h3>
 <div class="pic"><img src="gnome/library.png" alt="GNOME: the library window, All" loading="lazy"></div>

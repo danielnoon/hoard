@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Map: the GNOME app, every area of v1</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/map.css">
+</head>
+<body data-order="1">
+<div class="stage">
+<div class="mock map">
+  <h1>The GNOME app: areas and the ways between them</h1>
+  <div class="key"><span class="tag m2">M2</span> built in M2 <span class="tag">M3</span> arrives later; a line in grey is a later way out of an M2 area</div>
+  <div class="cols">
+    <div class="col"><h2>Starting</h2>
+      <div class="card m2"><h3><b class="co">1</b>Opening the app<span class="tag m2">M2</span></h3><p>Makes sure the bundled server runs, then shows the place last open.</p><ul><li>The library window</li><li>The Library Stopped, with Start Again</li></ul></div>
+      <div class="card m2"><h3>In the background<span class="tag m2">M2</span></h3><p>Where background running is allowed, closing the window hides the app and the server keeps running; the launcher brings the window back.</p><ul><li>The library window</li></ul></div>
+    </div>
+    <div class="col"><h2>The library window</h2>
+      <div class="card m2"><h3>Places<span class="tag m2">M2</span></h3><p>The sidebar: All, Inbox, Tags, the top-level collections.</p><ul><li>A place's grid</li><li class="later">Trash</li></ul></div>
+      <div class="card m2"><h3><b class="co">2</b>Search<span class="tag m2">M2</span></h3><p>The entry in the header, its scope switch and suggestions.</p><ul><li>Search results</li><li class="later">Chips builder</li><li class="later">Save as a smart collection</li></ul></div>
+      <div class="card m2"><h3>Adding<span class="tag m2">M2</span></h3><p>The add button, a drop, a paste; Add with Options.</p><ul><li>The upload list</li><li class="later">Add by address</li></ul></div>
+      <div class="card m2"><h3>Main menu<span class="tag m2">M2</span></h3><p>Everything about the app and the library rather than its items.</p><ul><li>Share with Other Devices</li><li>Preferences, Keyboard Shortcuts, About</li><li class="later">Library Settings</li><li class="later">Libraries</li></ul></div>
+    </div>
+    <div class="col"><h2>A grid</h2>
+      <div class="card m2"><h3><b class="co">3</b>A place<span class="tag m2">M2</span></h3><p>Folder tiles for what is inside, then its items; a path bar; view options.</p><ul><li>A deeper place</li><li>The viewer</li><li class="later">Selection</li></ul></div>
+      <div class="card m2"><h3>Search results<span class="tag m2">M2</span></h3><p>Always flat, in one place or everywhere.</p><ul><li>The viewer</li><li>Back to the place</li><li class="later">Selection</li></ul></div>
+      <div class="card m2"><h3>The upload list<span class="tag m2">M2</span></h3><p>What is being added, what failed, what was already there.</p><ul><li>Show the item</li><li>The Inbox</li></ul></div>
+      <div class="card"><h3>Selection<span class="tag">M3</span></h3><p>A mode: tag, file into collections, mark triaged, mark sensitive, combine, trash, restore, play as a slideshow.</p><ul><li>Details of the selection</li></ul></div>
+      <div class="card"><h3>Arranging<span class="tag">M3</span></h3><p>New, rename, nest and reorder collections; edit a smart collection; rename, alias, move and merge tags.</p></div>
+    </div>
+    <div class="col"><h2>An item</h2>
+      <div class="card m2"><h3><b class="co">4</b>The viewer<span class="tag m2">M2</span></h3><p>One item filling the window: a picture, a video, a sound. Previous and next through the grid it came from.</p><ul><li>Details</li><li>Back to the grid</li><li class="later">Pages, versions and attachments</li><li class="later">Rotate and crop</li><li class="later">Slideshow</li></ul></div>
+      <div class="card m2"><h3><b class="co">5</b>Details<span class="tag m2">M2</span></h3><p>Title, description, tags, collections, fields, file. Read in M2.</p><ul><li>A tag or collection, as a place</li><li class="later">Editing tags and fields</li></ul></div>
+      <div class="card"><h3>Slideshow<span class="tag">M3</span></h3><p>A collection or a selection played full screen with its own settings.</p></div>
+    </div>
+    <div class="col"><h2>The library and the app</h2>
+      <div class="card m2"><h3><b class="co">6</b>Share with Other Devices<span class="tag m2">M2</span></h3><p>Open the library to the network; add a device with a code.</p><ul><li class="later">Invite a person</li></ul></div>
+      <div class="card m2"><h3>Preferences<span class="tag m2">M2</span></h3><p>The app on this computer: background running, start at login, server status.</p><ul><li class="later">Show sensitive items here</li></ul></div>
+      <div class="card"><h3>Library Settings<span class="tag">M3</span></h3><p>Users and roles, invites, devices, who may see sensitive items, custom fields, export, import, import from wtag.</p></div>
+      <div class="card"><h3>Libraries<span class="tag">M3</span></h3><p>Pair with another server; switch between libraries.</p></div>
+    </div>
+  </div>
+</div>
+</div>
+<ol class="notes">
+  <li>One window. Everything is reached from it; nothing but dialogs opens over it.</li>
+  <li>A search belongs to the place it was started in and can be widened to everywhere. It is a grid like any other.</li>
+  <li>A place and a search differ only in what fills the grid. Both lead to the same viewer.</li>
+  <li>The viewer replaces the grid and the sidebar in the same window and returns to the grid at the item last shown.</li>
+  <li>One details pane for the life of the app: beside the viewer in M2, beside the grid as well and editable from M3.</li>
+  <li>Pulled into M2 so that the Android app has something to pair with (owner, 2026-12-08).</li>
+</ol>
+</body>
+</html>

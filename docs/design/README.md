@@ -41,3 +41,4 @@ Resolve each in the slice named, by asking the owner.
 | Keeping the Flatpak SDK's Rust compatible with the pinned toolchain | GNOME packaging slice ([tooling.md](tooling.md#build-environment)) |
 | R8 keep rules for JNA and the generated bindings; a run on a 16 KB system; which ABIs ship; release signing; MagicDNS names | First Android release build ([android.md](android.md#open)) |
 | The HTTP trait's timeouts, redirects and retries; how a streamed response ends | Core HTTP trait slice ([core.md](core.md#not-settled-by-the-spike)) |
+| Who owns a grid's selection; how a large selection is named for a bulk operation; how the grid and selection follow a result that changes | Selection and bulk operations ([gnome.md](gnome.md#grid)) |

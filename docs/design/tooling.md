@@ -71,10 +71,25 @@ The GNOME app's Flatpak is built in CI, not on the owner's machine
 ([decision 0009](../decisions/0009-flatpak-built-in-ci.md)): a job runs
 `flatpak/flatpak-github-actions` inside the GNOME build container and uploads the bundle
 as a run artifact. A local build on the host, with `org.flatpak.Builder`, is for
-debugging and uses the same manifest. It is the one exception to building in the
-container: `org.flatpak.Builder`, the GNOME SDK and the app under test are installed as
-the owner's user Flatpaks, which leaves the host image untouched. The job is added by the first slice that packages
-the real app.
+debugging and uses the same manifest. It and the runtime runs below are the
+exceptions to building in the container: `org.flatpak.Builder`, the GNOME SDK and the
+app under test are installed as the owner's user Flatpaks, which leaves the host image
+untouched. The job is added by the first slice that packages the real app.
+
+Throwaway GTK code can be tried on the host without a manifest, with the runtime's own
+GTK and graphics driver. Build it inside the SDK, with cargo's home inside the shared
+directory because a runtime run does not see the home directory:
+
+    flatpak run --share=network --filesystem=<dir> --command=sh org.gnome.Sdk//51 -c \
+      "cd <dir> && . /usr/lib/sdk/rust-stable/enable.sh && CARGO_HOME=<dir>/.cargo-home cargo build --release"
+
+and run the binary inside the platform runtime:
+
+    flatpak run --socket=wayland --socket=fallback-x11 --device=dri --share=ipc \
+      --socket=session-bus --filesystem=<dir> --command=<dir>/target/release/<binary> \
+      --system runtime/org.gnome.Platform/x86_64/51
+
+The runtime is named in full because it is installed both system-wide and per user.
 
 **Open:** the GNOME app will be built in the Flatpak SDK, whose Rust extension (1.98.0
 seen on 2026-12-06) trails the pinned toolchain. The slice that packages the Flatpak

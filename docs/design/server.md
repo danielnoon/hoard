@@ -213,7 +213,11 @@ several times slower.
   command fails if it is stale.
 - Input is validated at the boundary. Errors use one shape with a stable machine-readable
   code; status codes mean what they say.
-- Lists use cursor pagination.
+- What a grid shows (the All view, search results, a collection's or tag's contents) is
+  fetched by position: offset and limit in, that range of the grid's contents and the
+  total count out
+  ([decision 0014](../decisions/0014-grid-fetched-by-position.md)). Other lists
+  use cursor pagination.
 - Edits are operations (add this tag, remove that one), never whole-object replacement.
 - A server-info endpoint reports the API version so a mismatched client can say "update
   needed".

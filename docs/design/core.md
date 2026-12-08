@@ -28,7 +28,7 @@ platform, and leaves rendering and navigation to each toolkit.
 - The API client, speaking `hoard-api` types.
 - Query editing: parsing, validation, autocomplete suggestions, text-to-chips and back.
 - View-models, with state owned outside the widgets:
-  - a library view (query, sort, pages loaded, selection);
+  - a library view (query, sort, ranges loaded, selection);
   - an item view (files, tags, fields, the tag editor);
   - the upload queue, including the tus client;
   - slideshow sequencing and timing;

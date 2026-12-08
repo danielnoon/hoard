@@ -94,8 +94,48 @@ All 2026-12-08, by the owner:
 
 ## State
 
-Plan approved 2026-12-08. Spike not yet written.
+2026-12-08: the spike is written and built (`spike/grid-100k/`, committed on this
+branch; `build.sh` builds it in `org.gnome.Sdk//51`, `run.sh` runs it in the system
+`org.gnome.Platform//51`). The app logs every measurement to
+`spike/grid-100k/grid-spike.log` (git-ignored).
+
+Seen so far (first run, 100k items, window 1616×1000, GskVulkanRenderer, monitor
+3440×1440 reported at 59.97 Hz, GTK 4.24.1, libadwaita 1.10.0):
+
+- With `max-columns` set to 64, GTK made and bound 2,049 tile widgets at rest (6
+  columns visible). That is GTK's rule of keeping `max-columns × 32` widgets around the
+  anchor (plus one). The spike now keeps `max-columns` at what fits the width by
+  default; a dropdown switches to 7 (GTK's default) or 64 for comparison.
+- RSS was 786 MB in that state with 1,445 cached 256 px RGBA textures (about 375 MB of
+  pixels); the texture cache default is now 600.
+- The scripted fling stalled: the screensaver was active, so the compositor sent no
+  frames. Frame-driven tests need the window on screen; the spike now logs `STALLED`
+  after 30 s instead of hanging.
 
 ## Next step
 
-Write the spike under `spike/grid-100k/` and build it in the GNOME 51 SDK.
+The owner runs the checklist below on the desktop and reports; then read
+`grid-spike.log` and write the findings into `gnome.md`.
+
+Commands, in a host terminal:
+
+    cd /home/daitarou/Projects/MediaServer/.claude/worktrees/spike-grid-100k/spike/grid-100k
+    ./run.sh
+
+Checklist (window maximised and uncovered; during an automatic run, do not touch the
+mouse until the HUD stops changing, about a minute):
+
+1. Run benchmark at 100k, 256 px, columns fit, tooltips off.
+2. Same with tooltips on.
+3. Tooltips off, 512 px tiles.
+4. 256 px, 1M items.
+5. 100k, columns 64.
+6. Manual, each with its name chosen next to Record, then Record, about 10 s, Stop:
+   `wheel` (fast and slow), `scrollbar-drag` (slow, then fast, top to bottom and back),
+   `keyboard` (hold Page Down; End; Home), `shift-click-select` (click a tile, jump to
+   60000, shift-click), `rubberband-select` (drag across rows and past the bottom edge),
+   `tooltips-wheel` (tooltips on, hover a tile, scroll).
+7. Repeat `wheel`, `scrollbar-drag` and `shift-click-select` at 1M.
+8. Report: stutter, sudden jumps of the view, blank tiles that stay blank, whether
+   tooltips appeared, and whether the mouse wheel is a free-spinning or high-resolution
+   one.

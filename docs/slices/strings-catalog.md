@@ -16,28 +16,28 @@ is stale.
 
 ## Acceptance checks
 
-- [ ] `strings/catalog.toml` holds the app's existing strings ("Hoard", the core version
+- [x] `strings/catalog.toml` holds the app's existing strings ("Hoard", the core version
   line) and a small set exercising placeholders (text and number, more than one in a
   string), plurals (one with an extra placeholder, one whose `one` form omits the count),
   and characters Android must escape (apostrophe, `%`).
-- [ ] `cargo xtask strings` writes `android/app/src/main/res/values/strings.xml` and
+- [x] `cargo xtask strings` writes `android/app/src/main/res/values/strings.xml` and
   `crates/hoard-gnome/src/strings.rs`; a second run changes nothing (`git status` clean).
-- [ ] `cargo xtask check` runs a `strings` step that fails, naming the file and telling
+- [x] `cargo xtask check` runs a `strings` step that fails, naming the file and telling
   how to fix it, when a generated file differs from what the catalog generates (shown by
   editing a text in the catalog without regenerating).
-- [ ] The `strings` step fails on an invalid catalog: an undeclared or unused placeholder,
+- [x] The `strings` step fails on an invalid catalog: an undeclared or unused placeholder,
   a missing note, a malformed key, a plural without a `count` number, an unknown field,
   text with leading or trailing whitespace. Covered by unit tests in `xtask`.
-- [ ] Unit tests cover placeholder parsing, Android escaping and the generated Rust.
-- [ ] The Android app takes its two visible strings and its launcher label from the
+- [x] Unit tests cover placeholder parsing, Android escaping and the generated Rust.
+- [x] The Android app takes its two visible strings and its launcher label from the
   generated resources; `cargo xtask android` builds the APK.
-- [ ] A test in `hoard-gnome` calls generated functions, including both plural forms.
-- [ ] Design: `docs/design/strings.md` describes the catalog, generation and check and is
+- [x] A test in `hoard-gnome` calls generated functions, including both plural forms.
+- [x] Design: `docs/design/strings.md` describes the catalog, generation and check and is
   indexed in `docs/design/README.md`; the open question is removed; core.md's section
   points there; tooling.md lists the step and command; dependencies.md records toml and
   serde for xtask; decision record 0016 records the format and the dropped export/apply;
   the roadmap line says what was built.
-- [ ] CI's path filter sends a change under `strings/` to the `android` job.
+- [x] CI's path filter sends a change under `strings/` to the `android` job.
 - [ ] `cargo xtask check --for-main` passes, output in the pull request.
 
 ## Out of scope
@@ -75,9 +75,11 @@ is stale.
 
 ## State
 
-Slice file written; branch renamed to `slice/strings-catalog`. Format, export and
-dependency decisions taken with the owner. Waiting for plan approval.
+Docs (decision 0016, strings.md and the rest), `xtask/src/strings/` with 38 tests (66 in xtask), the
+`strings` command and check step, the catalog, and both apps wired are committed. The
+stale and invalid-catalog failures were shown on the real repository. Running the full
+check, then `finish-slice`.
 
 ## Next step
 
-Once the owner approves the plan: write decision 0016 and `docs/design/strings.md`.
+Run `cargo xtask check` (with the Android toolchain), then the `finish-slice` skill.

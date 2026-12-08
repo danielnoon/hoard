@@ -120,6 +120,10 @@ fn parse_entry(key: &str, value: toml::Value, problems: &mut Vec<String>) -> Opt
     let note = raw.note.unwrap_or_default();
     if note.trim().is_empty() {
         problems.push("needs a `note` saying where the string appears".to_owned());
+    } else if note.chars().any(|c| c.is_control() && c != '\n') {
+        problems.push(
+            "`note` holds a tab or another control character other than a line break".to_owned(),
+        );
     }
 
     // Every name declared, valid or not, so a bad kind is reported once and not again
@@ -237,8 +241,8 @@ fn check_form(
     (problems.len() == before).then_some(parsed)
 }
 
-/// What is wrong with a text's whitespace, if anything. Android collapses runs of
-/// whitespace and trims the ends, so those would not survive.
+/// What is wrong with a text's whitespace, if anything. Android trims whitespace at the
+/// ends and collapses runs of spaces, so those would not survive.
 fn whitespace_problem(text: &str) -> Option<&'static str> {
     if text.is_empty() {
         return Some("is empty");
@@ -255,13 +259,10 @@ fn whitespace_problem(text: &str) -> Option<&'static str> {
     if text.chars().any(|c| c.is_control() && c != '\n') {
         return Some("holds a control character other than a line break");
     }
-    let mut previous_space = false;
-    for c in text.chars() {
-        let space = c.is_whitespace();
-        if space && previous_space {
-            return Some("holds two whitespace characters in a row, which Android would collapse");
-        }
-        previous_space = space;
+    // A line break is written as the escape `\n`, which Android keeps; only literal
+    // spaces collapse.
+    if text.contains("  ") {
+        return Some("holds two spaces in a row, which Android would collapse to one");
     }
     None
 }
@@ -583,6 +584,14 @@ mod tests {
     }
 
     #[test]
+    fn a_note_holds_no_control_character_but_line_breaks() {
+        fails_with("[a]\nnote = \"a\\u0007b\"\ntext = \"t\"", "note");
+        fails_with("[a]\nnote = \"a\\rb\"\ntext = \"t\"", "note");
+        fails_with("[a]\nnote = \"a\\tb\"\ntext = \"t\"", "note");
+        parse("[a]\nnote = \"a\\nb\"\ntext = \"t\"").unwrap();
+    }
+
+    #[test]
     fn a_placeholder_must_be_declared() {
         fails_with("[a]\nnote = \"n\"\ntext = \"Hello {name}\"", "{name}");
     }
@@ -666,18 +675,20 @@ mod tests {
             "trailing ",
             "two  spaces",
             "tab\there",
-            "line \nbreak",
             "bell\u{7}",
         ] {
             let source = format!("[a]\nnote = \"n\"\ntext = {text:?}");
             let problems = problems(&source);
             assert_eq!(problems.len(), 1, "{text:?}: {problems:?}");
         }
-        let catalog = parse("[a]\nnote = \"n\"\ntext = \"line\\nbreak\"").unwrap();
-        assert_eq!(
-            catalog.entries[0].forms,
-            Forms::Single(vec![lit("line\nbreak")])
-        );
+        for text in ["line\\nbreak", "One.\\n\\nTwo.", "line \\nbreak"] {
+            let source = format!("[a]\nnote = \"n\"\ntext = \"{text}\"");
+            let catalog = parse(&source).unwrap();
+            let Forms::Single(parsed) = &catalog.entries[0].forms else {
+                panic!("not a single form");
+            };
+            assert_eq!(parsed.len(), 1);
+        }
     }
 
     #[test]

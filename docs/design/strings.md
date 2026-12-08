@@ -57,9 +57,11 @@ Rules the check enforces:
   out `{count}` ("Added {tag} to one item").
 - A **plural** has `one` and `other`, no `text`, and declares `count = "number"`. The
   count chooses the form.
-- **Text** is not empty and has no whitespace at its start or end, no tab, and no two
-  whitespace characters in a row, because Android collapses runs of whitespace. A line
-  break is allowed.
+- **Text** is not empty, has no whitespace at its start or end and no two spaces in a
+  row, because Android trims the ends and collapses runs of spaces. Line breaks are
+  allowed, blank lines too; no other control character is, a tab included.
+- A **note** is not empty and holds no control character but line breaks, since it
+  becomes an XML comment and a doc comment.
 - Unknown fields are refused.
 
 ## Generated files
@@ -70,22 +72,26 @@ Rules the check enforces:
 | GNOME | `crates/hoard-gnome/src/strings.rs` | `strings::<key>(args…)` |
 
 Both say at the top that they are generated, and neither is edited by hand. Arguments
-are passed in the order `args` declares them; on Android a plural also takes the count
-first, to choose the form. A key the catalog lacks fails to compile on both platforms,
+are passed in the order `args` declares them. On Android a plural takes the count
+twice: first on its own, to choose the form, then among the arguments, even when `count`
+is the only one (`pluralStringResource(R.plurals.items_selected, n, n)`); without the
+arguments the text is not formatted and a `%` would show doubled. A key the catalog lacks fails to compile on both platforms,
 which is the check that code uses only known keys.
 
 **Android.** A plain string becomes `<string>`, a plural `<plurals>` with `one` and
 `other` items, each preceded by its note as a comment. A placeholder becomes a
 positional format specifier, `%1$s` for text and `%1$d` for a number, numbered by its
 place in `args`. The text is escaped for Android resources: `\'`, `\"`, `\\`, `\n`, a
-leading `@` or `?`, and `&` and `<` for XML. A `%` is written `%%` in a string with
+leading `@` or `?`, and `&`, `<` and `>` for XML. A `%` is written `%%` in a string with
 placeholders; a string without any is marked `formatted="false"` when it holds a `%`.
 
 **GNOME.** The module has one function per key, documented with the note. A string
 without placeholders returns `&'static str`; any other returns `String`, taking `&str`
 for a text placeholder and `u64` for a number. A plural chooses `one` when the count is 1.
-The generator formats the module with `rustfmt`, so the `fmt` step accepts it, and allows
-dead code in it, since a platform uses only some of the strings. The app reads no string
+The generator formats the module with `rustfmt`, so the `fmt` step accepts it. The module
+allows dead code, since a platform uses only some of the strings, and turns clippy's
+default lints off, since generated code can trip them for a valid catalog (eight
+placeholders, a plural whose two forms are the same). The app reads no string
 file at run time.
 
 ## Open

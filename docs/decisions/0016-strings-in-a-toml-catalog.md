@@ -52,4 +52,5 @@ time loader, and Android gets a generated `strings.xml`.
   generated Rust, and CLDR plural rules there. A translation tool would need an export to
   a format it reads, or a converter; neither exists now.
 - The owner edits TOML quoting by hand. A mistake that still parses (a placeholder
-  misspelt) is caught by the check; one that does not parse is reported with its line.
+  misspelt) is caught by the check and names the key; a TOML syntax error is reported
+  with its line.

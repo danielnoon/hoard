@@ -61,8 +61,8 @@ jobs:
       - name: Install the toolchain pinned in rust-toolchain.toml
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      # The licences step runs in its own job below.
-      - run: cargo xtask check --for-main --skip licences
+      # The licences and android steps run in their own jobs below.
+      - run: cargo xtask check --for-main --skip licences --skip android
 
   licences:
     runs-on: ubuntu-latest
@@ -82,9 +82,37 @@ jobs:
     # Runs unless `changes` said no, so a missing answer errs towards running.
     if: needs.changes.outputs.android != 'false'
     runs-on: ubuntu-latest
+    # The same as the `android` step of `cargo xtask check`: build the debug APK and
+    # check its native libraries for 16 KB page size. Toolchain versions are the ones in
+    # docs/design/dependencies.md; keep them in step with android/app/build.gradle.kts.
     steps:
-      # Placeholder until the Android project exists (roadmap: android-skeleton).
-      - run: echo "No Android project yet; nothing to build."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      # The runner image ships the Android command-line tools with ANDROID_HOME set;
+      # this adds exactly the packages the build pins.
+      - name: Install the Android SDK packages
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platforms;android-37.2" "build-tools;37.0.0" "ndk;30.0.16248370"
+      - name: Install the toolchain pinned in rust-toolchain.toml, with the Android target
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add aarch64-linux-android
+      # Also keeps ~/.cargo/bin, so cargo-ndk is built once and then restored.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo install --locked cargo-ndk@4.1.2
+      # Checks the wrapper jar against Gradle's published checksums and caches Gradle's
+      # downloads. `basic` is the provider that is open source (MIT); the default one
+      # is proprietary.
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-provider: basic
+      - run: cargo xtask android
 
   ci:
     if: always()

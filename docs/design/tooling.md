@@ -9,6 +9,7 @@ How the repository is built, checked and merged.
 | `crates/` | The Hoard crates listed in [core.md](core.md#workspace) |
 | `xtask/` | Repository tasks, run as `cargo xtask <command>` |
 | `android/` | The Android Gradle project ([android.md](android.md#building-the-core-in)) |
+| `strings/` | `catalog.toml`, every user-facing string ([strings.md](strings.md)) |
 | `deny.toml` | Dependency licence rules |
 | `.github/` | The CI workflow, its path-filter script, the pull request template |
 
@@ -102,6 +103,7 @@ at the first failure.
 
 | Step | What runs |
 |---|---|
+| `strings` | `strings/catalog.toml` follows the [catalog's rules](strings.md#the-catalog) and every file generated from it matches what `cargo xtask strings` would write |
 | `fmt` | `cargo fmt --all --check` |
 | `clippy` | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | `test` | `cargo test --workspace --locked` |
@@ -110,6 +112,9 @@ at the first failure.
 | `slices` | `docs/slices/` holds no files |
 
 - `--skip <step>` leaves a step out and may be repeated.
+- `cargo xtask strings` regenerates the string files from the catalog; the `strings`
+  step names the stale files and says to run it. It formats the GNOME module with
+  `rustfmt` from the pinned toolchain.
 - `cargo xtask android` runs the `android` step on its own. With `--apk <path>` it
   checks that APK instead of building one, and needs no Android toolchain.
 - The `cargo xtask` alias builds with `--locked`, as do the steps, so a `Cargo.lock`
@@ -168,8 +173,8 @@ changes both.
 
 ### Path filters
 
-A change triggers the `android` job when it touches `android/`, a crate the app
-compiles (`hoard-core`, `hoard-api`, `hoard-query`), `hoard-uniffi-bindgen`, `xtask/`
+A change triggers the `android` job when it touches `android/`, `strings/`, a crate the
+app compiles (`hoard-core`, `hoard-api`, `hoard-query`), `hoard-uniffi-bindgen`, `xtask/`
 (the job runs `cargo xtask android`), the root Cargo files, the toolchain pin, `.cargo/`
 or `.github/`. The Gradle tasks' lists of Rust inputs name the same crates. A server-only or GNOME-only change does not. On `main`
 every job runs: the script is called with `--all`.

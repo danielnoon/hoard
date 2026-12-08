@@ -6,7 +6,7 @@ use std::process::Command;
 
 use clap::{Args, ValueEnum};
 
-use crate::{android, slices};
+use crate::{android, slices, strings};
 
 /// The version of cargo-deny the project is checked with.
 const CARGO_DENY_VERSION: &str = "0.22.3";
@@ -26,6 +26,9 @@ pub struct CheckArgs {
 /// One step of the check, in the order they run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum Step {
+    /// The strings catalog is valid and the files generated from it are current:
+    /// `cargo xtask strings`
+    Strings,
     /// Formatting: `cargo fmt --all --check`
     Fmt,
     /// Lints, warnings as errors: `cargo clippy`
@@ -42,7 +45,8 @@ pub enum Step {
 }
 
 impl Step {
-    const ALL: [Step; 6] = [
+    const ALL: [Step; 7] = [
+        Step::Strings,
         Step::Fmt,
         Step::Clippy,
         Step::Test,
@@ -55,6 +59,7 @@ impl Step {
 impl fmt::Display for Step {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
+            Step::Strings => "strings",
             Step::Fmt => "fmt",
             Step::Clippy => "clippy",
             Step::Test => "test",
@@ -92,6 +97,7 @@ pub fn run(args: &CheckArgs) -> Result<(), String> {
 
 fn run_step(step: Step, root: &Path, for_main: bool) -> Result<Outcome, String> {
     match step {
+        Step::Strings => strings::check(root).map(|()| Outcome::Passed),
         Step::Fmt => cargo(root, &["fmt", "--all", "--check"]),
         Step::Clippy => cargo(
             root,

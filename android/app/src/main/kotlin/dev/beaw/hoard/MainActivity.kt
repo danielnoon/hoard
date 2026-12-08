@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.beaw.hoard.core.coreVersion
 
@@ -27,8 +28,13 @@ class MainActivity : ComponentActivity() {
                         Modifier.safeDrawingPadding().padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Hoard", style = MaterialTheme.typography.headlineMedium)
-                        Text("hoard-core $version")
+                        // Strings come from res/values/strings.xml, generated from
+                        // strings/catalog.toml (docs/design/strings.md).
+                        Text(
+                            stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.headlineMedium,
+                        )
+                        Text(stringResource(R.string.core_version, version))
                     }
                 }
             }

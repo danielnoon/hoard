@@ -1,0 +1,37 @@
+# Every user-facing string in Hoard. Edit the texts here, then run
+# `cargo xtask strings` to regenerate each platform's files, and commit both.
+# The rules are in docs/design/strings.md; `cargo xtask check` enforces them.
+
+[app_name]
+note = "The app's name: the Android launcher label and the start screen's title"
+text = "Hoard"
+
+[core_version]
+note = "Android start screen, under the title: the version the Rust core reports"
+args = { version = "text" }
+text = "hoard-core {version}"
+
+# Not shown yet. These are kept to exercise placeholders, plurals and escaping until
+# the screens that use them arrive.
+
+[items_selected]
+note = "Not shown yet. Header bar subtitle while items are selected in the grid"
+args = { count = "number" }
+one = "One item selected"
+other = "{count} items selected"
+
+[upload_progress]
+note = "Not shown yet. Upload queue header while files are uploading"
+args = { done = "number", total = "number" }
+text = "{done} of {total} files uploaded"
+
+[tag_added]
+note = "Not shown yet. Toast after adding a tag to the selected items"
+args = { tag = "text", count = "number" }
+one = "Added {tag} to one item"
+other = "Added {tag} to {count} items"
+
+[server_disk_full]
+note = "Not shown yet. Warning when the server's disk is nearly full"
+args = { percent = "number" }
+text = "The server's disk is {percent}% full"

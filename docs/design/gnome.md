@@ -2,6 +2,8 @@
 
 Written in Rust with GTK4 and libadwaita, linking `hoard-core` directly. Follows the
 GNOME Human Interface Guidelines. Application ID `dev.beaw.Hoard`.
+Its text comes from the `strings` module, generated from the strings catalog
+([strings.md](strings.md)).
 
 ## Packaging
 

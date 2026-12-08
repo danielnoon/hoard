@@ -8,7 +8,7 @@ How the repository is built, checked and merged.
 |---|---|
 | `crates/` | The Hoard crates listed in [core.md](core.md#workspace) |
 | `xtask/` | Repository tasks, run as `cargo xtask <command>` |
-| `android/` | The Android Gradle project (a placeholder until `android-skeleton`) |
+| `android/` | The Android Gradle project ([android.md](android.md#building-the-core-in)) |
 | `deny.toml` | Dependency licence rules |
 | `.github/` | The CI workflow, its path-filter script, the pull request template |
 
@@ -47,7 +47,10 @@ container shares with the host. Versions are in [dependencies.md](dependencies.m
 | cargo-ndk | `cargo install --locked cargo-ndk@4.1.2` |
 | Gradle | Fetched by the wrapper in `android/`, pinned by version and SHA-256 |
 
-Every Gradle run needs `ANDROID_HOME=$HOME/Android/Sdk`, and `cargo` on the `PATH`.
+Every Gradle run needs `ANDROID_HOME=$HOME/Android/Sdk`, and `cargo` on the `PATH`. The
+`android` step of the check command needs all of this too; without `ANDROID_HOME` or
+cargo-ndk it fails and says what is missing (owner's choice, 2026-12-08), and
+`--skip android` leaves it out.
 
 Inside a development session's container the JVM prints a cgroup warning on standard
 output, and the Android Gradle Plugin, which parses the output of `jlink --version`,
@@ -85,9 +88,12 @@ at the first failure.
 | `clippy` | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | `test` | `cargo test --workspace --locked` |
 | `licences` | `cargo deny --all-features check licenses` |
+| `android` | `cargo xtask android`: `./gradlew assembleDebug` in `android/`, then the [16 KB page-size check](android.md#16-kb-page-size) on the APK |
 | `slices` | `docs/slices/` holds no files |
 
 - `--skip <step>` leaves a step out and may be repeated.
+- `cargo xtask android` runs the `android` step on its own. With `--apk <path>` it
+  checks that APK instead of building one, and needs no Android toolchain.
 - The `cargo xtask` alias builds with `--locked`, as do the steps, so a `Cargo.lock`
   that does not match the manifests fails the check. After changing a dependency, run
   `cargo check` once to update the lock file.
@@ -100,8 +106,10 @@ at the first failure.
 
 `deny.toml` is an allow-list. A dependency whose licence is not on the list fails the
 check, which is how GPL and AGPL are rejected. A new licence is added to the list only
-after checking it against the rules in [dependencies.md](dependencies.md). LGPL is never
-allowed outright: a dynamically linked LGPL crate gets its own exception entry.
+after checking it against the rules in [dependencies.md](dependencies.md). MPL-2.0
+(UniFFI) and `Apache-2.0 WITH LLVM-exception` (`target-lexicon`, through UniFFI's
+binding generator) are on the list (owner's choice, 2026-12-08, over an exception per
+crate). LGPL is never allowed outright: a dynamically linked LGPL crate gets its own exception entry.
 Workspace crates are checked too.
 
 ## CI
@@ -112,21 +120,41 @@ to `main`. Third-party actions are pinned by commit hash.
 | Job | Runs | Does |
 |---|---|---|
 | `changes` | Always | Feeds the changed paths to `.github/scripts/changed-areas.sh`, which decides which optional jobs are needed |
-| `check` | Always | `cargo xtask check --for-main --skip licences`, with the build cached |
+| `check` | Always | `cargo xtask check --for-main --skip licences --skip android`, with the build cached |
 | `licences` | Always | The `licences` step, through cargo-deny's own action against the same `deny.toml` |
-| `android` | When `changes` says so | A placeholder until `android-skeleton` adds the Android project |
+| `android` | When `changes` says so | `cargo xtask android`: builds the debug APK and checks it for 16 KB page size |
 | `ci` | Always, last | Fails if any job above failed or was cancelled; a skipped job counts as passing |
 
-`check` and `licences` together are exactly `cargo xtask check --for-main`. The licence
-step is split out because CI gets cargo-deny from its action. The action bundles its own
+`check`, `licences` and `android` together are exactly `cargo xtask check --for-main`.
+The licence step is split out because CI gets cargo-deny from its action, and the
+Android step because it needs its own toolchain and runs only when a change can affect
+the app. The action bundles its own
 cargo-deny version (0.22.2 in action v2.1.5); keep the locally installed version close
 to it when bumping either.
+
+### The Android job's toolchain
+
+The same pieces as [locally](#android-toolchain), from the runner's side (owner's
+choices, 2026-12-08):
+
+| Piece | Where it comes from |
+|---|---|
+| JDK 21 | `actions/setup-java`, Temurin |
+| Android SDK packages | The runner image's own `sdkmanager`, installing exactly the platform, build-tools and NDK the build pins. The image sets `ANDROID_HOME` |
+| Rust target | `rustup target add aarch64-linux-android` |
+| cargo-ndk | `cargo install --locked`, with `~/.cargo/bin` kept by rust-cache so it builds once |
+| Gradle | `gradle/actions/setup-gradle` with `cache-provider: basic`: it checks the wrapper jar against Gradle's published checksums and caches Gradle's downloads. The default provider is proprietary; `basic` is MIT |
+
+The versions in the workflow repeat the ones in `android/app/build.gradle.kts`; a bump
+changes both.
 
 ### Path filters
 
 A change triggers the `android` job when it touches `android/`, a crate the app
-compiles (`hoard-core`, `hoard-api`, `hoard-query`), the root Cargo files, the toolchain
-pin, `.cargo/` or `.github/`. A server-only or GNOME-only change does not. On `main`
+compiles (`hoard-core`, `hoard-api`, `hoard-query`), `hoard-uniffi-bindgen`, the xtask
+files the job runs (`xtask/src/android.rs`, `xtask/src/page_size.rs`), the root Cargo
+files, the toolchain pin, `.cargo/` or `.github/`. The Gradle tasks' list of Rust inputs
+names the same crates. A server-only or GNOME-only change does not. On `main`
 every job runs: the script is called with `--all`.
 
 A new optional job gets a new output in `changed-areas.sh`, a matching output on the

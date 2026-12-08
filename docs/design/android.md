@@ -1,6 +1,9 @@
 # Android app
 
-Kotlin and Jetpack Compose over the UniFFI bindings to `hoard-core`.
+Kotlin and Jetpack Compose over the UniFFI bindings to `hoard-core`. The Gradle project
+is `android/`: application ID `dev.beaw.Hoard`, Kotlin package `dev.beaw.hoard`, and the
+generated bindings in `dev.beaw.hoard.core`. So far the app is one Compose screen that
+shows the version `hoard-core` reports, which proves the build path end to end.
 
 ## Targets
 
@@ -10,25 +13,28 @@ Kotlin and Jetpack Compose over the UniFFI bindings to `hoard-core`.
   against 37.0.
 - No Google Play Services anywhere, so the app can ship on F-Droid, as a direct APK, and
   on Play.
-- Native libraries must be 16 KB page-size compliant. [How it is checked](#16-kb-page-size)
-  is known; the check command gains that step in the `android-skeleton` slice.
-- ABIs: `arm64-v8a`. Which others ship is [open](#open); the spike also built `x86_64`.
+- Native libraries must be 16 KB page-size compliant, [checked on every build of the
+  APK](#16-kb-page-size) by `cargo xtask check` and CI.
+- ABIs: `arm64-v8a`. `-Pabis=arm64-v8a,x86_64` adds the emulator's. Which others ship
+  is [open](#open).
 
 ## Building the core in
 
-Two Gradle tasks, written in `android/app/build.gradle.kts`, build the core into the
-app. No third-party Gradle plugin sits between the build and the Rust toolchain; the
-only plugins applied are the Android application plugin and the Compose compiler plugin.
-The `spike-android-bindings` spike built this on 2026-12-06 with the versions in
-[dependencies.md](dependencies.md) (its Android and Tooling tables), with no warnings.
+`cd android && ./gradlew assembleDebug` builds the APK, with the toolchain in
+[tooling.md](tooling.md#android-toolchain). Two Gradle tasks, written in
+`android/app/build.gradle.kts`, build the core into the app. No third-party Gradle plugin
+sits between the build and the Rust toolchain; the only plugins applied are the Android
+application plugin and the Compose compiler plugin. Versions are in
+[dependencies.md](dependencies.md) (its Android and Tooling tables).
 
-1. **`cargoNdk<Variant>`** runs
-   `cargo ndk -t <abi> --platform <minSdk> -o <dir> build --release --locked -p <crate>`
+1. **`cargoNdk<Variant>`** runs, in the repository root,
+   `cargo ndk -t <abi> --platform <minSdk> -o <dir> build --release --locked -p hoard-core`
    with `ANDROID_NDK_HOME` set from the Android plugin's NDK directory. Its output
-   directory has the `jniLibs` layout (`<abi>/lib<name>.so`).
-2. **`uniffiBindgen<Variant>`** runs the workspace's own `uniffi-bindgen` binary (a crate
-   whose `main` is `uniffi::uniffi_bindgen_main()`) on the host:
-   `generate <dir>/<abi>/lib<name>.so --language kotlin --no-format --out-dir <dir>`.
+   directory has the `jniLibs` layout (`<abi>/libhoard_core.so`).
+2. **`uniffiBindgen<Variant>`** runs the workspace's own `uniffi-bindgen` binary, from
+   the `hoard-uniffi-bindgen` crate (its `main` is `uniffi::uniffi_bindgen_main()`), on
+   the host: `cargo run -p hoard-uniffi-bindgen -- generate <dir>/<abi>/libhoard_core.so
+   --language kotlin --no-format --out-dir <dir>`.
    Its input is the first task's output, so the bindings and the library packaged
    beside them come from the same build.
 
@@ -49,9 +55,13 @@ androidComponents {
 }
 ```
 
-- The tasks' inputs are the Rust sources, `Cargo.toml`, `Cargo.lock`, each crate's
-  `uniffi.toml` and `rust-toolchain.toml`. A second build reports both tasks
-  `UP-TO-DATE`; a change to a `.rs` file reruns both. The configuration cache is on.
+- The tasks' inputs are the root `Cargo.toml` and `Cargo.lock`, `rust-toolchain.toml`,
+  `.cargo/`, and the crates the app compiles (`hoard-core`, `hoard-api`, `hoard-query`)
+  and `hoard-uniffi-bindgen`, each with its `uniffi.toml`. That is the same list that
+  makes CI's `android` job run ([tooling.md](tooling.md#path-filters)); a crate the core
+  comes to depend on joins both. A second build reports both tasks `UP-TO-DATE`; a
+  change to a `.rs` file reruns both (Gradle compares contents, so touching a file does
+  not). The configuration cache is on.
 - **Cargo must not strip the library.** With `strip = true` in the release profile the
   generator reports "No UniFFI metadata found". The Android plugin strips the copy it
   packages.
@@ -60,11 +70,15 @@ androidComponents {
   `x86_64` library (compared 2026-12-07), so the task reads the first ABI's.
   `generate src:<crate>`, which needs no build, omits the checksum verification that
   library mode generates, so it is not used.
-- `uniffi.toml` sets `[bindings.kotlin]` `package_name` and `android = true`.
+- `crates/hoard-core/uniffi.toml` sets `[bindings.kotlin]` `package_name` and
+  `android = true`.
 - The generated Kotlin calls the library through JNA, taken as the AAR
-  (`net.java.dev.jna:jna:<version>@aar`), which carries `libjnidispatch.so`. It also
-  imports `androidx.annotation` and `kotlinx.coroutines`. The spike got
-  `androidx.annotation` through Compose; a module without Compose declares it.
+  (`net.java.dev.jna:jna:<version>@aar`), which carries `libjnidispatch.so`. For a
+  surface of synchronous functions, as now, JNA is all it imports (2026-12-08). The
+  spike's surface, with async functions and foreign traits, also imported
+  `androidx.annotation` and `kotlinx.coroutines`, so the slice that exports the first
+  async function adds `kotlinx-coroutines-android`. Compose brings
+  `androidx.annotation`; a module without Compose declares it.
 - **Without cargo-ndk** the same library comes from plain cargo with one variable:
   `CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=<ndk>/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android31-clang`
   and `cargo build --release --target aarch64-linux-android`. Same size, same `NEEDED`
@@ -72,22 +86,31 @@ androidComponents {
   `jniLibs/<abi>/` copy, the loop over ABIs, and the `CC` and `AR` variables a crate
   with C code needs.
 
-The spike's task classes, app, stub core and its 16 KB check script
-(`android/spike/check-16kb.sh`) are in commit `5287c43`, under `android/`. The
-`android-skeleton` slice builds the kept version from them.
+The spike that proved this path, with its stub core, is in commit `5287c43`, under
+`android/`.
 
 ### 16 KB page size
 
-Checked on the APK, with tools from the SDK and NDK:
+`cargo xtask android` builds the debug APK and checks every `lib/<abi>/*.so` in it; it
+is also the `android` step of `cargo xtask check`, and CI's `android` job runs it
+([tooling.md](tooling.md#the-check-command)). It reads the APK itself, in
+`xtask/src/page_size.rs`, with no tool from the SDK:
 
-- `zipalign -c -P 16 -v 4 app.apk` passes: uncompressed libraries sit on 16 KB
-  boundaries in the archive.
-- `llvm-readelf -lW` on each 64-bit library shows every `LOAD` segment aligned to
-  `0x4000` or more.
+- Each library is stored uncompressed, at an offset in the archive that is a multiple of
+  16 KB. This is what `zipalign -c -P 16 -v 4 app.apk` checks; on 2026-12-08 both
+  reported the same offsets, on the real APK and on a copy repacked without alignment.
+  A compressed library fails: the Android plugin stores them uncompressed for `minSdk`
+  23 and later, so one arriving compressed means the build changed.
+- Every `LOAD` segment of a 64-bit library is aligned to `0x4000` or more, as
+  `llvm-readelf -lW` shows. 32-bit libraries are reported as exempt.
+- `lib/arm64-v8a/libhoard_core.so` is present, so a build that lost the core fails.
 
-On 2026-12-06 all three libraries in the spike's APK passed, for `arm64-v8a` and
-`x86_64`: the Rust library (NDK r30 links 16 KB-aligned with no flags added), JNA
-5.19.1's `libjnidispatch.so`, and Compose's `libandroidx.graphics.path.so`. The Android
+`cargo xtask android --apk <path>` checks a given APK instead of building one. The
+check's tests build small zip archives and ELF files in memory to show each failure.
+
+All three libraries in the APK pass: the Rust library (NDK r30 links 16 KB-aligned with
+no flags added), JNA 5.19.1's `libjnidispatch.so`, and Compose's
+`libandroidx.graphics.path.so`. The spike also saw them pass for `x86_64`. The Android
 plugin reports that it cannot strip `libjnidispatch.so` and packages it as it is.
 
 **Not observed: the app running on a 16 KB system.** The owner's phone runs 4 KB pages
@@ -151,6 +174,9 @@ What the spike's OkHttp implementation needed, beyond calling OkHttp:
   the body is `Cancelled`.
 
 ## Network
+
+The skeleton app makes no request yet and declares neither `INTERNET` nor the
+configuration below; the first slice whose app makes a request adds both.
 
 The server may be reached over plain HTTP at whatever address its pairing code carries,
 so the app permits cleartext traffic for every host, through a network security config:

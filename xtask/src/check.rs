@@ -6,7 +6,7 @@ use std::process::Command;
 
 use clap::{Args, ValueEnum};
 
-use crate::slices;
+use crate::{android, slices};
 
 /// The version of cargo-deny the project is checked with.
 const CARGO_DENY_VERSION: &str = "0.22.3";
@@ -34,16 +34,20 @@ pub enum Step {
     Test,
     /// Dependency licences: `cargo deny --all-features check licenses`
     Licences,
+    /// The Android APK builds and its native libraries suit 16 KB pages:
+    /// `cargo xtask android`
+    Android,
     /// `docs/slices/` holds no files on `main`
     Slices,
 }
 
 impl Step {
-    const ALL: [Step; 5] = [
+    const ALL: [Step; 6] = [
         Step::Fmt,
         Step::Clippy,
         Step::Test,
         Step::Licences,
+        Step::Android,
         Step::Slices,
     ];
 }
@@ -55,6 +59,7 @@ impl fmt::Display for Step {
             Step::Clippy => "clippy",
             Step::Test => "test",
             Step::Licences => "licences",
+            Step::Android => "android",
             Step::Slices => "slices",
         })
     }
@@ -102,12 +107,13 @@ fn run_step(step: Step, root: &Path, for_main: bool) -> Result<Outcome, String> 
         ),
         Step::Test => cargo(root, &["test", "--workspace", "--locked"]),
         Step::Licences => licences(root),
+        Step::Android => android::build_and_check(root).map(|()| Outcome::Passed),
         Step::Slices => slices_step(root, for_main),
     }
 }
 
 /// The repository root: the directory above this crate's manifest.
-fn workspace_root() -> PathBuf {
+pub fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("the xtask crate sits one level below the workspace root")

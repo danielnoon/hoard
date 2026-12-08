@@ -27,18 +27,20 @@ the same document. Sections marked **Proposed** are a starting point the owner h
 confirmed; sections marked **Open** have no answer yet.
 
 **Screens and interaction are the exception.** Navigation, screens and flows are
-designed in a design session, as a written interaction model with rendered mockups of
-the key screens, and approved by the owner before any slice builds them
-([decision 0016](../decisions/0016-app-design-before-app-code.md)). The sessions are on
-the [roadmap's design track](../ROADMAP.md#design-track-alongside-m1). A slice that
-would build a screen or flow with no approved design stops and says so.
+designed in design slices, whose output is a written interaction model with rendered
+mockups of the key screens, approved by the owner
+([decision 0016](../decisions/0016-app-design-before-app-code.md)). The design slices
+are on the [roadmap](../ROADMAP.md#m1-server-and-core). A slice that would write a
+view-model or app code with no approved design behind it stops and says so.
 
 ## Open questions
 
-Resolve each in the slice named, by asking the owner.
+Resolve each in the slice named, by asking the owner. The first row is resolved by the
+design slices and by no other slice.
 
 | Question | Where it blocks |
 |---|---|
+| The interaction model both apps share; each app's screens and flows; the format of mockups and where they are kept | The core's view-models, and every M2 slice of each app ([decision 0016](../decisions/0016-app-design-before-app-code.md)) |
 | Strings catalog file format | First slice that shows UI text ([core.md](core.md#strings)) |
 | Short video preview format | Ingest pipeline ([server.md](server.md#derivatives)) |
 | Exact built-in field list and custom field types | Data model slice ([data-model.md](data-model.md#fields)) |
@@ -48,5 +50,4 @@ Resolve each in the slice named, by asking the owner.
 | Keeping the Flatpak SDK's Rust compatible with the pinned toolchain | GNOME packaging slice ([tooling.md](tooling.md#build-environment)) |
 | R8 keep rules for JNA and the generated bindings; a run on a 16 KB system; which ABIs ship; release signing; MagicDNS names | First Android release build ([android.md](android.md#open)) |
 | The HTTP trait's timeouts, redirects and retries; how a streamed response ends | Core HTTP trait slice ([core.md](core.md#not-settled-by-the-spike)) |
-| The interaction model both apps share; each app's screens and flows; the format of mockups and where they are kept | The core's view-models, and each app's first slice ([design track](../ROADMAP.md#design-track-alongside-m1)) |
 | Who owns a grid's selection; how a large selection is named for a bulk operation; how the grid and selection follow a result that changes | Selection and bulk operations ([gnome.md](gnome.md#grid)) |

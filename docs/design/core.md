@@ -27,9 +27,10 @@ platform, and leaves rendering and navigation to each toolkit.
 
 - The API client, speaking `hoard-api` types.
 - Query editing: parsing, validation, autocomplete suggestions, text-to-chips and back.
-- View-models, with state owned outside the widgets. The list below is their starting
-  set; what each one holds follows the interaction model, which is
-  [not yet designed](README.md#level-of-detail):
+- View-models, with state owned outside the widgets. **Open:** what each one holds
+  follows the interaction model both apps share, and none is written before that
+  model is approved
+  ([decision 0016](../decisions/0016-app-design-before-app-code.md)). The starting set:
   - a library view (query, sort, ranges loaded, selection);
   - an item view (files, tags, fields, the tag editor);
   - the upload queue, including the tus client;

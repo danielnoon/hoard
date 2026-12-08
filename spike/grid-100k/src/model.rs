@@ -67,6 +67,8 @@ mod model_imp {
     pub struct SparseModel {
         pub n: Cell<u32>,
         pub items: RefCell<HashMap<u32, glib::WeakRef<TileItem>>>,
+        /// Map size after the last prune; the next prune waits until it doubles.
+        pub pruned_at: Cell<usize>,
     }
 
     #[glib::object_subclass]
@@ -96,8 +98,9 @@ mod model_imp {
             if let Some(item) = items.get(&position).and_then(|w| w.upgrade()) {
                 return Some(item.upcast());
             }
-            if items.len() > 8192 {
+            if items.len() > 8192.max(self.pruned_at.get() * 2) {
                 items.retain(|_, w| w.upgrade().is_some());
+                self.pruned_at.set(items.len());
             }
             let item = TileItem::new(position);
             items.insert(position, item.downgrade());

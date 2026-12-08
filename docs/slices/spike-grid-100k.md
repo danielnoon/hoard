@@ -111,6 +111,30 @@ Seen so far (first run, 100k items, window 1616×1000, GskVulkanRenderer, monito
 - The scripted fling stalled: the screensaver was active, so the compositor sent no
   frames. Frame-driven tests need the window on screen; the spike now logs `STALLED`
   after 30 s instead of hanging.
+- The owner's first benchmark run hung at "select all" (100k). Cause: GtkMultiSelection
+  fetches every item whose selection changes and keeps it in a hash table so it can
+  follow items across `items-changed` (`gtk_multi_selection_toggle_selection` in
+  `gtkmultiselection.c`, GTK 4.24.1, read 2026-12-08). That made the sparse model create
+  100k objects, and the spike's prune of dead weak references, run on every new object
+  past 8,192, made it quadratic. The prune is now amortised, and the spike has its own
+  selection model (`selection.rs`): a `gtk::Bitset` behind `GtkSelectionModel` that
+  never fetches items. Dropdown or `--selection gtk` to compare.
+- Selection measured 2026-12-08 (`--select-bench`, window 1951×1000), select all /
+  select half / clear:
+  - own bitset: 0.6 / 0.5 / 0.0 ms at 100k and 0.6 / 0.6 / 0.1 ms at 1M, no item
+    objects created, no memory change;
+  - GtkMultiSelection: 41 / 20 / 18 ms at 100k (100k objects, +12 MB); 636 / 242 /
+    229 ms at 1M (1M objects, +246 MB, and resident memory stayed 257 MB higher after
+    clearing). The spike's item objects are minimal; real ones would cost more.
+- Also fixed after that run: frame cost was only recorded on frames with input
+  (flush-events runs only when events are pending), so most tests showed 0 frames; it
+  now starts at before-paint too. 1–2 px corrections during scripted scrolls are no
+  longer counted as jumps (threshold 2 px). Jumps now also report when the visible
+  tiles filled, not only all bound ones.
+- From that run, still valid: at 3440×1408 with 256 px tiles, fit gives 13 columns and
+  418 live tile widgets; with 6 columns, 193. Refresh is 60 Hz. After a jump all 418
+  bound tiles took about 1.9 s to fill, which is the simulated loader (6 connections,
+  25 ms each), not GTK.
 
 ## Next step
 

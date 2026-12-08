@@ -44,8 +44,12 @@ impl Frames {
         }
     }
 
+    /// Called from flush-events (only runs when input is pending) and before-paint;
+    /// the frame starts at whichever comes first.
     pub fn frame_begin(&mut self) {
-        self.frame_start = Some(Instant::now());
+        if self.frame_start.is_none() {
+            self.frame_start = Some(Instant::now());
+        }
     }
 
     pub fn frame_end(&mut self) {

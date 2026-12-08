@@ -3,12 +3,14 @@
 
 mod loader;
 mod model;
+mod selection;
 mod stats;
 
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use loader::{Delays, Done, Job, Loader, PAGE_SIZE};
 use model::{GET_ITEM_CALLS, ITEMS_ALIVE, SparseModel, TileItem};
+use selection::BitsetSelection;
 use stats::{Frames, Log, rss_kb};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -48,6 +50,9 @@ struct Args {
     quit_after_bench: bool,
     /// 0 = fit to the width; otherwise a fixed max-columns.
     columns: u32,
+    /// true: GtkMultiSelection; false: the spike's own bitset selection.
+    gtk_selection: bool,
+    select_bench: bool,
 }
 
 fn parse_args() -> Args {
@@ -65,6 +70,8 @@ fn parse_args() -> Args {
         bench: false,
         quit_after_bench: false,
         columns: 0,
+        gtk_selection: false,
+        select_bench: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(k) = it.next() {
@@ -78,6 +85,8 @@ fn parse_args() -> Args {
             "--connections" => a.connections = v().parse().unwrap(),
             "--tex-cache" => a.tex_cache = v().parse().unwrap(),
             "--log" => a.log = v().into(),
+            "--select-bench" => a.select_bench = true,
+            "--selection" => a.gtk_selection = v() == "gtk",
             "--columns" => {
                 let x = v();
                 a.columns = if x == "fit" { 0 } else { x.parse().unwrap() }
@@ -130,7 +139,8 @@ struct Spike {
     window: adw::ApplicationWindow,
     scrolled: gtk::ScrolledWindow,
     grid: gtk::GridView,
-    selection: gtk::MultiSelection,
+    selection: RefCell<gtk::SelectionModel>,
+    gtk_selection: Cell<bool>,
     model: RefCell<SparseModel>,
     loader: Loader,
     log: Log,
@@ -165,8 +175,9 @@ impl Spike {
 
     fn config(&self) -> String {
         format!(
-            "n={} tile={} tex={} tooltips={} max_columns={}{} win={}x{} renderer={}",
+            "n={} selection={} tile={} tex={} tooltips={} max_columns={}{} win={}x{} renderer={}",
             self.n(),
+            if self.gtk_selection.get() { "gtk-multi" } else { "bitset" },
             self.tile_px.get(),
             self.tex_size(),
             self.tooltips.get(),
@@ -325,6 +336,25 @@ impl Spike {
             .count()
     }
 
+    /// (visible bound tiles, of those still showing a placeholder)
+    fn visible_waiting(&self) -> (usize, usize) {
+        let h = self.scrolled.height() as f32;
+        let mut vis = 0;
+        let mut waiting = 0;
+        for p in self.bound.borrow().values().filter_map(|w| w.upgrade()) {
+            if let Some(r) = p.compute_bounds(&self.scrolled)
+                && r.y() + r.height() > 0.0
+                && r.y() < h
+            {
+                vis += 1;
+                if p.paintable().is_none() {
+                    waiting += 1;
+                }
+            }
+        }
+        (vis, waiting)
+    }
+
     /// Keeps max-columns at what fits the width (mode 0) or at the fixed value. GTK keeps
     /// max-columns × 32 tile widgets alive, so an oversized max-columns costs widgets.
     fn apply_columns(&self) {
@@ -345,12 +375,33 @@ impl Spike {
         self.grid.set_factory(Some(&f));
     }
 
+    fn sel(&self) -> gtk::SelectionModel {
+        self.selection.borrow().clone()
+    }
+
+    /// A fresh model of `n` items under a fresh selection of the chosen kind.
     fn set_items(self: &Rc<Self>, n: u32) {
         let m = SparseModel::new(n);
-        self.selection.set_model(Some(&m));
+        let sel = make_selection(&m, self.gtk_selection.get());
+        self.watch_selection(&sel);
+        self.grid.set_model(Some(&sel));
+        *self.selection.borrow_mut() = sel;
         *self.model.borrow_mut() = m;
         self.spin.set_range(0.0, (n - 1) as f64);
         self.log.line(&format!("items-set {}", self.config()));
+    }
+
+    fn watch_selection(self: &Rc<Self>, sel: &gtk::SelectionModel) {
+        let w = Rc::downgrade(self);
+        sel.connect_selection_changed(move |sel, pos, n| {
+            if let Some(s) = w.upgrade() {
+                s.log.line(&format!(
+                    "selection-changed pos={pos} n={n} selected={} items_alive={}",
+                    sel.selection().size(),
+                    ITEMS_ALIVE.load(Ordering::Relaxed)
+                ));
+            }
+        });
     }
 
     // --- measuring -------------------------------------------------------------
@@ -405,7 +456,7 @@ impl Spike {
             rss as f64 / 1024.0,
             fps,
             worst as f64 / 1000.0,
-            self.selection.selection().size(),
+            self.sel().selection().size(),
             self.renderer.borrow(),
             rec.map(|r| format!("  ● REC {r}")).unwrap_or_default(),
         ));
@@ -422,7 +473,7 @@ impl Spike {
             GET_ITEM_CALLS.load(Ordering::Relaxed),
             self.textures.borrow().map.len(),
             rss_kb() as f64 / 1024.0,
-            self.selection.selection().size(),
+            self.sel().selection().size(),
             self.config(),
         ));
     }
@@ -475,7 +526,7 @@ impl Spike {
             let cur = adj.value();
             if let Some(e) = m.expect {
                 let d = (cur - e).abs();
-                if d > 0.5 {
+                if d > 2.0 {
                     m.jumps += 1;
                     m.max_jump = m.max_jump.max(d);
                 }
@@ -552,18 +603,68 @@ impl Spike {
         }
     }
 
+    /// Jumps, then reports when the visible tiles and when all bound tiles had textures.
     async fn jump(&self, pos: u32) {
         let t0 = Instant::now();
         self.grid
             .scroll_to(pos, gtk::ListScrollFlags::NONE, None::<gtk::ScrollInfo>);
-        let fill = self.wait_filled(Duration::from_secs(10)).await;
+        let mut visible_ms = None;
+        let mut all_ms = None;
+        let mut vis_n = 0;
+        while t0.elapsed() < Duration::from_secs(10) {
+            glib::timeout_future(Duration::from_millis(8)).await;
+            let (vis, vw) = self.visible_waiting();
+            if visible_ms.is_none() && vis > 0 && vw == 0 {
+                visible_ms = Some(t0.elapsed().as_millis());
+                vis_n = vis;
+            }
+            if self.waiting() == 0 && !self.bound.borrow().is_empty() {
+                all_ms = Some(t0.elapsed().as_millis());
+                break;
+            }
+        }
+        let f = |x: Option<u128>| x.map_or_else(|| "timeout".into(), |v| v.to_string());
         self.log.line(&format!(
-            "jump to={pos} filled_ms={} {}",
-            fill.map(|d| format!("{:.0}", (d.as_secs_f64() + 0.0) * 1000.0))
-                .unwrap_or_else(|| "timeout".into()),
+            "jump to={pos} visible_filled_ms={} visible_tiles={vis_n} all_bound_filled_ms={} bound={} {}",
+            f(visible_ms),
+            f(all_ms),
+            self.bound.borrow().len(),
             self.config()
         ));
-        let _ = t0;
+    }
+
+    /// Select all, select half, clear, for both selection kinds at 100k and 1M.
+    async fn select_bench(self: Rc<Self>) {
+        for gtk_multi in [false, true] {
+            for n in [100_000, 1_000_000] {
+                self.gtk_selection.set(gtk_multi);
+                self.set_items(n);
+                glib::timeout_future(Duration::from_millis(400)).await;
+                let sel = self.sel();
+                let (rss0, a0) = (rss_kb(), ITEMS_ALIVE.load(Ordering::Relaxed));
+                let t0 = Instant::now();
+                sel.select_all();
+                let ms_all = t0.elapsed().as_secs_f64() * 1000.0;
+                let (rss1, a1) = (rss_kb(), ITEMS_ALIVE.load(Ordering::Relaxed));
+                glib::timeout_future(Duration::from_millis(200)).await;
+                let t0 = Instant::now();
+                sel.select_range(n / 4, n / 2, true);
+                let ms_range = t0.elapsed().as_secs_f64() * 1000.0;
+                let t0 = Instant::now();
+                sel.unselect_all();
+                let ms_none = t0.elapsed().as_secs_f64() * 1000.0;
+                glib::timeout_future(Duration::from_millis(200)).await;
+                self.log.line(&format!(
+                    "select-bench select_all_ms={ms_all:.1} items_alive_before={a0} after={a1} \
+                     rss_delta_mb={:.0} select_half_ms={ms_range:.1} unselect_all_ms={ms_none:.1} \
+                     items_alive_end={} rss_end_mb={:.0} {}",
+                    (rss1 as f64 - rss0 as f64) / 1024.0,
+                    ITEMS_ALIVE.load(Ordering::Relaxed),
+                    rss_kb() as f64 / 1024.0,
+                    self.config()
+                ));
+            }
+        }
     }
 
     async fn benchmark(self: Rc<Self>) {
@@ -604,12 +705,13 @@ impl Spike {
 
         let rss0 = rss_kb();
         let t0 = Instant::now();
-        self.selection.select_all();
+        self.sel().select_all();
         let sel_ms = t0.elapsed().as_secs_f64() * 1000.0;
         glib::timeout_future(Duration::from_millis(300)).await;
         self.log.line(&format!(
-            "select-all call_ms={sel_ms:.2} selected={} rss_delta_mb={:.1} {}",
-            self.selection.selection().size(),
+            "select-all call_ms={sel_ms:.2} selected={} items_alive={} rss_delta_mb={:.1} {}",
+            self.sel().selection().size(),
+            ITEMS_ALIVE.load(Ordering::Relaxed),
             (rss_kb() as f64 - rss0 as f64) / 1024.0,
             self.config()
         ));
@@ -618,15 +720,15 @@ impl Spike {
         self.stop_rec();
         let t0 = Instant::now();
         let a = self.random(self.n() / 2);
-        self.selection.select_range(a, self.n() / 2, true);
+        self.sel().select_range(a, self.n() / 2, true);
         self.log.line(&format!(
             "select-range from={a} count={} call_ms={:.2} selected={}",
             self.n() / 2,
             t0.elapsed().as_secs_f64() * 1000.0,
-            self.selection.selection().size()
+            self.sel().selection().size()
         ));
         let t0 = Instant::now();
-        self.selection.unselect_all();
+        self.sel().unselect_all();
         self.log.line(&format!(
             "unselect-all call_ms={:.2}",
             t0.elapsed().as_secs_f64() * 1000.0
@@ -634,6 +736,14 @@ impl Spike {
         self.snapshot("bench-end");
         self.log.line("bench-end");
         self.busy.set(false);
+    }
+}
+
+fn make_selection(m: &SparseModel, gtk_multi: bool) -> gtk::SelectionModel {
+    if gtk_multi {
+        gtk::MultiSelection::new(Some(m.clone())).upcast()
+    } else {
+        BitsetSelection::new(m).upcast()
     }
 }
 
@@ -655,7 +765,7 @@ fn build(app: &adw::Application, args: &Args) -> Rc<Spike> {
     );
 
     let model = SparseModel::new(args.items);
-    let selection = gtk::MultiSelection::new(Some(model.clone()));
+    let selection = make_selection(&model, args.gtk_selection);
     let grid = gtk::GridView::new(Some(selection.clone()), None::<gtk::ListItemFactory>);
     grid.set_max_columns(if args.columns == 0 { 7 } else { args.columns });
     grid.set_min_columns(1);
@@ -673,6 +783,8 @@ fn build(app: &adw::Application, args: &Args) -> Rc<Spike> {
     tile_dd.set_selected(TILE_CHOICES.iter().position(|&n| n == args.tile).unwrap_or(1) as u32);
     let cols_dd = gtk::DropDown::from_strings(&["columns: fit", "columns: 7 (GTK default)", "columns: 64"]);
     cols_dd.set_selected(match args.columns { 0 => 0, 7 => 1, _ => 2 });
+    let sel_dd = gtk::DropDown::from_strings(&["selection: own bitset", "selection: GtkMultiSelection"]);
+    sel_dd.set_selected(args.gtk_selection as u32);
     let tips = gtk::Switch::new();
     tips.set_active(args.tooltips);
     tips.set_valign(gtk::Align::Center);
@@ -699,6 +811,7 @@ fn build(app: &adw::Application, args: &Args) -> Rc<Spike> {
         items_dd.upcast_ref::<gtk::Widget>(),
         tile_dd.upcast_ref(),
         cols_dd.upcast_ref(),
+        sel_dd.upcast_ref(),
         gtk::Label::new(Some("Tooltips")).upcast_ref(),
         tips.upcast_ref(),
         gtk::Separator::new(gtk::Orientation::Vertical).upcast_ref(),
@@ -751,7 +864,8 @@ fn build(app: &adw::Application, args: &Args) -> Rc<Spike> {
         window: window.clone(),
         scrolled,
         grid: grid.clone(),
-        selection: selection.clone(),
+        selection: RefCell::new(selection.clone()),
+        gtk_selection: Cell::new(args.gtk_selection),
         model: RefCell::new(model),
         loader,
         log: Log::new(args.log.clone()),
@@ -809,6 +923,13 @@ fn build(app: &adw::Application, args: &Args) -> Rc<Spike> {
         }
     });
     let w = Rc::downgrade(&s);
+    sel_dd.connect_selected_notify(move |dd| {
+        if let Some(s) = w.upgrade() {
+            s.gtk_selection.set(dd.selected() == 1);
+            s.set_items(s.n());
+        }
+    });
+    let w = Rc::downgrade(&s);
     cols_dd.connect_selected_notify(move |dd| {
         if let Some(s) = w.upgrade() {
             s.columns.set([0, 7, 64][dd.selected() as usize]);
@@ -852,11 +973,12 @@ fn build(app: &adw::Application, args: &Args) -> Rc<Spike> {
         if let Some(s) = w.upgrade() {
             let rss0 = rss_kb();
             let t0 = Instant::now();
-            s.selection.select_all();
+            s.sel().select_all();
             let ms = t0.elapsed().as_secs_f64() * 1000.0;
             s.log.line(&format!(
-                "select-all call_ms={ms:.2} selected={} rss_delta_mb_now={:.1} {}",
-                s.selection.selection().size(),
+                "select-all call_ms={ms:.2} selected={} items_alive={} rss_delta_mb_now={:.1} {}",
+                s.sel().selection().size(),
+                ITEMS_ALIVE.load(Ordering::Relaxed),
                 (rss_kb() as f64 - rss0 as f64) / 1024.0,
                 s.config()
             ));
@@ -866,22 +988,14 @@ fn build(app: &adw::Application, args: &Args) -> Rc<Spike> {
     sel_none.connect_clicked(move |_| {
         if let Some(s) = w.upgrade() {
             let t0 = Instant::now();
-            s.selection.unselect_all();
+            s.sel().unselect_all();
             s.log.line(&format!(
                 "unselect-all call_ms={:.2}",
                 t0.elapsed().as_secs_f64() * 1000.0
             ));
         }
     });
-    let w = Rc::downgrade(&s);
-    selection.connect_selection_changed(move |sel, pos, n| {
-        if let Some(s) = w.upgrade() {
-            s.log.line(&format!(
-                "selection-changed pos={pos} n={n} selected={}",
-                sel.selection().size()
-            ));
-        }
-    });
+    s.watch_selection(&selection);
     let w = Rc::downgrade(&s);
     record.connect_toggled(move |b| {
         if let Some(s) = w.upgrade() {
@@ -922,6 +1036,12 @@ fn build(app: &adw::Application, args: &Args) -> Rc<Spike> {
             }
         });
         let w2 = Rc::downgrade(&s);
+        clock.connect_before_paint(move |_| {
+            if let Some(s) = w2.upgrade() {
+                s.frames.borrow_mut().frame_begin();
+            }
+        });
+        let w2 = Rc::downgrade(&s);
         clock.connect_after_paint(move |_| {
             if let Some(s) = w2.upgrade() {
                 s.frames.borrow_mut().frame_end();
@@ -932,6 +1052,7 @@ fn build(app: &adw::Application, args: &Args) -> Rc<Spike> {
     let w: Weak<Spike> = Rc::downgrade(&s);
     let bench_at_start = args.bench;
     let quit_after = args.quit_after_bench;
+    let select_bench = args.select_bench;
     window.connect_map(move |win| {
         let Some(s) = w.upgrade() else { return };
         if let Some(r) = win.renderer() {
@@ -958,6 +1079,17 @@ fn build(app: &adw::Application, args: &Args) -> Rc<Spike> {
                 adw::micro_version(),
                 s.config()
             ));
+        }
+        if select_bench {
+            let s2 = s.clone();
+            let app = win.application();
+            glib::spawn_future_local(async move {
+                glib::timeout_future(Duration::from_millis(1000)).await;
+                s2.select_bench().await;
+                if let Some(app) = app {
+                    app.quit();
+                }
+            });
         }
         if bench_at_start {
             let s2 = s.clone();

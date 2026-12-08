@@ -1,3 +1,4 @@
 /target/
 /.cargo-home/
 /grid-spike.log
+/selcheck.log

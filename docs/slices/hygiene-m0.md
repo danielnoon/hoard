@@ -70,7 +70,8 @@ All four put to the owner with the question tool on 2026-12-08.
 - **Issue #3:** `main` requires an up-to-date branch. Branch protection changed;
   `docs/design/tooling.md`, the `finish-slice` skill.
 - **Issue #2:** Renovate, over a step of the hygiene skill (the recommendation) and
-  Dependabot. `docs/design/dependencies.md`; a `renovate` slice in M1, the 31st.
+  Dependabot. Decision 0018, `docs/design/dependencies.md`; a `renovate` slice in M1,
+  the 31st.
 
 Not asked: the plan itself. The owner's task named the skill and its steps, and the
 `Model` line (large) matches the model this session runs on.

@@ -153,7 +153,8 @@ model, so they are cut again when it is approved.
 ### Tooling
 
 - [ ] `renovate` (medium): Renovate opens grouped pull requests for the toolchain pin,
-  the actions pinned by commit, the crates and the Gradle files. Takes issue #2; the
+  the actions pinned by commit, the crates and the Gradle files
+  ([decision 0018](decisions/0018-renovate-keeps-pins-current.md)). Takes issue #2; the
   owner installs the app on the repository.
 
 ### Not in M1

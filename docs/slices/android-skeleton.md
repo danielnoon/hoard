@@ -20,7 +20,7 @@ aligned.
   `app/build/outputs/apk/debug/app-debug.apk` holding `lib/arm64-v8a/libhoard_core.so`
   and `lib/arm64-v8a/libjnidispatch.so`.
 - [ ] A second `./gradlew assembleDebug` reports `cargoNdkDebug` and `uniffiBindgenDebug`
-  `UP-TO-DATE`; touching a `.rs` file in `hoard-core` reruns both.
+  `UP-TO-DATE`; changing a `.rs` file in `hoard-core` reruns both.
 - [ ] `cargo xtask android` builds the APK and passes, printing a verdict for each
   packaged library.
 - [ ] `cargo test -p xtask` has tests showing the 16 KB check fails for a library with a

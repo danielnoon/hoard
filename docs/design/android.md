@@ -225,6 +225,13 @@ the screen showed every row filled in and none failed.
 | Plain HTTP over Tailscale | Works with the network security config above, to the desktop's `100.x` address, with no permission declared |
 | The local-network permission | Not involved for the Tailscale address. Required for the desktop's LAN address (`192.168.x`): the connection timed out without it, whether the permission was undeclared or declared and not yet granted, and worked once the owner tapped Allow. The same LAN address answered from the phone's `adb` shell while the app's request timed out |
 
+2026-12-08, `android-skeleton`, the same phone: the debug APK from this build
+(`arm64-v8a`, installed with `adb`) launched and showed `hoard-core 0.0.0`, the string
+the Rust core returned, read from the screen's view hierarchy. On install, a classifier
+on the phone logged the package as `HARMFUL` (`adb logcat`; no prompt was seen). It
+did not stop the install or the launch. A sideloaded, unsigned debug build is the
+likely trigger; not looked into.
+
 Not observed:
 
 - the app on a 16 KB system;

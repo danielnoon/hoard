@@ -60,7 +60,10 @@ then fails with "Could not determine Java version". Setting
 
 An APK reaches the owner's phone with `adb` over wireless debugging, from the container,
 which shares the host's network. Pair and connect on the phone's LAN address, which
-`adb mdns services` lists; pairing on its Tailscale address failed on 2026-12-07.
+`adb mdns services` lists; pairing on its Tailscale address failed on 2026-12-07. On
+2026-12-08 `adb pair` reported "protocol fault" on both addresses, yet the phone, paired
+from this computer the day before, had already connected on its own through mDNS:
+check `adb devices` before pairing again.
 
 ### Flatpak
 

@@ -69,6 +69,19 @@ before it is added.
 Build and CI tools. None of these ships in Hoard. How they are used:
 [tooling.md](tooling.md).
 
+Dependabot follows the toolchain pin, the crates, the actions pinned by commit and the
+Gradle build with its wrapper ([tooling.md](tooling.md#dependabot)); where a row here
+names one of those, the file it is pinned in holds the current version, and this table
+the version last checked, which the hygiene pass brings up to date. It cannot follow the pins written in ordinary files, which
+the hygiene pass checks against upstream:
+
+- cargo-deny's version, `CARGO_DENY_VERSION` in `xtask/src/check.rs`, and the install
+  command in [tooling.md](tooling.md#build-environment);
+- in the CI workflow: cargo-ndk's version, the JDK's major version, and the Android SDK
+  packages (which repeat `compileSdk`, `buildToolsVersion` and `ndkVersion` from
+  `android/app/build.gradle.kts`, also not followed);
+- the Flatpak build image, once a slice adds it.
+
 | Slot | Choice | Version seen | Why |
 |---|---|---|---|
 | Rust toolchain | Exact pin in `rust-toolchain.toml` | 1.100.1 | A new compiler's lints never fail an unrelated pull request |
@@ -76,14 +89,14 @@ Build and CI tools. None of these ships in Hoard. How they are used:
 | xtask arguments | clap (derive) | 4.6.10 | Owner's choice. Subcommands and help for a task runner that will grow |
 | xtask: strings catalog | toml (`preserve_order`), serde (derive) | 1.2.3, 1.0.229 | Owner's choice, 2026-12-08. Reads `strings/catalog.toml` ([strings.md](strings.md)); both were already in `Cargo.lock` through UniFFI. All MIT OR Apache-2.0 |
 | JDK for the Android build | OpenJDK, from the container's packages | 21 | Owner's choice. Long-term support; the Android Gradle Plugin needs 17 or later |
-| CI: JDK | actions/setup-java, Temurin 21 | v6.3.0 (commit `d1374f8ac74474200d16ef8ecee22c7ae7a51880`) | Owner's choice, 2026-12-08. GitHub's own; the JDK version is stated in the workflow rather than taken from whatever the runner image ships |
-| CI: Gradle | gradle/actions/setup-gradle, `cache-provider: basic` | v6.4.1 (commit `8da46b539cd8fe6ab27ca75128919a18d757604c`) | Owner's choice, 2026-12-08. Gradle's own; checks the wrapper jar and caches downloads. The `basic` provider is MIT; the default `enhanced` one is proprietary |
+| CI: JDK | actions/setup-java, Temurin 21 | v6.3.0 | Owner's choice, 2026-12-08. GitHub's own; the JDK version is stated in the workflow rather than taken from whatever the runner image ships |
+| CI: Gradle | gradle/actions/setup-gradle, `cache-provider: basic` | v6.4.1 | Owner's choice, 2026-12-08. Gradle's own; checks the wrapper jar and caches downloads. The `basic` provider is MIT; the default `enhanced` one is proprietary |
 | CI: Android SDK | The runner image's `sdkmanager` | | Owner's choice, 2026-12-08. One command installs the pinned packages; no action needed |
 | CI: cargo-ndk | `cargo install --locked`, cached by rust-cache | 4.1.2 | Owner's choice, 2026-12-08. No new action; built once, then restored |
 | Android build | Gradle through its wrapper; Android Gradle Plugin | 9.9.3; 9.5.3 | Owner's choice of the newest of each. Built together without warnings on 2026-12-06, although Kotlin's compatibility table did not yet list the pair |
 | Kotlin | Selected by the Compose compiler plugin's version | 2.4.21 | Owner's choice. The Android Gradle Plugin has Kotlin built in and brings 2.2.10 by default; 2.5.0 was four days old |
 | Android SDK | Platform, build-tools, platform-tools, from `sdkmanager` | 37.2, 37.0.0, 37.0.3 | `compileSdk` 37.2, `targetSdk` 37, `minSdk` 31. The build pins the first two; platform-tools is only for `adb` on the owner's machine |
-| Version updates | Dependabot, part of GitHub, configured by `dependabot.yml` | Not set up | Owner's choice, 2026-12-08 ([decision 0018](../decisions/0018-dependabot-keeps-pins-current.md)): no third-party app, grouped and scheduled pull requests for the crates, the actions pinned by commit, Gradle with its wrapper and the toolchain pin. Set up by the `dependabot` slice of M1. It cannot follow the pins in ordinary files, which the hygiene pass checks: cargo-deny's version in `xtask/src/check.rs`, and cargo-ndk, the JDK and the Android SDK packages in the CI workflow |
+| Version updates | Dependabot, part of GitHub, configured by `.github/dependabot.yml` | | Owner's choice, 2026-12-08 ([decision 0018](../decisions/0018-dependabot-keeps-pins-current.md)): no third-party app; grouped, weekly pull requests ([tooling.md](tooling.md#dependabot)) |
 | CI: cargo-deny | EmbarkStudios/cargo-deny-action | v2.1.5 | Owner's choice. Bundles cargo-deny 0.22.2 |
 | CI: build cache | Swatinem/rust-cache | v2.9.3 | The usual Rust cache action. LGPL-3.0 itself, run as a separate program |
 | CI: checkout | actions/checkout | v7.0.1 | GitHub's own |

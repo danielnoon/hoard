@@ -508,13 +508,13 @@ asks the owner.
 
 ### The cut of the view-model slices
 
-The roadmap's three view-model slices are cut again from this file
-([roadmap](../ROADMAP.md#core)). The cut:
+The view-model slices on the [roadmap](../ROADMAP.md#core) are cut from this file:
 
 | Slice | Holds |
 |---|---|
-| `vm-library` | The shell and the grid, without search |
-| `core-query-editing` | Validation and suggestions for a query text, and search in the grid: query, scope, the last good result |
+| `vm-shell` | The shell |
+| `vm-library` | A grid, search and scope included |
+| `core-query-editing` | Validation of a query text, and suggestions |
 | `vm-item` | The viewer and details |
 | `vm-upload-queue` | The upload list |
 | `vm-libraries` | The paired libraries, pairing, and sharing with add-a-device |

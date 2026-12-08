@@ -90,6 +90,7 @@ the hygiene pass checks against upstream:
 | xtask: strings catalog | toml (`preserve_order`), serde (derive) | 1.2.3, 1.0.229 | Owner's choice, 2026-12-08. Reads `strings/catalog.toml` ([strings.md](strings.md)); both were already in `Cargo.lock` through UniFFI. All MIT OR Apache-2.0 |
 | JDK for the Android build | OpenJDK, from the container's packages | 21 | Owner's choice. Long-term support; the Android Gradle Plugin needs 17 or later |
 | CI: JDK | actions/setup-java, Temurin 21 | v6.3.0 | Owner's choice, 2026-12-08. GitHub's own; the JDK version is stated in the workflow rather than taken from whatever the runner image ships |
+| Mockup renderer | Playwright (Python), with its headless Chromium, in a virtual environment in the home directory | 1.65.3 | Owner's choice, 2026-12-08, over the host's Chromium Flatpak. Renders `docs/design/mockups/` to PNG ([mockups/README.md](mockups/README.md)); no check runs it. Apache-2.0 |
 | CI: Gradle | gradle/actions/setup-gradle, `cache-provider: basic` | v6.4.1 | Owner's choice, 2026-12-08. Gradle's own; checks the wrapper jar and caches downloads. The `basic` provider is MIT; the default `enhanced` one is proprietary |
 | CI: Android SDK | The runner image's `sdkmanager` | | Owner's choice, 2026-12-08. One command installs the pinned packages; no action needed |
 | CI: cargo-ndk | `cargo install --locked`, cached by rust-cache | 4.1.2 | Owner's choice, 2026-12-08. No new action; built once, then restored |

@@ -74,7 +74,8 @@ permission while the app runs, and starting windowless at login.
 ## Connecting
 
 - The app talks to its bundled server over a local socket and is trusted as owner.
-- "Share with other devices" opens the server to the network and shows the pairing QR.
+- "Share with Other Devices" opens the server to the network and shows the pairing QR
+  ([interaction.md](interaction.md#sharing-and-adding-a-device)).
 - The app can also pair with other servers; the bundled library is the first entry in
   its server list.
 
@@ -194,7 +195,9 @@ items.
 ## Adding media
 
 File chooser, dropping files or folders onto the window, and pasting from the clipboard.
-The add dialog allows tags and collections up front and "add as one item".
+All three start uploading at once. "Add with Options" opens a dialog first, for tags and
+collections up front and "add as one item"
+([interaction.md](interaction.md#adding-files)).
 
 ## Scope
 

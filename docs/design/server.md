@@ -39,9 +39,12 @@ as new job kinds.
 
 ## Derivatives
 
+- A thumbnail is the whole picture, cut to 2:1 from its middle when it is longer than
+  that, so that a grid can show pictures whole in square tiles
+  ([interaction.md](interaction.md#grids)).
 - Thumbnails are AVIF in two sizes, 256 and 512 pixels on the long edge, never
-  upscaled: 256 for dense grids and lists, 512 for larger and HiDPI tiles. A square crop
-  of a 4:3 photo keeps 192 or 384 pixels on its short edge. The full-screen viewer shows
+  upscaled: 256 for dense grids and lists, 512 for larger and HiDPI tiles. A 2:1 picture
+  keeps 128 or 256 pixels on its short edge. The full-screen viewer shows
   originals, so there is no screen-size preview; one can be added later as its own
   derivative if viewing huge originals remotely is slow.
 - Thumbnails are encoded with ravif (through `image`, which fixes 8-bit output) at speed

@@ -94,6 +94,11 @@ Use these words, with these meanings, in code, API, UI and documents.
 | **Collection** | A named, nestable group of items. A **regular** collection is hand-curated and ordered; a **smart** collection is a saved query. |
 | **Field** | A typed piece of metadata on an item, built in or user-defined. |
 | **Inbox** | The state of an item nobody has triaged yet. |
+| **Place** | Somewhere in a library that has a grid of its own: All, the Inbox, the Trash, a collection, a tag. |
+| **Scope** | Where a search looks: one place and everything beneath it, or the whole library. |
+| **Grid** | The items of one place or one search, as tiles, in one order. |
+| **Viewer** | One item filling the window or screen, reached from a grid and stepping through that grid's items. |
+| **Details** | What is known about an item, shown beside or over the viewer: title, description, tags, collections, fields, files. |
 | **Trash** | Where deleted items wait until an admin empties it. |
 | **Sensitive** | A flag on an item that hides it unless the user is allowed and has opted in on that device. |
 | **User** | A person, with a role. |

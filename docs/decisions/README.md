@@ -62,3 +62,5 @@ What this makes easy, what it makes hard, what must be watched.
 | [0018](0018-dependabot-keeps-pins-current.md) | Dependabot keeps the pinned versions current | Accepted |
 | [0019](0019-adapters-without-a-screen-are-not-gated.md) | A platform adapter that draws no screen is not held by the design gate | Accepted |
 | [0020](0020-dependabot-security-updates-on.md) | Dependabot security updates are on as well as version updates | Accepted |
+| [0021](0021-mockups-are-html-rendered-to-png.md) | Mockups are HTML and CSS, rendered to PNG beside their sources | Accepted |
+| [0022](0022-gnome-m2-gains-search-and-sharing.md) | The GNOME app of M2 has text search and a small sharing dialog | Accepted |

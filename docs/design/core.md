@@ -27,16 +27,18 @@ platform, and leaves rendering and navigation to each toolkit.
 
 - The API client, speaking `hoard-api` types.
 - Query editing: parsing, validation, autocomplete suggestions, text-to-chips and back.
-- View-models, with state owned outside the widgets. **Open:** what each one holds
-  follows the interaction model both apps share, and none is written before that
-  model is approved
-  ([decision 0016](../decisions/0016-app-design-before-app-code.md)). The starting set:
-  - a library view (query, sort, ranges loaded, selection);
-  - an item view (files, tags, fields, the tag editor);
-  - the upload queue;
-  - slideshow sequencing and timing;
-  - the list of paired servers and the active one;
-  - pairing.
+- View-models, with state owned outside the widgets. What each one holds is set by
+  the interaction model both apps share
+  ([interaction.md](interaction.md#what-each-screen-needs-from-the-core)):
+  - the shell (the library's name, the user's capabilities, the Inbox's count, the
+    top-level collections, the connection) and a grid (place, search and scope, order,
+    ranges loaded, whether it may have changed);
+  - the viewer and details (the current item of a grid, its files, tags and fields);
+  - the upload list;
+  - the paired libraries and the active one, pairing, and sharing the bundled library.
+
+  Selection, the tag editor, and slideshow sequencing and timing are added in M3, each
+  after its design slice ([decision 0016](../decisions/0016-app-design-before-app-code.md)).
 - The tus client the upload queue drives: bounded chunks, resuming.
 - Consumption of the server's event stream, turned into view-model updates.
 

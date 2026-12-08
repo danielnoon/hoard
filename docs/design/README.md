@@ -11,6 +11,7 @@ Read only the area you are working on.
 | [overview.md](overview.md) | Scope, what is in or out of v1, the glossary of domain words |
 | [data-model.md](data-model.md) | Items, files, tags, collections, fields, Inbox, Trash, sensitivity |
 | [search-and-viewing.md](search-and-viewing.md) | The query language, browse views, selection, viewers, slideshows |
+| [interaction.md](interaction.md) | Any screen of either app: the areas and the ways between them, M2's flows in detail, what each screen needs from the core. Its pictures and how to draw more: [mockups/](mockups/README.md) |
 | [server.md](server.md) | Storage, database, jobs, the HTTP API, uploads, ingest, export, import |
 | [auth.md](auth.md) | Users, devices, pairing, roles, network exposure |
 | [core.md](core.md) | The shared Rust core, bindings, platform seams |
@@ -30,7 +31,9 @@ confirmed; sections marked **Open** have no answer yet.
 **Screens and interaction are the exception.** Navigation, screens and flows are
 designed in design slices, whose output is a written interaction model with rendered
 mockups of the key screens, approved by the owner
-([decision 0016](../decisions/0016-app-design-before-app-code.md)). A platform adapter
+([decision 0016](../decisions/0016-app-design-before-app-code.md)). The model both apps
+share is [interaction.md](interaction.md), approved on 2026-12-08; the mockups' format
+is [decision 0021](../decisions/0021-mockups-are-html-rendered-to-png.md). A platform adapter
 that draws no screen is not held by that gate
 ([decision 0019](../decisions/0019-adapters-without-a-screen-are-not-gated.md)). The
 design slices
@@ -45,9 +48,10 @@ design slices and by no other slice.
 
 | Question | Where it blocks |
 |---|---|
-| The interaction model both apps share; each app's screens and flows; the format of mockups and where they are kept | The core's view-models, and every M2 slice of each app ([decision 0016](../decisions/0016-app-design-before-app-code.md)) |
-| Whether the Inbox and the Trash are flat views | `design-interaction-model` ([search-and-viewing.md](search-and-viewing.md#browsing)) |
-| How folder tiles sit among a grid's positions and its total count | `items-api`, which sets the shape of a grid's response ([search-and-viewing.md](search-and-viewing.md#browsing)) |
+| Each app's M2 screens and flows at the level a slice builds from: widgets, exact layout, narrow GNOME windows and wide Android ones | `design-gnome` and `design-android`, and through them every M2 slice of each app ([interaction.md](interaction.md), [decision 0016](../decisions/0016-app-design-before-app-code.md)) |
+| Whether an upload interrupted by quitting the app resumes when it is next opened | `vm-upload-queue` ([interaction.md](interaction.md#the-upload-list-gnome-m2)) |
+| The form of a pairing link that Android can hand to the app, and how a code is read before it is used | `pairing` ([interaction.md](interaction.md#what-this-asks-of-other-slices), [auth.md](auth.md#pairing)) |
+| How folder tiles sit among a grid's positions and its total count; how a grid that is reloaded, or read after the library changed, keeps what is on screen in place | `items-api`, which sets the shape of a grid's response ([search-and-viewing.md](search-and-viewing.md#browsing), [interaction.md](interaction.md#what-this-asks-of-other-slices)) |
 | The page-and-version structure, to be confirmed; the exact built-in field list | `item-model` ([data-model.md](data-model.md#items-and-their-files), [fields](data-model.md#fields)) |
 | Custom field types | `custom-fields` ([data-model.md](data-model.md#fields)) |
 | What merging two tags does; whether tag operations are kept once applied | `tags` ([data-model.md](data-model.md#tags)) |

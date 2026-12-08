@@ -57,7 +57,9 @@ what is gone, and note anything that has since been abandoned upstream.
 ## 8. Roadmap
 
 Collapse the finished milestone to a single line. With the owner, cut the next milestone
-into slices, each with a one-line goal. Leave later milestones coarse.
+into slices, each with a one-line goal, the slices it waits for, a proposed model size
+and the open issues it takes. Write down any gate a decision record puts on the order.
+Leave later milestones coarse.
 
 ## Report
 

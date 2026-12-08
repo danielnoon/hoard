@@ -46,7 +46,8 @@ Pairing codes are single-use, short-lived, and consumed atomically.
   trusted as the library's owner (an admin) without pairing.
 - A standalone server's first admin is created by an invite generated on its command
   line. There is no unauthenticated bootstrap endpoint.
-- The same command-line invite is the recovery path when every device is lost.
+- Recovery when every device is lost is the same: an invite from the command line, or
+  from the desktop app on the server's own machine.
 
 ## Sensitive items
 
@@ -65,7 +66,16 @@ thumbnails.
 - The server speaks plain HTTP and relies on the overlay for encryption. Clients accept
   HTTP or HTTPS. Putting HTTPS in front is supported, not required.
 - The bundled desktop server accepts only local connections until the user turns on
-  "Share with other devices", which opens the listener and reveals pairing.
+  "Share with other devices", which opens the listener and reveals pairing. Until then
+  no TCP listener exists. The host's firewall is not relied on: on the owner's Bazzite
+  the default zone admits high ports on every interface, the tailnet's included
+  ([gnome.md](gnome.md#observed-on-the-owners-desktop)). Which interfaces the listener
+  binds is [open](server.md#listening).
+- A server at an address on the local network works too, in plain HTTP with nothing
+  encrypting it. Android asks for the local-network permission before the app can reach
+  such an address, and a refusal looks like a timeout
+  ([decision 0013](../decisions/0013-local-network-permission-when-needed.md),
+  [android.md](android.md#network)).
 - A client keeps a list of paired servers with one active. On the desktop, the bundled
   library is the first entry.
 

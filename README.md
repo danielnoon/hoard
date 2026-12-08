@@ -4,8 +4,10 @@ A self-hosted collection manager: a place to gather media you have collected, or
 it with your own tags and collections, and browse, search and view it from a desktop and
 a phone.
 
-**Status:** early. The design is written down and the repository is scaffolded; the
-crates are empty. [`docs/ROADMAP.md`](docs/ROADMAP.md) says what is being built next.
+**Status:** early. The design is written down, the repository and its checks are in
+place, and the Android app builds the core into an APK; the server, the core and both
+apps are still to be written. [`docs/ROADMAP.md`](docs/ROADMAP.md) says what is being
+built next.
 
 ## What is here
 
@@ -16,7 +18,8 @@ crates are empty. [`docs/ROADMAP.md`](docs/ROADMAP.md) says what is being built 
 | `crates/hoard-api`, `crates/hoard-query` | Types and the query language shared by server and core |
 | `crates/hoard-gnome` | The GNOME app (GTK4 and libadwaita) |
 | `crates/hoard-import-wtag` | Importer for wtag libraries |
-| `android/` | The Android app (Kotlin and Jetpack Compose), not started |
+| `android/` | The Android app (Kotlin and Jetpack Compose): a skeleton that builds and loads the core |
+| `strings/` | Every user-facing string, in one catalog |
 | `xtask/` | Repository tasks |
 | `docs/` | Design documents, decision records and the roadmap |
 
@@ -28,10 +31,11 @@ Start with [`docs/design/overview.md`](docs/design/overview.md).
 cargo xtask check
 ```
 
-This runs everything CI runs: formatting, lints, tests and the dependency licence check.
-It needs rustup, which installs the pinned toolchain by itself, and
-[cargo-deny](https://github.com/EmbarkStudios/cargo-deny). Details are in
-[`docs/design/tooling.md`](docs/design/tooling.md).
+This runs everything CI runs: the strings catalog, formatting, lints, tests, the
+dependency licence check and the Android build. It needs rustup, which installs the
+pinned toolchain by itself, [cargo-deny](https://github.com/EmbarkStudios/cargo-deny),
+and for the Android step the Android toolchain; `--skip android` leaves that step out.
+Details are in [`docs/design/tooling.md`](docs/design/tooling.md).
 
 ## Licence
 

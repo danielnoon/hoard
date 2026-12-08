@@ -61,12 +61,25 @@ Then an independent review of the diff (Fable, the largest model on the `Model` 
 
 ## Decisions made here
 
-None yet.
+All four put to the owner with the question tool on 2026-12-08.
+
+- **The M1 cut:** the fine cut, 30 slices, over a coarser 21. Written into
+  `docs/ROADMAP.md`.
+- **M1's scope:** the server sides of combining and splitting items, rotate and crop,
+  add by URL, export and import, and the wtag importer stay in M3. `docs/ROADMAP.md`.
+- **Issue #3:** `main` requires an up-to-date branch. Branch protection changed;
+  `docs/design/tooling.md`, the `finish-slice` skill.
+- **Issue #2:** Renovate, over a step of the hygiene skill (the recommendation) and
+  Dependabot. `docs/design/dependencies.md`; a `renovate` slice in M1, the 31st.
+
+Not asked: the plan itself. The owner's task named the skill and its steps, and the
+`Model` line (large) matches the model this session runs on.
 
 ## State
 
-Slice file written. Nothing else done.
+Steps 1 to 8 of the skill are done; their results are in the pull request. Left: the
+independent review, the check, closing out.
 
 ## Next step
 
-Step 1: verify the two merged branches and remove their worktrees.
+`finish-slice` from its step 4.

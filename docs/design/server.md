@@ -50,8 +50,10 @@ as new job kinds.
   [decision 0011](../decisions/0011-avif-kept-after-measurement.md)). Building rav1e's
   assembly needs `nasm`; without it encoding is 2.5× slower.
 - Still images are decoded by Rust image crates; HEIC is an optional build feature.
+  AVIF originals are decoded through dav1d, a C library the build needs
+  ([dependencies.md](dependencies.md#facts-to-keep-in-mind)).
 - Video and audio are probed, and poster frames extracted, by spawning `ffprobe` and
-  `ffmpeg`.
+  `ffmpeg`, which have to be installed beside the server. The GNOME runtime has them.
 - Embedded metadata (EXIF, XMP, audio tags) is read in-process and mapped onto built-in
   fields.
 
@@ -266,6 +268,10 @@ form one item.
 - A TCP listener is off until sharing is enabled, then serves plain HTTP. HTTPS, when
   wanted, is provided by something in front (Tailscale's serve feature, a reverse proxy).
 - Run standalone, the binary also offers commands to create an invite, export and import.
+
+**Open:** which interfaces the listener binds once sharing is on (every interface, the
+Tailscale address only, or the user's choice; issue #7), and how a standalone server,
+which has no app to turn sharing on, is told to listen.
 
 ## Export
 

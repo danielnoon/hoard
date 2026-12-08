@@ -82,7 +82,8 @@ Build and CI tools. None of these ships in Hoard. How they are used:
 | CI: cargo-ndk | `cargo install --locked`, cached by rust-cache | 4.1.2 | Owner's choice, 2026-12-08. No new action; built once, then restored |
 | Android build | Gradle through its wrapper; Android Gradle Plugin | 9.9.3; 9.5.3 | Owner's choice of the newest of each. Built together without warnings on 2026-12-06, although Kotlin's compatibility table did not yet list the pair |
 | Kotlin | Selected by the Compose compiler plugin's version | 2.4.21 | Owner's choice. The Android Gradle Plugin has Kotlin built in and brings 2.2.10 by default; 2.5.0 was four days old |
-| Android SDK | Platform, build-tools, platform-tools, from `sdkmanager` | 37.2, 37.0.0, 37.0.3 | `compileSdk` 37.2, `targetSdk` 37, `minSdk` 31 |
+| Android SDK | Platform, build-tools, platform-tools, from `sdkmanager` | 37.2, 37.0.0, 37.0.3 | `compileSdk` 37.2, `targetSdk` 37, `minSdk` 31. The build pins the first two; platform-tools is only for `adb` on the owner's machine |
+| Version updates | Renovate, as a GitHub app on the repository | Not set up | Owner's choice, 2026-12-08, over a step of the hygiene pass and Dependabot: it can group updates into few pull requests and follows the toolchain pin, the actions pinned by commit, the crates and the Gradle files. Set up by the `renovate` slice of M1, which checks its version and licence and settles grouping and schedule |
 | CI: cargo-deny | EmbarkStudios/cargo-deny-action | v2.1.5 | Owner's choice. Bundles cargo-deny 0.22.2 |
 | CI: build cache | Swatinem/rust-cache | v2.9.3 | The usual Rust cache action. LGPL-3.0 itself, run as a separate program |
 | CI: checkout | actions/checkout | v7.0.1 | GitHub's own |
@@ -118,6 +119,7 @@ Build and CI tools. None of these ships in Hoard. How they are used:
 | setup-gradle's default `enhanced` cache provider; `actions/cache` or setup-java's `cache: gradle` for Gradle | The first is proprietary. The others cache the same way as `basic` but skip the wrapper check (2026-12-08) |
 | Per-crate licence exceptions for UniFFI | Every UniFFI release that adds or renames a crate would need a `deny.toml` edit; an MPL crate used unmodified already meets the rule above (2026-12-08) |
 | dorny/paths-filter | A third-party action for what a short script does |
+| Dependabot; checking pinned versions by hand in the hygiene pass | The first opens a pull request per update with little grouping; the second reports nothing between milestones. The owner chose Renovate (2026-12-08) |
 | Workflow-level `paths:` filters | A skipped workflow cannot be a required check |
 | Hand-written `flatpak-builder` and `build-bundle` steps in CI | Owner chose the Flatpak project's action, which also handles caching and the artifact |
 | Building the Flatpak only on the owner's machine | Would hide whatever that setup supplies by accident ([decision 0009](../decisions/0009-flatpak-built-in-ci.md)) |
@@ -134,6 +136,8 @@ Build and CI tools. None of these ships in Hoard. How they are used:
   `deny.toml` allows MPL-2.0 outright, so a new MPL crate is caught by the rule that
   every dependency is put to the owner, not by the check. Its binding generator also
   brings `target-lexicon`, under `Apache-2.0 WITH LLVM-exception`, allowed too.
+  `unicode-ident`, reached through clap's derive macros, is under Unicode-3.0, the
+  fifth licence on the list.
 - Play requires 16 KB page-size compliance for native libraries from February 2027.
 - `rustls-platform-verifier` on Android needs a Kotlin helper and a one-time init. This
   applies only if the core ever uses reqwest on Android.

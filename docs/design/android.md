@@ -36,8 +36,8 @@ application plugin and the Compose compiler plugin. Versions are in
    directory has the `jniLibs` layout (`<abi>/libhoard_core.so`).
 2. **`uniffiBindgen<Variant>`** runs the workspace's own `uniffi-bindgen` binary, from
    the `hoard-uniffi-bindgen` crate (its `main` is `uniffi::uniffi_bindgen_main()`), on
-   the host: `cargo run -p hoard-uniffi-bindgen -- generate <dir>/<abi>/libhoard_core.so
-   --language kotlin --no-format --out-dir <dir>`.
+   the host: `cargo run --quiet --locked -p hoard-uniffi-bindgen -- generate
+   <dir>/<abi>/libhoard_core.so --language kotlin --no-format --out-dir <dir>`.
    Its input is the first task's output, so the bindings and the library packaged
    beside them come from the same build.
 
@@ -180,8 +180,9 @@ What the spike's OkHttp implementation needed, beyond calling OkHttp:
 
 ## Network
 
-The skeleton app makes no request yet and declares neither `INTERNET` nor the
-configuration below; the first slice whose app makes a request adds both.
+The skeleton app makes no request yet and declares none of `INTERNET`, the
+configuration below and `ACCESS_LOCAL_NETWORK`; the first slice whose app makes a
+request adds them.
 
 The server may be reached over plain HTTP at whatever address its pairing code carries,
 so the app permits cleartext traffic for every host, through a network security config:

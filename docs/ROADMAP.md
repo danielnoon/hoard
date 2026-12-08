@@ -8,84 +8,170 @@ The order of work. This is the only place "what's next" lives.
 - A slice is **active** or **parked** when a `slice/<slug>` branch exists for it; that is
   read from git, never written here.
 - Ideas and follow-ups that are not yet slices are GitHub issues.
+- A slice's line gives the model size proposed for it (the Models section of
+  [`CLAUDE.md`](../CLAUDE.md)), which the owner confirms with the slice's plan, and the
+  slices that must have merged before it starts.
 
-## M0: Foundations (current)
+## Done
 
-Prove the risky assumptions and set up the rails before building on them. A spike's
-output is a finding written into the design documents (and a decision record if it
-changes one); its code is thrown away.
-
-- [x] `repo-scaffold`: GitHub repository, Cargo workspace with empty crates, licences,
-  `cargo xtask check`, CI running it with path filters, branch protection on `main`,
-  a check that `docs/slices/` is empty on `main`.
-- [x] `model-sizing`: a working norm for choosing the model size of each slice and
-  subagent. ([decision 0008](decisions/0008-model-sizing.md))
-- [x] `spike-flatpak-background`: a windowless app process supervising a child server
-  shows in Background Apps, stops from there, reattaches on relaunch, and its port is
-  reachable from another device over Tailscale on Bazzite.
-  ([decision 0002](decisions/0002-app-supervises-bundled-server.md), findings in
-  [gnome.md](design/gnome.md#observed-on-the-owners-desktop),
-  [decision 0010](decisions/0010-quit-on-close-when-background-refused.md))
-- [x] `spike-android-bindings`: a stub core on a real phone through UniFFI: an async
-  call, the HTTP trait implemented with OkHttp, a callback stream, built by a Gradle task
-  with cargo-ndk, 16 KB compliant, reaching a plain-HTTP server over Tailscale.
-  ([decision 0005](decisions/0005-platform-http-behind-a-trait.md), findings in
-  [android.md](design/android.md#observed-on-the-owners-phone) and
-  [core.md](design/core.md#bindings),
-  [decision 0012](decisions/0012-streamed-responses-are-pulled.md),
-  [decision 0013](decisions/0013-local-network-permission-when-needed.md))
-- [x] `android-skeleton`: the Android project the spike proved, kept: `android/` builds
-  a minimal UniFFI surface of `hoard-core` into an APK through its own Gradle task, the
-  CI `android` job builds it, the check verifies 16 KB alignment, and `deny.toml` allows
-  UniFFI's MPL-2.0. ([android.md](design/android.md#building-the-core-in),
-  [tooling.md](design/tooling.md#the-check-command))
-- [x] `spike-grid-100k`: a `GtkGridView` over a sparse model stays smooth at 100k tiles.
-  ([decision 0014](decisions/0014-grid-fetched-by-position.md),
-  [decision 0015](decisions/0015-grid-own-selection-model.md), findings in
-  [gnome.md](design/gnome.md#grid-measured-on-the-owners-desktop))
-- [x] `spike-avif-throughput`: measure thumbnail encode time; choose the size ladder and
-  encoder settings. ([decision 0003](decisions/0003-avif-thumbnails.md),
-  [decision 0011](decisions/0011-avif-kept-after-measurement.md), findings in
-  [server.md](design/server.md#measured-thumbnail-cost))
-- [x] `strings-catalog`: a hand-edited TOML catalog of every user-facing string;
-  `cargo xtask strings` generates Android's `strings.xml` and the GNOME app's Rust
-  module, and the check rejects an invalid catalog or stale generated files.
-  ([decision 0017](decisions/0017-strings-in-a-toml-catalog.md),
-  [strings.md](design/strings.md))
+- **M0: Foundations** (2026-12-06 to 2026-12-08): the repository, the check command and
+  CI; the model-sizing norm; spikes for the Flatpak in the background, the Android
+  bindings, the grid at 100k items and AVIF throughput; the Android skeleton; the
+  strings catalog. Their findings are in the design files and the decision records.
 
 ## M1: Server and core
 
-Everything behind the UI, exercised by tests and a small developer command-line client
-over the core; and, alongside it, the design of both apps. Areas, to be cut into slices
-when M0 ends:
+The current milestone. Everything behind the UI that the basic apps need, exercised by
+tests and a small developer command-line client over the core; and, alongside it, the
+design of both apps.
 
-- Schema and migrations; blob store.
-- tus uploads and the commit step; ingest jobs (probe, metadata, derivatives).
-- Items and media serving; tags; collections; fields; Inbox; Trash.
-- The query language crate; search execution.
-- Local-socket trust, pairing, device tokens, capabilities, the sensitive filter.
-- The event stream.
-- Core: HTTP trait and API client; view-models for library, item and upload queue.
+### Gates
 
-Design slices. Each ends in a design document the owner approves, a written interaction
-model with rendered mockups of the key screens, and writes no app code
-([decision 0016](decisions/0016-app-design-before-app-code.md)):
+From [decision 0016](decisions/0016-app-design-before-app-code.md). They hold whatever
+else changes in this list.
 
-- The interaction model both apps share: every area of v1 and how the user moves between
-  them, laid out coarsely; then, in detail, the flows M2 builds. It also chooses the
-  format of the mockups and where they are kept. Among M1's first slices: the
-  view-model slices wait for it.
-- The basic GNOME app's screens and flows. Every GNOME slice of M2 waits for it.
-- The basic Android app's screens and flows. Every Android slice of M2 waits for it.
+- `design-interaction-model` is among the first slices started. No view-model slice
+  (`vm-library`, `vm-item`, `vm-upload-queue`) starts before the owner has approved it.
+- No GNOME slice of M2 starts before `design-gnome` is approved, and no Android slice of
+  M2 before `design-android` is approved.
+- A design slice ends in a design document the owner approves, a written interaction
+  model with rendered mockups of the key screens, and writes no app code. Nothing in M1
+  writes app code: the OkHttp implementation of the core's HTTP trait is Android app
+  code and is built in M2.
+
+### Order
+
+- **Can start now, in parallel:** `design-interaction-model`, `server-skeleton`,
+  `query-parser`, `core-http-trait`, `renovate`.
+- Every other slice starts when the slices after "after" on its line have merged. Slices
+  that are both free to start run in parallel, each in its own session.
+- The server track begins as a chain: `server-skeleton`, then `database`. It fans out
+  from there.
+- Parallel slices meet in `Cargo.lock`, `docs/design/dependencies.md` and the numbered
+  migrations. `main` takes only a branch that is up to date
+  ([tooling.md](design/tooling.md#the-repository)): the second to merge takes `main` in,
+  renumbers its migration and runs the check again.
+- Once `core-api-client` has merged, a server slice that adds an endpoint adds the
+  core's call for it and its command in the developer client, in the same pull request.
+- The first slice to run on a medium model also tries issue #5: a subagent call from a
+  smaller model up to a larger one.
+
+### Design slices
+
+- [ ] `design-interaction-model` (large): the interaction model both apps share is
+  approved: every area of v1 and how the user moves between them, laid out coarsely;
+  in detail, the flows M2 builds; and the format of the mockups and where they are kept.
+- [ ] `design-gnome` (large; after `design-interaction-model`): the basic GNOME app's
+  screens and flows are approved, with mockups. Takes issue #18 as input.
+- [ ] `design-android` (large; after `design-interaction-model`): the basic Android
+  app's screens and flows are approved, with mockups. Takes issue #14 as input.
+
+### Server
+
+- [ ] `server-skeleton` (medium): `hoard-server` starts on a library directory and
+  answers a server-info request over the local socket; `hoard-api` holds the types, the
+  one error shape and the checked-in OpenAPI document the check command keeps current.
+  Takes issue #1.
+- [ ] `database` (large; after `server-skeleton`): SQLite in WAL mode behind one writer
+  and a pool of readers, with numbered migrations.
+- [ ] `jobs` (large; after `database`): a jobs table whose rows are enqueued in the
+  caller's transaction and worked by async tasks, with retries, progress and recovery
+  after a crash.
+- [ ] `blob-store` (medium; after `database`): blobs are stored byte-exact under
+  `b3:<hash>` on local disk, behind a seam: written atomically, one per hash, read by
+  range.
+- [ ] `auth-principals` (large; after `database`): users, roles as bundles of
+  capabilities, and devices with hashed tokens; every request becomes a principal at the
+  boundary, the local socket is trusted as the owner, and each operation declares its
+  capability in one place.
+- [ ] `item-model` (large; after `auth-principals`, `blob-store`): items, pages,
+  versions, attachments, built-in fields, attribution and state (Inbox, sensitive,
+  Trash) are in the schema, with the operations on them and time-ordered IDs.
+- [ ] `items-api` (large; after `item-model`): items are read and changed over HTTP: a
+  grid fetched by position with its total, the state operations (triage, sensitive,
+  Trash and restore), and the sensitive filter on every response. Takes issue #19.
+- [ ] `media-serving` (medium; after `items-api`): originals and derivatives are served
+  with range requests, through the same capability check and sensitive filter.
+- [ ] `tags` (large; after `items-api`): the tag tree with aliases, tagging as add and
+  remove operations, ancestors implied when querying, and rename, move, merge and
+  delete.
+- [ ] `collections` (medium; after `items-api`): nestable regular collections in a
+  manual order, and smart collections stored as a query and a sort (`search-execution`
+  validates them and shows their matches).
+- [ ] `custom-fields` (medium; after `items-api`): typed fields an admin defines, their
+  values on items, and field edits as operations.
+- [ ] `trash-purge` (medium; after `items-api`, `jobs`): emptying the Trash purges its
+  items and removes blobs nothing references, as a job; another job reconciles the blob
+  store with the database.
+- [ ] `tus-uploads` (large; after `auth-principals`): the server side of the tus
+  protocol, to the specification, with partial uploads kept in the library directory.
+- [ ] `ingest-commit` (large; after `tus-uploads`, `item-model`, `jobs`): a finished
+  upload is committed with its instructions into an item in the Inbox: hashed,
+  duplicates resolved, ingest jobs enqueued.
+- [ ] `probe-and-metadata` (medium; after `ingest-commit`): jobs probe a file with
+  `ffprobe` and map its embedded metadata onto built-in fields.
+- [ ] `derivatives` (medium; after `ingest-commit`): a job makes the AVIF thumbnails at
+  256 and 512 px, from a poster frame for video. Takes issue #10.
+- [ ] `query-parser` (large): `hoard-query` turns any input, half-typed included, into a
+  tolerant syntax tree with spans, error positions and the set expected at the cursor.
+- [ ] `search-execution` (large; after `query-parser`, `tags`, `collections`,
+  `custom-fields`): a query runs on the server: validated against the schema, compiled
+  to SQL with full-text search and sorting, its results fetched by position; a smart
+  collection shows its matches.
+- [ ] `pairing` (large; after `auth-principals`): invites and add-a-device codes, single
+  use and consumed atomically; the invite from the command line; the TCP listener that
+  sharing opens. Takes issue #7.
+- [ ] `event-stream` (large; after `jobs`, `items-api`): each client holds one
+  server-sent event stream of job progress and change notices, resumable from the last
+  event seen.
+
+### Core
+
+- [ ] `core-http-trait` (large): the HTTP trait with its contract written down
+  (timeouts, redirects, retries, how a stream ends, cancellation), implemented with
+  reqwest and in memory, both passing one shared test suite. Takes issue #15; the OkHttp
+  implementation passes the same suite in M2.
+- [ ] `core-api-client` (medium; after `core-http-trait`, `items-api`): the core's API
+  client speaks `hoard-api` types over the trait, with the device token from the
+  platform's secure storage, and a developer command-line client drives it.
+- [ ] `core-events` (medium; after `core-api-client`, `event-stream`): the core consumes
+  the event stream: parsing, reconnecting and resuming.
+- [ ] `core-uploads` (large; after `core-api-client`, `ingest-commit`): the core's tus
+  client uploads in bounded chunks, resumes an interrupted upload and commits it.
+- [ ] `vm-library` (large; after `design-interaction-model` is approved,
+  `search-execution`, `core-events`): the library view-model: query, sort, ranges
+  loaded, following the event stream.
+- [ ] `vm-item` (medium; after `design-interaction-model` is approved, `tags`,
+  `custom-fields`, `core-api-client`): the item view-model: files, tags and fields.
+- [ ] `vm-upload-queue` (medium; after `design-interaction-model` is approved,
+  `core-uploads`): the upload queue view-model.
+
+The three view-model slices are the starting set in
+[core.md](design/core.md#what-lives-in-the-core). What each holds follows the interaction
+model, so they are cut again when it is approved.
+
+### Tooling
+
+- [ ] `renovate` (medium): Renovate opens grouped pull requests for the toolchain pin,
+  the actions pinned by commit, the crates and the Gradle files. Takes issue #2; the
+  owner installs the app on the repository.
+
+### Not in M1
+
+The server sides of combining and splitting items, rotate and crop, add by URL, export
+and import, and the wtag importer are built in M3, each with the screen that uses it
+(owner's choice, 2026-12-08).
 
 ## M2: Basic clients
 
-Each app is built to its approved design from M1.
+Each app is built to its approved design from M1. No GNOME slice starts before
+`design-gnome` is approved, and no Android slice before `design-android` is.
 
 - GNOME: the Flatpak and its CI build
   ([decision 0009](decisions/0009-flatpak-built-in-ci.md)); supervise the bundled
   server, browse the grid, view images, video and audio, add files.
-- Android: pair with a server, browse, search, view.
+- Android: pair with a server, which brings the OkHttp implementation of the core's HTTP
+  trait; browse, search, view.
 
 ## M3: GNOME complete
 
@@ -95,7 +181,8 @@ are built.
 Tag editor and tag tree, collections and smart collections, chips builder, selection
 and bulk operations, Inbox and Trash, multi-file items, slideshows, rotate and crop,
 custom fields, users and devices, sharing and pairing, add by URL, export and import,
-wtag import, polish.
+wtag import, polish. The server sides of combining and splitting items, rotate and crop,
+add by URL, export and import, and the wtag importer are built here too.
 
 ## M4: Android parity
 

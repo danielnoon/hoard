@@ -1,0 +1,89 @@
+# Slice: design-interaction-model
+
+- Milestone: M1
+- Design areas: [search-and-viewing.md](../design/search-and-viewing.md),
+  [gnome.md](../design/gnome.md), [android.md](../design/android.md),
+  [core.md](../design/core.md), [overview.md](../design/overview.md),
+  [auth.md](../design/auth.md); a new `docs/design/interaction.md`
+- Model: large; the hardest decision is the navigation structure both apps share and
+  which state each screen takes from the core's view-models. Run on: Fable 5.2
+
+## Goal
+
+The interaction model both apps share is written down with rendered mockups of the key
+screens and approved by the owner, and the format and home of mockups are fixed for
+every later design slice.
+
+## Acceptance checks
+
+- [ ] `docs/design/interaction.md` exists and the table in `docs/design/README.md`
+  points to it.
+- [ ] It lays out every area of v1 ([overview.md](../design/overview.md#in-v1)) for the
+  GNOME app and the Android app, and how the user moves between them.
+- [ ] It details the flows M2 builds: for GNOME, browsing the grid, viewing images,
+  video and audio, and adding files; for Android, pairing, browsing, search and
+  viewing. Each has: what the screen is for, navigation, gestures and keyboard, and
+  its empty, loading and error states.
+- [ ] It says what state each detailed screen needs from the core, in a form the
+  view-model slices (`vm-library`, `vm-item`, `vm-upload-queue`) can be cut from.
+- [ ] A rendered mockup of each key screen of those flows is in the repository, in the
+  format the owner chose, and the document shows or links each one.
+- [ ] The mockup format, where mockups are kept, how one is rendered and how the owner
+  marks one up are written down where `design-gnome` and `design-android` will find
+  them, with a decision record.
+- [ ] The owner has said they approve the document; their words and the date are under
+  "Decisions made here".
+- [ ] `docs/design/README.md`'s open-questions table is updated: the first row is
+  narrowed to what the two app design slices still owe, and the Inbox and Trash row is
+  resolved into [search-and-viewing.md](../design/search-and-viewing.md#browsing).
+- [ ] `git diff --stat origin/main` lists nothing under `crates/`, `android/` or
+  `xtask/`: no app code.
+- [ ] `cargo xtask check --for-main` passes.
+
+## Out of scope
+
+- Each app's own visual design and the rest of its screens: `design-gnome`,
+  `design-android`.
+- The flows of M3 and M4 in detail (tag editor, collections, chips builder, selection
+  and bulk operations, slideshows, administration). They appear on the coarse map only;
+  their design slices are cut with those milestones.
+- Any view-model, app or core code, and any screen drawn by a toolkit
+  ([decision 0016](../decisions/0016-app-design-before-app-code.md)).
+- Final copy. Text in mockups is illustrative; strings enter the catalog with the slice
+  that builds the screen ([strings.md](../design/strings.md)).
+- Who owns a selection and how a bulk operation names one: M3
+  ([gnome.md](../design/gnome.md#grid)).
+- The shape of a grid's response with folder tiles: `items-api`. This slice says only
+  what the user sees.
+
+## Plan
+
+1. The owner chooses the mockup format, its fidelity, where mockups are kept and how
+   they mark one up.
+2. Read the GNOME HIG and libadwaita, and Material 3 and Compose guidance, as they
+   stand today; note with dates what bears on the model.
+3. The coarse map: every area of v1 and the moves between them, for both apps, with
+   mockups of each app's shell. Questions to the owner in rounds.
+4. GNOME's M2 flows in detail, with mockups and states: the grid, the viewers, adding
+   files.
+5. Android's M2 flows in detail, with mockups and states: pairing, browsing, search,
+   viewing.
+6. The state each screen needs from the core; propose to the owner how the view-model
+   slices are cut again ([roadmap](../ROADMAP.md#core)).
+7. An independent review of the document by a subagent on the large model; then the
+   owner's approval.
+8. The index, the open-questions table, the decision record, the roadmap; then
+   `finish-slice`.
+
+## Decisions made here
+
+None yet.
+
+## State
+
+2026-12-08: slice file written. Design files read. Nothing asked of the owner yet.
+
+## Next step
+
+Put the mockup format (source format, fidelity, location, how the owner marks up) to
+the owner with the question tool, together with this plan.

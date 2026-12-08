@@ -1,0 +1,101 @@
+# Slice: spike-grid-100k
+
+- Milestone: M0
+- Design areas: [gnome.md](../design/gnome.md#grid),
+  [search-and-viewing.md](../design/search-and-viewing.md#browsing),
+  [dependencies.md](../design/dependencies.md#gnome)
+- Model: medium. The work is a bounded experiment following an agreed plan; the
+  judgement is in reading the measurements against the design. Run on: Opus 5.5
+
+## Goal
+
+`gnome.md` says, from measurements on the owner's desktop, whether a `GtkGridView` over
+a sparse list model is a sound basis for the library grid at 100k items (and at 1M), and
+describes the model and widget approach the real app follows.
+
+## Acceptance checks
+
+Each answered in `gnome.md` with numbers and the date, at 100k items and, if 100k holds,
+at 1M.
+
+- [ ] Scrolling by mouse wheel, by touchpad with kinetic scrolling, by dragging the
+  scrollbar, and by jumping to a typed position: frame-interval percentiles (p50, p95,
+  p99, worst, frames over two refresh intervals) recorded by the app itself, and the
+  owner's observation of whether placeholders fill in with textures without stalls.
+- [ ] Memory: resident memory, live tile widgets (peak and steady), item objects alive
+  and textures held, recorded by the app at rest and after each scroll test.
+- [ ] Multi-selection across a large range (select all; shift-click across tens of
+  thousands of items): time to apply, memory change, and whether scrolling through the
+  selected range stays smooth.
+- [ ] Tooltips on tiles: frame statistics with and without tooltips at the same item
+  count, and whether they degrade scrolling.
+- [ ] Kinetic scrolling with large tiles: whether the view jumps during a kinetic
+  scroll at 256 px and at larger tile sizes, and what avoids it if it does.
+- [ ] `gnome.md` describes the list model, selection model, tile widget and thumbnail
+  loading path that worked, for the real app to follow. If `GtkGridView` does not hold
+  up, the slice stops and the `pivot` skill takes over.
+- [ ] The spike's code is not in the pull request's final tree; anything left on the
+  owner's host is removed or listed.
+- [ ] `cargo xtask check --for-main` passes.
+
+## Out of scope
+
+- Decoding real AVIF thumbnails: the textures are generated 256 px images of real size,
+  one per item, so upload and memory costs are real but decode cost is not measured
+  here. The decode path is chosen by the slice that builds the grid for real.
+- Talking to a server or the core: page fetches are simulated with a delay.
+- Folder tiles, sorting, search, the tile's final design.
+- Packaging the real app or adding the Flatpak CI job (M2).
+
+## Plan
+
+1. Settle with the owner how the spike is built and run on the host, and each crate it
+   uses.
+2. Write the spike as a standalone Cargo project under `spike/grid-100k/` with its own
+   `[workspace]`, so the repository's workspace and its checks do not see it. Pieces:
+   - A sparse `gio::ListModel` of N positions (N chosen at start: 100k or 1M) that
+     creates a small item object only when GTK asks for a position and keeps a bounded
+     cache of them. Items start as placeholders; a simulated page fetch (pages of a few
+     hundred, with a delay) fills in their metadata and emits `items-changed`.
+   - `gtk::MultiSelection` over it; a `GtkGridView` with a `SignalListItemFactory`.
+   - A tile widget showing a placeholder until its texture arrives. Binding a tile
+     requests its 256 px texture from worker threads on a tokio runtime (generated
+     pixels, a `gdk::MemoryTexture`, with a delay standing in for the network); results
+     cross to the GLib main loop over a channel. Unbinding drops interest. Textures sit
+     in a bounded cache.
+   - Controls: jump to position, item count, tile size (256 and larger), tooltips on
+     or off, select all, record start and stop.
+   - Measurements: frame intervals from the frame clock while recording, summarised as
+     percentiles; live tile widgets (counted in the tile's construct and dispose), item
+     objects alive, textures held, resident memory from `/proc/self/status`. Shown in an
+     overlay and appended to a log file with a timestamp.
+3. Build it, check it runs, and launch it on the owner's desktop.
+4. Give the owner the commands and a checklist; the owner runs the tests and reports
+   what they see; the app's log supplies the numbers.
+5. Write the findings into `gnome.md` (Grid), with the date. If page fetching by
+   position turns out to conflict with the cursor pagination in
+   `search-and-viewing.md`, put that to the owner.
+6. Delete the spike from the branch tip, remove or list what is left on the host, close
+   out with `finish-slice`.
+
+## Decisions made here
+
+All 2026-12-08, by the owner:
+
+- Build inside `org.gnome.Sdk//51` with its Rust extension and run inside
+  `org.gnome.Platform//51` (both already on the host), not as a Flatpak and not in the
+  dev container. Goes into `gnome.md` with the findings.
+- The spike may use gtk4 0.11.5, libadwaita 0.9.2 and tokio 1.54.1. Spike-only; the
+  dependency record already names all three for the real app.
+- Plan and model size (medium) approved; this session continues.
+- The desktop has no touchpad. Real touchpad kinetic scrolling is recorded as not
+  observed; the spike adds a programmatic fling (decelerating scroll driven by the frame
+  clock) as the nearest stand-in, and the finding says which was used.
+
+## State
+
+Plan approved 2026-12-08. Spike not yet written.
+
+## Next step
+
+Write the spike under `spike/grid-100k/` and build it in the GNOME 51 SDK.

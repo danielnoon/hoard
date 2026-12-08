@@ -20,6 +20,7 @@ built next.
 | `crates/hoard-import-wtag` | Importer for wtag libraries |
 | `android/` | The Android app (Kotlin and Jetpack Compose): a skeleton that builds and loads the core |
 | `strings/` | Every user-facing string, in one catalog |
+| `crates/hoard-uniffi-bindgen` | The generator of the Android app's Kotlin bindings |
 | `xtask/` | Repository tasks |
 | `docs/` | Design documents, decision records and the roadmap |
 

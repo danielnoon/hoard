@@ -55,8 +55,9 @@ Evaluate each finding on its merits, fix the real ones, and rerun step 2.
 
 ## 6. Pull request
 
-`main` takes only a branch that is up to date with it. Merge `origin/main` into the
-branch first, and when that brought anything in, run step 5's command again.
+`main` takes only a branch that is up to date with it. Rebase onto `origin/main` first,
+and when that brought anything in, run step 5's command again. Once the pull request is
+open, "Update branch" does the same by merging `main` in.
 
 Open a pull request using the repository's template. Paste the output of step 5's
 `--for-main` run under Evidence. Fill in "Not verified" honestly. The owner reviews the

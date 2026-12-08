@@ -30,7 +30,10 @@ confirmed; sections marked **Open** have no answer yet.
 **Screens and interaction are the exception.** Navigation, screens and flows are
 designed in design slices, whose output is a written interaction model with rendered
 mockups of the key screens, approved by the owner
-([decision 0016](../decisions/0016-app-design-before-app-code.md)). The design slices
+([decision 0016](../decisions/0016-app-design-before-app-code.md)). A platform adapter
+that draws no screen is not held by that gate
+([decision 0019](../decisions/0019-adapters-without-a-screen-are-not-gated.md)). The
+design slices
 are on the [roadmap](../ROADMAP.md#m1-server-and-core). A slice that would write a
 view-model or app code with no approved design behind it stops and says so.
 
@@ -43,19 +46,22 @@ design slices and by no other slice.
 | Question | Where it blocks |
 |---|---|
 | The interaction model both apps share; each app's screens and flows; the format of mockups and where they are kept | The core's view-models, and every M2 slice of each app ([decision 0016](../decisions/0016-app-design-before-app-code.md)) |
-| Whether the Inbox and the Trash are flat views; how folder tiles sit among a grid's positions and its total count | `design-interaction-model`, then `items-api` ([search-and-viewing.md](search-and-viewing.md#browsing)) |
+| Whether the Inbox and the Trash are flat views | `design-interaction-model` ([search-and-viewing.md](search-and-viewing.md#browsing)) |
+| How folder tiles sit among a grid's positions and its total count | `items-api`, which sets the shape of a grid's response ([search-and-viewing.md](search-and-viewing.md#browsing)) |
 | The page-and-version structure, to be confirmed; the exact built-in field list | `item-model` ([data-model.md](data-model.md#items-and-their-files), [fields](data-model.md#fields)) |
 | Custom field types | `custom-fields` ([data-model.md](data-model.md#fields)) |
 | What merging two tags does; whether tag operations are kept once applied | `tags` ([data-model.md](data-model.md#tags)) |
 | How a re-added file that matches a trashed item behaves; whether a match on an attachment counts; what the uploader sees when the match is a sensitive item | `ingest-commit` ([data-model.md](data-model.md#duplicates)) |
 | Short video preview format | `derivatives` ([server.md](server.md#derivatives)) |
-| Query language syntax and how sorting is given | `query-parser` ([search-and-viewing.md](search-and-viewing.md#query-language)) |
-| Query keys, named consistently with the fields | `search-execution` ([search-and-viewing.md](search-and-viewing.md#query-language)) |
+| How sorting is given (proposed: outside the query text) | `query-parser` ([search-and-viewing.md](search-and-viewing.md#query-language)) |
+| Query keys, named to agree with the fields `item-model` fixes | `search-execution` ([search-and-viewing.md](search-and-viewing.md#query-language)) |
 | Which interfaces the listener binds when sharing; how a standalone server is told to listen | `pairing` ([server.md](server.md#listening), issue #7) |
-| The HTTP trait's timeouts, redirects and retries; how a streamed response ends; a listener method that throws; a core task that panics | `core-http-trait` ([core.md](core.md#not-settled-by-the-spike), issue #15) |
+| The HTTP trait's timeouts, redirects and retries; how a streamed response ends | `core-http-trait` ([core.md](core.md#not-settled-by-the-spike), issue #15) |
+| What a core task that panics becomes for its caller; what a listener method that throws does to the core's task | `core-api-client`, the first to export an async function, and `core-events`, the first with a listener; a throwing listener is seen from Kotlin in M2 ([core.md](core.md#not-settled-by-the-spike), issue #15) |
 | Add-by-URL fetch limits (size, private addresses) | URL ingest, M3 ([server.md](server.md#ingest)) |
 | Keeping the Flatpak SDK's Rust compatible with the pinned toolchain; whether the CI image is pinned by digest | GNOME packaging, M2 ([tooling.md](tooling.md#flatpak), [dependencies.md](dependencies.md#tooling)) |
 | R8 keep rules for JNA and the generated bindings; a run on a 16 KB system; which ABIs ship; release signing; MagicDNS names | First Android release build, M2 ([android.md](android.md#open), issues #12 and #13) |
-| The rule for "is this address local", and the network cases the spike did not observe | Android pairing, M2 ([android.md](android.md#network), issue #14) |
+| The rule for "is this address local", and the network cases the spike did not observe | Android pairing, M2 ([android.md](android.md#network), [not observed](android.md#observed-on-the-owners-phone), issue #14) |
+| Starting windowless at login through the Background portal, not yet observed | GNOME packaging, M2 ([gnome.md](gnome.md#background-permission), issue #8) |
 | Who owns a grid's selection; how a large selection is named for a bulk operation; how the grid and selection follow a result that changes | Selection and bulk operations, M3 ([gnome.md](gnome.md#grid)) |
 | Other languages: a file per locale, plural rules, how a translator works | Not scheduled ([strings.md](strings.md#open), issue #22) |

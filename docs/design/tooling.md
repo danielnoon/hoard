@@ -98,18 +98,21 @@ decides how the two are kept compatible.
 
 ### Development sessions
 
-What the sessions that ran M0 each found out again (2026-12-06 to 2026-12-08). These are
-properties of the owner's setup, not of the project.
+Properties of the owner's setup, not of the project, as the sessions of M0 met them
+(2026-12-06 to 2026-12-08).
 
 - A session runs inside the container, in its own worktree under `.claude/worktrees/`
   (git-ignored).
-- A hook that keeps a session inside its worktree refuses a shell command that mixes
-  git with other commands, long pipelines or heredocs, and one that names `.github`.
-  Use the file tools for those files, run git as single plain commands, and put a
-  longer script in the scratch directory and run it from there.
+- A session's shell command can be refused for what it contains, not for what it does.
+  Four M0 sessions had commands refused that mixed git with other commands, long
+  pipelines or heredocs, or that named `.github`; on 2026-12-08 the same kinds of
+  command ran. When one is refused: use the file tools for the file, run git as single
+  plain commands, and put a longer script in the scratch directory and run it from
+  there.
 - `distrobox-host-exec <command>` runs a command on the host, where the Flatpak
-  runtimes and the desktop session are. The owner allowed it for local debugging and
-  testing (2026-12-06).
+  runtimes and the desktop session are. The `spike-flatpak-background` session used it
+  with the owner's leave for that slice's debugging and testing (2026-12-06); ask the
+  owner before using it in another slice.
 - A window opened on the host gets no frames while the screensaver is active, so code
   driven by the frame clock stalls.
 - `pkill -f <pattern>` kills the calling shell when the pattern matches its own command

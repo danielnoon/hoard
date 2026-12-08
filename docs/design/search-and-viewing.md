@@ -35,7 +35,8 @@ descending, plus random with a seed.
 
 The proposed keys and the [proposed built-in fields](data-model.md#fields) do not use the
 same names yet (`type` for kind, `created` for the content date, `pages` for the page
-count), and no key reaches the Trash. Both lists are settled together.
+count), and no key reaches the Trash. The fields are settled first; the keys are then
+named to agree with them.
 
 ### Text and chips
 

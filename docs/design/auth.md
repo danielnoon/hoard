@@ -71,9 +71,9 @@ thumbnails.
   the default zone admits high ports on every interface, the tailnet's included
   ([gnome.md](gnome.md#observed-on-the-owners-desktop)). Which interfaces the listener
   binds is [open](server.md#listening).
-- A server at an address on the local network works too, in plain HTTP with nothing
-  encrypting it. Android asks for the local-network permission before the app can reach
-  such an address, and a refusal looks like a timeout
+- When a server is reached at an address on the local network, nothing encrypts the
+  plain HTTP, and Android asks for the local-network permission before the app can
+  reach it; a refusal looks like a timeout
   ([decision 0013](../decisions/0013-local-network-permission-when-needed.md),
   [android.md](android.md#network)).
 - A client keeps a list of paired servers with one active. On the desktop, the bundled

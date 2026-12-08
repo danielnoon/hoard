@@ -59,4 +59,5 @@ What this makes easy, what it makes hard, what must be watched.
 | [0015](0015-grid-own-selection-model.md) | The GNOME grid has its own bitset selection model, not GtkMultiSelection | Accepted |
 | [0016](0016-app-design-before-app-code.md) | Each app's screens and interaction are designed and approved before they are built | Accepted |
 | [0017](0017-strings-in-a-toml-catalog.md) | Strings live in a TOML catalog edited by hand, with no export or apply | Accepted |
-| [0018](0018-renovate-keeps-pins-current.md) | Renovate keeps the pinned versions current | Accepted |
+| [0018](0018-dependabot-keeps-pins-current.md) | Dependabot keeps the pinned versions current | Accepted |
+| [0019](0019-adapters-without-a-screen-are-not-gated.md) | A platform adapter that draws no screen is not held by the design gate | Accepted |

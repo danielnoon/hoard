@@ -52,7 +52,8 @@ and their date.
 ## 7. Dependencies
 
 Compare `docs/design/dependencies.md` against the manifests. Record additions, remove
-what is gone, and note anything that has since been abandoned upstream.
+what is gone, and note anything that has since been abandoned upstream. Check the pins
+no bot follows, which that file's Tooling table lists, against their upstream versions.
 
 ## 8. Roadmap
 

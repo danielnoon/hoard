@@ -47,8 +47,11 @@ changes one); its code is thrown away.
   encoder settings. ([decision 0003](decisions/0003-avif-thumbnails.md),
   [decision 0011](decisions/0011-avif-kept-after-measurement.md), findings in
   [server.md](design/server.md#measured-thumbnail-cost))
-- [ ] `strings-catalog`: choose the catalog format with the owner; build generation,
-  export, apply and the staleness check.
+- [x] `strings-catalog`: a hand-edited TOML catalog of every user-facing string;
+  `cargo xtask strings` generates Android's `strings.xml` and the GNOME app's Rust
+  module, and the check rejects an invalid catalog or stale generated files.
+  ([decision 0016](decisions/0016-strings-in-a-toml-catalog.md),
+  [strings.md](design/strings.md))
 
 ## M1: Server and core
 

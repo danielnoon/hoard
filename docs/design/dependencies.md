@@ -74,6 +74,7 @@ Build and CI tools. None of these ships in Hoard. How they are used:
 | Rust toolchain | Exact pin in `rust-toolchain.toml` | 1.100.1 | A new compiler's lints never fail an unrelated pull request |
 | Licence check | cargo-deny | 0.22.3 | Allow-list with per-crate exceptions; can later check advisories and duplicates |
 | xtask arguments | clap (derive) | 4.6.10 | Owner's choice. Subcommands and help for a task runner that will grow |
+| xtask: strings catalog | toml (`preserve_order`), serde (derive) | 1.2.3, 1.0.229 | Owner's choice, 2026-12-08. Reads `strings/catalog.toml` ([strings.md](strings.md)); both were already in `Cargo.lock` through UniFFI. All MIT OR Apache-2.0 |
 | JDK for the Android build | OpenJDK, from the container's packages | 21 | Owner's choice. Long-term support; the Android Gradle Plugin needs 17 or later |
 | CI: JDK | actions/setup-java, Temurin 21 | v6.3.0 (commit `d1374f8ac74474200d16ef8ecee22c7ae7a51880`) | Owner's choice, 2026-12-08. GitHub's own; the JDK version is stated in the workflow rather than taken from whatever the runner image ships |
 | CI: Gradle | gradle/actions/setup-gradle, `cache-provider: basic` | v6.4.1 (commit `8da46b539cd8fe6ab27ca75128919a18d757604c`) | Owner's choice, 2026-12-08. Gradle's own; checks the wrapper jar and caches downloads. The `basic` provider is MIT; the default `enhanced` one is proprietary |
@@ -110,6 +111,8 @@ Build and CI tools. None of these ships in Hoard. How they are used:
 | cargo-about, cargo-license | The first is built for licence notices, a weaker gate; the second only lists licences |
 | Own licence check in xtask | Would own SPDX expression logic that cargo-deny already has |
 | xshell | Last released in 2024 |
+| Fluent, gettext PO for the strings catalog | Android takes only a subset of Fluent; PO keys on the English text. See [decision 0016](../decisions/0016-strings-in-a-toml-catalog.md) (2026-12-08) |
+| toml_edit, basic-toml | toml_edit preserves formatting, which only matters if xtask rewrote the catalog, and it does not; basic-toml was last released 2025-03-03 and is not already in the lock (2026-12-08) |
 | taiki-e/install-action, `cargo install` in CI | For cargo-deny the owner chose its own action. For cargo-ndk, which has none, `cargo install` with the cache was chosen over taiki-e (2026-12-08) |
 | android-actions/setup-android | A third-party action for what one `sdkmanager` command does on GitHub's runner (2026-12-08) |
 | setup-gradle's default `enhanced` cache provider; `actions/cache` or setup-java's `cache: gradle` for Gradle | The first is proprietary. The others cache the same way as `basic` but skip the wrapper check (2026-12-08) |

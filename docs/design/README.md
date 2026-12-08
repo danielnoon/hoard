@@ -13,7 +13,8 @@ Read only the area you are working on.
 | [search-and-viewing.md](search-and-viewing.md) | The query language, browse views, selection, viewers, slideshows |
 | [server.md](server.md) | Storage, database, jobs, the HTTP API, uploads, ingest, export, import |
 | [auth.md](auth.md) | Users, devices, pairing, roles, network exposure |
-| [core.md](core.md) | The shared Rust core, bindings, platform seams, the strings catalog |
+| [core.md](core.md) | The shared Rust core, bindings, platform seams |
+| [strings.md](strings.md) | The strings catalog, the files generated from it, editing copy |
 | [gnome.md](gnome.md) | The GNOME app, Flatpak packaging, the bundled server's lifetime |
 | [android.md](android.md) | The Android app |
 | [dependencies.md](dependencies.md) | Which library fills which slot, why, and what was ruled out |
@@ -32,7 +33,6 @@ Resolve each in the slice named, by asking the owner.
 
 | Question | Where it blocks |
 |---|---|
-| Strings catalog file format | First slice that shows UI text ([core.md](core.md#strings)) |
 | Short video preview format | Ingest pipeline ([server.md](server.md#derivatives)) |
 | Exact built-in field list and custom field types | Data model slice ([data-model.md](data-model.md#fields)) |
 | Query language keys and sort syntax | Query slice ([search-and-viewing.md](search-and-viewing.md#query-language)) |

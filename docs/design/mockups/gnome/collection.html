@@ -32,7 +32,7 @@
 
   <div class="content">
     <div class="headerbar">
-      <span class="btn"><i data-i="plus"></i></span>
+      <span class="btn split"><i data-i="plus"></i><i data-i="down" class="arrow"></i></span>
       <div class="center" style="gap:6px"><div class="entry" style="width:440px"><i data-i="search"></i><span class="placeholder">Search</span></div></div>
       <span class="btn"><i data-i="sort"></i></span>
       <div class="winctl"><b><i data-i="close"></i></b></div>
@@ -53,7 +53,9 @@
       <div class="grid" style="--cols:6" data-tiles="24" data-seed="9"></div>
     </div>
   </div>
+  <div class="pill-new" style="left:calc(240px + 480px);top:104px"><i data-i="up"></i>New Items</div>
   <b class="co" style="left:236px;top:264px">1</b>
+  <b class="co" style="left:790px;top:110px">5</b>
   <b class="co" style="left:462px;top:70px">2</b>
   <b class="co" style="left:590px;top:156px">3</b>
   <b class="co" style="left:434px;top:330px">4</b>
@@ -64,6 +66,7 @@
   <li>The path to this place. Each part is a button; the parent is one click or Alt+Up away. Back and forward (Alt+Left, Alt+Right) walk the places visited.</li>
   <li>What is inside comes first, as folder tiles: child collections, regular or smart. Tags work the same way: a tag opens to its child tags, then the items that carry it.</li>
   <li>Then the items directly in this collection, in its own order.</li>
+  <li>When the library changes while this grid is scrolled down, nothing moves; this appears instead, and a click reloads the place and goes to the top. Scrolled to the top, new items simply appear.</li>
 </ol>
 </body>
 </html>

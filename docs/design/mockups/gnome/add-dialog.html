@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>GNOME: the add dialog</title>
+<title>GNOME: adding with options</title>
 <link rel="stylesheet" href="../shared/mock.css">
 <link rel="stylesheet" href="../shared/adwaita.css">
 <script src="../shared/mock.js" defer></script>
@@ -32,7 +32,7 @@
 
   <div class="content">
     <div class="headerbar">
-      <span class="btn"><i data-i="plus"></i></span>
+      <span class="btn split"><i data-i="plus"></i><i data-i="down" class="arrow"></i></span>
       <div class="center" style="gap:6px"><div class="entry" style="width:440px"><i data-i="search"></i><span class="placeholder">Search</span></div></div>
       <span class="btn"><i data-i="sort"></i></span>
       <div class="winctl"><b><i data-i="close"></i></b></div>
@@ -63,7 +63,7 @@
 </div>
 </div>
 <ol class="notes">
-  <li>Cancel (Escape) adds nothing.</li>
+  <li>Reached only on request: the add button's arrow, Add with Options, then the file chooser. Cancel (Escape) adds nothing.</li>
   <li>Add (Enter) starts the uploads and closes the dialog at once; nothing here waits for them.</li>
   <li>Tags for every file added, with the same completion as search. A name that does not exist yet is created.</li>
   <li>Collections to file them into. When the dialog is opened inside a regular collection, that collection is already here.</li>

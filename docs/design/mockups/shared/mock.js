@@ -68,7 +68,9 @@ for (const el of document.querySelectorAll('i[data-i]')) {
 // <div class="grid" data-tiles="48" data-seed="3" data-loading="40-47"></div> gets placeholder
 // tiles after any tiles written by hand. Kinds repeat on a fixed pattern so that a render is
 // the same every time.
-const RATIOS = ['4/3', '3/4', '16/9', '1', '2/3', '3/2', '9/16', '5/4'];
+// A picture is shown whole inside its square, as far as 2:1 either way; a longer one is cut
+// to 2:1 from its middle. The last two stand for a panorama and a tall strip after that cut.
+const RATIOS = ['4/3', '3/4', '16/9', '1', '2/3', '3/2', '9/16', '5/4', '2/1', '4/3', '1/2'];
 for (const grid of document.querySelectorAll('.grid[data-tiles]')) {
   const n = +grid.dataset.tiles, seed = +(grid.dataset.seed || 1);
   const [l0, l1] = (grid.dataset.loading || '9999-9999').split('-').map(Number);
@@ -80,7 +82,7 @@ for (const grid of document.querySelectorAll('.grid[data-tiles]')) {
     ph.className = 'ph';
     ph.style.setProperty('--h', (j * 137) % 360);
     ph.style.setProperty('--l', 58 + (j * 5) % 18 + '%');
-    if (grid.classList.contains('fit')) {
+    if (!grid.classList.contains('crop') && !tile.classList.contains('loading')) {
       const r = RATIOS[j % RATIOS.length];
       ph.style.aspectRatio = r;
       const [a, b] = r.split('/').map(Number);

@@ -25,9 +25,9 @@ i[data-i] svg { width: 100%; height: 100%; }
 /* Placeholder media. A tile is a square; .ph is the picture inside it. */
 .grid { display: grid; grid-template-columns: repeat(var(--cols, 6), 1fr); gap: var(--gap, 6px); align-content: start; }
 .tile { position: relative; aspect-ratio: 1; border-radius: var(--tile-radius, 9px); overflow: hidden; display: flex; align-items: center; justify-content: center; }
-.tile .ph { width: 100%; height: 100%; }
-.grid.fit .tile { background: var(--tile-well, rgba(0,0,6,.05)); }
-.grid.fit .tile .ph { width: auto; height: auto; max-width: 100%; max-height: 100%; border-radius: 4px; }
+.tile { background: var(--tile-well, rgba(0,0,6,.05)); }
+.tile .ph { width: auto; height: auto; max-width: 100%; max-height: 100%; border-radius: 4px; }
+.tile.loading .ph, .grid.crop .tile .ph { width: 100%; height: 100%; border-radius: 0; }
 .ph { background: hsl(var(--h) 26% var(--l, 66%)); }
 .tile.loading .ph { background: var(--tile-well, rgba(0,0,6,.07)); }
 .tile.selected { outline: 3px solid var(--accent-bg, #3584e4); outline-offset: -3px; }

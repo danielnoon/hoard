@@ -31,18 +31,17 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <nav>
 <a href="#gnome">GNOME</a>
 <a href="#android">Android</a>
-<a href="#options">Options put to the owner</a>
 </nav>
 <h2 id="gnome">GNOME</h2>
 <section><h3>GNOME: the library window, All<small>gnome/library.html</small></h3>
 <div class="pic"><img src="gnome/library.png" alt="GNOME: the library window, All" loading="lazy"></div>
-<ol><li>Places that every library has: All, Inbox (with its count), Tags, Trash.</li>
+<ol><li>Places that every library has: All (everything not in the Trash), Inbox (with its count), Tags, Trash. The Trash arrives in M3, with the action that fills it.</li>
   <li>The library's top-level collections. Regular and smart ones differ by icon. What is inside a collection is reached in the content area, not here.</li>
-  <li>Main menu: Preferences, Keyboard Shortcuts, About Hoard.</li>
-  <li>Add files.</li>
+  <li>Main menu: Share with Other Devices, Preferences, Keyboard Shortcuts, About Hoard.</li>
+  <li>Add files: a click opens the file chooser and what is picked goes straight in. The arrow opens a short menu with Add with Options.</li>
   <li>Search, always visible. Typing anywhere in the grid starts a search.</li>
   <li>View options: sort order and tile size.</li>
-  <li>A badge on a tile says what is not a still image: a video's or a sound's length, a page count, an animation.</li>
+  <li>A picture is shown whole inside its square, as far as twice as wide as it is tall or the other way round; a longer one is cut to that from its middle. A badge on a tile says what is not a still image: a video's or a sound's length, a page count, an animation.</li>
   <li>A click opens the item. The gaps between tiles are wide enough to start a rubber band in.</li></ol>
 </section>
 <section><h3>GNOME: inside a collection<small>gnome/collection.html</small></h3>
@@ -50,7 +49,8 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <ol><li>The sidebar keeps the top-level collection selected while the content goes deeper.</li>
   <li>The path to this place. Each part is a button; the parent is one click or Alt+Up away. Back and forward (Alt+Left, Alt+Right) walk the places visited.</li>
   <li>What is inside comes first, as folder tiles: child collections, regular or smart. Tags work the same way: a tag opens to its child tags, then the items that carry it.</li>
-  <li>Then the items directly in this collection, in its own order.</li></ol>
+  <li>Then the items directly in this collection, in its own order.</li>
+  <li>When the library changes while this grid is scrolled down, nothing moves; this appears instead, and a click reloads the place and goes to the top. Scrolled to the top, new items simply appear.</li></ol>
 </section>
 <section><h3>GNOME: search results<small>gnome/search.html</small></h3>
 <div class="pic"><img src="gnome/search.png" alt="GNOME: search results" loading="lazy"></div>
@@ -116,13 +116,19 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
   <li>A file this computer cannot decode. The viewer says which format, and offers the original to another app. Previous and next still work. A file of no first-class kind shows its icon, name and size here the same way.</li>
   <li>A file that failed to load. An item that was deleted elsewhere while open says so and offers the next one.</li></ol>
 </section>
+<section><h3>GNOME: the add button<small>gnome/add-menu.html</small></h3>
+<div class="pic"><img src="gnome/add-menu.png" alt="GNOME: the add button" loading="lazy"></div>
+<ol><li>A click on the plus opens the file chooser; what is picked starts uploading at once.</li>
+  <li>The arrow opens this menu. M3 adds its own ways of adding here (by address), and New Collection.</li>
+  <li>Add with Options opens the file chooser and then one dialog for tags, collections and several files as one item.</li></ol>
+</section>
 <section><h3>GNOME: dropping files on the window<small>gnome/add-drop.html</small></h3>
 <div class="pic"><img src="gnome/add-drop.png" alt="GNOME: dropping files on the window" loading="lazy"></div>
-<ol><li>Dragging files or folders over any part of the window shows this; dropping opens the add dialog. Pasting files or a copied picture (Ctrl+V) and the add button's file chooser lead to the same dialog. Folders are read through to the files inside them.</li></ol>
+<ol><li>Dragging files or folders over any part of the window shows this; dropping adds them at once: they upload and arrive in the Inbox, and dropped while inside a regular collection they join it too. Pasting files or a copied picture (Ctrl+V) does the same. Nothing asks first; tags and other choices are made afterwards, or beforehand with Add with Options. Folders are read through to the files inside them.</li></ol>
 </section>
-<section><h3>GNOME: the add dialog<small>gnome/add-dialog.html</small></h3>
-<div class="pic"><img src="gnome/add-dialog.png" alt="GNOME: the add dialog" loading="lazy"></div>
-<ol><li>Cancel (Escape) adds nothing.</li>
+<section><h3>GNOME: adding with options<small>gnome/add-dialog.html</small></h3>
+<div class="pic"><img src="gnome/add-dialog.png" alt="GNOME: adding with options" loading="lazy"></div>
+<ol><li>Reached only on request: the add button's arrow, Add with Options, then the file chooser. Cancel (Escape) adds nothing.</li>
   <li>Add (Enter) starts the uploads and closes the dialog at once; nothing here waits for them.</li>
   <li>Tags for every file added, with the same completion as search. A name that does not exist yet is created.</li>
   <li>Collections to file them into. When the dialog is opened inside a regular collection, that collection is already here.</li>
@@ -132,9 +138,16 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <div class="pic"><img src="gnome/add-progress.png" alt="GNOME: uploads in progress" loading="lazy"></div>
 <ol><li>While anything is being added, the foot of the sidebar shows one line of progress for the whole batch. It goes away when everything has finished without trouble.</li>
   <li>A click on it opens the list, one row per file, with Cancel All.</li>
-  <li>A file whose bytes the library already holds makes no new item; the tags and collections chosen are added to the existing one, and Show opens it.</li>
+  <li>A file whose bytes the library already holds makes no new item; the collection it was dropped into, and anything chosen in Add with Options, is added to the existing one, and Show opens it.</li>
   <li>A file that failed says why and can be tried again. Failures keep the line at the foot of the sidebar until they are looked at.</li>
   <li>New items appear in the Inbox, and in any place being shown that they belong to, as they are committed; a new item's tile is empty until its thumbnail has been made. When a batch finishes, a toast says "12 items added" with a Show button that opens the Inbox.</li></ol>
+</section>
+<section><h3>GNOME: sharing, and adding a device<small>gnome/share.html</small></h3>
+<div class="pic"><img src="gnome/share.png" alt="GNOME: sharing, and adding a device" loading="lazy"></div>
+<ol><li>From the main menu. Off, as a new library starts: the bundled server listens to nothing but this app.</li>
+  <li>On: the server opens its network listener and the row says where. Turning it off closes the listener; paired devices stay paired and work again when it is back on.</li>
+  <li>A code for one new device of the same user, replaced after it is used or when it runs out. The phone shows who and what it is pairing with before it is spent.</li>
+  <li>Copy Link gives the same code as a link, for a device that cannot scan. New Code throws this one away.</li></ol>
 </section>
 <h2 id="android">Android</h2>
 <section class="phone"><h3>Android: pairing with a library<small>android/pairing.html</small></h3>
@@ -159,7 +172,7 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
   <li>You and this library: which library this is, switching to another, pairing with one more, settings.</li>
   <li>A scroll handle appears while scrolling and can be dragged through the whole library; while dragged it shows where it is.</li>
   <li>The places every library has, one tap apart. Tapping the place you are in scrolls it to the top.</li>
-  <li>A tap opens the item. Pulling down at the top reloads the place.</li></ol>
+  <li>A tap opens the item. Pulling down at the top reloads the place. Pictures are shown whole inside their squares, as in the GNOME app.</li></ol>
 </section>
 <section class="phone"><h3>Android: you and your libraries<small>android/account.html</small></h3>
 <div class="pic"><img src="android/account.png" alt="Android: you and your libraries" loading="lazy"></div>
@@ -174,7 +187,8 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
   <li>Back goes up one level, as the system back gesture does. The bar names this place and the one above it.</li>
   <li>Search here starts inside this place; sort and tile size are in the menu beside it.</li>
   <li>What is inside comes first, as folder tiles.</li>
-  <li>Then the items directly in this collection.</li></ol>
+  <li>Then the items directly in this collection.</li>
+  <li>When the library changes while this grid is scrolled down, nothing moves; this appears instead, and a tap reloads the place and goes to the top.</li></ol>
 </section>
 <section class="phone"><h3>Android: search<small>android/search.html</small></h3>
 <div class="pic"><img src="android/search.png" alt="Android: search" loading="lazy"></div>
@@ -217,12 +231,6 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <ol><li>Opening: the grid's thumbnail grows into place at once and the full picture or first frame replaces it; a progress ring appears over it only after a second of waiting.</li>
   <li>A file this phone cannot decode. Swiping to the next item still works. A file of no first-class kind shows its icon, name and size here.</li>
   <li>A file that failed to load, with one button to try again.</li></ol>
-</section>
-<h2 id="options">Options put to the owner</h2>
-<section><h3>Option, both apps: how a thumbnail sits in its tile<small>options/gnome-tile-shape.html</small></h3>
-<div class="pic"><img src="options/gnome-tile-shape.png" alt="Option, both apps: how a thumbnail sits in its tile" loading="lazy"></div>
-<ol><li>Every tile is a full square, cut from the middle of the picture. Dense and even; the edges of wide or tall pictures are not seen until opened.</li>
-  <li>Every picture is shown whole, on a faint square. Nothing is hidden; tall and wide pictures come out small, and the grid looks looser.</li></ol>
 </section>
 </main>
 </body>

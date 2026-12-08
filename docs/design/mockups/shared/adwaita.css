@@ -51,6 +51,10 @@
 .btn.circular { border-radius: 50%; }
 .btn.osd { background: rgba(0,0,0,.62); color: #fff; }
 .btn[disabled] { opacity: .45; }
+.btn.split { padding: 0 5px 0 9px; gap: 5px; }
+.btn.split .arrow { width: 12px; height: 12px; opacity: .7; padding-left: 5px; box-sizing: content-box; border-left: 1px solid var(--border); }
+.pill-new { position: absolute; left: 50%; transform: translateX(-50%); z-index: 20; height: 34px; padding: 0 16px; border-radius: 99px; background: var(--accent-bg); color: #fff; font-weight: 700; display: flex; align-items: center; gap: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.3); }
+.pill-new i[data-i] { width: 14px; height: 14px; }
 
 /* GtkSearchEntry / GtkEntry */
 .entry { height: 34px; border-radius: 9px; background: var(--fill); display: flex; align-items: center; gap: 7px; padding: 0 9px; color: var(--fg); min-width: 0; }

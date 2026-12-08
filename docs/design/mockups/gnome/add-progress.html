@@ -33,7 +33,7 @@
 
   <div class="content">
     <div class="headerbar">
-      <span class="btn"><i data-i="plus"></i></span>
+      <span class="btn split"><i data-i="plus"></i><i data-i="down" class="arrow"></i></span>
       <div class="center" style="gap:6px"><div class="entry" style="width:440px"><i data-i="search"></i><span class="placeholder">Search</span></div></div>
       <span class="btn"><i data-i="sort"></i></span>
       <div class="winctl"><b><i data-i="close"></i></b></div>
@@ -61,7 +61,7 @@
 <ol class="notes">
   <li>While anything is being added, the foot of the sidebar shows one line of progress for the whole batch. It goes away when everything has finished without trouble.</li>
   <li>A click on it opens the list, one row per file, with Cancel All.</li>
-  <li>A file whose bytes the library already holds makes no new item; the tags and collections chosen are added to the existing one, and Show opens it.</li>
+  <li>A file whose bytes the library already holds makes no new item; the collection it was dropped into, and anything chosen in Add with Options, is added to the existing one, and Show opens it.</li>
   <li>A file that failed says why and can be tried again. Failures keep the line at the foot of the sidebar until they are looked at.</li>
   <li>New items appear in the Inbox, and in any place being shown that they belong to, as they are committed; a new item's tile is empty until its thumbnail has been made. When a batch finishes, a toast says "12 items added" with a Show button that opens the Inbox.</li>
 </ol>

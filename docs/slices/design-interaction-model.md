@@ -104,20 +104,41 @@ drafted.
 - **Details:** one details pane for the life of both apps; read-only in M2, the tag
   and field editor from M3.
 - **Playback** lives in the viewer: no mini-player, no queue.
+- **Tile shape** (owner's words: "let's attempt to show the full image as much as
+  possible. maybe to a max aspect ratio, before it gets cropped in. maybe if the
+  thumbnail has an aspect ratio greater than 2 to one, we crop in the larger dimension
+  to fit"): tiles are equal squares; a picture is shown whole inside its square as far
+  as 2:1 either way, and a longer one is cut to 2:1 from its middle.
+- **Adding in GNOME:** straight in, the dialog on request. Drop, paste and the file
+  chooser start uploading at once; "Add with Options" in the add button's menu opens
+  the dialog.
+- **A grid whose library changes:** quiet at the top, a "New Items" pill otherwise;
+  the user's own actions show at once.
+- **Default order:** newest added first in All, Inbox, tags and searches; a regular
+  collection in its own order, a smart one in its saved sort; the Trash most recently
+  trashed first.
+- **Inbox and Trash** are flat grids. All holds everything not in the Trash, Inbox
+  items included. The Inbox is a place from M2; the Trash place arrives in M3.
+- **GNOME's M2 has text search** (query text, scope switch, suggestions). A change to
+  the roadmap's M2 line.
+- **M2's pairing code** comes from a small GNOME dialog, pulled forward from M3: a
+  "Share on the Network" switch and "Add a Device" with the QR and link. A change to
+  the roadmap; M2 grows by one GNOME slice, and `design-gnome` settles the detail.
+- **Android pairing keeps its confirmation step.** The server's `pairing` slice must
+  let a code be read without consuming it.
 
 ## State
 
-2026-12-08: format, plan and the two apps' shells are settled (above). The research
-notes on the GNOME HIG and Material guidance were read; what bears on the model goes
-into `interaction.md` with its date. `docs/design/mockups/` holds the shared
-stylesheets, `render.py`, and the first seven mockups; `options/` holds alternatives
-shown to the owner, deleted before the pull request. Not yet written:
-`interaction.md`, the mockups README, the decision record.
+2026-12-08: both rounds of questions are answered (above) and every answer is drawn.
+`docs/design/mockups/` holds the shared stylesheets, `render.py` and 26 mockups of M2's
+screens, all on the review page. The research notes on the GNOME HIG and Material
+guidance were read; what bears on the model goes into `interaction.md` with its date.
+Not yet written: the map of areas, `interaction.md`, the mockups README, the decision
+record, the index and roadmap changes.
 
 ## Next step
 
-Draw the detailed M2 screens (GNOME: search, states, viewers, adding; Android: pairing,
-places, search, viewers, states), publish them to the review page, and put the second
-round to the owner: tile shape, the add dialog, how the grid follows changes, whether
-GNOME's M2 has search, Inbox and Trash as flat views, where M2's pairing code comes
-from, and the pairing confirmation step.
+Draw `map/areas.html`, write `docs/design/interaction.md`, then the mockups README and
+the decision record; update the design index, `search-and-viewing.md`, `auth.md` and the
+roadmap with the owner's answers; have the document reviewed and ask the owner to
+approve it.

@@ -1,4 +1,4 @@
-# 0016: Strings live in a TOML catalog edited by hand, with no export or apply
+# 0017: Strings live in a TOML catalog edited by hand, with no export or apply
 
 - Date: 2026-12-08
 - Status: Accepted

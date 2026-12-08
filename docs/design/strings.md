@@ -2,7 +2,7 @@
 
 Every piece of user-facing text lives in one catalog in the repository,
 `strings/catalog.toml`, and each platform's string files are generated from it
-([decision 0016](../decisions/0016-strings-in-a-toml-catalog.md)). English only for now,
+([decision 0017](../decisions/0017-strings-in-a-toml-catalog.md)). English only for now,
 structured so other languages can be added.
 
 ## Editing copy

@@ -64,8 +64,10 @@ Each of these has a seam but no implementation in v1.
 
 ## Build order
 
-1. Server and core.
-2. Basic GNOME and Android apps: connect and view.
+1. Server and core. Alongside them, the design of both apps: the interaction model
+   they share, then each app's screens and flows
+   ([decision 0016](../decisions/0016-app-design-before-app-code.md)).
+2. Basic GNOME and Android apps, built to those designs: connect and view.
 3. GNOME app complete and polished.
 4. Android app brought to full parity and polished.
 

@@ -23,16 +23,25 @@ Read only the area you are working on.
 ## Level of detail
 
 Each document fixes the decisions and the shape. Detailed design (exact schemas, endpoint
-lists, grammar productions, screen layouts) is written by the slice that builds the thing
-and lands in the same document. Sections marked **Proposed** are a starting point the
-owner has not confirmed; sections marked **Open** have no answer yet.
+lists, grammar productions) is written by the slice that builds the thing and lands in
+the same document. Sections marked **Proposed** are a starting point the owner has not
+confirmed; sections marked **Open** have no answer yet.
+
+**Screens and interaction are the exception.** Navigation, screens and flows are
+designed in design slices, whose output is a written interaction model with rendered
+mockups of the key screens, approved by the owner
+([decision 0016](../decisions/0016-app-design-before-app-code.md)). The design slices
+are on the [roadmap](../ROADMAP.md#m1-server-and-core). A slice that would write a
+view-model or app code with no approved design behind it stops and says so.
 
 ## Open questions
 
-Resolve each in the slice named, by asking the owner.
+Resolve each in the slice named, by asking the owner. The first row is resolved by the
+design slices and by no other slice.
 
 | Question | Where it blocks |
 |---|---|
+| The interaction model both apps share; each app's screens and flows; the format of mockups and where they are kept | The core's view-models, and every M2 slice of each app ([decision 0016](../decisions/0016-app-design-before-app-code.md)) |
 | Short video preview format | Ingest pipeline ([server.md](server.md#derivatives)) |
 | Exact built-in field list and custom field types | Data model slice ([data-model.md](data-model.md#fields)) |
 | Query language keys and sort syntax | Query slice ([search-and-viewing.md](search-and-viewing.md#query-language)) |

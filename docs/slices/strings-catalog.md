@@ -35,7 +35,7 @@ is stale.
 - [x] Design: `docs/design/strings.md` describes the catalog, generation and check and is
   indexed in `docs/design/README.md`; the open question is removed; core.md's section
   points there; tooling.md lists the step and command; dependencies.md records toml and
-  serde for xtask; decision record 0016 records the format and the dropped export/apply;
+  serde for xtask; decision record 0017 records the format and the dropped export/apply;
   the roadmap line says what was built.
 - [x] CI's path filter sends a change under `strings/` to the `android` job.
 - [ ] `cargo xtask check --for-main` passes, output in the pull request.
@@ -44,7 +44,7 @@ is stale.
 
 - Languages other than English: the catalog is structured for them, but locale files,
   locale selection at run time and CLDR plural rules are left Open in strings.md.
-- Export and apply commands: dropped by the owner (decision 0016).
+- Export and apply commands: dropped by the owner (decision 0017).
 - Real UI text: screens arrive with M2; the exercise strings are plausible future ones,
   unused for now.
 - Running the APK on the phone: the change to the visible text is two `stringResource`
@@ -52,7 +52,7 @@ is stale.
 
 ## Plan
 
-1. Decision record 0016 and the design: new `strings.md`, README index and open
+1. Decision record 0017 and the design: new `strings.md`, README index and open
    question, core.md, roadmap line, dependencies.md, xtask's description.
 2. `xtask/src/strings/`: catalog model and loading (toml + serde), placeholder parser,
    validation, Android and Rust generators, test-first.
@@ -65,17 +65,17 @@ is stale.
 ## Decisions made here
 
 - Catalog format: a TOML catalog of our own, `strings/catalog.toml` (owner, 2026-12-08,
-  over Fluent and gettext PO). Written into strings.md and decision 0016.
+  over Fluent and gettext PO). Written into strings.md and decision 0017.
 - No export or apply: the owner edits the catalog directly; the check's validation takes
   apply's place (owner, 2026-12-08). Folded into this slice's pull request rather than a
   separate docs pull request, since no code implemented the old design (owner). Decision
-  0016, core.md, roadmap.
+  0017, core.md, roadmap.
 - TOML parsing with toml 1.2.3 and serde 1.0.229 derive, both already in `Cargo.lock`
   through UniFFI (owner, over toml_edit and basic-toml). dependencies.md.
 
 ## State
 
-Docs (decision 0016, strings.md and the rest), `xtask/src/strings/` with 38 tests (66 in xtask), the
+Docs (decision 0017, strings.md and the rest), `xtask/src/strings/` with 38 tests (62 in xtask), the
 `strings` command and check step, the catalog, and both apps wired are committed. The
 stale and invalid-catalog failures were shown on the real repository. Running the full
 check, then `finish-slice`.

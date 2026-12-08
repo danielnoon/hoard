@@ -111,7 +111,7 @@ Build and CI tools. None of these ships in Hoard. How they are used:
 | cargo-about, cargo-license | The first is built for licence notices, a weaker gate; the second only lists licences |
 | Own licence check in xtask | Would own SPDX expression logic that cargo-deny already has |
 | xshell | Last released in 2024 |
-| Fluent, gettext PO for the strings catalog | Android takes only a subset of Fluent; PO keys on the English text. See [decision 0016](../decisions/0016-strings-in-a-toml-catalog.md) (2026-12-08) |
+| Fluent, gettext PO for the strings catalog | Android takes only a subset of Fluent; PO keys on the English text. See [decision 0017](../decisions/0017-strings-in-a-toml-catalog.md) (2026-12-08) |
 | toml_edit, basic-toml | toml_edit preserves formatting, which only matters if xtask rewrote the catalog, and it does not; basic-toml was last released 2025-03-03 and is not already in the lock (2026-12-08) |
 | taiki-e/install-action, `cargo install` in CI | For cargo-deny the owner chose its own action. For cargo-ndk, which has none, `cargo install` with the cache was chosen over taiki-e (2026-12-08) |
 | android-actions/setup-android | A third-party action for what one `sdkmanager` command does on GitHub's runner (2026-12-08) |

@@ -50,13 +50,14 @@ changes one); its code is thrown away.
 - [x] `strings-catalog`: a hand-edited TOML catalog of every user-facing string;
   `cargo xtask strings` generates Android's `strings.xml` and the GNOME app's Rust
   module, and the check rejects an invalid catalog or stale generated files.
-  ([decision 0016](decisions/0016-strings-in-a-toml-catalog.md),
+  ([decision 0017](decisions/0017-strings-in-a-toml-catalog.md),
   [strings.md](design/strings.md))
 
 ## M1: Server and core
 
 Everything behind the UI, exercised by tests and a small developer command-line client
-over the core. Areas, to be cut into slices when M0 ends:
+over the core; and, alongside it, the design of both apps. Areas, to be cut into slices
+when M0 ends:
 
 - Schema and migrations; blob store.
 - tus uploads and the commit step; ingest jobs (probe, metadata, derivatives).
@@ -66,7 +67,20 @@ over the core. Areas, to be cut into slices when M0 ends:
 - The event stream.
 - Core: HTTP trait and API client; view-models for library, item and upload queue.
 
+Design slices. Each ends in a design document the owner approves, a written interaction
+model with rendered mockups of the key screens, and writes no app code
+([decision 0016](decisions/0016-app-design-before-app-code.md)):
+
+- The interaction model both apps share: every area of v1 and how the user moves between
+  them, laid out coarsely; then, in detail, the flows M2 builds. It also chooses the
+  format of the mockups and where they are kept. Among M1's first slices: the
+  view-model slices wait for it.
+- The basic GNOME app's screens and flows. Every GNOME slice of M2 waits for it.
+- The basic Android app's screens and flows. Every Android slice of M2 waits for it.
+
 ## M2: Basic clients
+
+Each app is built to its approved design from M1.
 
 - GNOME: the Flatpak and its CI build
   ([decision 0009](decisions/0009-flatpak-built-in-ci.md)); supervise the bundled
@@ -75,6 +89,9 @@ over the core. Areas, to be cut into slices when M0 ends:
 
 ## M3: GNOME complete
 
+Begins with design slices: its screens and flows are detailed and approved before they
+are built.
+
 Tag editor and tag tree, collections and smart collections, chips builder, selection
 and bulk operations, Inbox and Trash, multi-file items, slideshows, rotate and crop,
 custom fields, users and devices, sharing and pairing, add by URL, export and import,
@@ -82,7 +99,7 @@ wtag import, polish.
 
 ## M4: Android parity
 
-Everything the GNOME app does, then polish.
+Begins with design slices, as M3 does. Everything the GNOME app does, then polish.
 
 ## Later
 

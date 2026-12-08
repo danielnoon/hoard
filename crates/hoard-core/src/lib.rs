@@ -1,1 +1,20 @@
 //! The Hoard client core: API client, view-models and the bindings surface.
+
+uniffi::setup_scaffolding!();
+
+/// The core's version, as built. Exported so a platform app can show which core it
+/// loaded; for now it is also the whole bindings surface.
+#[uniffi::export]
+pub fn core_version() -> String {
+    env!("CARGO_PKG_VERSION").to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn core_version_is_the_crate_version() {
+        assert_eq!(core_version(), env!("CARGO_PKG_VERSION"));
+    }
+}

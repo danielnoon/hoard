@@ -12,6 +12,12 @@ allow = [
     "Apache-2.0",
     # unicode-ident, reached through clap's derive macros.
     "Unicode-3.0",
+    # UniFFI's crates. File-level copyleft: used unmodified, Hoard's own files stay
+    # MIT/Apache-2.0 (docs/design/dependencies.md).
+    "MPL-2.0",
+    # target-lexicon, reached through UniFFI's binding generator. Apache-2.0 with an
+    # exception that only removes conditions.
+    "Apache-2.0 WITH LLVM-exception",
 ]
 confidence-threshold = 0.93
 

@@ -28,7 +28,7 @@ pub struct Rolling {
 }
 
 pub struct Frames {
-    frame_start: Option<Instant>,
+    frame_start: Option<(i64, Instant)>,
     last_end: Option<Instant>,
     pub rec: Recorder,
     pub rolling: Rolling,
@@ -44,20 +44,24 @@ impl Frames {
         }
     }
 
-    /// Called from flush-events (only runs when input is pending) and before-paint;
-    /// the frame starts at whichever comes first.
-    pub fn frame_begin(&mut self) {
-        if self.frame_start.is_none() {
-            self.frame_start = Some(Instant::now());
+    /// Called from flush-events (which runs only when input is pending, sometimes in a
+    /// frame that never paints) with `flush` true, and from before-paint. The frame
+    /// starts at the earliest of those in the same frame (by frame counter); a start
+    /// left over from an earlier frame is discarded.
+    pub fn frame_begin(&mut self, counter: i64, flush: bool) {
+        match self.frame_start {
+            Some((c, _)) if c == counter && !flush => {}
+            _ => self.frame_start = Some((counter, Instant::now())),
         }
     }
 
-    pub fn frame_end(&mut self) {
+    pub fn frame_end(&mut self, counter: i64) {
         let now = Instant::now();
         let cost = self
             .frame_start
             .take()
-            .map(|s| now.duration_since(s).as_micros() as u64);
+            .filter(|(c, _)| *c == counter)
+            .map(|(_, s)| now.duration_since(s).as_micros() as u64);
         let interval = self
             .last_end
             .map(|l| now.duration_since(l).as_micros() as u64);

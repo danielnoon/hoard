@@ -53,6 +53,7 @@ struct Args {
     /// true: GtkMultiSelection; false: the spike's own bitset selection.
     gtk_selection: bool,
     select_bench: bool,
+    maximize: bool,
 }
 
 fn parse_args() -> Args {
@@ -72,6 +73,7 @@ fn parse_args() -> Args {
         columns: 0,
         gtk_selection: false,
         select_bench: false,
+        maximize: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(k) = it.next() {
@@ -86,6 +88,7 @@ fn parse_args() -> Args {
             "--tex-cache" => a.tex_cache = v().parse().unwrap(),
             "--log" => a.log = v().into(),
             "--select-bench" => a.select_bench = true,
+            "--maximize" => a.maximize = true,
             "--selection" => a.gtk_selection = v() == "gtk",
             "--columns" => {
                 let x = v();
@@ -338,14 +341,12 @@ impl Spike {
 
     /// (visible bound tiles, of those still showing a placeholder)
     fn visible_waiting(&self) -> (usize, usize) {
-        let h = self.scrolled.height() as f32;
         let mut vis = 0;
         let mut waiting = 0;
         for p in self.bound.borrow().values().filter_map(|w| w.upgrade()) {
-            if let Some(r) = p.compute_bounds(&self.scrolled)
-                && r.y() + r.height() > 0.0
-                && r.y() < h
-            {
+            // GTK hides off-screen tiles (child-visible false) without moving them,
+            // so position says nothing; mapped means GTK is showing it.
+            if p.is_mapped() {
                 vis += 1;
                 if p.paintable().is_none() {
                     waiting += 1;
@@ -1030,21 +1031,21 @@ fn build(app: &adw::Application, args: &Args) -> Rc<Spike> {
         let Some(s) = w.upgrade() else { return };
         let clock = win.frame_clock().expect("frame clock");
         let w2 = Rc::downgrade(&s);
-        clock.connect_flush_events(move |_| {
+        clock.connect_flush_events(move |c| {
             if let Some(s) = w2.upgrade() {
-                s.frames.borrow_mut().frame_begin();
+                s.frames.borrow_mut().frame_begin(c.frame_counter(), true);
             }
         });
         let w2 = Rc::downgrade(&s);
-        clock.connect_before_paint(move |_| {
+        clock.connect_before_paint(move |c| {
             if let Some(s) = w2.upgrade() {
-                s.frames.borrow_mut().frame_begin();
+                s.frames.borrow_mut().frame_begin(c.frame_counter(), false);
             }
         });
         let w2 = Rc::downgrade(&s);
-        clock.connect_after_paint(move |_| {
+        clock.connect_after_paint(move |c| {
             if let Some(s) = w2.upgrade() {
-                s.frames.borrow_mut().frame_end();
+                s.frames.borrow_mut().frame_end(c.frame_counter());
                 s.sample_peaks();
             }
         });
@@ -1115,6 +1116,9 @@ fn build(app: &adw::Application, args: &Args) -> Rc<Spike> {
     });
 
     let _ = &s.record;
+    if args.maximize {
+        window.maximize();
+    }
     window.present();
     s
 }

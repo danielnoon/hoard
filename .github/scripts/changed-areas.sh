@@ -9,7 +9,9 @@
 #
 #   android=true   the change can affect the Android build: the Android project, the
 #                  crates the app compiles (the core and what it depends on), the
-#                  workspace manifests, the toolchain pin, or CI itself.
+#                  binding generator, the workspace manifests, the toolchain pin, xtask
+#                  (the job runs `cargo xtask android`), or CI itself. The Gradle build's own list
+#                  of Rust inputs (android/app/build.gradle.kts) names the same crates.
 #
 # Try it:  printf 'crates/hoard-server/src/main.rs\n' | .github/scripts/changed-areas.sh
 set -euo pipefail
@@ -23,6 +25,7 @@ else
     case "$path" in
       android/* | \
       crates/hoard-core/* | crates/hoard-api/* | crates/hoard-query/* | \
+      crates/hoard-uniffi-bindgen/* | xtask/* | \
       Cargo.toml | Cargo.lock | rust-toolchain.toml | .cargo/* | \
       .github/*)
         android=true

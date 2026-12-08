@@ -1,7 +1,8 @@
 # Dependencies
 
 Which library fills which slot, and why. Versions were checked against crates.io,
-Maven and upstream repositories on **2026-12-06**; re-check before adding each one,
+Maven and upstream repositories on **2026-12-06**, and those the Android build uses on
+**2026-12-08**, unchanged; re-check before adding each one,
 since this is a record of a decision and not a lock file.
 
 The project is MIT/Apache-2.0. A dependency under GPL or AGPL is not acceptable. LGPL is
@@ -33,7 +34,7 @@ before it is added.
 
 | Slot | Choice | Version seen | Why |
 |---|---|---|---|
-| Kotlin bindings | UniFFI, proc macros, with its standard JNA-based Kotlin generator | 0.33.0 | Mature; async as suspend functions; Kotlin can implement Rust traits. No stream type. MPL-2.0, which the owner accepted on 2026-12-06 ([facts](#facts-to-keep-in-mind)) |
+| Kotlin bindings | UniFFI, proc macros, with its standard JNA-based Kotlin generator | 0.33.0 | Mature; async as suspend functions; Kotlin can implement Rust traits. No stream type. MPL-2.0, which the owner accepted on 2026-12-06 ([facts](#facts-to-keep-in-mind)). In `hoard-core` since `android-skeleton` |
 | Async runtime | tokio | 1.54.1 | Owner's choice. The core runs its own tokio runtime and spawns exported work on it ([core.md](core.md#async-functions-and-the-runtime)); the desktop's reqwest needs tokio anyway. UniFFI's `tokio` feature, which the spike enabled to compare, belongs to the shape that was not chosen |
 | Async methods on platform traits | async-trait | 0.1.92 | UniFFI requires it for a trait with async methods that Kotlin implements. A proc macro only |
 | HTTP | Platform client behind a trait | | Owner's choice. reqwest 0.13.5 on desktop, OkHttp on Android |
@@ -74,6 +75,10 @@ Build and CI tools. None of these ships in Hoard. How they are used:
 | Licence check | cargo-deny | 0.22.3 | Allow-list with per-crate exceptions; can later check advisories and duplicates |
 | xtask arguments | clap (derive) | 4.6.10 | Owner's choice. Subcommands and help for a task runner that will grow |
 | JDK for the Android build | OpenJDK, from the container's packages | 21 | Owner's choice. Long-term support; the Android Gradle Plugin needs 17 or later |
+| CI: JDK | actions/setup-java, Temurin 21 | v6.3.0 (commit `d1374f8ac74474200d16ef8ecee22c7ae7a51880`) | Owner's choice, 2026-12-08. GitHub's own; the JDK version is stated in the workflow rather than taken from whatever the runner image ships |
+| CI: Gradle | gradle/actions/setup-gradle, `cache-provider: basic` | v6.4.1 (commit `8da46b539cd8fe6ab27ca75128919a18d757604c`) | Owner's choice, 2026-12-08. Gradle's own; checks the wrapper jar and caches downloads. The `basic` provider is MIT; the default `enhanced` one is proprietary |
+| CI: Android SDK | The runner image's `sdkmanager` | | Owner's choice, 2026-12-08. One command installs the pinned packages; no action needed |
+| CI: cargo-ndk | `cargo install --locked`, cached by rust-cache | 4.1.2 | Owner's choice, 2026-12-08. No new action; built once, then restored |
 | Android build | Gradle through its wrapper; Android Gradle Plugin | 9.9.3; 9.5.3 | Owner's choice of the newest of each. Built together without warnings on 2026-12-06, although Kotlin's compatibility table did not yet list the pair |
 | Kotlin | Selected by the Compose compiler plugin's version | 2.4.21 | Owner's choice. The Android Gradle Plugin has Kotlin built in and brings 2.2.10 by default; 2.5.0 was four days old |
 | Android SDK | Platform, build-tools, platform-tools, from `sdkmanager` | 37.2, 37.0.0, 37.0.3 | `compileSdk` 37.2, `targetSdk` 37, `minSdk` 31 |
@@ -105,7 +110,10 @@ Build and CI tools. None of these ships in Hoard. How they are used:
 | cargo-about, cargo-license | The first is built for licence notices, a weaker gate; the second only lists licences |
 | Own licence check in xtask | Would own SPDX expression logic that cargo-deny already has |
 | xshell | Last released in 2024 |
-| taiki-e/install-action, `cargo install` in CI | Owner chose cargo-deny's own action |
+| taiki-e/install-action, `cargo install` in CI | For cargo-deny the owner chose its own action. For cargo-ndk, which has none, `cargo install` with the cache was chosen over taiki-e (2026-12-08) |
+| android-actions/setup-android | A third-party action for what one `sdkmanager` command does on GitHub's runner (2026-12-08) |
+| setup-gradle's default `enhanced` cache provider; `actions/cache` or setup-java's `cache: gradle` for Gradle | The first is proprietary. The others cache the same way as `basic` but skip the wrapper check (2026-12-08) |
+| Per-crate licence exceptions for UniFFI | Every UniFFI release that adds or renames a crate would need a `deny.toml` edit; an MPL crate used unmodified already meets the rule above (2026-12-08) |
 | dorny/paths-filter | A third-party action for what a short script does |
 | Workflow-level `paths:` filters | A skipped workflow cannot be a required check |
 | Hand-written `flatpak-builder` and `build-bundle` steps in CI | Owner chose the Flatpak project's action, which also handles caching and the artifact |
@@ -119,9 +127,10 @@ Build and CI tools. None of these ships in Hoard. How they are used:
   `android:usesCleartextTraffic` is deprecated and ignored for apps targeting API 38 and
   later.
 - UniFFI is MPL-2.0: file-level copyleft. Depending on it unmodified leaves Hoard's own
-  files MIT/Apache-2.0; a change to a UniFFI file would have to be published. `deny.toml`
-  does not allow MPL-2.0 yet; the `android-skeleton` slice adds it when `hoard-core`
-  first depends on UniFFI.
+  files MIT/Apache-2.0; a change to a UniFFI file would have to be published.
+  `deny.toml` allows MPL-2.0 outright, so a new MPL crate is caught by the rule that
+  every dependency is put to the owner, not by the check. Its binding generator also
+  brings `target-lexicon`, under `Apache-2.0 WITH LLVM-exception`, allowed too.
 - Play requires 16 KB page-size compliance for native libraries from February 2027.
 - `rustls-platform-verifier` on Android needs a Kotlin helper and a one-time init. This
   applies only if the core ever uses reqwest on Android.
@@ -131,8 +140,8 @@ Build and CI tools. None of these ships in Hoard. How they are used:
   the server is built (dev container, CI, the Flatpak build); without it AVIF encoding
   is 2.5× slower. Seen 2026-12-06.
 - `image`'s `avif-native` feature (AVIF decoding through dav1d) needs the libdav1d
-  system library and pulls mp4parse 0.17.0, which is MPL-2.0: `deny.toml` needs MPL-2.0
-  on its allow-list, or an exception, before the server enables it. Seen 2026-12-06.
+  system library and pulls mp4parse 0.17.0, which is MPL-2.0 (allowed since
+  2026-12-08). Seen 2026-12-06.
 - ravif always encodes 4:4:4 chroma. `image` 0.25.10's AVIF encoder fixes 8-bit output
   and sets alpha quality equal to colour quality, with no setting for either; ravif's
   own default would be 10-bit.

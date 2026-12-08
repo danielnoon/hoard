@@ -140,7 +140,7 @@ choices, 2026-12-08):
 | Piece | Where it comes from |
 |---|---|
 | JDK 21 | `actions/setup-java`, Temurin |
-| Android SDK packages | The runner image's own `sdkmanager`, installing exactly the platform, build-tools and NDK the build pins. The image sets `ANDROID_HOME` |
+| Android SDK packages | The runner image's own `sdkmanager`, installing the platform, build-tools and NDK the build pins. The image sets `ANDROID_HOME`. `platform-tools`, in the local list for `adb`, is not needed to build |
 | Rust target | `rustup target add aarch64-linux-android` |
 | cargo-ndk | `cargo install --locked`, with `~/.cargo/bin` kept by rust-cache so it builds once |
 | Gradle | `gradle/actions/setup-gradle` with `cache-provider: basic`: it checks the wrapper jar against Gradle's published checksums and caches Gradle's downloads. The default provider is proprietary; `basic` is MIT |
@@ -151,10 +151,9 @@ changes both.
 ### Path filters
 
 A change triggers the `android` job when it touches `android/`, a crate the app
-compiles (`hoard-core`, `hoard-api`, `hoard-query`), `hoard-uniffi-bindgen`, the xtask
-files the job runs (`xtask/src/android.rs`, `xtask/src/page_size.rs`), the root Cargo
-files, the toolchain pin, `.cargo/` or `.github/`. The Gradle tasks' list of Rust inputs
-names the same crates. A server-only or GNOME-only change does not. On `main`
+compiles (`hoard-core`, `hoard-api`, `hoard-query`), `hoard-uniffi-bindgen`, `xtask/`
+(the job runs `cargo xtask android`), the root Cargo files, the toolchain pin, `.cargo/`
+or `.github/`. The Gradle tasks' lists of Rust inputs name the same crates. A server-only or GNOME-only change does not. On `main`
 every job runs: the script is called with `--all`.
 
 A new optional job gets a new output in `changed-areas.sh`, a matching output on the

@@ -13,8 +13,9 @@ shows the version `hoard-core` reports, which proves the build path end to end.
   against 37.0.
 - No Google Play Services anywhere, so the app can ship on F-Droid, as a direct APK, and
   on Play.
-- Native libraries must be 16 KB page-size compliant, [checked on every build of the
-  APK](#16-kb-page-size) by `cargo xtask check` and CI.
+- Native libraries must be 16 KB page-size compliant, [checked on the debug
+  APK](#16-kb-page-size) by `cargo xtask check` and by CI whenever a change can affect
+  the app. A plain `./gradlew assembleDebug` does not check.
 - ABIs: `arm64-v8a`. `-Pabis=arm64-v8a,x86_64` adds the emulator's. Which others ship
   is [open](#open).
 
@@ -55,11 +56,12 @@ androidComponents {
 }
 ```
 
-- The tasks' inputs are the root `Cargo.toml` and `Cargo.lock`, `rust-toolchain.toml`,
-  `.cargo/`, and the crates the app compiles (`hoard-core`, `hoard-api`, `hoard-query`)
-  and `hoard-uniffi-bindgen`, each with its `uniffi.toml`. That is the same list that
-  makes CI's `android` job run ([tooling.md](tooling.md#path-filters)); a crate the core
-  comes to depend on joins both. A second build reports both tasks `UP-TO-DATE`; a
+- `cargoNdk` reads the root `Cargo.toml` and `Cargo.lock`, `rust-toolchain.toml`,
+  `.cargo/`, `hoard-core` with its `uniffi.toml`, and `hoard-api` and `hoard-query`,
+  which the core is meant to depend on though it does not yet. `uniffiBindgen` reads
+  the same plus `hoard-uniffi-bindgen`. The same crates make CI's `android` job run
+  ([tooling.md](tooling.md#path-filters)); a crate the core comes to depend on joins
+  both lists. A second build reports both tasks `UP-TO-DATE`; a
   change to a `.rs` file reruns both (Gradle compares contents, so touching a file does
   not). The configuration cache is on.
 - **Cargo must not strip the library.** With `strip = true` in the release profile the
@@ -99,10 +101,11 @@ is also the `android` step of `cargo xtask check`, and CI's `android` job runs i
 - Each library is stored uncompressed, at an offset in the archive that is a multiple of
   16 KB. This is what `zipalign -c -P 16 -v 4 app.apk` checks; on 2026-12-08 both
   reported the same offsets, on the real APK and on a copy repacked without alignment.
-  A compressed library fails: the Android plugin stores them uncompressed for `minSdk`
-  23 and later, so one arriving compressed means the build changed.
+  A compressed library fails, 32-bit or not, since the check does not decompress it:
+  the Android plugin stores libraries uncompressed for `minSdk` 23 and later, so one
+  arriving compressed means the build changed.
 - Every `LOAD` segment of a 64-bit library is aligned to `0x4000` or more, as
-  `llvm-readelf -lW` shows. 32-bit libraries are reported as exempt.
+  `llvm-readelf -lW` shows. Uncompressed 32-bit libraries are reported as exempt.
 - `lib/arm64-v8a/libhoard_core.so` is present, so a build that lost the core fails.
 
 `cargo xtask android --apk <path>` checks a given APK instead of building one. The

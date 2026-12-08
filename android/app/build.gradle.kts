@@ -138,10 +138,11 @@ abstract class UniffiBindgen @Inject constructor(private val exec: ExecOperation
 // The Cargo workspace is the repository root, one level above this Gradle project.
 val rustWorkspace = rootProject.layout.projectDirectory.dir("..")
 
-// What the two tasks read. The same paths that make CI's `android` job run
-// (.github/scripts/changed-areas.sh): the crates the app compiles, the workspace
-// manifests, the toolchain pin, cargo's configuration, and the binding generator.
-val rustSources = fileTree(rustWorkspace) {
+// What the core's build reads: the workspace manifests, the toolchain pin, cargo's
+// configuration, and the crates the app compiles: hoard-core and the workspace crates
+// it is meant to depend on (docs/design/core.md). The same crates make CI's `android`
+// job run (.github/scripts/changed-areas.sh).
+val coreSources = fileTree(rustWorkspace) {
     include(
         "Cargo.toml",
         "Cargo.lock",
@@ -150,16 +151,18 @@ val rustSources = fileTree(rustWorkspace) {
         "crates/hoard-core/**",
         "crates/hoard-api/**",
         "crates/hoard-query/**",
-        "crates/hoard-uniffi-bindgen/**",
     )
 }
+
+// The binding generator also reads its own crate.
+val bindgenSources = coreSources + fileTree(rustWorkspace) { include("crates/hoard-uniffi-bindgen/**") }
 
 androidComponents {
     onVariants { variant ->
         val name = variant.name.replaceFirstChar { it.uppercase() }
 
         val cargoNdk = tasks.register<CargoNdkBuild>("cargoNdk$name") {
-            sources.from(rustSources)
+            sources.from(coreSources)
             workspaceDir.set(rustWorkspace)
             cargoPackage.set("hoard-core")
             abis.set(targetAbis)
@@ -170,7 +173,7 @@ androidComponents {
         variant.sources.jniLibs!!.addGeneratedSourceDirectory(cargoNdk, CargoNdkBuild::outputDir)
 
         val bindgen = tasks.register<UniffiBindgen>("uniffiBindgen$name") {
-            sources.from(rustSources)
+            sources.from(bindgenSources)
             workspaceDir.set(rustWorkspace)
             jniLibs.set(cargoNdk.flatMap { it.outputDir })
             libraryFile.set("libhoard_core.so")

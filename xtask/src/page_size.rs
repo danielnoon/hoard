@@ -114,11 +114,16 @@ fn zip_entries(zip: &[u8]) -> Result<Vec<ZipEntry>, String> {
     const END_LEN: usize = 22;
     const MAX_COMMENT: usize = 0xffff;
 
-    // The end record is the last thing in the file, followed only by its comment.
+    // The end record is the last thing in the file, followed only by its comment, so
+    // a signature is the record only if its comment length reaches the end exactly.
     let earliest = zip.len().saturating_sub(END_LEN + MAX_COMMENT);
     let end = (earliest..=zip.len().saturating_sub(END_LEN))
         .rev()
-        .find(|&at| u32_at(zip, at) == Some(END_SIGNATURE))
+        .find(|&at| {
+            u32_at(zip, at) == Some(END_SIGNATURE)
+                && u16_at(zip, at + 20)
+                    .is_some_and(|comment| at + END_LEN + usize::from(comment) == zip.len())
+        })
         .ok_or("not a zip archive: no end of central directory record")?;
     let count = u16_at(zip, end + 10).ok_or("truncated end record")?;
     let central = u32_at(zip, end + 16).ok_or("truncated end record")?;
@@ -139,6 +144,9 @@ fn zip_entries(zip: &[u8]) -> Result<Vec<ZipEntry>, String> {
         let comment_len = usize::from(field(32)?);
         let size = u32_at(zip, at + 20).ok_or("truncated central directory")?;
         let local_header = u32_at(zip, at + 42).ok_or("truncated central directory")?;
+        if size == u32::MAX || local_header == u32::MAX {
+            return Err("an entry with zip64 fields, which this check does not read".to_owned());
+        }
         let name = zip
             .get(at + 46..at + 46 + name_len)
             .ok_or("truncated central directory")?;
@@ -194,6 +202,11 @@ fn elf_load_alignments(elf: &[u8]) -> Result<Elf, String> {
     let table =
         usize::try_from(u64_at(elf, 0x20).ok_or_else(truncated)?).map_err(|_| truncated())?;
     let entry_size = usize::from(u16_at(elf, 0x36).ok_or_else(truncated)?);
+    if entry_size < 0x38 {
+        return Err(format!(
+            "program headers of {entry_size} bytes, too small for ELF-64"
+        ));
+    }
     let count = usize::from(u16_at(elf, 0x38).ok_or_else(truncated)?);
 
     let mut min_load_align = None;
@@ -465,5 +478,44 @@ mod tests {
     fn a_file_that_is_not_a_zip_is_an_error() {
         assert!(check_apk(b"definitely not a zip archive").is_err());
         assert!(check_apk(&[]).is_err());
+    }
+
+    #[test]
+    fn an_end_signature_inside_the_archive_comment_is_not_taken_for_the_end_record() {
+        let mut apk = zip(&[stored_at(LIB, elf64(&[(PT_LOAD, 0x4000)]), PAGE)]);
+        // A comment that starts with what looks like an empty end record.
+        let comment = [&0x06054b50u32.to_le_bytes()[..], &[0u8; 18], b"tail"].concat();
+        let length_at = apk.len() - 2;
+        apk[length_at..].copy_from_slice(&(comment.len() as u16).to_le_bytes());
+        apk.extend(comment);
+        assert_eq!(
+            verdicts(&apk),
+            [(
+                LIB.to_owned(),
+                Verdict::Aligned {
+                    min_load_align: 0x4000
+                }
+            )]
+        );
+    }
+
+    #[test]
+    fn an_entry_with_zip64_fields_is_an_error_that_says_so() {
+        let mut apk = zip(&[stored_at(LIB, elf64(&[(PT_LOAD, 0x4000)]), PAGE)]);
+        let central = apk
+            .windows(4)
+            .position(|window| window == 0x02014b50u32.to_le_bytes())
+            .expect("a central directory header");
+        apk[central + 42..central + 46].copy_from_slice(&u32::MAX.to_le_bytes());
+        let error = check_apk(&apk).unwrap_err();
+        assert!(error.contains("zip64"), "{error}");
+    }
+
+    #[test]
+    fn a_program_header_size_too_small_for_elf64_is_unreadable() {
+        let mut elf = elf64(&[(PT_LOAD, 0x4000)]);
+        elf[0x36..0x38].copy_from_slice(&0u16.to_le_bytes());
+        let apk = zip(&[stored_at(LIB, elf, PAGE)]);
+        assert!(matches!(verdicts(&apk)[..], [(_, Verdict::Unreadable(_))]));
     }
 }

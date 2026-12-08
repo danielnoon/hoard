@@ -15,24 +15,24 @@ aligned.
 
 ## Acceptance checks
 
-- [ ] In a fresh `git clone` of the branch, with the toolchain from `tooling.md`,
+- [x] In a fresh `git clone` of the branch, with the toolchain from `tooling.md`,
   `cd android && ./gradlew assembleDebug` produces
   `app/build/outputs/apk/debug/app-debug.apk` holding `lib/arm64-v8a/libhoard_core.so`
   and `lib/arm64-v8a/libjnidispatch.so`.
-- [ ] A second `./gradlew assembleDebug` reports `cargoNdkDebug` and `uniffiBindgenDebug`
+- [x] A second `./gradlew assembleDebug` reports `cargoNdkDebug` and `uniffiBindgenDebug`
   `UP-TO-DATE`; changing a `.rs` file in `hoard-core` reruns both.
-- [ ] `cargo xtask android` builds the APK and passes, printing a verdict for each
+- [x] `cargo xtask android` builds the APK and passes, printing a verdict for each
   packaged library.
-- [ ] `cargo test -p xtask` has tests showing the 16 KB check fails for a library with a
+- [x] `cargo test -p xtask` has tests showing the 16 KB check fails for a library with a
   `LOAD` segment aligned to 4 KB, for one stored at an offset that is not a multiple of
   16 KB, and for one stored compressed; and passes for an aligned one.
-- [ ] `cargo xtask check` passes locally with every step, `android` included, and the
+- [x] `cargo xtask check` passes locally with every step, `android` included, and the
   `licences` step passes with UniFFI in the dependency graph.
 - [ ] The CI `android` job builds the APK and runs the 16 KB check; it and `ci` are green
   on the pull request.
 - [ ] The APK is installed on the owner's phone and launched once, showing the string
   `hoard-core` returns from Rust; or this is stated under "Not verified".
-- [ ] `android.md`, `core.md`, `tooling.md`, `dependencies.md` and `android/README.md`
+- [x] `android.md`, `core.md`, `tooling.md`, `dependencies.md` and `android/README.md`
   describe what was built.
 
 ## Out of scope
@@ -90,23 +90,25 @@ Owner, 2026-12-08, each to be written into the design file named:
   `android-actions/setup-android` (tooling.md).
 - CI gets cargo-ndk with `cargo install --locked`, cached by rust-cache, over
   `taiki-e/install-action` (tooling.md).
+- setup-gradle runs with `cache-provider: basic` (MIT), over its default proprietary
+  provider or setup-java's `cache: gradle`. Asked again after finding that the default
+  provider is proprietary, which the first question had not said (dependencies.md).
 - The `android` check step fails with an install hint where the toolchain is missing,
   rather than skipping (tooling.md).
 - Plan approved as written, size medium, in this session on Opus 5.5.
 
 ## State
 
-Plan approved; implementation starting. All versions in `dependencies.md` re-checked
-on 2026-12-08 and unchanged (UniFFI 0.33.0, cargo-ndk 4.1.2, JNA 5.19.1,
-kotlinx-coroutines 1.11.0, Compose BOM 2026.12.00, activity-compose 1.13.0, Gradle
-9.9.3, AGP 9.5.3, Compose plugin 2.4.21, NDK 30.0.16248370 (31 is beta), platform 37.2,
-build-tools 37.0.0, platform-tools 37.0.3). The toolchain the spike left in the
-container is still installed.
-
-UniFFI 0.33.0 with the `cli` feature brings two licences `deny.toml` does not allow:
-MPL-2.0 (nine `uniffi*` crates) and `Apache-2.0 WITH LLVM-exception` (`target-lexicon`,
-reached only by the binding generator).
+Implemented and committed: core surface, licences, Gradle project, 16 KB check with
+tests, CI job, documents. Draft pull request #17 opened early to run CI; its `check` job
+fails on the `slices` rule until the slice file is deleted. Local `cargo xtask check`
+passes with every step; a fresh clone of the pushed branch builds the APK with no
+warnings. The 16 KB check agreed with `zipalign -c -P 16` on the real APK and on a copy
+repacked without alignment (which it failed). The generated Kotlin for a sync-only
+surface imports only JNA, so kotlinx-coroutines is not added yet. Independent review
+running.
 
 ## Next step
 
-Plan step 1: add UniFFI to `hoard-core` and create `crates/hoard-uniffi-bindgen`.
+Wait for the CI `android` job and the review; act on both; then finish-slice step 5
+(tick the roadmap, delete this file, `cargo xtask check --for-main`) and step 6.

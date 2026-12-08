@@ -1,0 +1,141 @@
+/* The look of a Material 3 screen in Compose (material3 1.5) on a phone, close enough to
+   judge layout, density and component choice. Colours are the Material 3 baseline scheme;
+   the real app may take the system's dynamic colours. Put class "dark" on .phone for the
+   dark scheme. A component's Compose name is given beside each rule. Sizes are in dp,
+   drawn 1 dp = 1 CSS px; render.py renders phones at twice that. */
+
+.phone {
+  --surface: #fef7ff; --surface-container: #f3edf7; --surface-container-high: #ece6f0; --surface-container-highest: #e6e0e9;
+  --on-surface: #1d1b20; --on-surface-variant: #49454f; --outline: #79747e; --outline-variant: #cac4d0;
+  --primary: #6750a4; --on-primary: #fff; --primary-container: #eaddff; --on-primary-container: #4f378b;
+  --secondary-container: #e8def8; --on-secondary-container: #4a4458; --error: #b3261e; --error-container: #f9dedc;
+  --inverse-surface: #322f35; --inverse-on-surface: #f5eff7; --inverse-primary: #d0bcff;
+  --tile-radius: 4px; --gap: 3px; --tile-well: #ece6f0; --folder-bg: #ece6f0; --accent-bg: #6750a4;
+  width: 412px; height: 892px; border-radius: 34px; background: var(--surface); color: var(--on-surface);
+  font-family: Roboto, "Noto Sans", sans-serif; font-size: 14px; line-height: 20px;
+  display: flex; flex-direction: column;
+  box-shadow: 0 0 0 9px #18181b, 0 0 0 10px #3a3a40, 0 14px 34px 8px rgba(0,0,0,.3); margin: 10px;
+}
+.phone.dark {
+  --surface: #141218; --surface-container: #211f26; --surface-container-high: #2b2930; --surface-container-highest: #36343b;
+  --on-surface: #e6e0e9; --on-surface-variant: #cac4d0; --outline: #938f99; --outline-variant: #49454f;
+  --primary: #d0bcff; --on-primary: #381e72; --primary-container: #4f378b; --on-primary-container: #eaddff;
+  --secondary-container: #4a4458; --on-secondary-container: #e8def8; --error: #f2b8b5; --error-container: #8c1d18;
+  --inverse-surface: #e6e0e9; --inverse-on-surface: #322f35; --inverse-primary: #6750a4;
+  --tile-well: #2b2930; --folder-bg: #2b2930; --accent-bg: #d0bcff;
+}
+.phone.black { --surface: #000; }
+.phone i[data-i] { width: 24px; height: 24px; }
+.phone i[data-i] svg { stroke-width: 1.3; }
+
+/* System bars. The app draws edge to edge behind them. */
+.statusbar { height: 44px; flex: none; display: flex; align-items: center; padding: 8px 24px 0; font-weight: 500; gap: 6px; z-index: 5; }
+.statusbar .spacer { flex: 1; }
+.statusbar i[data-i] { width: 16px; height: 16px; }
+.gesturebar { height: 24px; flex: none; display: grid; place-items: center; z-index: 5; }
+.gesturebar::after { content: ""; width: 108px; height: 4px; border-radius: 99px; background: var(--on-surface); opacity: .8; }
+.overlay-bars .statusbar, .overlay-bars .gesturebar { position: absolute; left: 0; right: 0; }
+.overlay-bars .statusbar { top: 0; } .overlay-bars .gesturebar { bottom: 0; }
+
+.pbody { flex: 1; min-height: 0; overflow: hidden; position: relative; display: flex; flex-direction: column; }
+
+/* TopAppBar (small) */
+.appbar { height: 64px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 4px; }
+.appbar .ttl { flex: 1; font-size: 22px; line-height: 28px; padding: 0 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.appbar .ttl small { display: block; font-size: 12px; line-height: 16px; color: var(--on-surface-variant); }
+.ibtn { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; flex: none; color: var(--on-surface-variant); }
+.ibtn.tonal { background: var(--secondary-container); color: var(--on-secondary-container); width: 40px; height: 40px; margin: 4px; }
+.ibtn.osd { background: rgba(0,0,0,.5); color: #fff; width: 40px; height: 40px; margin: 4px; }
+.avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--primary-container); color: var(--on-primary-container); display: grid; place-items: center; font-weight: 500; margin: 8px; flex: none; }
+
+/* SearchBar */
+.searchbar { height: 56px; margin: 4px 16px 8px; border-radius: 28px; background: var(--surface-container-high); display: flex; align-items: center; gap: 4px; padding: 0 4px; flex: none; }
+.searchbar .q { flex: 1; font-size: 16px; line-height: 24px; color: var(--on-surface-variant); padding: 0 4px; white-space: nowrap; overflow: hidden; }
+.searchbar .q.typed { color: var(--on-surface); }
+.searchbar .q .caret { display: inline-block; width: 2px; height: 20px; background: var(--primary); vertical-align: -4px; margin-left: 1px; }
+.searchbar .q .err { text-decoration: underline wavy var(--error); text-underline-offset: 4px; }
+
+/* ShortNavigationBar */
+.navbar { height: 64px; flex: none; background: var(--surface-container); display: flex; }
+.navbar > div { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--on-surface-variant); }
+.navbar > div > b { width: 56px; height: 32px; border-radius: 16px; display: grid; place-items: center; }
+.navbar > div.on { color: var(--on-surface); }
+.navbar > div.on > b { background: var(--secondary-container); color: var(--on-secondary-container); }
+.navbar + .gesturebar { background: var(--surface-container); }
+
+/* ModalWideNavigationRail (the expanded rail that replaces the navigation drawer) */
+.rail { position: absolute; top: 0; bottom: 0; left: 0; width: 300px; background: var(--surface-container); border-radius: 0 16px 16px 0; padding: 52px 12px 24px; z-index: 12; display: flex; flex-direction: column; gap: 2px; }
+.rail h6 { margin: 16px 16px 6px; font-size: 14px; font-weight: 500; color: var(--on-surface-variant); }
+.rail .ritem { height: 56px; border-radius: 28px; display: flex; align-items: center; gap: 12px; padding: 0 16px; font-weight: 500; }
+.rail .ritem.on { background: var(--secondary-container); color: var(--on-secondary-container); }
+.rail .ritem .n { margin-left: auto; color: var(--on-surface-variant); }
+.pscrim { position: absolute; inset: 0; background: rgba(0,0,0,.4); z-index: 10; }
+
+/* Buttons */
+.mbtn { height: 40px; padding: 0 24px; border-radius: 20px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-weight: 500; white-space: nowrap; }
+.mbtn i[data-i] { width: 18px; height: 18px; }
+.mbtn.filled { background: var(--primary); color: var(--on-primary); }
+.mbtn.tonal { background: var(--secondary-container); color: var(--on-secondary-container); }
+.mbtn.outlined { box-shadow: inset 0 0 0 1px var(--outline-variant); color: var(--primary); }
+.mbtn.text { color: var(--primary); padding: 0 12px; }
+.mbtn.big { height: 56px; border-radius: 28px; font-size: 16px; }
+
+/* Chips (FilterChip, AssistChip) */
+.mchips { display: flex; gap: 8px; padding: 0 16px 8px; flex: none; overflow: hidden; }
+.mchip { height: 32px; padding: 0 12px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--outline-variant); display: inline-flex; align-items: center; gap: 6px; font-weight: 500; white-space: nowrap; color: var(--on-surface-variant); }
+.mchip i[data-i] { width: 18px; height: 18px; }
+.mchip.on { background: var(--secondary-container); color: var(--on-secondary-container); box-shadow: none; }
+
+/* ListItem */
+.litem { min-height: 56px; display: flex; align-items: center; gap: 16px; padding: 8px 16px; }
+.litem .t { flex: 1; min-width: 0; font-size: 16px; line-height: 24px; }
+.litem .t small { display: block; font-size: 14px; line-height: 20px; color: var(--on-surface-variant); }
+.litem > i[data-i] { color: var(--on-surface-variant); }
+.lhead { padding: 16px 16px 6px; font-weight: 500; color: var(--primary); }
+.mswitch { width: 52px; height: 32px; border-radius: 16px; box-shadow: inset 0 0 0 2px var(--outline); position: relative; flex: none; }
+.mswitch::after { content: ""; position: absolute; left: 8px; top: 8px; width: 16px; height: 16px; border-radius: 50%; background: var(--outline); }
+.mswitch.on { background: var(--primary); box-shadow: none; }
+.mswitch.on::after { left: 24px; top: 4px; width: 24px; height: 24px; background: var(--on-primary); }
+
+/* OutlinedTextField */
+.field { height: 56px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--outline); padding: 0 16px; display: flex; align-items: center; font-size: 16px; position: relative; }
+.field label { position: absolute; top: -9px; left: 12px; padding: 0 4px; background: var(--surface); font-size: 12px; line-height: 16px; color: var(--on-surface-variant); }
+.field.focus { box-shadow: inset 0 0 0 2px var(--primary); } .field.focus label { color: var(--primary); }
+.field.error { box-shadow: inset 0 0 0 2px var(--error); } .field.error label { color: var(--error); }
+
+/* Snackbar */
+.snackbar { position: absolute; left: 16px; right: 16px; bottom: 16px; min-height: 48px; border-radius: 4px; background: var(--inverse-surface); color: var(--inverse-on-surface); display: flex; align-items: center; padding: 6px 8px 6px 16px; gap: 8px; z-index: 20; box-shadow: 0 3px 8px rgba(0,0,0,.3); }
+.snackbar span { flex: 1; }
+.snackbar b { color: var(--inverse-primary); font-weight: 500; padding: 8px 12px; }
+
+/* ModalBottomSheet */
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--surface-container); border-radius: 28px 28px 0 0; z-index: 15; padding-bottom: 24px; color: var(--on-surface); }
+.sheet::before { content: ""; display: block; width: 32px; height: 4px; border-radius: 2px; background: var(--outline); margin: 16px auto 14px; }
+
+/* A message that fills the screen: empty, error, first run */
+.mstatus { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 8px; padding: 32px; }
+.mstatus > i[data-i] { width: 72px; height: 72px; color: var(--on-surface-variant); opacity: .7; margin-bottom: 8px; }
+.mstatus h2 { margin: 0; font-size: 24px; line-height: 32px; font-weight: 400; }
+.mstatus p { margin: 0; color: var(--on-surface-variant); font-size: 14px; }
+.mstatus .mbtn { margin-top: 16px; }
+
+/* Banner across the top of the content: persistent state */
+.mbanner { flex: none; background: var(--error-container); color: var(--on-surface); display: flex; align-items: center; gap: 12px; padding: 10px 8px 10px 16px; }
+.mbanner span { flex: 1; }
+.mbanner i[data-i] { width: 20px; height: 20px; }
+
+/* Progress */
+.lin { height: 4px; border-radius: 2px; background: var(--secondary-container); overflow: hidden; }
+.lin > b { display: block; height: 100%; background: var(--primary); border-radius: 2px; }
+.circ { width: 40px; height: 40px; border-radius: 50%; border: 4px solid var(--secondary-container); border-top-color: var(--primary); }
+
+/* Fast scroller thumb with its position label (custom; Compose has none) */
+.fastscroll { position: absolute; right: 2px; width: 6px; height: 52px; border-radius: 3px; background: var(--on-surface-variant); z-index: 6; }
+.fastscroll.drag { width: 8px; background: var(--primary); }
+.fastscroll-label { position: absolute; right: 22px; background: var(--primary); color: var(--on-primary); padding: 8px 16px; border-radius: 20px 20px 4px 20px; font-weight: 500; z-index: 6; white-space: nowrap; }
+
+/* Media controls over a viewer */
+.pscale { flex: 1; height: 4px; border-radius: 2px; background: rgba(255,255,255,.3); position: relative; }
+.pscale > b { position: absolute; left: 0; top: 0; bottom: 0; background: #fff; border-radius: 2px; }
+.pscale > b::after { content: ""; position: absolute; right: -2px; top: -8px; width: 4px; height: 20px; border-radius: 2px; background: #fff; }
+.ptime { font-size: 12px; font-variant-numeric: tabular-nums; color: #fff; }

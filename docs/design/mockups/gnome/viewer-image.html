@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: viewing an image</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="40">
+<div class="stage">
+<div class="mock win dark" style="width:1200px;height:760px;background:#111">
+  <div class="content" style="background:#111">
+    <div class="body" style="display:grid;place-items:center">
+      <div class="media" style="--h:28;width:920px;height:640px"><i data-i="image"></i></div>
+      <div class="headerbar" style="position:absolute;left:0;right:0;top:0;background:linear-gradient(rgba(0,0,0,.7),rgba(0,0,0,0));height:64px;align-items:flex-start;padding-top:6px">
+        <span class="btn"><i data-i="left"></i></span>
+        <span class="title" style="padding-top:5px">Red panda, study 3<small>12 of 1,204</small></span>
+        <span class="btn"><i data-i="sidebar-end"></i></span>
+        <span class="btn"><i data-i="more-v"></i></span>
+        <div class="winctl" style="padding-top:5px"><b><i data-i="close"></i></b></div>
+      </div>
+      <span class="btn osd circular" style="position:absolute;left:18px;top:50%;width:44px;height:44px"><i data-i="left"></i></span>
+      <span class="btn osd circular" style="position:absolute;right:18px;top:50%;width:44px;height:44px"><i data-i="right"></i></span>
+      <div class="osd-bar" style="position:absolute;right:18px;bottom:18px">
+        <span class="btn"><i data-i="fullscreen"></i></span>
+        <span class="btn" style="font-weight:600;font-variant-numeric:tabular-nums">62%</span>
+        <span class="btn"><i data-i="zoom-in"></i></span>
+      </div>
+    </div>
+  </div>
+  <b class="co" style="left:36px;top:42px">1</b>
+  <b class="co" style="left:660px;top:48px">2</b>
+  <b class="co" style="left:1082px;top:42px">3</b>
+  <b class="co" style="left:1118px;top:42px">4</b>
+  <b class="co" style="left:1126px;top:340px">5</b>
+  <b class="co" style="left:1070px;top:678px">6</b>
+</div>
+</div>
+<ol class="notes">
+  <li>Back to the grid, which is scrolled to this item. Escape does the same.</li>
+  <li>The item's title, or its file name when it has none, and its position in the place or search it was opened from.</li>
+  <li>Details: a side pane with the item's fields, tags and files (F9).</li>
+  <li>Item menu.</li>
+  <li>Previous and next, through the whole result (Left and Right arrows). The controls and the header fade away while the pointer rests.</li>
+  <li>Fullscreen (F11) and zoom. Scroll with Ctrl or pinch to zoom, drag to pan.</li>
+</ol>
+</body>
+</html>

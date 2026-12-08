@@ -1,0 +1,157 @@
+/* The look of a libadwaita 1.10 window, close enough to judge layout, density and widget
+   choice. Colours are libadwaita's named colours. Put class "dark" on .win for the dark
+   style. A widget's real name is given beside each rule. */
+
+.win {
+  --window-bg: #fafafb; --view-bg: #fff; --headerbar-bg: #fff; --sidebar-bg: #ebebed;
+  --card-bg: #fff; --fg: rgba(0,0,6,.8); --dim: rgba(0,0,6,.55); --border: rgba(0,0,6,.14);
+  --accent-bg: #3584e4; --accent: #0461be; --destructive: #c30000; --warning-bg: #e5a50a;
+  --fill: rgba(0,0,6,.08); --fill-hover: rgba(0,0,6,.12); --shade: rgba(0,0,6,.07);
+  --tile-well: rgba(0,0,6,.05); --folder-bg: rgba(0,0,6,.06);
+  display: flex; border-radius: 15px; background: var(--window-bg); color: var(--fg);
+  font-family: "Adwaita Sans", Inter, Cantarell, sans-serif; font-size: 14.5px;
+  box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 12px 32px rgba(0,0,0,.28);
+}
+.win.dark {
+  --window-bg: #222226; --view-bg: #1d1d20; --headerbar-bg: #2e2e32; --sidebar-bg: #2e2e32;
+  --card-bg: rgba(255,255,255,.08); --fg: #fff; --dim: rgba(255,255,255,.6); --border: rgba(255,255,255,.14);
+  --accent: #81d0ff; --destructive: #ff938c;
+  --fill: rgba(255,255,255,.1); --fill-hover: rgba(255,255,255,.15); --shade: rgba(0,0,6,.36);
+  --tile-well: rgba(255,255,255,.06); --folder-bg: rgba(255,255,255,.08);
+}
+
+/* AdwNavigationSplitView: sidebar and content, each an AdwToolbarView. */
+.sidebar { width: 260px; flex: none; display: flex; flex-direction: column; background: var(--sidebar-bg); border-right: 1px solid var(--border); }
+.content { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; background: var(--window-bg); }
+.pane { width: 300px; flex: none; display: flex; flex-direction: column; background: var(--sidebar-bg); border-left: 1px solid var(--border); }
+.body { flex: 1; min-height: 0; overflow: hidden; position: relative; }
+.col { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.row-flex { display: flex; flex: 1; min-height: 0; }
+
+/* AdwHeaderBar */
+.headerbar { height: 47px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 6px; }
+.content > .headerbar { background: var(--headerbar-bg); box-shadow: 0 1px var(--border); z-index: 2; }
+.headerbar .title { flex: 1; text-align: center; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.headerbar .title small { display: block; font-weight: 400; font-size: 12px; color: var(--dim); }
+.headerbar .spacer { flex: 1; }
+.headerbar .center { flex: 1; display: flex; justify-content: center; min-width: 0; }
+.winctl { display: flex; gap: 13px; padding: 0 7px 0 6px; }
+.winctl b { width: 24px; height: 24px; border-radius: 50%; background: var(--fill); display: grid; place-items: center; }
+.winctl i[data-i] { width: 12px; height: 12px; }
+
+/* GtkButton. Flat in header bars; .pill and .suggested as in libadwaita. */
+.btn { height: 34px; min-width: 34px; padding: 0 9px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-weight: 700; color: inherit; white-space: nowrap; }
+.btn.raised { background: var(--fill); }
+.btn.active { background: var(--fill-hover); }
+.btn.suggested { background: var(--accent-bg); color: #fff; padding: 0 17px; }
+.btn.destructive { background: var(--destructive); color: #fff; padding: 0 17px; }
+.btn.pill { height: 46px; padding: 0 32px; border-radius: 99px; }
+.btn.text { padding: 0 14px; }
+.btn.circular { border-radius: 50%; }
+.btn.osd { background: rgba(0,0,0,.62); color: #fff; }
+.btn[disabled] { opacity: .45; }
+
+/* GtkSearchEntry / GtkEntry */
+.entry { height: 34px; border-radius: 9px; background: var(--fill); display: flex; align-items: center; gap: 7px; padding: 0 9px; color: var(--fg); min-width: 0; }
+.entry i[data-i] { opacity: .7; }
+.entry .placeholder { color: var(--dim); }
+.entry.focus { outline: 2px solid color-mix(in srgb, var(--accent-bg) 60%, transparent); outline-offset: -2px; }
+.entry .caret { width: 1px; height: 17px; background: var(--fg); margin-left: -5px; }
+.entry .err { text-decoration: underline wavy var(--destructive); text-underline-offset: 3px; }
+.entry .grow { flex: 1; }
+
+/* AdwSidebar */
+.side-list { padding: 4px 0 8px; overflow: hidden; flex: 1; }
+.side-list h6 { margin: 14px 18px 4px; font-size: 12.5px; font-weight: 700; color: var(--dim); display: flex; align-items: center; }
+.side-list h6 .spacer { flex: 1; }
+.srow { height: 34px; margin: 2px 6px; padding: 0 10px; border-radius: 9px; display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+.srow.selected { background: var(--fill-hover); }
+.srow .label { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.srow .count { color: var(--dim); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.srow .pillcount { background: var(--fill-hover); border-radius: 99px; padding: 1px 8px; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.srow.d1 { padding-left: 32px; } .srow.d2 { padding-left: 54px; } .srow.d3 { padding-left: 76px; }
+.srow .exp { width: 12px; height: 12px; opacity: .6; margin: 0 -4px 0 -6px; }
+.side-bottom { border-top: 1px solid var(--border); padding: 6px; display: flex; align-items: center; gap: 8px; }
+
+/* Path bar in the header bar (as in Files) */
+.pathbar { display: flex; align-items: center; gap: 2px; font-weight: 700; min-width: 0; }
+.pathbar span { padding: 5px 7px; border-radius: 8px; color: var(--dim); white-space: nowrap; }
+.pathbar span:last-child { color: var(--fg); }
+.pathbar i[data-i] { width: 12px; height: 12px; opacity: .45; }
+
+/* Section heading inside a content view */
+.heading { font-weight: 700; color: var(--dim); font-size: 12.5px; margin: 14px 0 8px; }
+
+/* AdwStatusPage */
+.status { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 24px; }
+.status > i[data-i] { width: 96px; height: 96px; opacity: .35; margin-bottom: 8px; }
+.status h2 { margin: 0; font-size: 24px; font-weight: 800; }
+.status p { margin: 0; color: var(--dim); max-width: 34em; }
+.status .btn { margin-top: 14px; }
+.status.compact > i[data-i] { width: 56px; height: 56px; }
+.status.compact h2 { font-size: 18px; }
+
+/* AdwSpinner */
+.spinner { width: 32px; height: 32px; border-radius: 50%; border: 4px solid var(--fill); border-top-color: var(--dim); }
+.spinner.small { width: 16px; height: 16px; border-width: 2.5px; }
+.spinner.big { width: 56px; height: 56px; border-width: 6px; }
+
+/* AdwBanner */
+.banner { flex: none; background: color-mix(in srgb, var(--accent-bg) 22%, var(--window-bg)); display: flex; align-items: center; justify-content: center; gap: 12px; padding: 7px 12px; font-weight: 600; }
+.banner .btn { background: var(--fill); height: 30px; padding: 0 14px; }
+
+/* AdwToast */
+.toast { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); background: #2e2e32; color: #fff; border-radius: 99px; padding: 0 6px 0 18px; height: 44px; display: flex; align-items: center; gap: 10px; box-shadow: 0 4px 14px rgba(0,0,0,.3); white-space: nowrap; z-index: 20; }
+.toast .btn { height: 32px; background: rgba(255,255,255,.14); padding: 0 12px; border-radius: 99px; }
+
+/* GtkPopover */
+.popover { position: absolute; z-index: 30; background: var(--card-bg); border-radius: 13px; box-shadow: 0 0 0 1px var(--border), 0 6px 22px rgba(0,0,0,.24); padding: 8px; }
+.win.dark .popover { background: #36363a; }
+.menu-item { height: 32px; padding: 0 10px; border-radius: 7px; display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+.menu-item.hover { background: var(--fill); }
+.menu-item .accel { margin-left: auto; padding-left: 24px; color: var(--dim); font-size: 12.5px; }
+.menu-sep { height: 1px; background: var(--border); margin: 6px 0; }
+.menu-title { padding: 4px 10px; font-size: 12.5px; font-weight: 700; color: var(--dim); }
+.radio { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--dim); flex: none; }
+.radio.on { border: 4px solid var(--accent-bg); }
+
+/* AdwDialog over a dimmed window */
+.scrim { position: absolute; inset: 0; background: rgba(0,0,0,.32); z-index: 40; display: grid; place-items: center; border-radius: 15px; }
+.dialog { background: var(--window-bg); border-radius: 15px; box-shadow: 0 10px 40px rgba(0,0,0,.4); overflow: hidden; display: flex; flex-direction: column; }
+.dialog .headerbar { background: transparent; }
+.dialog .dbody { padding: 6px 24px 24px; display: flex; flex-direction: column; gap: 18px; }
+
+/* AdwPreferencesGroup: boxed list of AdwActionRow / AdwEntryRow / AdwSwitchRow */
+.group h5 { margin: 0 0 8px 2px; font-size: 14.5px; font-weight: 700; }
+.group p { margin: -4px 2px 8px; color: var(--dim); font-size: 12.5px; }
+.boxed { background: var(--card-bg); border-radius: 12px; box-shadow: 0 0 0 1px var(--border); }
+.arow { min-height: 50px; padding: 8px 12px; display: flex; align-items: center; gap: 12px; }
+.arow + .arow { border-top: 1px solid var(--border); }
+.arow .t { flex: 1; min-width: 0; }
+.arow .t small { display: block; color: var(--dim); font-size: 12.5px; }
+.arow .v { color: var(--dim); }
+.switch { width: 46px; height: 26px; border-radius: 99px; background: var(--fill-hover); position: relative; flex: none; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+.switch.on { background: var(--accent-bg); }
+.switch.on::after { left: 22px; }
+.progress { height: 6px; border-radius: 99px; background: var(--fill); overflow: hidden; }
+.progress > b { display: block; height: 100%; background: var(--accent-bg); border-radius: 99px; }
+
+/* Tag and collection chips (AdwWrapBox of custom chips) */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { height: 26px; padding: 0 10px; border-radius: 99px; background: var(--fill); display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; }
+.chip i[data-i] { width: 12px; height: 12px; opacity: .7; }
+
+/* Controls laid over media (.osd) */
+.osd-bar { background: rgba(0,0,0,.62); color: #fff; border-radius: 13px; display: flex; align-items: center; gap: 6px; padding: 6px; }
+.scale { flex: 1; height: 4px; border-radius: 99px; background: rgba(255,255,255,.3); position: relative; margin: 0 8px; }
+.scale > b { position: absolute; left: 0; top: 0; bottom: 0; background: #fff; border-radius: 99px; }
+.scale > b::after { content: ""; position: absolute; right: -7px; top: -5px; width: 14px; height: 14px; border-radius: 50%; background: #fff; }
+.time { font-variant-numeric: tabular-nums; font-size: 13px; padding: 0 4px; }
+
+/* The drop overlay Loupe and Showtime show while files are dragged over the window */
+.drop-overlay { position: absolute; inset: 0; z-index: 35; background: color-mix(in srgb, var(--accent-bg) 26%, transparent); border: 3px dashed var(--accent-bg); border-radius: 15px; display: grid; place-items: center; }
+.drop-overlay div { background: var(--accent-bg); color: #fff; font-weight: 800; font-size: 20px; padding: 14px 30px; border-radius: 99px; display: flex; align-items: center; gap: 12px; }
+.drop-overlay i[data-i] { width: 22px; height: 22px; }
+
+kbd { font: 600 12px "Adwaita Mono", monospace; background: var(--fill); border-radius: 5px; padding: 1px 6px; }

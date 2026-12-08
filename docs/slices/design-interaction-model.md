@@ -77,13 +77,47 @@ every later design slice.
 
 ## Decisions made here
 
-None yet.
+All from the owner on 2026-12-08, through the question tool. Each is written into
+`docs/design/interaction.md` or `docs/design/mockups/README.md` as the document is
+drafted.
+
+- **Mockup format:** HTML and CSS sources, rendered to PNG committed beside them;
+  toolkit-faithful with placeholder media; kept in `docs/design/mockups/`, the document
+  at `docs/design/interaction.md`.
+- **Renderer:** Playwright's Chromium in the home directory (over the host's Chromium
+  Flatpak, and over committing no PNGs). Playwright 1.65.3, in a venv at
+  `~/.local/share/hoard-mockups/venv`.
+- **Marking up:** the owner comments on a private Claude page that shows the gallery
+  (https://claude.ai/artifact/JwHTPLnui6f4n26XiqtYqo); callout numbers are drawn on
+  every mockup either way.
+- **Plan and model size** approved as written (large; this session runs on Fable).
+- **GNOME sidebar:** flat places (All, Inbox, Tags, Trash, top-level collections);
+  deeper levels are reached in the content, as folder tiles under a path bar. Not a
+  tree in the sidebar.
+- **Android top level:** a navigation bar: All, Inbox, Collections, Tags.
+- **GNOME grid click:** a click opens the item; selection is a mode. The owner added:
+  space the tiles enough that a rubber band can start between them.
+- **GNOME viewer:** in the same window, replacing the grid and the sidebar.
+- **GNOME search entry:** always visible in the header bar.
+- **Search scope:** a switch beside the entry ("in this place" or "everywhere"), not
+  text written into the query.
+- **Details:** one details pane for the life of both apps; read-only in M2, the tag
+  and field editor from M3.
+- **Playback** lives in the viewer: no mini-player, no queue.
 
 ## State
 
-2026-12-08: slice file written. Design files read. Nothing asked of the owner yet.
+2026-12-08: format, plan and the two apps' shells are settled (above). The research
+notes on the GNOME HIG and Material guidance were read; what bears on the model goes
+into `interaction.md` with its date. `docs/design/mockups/` holds the shared
+stylesheets, `render.py`, and the first seven mockups; `options/` holds alternatives
+shown to the owner, deleted before the pull request. Not yet written:
+`interaction.md`, the mockups README, the decision record.
 
 ## Next step
 
-Put the mockup format (source format, fidelity, location, how the owner marks up) to
-the owner with the question tool, together with this plan.
+Draw the detailed M2 screens (GNOME: search, states, viewers, adding; Android: pairing,
+places, search, viewers, states), publish them to the review page, and put the second
+round to the owner: tile shape, the add dialog, how the grid follows changes, whether
+GNOME's M2 has search, Inbox and Trash as flat views, where M2's pairing code comes
+from, and the pairing confirmation step.

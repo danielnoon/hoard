@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Option B, Android: places in a panel that slides in</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/material.css">
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="30">
+<div class="stage">
+<div class="mock phone">
+  <div class="statusbar"><span>9:41</span><span class="spacer"></span><i data-i="wifi"></i><i data-i="battery"></i></div>
+  <div class="searchbar"><span class="ibtn"><i data-i="menu"></i></span><span class="q">Search</span><span class="avatar">D</span></div>
+  <div class="pbody">
+    <div class="grid" style="--cols:4" data-tiles="44" data-seed="4"></div>
+  </div>
+  <div class="gesturebar"></div>
+  <div class="pscrim" style="border-radius:34px"></div>
+  <div class="rail" style="border-radius:34px 16px 16px 34px">
+    <div class="ritem on"><i data-i="library"></i>All</div>
+    <div class="ritem"><i data-i="inbox"></i>Inbox<span class="n">128</span></div>
+    <div class="ritem"><i data-i="tag"></i>Tags</div>
+    <div class="ritem"><i data-i="trash"></i>Trash</div>
+    <h6>Collections</h6>
+    <div class="ritem"><i data-i="collection"></i>Reference</div>
+    <div class="ritem"><i data-i="collection"></i>Wallpapers</div>
+    <div class="ritem"><i data-i="collection"></i>Memes</div>
+    <div class="ritem"><i data-i="collection"></i>Clips</div>
+    <div class="ritem"><i data-i="smart"></i>Untagged videos</div>
+  </div>
+  <b class="co" style="left:270px;top:70px">1</b>
+  <b class="co" style="left:340px;top:430px">2</b>
+</div>
+</div>
+<ol class="notes">
+  <li>The same list as the GNOME sidebar, opened from a menu button in the search bar or by swiping from the left edge.</li>
+  <li>The grid takes the whole screen when the panel is closed: no bar at the bottom.</li>
+</ol>
+</body>
+</html>

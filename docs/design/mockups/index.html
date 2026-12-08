@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hoard mockups</title>
+<meta name="claude:search" content="Gallery of the design mockups of Hoard, a self-hosted collection manager: its GNOME desktop app and its Android app. Each screen is a picture with a numbered legend beneath it. Generated from the mockup files by render.py.">
+<style>
+:root { --bg: #f4f3f1; --card: #fff; --ink: #1f1e24; --dim: #5f5d68; --line: #d9d7d2; --mark: #d6006e; color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #17171a; --card: #222226; --ink: #ececf0; --dim: #a3a1ad; --line: #38383e; --mark: #ff5fa8; color-scheme: dark; } }
+:root[data-theme="dark"] { --bg: #17171a; --card: #222226; --ink: #ececf0; --dim: #a3a1ad; --line: #38383e; --mark: #ff5fa8; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 "Adwaita Sans", Inter, system-ui, sans-serif; }
+main { max-width: 1320px; margin: 0 auto; padding: 24px 16px 64px; }
+h1 { font-size: 28px; margin: 0 0 4px; } h1 + p { color: var(--dim); margin: 0 0 8px; max-width: 65ch; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 40px 0 12px; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+nav { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 14px; margin-top: 12px; }
+a { color: inherit; }
+section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; margin: 0 0 20px; overflow: hidden; }
+section h3 { font-size: 18px; margin: 0; padding: 14px 18px 0; } section h3 small { font-weight: 400; color: var(--dim); font-size: 13px; margin-left: 8px; }
+section .pic { overflow-x: auto; padding: 12px 18px; } section img { display: block; max-width: 100%; height: auto; border-radius: 6px; }
+section.phone img { max-width: min(100%, 380px); }
+section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li { margin: 3px 0; } section li::marker { color: var(--mark); font-weight: 700; }
+</style>
+</head>
+<body>
+<main>
+<h1>Hoard mockups</h1>
+<p>Every mockup in <code>docs/design/mockups/</code>, as rendered. The numbers on a picture are callouts, not part of the screen; the list under it says what each marks. What the screens do is written in <code>docs/design/interaction.md</code>.</p>
+
+<nav>
+<a href="#gnome">GNOME</a>
+<a href="#android">Android</a>
+<a href="#options">Options put to the owner</a>
+</nav>
+<h2 id="gnome">GNOME</h2>
+<section><h3>GNOME: the library window, All<small>gnome/library.html</small></h3>
+<div class="pic"><img src="gnome/library.png" alt="GNOME: the library window, All" loading="lazy"></div>
+<ol><li>Places that every library has: All, Inbox (with its count), Tags, Trash.</li>
+  <li>The library's top-level collections. Regular and smart ones differ by icon. What is inside a collection is reached in the content area, not here.</li>
+  <li>Main menu: Preferences, Keyboard Shortcuts, About.</li>
+  <li>Add files.</li>
+  <li>Search, always visible. Typing anywhere in the grid starts a search.</li>
+  <li>View options: sort order and tile size.</li>
+  <li>A badge on a tile says what is not a still image: a video's or a sound's length, a page count, an animation.</li></ol>
+</section>
+<section><h3>GNOME: inside a collection<small>gnome/collection.html</small></h3>
+<div class="pic"><img src="gnome/collection.png" alt="GNOME: inside a collection" loading="lazy"></div>
+<ol><li>The sidebar keeps the top-level collection selected while the content goes deeper.</li>
+  <li>The path to this place. Each part is a button; the parent is one click or Alt+Up away. Back and forward (Alt+Left, Alt+Right) walk the places visited.</li>
+  <li>What is inside comes first, as folder tiles: child collections, regular or smart.</li>
+  <li>Then the items directly in this collection, in its own order.</li></ol>
+</section>
+<section><h3>GNOME: viewing an image<small>gnome/viewer-image.html</small></h3>
+<div class="pic"><img src="gnome/viewer-image.png" alt="GNOME: viewing an image" loading="lazy"></div>
+<ol><li>Back to the grid, which is scrolled to this item. Escape does the same.</li>
+  <li>The item's title, or its file name when it has none, and its position in the place or search it was opened from.</li>
+  <li>Details: a side pane with the item's fields, tags and files (F9).</li>
+  <li>Item menu.</li>
+  <li>Previous and next, through the whole result (Left and Right arrows). The controls and the header fade away while the pointer rests.</li>
+  <li>Fullscreen (F11) and zoom. Scroll with Ctrl or pinch to zoom, drag to pan.</li></ol>
+</section>
+<h2 id="android">Android</h2>
+<section class="phone"><h3>Android: the library, All<small>android/library.html</small></h3>
+<div class="pic"><img src="android/library.png" alt="Android: the library, All" loading="lazy"></div>
+<ol><li>Search, always at the top. Tapping it opens the full-screen search.</li>
+  <li>You and this library: which server, switching servers, settings, the Trash.</li>
+  <li>A scroll handle that can be dragged through the whole library.</li>
+  <li>The places every library has, one tap apart. Collections and Tags each open a list to go deeper from.</li></ol>
+</section>
+<section class="phone"><h3>Android: viewing an image<small>android/viewer-image.html</small></h3>
+<div class="pic"><img src="android/viewer-image.png" alt="Android: viewing an image" loading="lazy"></div>
+<ol><li>Back to the grid, scrolled to this item. The system back gesture and swiping the picture down do the same.</li>
+  <li>Details: a sheet with the item's fields, tags and files. Swiping up opens it too.</li>
+  <li>Swipe left or right for the next or previous item, through the whole result. Pinch or double-tap to zoom, drag to pan. One tap hides or shows the bars.</li>
+  <li>The picture runs edge to edge under the system bars.</li></ol>
+</section>
+<h2 id="options">Options put to the owner</h2>
+<section><h3>Option B, GNOME: collection and tag trees in the sidebar<small>options/gnome-sidebar-tree.html</small></h3>
+<div class="pic"><img src="options/gnome-sidebar-tree.png" alt="Option B, GNOME: collection and tag trees in the sidebar" loading="lazy"></div>
+<ol><li>The whole collection tree, expandable in place. Selecting a row shows that collection.</li>
+  <li>The whole tag tree, expandable in place, with item counts. A library with thousands of tags makes this a long list; it would need its own filter field.</li></ol>
+</section>
+<section class="phone"><h3>Option B, Android: places in a panel that slides in<small>options/android-places-rail.html</small></h3>
+<div class="pic"><img src="options/android-places-rail.png" alt="Option B, Android: places in a panel that slides in" loading="lazy"></div>
+<ol><li>The same list as the GNOME sidebar, opened from a menu button in the search bar or by swiping from the left edge.</li>
+  <li>The grid takes the whole screen when the panel is closed: no bar at the bottom.</li></ol>
+</section>
+</main>
+</body>
+</html>

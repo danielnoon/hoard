@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: inside a collection</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="20">
+<div class="stage">
+<div class="mock win" style="width:1200px;height:760px">
+  <div class="sidebar">
+    <div class="headerbar">
+      <span class="title">Hoard</span>
+      <span class="btn"><i data-i="menu"></i></span>
+    </div>
+    <div class="side-list">
+      <div class="srow"><i data-i="library"></i><span class="label">All</span></div>
+      <div class="srow"><i data-i="inbox"></i><span class="label">Inbox</span><span class="pillcount">128</span></div>
+      <div class="srow"><i data-i="tag"></i><span class="label">Tags</span></div>
+      <div class="srow"><i data-i="trash"></i><span class="label">Trash</span></div>
+      <h6>Collections</h6>
+      <div class="srow selected"><i data-i="collection"></i><span class="label">Reference</span></div>
+      <div class="srow"><i data-i="collection"></i><span class="label">Wallpapers</span></div>
+      <div class="srow"><i data-i="collection"></i><span class="label">Memes</span></div>
+      <div class="srow"><i data-i="collection"></i><span class="label">Clips</span></div>
+      <div class="srow"><i data-i="smart"></i><span class="label">Untagged videos</span></div>
+      <div class="srow"><i data-i="smart"></i><span class="label">Added this month</span></div>
+    </div>
+  </div>
+
+  <div class="content">
+    <div class="headerbar">
+      <span class="btn"><i data-i="plus"></i></span>
+      <div class="center"><div class="entry" style="width:440px"><i data-i="search"></i><span class="placeholder">Search</span></div></div>
+      <span class="btn"><i data-i="sort"></i></span>
+      <div class="winctl"><b><i data-i="close"></i></b></div>
+    </div>
+
+    <div class="body" style="padding:6px 12px 12px">
+      <div style="display:flex;align-items:center;height:40px;gap:8px">
+        <div class="pathbar"><span>Reference</span><i data-i="right"></i><span>Anatomy</span></div>
+        <span style="flex:1"></span>
+        <span style="color:var(--dim)">3 collections, 214 items</span>
+      </div>
+      <div class="grid" style="--cols:6">
+        <div class="tile folder"><i data-i="collection"></i><span>Hands</span><small>86 items</small></div>
+        <div class="tile folder"><i data-i="collection"></i><span>Faces</span><small>132 items</small></div>
+        <div class="tile folder"><i data-i="smart"></i><span>Unrated</span><small>41 items</small></div>
+      </div>
+      <div style="height:6px"></div>
+      <div class="grid" style="--cols:6" data-tiles="24" data-seed="9"></div>
+    </div>
+  </div>
+  <b class="co" style="left:236px;top:264px">1</b>
+  <b class="co" style="left:452px;top:66px">2</b>
+  <b class="co" style="left:572px;top:148px">3</b>
+  <b class="co" style="left:420px;top:330px">4</b>
+</div>
+</div>
+<ol class="notes">
+  <li>The sidebar keeps the top-level collection selected while the content goes deeper.</li>
+  <li>The path to this place. Each part is a button; the parent is one click or Alt+Up away. Back and forward (Alt+Left, Alt+Right) walk the places visited.</li>
+  <li>What is inside comes first, as folder tiles: child collections, regular or smart.</li>
+  <li>Then the items directly in this collection, in its own order.</li>
+</ol>
+</body>
+</html>

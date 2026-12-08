@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: the grid when there is nothing, or trouble</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="35">
+<div class="stage">
+<div class="mock" style="display:grid;grid-template-columns:repeat(3,392px);gap:34px 26px;padding:10px 6px 6px">
+  <div class="win" style="width:392px;height:290px;overflow:hidden;box-shadow:0 0 0 1px rgba(0,0,0,.12),0 4px 12px rgba(0,0,0,.18)"><div class="content">
+      <div class="headerbar"><span class="btn"><i data-i="plus"></i></span><div class="center"><div class="entry" style="width:190px"><i data-i="search"></i><span class="placeholder">Search</span></div></div><span class="btn"><i data-i="sort"></i></span></div>
+      <div class="body"><div class="status compact"><i data-i="image"></i><h2>Add Your First Files</h2><p>Drop files or folders here, paste them, or choose them.</p><span class="btn pill suggested" style="height:38px;padding:0 22px;margin-top:8px">Add Files…</span></div></div></div></div>
+  <div class="win" style="width:392px;height:290px;overflow:hidden;box-shadow:0 0 0 1px rgba(0,0,0,.12),0 4px 12px rgba(0,0,0,.18)"><div class="content">
+      <div class="headerbar"><span class="btn"><i data-i="plus"></i></span><div class="center"><div class="entry" style="width:190px"><i data-i="search"></i><span class="placeholder">Search</span></div></div><span class="btn"><i data-i="sort"></i></span></div>
+      <div class="body"><div style="padding:12px"><div class="grid" style="--cols:4;--gap:8px" data-tiles="12" data-loading="0-11"></div></div></div></div></div>
+  <div class="win" style="width:392px;height:290px;overflow:hidden;box-shadow:0 0 0 1px rgba(0,0,0,.12),0 4px 12px rgba(0,0,0,.18)"><div class="content">
+      <div class="headerbar"><span class="btn"><i data-i="plus"></i></span><div class="center"><div class="entry" style="width:190px"><i data-i="search"></i><span class="placeholder">Search</span></div></div><span class="btn"><i data-i="sort"></i></span></div>
+      <div class="body"><div style="padding:12px"><div class="grid" style="--cols:4;--gap:8px" data-tiles="12" data-seed="3" data-loading="5-11"></div></div></div></div></div>
+  <div class="win" style="width:392px;height:290px;overflow:hidden;box-shadow:0 0 0 1px rgba(0,0,0,.12),0 4px 12px rgba(0,0,0,.18)"><div class="content">
+      <div class="headerbar"><span class="btn"><i data-i="plus"></i></span><div class="center"><div class="entry" style="width:190px"><i data-i="search"></i><span class="placeholder">Search</span></div></div><span class="btn"><i data-i="sort"></i></span></div>
+      <div class="body"><div class="status compact"><i data-i="search"></i><h2>No Results</h2><p>Nothing in Anatomy matches this search.</p><span class="btn pill raised" style="height:38px;padding:0 22px;margin-top:8px">Search Everywhere</span></div></div></div></div>
+  <div class="win" style="width:392px;height:290px;overflow:hidden;box-shadow:0 0 0 1px rgba(0,0,0,.12),0 4px 12px rgba(0,0,0,.18)"><div class="content">
+      <div class="headerbar"><span class="btn"><i data-i="plus"></i></span><div class="center"><div class="entry" style="width:190px"><i data-i="search"></i><span class="placeholder">Search</span></div></div><span class="btn"><i data-i="sort"></i></span></div>
+      <div class="body"><div class="status compact"><i data-i="collection"></i><h2>Empty Collection</h2><p>Nothing has been added to Hands yet.</p></div></div></div></div>
+  <div class="win" style="width:392px;height:290px;overflow:hidden;box-shadow:0 0 0 1px rgba(0,0,0,.12),0 4px 12px rgba(0,0,0,.18)"><div class="content">
+      <div class="headerbar"><span class="btn"><i data-i="plus"></i></span><div class="center"><div class="entry" style="width:190px"><i data-i="search"></i><span class="placeholder">Search</span></div></div><span class="btn"><i data-i="sort"></i></span></div>
+      <div class="body"><div class="status compact"><i data-i="warning"></i><h2>The Library Stopped</h2><p>Hoard's server closed unexpectedly.</p><span class="btn pill suggested" style="height:38px;padding:0 22px;margin-top:8px">Start Again</span></div></div></div></div>
+  <b class="co" style="left:14px;top:2px">1</b>
+  <b class="co" style="left:432px;top:2px">2</b>
+  <b class="co" style="left:850px;top:2px">3</b>
+  <b class="co" style="left:14px;top:326px">4</b>
+  <b class="co" style="left:432px;top:326px">5</b>
+  <b class="co" style="left:850px;top:326px">6</b>
+</div>
+</div>
+<ol class="notes">
+  <li>An empty library, on first run. The whole window is a drop target.</li>
+  <li>Loading a place: the grid takes its size from the item count as soon as that is known, and shows empty tiles. A spinner appears only if the count itself takes more than a second.</li>
+  <li>Tiles fill in as thumbnails arrive, the ones on screen first. Scrolling or jumping anywhere shows empty tiles at once and fills them the same way.</li>
+  <li>A search with no matches. Inside a place, it offers the whole library.</li>
+  <li>An empty collection, tag, Inbox or Trash says so in its own words.</li>
+  <li>The bundled server stopped and could not be restarted by itself. For a library on another machine this reads "Can't Reach" with Try Again. If the connection drops while a grid is shown, the grid stays, with a banner across its top until it is back.</li>
+</ol>
+</body>
+</html>

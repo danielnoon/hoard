@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Android: when pairing does not work</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/material.css">
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="6">
+<div class="stage">
+<div class="mock" style="display:flex;gap:44px;padding:6px 10px;overflow:visible"><div class="phone" style="position:relative"><div class="statusbar"><span>9:41</span><span class="spacer"></span><i data-i="wifi"></i><i data-i="battery"></i></div><div class="appbar"><span class="ibtn"><i data-i="back"></i></span><span class="ttl"></span></div>
+  <div class="pbody"><div class="mstatus"><i data-i="qr"></i><h2>This Code Was Already Used</h2><p>A pairing code works once, for a short time. Ask for a new one and scan it.</p><span class="mbtn filled">Scan Another Code</span></div></div><div class="gesturebar"></div><b class="co" style="left:20px;top:130px">1</b></div><div class="phone" style="position:relative"><div class="statusbar"><span>9:41</span><span class="spacer"></span><i data-i="wifi"></i><i data-i="battery"></i></div><div class="appbar"><span class="ibtn"><i data-i="back"></i></span><span class="ttl"></span></div>
+  <div class="pbody"><div class="mstatus"><i data-i="offline"></i><h2>Can't Reach the Library</h2><p>Nothing answered at 192.168.1.20. Check that this phone is on the same network as the library, or on its Tailscale network.</p><span class="mbtn filled">Try Again</span></div></div><div class="gesturebar"></div><b class="co" style="left:20px;top:130px">2</b></div><div class="phone" style="position:relative"><div class="statusbar"><span>9:41</span><span class="spacer"></span><i data-i="wifi"></i><i data-i="battery"></i></div><div class="appbar"><span class="ibtn"><i data-i="back"></i></span><span class="ttl"></span></div>
+  <div class="pbody"><div class="mstatus"><i data-i="wifi"></i><h2>Hoard Needs the Local Network</h2><p>This library is at an address on your local network, and Android blocks apps from those until you allow it.</p><span class="mbtn filled">Allow in Settings</span><span class="mbtn text" style="margin-top:0">Try Again</span></div></div><div class="gesturebar"></div><b class="co" style="left:20px;top:130px">3</b></div>
+</div>
+</div>
+<ol class="notes">
+  <li>A code that was used, has expired, or is not a Hoard pairing code. Nothing was paired.</li>
+  <li>No answer from the address in the code. The code is not used up by this, so Try Again can succeed.</li>
+  <li>The address is local and the local-network permission is missing: Android makes this look like a timeout, so the app checks the permission to tell the two apart.</li>
+</ol>
+</body>
+</html>

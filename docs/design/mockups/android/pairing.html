@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Android: pairing with a library</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/material.css">
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="5">
+<div class="stage">
+<div class="mock" style="display:flex;gap:44px;padding:6px 10px;overflow:visible"><div class="phone" style="position:relative"><div class="statusbar"><span>9:41</span><span class="spacer"></span><i data-i="wifi"></i><i data-i="battery"></i></div>
+  <div class="pbody"><div class="mstatus" style="align-items:stretch;text-align:left;justify-content:flex-end;padding:32px 24px 40px;gap:12px">
+    <div style="font-size:45px;line-height:52px">Hoard</div>
+    <p style="font-size:16px;line-height:24px">Pair this phone with a library to browse it. Scan the code shown by a device that is already paired, or by an invite.</p>
+    <span class="mbtn filled big" style="margin-top:28px"><i data-i="qr"></i>Scan a Code</span>
+    <span class="mbtn text" style="margin-top:0">Paste a Link Instead</span>
+  </div></div><div class="gesturebar"></div><b class="co" style="left:340px;top:590px">1</b><b class="co" style="left:300px;top:668px">2</b></div><div class="phone dark black overlay-bars" style="position:relative"><div class="statusbar" style="color:#fff"><span>9:41</span><span class="spacer"></span><i data-i="wifi"></i><i data-i="battery"></i></div>
+  <div class="pbody" style="background:#26262b;border-radius:34px;align-items:center;justify-content:center">
+    <div style="width:250px;height:250px;border-radius:28px;box-shadow:0 0 0 3px #fff, 0 0 0 600px rgba(0,0,0,.45)"></div>
+    <div class="appbar" style="position:absolute;left:0;right:0;top:44px"><span class="ibtn" style="color:#fff"><i data-i="close"></i></span><span class="ttl"></span><span class="ibtn" style="color:#fff"><i data-i="flash"></i></span></div>
+    <div style="position:absolute;left:0;right:0;bottom:120px;text-align:center;color:#fff;font-size:16px">Point the camera at the pairing code</div>
+  </div><div class="gesturebar" style="--on-surface:#fff"></div><b class="co" style="left:196px;top:300px">3</b><b class="co" style="left:12px;top:96px">4</b></div><div class="phone" style="position:relative"><div class="statusbar"><span>9:41</span><span class="spacer"></span><i data-i="wifi"></i><i data-i="battery"></i></div>
+  <div class="appbar"><span class="ibtn"><i data-i="back"></i></span><span class="ttl">Pair with This Library?</span></div>
+  <div class="pbody" style="padding:8px 24px 24px;gap:20px">
+    <div style="background:var(--surface-container);border-radius:16px;padding:4px 0">
+      <div class="litem"><i data-i="server"></i><span class="t">Home library<small>100.101.12.7, port 47800</small></span></div>
+      <div class="litem"><i data-i="user"></i><span class="t">Daniel<small>You will join as an admin</small></span></div>
+    </div>
+    <div class="field focus"><label>Name of this device</label>Pixel 11 Pro</div>
+    <span style="flex:1"></span>
+    <span class="mbtn filled big">Pair</span>
+  </div><div class="gesturebar"></div><b class="co" style="left:340px;top:150px">5</b><b class="co" style="left:340px;top:320px">6</b><b class="co" style="left:340px;top:770px">7</b></div>
+</div>
+</div>
+<ol class="notes">
+  <li>First run, and "Pair with Another Library" later. The camera permission is asked for when this is tapped, not before.</li>
+  <li>For a link received as text. A pairing link tapped in another app opens Hoard directly at step 5.</li>
+  <li>The scanner reads the code as soon as it is in view; there is no shutter button.</li>
+  <li>Close returns to the first screen. If the camera permission is refused, this screen says so and offers Paste a Link and the system settings.</li>
+  <li>What the code says, before anything is used up: the library's name and address, and who this phone will be.</li>
+  <li>The name this phone will have in the library's device list, filled in with its model.</li>
+  <li>Pair uses the code. If the address is on the local network, Android's own local-network prompt appears now. On success the app goes straight to the library.</li>
+</ol>
+</body>
+</html>

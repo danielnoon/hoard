@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Android: the grid when there is nothing, or trouble</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/material.css">
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="35">
+<div class="stage">
+<div class="mock" style="display:flex;gap:36px;padding:6px 10px;overflow:visible"><div class="phone" style="position:relative"><div class="statusbar"><span>9:41</span><span class="spacer"></span><i data-i="wifi"></i><i data-i="battery"></i></div><div class="searchbar"><span class="ibtn"><i data-i="search"></i></span><span class="q">Search</span><span class="avatar">D</span></div><div class="pbody"><div class="grid" style="--cols:4" data-tiles="36" data-seed="4" data-loading="6-35"></div></div><div class="navbar"><div class="on"><b><i data-i="library"></i></b>All</div><div class=""><b><i data-i="inbox"></i></b>Inbox</div><div class=""><b><i data-i="collection"></i></b>Collections</div><div class=""><b><i data-i="tag"></i></b>Tags</div></div><div class="gesturebar"></div><b class="co" style="left:196px;top:300px">1</b></div><div class="phone" style="position:relative"><div class="statusbar"><span>9:41</span><span class="spacer"></span><i data-i="wifi"></i><i data-i="battery"></i></div><div class="searchbar"><span class="ibtn"><i data-i="search"></i></span><span class="q">Search</span><span class="avatar">D</span></div><div class="mbanner"><i data-i="offline"></i><span>Can't reach Home library</span><span class="mbtn text" style="height:32px">Try Again</span></div><div class="pbody"><div class="grid" style="--cols:4" data-tiles="36" data-seed="4" data-loading="14-35"></div></div><div class="navbar"><div class="on"><b><i data-i="library"></i></b>All</div><div class=""><b><i data-i="inbox"></i></b>Inbox</div><div class=""><b><i data-i="collection"></i></b>Collections</div><div class=""><b><i data-i="tag"></i></b>Tags</div></div><div class="gesturebar"></div><b class="co" style="left:196px;top:150px">2</b></div><div class="phone" style="position:relative"><div class="statusbar"><span>9:41</span><span class="spacer"></span><i data-i="wifi"></i><i data-i="battery"></i></div><div class="searchbar"><span class="ibtn"><i data-i="search"></i></span><span class="q">Search</span><span class="avatar">D</span></div><div class="pbody"><div class="mstatus"><i data-i="offline"></i><h2>Can't Reach Home Library</h2><p>Nothing answered at 100.101.12.7. Check that this phone is on the library's network.</p><span class="mbtn filled">Try Again</span></div></div><div class="navbar"><div class="on"><b><i data-i="library"></i></b>All</div><div class=""><b><i data-i="inbox"></i></b>Inbox</div><div class=""><b><i data-i="collection"></i></b>Collections</div><div class=""><b><i data-i="tag"></i></b>Tags</div></div><div class="gesturebar"></div><b class="co" style="left:196px;top:300px">3</b></div><div class="phone" style="position:relative"><div class="statusbar"><span>9:41</span><span class="spacer"></span><i data-i="wifi"></i><i data-i="battery"></i></div><div class="searchbar"><span class="ibtn"><i data-i="search"></i></span><span class="q">Search</span><span class="avatar">D</span></div><div class="pbody"><div class="mstatus"><i data-i="image"></i><h2>Nothing Here Yet</h2><p>This library is empty. Add files to it from the desktop app.</p></div></div><div class="navbar"><div class="on"><b><i data-i="library"></i></b>All</div><div class=""><b><i data-i="inbox"></i></b>Inbox</div><div class=""><b><i data-i="collection"></i></b>Collections</div><div class=""><b><i data-i="tag"></i></b>Tags</div></div><div class="gesturebar"></div><b class="co" style="left:196px;top:300px">4</b></div>
+</div>
+</div>
+<ol class="notes">
+  <li>Loading: the grid takes its length from the item count as soon as that is known and shows empty tiles, which fill in as thumbnails arrive, the ones on screen first.</li>
+  <li>The connection dropped while browsing: what is already on screen stays, with a banner until the library answers again. The app keeps trying by itself.</li>
+  <li>Opening the app when the library cannot be reached. The round button in the search bar still leads to the other paired libraries.</li>
+  <li>An empty library. In M2 the phone cannot add files, so it says where they come from. An empty collection, tag or Inbox says so in its own words.</li>
+</ol>
+</body>
+</html>

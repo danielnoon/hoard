@@ -13,7 +13,7 @@
   --tile-radius: 4px; --gap: 3px; --tile-well: #ece6f0; --folder-bg: #ece6f0; --accent-bg: #6750a4;
   width: 412px; height: 892px; border-radius: 34px; background: var(--surface); color: var(--on-surface);
   font-family: Roboto, "Noto Sans", sans-serif; font-size: 14px; line-height: 20px;
-  display: flex; flex-direction: column;
+  display: flex; flex-direction: column; overflow: hidden; flex: none;
   box-shadow: 0 0 0 9px #18181b, 0 0 0 10px #3a3a40, 0 14px 34px 8px rgba(0,0,0,.3); margin: 10px;
 }
 .phone.dark {

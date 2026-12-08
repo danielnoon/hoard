@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: typing a search</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="31">
+<div class="stage">
+<div class="mock win" style="width:1200px;height:760px">
+  <div class="sidebar">
+    <div class="headerbar">
+      <span class="title">Hoard</span>
+      <span class="btn"><i data-i="menu"></i></span>
+    </div>
+    <div class="side-list">
+      <div class="srow selected"><i data-i="library"></i><span class="label">All</span></div>
+      <div class="srow"><i data-i="inbox"></i><span class="label">Inbox</span><span class="pillcount">128</span></div>
+      <div class="srow"><i data-i="tag"></i><span class="label">Tags</span></div>
+      <div class="srow"><i data-i="trash"></i><span class="label">Trash</span></div>
+      <h6>Collections</h6>
+      <div class="srow"><i data-i="collection"></i><span class="label">Reference</span></div>
+      <div class="srow"><i data-i="collection"></i><span class="label">Wallpapers</span></div>
+      <div class="srow"><i data-i="collection"></i><span class="label">Memes</span></div>
+      <div class="srow"><i data-i="collection"></i><span class="label">Clips</span></div>
+      <div class="srow"><i data-i="smart"></i><span class="label">Untagged videos</span></div>
+      <div class="srow"><i data-i="smart"></i><span class="label">Added this month</span></div>
+    </div>
+  </div>
+
+  <div class="content">
+    <div class="headerbar">
+      <span class="btn"><i data-i="plus"></i></span>
+      <div class="center" style="gap:6px"><div class="entry focus" style="width:440px"><i data-i="search"></i><span>cat -ske</span><span class="caret"></span><span class="grow"></span><i data-i="close"></i></div></div>
+      <span class="btn"><i data-i="sort"></i></span>
+      <div class="winctl"><b><i data-i="close"></i></b></div>
+    </div>
+
+    <div class="body" style="padding:18px">
+      <div class="grid" style="--cols:6;opacity:.55" data-tiles="30" data-seed="6"></div>
+      <div class="popover" style="left:250px;top:4px;width:440px">
+        <div class="menu-title">Tags</div>
+        <div class="menu-item hover"><i data-i="tag"></i><span><b>ske</b>tch</span><span class="accel">1,204</span></div>
+        <div class="menu-item"><i data-i="tag"></i><span><b>ske</b>leton <span style="color:var(--dim)">in anatomy</span></span><span class="accel">88</span></div>
+        <div class="menu-item"><i data-i="tag"></i><span>doodle <span style="color:var(--dim)">also called <b>ske</b>tchbook</span></span><span class="accel">12</span></div>
+        <div class="menu-sep"></div>
+        <div class="menu-item" style="color:var(--dim)"><kbd>Tab</kbd> completes, <kbd>Enter</kbd> searches for what is typed</div>
+      </div>
+    </div>
+  </div>
+  <b class="co" style="left:600px;top:36px">1</b>
+  <b class="co" style="left:700px;top:96px">2</b>
+  <b class="co" style="left:420px;top:330px">3</b>
+</div>
+</div>
+<ol class="notes">
+  <li>Ctrl+F, or simply typing while the grid has focus, puts the cursor here.</li>
+  <li>Suggestions for the word at the cursor: tags by name or alias, and field names where one fits. Up and Down choose, Tab completes.</li>
+  <li>The grid follows the query as it is typed, after a short pause, and keeps the last result while the query is incomplete or wrong. A mistake is underlined in the entry with its reason beneath; nothing pops up.</li>
+</ol>
+</body>
+</html>

@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: view options</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="36">
+<div class="stage">
+<div class="mock win" style="width:560px;height:470px"><div class="content">
+    <div class="headerbar">
+      <span class="btn"><i data-i="plus"></i></span>
+      <div class="center" style="gap:6px"><div class="entry" style="width:240px"><i data-i="search"></i><span class="placeholder">Search</span></div></div>
+      <span class="btn"><i data-i="sort"></i></span>
+      <div class="winctl"><b><i data-i="close"></i></b></div>
+    </div>
+
+    <div class="body" style="padding:18px">
+      <div class="grid" style="--cols:3" data-tiles="6" data-seed="2"></div>
+      <div class="popover" style="right:44px;top:4px;width:230px">
+        <div class="menu-title">Sort</div>
+        <div class="menu-item"><span class="radio on"></span>Date added</div>
+        <div class="menu-item"><span class="radio"></span>Date created</div>
+        <div class="menu-item"><span class="radio"></span>Title</div>
+        <div class="menu-item"><span class="radio"></span>Rating</div>
+        <div class="menu-item"><span class="radio"></span>Size</div>
+        <div class="menu-item"><span class="radio"></span>Random</div>
+        <div class="menu-sep"></div>
+        <div class="menu-item"><span class="radio on"></span>Newest first</div>
+        <div class="menu-item"><span class="radio"></span>Oldest first</div>
+        <div class="menu-sep"></div>
+        <div class="menu-title">Tile size</div>
+        <div style="display:flex;align-items:center;gap:6px;padding:2px 6px 6px"><span class="btn raised" style="flex:1"><i data-i="library" style="width:11px;height:11px"></i></span><span class="btn raised active" style="flex:1"><i data-i="library"></i></span><span class="btn raised" style="flex:1"><i data-i="library" style="width:21px;height:21px"></i></span></div>
+      </div>
+    </div>
+  </div>
+  <b class="co" style="left:262px;top:66px">1</b>
+  <b class="co" style="left:262px;top:278px">2</b>
+  <b class="co" style="left:262px;top:356px">3</b>
+</div>
+</div>
+<ol class="notes">
+  <li>Sort field. The list is the sortable fields; these are examples until the item model fixes them. A regular collection adds "Collection order" and starts on it.</li>
+  <li>Direction, worded for the field chosen. Random has "Shuffle again" here.</li>
+  <li>Tile size, three steps (Ctrl+Plus, Ctrl+Minus). The choice of sort belongs to the place; tile size belongs to the window.</li>
+</ol>
+</body>
+</html>

@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Android: search</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/material.css">
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="30">
+<div class="stage">
+<div class="mock" style="display:flex;gap:44px;padding:6px 10px;overflow:visible"><div class="phone" style="position:relative;--surface:var(--surface-container-high)"><div class="statusbar"><span>9:41</span><span class="spacer"></span><i data-i="wifi"></i><i data-i="battery"></i></div>
+  <div class="appbar" style="height:64px"><span class="ibtn"><i data-i="back"></i></span><span class="q typed" style="flex:1;font-size:16px">cat -ske<span style="display:inline-block;width:2px;height:20px;background:var(--primary);vertical-align:-4px;margin-left:1px"></span></span><span class="ibtn"><i data-i="close"></i></span></div>
+  <div style="height:1px;background:var(--outline-variant)"></div>
+  <div class="mchips" style="padding-top:10px"><span class="mchip on"><i data-i="check"></i>In Anatomy</span><span class="mchip">Everywhere</span></div>
+  <div class="pbody">
+    <div class="litem" style="min-height:52px"><i data-i="tag"></i><span class="t"><b>ske</b>tch</span><span style="color:var(--on-surface-variant)">1,204</span></div><div class="litem" style="min-height:52px"><i data-i="tag"></i><span class="t"><b>ske</b>leton <small style="display:inline">in anatomy</small></span><span style="color:var(--on-surface-variant)">88</span></div><div class="litem" style="min-height:52px"><i data-i="tag"></i><span class="t">doodle <small style="display:inline">also called <b>ske</b>tchbook</small></span><span style="color:var(--on-surface-variant)">12</span></div>
+  </div><div style="height:290px;flex:none;background:var(--surface-container);display:grid;place-items:center;color:var(--on-surface-variant)">keyboard</div><div class="gesturebar" style="background:var(--surface-container)"></div><b class="co" style="left:200px;top:62px">1</b><b class="co" style="left:250px;top:126px">2</b><b class="co" style="left:330px;top:200px">3</b></div><div class="phone" style="position:relative"><div class="statusbar"><span>9:41</span><span class="spacer"></span><i data-i="wifi"></i><i data-i="battery"></i></div>
+  <div class="searchbar"><span class="ibtn"><i data-i="back"></i></span><span class="q typed">cat -sketch rating:&gt;=4</span><span class="ibtn"><i data-i="close"></i></span></div>
+  <div class="mchips"><span class="mchip on"><i data-i="check"></i>In Anatomy</span><span class="mchip">Everywhere</span><span style="flex:1"></span><span class="mchip"><i data-i="sort"></i>Newest</span></div>
+  <div style="padding:0 16px 8px;color:var(--on-surface-variant)">38 results</div>
+  <div class="pbody"><div class="grid" style="--cols:4" data-tiles="28" data-seed="6"></div></div>
+  <div class="gesturebar"></div><b class="co" style="left:300px;top:66px">4</b><b class="co" style="left:236px;top:152px">5</b><b class="co" style="left:372px;top:152px">6</b></div><div class="phone" style="position:relative"><div class="statusbar"><span>9:41</span><span class="spacer"></span><i data-i="wifi"></i><i data-i="battery"></i></div>
+  <div class="searchbar"><span class="ibtn"><i data-i="back"></i></span><span class="q typed">cat added:&gt;<span class="err">2026-13</span></span><span class="ibtn"><i data-i="close"></i></span></div>
+  <div style="padding:0 20px 10px;color:var(--error)">"2026-13" is not a date</div>
+  <div class="pbody"><div class="mstatus"><i data-i="search"></i><h2>No Results</h2><p>Nothing in the library matches this search.</p></div></div>
+  <div class="gesturebar"></div><b class="co" style="left:320px;top:100px">7</b><b class="co" style="left:196px;top:360px">8</b></div>
+</div>
+</div>
+<ol class="notes">
+  <li>The query, as text, in the same language as on the desktop. The search opens over the whole screen with the keyboard up; back closes it.</li>
+  <li>Scope, shown when the search was opened inside a place: that place and everything beneath it, or the whole library.</li>
+  <li>Suggestions for the word at the cursor: tags by name or alias, and field names where one fits. A tap completes the word. With nothing typed, this list is the recent searches.</li>
+  <li>Submitting shows the results as a flat grid under the query. Tapping the query edits it again; back or the clear button returns to where the search started.</li>
+  <li>Scope stays changeable on the results.</li>
+  <li>Sort order.</li>
+  <li>A mistake in the query is underlined, with its reason beneath. While a query is wrong, the last good result stays on screen.</li>
+  <li>A search that matches nothing (drawn here in the same phone to save space; the two do not appear together).</li>
+</ol>
+</body>
+</html>

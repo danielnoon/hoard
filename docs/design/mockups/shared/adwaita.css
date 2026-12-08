@@ -8,6 +8,7 @@
   --accent-bg: #3584e4; --accent: #0461be; --destructive: #c30000; --warning-bg: #e5a50a;
   --fill: rgba(0,0,6,.08); --fill-hover: rgba(0,0,6,.12); --shade: rgba(0,0,6,.07);
   --tile-well: rgba(0,0,6,.05); --folder-bg: rgba(0,0,6,.06);
+  --gap: 12px;
   display: flex; border-radius: 15px; background: var(--window-bg); color: var(--fg);
   font-family: "Adwaita Sans", Inter, Cantarell, sans-serif; font-size: 14.5px;
   box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 12px 32px rgba(0,0,0,.28);

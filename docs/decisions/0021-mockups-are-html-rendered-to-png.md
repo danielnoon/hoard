@@ -41,7 +41,7 @@ How to write and render one: [mockups/README.md](../design/mockups/README.md).
 - The stylesheets are approximations kept by hand. They drift from the real toolkits
   and are corrected when a picture misleads, not kept in step for its own sake.
 - Binary pictures are committed and change whenever their source does. They are small
-  (about 2.5 MB for the first thirty) because the placeholders are flat colour.
+  (under 3 MB for the first twenty-eight) because the placeholders are flat colour.
 - Playwright is a tool the repository names but no check runs. A render differs
   slightly between machines by its fonts.
 - The review page lives outside the repository. Nothing may exist only there.

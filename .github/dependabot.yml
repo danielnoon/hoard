@@ -1,0 +1,53 @@
+# Version updates for the pins Dependabot can follow. Design: docs/design/tooling.md,
+# section "Dependabot"; the pins it cannot follow are listed in
+# docs/design/dependencies.md and checked by the hygiene pass.
+#
+# Every ecosystem runs weekly on Monday. Within an ecosystem, minor and patch updates
+# arrive together in one pull request; each major update gets its own, so a breaking
+# release never holds up the routine ones. For crates, Dependabot uses Cargo's rule for
+# versions below 1.0: 0.8 to 0.9 is a major update.
+version: 2
+
+updates:
+  # rust-toolchain.toml's exact `channel`. One dependency, so it always arrives in its own
+  # pull request, as tooling.md asks for a new compiler.
+  - package-ecosystem: rust-toolchain
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+
+  # Cargo.lock, and the requirements in the Cargo.toml files (raised, so the manifests
+  # show the versions in use and major updates are proposed at all).
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    versioning-strategy: increase
+    groups:
+      crates:
+        update-types: [minor, patch]
+
+  # The actions in .github/workflows, pinned by commit; the `# vX.Y.Z` comment beside each
+  # pin is updated with it.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        update-types: [minor, patch]
+
+  # The Android build: the plugins and libraries in the build files, and the Gradle
+  # wrapper, whose distributionSha256Sum Dependabot rewrites from Gradle's published
+  # checksum.
+  - package-ecosystem: gradle
+    directory: /android
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      gradle:
+        update-types: [minor, patch]

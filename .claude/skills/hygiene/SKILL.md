@@ -53,7 +53,9 @@ and their date.
 
 Compare `docs/design/dependencies.md` against the manifests. Record additions, remove
 what is gone, and note anything that has since been abandoned upstream. Check the pins
-no bot follows, which that file's Tooling table lists, against their upstream versions.
+Dependabot does not follow, which that file's Tooling section lists, against their
+upstream versions, and bring its "Version seen" columns up to what the Dependabot pull
+requests merged since the last pass have moved.
 
 ## 8. Roadmap
 

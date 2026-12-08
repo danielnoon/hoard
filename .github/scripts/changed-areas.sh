@@ -8,6 +8,7 @@
 # irrelevant.
 #
 #   android=true   the change can affect the Android build: the Android project, the
+#                  strings catalog its string resources are generated from, the
 #                  crates the app compiles (the core and what it depends on), the
 #                  binding generator, the workspace manifests, the toolchain pin, xtask
 #                  (the job runs `cargo xtask android`), or CI itself. The Gradle build's own list
@@ -23,7 +24,7 @@ if [ "${1:-}" = "--all" ]; then
 else
   while IFS= read -r path; do
     case "$path" in
-      android/* | \
+      android/* | strings/* | \
       crates/hoard-core/* | crates/hoard-api/* | crates/hoard-query/* | \
       crates/hoard-uniffi-bindgen/* | xtask/* | \
       Cargo.toml | Cargo.lock | rust-toolchain.toml | .cargo/* | \

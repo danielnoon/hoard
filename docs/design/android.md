@@ -3,7 +3,9 @@
 Kotlin and Jetpack Compose over the UniFFI bindings to `hoard-core`. The Gradle project
 is `android/`: application ID `dev.beaw.Hoard`, Kotlin package `dev.beaw.hoard`, and the
 generated bindings in `dev.beaw.hoard.core`. So far the app is one Compose screen that
-shows the version `hoard-core` reports, which proves the build path end to end.
+shows the version `hoard-core` reports, which proves the build path end to end. Its text
+comes from `res/values/strings.xml`, generated from the strings catalog
+([strings.md](strings.md)) and never edited by hand.
 
 ## Targets
 

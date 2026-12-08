@@ -14,7 +14,7 @@ directly; the Android app calls it through generated Kotlin bindings.
 | `hoard-gnome` | The GNOME app |
 | `hoard-import-wtag` | The wtag importer |
 | `hoard-uniffi-bindgen` | UniFFI's binding generator, built from the same UniFFI version as `hoard-core`; the Android build runs it |
-| `xtask` | Repository tasks: the check command, generators, strings export and apply |
+| `xtask` | Repository tasks: the check command, the Android build, string generation |
 
 The Hoard crates live under `crates/` and `xtask` at the repository root. The Android
 Gradle project sits beside the Cargo workspace in `android/`. Layout, the check command
@@ -248,15 +248,5 @@ also be passed as a value, as `on_end` does.
 
 ## Strings
 
-All user-facing text lives in one key-based catalog in the repository: key, English
-text, and a note on where it appears. Code refers to keys.
-
-- Each platform's string files are generated from the catalog.
-- `xtask` can **export** the catalog to a flat file for editing in a spreadsheet or text
-  editor, and **apply** an edited file back. Apply refuses if a placeholder was broken,
-  a key is unknown, or a key is missing.
-- The check command fails if generated files are stale or code uses a key the catalog
-  lacks.
-- English only for now, structured so other languages can be added.
-
-**Open:** the catalog file format.
+User-facing text is not the core's: it lives in one catalog, and each platform's string
+files are generated from it. See [strings.md](strings.md).

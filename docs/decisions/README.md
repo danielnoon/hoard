@@ -58,3 +58,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0014](0014-grid-fetched-by-position.md) | Grid contents are fetched by position, with a total count; other lists keep cursors | Accepted |
 | [0015](0015-grid-own-selection-model.md) | The GNOME grid has its own bitset selection model, not GtkMultiSelection | Accepted |
 | [0016](0016-app-design-before-app-code.md) | Each app's screens and interaction are designed and approved before they are built | Accepted |
+| [0017](0017-strings-in-a-toml-catalog.md) | Strings live in a TOML catalog edited by hand, with no export or apply | Accepted |

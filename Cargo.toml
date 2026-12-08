@@ -8,3 +8,11 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/danielnoon/hoard"
 publish = false
+
+[workspace.dependencies]
+# UniFFI: the core's bindings surface and the binding generator must be the same version.
+uniffi = "=0.33.0"
+
+# No `strip` in the release profile: the binding generator reads UniFFI's metadata from
+# the built library's symbols and finds none in a stripped one. The Android build strips
+# the copy it packages.

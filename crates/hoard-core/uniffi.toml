@@ -1,0 +1,4 @@
+# Read by the binding generator when the Android build generates the Kotlin bindings.
+[bindings.kotlin]
+package_name = "dev.beaw.hoard.core"
+android = true

@@ -34,11 +34,11 @@ changes one); its code is thrown away.
   [core.md](design/core.md#bindings),
   [decision 0012](decisions/0012-streamed-responses-are-pulled.md),
   [decision 0013](decisions/0013-local-network-permission-when-needed.md))
-- [ ] `android-skeleton`: the Android project the spike proved, kept: `android/` builds
+- [x] `android-skeleton`: the Android project the spike proved, kept: `android/` builds
   a minimal UniFFI surface of `hoard-core` into an APK through its own Gradle task, the
   CI `android` job builds it, the check verifies 16 KB alignment, and `deny.toml` allows
-  UniFFI's MPL-2.0. Starts from the spike's code, which is in commit `5287c43` under
-  `android/`. ([android.md](design/android.md#building-the-core-in))
+  UniFFI's MPL-2.0. ([android.md](design/android.md#building-the-core-in),
+  [tooling.md](design/tooling.md#the-check-command))
 - [x] `spike-grid-100k`: a `GtkGridView` over a sparse model stays smooth at 100k tiles.
   ([decision 0014](decisions/0014-grid-fetched-by-position.md),
   [decision 0015](decisions/0015-grid-own-selection-model.md), findings in

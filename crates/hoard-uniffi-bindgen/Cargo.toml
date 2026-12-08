@@ -1,0 +1,15 @@
+[package]
+name = "hoard-uniffi-bindgen"
+description = "UniFFI's binding generator, built from the same UniFFI version as hoard-core. Run by the Android build."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/main.rs"
+
+[dependencies]
+uniffi = { workspace = true, features = ["cli"] }

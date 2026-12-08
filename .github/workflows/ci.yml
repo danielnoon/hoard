@@ -83,7 +83,7 @@ jobs:
     if: needs.changes.outputs.android != 'false'
     runs-on: ubuntu-latest
     steps:
-      # Placeholder until the Android project exists (roadmap: spike-android-bindings).
+      # Placeholder until the Android project exists (roadmap: android-skeleton).
       - run: echo "No Android project yet; nothing to build."
 
   ci:

@@ -53,3 +53,5 @@ What this makes easy, what it makes hard, what must be watched.
 | [0009](0009-flatpak-built-in-ci.md) | The GNOME Flatpak is built in CI | Accepted |
 | [0010](0010-quit-on-close-when-background-refused.md) | When background running is refused, closing the window quits the app | Accepted |
 | [0011](0011-avif-kept-after-measurement.md) | AVIF stays after measurement, at 256 and 512 px, speed 8, quality 70 | Accepted |
+| [0012](0012-streamed-responses-are-pulled.md) | The core pulls a streamed HTTP response; the platform does not push it | Accepted |
+| [0013](0013-local-network-permission-when-needed.md) | The Android app asks for the local-network permission only for a local server | Accepted |

@@ -26,10 +26,19 @@ changes one); its code is thrown away.
   ([decision 0002](decisions/0002-app-supervises-bundled-server.md), findings in
   [gnome.md](design/gnome.md#observed-on-the-owners-desktop),
   [decision 0010](decisions/0010-quit-on-close-when-background-refused.md))
-- [ ] `spike-android-bindings`: a stub core on a real phone through UniFFI: an async
+- [x] `spike-android-bindings`: a stub core on a real phone through UniFFI: an async
   call, the HTTP trait implemented with OkHttp, a callback stream, built by a Gradle task
   with cargo-ndk, 16 KB compliant, reaching a plain-HTTP server over Tailscale.
-  ([decision 0005](decisions/0005-platform-http-behind-a-trait.md))
+  ([decision 0005](decisions/0005-platform-http-behind-a-trait.md), findings in
+  [android.md](design/android.md#observed-on-the-owners-phone) and
+  [core.md](design/core.md#bindings),
+  [decision 0012](decisions/0012-streamed-responses-are-pulled.md),
+  [decision 0013](decisions/0013-local-network-permission-when-needed.md))
+- [ ] `android-skeleton`: the Android project the spike proved, kept: `android/` builds
+  a minimal UniFFI surface of `hoard-core` into an APK through its own Gradle task, the
+  CI `android` job builds it, the check verifies 16 KB alignment, and `deny.toml` allows
+  UniFFI's MPL-2.0. Starts from the spike's code, which is in commit `5287c43` under
+  `android/`. ([android.md](design/android.md#building-the-core-in))
 - [ ] `spike-grid-100k`: a `GtkGridView` over a sparse model stays smooth at 100k tiles.
 - [x] `spike-avif-throughput`: measure thumbnail encode time; choose the size ladder and
   encoder settings. ([decision 0003](decisions/0003-avif-thumbnails.md),

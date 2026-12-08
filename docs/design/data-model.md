@@ -23,10 +23,15 @@ Item
   tags or fields and never appear in search on their own. To organize things separately,
   keep them as separate items in an ordered collection.
 - An alternate version is another rendition of the same page: a higher resolution, an
-  edit, another format. Rotate and crop create one.
+  edit, another format. Rotate and crop create one and make it the default.
 - The item's **kind** comes from the default version of its first page.
 - Items have a server-assigned, time-ordered ID. Identity never depends on content,
   because an item's files can change.
+
+**Proposed:** pages holding versions, as drawn above. The owner confirmed the three roles
+a file can have and that pages are not items; the structure that expresses them is
+confirmed when the item model is built
+([decision 0006](../decisions/0006-multi-file-items.md)).
 
 ### Adding and reshaping
 
@@ -42,8 +47,9 @@ already back a page or version of an existing item, no new item is made: the tag
 collections chosen for the upload are added to the existing item, and the uploader is
 shown that item.
 
-**Open:** what happens when the match is an item in the Trash (offer restore?), and
-whether a match on an attachment counts.
+**Open:** what happens when the match is an item in the Trash (offer restore?), whether
+a match on an attachment counts, and what the uploader is shown when the match is a
+sensitive item they cannot see.
 
 ## Tags
 
@@ -56,6 +62,11 @@ whether a match on an attachment counts.
 - Tagging is recorded as add and remove operations on (item, tag) pairs, with who and
   when. Two people editing the same item never overwrite each other's tags.
 - Using a name that does not exist creates the tag at the root.
+
+**Open:** what merging two tags does with the merged tag's aliases and children
+([auth.md](auth.md#users-and-roles) makes merging an admin's operation), and whether the
+add and remove operations are kept once applied, given that there is
+[no change log](#attribution).
 
 ## Collections
 

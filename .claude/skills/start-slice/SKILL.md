@@ -11,8 +11,8 @@ last step.
 
 ## 1. Find the slice
 
-- The owner named it, or it is the first unticked slice in the current milestone of
-  `docs/ROADMAP.md`.
+- The owner named it, or it is an unticked slice in the current milestone of
+  `docs/ROADMAP.md` whose "after" slices have all merged.
 - List existing work with `git branch --list 'slice/*'` and `git worktree list`.
 - **If a `slice/<slug>` branch already exists**, this is a resume: open its worktree,
   read `docs/slices/<slug>.md`, rebase onto `main`, and go to step 5 to re-validate the
@@ -31,7 +31,8 @@ and confirm the split with the owner before going on.
 ## 3. Make the workspace
 
 From an up-to-date `main` with no uncommitted changes, create branch `slice/<slug>` in
-its own worktree.
+its own worktree. A session that was started in a fresh worktree on a branch with
+another name renames that branch to `slice/<slug>` before its first commit.
 
 ## 4. Read only what this slice needs
 

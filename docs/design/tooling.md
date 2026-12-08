@@ -96,6 +96,28 @@ The runtime is named in full because it is installed both system-wide and per us
 seen on 2026-12-06) trails the pinned toolchain. The slice that packages the Flatpak
 decides how the two are kept compatible.
 
+### Development sessions
+
+Properties of the owner's setup, not of the project, as the sessions of M0 met them
+(2026-12-06 to 2026-12-08).
+
+- A session runs inside the container, in its own worktree under `.claude/worktrees/`
+  (git-ignored).
+- A session's shell command can be refused for what it contains, not for what it does.
+  Four M0 sessions had commands refused that mixed git with other commands, long
+  pipelines or heredocs, or that named `.github`; on 2026-12-08 the same kinds of
+  command ran. When one is refused: use the file tools for the file, run git as single
+  plain commands, and put a longer script in the scratch directory and run it from
+  there.
+- `distrobox-host-exec <command>` runs a command on the host, where the Flatpak
+  runtimes and the desktop session are. The `spike-flatpak-background` session used it
+  with the owner's leave for that slice's debugging and testing (2026-12-06); ask the
+  owner before using it in another slice.
+- A window opened on the host gets no frames while the screensaver is active, so code
+  driven by the frame clock stalls.
+- `pkill -f <pattern>` kills the calling shell when the pattern matches its own command
+  line.
+
 ## The check command
 
 `cargo xtask check` runs everything CI runs. Steps run in order and the command stops
@@ -108,7 +130,7 @@ at the first failure.
 | `clippy` | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | `test` | `cargo test --workspace --locked` |
 | `licences` | `cargo deny --all-features check licenses` |
-| `android` | `cargo xtask android`: `./gradlew assembleDebug` in `android/`, then the [16 KB page-size check](android.md#16-kb-page-size) on the APK |
+| `android` | `cargo xtask android`: `./gradlew assembleDebug` in `android/`, then a check that the APK holds the core's library and the [16 KB page-size check](android.md#16-kb-page-size) on it |
 | `slices` | `docs/slices/` holds no files |
 
 - `--skip <step>` leaves a step out and may be repeated.
@@ -138,7 +160,8 @@ Workspace crates are checked too.
 ## CI
 
 One workflow, `.github/workflows/ci.yml`, runs on every pull request and on every push
-to `main`. Third-party actions are pinned by commit hash.
+to `main`. Third-party actions are pinned by commit hash. A new push to a pull request
+cancels the run still in progress for it; a run on `main` is never cancelled.
 
 | Job | Runs | Does |
 |---|---|---|
@@ -192,7 +215,10 @@ that reports nothing blocks the merge.
 `main` is protected, and the rules apply to administrators too:
 
 - Changes arrive only through pull requests.
-- The `ci` check must pass.
+- The `ci` check must pass, on a branch that is up to date with `main` (owner's choice,
+  2026-12-08, as M1 begins to run slices in parallel): when another pull request merged
+  first, the branch takes `main` in ("Update branch") and CI runs again. Two pull
+  requests that each pass can then no longer break `main` together.
 - Force-pushes and deletion are blocked.
 
 Pull requests land as **merge commits**; squash and rebase merging are disabled

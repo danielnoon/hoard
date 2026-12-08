@@ -133,8 +133,8 @@ when scrolling fast, and HiDPI was not measured
   or 6 are on screen. Served in no particular order, the visible tiles filled in
   0.5–1.9 s while all bound tiles took 1.9 s.
 - **Texture size.** 256 px textures for grid tiles; 512 px only where tiles are drawn
-  larger than 256 device pixels (large tiles, or HiDPI). Decoded textures are kept only near the view, with the cache bounded by
-  bytes rather than count.
+  larger than 256 device pixels (large tiles, or HiDPI). Decoded textures are kept only
+  near the view, with the cache bounded by bytes rather than count.
 
 Tooltips on tiles added no frames over budget.
 
@@ -187,8 +187,9 @@ was not found (issue #18).
 
 Not observed: kinetic scrolling with a touchpad (the desktop has none; the scripted
 flings stand in for it); frame costs under real wheel, scrollbar and keyboard input
-(the owner judged it smooth by eye); a scale factor above 1; other GPUs and the GL renderer; real AVIF
-decoding and a real network; GPU memory; a screen reader at 1M items.
+(the owner judged it smooth by eye); a scale factor above 1; other GPUs and the GL
+renderer; real AVIF decoding and a real network; GPU memory; a screen reader at 1M
+items.
 
 ## Adding media
 

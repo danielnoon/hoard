@@ -13,7 +13,8 @@ It is the successor to wtag. Lessons carried over are in
   content-addressed file store on local disk. It runs bundled inside the desktop app, or
   on its own on an always-on machine.
 - **Core** (`hoard-core`): a Rust library shared by every native client. It holds the API
-  client, the query-language parser and the view-model state.
+  client, query editing and the view-model state. The API types and the query language
+  are crates of their own, shared with the server ([core.md](core.md#workspace)).
 - **GNOME app**: Rust, GTK4 and libadwaita, shipped as one Flatpak that also contains the
   server.
 - **Android app**: Kotlin and Jetpack Compose over generated bindings to the core.
@@ -53,6 +54,8 @@ Each of these has a seam but no implementation in v1.
   become extra job types.
 - Read-only offline pinning on the phone.
 - A public-domain deployment with HTTPS in front.
+- Packaging of the standalone server for an always-on machine. The binary runs on its
+  own in v1; nothing installs it.
 
 ## Out of scope
 
@@ -67,7 +70,7 @@ Each of these has a seam but no implementation in v1.
 1. Server and core. Alongside them, the design of both apps: the interaction model
    they share, then each app's screens and flows
    ([decision 0016](../decisions/0016-app-design-before-app-code.md)).
-2. Basic GNOME and Android apps, built to those designs: connect and view.
+2. Basic GNOME and Android apps, built to those designs: connect, browse and view.
 3. GNOME app complete and polished.
 4. Android app brought to full parity and polished.
 
@@ -91,7 +94,7 @@ Use these words, with these meanings, in code, API, UI and documents.
 | **Collection** | A named, nestable group of items. A **regular** collection is hand-curated and ordered; a **smart** collection is a saved query. |
 | **Field** | A typed piece of metadata on an item, built in or user-defined. |
 | **Inbox** | The state of an item nobody has triaged yet. |
-| **Trash** | Where deleted items wait until an admin purges them. |
+| **Trash** | Where deleted items wait until an admin empties it. |
 | **Sensitive** | A flag on an item that hides it unless the user is allowed and has opted in on that device. |
 | **User** | A person, with a role. |
 | **Device** | One paired client installation belonging to a user, holding its own token. |

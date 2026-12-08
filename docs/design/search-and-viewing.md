@@ -33,6 +33,11 @@ title, description and text fields), `in` (a collection), `is` (`inbox`, `sensit
 **Proposed sorting:** chosen outside the query text, by any field, ascending or
 descending, plus random with a seed.
 
+The proposed keys and the [proposed built-in fields](data-model.md#fields) do not use the
+same names yet (`type` for kind, `created` for the content date, `pages` for the page
+count), and no key reaches the Trash. The fields are settled first; the keys are then
+named to agree with them.
+
 ### Text and chips
 
 The text form is canonical. The chips builder produces the same query and re-renders the
@@ -55,12 +60,18 @@ collection ([data-model.md](data-model.md#collections)).
   next in a viewer work across the whole result by position, loading ranges as needed.
 - Grids are virtualized and must stay smooth at the full library size.
 
+**Open:** whether the Inbox and the Trash are flat views, and how a hierarchical view's
+folder tiles sit among the positions and the total count of a grid fetched by position.
+
 ## Selection and bulk operations
 
 Any grid supports multi-selection. A selection can have tags added or removed, be added
 to or removed from collections, have a field set, be marked triaged, be marked
 sensitive, be combined into one item, be moved to the Trash, or be played as a
 slideshow.
+
+**Open:** who owns a selection, how a large one is named to the server for a bulk
+operation, and how it follows a result that changes ([gnome.md](gnome.md#grid)).
 
 ## Tagging ergonomics
 

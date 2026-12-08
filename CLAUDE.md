@@ -61,13 +61,13 @@ Size the model to the **hardest decision** in the work. Length and volume do not
 | Medium | Implementation that follows an approved plan and established patterns; research and summarising documentation |
 | Small | Mechanical work: renames, regenerating files, pruning; file search and exploration |
 
-As of 2026-12-06 the models are, smallest first: Haiku, Sonnet, Opus, Fable. Large is
+As of 2026-12-08 the models are, smallest first: Haiku, Sonnet, Opus, Fable. Large is
 Fable. Medium is Opus for a slice's session and Sonnet for a subagent. Small is Haiku.
 
 - **Slices:** the slice file's `Model` line names a size and the hardest decision that
-  sets it. The owner approves it with the plan and chooses the model for the session
-  that implements the slice. Each session that works on the slice adds the model it ran
-  on to that line.
+  sets it, starting from the size the roadmap proposes. The owner approves it with the
+  plan and chooses the model for the session that implements the slice. Each session
+  that works on the slice adds the model it ran on to that line.
 - **Subagents:** size each by the table, through the subagent tool's model option. An
   independent review runs on a model at least as large as the largest recorded on the
   slice's `Model` line.

@@ -33,10 +33,11 @@ platform, and leaves rendering and navigation to each toolkit.
   ([decision 0016](../decisions/0016-app-design-before-app-code.md)). The starting set:
   - a library view (query, sort, ranges loaded, selection);
   - an item view (files, tags, fields, the tag editor);
-  - the upload queue, including the tus client;
+  - the upload queue;
   - slideshow sequencing and timing;
   - the list of paired servers and the active one;
   - pairing.
+- The tus client the upload queue drives: bounded chunks, resuming.
 - Consumption of the server's event stream, turned into view-model updates.
 
 ## What stays out
@@ -70,7 +71,8 @@ body is pulled.
 `hoard-core` builds as both `lib`, for Rust callers, and `cdylib`, the library the
 Android app loads, and calls `uniffi::setup_scaffolding!()`. UniFFI is a workspace
 dependency pinned to an exact version, shared with `hoard-uniffi-bindgen`, because the
-generator must match the library it reads. The release profile does not strip
+generator must match the library it reads. `uniffi.toml` beside the crate's manifest
+names the Kotlin package. The release profile does not strip
 ([android.md](android.md#building-the-core-in) says why). The exported surface so far is
 one function, `core_version()`, which the app shows to prove the path end to end.
 
@@ -245,6 +247,8 @@ also be passed as a value, as `on_end` does.
   the server ends, a read that fails part-way, and `on_end` carrying an error ran only
   in the Rust tests against the in-memory client, and there only the clean end.
 - **A listener method that throws** in Kotlin, and what that does to the core's task.
+- **A core task that panics**, and what the caller receives
+  ([above](#async-functions-and-the-runtime)).
 
 ## Strings
 

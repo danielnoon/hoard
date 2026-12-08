@@ -56,8 +56,6 @@ else changes in this list.
 - `core-api-client` covers every endpoint on `main` when it finishes. A server slice
   that merges after it adds the core's call for its endpoints and their command in the
   developer client, in the same pull request.
-- The first slice to run on a medium model also tries issue #5: a subagent call from a
-  smaller model up to a larger one.
 
 ### Design slices
 
@@ -168,7 +166,7 @@ needs it; selection and the tag editor. Slideshow sequencing comes with M3.
 
 ### Tooling
 
-- [ ] `dependabot` (medium): Dependabot opens grouped, scheduled pull requests for the
+- [x] `dependabot` (medium): Dependabot opens grouped, scheduled pull requests for the
   toolchain pin, the actions pinned by commit, the crates and the Gradle files
   ([decision 0018](decisions/0018-dependabot-keeps-pins-current.md)). Takes issue #2.
 

@@ -18,13 +18,14 @@ without extra pull requests outside the schedule and the groups.
 ## Decision
 
 Both on (owner's choice). Dependabot opens a pull request as soon as an advisory has a
-fix, in any of the four ecosystems.
+fix for a crate, an action or a dependency of the Gradle build; the toolchain has no
+advisories.
 
 ## Consequences
 
 - A security fix does not wait for Monday's run.
-- Security updates are never grouped: one can arrive alone with a change a group would
-  have carried with it, and fail CI for that reason
+- The groups apply to version updates only, so a security update arrives alone,
+  without a change a group would have carried with it, and can fail CI for that reason
   ([tooling.md](../design/tooling.md#pull-requests-that-need-more-than-a-merge)).
 - cargo-deny's advisories check (issue #1) is still worth having: it fails CI on a known
   advisory in a pull request before it merges, where Dependabot reports after.

@@ -18,7 +18,8 @@ updates:
       day: monday
 
   # Cargo.lock, and the requirements in the Cargo.toml files (raised, so the manifests
-  # show the versions in use and major updates are proposed at all).
+  # show the versions in use and major updates are proposed at all). UniFFI stays out of
+  # the group: any update to it changes the generated Kotlin and is taken as a slice.
   - package-ecosystem: cargo
     directory: /
     schedule:
@@ -28,6 +29,7 @@ updates:
     groups:
       crates:
         update-types: [minor, patch]
+        exclude-patterns: [uniffi]
 
   # The actions in .github/workflows, pinned by commit; the `# vX.Y.Z` comment beside each
   # pin is updated with it.

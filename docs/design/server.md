@@ -32,7 +32,8 @@ its mode.
   `hoard.db-shm` beside it while the server runs.
 - `blobs/`, the [blob store](#blob-store): originals, byte-exact, addressed by
   `b3:<hash>` (BLAKE3, with the algorithm in the ID so another can be added).
-- Derivatives: thumbnails and previews. Disposable; can be deleted and regenerated.
+- `derivatives/`, the thumbnails, named by the blob they were made from. Disposable; can be
+  deleted and regenerated.
 - `uploads/`, mode 0700, made when the library opens: one file per [upload](#uploads),
   named by its ID, holding the bytes that have arrived. A finished upload stays until it
   expires; the commit adopts its file into the blob store.
@@ -292,9 +293,18 @@ it); priorities and a cap across kinds (issue #42).
   item for both sizes ([measurements](#measured-thumbnail-cost),
   [decision 0011](../decisions/0011-avif-kept-after-measurement.md)). Building rav1e's
   assembly needs `nasm`; without it encoding is 2.5× slower.
-- Still images are decoded by Rust image crates; HEIC is an optional build feature.
-  AVIF originals are decoded through dav1d, a C library the build needs
-  ([dependencies.md](dependencies.md#facts-to-keep-in-mind)).
+- Still images are decoded by the `image` crate (JPEG, PNG, GIF, WebP, TIFF, BMP). What
+  it cannot decode, AVIF, HEIC and JPEG XL originals among them, is decoded by the same
+  `ffmpeg` that makes poster frames, so the server links no dav1d, libheif or JPEG XL
+  decoder; which of those formats get a thumbnail depends on the ffmpeg installed
+  (owner's choice, 2026-12-09,
+  [decision 0046](../decisions/0046-ffmpeg-decodes-what-image-cannot-and-no-video-previews.md)).
+- A video's thumbnail is a poster frame; an audio file's is its embedded cover art, and
+  one without has none. Only the first page's default version gets thumbnails (owner's
+  choice, 2026-12-09).
+- There are no short video previews in v1: a video's tile is its poster-frame thumbnail.
+  A design slice that wants previews (on hover, while scrubbing) chooses their format
+  then (owner's choice, 2026-12-09, decision 0046).
 - Video and audio are probed, and poster frames extracted, by spawning `ffprobe` and
   `ffmpeg`, which have to be installed beside the server and are found on the `PATH`.
   The GNOME runtime has them. A missing `ffprobe` fails a `probe` job for good, saying
@@ -333,7 +343,6 @@ it); priorities and a cap across kinds (issue #42).
     does not touch the item's changed date or changed by. Running it again changes
     nothing.
 
-**Open:** the format of short video previews.
 
 ### Measured thumbnail cost
 

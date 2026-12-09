@@ -124,10 +124,15 @@ enum Read {
 #[async_trait::async_trait]
 impl ResponseBody for ReqwestBody {
     async fn next_chunk(&self) -> Result<Option<Vec<u8>>, HttpError> {
-        let mut response = tokio::select! {
+        let response = tokio::select! {
             response = self.response.lock() => response,
             _ = self.released.raised() => return Err(HttpError::Cancelled),
         };
+        let mut response = DropIfReleased {
+            response,
+            released: &self.released,
+        };
+        let response = &mut *response.response;
         loop {
             let read = {
                 let Some(reading) = response.as_mut() else {
@@ -167,9 +172,25 @@ impl ResponseBody for ReqwestBody {
 
     fn release(&self) {
         self.released.raise();
-        // A read in progress drops the response itself when it sees the signal.
+        // A read in progress holds the lock; its guard drops the response once the read
+        // ends, however it ends, its future being dropped included.
         if let Ok(mut response) = self.response.try_lock() {
             *response = None;
+        }
+    }
+}
+
+/// Held by a read: drops the response when the read ends if the body was released
+/// meanwhile, so a release never depends on the read being polled again.
+struct DropIfReleased<'a> {
+    response: tokio::sync::MutexGuard<'a, Option<reqwest::Response>>,
+    released: &'a ReleaseSignal,
+}
+
+impl Drop for DropIfReleased<'_> {
+    fn drop(&mut self) {
+        if self.released.is_raised() {
+            *self.response = None;
         }
     }
 }

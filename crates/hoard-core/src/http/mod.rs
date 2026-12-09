@@ -205,7 +205,7 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for HttpError {
 pub struct Body {
     inner: Arc<dyn ResponseBody>,
     state: BodyState,
-    released: Arc<AtomicBool>,
+    released: AtomicBool,
 }
 
 enum BodyState {
@@ -221,7 +221,7 @@ impl Body {
         Body {
             inner,
             state: BodyState::Open,
-            released: Arc::new(AtomicBool::new(false)),
+            released: AtomicBool::new(false),
         }
     }
 

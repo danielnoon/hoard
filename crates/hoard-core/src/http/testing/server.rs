@@ -109,7 +109,11 @@ async fn accept_loop(listener: TcpListener, state: Arc<ServerState>) {
     loop {
         tokio::select! {
             accepted = listener.accept() => {
-                let Ok((stream, _)) = accepted else { continue };
+                let Ok((stream, _)) = accepted else {
+                    // A persistent error such as too many open files would spin.
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                    continue;
+                 };
                 let connection = state.new_connection();
                 connections.spawn(serve(Conn::new(stream), state.clone(), connection));
             }

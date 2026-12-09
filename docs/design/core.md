@@ -196,6 +196,10 @@ and cancellation on 2026-12-08
   writing, waiting for the head, or reading `send`'s body. The platform abandons the
   exchange and closes the connection, so the server sees it close promptly (the suite
   allows two seconds).
+- A call that ends in `Timeout` abandons the exchange and closes its connection, as a
+  cancelled one does; so does a `next_chunk` that ends in `Timeout`, before any
+  `release`. After `open` times out no body exists to release, so this is the only
+  thing that closes it.
 - `release` never blocks and may be called more than once. It closes the connection if
   the body is unfinished, and a `next_chunk` waiting at that moment fails with
   `Cancelled`.
@@ -230,11 +234,11 @@ and cancellation on 2026-12-08
   server's local socket is `core-api-client`'s; reqwest can
   (`ClientBuilder::unix_socket`).
 - **`MemoryHttpClient`**, behind the cargo feature `http-testing`, plays a scripted
-  server's routes without a socket. A URL on `127.0.0.1` or `localhost` reaches the
-  scripted server on its port, nothing listening there is a refused connection, and
-  any other host is a name that does not resolve. It follows the contract by
-  construction: the reference the suite is checked against, and the client the core's
-  own tests use.
+  server's routes without a socket. A URL on `127.0.0.1`, `::1` or `localhost` reaches
+  the scripted server on its port, nothing listening there is a refused connection,
+  and any other host is a name that does not resolve. It passes every case, and the
+  core's own tests use it. It is a model, not a network: a script's waits elapse only
+  while it is being read, and a script that runs out without finishing ends its body.
 - The Android library is built without either feature, so it links neither reqwest nor
   tokio until the core's runtime arrives.
 - The core reads a body through its own wrapper, `Body`. Dropping the wrapper calls
@@ -258,10 +262,18 @@ shipped app never enables.
   logs each request it received and when the client closed or abandoned the
   connection. `ScriptedServer` listens on `127.0.0.1` inside the library;
   `MemoryHttpClient` plays the same scripts without the socket, so the cases serve
-  both. `Route`, `ScriptedServer` and `MemoryHttpClient` are public, for the core's own
-  tests.
-- The cases cover each point of [the contract](#the-contract) above. A connect that
-  times out is not among them: nothing on loopback provokes one reliably.
+  both. `Route`, `Step`, `RecordedRequest`, `ScriptedServer` and `MemoryHttpClient` are
+  public, for the core's own tests.
+- The cases cover [the contract](#the-contract) above, with these limits:
+  - Nothing on loopback reliably provokes a connect that times out, or lets a case
+    cancel while connecting or while the request is being written. Those are untested.
+  - The server is one address, so a client that retries over another route is not
+    caught.
+  - `compressed_response_arrives_decoded` exercises decoding only in a client that asks
+    for compression. Neither Rust client does, so OkHttp is the first to run it;
+    `unrequested_encoding_is_passed_through` runs for all.
+  - Every case that cancels or releases keeps the body alive until the server has seen
+    the connection close: dropping a Kotlin object tells it nothing.
 - Two functions are exported through the bindings:
 
   ```rust
@@ -286,7 +298,11 @@ shipped app never enables.
   real binding layer, so cancelling is exercised as it happens in the app: the Rust
   case drops the call and UniFFI cancels the Kotlin coroutine. The server is in the
   same process, so the test can run on a phone or on the host's JVM; which one is that
-  slice's choice. Generating Kotlin from a host build with the feature was checked
+  slice's choice. On a phone the test app needs the `INTERNET` permission and plain
+  HTTP to `127.0.0.1` allowed, as the app's network security configuration already
+  does globally ([dependencies.md](dependencies.md#facts-to-keep-in-mind)). Timing
+  margins (two seconds for a connection to close, half a second for `release`) were
+  set for a loaded CI runner and a binding crossing; a JVM's first call may need them. Generating Kotlin from a host build with the feature was checked
   here (2026-12-08); running it from Kotlin was not.
 
 ### Async functions and the runtime

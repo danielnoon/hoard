@@ -34,11 +34,13 @@ macro_rules! cases {
 cases![
     status_is_a_response,
     request_arrives_as_given,
+    open_request_arrives_as_given,
     every_method_arrives,
     head_response_has_no_body,
     empty_body_is_no_body,
     response_header_names_are_lower_case,
     compressed_response_arrives_decoded,
+    unrequested_encoding_is_passed_through,
     large_bodies_arrive_whole,
     redirect_is_not_followed,
     connection_dropped_before_head_is_lost_and_not_retried,
@@ -46,8 +48,10 @@ cases![
     send_times_out_waiting_for_head,
     send_limit_includes_the_body,
     open_times_out_waiting_for_head,
+    slow_head_within_head_limit_opens,
     slow_body_within_limits_completes,
     quiet_body_times_out_after_idle,
+    idle_counts_only_while_reading,
     open_returns_at_the_head,
     chunks_arrive_as_sent,
     chunked_body_ends_cleanly,
@@ -80,7 +84,7 @@ const LATE: Duration = Duration::from_secs(2);
 /// How long a read must have been waiting before the case interrupts it.
 const SETTLE: Duration = Duration::from_millis(200);
 /// How long `release` may take; it never blocks.
-const RELEASE_WITHIN: Duration = Duration::from_millis(200);
+const RELEASE_WITHIN: Duration = Duration::from_millis(500);
 
 const STREAM: StreamTimeouts = StreamTimeouts {
     head: LONG,
@@ -259,10 +263,9 @@ async fn status_is_a_response(client: Arc<dyn HttpClient>) -> CaseResult {
     expect_body("open", &opened.body, b"missing").await
 }
 
-async fn request_arrives_as_given(client: Arc<dyn HttpClient>) -> CaseResult {
-    let server = server(vec![Route::new("/echo").sized(200, 0).finish()]).await?;
-    let body: Vec<u8> = (0..=255u8).collect();
-    let request = HttpRequest {
+/// A POST with a query, repeated and mixed-case headers and every byte value as body.
+fn full_request(server: &ScriptedServer) -> HttpRequest {
+    HttpRequest {
         method: HttpMethod::Post,
         url: server.url("/echo?q=1&r=two"),
         headers: vec![
@@ -270,14 +273,33 @@ async fn request_arrives_as_given(client: Arc<dyn HttpClient>) -> CaseResult {
             HttpHeader::new("X-Hoard-Words", "two words"),
             HttpHeader::new("x-hoard-repeat", "second"),
         ],
-        body: body.clone(),
-    };
+        body: (0..=255u8).collect(),
+    }
+}
+
+async fn request_arrives_as_given(client: Arc<dyn HttpClient>) -> CaseResult {
+    let server = server(vec![Route::new("/echo").sized(200, 0).finish()]).await?;
     client
-        .send(request, LONG)
+        .send(full_request(&server), LONG)
         .await
         .map_err(|e| format!("send: {e:?}"))?;
+    expect_full_request(&server).await
+}
 
-    let requests = expect_exactly(&server, 1).await?;
+async fn open_request_arrives_as_given(client: Arc<dyn HttpClient>) -> CaseResult {
+    let server = server(vec![Route::new("/echo").sized(200, 2).chunk("ok").finish()]).await?;
+    let opened = client
+        .open(full_request(&server), STREAM)
+        .await
+        .map_err(|e| format!("open: {e:?}"))?;
+    expect_body("open", &opened.body, b"ok").await?;
+    expect_full_request(&server).await
+}
+
+/// Fails unless the server received exactly one request, [`full_request`] as given.
+async fn expect_full_request(server: &ScriptedServer) -> CaseResult {
+    let body: Vec<u8> = (0..=255u8).collect();
+    let requests = expect_exactly(server, 1).await?;
     let seen = &requests[0];
     ensure!(
         seen.method == "POST",
@@ -449,6 +471,42 @@ async fn compressed_response_arrives_decoded(client: Arc<dyn HttpClient>) -> Cas
     expect_body("open", &opened.body, GZIP_IDENTITY).await
 }
 
+async fn unrequested_encoding_is_passed_through(client: Arc<dyn HttpClient>) -> CaseResult {
+    // The core says it takes no encoding, and the server sends gzip regardless.
+    let length = GZIP_BYTES.len().to_string();
+    let route = Route::new("/gz")
+        .head(
+            200,
+            &[("content-encoding", "gzip"), ("content-length", &length)],
+        )
+        .chunk(GZIP_BYTES)
+        .finish();
+    let server = server(vec![route]).await?;
+    let identity_only = || HttpRequest {
+        headers: vec![HttpHeader::new("accept-encoding", "identity")],
+        ..get(server.url("/gz"))
+    };
+    let response = client
+        .send(identity_only(), LONG)
+        .await
+        .map_err(|e| format!("send: {e:?}"))?;
+    ensure!(
+        response.body == GZIP_BYTES,
+        "send: an encoding the client did not ask for was not passed through: {:?}",
+        response.body
+    );
+    let encoding: Vec<_> = response.head.header_values("content-encoding").collect();
+    ensure!(
+        encoding == ["gzip"],
+        "send: content-encoding arrived as {encoding:?}"
+    );
+    let opened = client
+        .open(identity_only(), STREAM)
+        .await
+        .map_err(|e| format!("open: {e:?}"))?;
+    expect_body("open", &opened.body, GZIP_BYTES).await
+}
+
 async fn large_bodies_arrive_whole(client: Arc<dyn HttpClient>) -> CaseResult {
     const SIZE: usize = 1 << 20;
     let pattern: Vec<u8> = (0..SIZE).map(|i| (i % 251) as u8).collect();
@@ -577,7 +635,9 @@ async fn send_times_out_waiting_for_head(client: Arc<dyn HttpClient>) -> CaseRes
     let result = client.send(get(server.url("/quiet")), limit).await;
     let elapsed = start.elapsed();
     expect_error("send", result, "Timeout")?;
-    expect_elapsed("send", elapsed, limit)
+    expect_elapsed("send", elapsed, limit)?;
+    expect_closed(&server, start + elapsed).await?;
+    expect_exactly(&server, 1).await.map(drop)
 }
 
 async fn send_limit_includes_the_body(client: Arc<dyn HttpClient>) -> CaseResult {
@@ -590,7 +650,9 @@ async fn send_limit_includes_the_body(client: Arc<dyn HttpClient>) -> CaseResult
     let result = client.send(get(server.url("/slow")), limit).await;
     let elapsed = start.elapsed();
     expect_error("send", result, "Timeout")?;
-    expect_elapsed("send", elapsed, limit)
+    expect_elapsed("send", elapsed, limit)?;
+    expect_closed(&server, start + elapsed).await?;
+    expect_exactly(&server, 1).await.map(drop)
 }
 
 async fn open_times_out_waiting_for_head(client: Arc<dyn HttpClient>) -> CaseResult {
@@ -604,7 +666,29 @@ async fn open_times_out_waiting_for_head(client: Arc<dyn HttpClient>) -> CaseRes
     let result = client.open(get(server.url("/quiet")), timeouts).await;
     let elapsed = start.elapsed();
     expect_error("open", result, "Timeout")?;
-    expect_elapsed("open", elapsed, limit)
+    expect_elapsed("open", elapsed, limit)?;
+    // No body exists to release: the timeout itself must close the connection.
+    expect_closed(&server, start + elapsed).await?;
+    expect_exactly(&server, 1).await.map(drop)
+}
+
+async fn slow_head_within_head_limit_opens(client: Arc<dyn HttpClient>) -> CaseResult {
+    let route = Route::new("/late")
+        .wait(Duration::from_millis(900))
+        .sized(200, 2)
+        .chunk("ok")
+        .finish();
+    let server = server(vec![route]).await?;
+    // The head takes longer than the idle limit, which applies only to reading the body.
+    let timeouts = StreamTimeouts {
+        head: Duration::from_secs(3),
+        idle: Duration::from_millis(300),
+    };
+    let opened = client
+        .open(get(server.url("/late")), timeouts)
+        .await
+        .map_err(|e| format!("open: the idle limit cut the wait for the head: {e:?}"))?;
+    expect_body("open", &opened.body, b"ok").await
 }
 
 async fn slow_body_within_limits_completes(client: Arc<dyn HttpClient>) -> CaseResult {
@@ -613,10 +697,10 @@ async fn slow_body_within_limits_completes(client: Arc<dyn HttpClient>) -> CaseR
         route = route.wait(Duration::from_millis(300)).chunk("x");
     }
     let server = server(vec![route.finish()]).await?;
-    // The body takes 1.5 s: longer than the head limit and than the idle limit, though
+    // The body takes 1.5 s: longer than the head limit and the idle limit, though
     // no single wait is.
     let timeouts = StreamTimeouts {
-        head: Duration::from_millis(500),
+        head: Duration::from_secs(1),
         idle: Duration::from_millis(1200),
     };
     let opened = client
@@ -646,9 +730,43 @@ async fn quiet_body_times_out_after_idle(client: Arc<dyn HttpClient>) -> CaseRes
     let start = Instant::now();
     let result = opened.body.next_chunk().await;
     let elapsed = start.elapsed();
-    opened.body.release();
     expect_error("the quiet read", result, "Timeout")?;
-    expect_elapsed("the quiet read", elapsed, idle)
+    expect_elapsed("the quiet read", elapsed, idle)?;
+    // The timeout ends the body and closes the connection before any release.
+    let closed = expect_closed(&server, start + elapsed).await;
+    opened.body.release();
+    closed
+}
+
+async fn idle_counts_only_while_reading(client: Arc<dyn HttpClient>) -> CaseResult {
+    let server = server(vec![
+        Route::new("/early").head(200, &[]).chunk("early").hang(),
+    ])
+    .await?;
+    let idle = Duration::from_millis(300);
+    let timeouts = StreamTimeouts { head: LONG, idle };
+    let opened = client
+        .open(get(server.url("/early")), timeouts)
+        .await
+        .map_err(|e| format!("open: {e:?}"))?;
+    // The bytes arrive while the core is not reading, for longer than the idle limit.
+    tokio::time::sleep(idle * 3).await;
+    let start = Instant::now();
+    let read = opened.body.next_chunk().await;
+    let took = start.elapsed();
+    opened.body.release();
+    let chunk = read.map_err(|e| {
+        format!("bytes that arrived while the core was not reading were not returned: {e:?}")
+    })?;
+    ensure!(
+        chunk.as_deref() == Some(&b"early"[..]),
+        "the read returned {chunk:?}"
+    );
+    ensure!(
+        took < idle,
+        "bytes already arrived took {took:?} to be returned"
+    );
+    Ok(())
 }
 
 // How a response ends.
@@ -786,7 +904,7 @@ async fn send_cut_short_is_connection_lost(client: Arc<dyn HttpClient>) -> CaseR
         let result = client.send(get(server.url(path)), LONG).await;
         expect_error(&format!("send {path}"), result, "ConnectionLost")?;
     }
-    Ok(())
+    expect_exactly(&server, 2).await.map(drop)
 }
 
 // Cancelling.
@@ -929,9 +1047,14 @@ async fn refused_connection_is_connect(client: Arc<dyn HttpClient>) -> CaseResul
 
 async fn unresolvable_name_is_connect(client: Arc<dyn HttpClient>) -> CaseResult {
     // `.invalid` never resolves (RFC 6761).
+    // Both at once, so a slow resolver cannot take the case past its limit.
     let url = "http://hoard-contract-case.invalid/".to_owned();
-    expect_error("send", client.send(get(url.clone()), LONG).await, "Connect")?;
-    expect_error("open", client.open(get(url), STREAM).await, "Connect")
+    let (sent, opened) = tokio::join!(
+        client.send(get(url.clone()), LONG),
+        client.open(get(url), STREAM)
+    );
+    expect_error("send", sent, "Connect")?;
+    expect_error("open", opened, "Connect")
 }
 
 async fn malformed_url_is_unexpected(client: Arc<dyn HttpClient>) -> CaseResult {

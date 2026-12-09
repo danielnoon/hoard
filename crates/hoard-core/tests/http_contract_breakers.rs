@@ -206,7 +206,7 @@ async fn ignoring_release_fails() {
         let client = BreaksBodies(MemoryHttpClient::new(), |body| {
             Arc::new(IgnoresRelease(body)) as Arc<dyn ResponseBody>
         });
-        expect_failure(case, "did not", client).await;
+        expect_failure(case, "within", client).await;
     }
 }
 

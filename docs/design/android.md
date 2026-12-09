@@ -191,14 +191,23 @@ suite](core.md#the-contract-suite) is the judge.
   `callTimeout`, set per call on a `newBuilder()` of the shared client (which shares
   its pool). `open`'s head limit covers only the wait for the head, which
   `callTimeout` does not express, since it would also end the body: a coroutine
-  timeout around that wait, cancelling the call. The idle limit is the per-call
-  `readTimeout`. A timeout is `Timeout`.
+  timeout around that wait, cancelling the call. The idle limit is not simply
+  OkHttp's `readTimeout`, which also bounds the wait for the head: with an idle limit
+  shorter than the head limit, a slow head would fail at the idle limit
+  (`slow_head_within_head_limit_opens` catches it). Either `readTimeout` is set to the
+  larger of the two and each read gets a coroutine timeout of the idle limit, or reads
+  are timed by coroutine only. A timeout is `Timeout`, and it cancels the call, which
+  closes the connection.
 - **Errors:** the spike's mapping above sends most failures to `Unexpected`. The
   contract wants `ConnectionLost` for any failure after the connection was made, and
   `Connect` for TLS failures. An `IOException` does not say which side of connecting
   it came from; an OkHttp `EventListener` (`connectEnd`, `connectionAcquired`) can.
 - **Compression:** OkHttp asks for gzip and decodes it by itself, which the contract
-  allows.
+  allows. It does neither when the request names an `accept-encoding` itself.
+- **A response nobody waits for:** if the core drops `open` just as the head arrives,
+  the result is dropped in Rust without `release`, and the Kotlin object is told
+  nothing. A coroutine cancelled once the response exists closes it, for example
+  through `resume(value) { response.close() }`.
 - **The suite:** a Kotlin test calls `runHttpContractCase` for each of
   `httpContractCases()`, from bindings generated from a build of the core with
   `--features http-testing` ([core.md](core.md#the-contract-suite)).

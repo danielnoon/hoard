@@ -188,8 +188,51 @@ Orchestrator's check (finish-slice):
 4. Documents: server.md, search-and-viewing.md and core.md compared with the code and
    agree. The ranking puts a start of the name or alias before a later word's, then a
    name before an alias, as search-and-viewing.md words the owner's choice.
-5. Review: running (Opus).
+5. Review (Opus, one pass): five findings, checked against the code by the
+   orchestrator. Four are defects, being fixed (below). The fifth (folding a name can
+   make word starts it does not show: `İ` folds to `i` and a combining mark, so
+   `stanbul` matches `İstanbul` as a later word and the bold run falls back to the whole
+   name; decomposed `Pokémon` matches `mon`) is filed as an issue at close, with name
+   normalization (#69). The item counts read for every candidate up to the rank of the
+   `limit`-th agree with server.md; their cost on a one-letter text goes into the
+   issue on measuring the lookup.
 
 ## Next step
 
-Sort the review's findings.
+The implementer fixes the review's four defects, each with a test, then runs
+`cargo xtask check`:
+
+1. **A Greek prefix ending in sigma never matches** (`crates/hoard-server/src/tags.rs`,
+   `suggestions`, `word_match`, `matched_run`). `names::fold` turns a sigma at the end
+   of a word into final `ς`, so the typed `βασ` folds to `βας` while the stored
+   `βασιλιας` holds `σ` there: `instr` finds nothing. Fix: for matching only (the read,
+   `word_match` and `matched_run`), compare with every `ς` read as `σ`, on both the
+   typed text and the folded name or alias; the stored `folded` column and `fold` itself
+   stay as they are. Test: a tag `ΒΑΣΙΛΙΑΣ` is suggested for `βασ`, `ΒΑΣ` and `βασιλιας`,
+   with its run.
+2. **A suggestion inside a `key:` word leaves an extra colon**
+   (`crates/hoard-core/src/query/mod.rs`, `suggest` and `replaced`). With the cursor in
+   `rat|ing:4`, the token is the key without its colon, so the field `rating:` gives
+   `rating::4` and a tag gives `rainbow:4`. Fix: when the token at the cursor is
+   followed by `:` in the full text, the word is a key: suggest keys only (no tag
+   lookup), and a key's `replaces` takes in that colon, so `rating:` gives `rating:4`.
+   Test: `suggest("rating:4", 3)` gives the field `rating` only, and applying it gives
+   `rating:4`.
+3. **A typed word over 128 characters fails the whole `suggest`.** The server refuses
+   such a text and the core answers `Failed` on every keystroke, though no tag can
+   match it. Fix: the server counts characters after trimming
+   (`tags::suggestions`); the core sends no lookup when the typed text, trimmed, is
+   over 128 characters, and answers the keys alone (or nothing) instead; the same in
+   `suggest_tags`. Test: `suggest` and `suggest_tags` with a 200-character word answer
+   `Ok` with no tags; the server answers a short word padded with spaces inside the 128
+   characters after trimming.
+4. **A suggestion inside an unclosed quote replaces the rest of the query.** In
+   `"red pa| cat dog` the token runs to the end, so choosing `red panda` drops
+   ` cat dog`. Fix: when the typed word is an unterminated string, `replaces` runs from
+   its opening quote to the cursor (`Expected::editing`), not to the end of the text.
+   Test: that text, cursor after `pa`, `red panda` replaces `"red pa` only.
+
+Then server.md (Suggestions: `ς` read as `σ` when matching; characters counted after
+trimming) and search-and-viewing.md, At the cursor (a word followed by `:` is a key;
+what an unclosed quote's suggestion replaces) to match. Commit, update this State, and
+report.

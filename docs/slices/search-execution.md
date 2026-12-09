@@ -219,10 +219,30 @@ Checking (orchestrator, finish-slice), 2026-12-09:
   a named test in the implementer's report, and every one passed in that run.
 - Step 3: every changed file is accounted for by the plan.
 - Step 4: the design files read against the code; they match.
-- Step 5: the review on the extra-large model is running.
+- Step 5: reviewed on the extra-large model. Two defects, back to the implementer:
+  1. A query of about 250 or more tag or `in:` terms (`a a a …`, 499 bytes; `in:Reg` ×
+     250; `(a or -a)` × 400) answers 500: SQLite refuses the statement, "VIEWs and/or
+     subqueries nested too deep", since each term is a recursive-CTE subquery
+     (`compile.rs` 42-45). Making a smart collection with such a query answers 500 too.
+     `server.md` "Search" implies the balanced tree protects against this; it does not.
+  2. A `text:` word holding a NUL (`q=text:a%00b`) answers 500: FTS5 reads the bound
+     MATCH text cut at the NUL, an unterminated string (`validate.rs` 451-455). Also on
+     making a smart collection.
 - For "Not verified": nothing in a GUI; time at 1M items; FTS rowids after a `VACUUM`
   (nothing runs one).
 
 ## Next step
 
-The orchestrator sorts the review's findings.
+The implementer fixes the two defects under State, step 5, each test-first:
+
+1. No query within the 4096-byte limit answers 500. Prefer compiling a tag or `in:` term
+   without a subquery per term (for instance, resolve a tag's or collection's subtree to
+   its IDs during validation and bind them in one `IN` list per term, or gather the
+   terms' trees into one CTE for the statement), and prove it with tests of the worst
+   4096-byte queries of tags, `in:`, and `(a or -a)` groups, through `GET /api/search`
+   and through making a smart collection. If no such compilation holds, cap the number
+   of terms instead, answering `invalid_request` with the cap in `server.md`, and say so
+   in the report. Correct `server.md` "Search" on what the balanced tree protects.
+2. A `text:` word holding a control character (NUL included) is the mistake
+   `not_a_value`, never a 500; a test through `GET /api/search` and one making a smart
+   collection. Then run `cargo xtask check` and report.

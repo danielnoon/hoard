@@ -162,9 +162,9 @@ the blob store. None is built yet; how a slice adds one:
   interrupted by the drop, so a kind that blocks for long checks whether it is stopping
   between steps.
 
-Not built yet: listing, retrying or dismissing jobs over HTTP (the first slice that
-shows failed jobs); coalescing a job with an identical one already queued (`trash-purge`,
-the first to need it); priorities and a cap across kinds (when two heavy kinds compete).
+Not built yet: listing, retrying, dismissing or pruning failed jobs (issue #41);
+coalescing a job with an identical one already queued (`trash-purge`, the first to need
+it); priorities and a cap across kinds (issue #42).
 
 ## Derivatives
 

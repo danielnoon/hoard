@@ -198,6 +198,24 @@ All from the owner, through the question tool.
     searches with Clear; a mistake's reason in place of the suggestions; results
     without the navigation bar.
 
+- **Round 4, the viewer and details** (2026-12-09; pictures `options/r4-android-*.png`):
+  - The bars: "The whole screen (Recommended)". A tap hides the title bar, the controls
+    and Android's status and gesture bars together.
+  - A video when Hoard leaves the screen: "Its sound keeps playing" (not the
+    recommended option, which was to pause). The video carries on as sound, with the
+    media controls a sound has, until its viewer moves on or closes.
+    `interaction.md` said this only of a sound; its Android section gains the sentence
+    in the sweep. It settles a point the model left unsaid, so it is not a pivot.
+  - Turning a video: "A turn button as well" (not the recommended option, which was to
+    follow the phone only). The controls gain a button that turns the video onto its
+    side and back without turning the phone.
+  - The rest: "As drawn (Recommended)". Bars stay on a picture until tapped and a
+    video's hide after three seconds of playing; zoom to four times full size and a
+    double tap to full size; the details sheet opens half way without dimming and pulls
+    up; the menu with Subtitles, Speed, Audio track, Repeat and Open in another app; no
+    volume slider; Android's media controls for a sound; with a mouse, previous and next
+    buttons at the sides, and the arrow keys, Space and Escape.
+
 ## State
 
 Approved by the owner, 2026-12-09.
@@ -229,5 +247,5 @@ Nothing of the document is written yet.
 
 ## Next step
 
-Round 4 (the viewer and details): the bars and how they hide, the gestures and which
-wins, video and sound controls, sound in the background, the details sheet and pane.
+Round 5 (you and your libraries): the account sheet, switching, pairing with another
+library, Settings, About, and what a role does not see.

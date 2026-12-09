@@ -57,7 +57,7 @@ design slices and by no other slice.
 | How a re-added file that matches a trashed item behaves; whether a match on an attachment counts; what the uploader sees when the match is a sensitive item | `ingest-commit` ([data-model.md](data-model.md#duplicates)) |
 | Short video preview format | `derivatives` ([server.md](server.md#derivatives)) |
 | Query keys, named to agree with the fields `item-model` fixes; how a value reads for its key's type, ranges and lists included; whether an empty quoted value matches an empty field; how a sort is written beside a query | `search-execution` ([search-and-viewing.md](search-and-viewing.md#the-line-with-validation)) |
-| What a listener method that throws does to the core's task | `core-events`, the first with a listener; a throwing listener is seen from Kotlin in M2 ([core.md](core.md#not-settled-by-the-spike), issue #15) |
+| What a listener method that throws does to the core's task | `vm-libraries`, the first view-model with a Kotlin listener (`core-events` is Rust-only, owner's choice, 2026-12-09); a throwing listener is seen from Kotlin in M2 ([core.md](core.md#not-settled-by-the-spike), issue #15) |
 | Add-by-URL fetch limits (size, private addresses) | URL ingest, M3 ([server.md](server.md#ingest)) |
 | Keeping the Flatpak SDK's Rust compatible with the pinned toolchain; whether the CI image is pinned by digest | GNOME packaging, M2 ([tooling.md](tooling.md#flatpak), [dependencies.md](dependencies.md#tooling)) |
 | R8 keep rules for JNA and the generated bindings; a run on a 16 KB system; which ABIs ship; release signing; MagicDNS names | First Android release build, M2 ([android.md](android.md#open), issues #12 and #13) |

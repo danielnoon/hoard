@@ -192,7 +192,8 @@ and cancellation on 2026-12-08
 - Each `next_chunk` call fails with `Timeout` when no byte of the body arrives for
   `timeouts.idle` while it waits. Bytes that arrived while the core was not reading are
   returned at once. A quiet event stream therefore lives as long as the server's
-  keep-alives arrive within `idle`; the slice that reads the stream picks the numbers.
+  keep-alives arrive within `idle`. The event stream's limits are a 10-second head and a
+  45-second idle, three keep-alives (owner's choice, 2026-12-09, with `core-events`).
   The server sends a keep-alive comment after 15 seconds with nothing else to send
   ([server.md](server.md#events)), so `idle` for the event stream is set above that.
 - Connecting is limited to 10 seconds on both platforms, inside the call's own limit.
@@ -387,6 +388,16 @@ impl Core {
   `GlobalScope`. The implementation moves blocking reads to `Dispatchers.IO`.
 
 ### Listeners
+
+The event stream is consumed in Rust (owner's choice, 2026-12-09, with `core-events`):
+the core holds one stream per library, resumes it with `Last-Event-ID` after any drop,
+reconnects after 1 second, doubling to 30, each wait within ±20 %, and back to 1
+second once a stream opens; it stops only on a 4xx answer, such as 401 for a revoked
+device. Its subscribers, the view-models, receive the events and the connection's state
+(connecting, connected, retrying with the reason and the wait, ended), which is the
+shell's one connection fact ([interaction.md](interaction.md#the-shell)). What Kotlin
+receives is a view-model's state, through a listener of the shape below, first exported
+by `vm-libraries`.
 
 ```rust
 #[uniffi::export(foreign)]

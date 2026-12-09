@@ -125,8 +125,8 @@ By the owner, 2026-12-09, through the question tool:
 
 ## State
 
-Planned, awaiting the owner's approval.
+Approved by the owner, 2026-12-09 (implementer on the medium model).
 
 ## Next step
 
-The owner approves the plan; then dispatch the implementer with this file.
+Implement from step 1 of the plan.

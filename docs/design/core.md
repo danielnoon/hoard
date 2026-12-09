@@ -407,9 +407,12 @@ resuming.
 `ServerEvent`, or a `Connection` state, which is the shell's one connection fact
 ([interaction.md](interaction.md#the-shell)): `Connecting`, `Connected`, `Retrying`
 (with the error and the wait), `Ended` (with the error). The first update is the
-state when subscribing, and `next()` gives `None` once `Ended` was read. Updates travel
-on a broadcast channel of 256; a subscriber that falls behind receives
-`ServerEvent::Reset` in place of what it missed, and then the updates still held. The
+state when subscribing, and `next()` gives `None` once `Ended` was read, or once the
+`EventStream` was dropped or its task stopped and every update was read. Updates travel
+on a broadcast channel of 256. A subscriber that falls behind receives
+`ServerEvent::Reset` in place of what it missed, then the latest connection state,
+then the updates still held; if the stream ended meanwhile, it receives `Reset`, then
+`Ended`, and then `None`. The
 developer client shows them: `hoard-dev events`.
 
 What Kotlin receives is a view-model's state, through a listener of the shape below,

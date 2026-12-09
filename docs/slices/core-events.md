@@ -220,4 +220,5 @@ Not verified: the 45-second idle limit over a real wait (tests inject the timeou
 
 ## Next step
 
-Implementer: fix D1 to D7 under step 5 above, run `cargo xtask check`, report.
+Implementer: D1 to D7 fixed, 2026-12-09, with their tests; `cargo xtask check` passes.
+The orchestrator closes the slice.

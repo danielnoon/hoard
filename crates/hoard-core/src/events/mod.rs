@@ -74,7 +74,9 @@ pub enum Update {
 }
 
 struct Shared {
-    updates: broadcast::Sender<Update>,
+    /// Weak, so that the channel closes when the stream's task ends, and with it every
+    /// subscription.
+    updates: broadcast::WeakSender<Update>,
     /// The latest connection state. Held while publishing and while subscribing, so a
     /// subscriber's first update and the updates after it leave no gap.
     connection: Mutex<Connection>,
@@ -84,9 +86,17 @@ impl Shared {
     fn latest(&self) -> Connection {
         self.connection.lock().expect("connection lock").clone()
     }
+}
 
+/// What the stream's task publishes with. Holds the channel's only sender.
+struct Publisher {
+    shared: Arc<Shared>,
+    updates: broadcast::Sender<Update>,
+}
+
+impl Publisher {
     fn set_connection(&self, connection: Connection) {
-        let mut latest = self.connection.lock().expect("connection lock");
+        let mut latest = self.shared.connection.lock().expect("connection lock");
         *latest = connection.clone();
         // No subscriber is not a failure.
         let _ = self.updates.send(Update::Connection(connection));
@@ -112,10 +122,17 @@ impl EventStream {
     pub fn start_with(core: &Core, client: ApiClient, settings: EventSettings) -> EventStream {
         let (updates, _) = broadcast::channel(CHANNEL_CAPACITY);
         let shared = Arc::new(Shared {
-            updates,
+            updates: updates.downgrade(),
             connection: Mutex::new(Connection::Connecting),
         });
-        let task = core.spawn(run(client, settings, shared.clone()));
+        let task = core.spawn(run(
+            client,
+            settings,
+            Publisher {
+                shared: shared.clone(),
+                updates,
+            },
+        ));
         EventStream {
             shared,
             _task: task,
@@ -129,12 +146,17 @@ impl EventStream {
 
     pub fn subscribe(&self) -> Subscription {
         let latest = self.shared.connection.lock().expect("connection lock");
-        let receiver = self.shared.updates.subscribe();
+        // Once the task has ended there is no sender, and the subscription gives the last
+        // state and ends.
+        let receiver = match self.shared.updates.upgrade() {
+            Some(updates) => updates.subscribe(),
+            None => broadcast::channel(1).1,
+        };
         Subscription {
             first: Some(Update::Connection(latest.clone())),
             receiver,
             shared: self.shared.clone(),
-            check_ended: false,
+            catch_up: false,
             done: false,
         }
     }
@@ -145,15 +167,17 @@ pub struct Subscription {
     first: Option<Update>,
     receiver: broadcast::Receiver<Update>,
     shared: Arc<Shared>,
-    /// The subscriber fell behind, so the update that ended the stream may be lost.
-    check_ended: bool,
+    /// The subscriber fell behind, so a connection update may be lost: the latest state
+    /// comes next.
+    catch_up: bool,
     done: bool,
 }
 
 impl Subscription {
     /// The next update. The first is the connection's state when subscribing. A
     /// subscriber that fell behind gets `ServerEvent::Reset` in place of what it missed.
-    /// `None` once the stream has ended and every update was read.
+    /// `None` once the stream has ended, or its `EventStream` was dropped or its task
+    /// stopped, and every update was read.
     pub async fn next(&mut self) -> Option<Update> {
         if self.done {
             return None;
@@ -169,15 +193,13 @@ impl Subscription {
     }
 
     async fn receive(&mut self) -> Option<Update> {
-        if std::mem::take(&mut self.check_ended)
-            && let ended @ Connection::Ended { .. } = self.shared.latest()
-        {
-            return Some(Update::Connection(ended));
+        if std::mem::take(&mut self.catch_up) {
+            return Some(Update::Connection(self.shared.latest()));
         }
         match self.receiver.recv().await {
             Ok(update) => Some(update),
             Err(broadcast::error::RecvError::Lagged(_)) => {
-                self.check_ended = true;
+                self.catch_up = true;
                 Some(Update::Event(ServerEvent::Reset))
             }
             Err(broadcast::error::RecvError::Closed) => None,
@@ -186,7 +208,7 @@ impl Subscription {
 }
 
 /// The stream's task: open, read, and open again until the server refuses.
-async fn run(client: ApiClient, settings: EventSettings, shared: Arc<Shared>) {
+async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
     let mut last_id: Option<String> = None;
     let mut wait = settings.first_wait;
     let mut jitter = Jitter::new();
@@ -215,8 +237,8 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Arc<Shared>) {
 
 /// Reads the body to its end or failure, sending the events and keeping `last_id`.
 /// Returns why it stopped.
-async fn read(body: &mut Body, last_id: &mut Option<String>, shared: &Shared) -> ClientError {
-    let mut parser = SseParser::new();
+async fn read(body: &mut Body, last_id: &mut Option<String>, shared: &Publisher) -> ClientError {
+    let mut parser = SseParser::resuming(last_id.as_deref());
     loop {
         match body.next_chunk().await {
             Ok(Some(chunk)) => {
@@ -226,9 +248,7 @@ async fn read(body: &mut Body, last_id: &mut Option<String>, shared: &Shared) ->
                         shared.send_event(event);
                     }
                 }
-                if let Some(id) = parser.last_id() {
-                    *last_id = Some(id.to_owned());
-                }
+                *last_id = parser.last_id().map(str::to_owned);
             }
             Ok(None) => {
                 return ClientError::Http(HttpError::ConnectionLost {

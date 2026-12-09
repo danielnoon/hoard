@@ -21,6 +21,8 @@ pub struct SseParser {
     started: bool,
     /// The block's `data` lines so far, joined with `\n`; `None` before the first.
     data: Option<String>,
+    /// What the latest `id` line set; it becomes the last event ID at the next blank line.
+    id_buffer: Option<String>,
     last_id: Option<String>,
 }
 
@@ -29,8 +31,19 @@ impl SseParser {
         SseParser::default()
     }
 
-    /// The last event ID set, including by a block that had no `data` and so
-    /// dispatched nothing.
+    /// A parser for a connection that resumes after `last_id`, which stays the last event
+    /// ID until a block sets another.
+    pub fn resuming(last_id: Option<&str>) -> SseParser {
+        SseParser {
+            id_buffer: last_id.map(str::to_owned),
+            last_id: last_id.map(str::to_owned),
+            ..SseParser::default()
+        }
+    }
+
+    /// The last event ID: the `id` of the last block ended by a blank line, including a
+    /// block that had no `data` and so dispatched nothing. An `id` line in a block not
+    /// yet ended does not count, as its event has not been received.
     pub fn last_id(&self) -> Option<&str> {
         self.last_id.as_deref()
     }
@@ -84,7 +97,7 @@ impl SseParser {
                 None => self.data = Some(value.to_owned()),
             },
             "id" if !value.contains('\0') => {
-                self.last_id = (!value.is_empty()).then(|| value.to_owned());
+                self.id_buffer = (!value.is_empty()).then(|| value.to_owned());
             }
             _ => {}
         }
@@ -92,6 +105,7 @@ impl SseParser {
     }
 
     fn dispatch(&mut self) -> Option<SseEvent> {
+        self.last_id = self.id_buffer.clone();
         let data = self.data.take()?;
         Some(SseEvent {
             id: self.last_id.clone(),
@@ -221,10 +235,25 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_id_clears_the_last_id() {
+        let (events, last) = parse(b"id: 1\ndata: a\n\nid:\ndata: b\n\n");
+        assert_eq!(events, [event(Some("1"), "a"), event(None, "b")]);
+        assert_eq!(last, None);
+    }
+
+    #[test]
+    fn a_resuming_parser_keeps_the_id_it_resumes_after() {
+        let mut parser = SseParser::resuming(Some("7"));
+        assert_eq!(parser.last_id(), Some("7"));
+        assert_eq!(parser.push(b"data: a\n\n"), [event(Some("7"), "a")]);
+        assert_eq!(SseParser::resuming(None).last_id(), None);
+    }
+
+    #[test]
     fn a_final_block_not_ended_by_a_blank_line_is_not_dispatched() {
         let (events, last) = parse(b"id: 1\ndata: a\n\nid: 2\ndata: b\n");
         assert_eq!(events, [event(Some("1"), "a")]);
-        assert_eq!(last.as_deref(), Some("2"));
+        assert_eq!(last.as_deref(), Some("1"));
     }
 
     #[test]

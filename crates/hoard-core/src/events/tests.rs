@@ -29,6 +29,8 @@ enum Read {
     Fail(HttpError),
     /// Never answers.
     Silent,
+    /// Answers with the next read after this long.
+    Pause(Duration),
 }
 
 /// What the scripted platform does at one open.
@@ -140,6 +142,10 @@ impl ResponseBody for ScriptedBody {
             Some(Read::Data(text)) => Ok(Some(text.into_bytes())),
             Some(Read::Fail(error)) => Err(error),
             Some(Read::End) => Ok(None),
+            Some(Read::Pause(wait)) => {
+                tokio::time::sleep(wait).await;
+                Box::pin(self.next_chunk()).await
+            }
             Some(Read::Silent) | None => std::future::pending().await,
         }
     }
@@ -165,6 +171,18 @@ fn changed(id: &str) -> String {
         items: vec![ItemId::new_v7(1, [7; 10])],
         places: vec![Place::Inbox],
         device: Some(3),
+    };
+    format!(
+        "id: {id}\ndata: {}\n\n",
+        serde_json::to_string(&event).unwrap()
+    )
+}
+
+fn trash_change(id: &str) -> String {
+    let event = ServerEvent::ItemsChanged {
+        items: vec![ItemId::new_v7(1, [7; 10])],
+        places: vec![Place::Trash],
+        device: None,
     };
     format!(
         "id: {id}\ndata: {}\n\n",
@@ -413,10 +431,12 @@ async fn an_event_that_is_not_a_server_event_is_skipped_and_its_id_still_counts(
 }
 
 #[tokio::test]
-async fn a_subscriber_that_falls_behind_gets_reset_then_live_events() {
+async fn a_subscriber_that_falls_behind_gets_reset_the_state_then_what_is_held_and_live_events() {
     let mut chunks: Vec<Read> = (1..=300)
         .map(|n| data(&changed(&format!("a-{n}"))))
         .collect();
+    chunks.push(Read::Pause(Duration::from_millis(600)));
+    chunks.push(data(&trash_change("a-301")));
     chunks.push(Read::Silent);
     let platform = Platform::new(vec![stream(chunks)]);
     let core = Core::new().unwrap();
@@ -429,15 +449,19 @@ async fn a_subscriber_that_falls_behind_gets_reset_then_live_events() {
     // Let the task publish all it has while this subscriber reads nothing.
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(next(&mut updates).await, Update::Event(ServerEvent::Reset));
-    // What the channel still holds follows, and nothing else.
-    let mut after = 0;
-    while let Ok(Some(update)) =
-        tokio::time::timeout(Duration::from_millis(200), updates.next()).await
-    {
-        assert_eq!(update, Update::Event(item_event()));
-        after += 1;
+    assert_eq!(
+        next(&mut updates).await,
+        Update::Connection(Connection::Connected)
+    );
+    // What the channel still holds follows, then the event sent after the reset.
+    for _ in 0..CHANNEL_CAPACITY {
+        assert_eq!(next(&mut updates).await, Update::Event(item_event()));
     }
-    assert_eq!(after, CHANNEL_CAPACITY);
+    let live = next(&mut updates).await;
+    assert!(
+        matches!(&live, Update::Event(ServerEvent::ItemsChanged { places, .. }) if places == &[Place::Trash]),
+        "{live:?}"
+    );
 }
 
 #[tokio::test]
@@ -542,4 +566,55 @@ async fn dropping_the_stream_closes_the_connection_to_the_server() {
         .wait_for_close(connection, Duration::from_secs(2))
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn an_id_line_without_its_blank_line_is_not_resumed_from() {
+    let platform = Platform::new(vec![
+        stream(vec![
+            data(&changed("a-1")),
+            data("id: a-2\ndata: {\"type\":"),
+            lost(),
+        ]),
+        stream(vec![Read::Silent]),
+    ]);
+    let core = Core::new().unwrap();
+    let events = EventStream::start_with(&core, client(&platform), SETTINGS);
+    let mut updates = events.subscribe();
+    while platform.requests().len() < 2 {
+        next(&mut updates).await;
+    }
+    assert_eq!(
+        Platform::last_event_id(&platform.requests()[1]),
+        Some("a-1")
+    );
+}
+
+#[tokio::test]
+async fn an_empty_id_clears_the_resume_id() {
+    let platform = Platform::new(vec![
+        stream(vec![data(&changed("a-1")), data("id:\n\n"), Read::End]),
+        stream(vec![Read::Silent]),
+    ]);
+    let core = Core::new().unwrap();
+    let events = EventStream::start_with(&core, client(&platform), SETTINGS);
+    let mut updates = events.subscribe();
+    while platform.requests().len() < 2 {
+        next(&mut updates).await;
+    }
+    assert_eq!(Platform::last_event_id(&platform.requests()[1]), None);
+}
+
+#[tokio::test]
+async fn a_subscription_ends_when_its_stream_is_dropped() {
+    let platform = Platform::new(vec![stream(vec![Read::Silent])]);
+    let core = Core::new().unwrap();
+    let events = EventStream::start_with(&core, client(&platform), SETTINGS);
+    let mut updates = events.subscribe();
+    while next(&mut updates).await != Update::Connection(Connection::Connected) {}
+    drop(events);
+    let ended = tokio::time::timeout(Duration::from_secs(1), updates.next())
+        .await
+        .expect("next() does not wait for ever");
+    assert_eq!(ended, None);
 }

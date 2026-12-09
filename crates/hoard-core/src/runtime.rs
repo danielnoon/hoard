@@ -119,13 +119,6 @@ impl Drop for Core {
 #[derive(Debug)]
 pub struct Task(JoinHandle<()>);
 
-impl Task {
-    /// Whether the task has ended, by finishing, panicking or being aborted.
-    pub fn is_finished(&self) -> bool {
-        self.0.is_finished()
-    }
-}
-
 impl Drop for Task {
     fn drop(&mut self) {
         self.0.abort();

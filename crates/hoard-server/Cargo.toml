@@ -12,6 +12,7 @@ axum = { version = "0.8.9", default-features = false, features = ["http1", "json
 clap.workspace = true
 hoard-api.workspace = true
 rusqlite = { version = "0.43.0", features = ["bundled", "hooks"] }
+serde.workspace = true
 serde_json.workspace = true
 tokio = { version = "1.54.1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tracing = "0.1.44"

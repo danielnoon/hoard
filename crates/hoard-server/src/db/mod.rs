@@ -69,7 +69,7 @@ impl Database {
         writer
             .update_hook(Some(move |action, _: &str, table: &str, _| {
                 if action == Action::SQLITE_INSERT {
-                    let mut written = written.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                    let mut written = lock(&written);
                     if !written.contains(table) {
                         written.insert(table.to_owned());
                     }
@@ -267,7 +267,9 @@ impl Inserts {
 
 /// Locks a mutex whose data a panic cannot leave inconsistent.
 fn lock<T>(mutex: &SyncMutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// The error a read or write gets once the database is closed.
@@ -798,7 +800,10 @@ mod tests {
         // Woken even though nothing was waiting at the commit.
         assert!(woken(&parents).await);
         assert!(woken(&also_parents).await);
-        assert!(!woken(&children).await, "another table's subscriber was woken");
+        assert!(
+            !woken(&children).await,
+            "another table's subscriber was woken"
+        );
         assert!(!woken(&parents).await, "woken twice for one commit");
     }
 

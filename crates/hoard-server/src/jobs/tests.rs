@@ -1,0 +1,637 @@
+//! The runner's behaviour, provoked: retries, panics, crashes and stops.
+//!
+//! Test kinds look up what to do in a [`Script`] that the test registers under a number
+//! carried in the job's payload, since a job is rebuilt from its row.
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use tokio::sync::{Semaphore, broadcast, mpsc};
+
+use super::*;
+use crate::db::{self, Database};
+use crate::scratch::Scratch;
+
+/// What one attempt of a scripted job does.
+#[derive(Clone, Debug)]
+enum Step {
+    Succeed,
+    /// Reports each progress, then succeeds.
+    Progress(Vec<(u64, u64)>),
+    Retry(&'static str),
+    Permanent(&'static str),
+    Panic(&'static str),
+    /// Waits for the script's gate, then succeeds.
+    Gate,
+    /// Never finishes, even when asked to stop.
+    Hang,
+    /// Gives up with `Failure::stopped` once the runner is stopping.
+    StopWhenAsked,
+}
+
+/// One attempt that began.
+#[derive(Debug)]
+struct Run {
+    label: String,
+    id: JobId,
+    attempt: u32,
+    at: Instant,
+}
+
+#[derive(Debug)]
+struct Script {
+    steps: Mutex<VecDeque<Step>>,
+    runs: mpsc::UnboundedSender<Run>,
+    gate: Semaphore,
+    running: AtomicUsize,
+    most_running: AtomicUsize,
+}
+
+static SCRIPTS: LazyLock<Mutex<HashMap<u64, Arc<Script>>>> = LazyLock::new(Default::default);
+
+/// A script registered for one test, and the attempts its jobs begin.
+struct Scripted {
+    number: u64,
+    script: Arc<Script>,
+    runs: mpsc::UnboundedReceiver<Run>,
+}
+
+impl Scripted {
+    fn new(steps: impl IntoIterator<Item = Step>) -> Scripted {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        let (runs, received) = mpsc::unbounded_channel();
+        let script = Arc::new(Script {
+            steps: Mutex::new(steps.into_iter().collect()),
+            runs,
+            gate: Semaphore::new(0),
+            running: AtomicUsize::new(0),
+            most_running: AtomicUsize::new(0),
+        });
+        SCRIPTS.lock().unwrap().insert(number, script.clone());
+        Scripted {
+            number,
+            script,
+            runs: received,
+        }
+    }
+
+    fn job<J: From<(u64, &'static str)>>(&self, label: &'static str) -> J {
+        J::from((self.number, label))
+    }
+
+    /// The next attempt to begin, within five seconds.
+    async fn next_run(&mut self) -> Run {
+        tokio::time::timeout(Duration::from_secs(5), self.runs.recv())
+            .await
+            .expect("an attempt began")
+            .unwrap()
+    }
+
+    /// Fails if an attempt begins within `wait`.
+    async fn no_run_within(&mut self, wait: Duration) {
+        if let Ok(run) = tokio::time::timeout(wait, self.runs.recv()).await {
+            panic!("an attempt began: {run:?}");
+        }
+    }
+
+    fn open_gate(&self) {
+        self.script.gate.add_permits(1000);
+    }
+
+    fn most_running(&self) -> usize {
+        self.script.most_running.load(Ordering::SeqCst)
+    }
+}
+
+async fn run_script(number: u64, label: String, context: Context) -> Result<(), Failure> {
+    let script = SCRIPTS.lock().unwrap()[&number].clone();
+    let step = script
+        .steps
+        .lock()
+        .unwrap()
+        .pop_front()
+        .unwrap_or(Step::Succeed);
+    let running = script.running.fetch_add(1, Ordering::SeqCst) + 1;
+    script.most_running.fetch_max(running, Ordering::SeqCst);
+    script
+        .runs
+        .send(Run {
+            label,
+            id: context.id(),
+            attempt: context.attempt(),
+            at: Instant::now(),
+        })
+        .unwrap();
+    let outcome = match step {
+        Step::Succeed => Ok(()),
+        Step::Progress(reports) => {
+            for (done, total) in reports {
+                context.progress(done, total);
+            }
+            Ok(())
+        }
+        Step::Retry(message) => Err(Failure::retry(message)),
+        Step::Permanent(message) => Err(Failure::permanent(message)),
+        Step::Panic(message) => {
+            script.running.fetch_sub(1, Ordering::SeqCst);
+            panic!("{message}");
+        }
+        Step::Gate => {
+            script.gate.acquire().await.unwrap().forget();
+            Ok(())
+        }
+        Step::Hang => std::future::pending().await,
+        Step::StopWhenAsked => {
+            context.stopping().await;
+            Err(Failure::stopped())
+        }
+    };
+    script.running.fetch_sub(1, Ordering::SeqCst);
+    outcome
+}
+
+macro_rules! scripted_kind {
+    ($name:ident, $kind:literal, concurrency $concurrency:expr, attempts $attempts:expr) => {
+        #[derive(Debug, Serialize, Deserialize)]
+        struct $name {
+            script: u64,
+            label: String,
+        }
+
+        impl From<(u64, &'static str)> for $name {
+            fn from((script, label): (u64, &'static str)) -> Self {
+                $name {
+                    script,
+                    label: label.into(),
+                }
+            }
+        }
+
+        impl Job for $name {
+            const KIND: &'static str = $kind;
+            const CONCURRENCY: usize = $concurrency;
+            const MAX_ATTEMPTS: u32 = $attempts;
+            const FIRST_RETRY: Duration = Duration::from_millis(40);
+
+            fn run(self, context: Context) -> impl Future<Output = Result<(), Failure>> + Send {
+                run_script(self.script, self.label, context)
+            }
+        }
+    };
+}
+
+scripted_kind!(Plain, "plain", concurrency 1, attempts 3);
+scripted_kind!(Wide, "wide", concurrency 2, attempts 3);
+scripted_kind!(Twice, "twice", concurrency 1, attempts 2);
+scripted_kind!(Unregistered, "unregistered", concurrency 1, attempts 3);
+
+fn kinds() -> Kinds {
+    Kinds::new().add::<Plain>().add::<Wide>().add::<Twice>()
+}
+
+fn open(scratch: &Scratch) -> Database {
+    Database::open(&scratch.path().join(db::FILE)).unwrap()
+}
+
+async fn start(database: &Database) -> Jobs {
+    Jobs::recover(database.clone(), kinds())
+        .await
+        .unwrap()
+        .start()
+}
+
+async fn enqueue<J: Job>(database: &Database, job: J) -> JobId {
+    database
+        .write(move |tx| super::enqueue(tx, &job))
+        .await
+        .unwrap()
+}
+
+#[derive(Debug, PartialEq)]
+struct Row {
+    id: JobId,
+    kind: String,
+    state: String,
+    attempts: u32,
+    last_error: Option<String>,
+    failed: bool,
+}
+
+async fn rows(database: &Database) -> Vec<Row> {
+    database
+        .read(|connection| {
+            let mut statement = connection.prepare(
+                "SELECT id, kind, state, attempts, last_error, failed_at IS NOT NULL
+                 FROM jobs ORDER BY id",
+            )?;
+            statement
+                .query_map([], |row| {
+                    Ok(Row {
+                        id: row.get(0)?,
+                        kind: row.get(1)?,
+                        state: row.get(2)?,
+                        attempts: row.get(3)?,
+                        last_error: row.get(4)?,
+                        failed: row.get(5)?,
+                    })
+                })?
+                .collect::<Result<Vec<_>, db::Error>>()
+        })
+        .await
+        .unwrap()
+}
+
+/// The next event, within five seconds.
+async fn next_event(events: &mut broadcast::Receiver<Event>) -> Event {
+    tokio::time::timeout(Duration::from_secs(5), events.recv())
+        .await
+        .expect("an event arrived")
+        .unwrap()
+}
+
+/// Events until one for `id` is `last`, which is returned with the ones for `id` before it.
+async fn events_until(
+    events: &mut broadcast::Receiver<Event>,
+    id: JobId,
+    last: fn(&Happened) -> bool,
+) -> Vec<Happened> {
+    let mut seen = Vec::new();
+    loop {
+        let event = next_event(events).await;
+        if event.id != id {
+            continue;
+        }
+        let done = last(&event.happened);
+        seen.push(event.happened);
+        if done {
+            return seen;
+        }
+    }
+}
+
+fn succeeded(happened: &Happened) -> bool {
+    matches!(happened, Happened::Succeeded)
+}
+
+fn failed(happened: &Happened) -> bool {
+    matches!(happened, Happened::Failed { .. })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_enqueued_in_a_write_that_commits_runs_and_its_row_goes() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let jobs = start(&database).await;
+    let mut events = jobs.subscribe();
+    let mut script = Scripted::new([Step::Succeed]);
+    let id = enqueue(&database, script.job::<Plain>("a")).await;
+    let run = script.next_run().await;
+    assert_eq!((run.label.as_str(), run.id, run.attempt), ("a", id, 1));
+    events_until(&mut events, id, succeeded).await;
+    assert_eq!(rows(&database).await, []);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_enqueued_in_a_write_that_rolls_back_never_runs() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let _jobs = start(&database).await;
+    let mut script = Scripted::new([]);
+    let job: Plain = script.job("rolled back");
+    database
+        .write(move |tx| {
+            super::enqueue(tx, &job)?;
+            Err::<(), _>(db::Error::QueryReturnedNoRows)
+        })
+        .await
+        .unwrap_err();
+    script.no_run_within(Duration::from_millis(300)).await;
+    assert_eq!(rows(&database).await, []);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subscriber_sees_a_job_start_progress_and_succeed_in_order() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let jobs = start(&database).await;
+    let mut events = jobs.subscribe();
+    let script = Scripted::new([Step::Progress(vec![(1, 3), (2, 3), (3, 3)])]);
+    let id = enqueue(&database, script.job::<Plain>("progress")).await;
+    assert_eq!(
+        events_until(&mut events, id, succeeded).await,
+        [
+            Happened::Started { attempt: 1 },
+            Happened::Progress { done: 1, total: 3 },
+            Happened::Progress { done: 2, total: 3 },
+            Happened::Progress { done: 3, total: 3 },
+            Happened::Succeeded,
+        ]
+    );
+    // Every event names the job's kind.
+    let mut more = Scripted::new([Step::Succeed]);
+    enqueue(&database, more.job::<Plain>("kind")).await;
+    more.next_run().await;
+    assert_eq!(next_event(&mut events).await.kind, Plain::KIND);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_retryable_failure_is_retried_after_doubling_delays() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let jobs = start(&database).await;
+    let mut events = jobs.subscribe();
+    let mut script = Scripted::new([
+        Step::Retry("busy"),
+        Step::Retry("still busy"),
+        Step::Succeed,
+    ]);
+    let id = enqueue(&database, script.job::<Plain>("flaky")).await;
+    let first = script.next_run().await;
+    let second = script.next_run().await;
+    let third = script.next_run().await;
+    assert_eq!((first.attempt, second.attempt, third.attempt), (1, 2, 3));
+    let first_retry = Plain::FIRST_RETRY;
+    assert!(
+        second.at - first.at >= first_retry,
+        "{:?}",
+        second.at - first.at
+    );
+    assert!(
+        third.at - second.at >= first_retry * 2,
+        "{:?}",
+        third.at - second.at
+    );
+    let seen = events_until(&mut events, id, succeeded).await;
+    let retried: Vec<_> = seen
+        .iter()
+        .filter_map(|happened| match happened {
+            Happened::Retrying { error, .. } => Some(error.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(retried, ["busy", "still busy"]);
+    assert_eq!(rows(&database).await, []);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_whose_attempts_are_used_is_failed_with_its_last_error() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let jobs = start(&database).await;
+    let mut events = jobs.subscribe();
+    let mut script = Scripted::new([Step::Retry("one"), Step::Retry("two"), Step::Retry("three")]);
+    let id = enqueue(&database, script.job::<Plain>("hopeless")).await;
+    let seen = events_until(&mut events, id, failed).await;
+    assert_eq!(
+        seen.last(),
+        Some(&Happened::Failed {
+            error: "three".into()
+        })
+    );
+    for _ in 0..3 {
+        script.next_run().await;
+    }
+    script.no_run_within(Duration::from_millis(300)).await;
+    assert_eq!(
+        rows(&database).await,
+        [Row {
+            id,
+            kind: "plain".into(),
+            state: "failed".into(),
+            attempts: 3,
+            last_error: Some("three".into()),
+            failed: true,
+        }]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_permanent_failure_is_not_retried() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let jobs = start(&database).await;
+    let mut events = jobs.subscribe();
+    let mut script = Scripted::new([Step::Permanent("not an image")]);
+    let id = enqueue(&database, script.job::<Plain>("broken")).await;
+    events_until(&mut events, id, failed).await;
+    script.next_run().await;
+    script.no_run_within(Duration::from_millis(300)).await;
+    let rows = rows(&database).await;
+    assert_eq!((rows[0].state.as_str(), rows[0].attempts), ("failed", 1));
+    assert_eq!(rows[0].last_error.as_deref(), Some("not an image"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_panic_is_a_retryable_failure_and_the_runner_carries_on() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let jobs = start(&database).await;
+    let mut events = jobs.subscribe();
+    let mut script = Scripted::new([Step::Panic("a bug in a job"), Step::Succeed]);
+    let id = enqueue(&database, script.job::<Plain>("buggy")).await;
+    let seen = events_until(&mut events, id, succeeded).await;
+    assert!(
+        seen.iter().any(|happened| matches!(
+            happened,
+            Happened::Retrying { error, .. } if error.contains("a bug in a job")
+        )),
+        "{seen:?}"
+    );
+    assert_eq!(script.next_run().await.attempt, 1);
+    assert_eq!(script.next_run().await.attempt, 2);
+    let next = enqueue(&database, script.job::<Plain>("after")).await;
+    assert_eq!(script.next_run().await.id, next);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_more_jobs_of_a_kind_run_at_once_than_its_limit() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let _jobs = start(&database).await;
+    let mut wide = Scripted::new(vec![Step::Gate; 5]);
+    let mut narrow = Scripted::new(vec![Step::Gate; 2]);
+    for _ in 0..5 {
+        enqueue(&database, wide.job::<Wide>("wide")).await;
+    }
+    for _ in 0..2 {
+        enqueue(&database, narrow.job::<Plain>("narrow")).await;
+    }
+    // Two of the wide kind and one of the other start, and no more.
+    wide.next_run().await;
+    wide.next_run().await;
+    narrow.next_run().await;
+    wide.no_run_within(Duration::from_millis(200)).await;
+    narrow.no_run_within(Duration::from_millis(1)).await;
+    wide.open_gate();
+    narrow.open_gate();
+    for _ in 0..3 {
+        wide.next_run().await;
+    }
+    narrow.next_run().await;
+    assert_eq!(wide.most_running(), 2);
+    assert_eq!(narrow.most_running(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_cut_off_by_a_crash_runs_again_and_the_attempt_counts() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let jobs = start(&database).await;
+    let mut script = Scripted::new([Step::Hang, Step::Succeed]);
+    let id = enqueue(&database, script.job::<Plain>("cut off")).await;
+    assert_eq!(script.next_run().await.attempt, 1);
+    // Dropped without being stopped, as a crash would leave it.
+    drop(jobs);
+    let rows_after_crash = rows(&database).await;
+    assert_eq!(
+        (
+            rows_after_crash[0].state.as_str(),
+            rows_after_crash[0].attempts
+        ),
+        ("running", 1)
+    );
+    let jobs = start(&database).await;
+    let mut events = jobs.subscribe();
+    let run = script.next_run().await;
+    assert_eq!((run.id, run.attempt), (id, 2));
+    events_until(&mut events, id, succeeded).await;
+    assert_eq!(rows(&database).await, []);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_cut_off_by_as_many_crashes_as_its_attempts_is_failed() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let mut script = Scripted::new([Step::Hang, Step::Hang]);
+    let id = enqueue(&database, script.job::<Twice>("crashes the server")).await;
+    for attempt in 1..=2 {
+        let jobs = start(&database).await;
+        assert_eq!(script.next_run().await.attempt, attempt);
+        drop(jobs);
+    }
+    let _jobs = start(&database).await;
+    script.no_run_within(Duration::from_millis(300)).await;
+    let rows = rows(&database).await;
+    assert_eq!((rows[0].id, rows[0].state.as_str()), (id, "failed"));
+    assert_eq!(rows[0].attempts, 2);
+    assert!(
+        rows[0]
+            .last_error
+            .as_deref()
+            .unwrap()
+            .contains("interrupted"),
+        "{:?}",
+        rows[0].last_error
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_that_finishes_within_the_stop_deadline_completes() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let jobs = start(&database).await;
+    let mut events = jobs.subscribe();
+    let mut script = Scripted::new([Step::Gate]);
+    let id = enqueue(&database, script.job::<Plain>("nearly done")).await;
+    script.next_run().await;
+    let stopping = tokio::spawn(jobs.stop(Duration::from_secs(5)));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!stopping.is_finished(), "the stop did not wait for the job");
+    script.open_gate();
+    stopping.await.unwrap().unwrap();
+    events_until(&mut events, id, succeeded).await;
+    assert_eq!(rows(&database).await, []);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_still_running_at_the_stop_deadline_is_requeued_with_its_attempt_refunded() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let jobs = start(&database).await;
+    let mut events = jobs.subscribe();
+    let mut script = Scripted::new([Step::Hang, Step::Succeed]);
+    let id = enqueue(&database, script.job::<Plain>("long")).await;
+    script.next_run().await;
+    let started = Instant::now();
+    jobs.stop(Duration::from_millis(200)).await.unwrap();
+    assert!(started.elapsed() >= Duration::from_millis(200));
+    assert_eq!(
+        events_until(&mut events, id, |h| matches!(h, Happened::Requeued)).await,
+        [Happened::Started { attempt: 1 }, Happened::Requeued]
+    );
+    let rows_after_stop = rows(&database).await;
+    assert_eq!(
+        (
+            rows_after_stop[0].state.as_str(),
+            rows_after_stop[0].attempts
+        ),
+        ("queued", 0)
+    );
+    let _jobs = start(&database).await;
+    assert_eq!(script.next_run().await.attempt, 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_that_gives_up_when_asked_to_stop_is_requeued_at_once() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let jobs = start(&database).await;
+    let mut script = Scripted::new([Step::StopWhenAsked]);
+    enqueue(&database, script.job::<Plain>("polite")).await;
+    script.next_run().await;
+    let started = Instant::now();
+    jobs.stop(Duration::from_secs(5)).await.unwrap();
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+    let rows = rows(&database).await;
+    assert_eq!((rows[0].state.as_str(), rows[0].attempts), ("queued", 0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_of_a_kind_no_one_registered_is_failed() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let script = Scripted::new([]);
+    // One queued before the start, one after.
+    let before = enqueue(&database, script.job::<Unregistered>("before")).await;
+    let jobs = start(&database).await;
+    let mut events = jobs.subscribe();
+    let after = enqueue(&database, script.job::<Unregistered>("after")).await;
+    // A job of a known kind enqueued after it is worked, so the unknown one was seen.
+    let mut known = Scripted::new([Step::Succeed]);
+    let id = enqueue(&database, known.job::<Plain>("known")).await;
+    known.next_run().await;
+    events_until(&mut events, id, succeeded).await;
+    let rows = rows(&database).await;
+    for (row, id) in rows.iter().zip([before, after]) {
+        assert_eq!((row.id, row.state.as_str()), (id, "failed"), "{row:?}");
+        assert!(
+            row.last_error.as_deref().unwrap().contains("unregistered"),
+            "{row:?}"
+        );
+    }
+}
+
+#[test]
+fn retries_wait_twice_as_long_each_time_up_to_an_hour() {
+    let first = Duration::from_secs(10);
+    assert_eq!(retry_delay(first, 1), Duration::from_secs(10));
+    assert_eq!(retry_delay(first, 2), Duration::from_secs(20));
+    assert_eq!(retry_delay(first, 4), Duration::from_secs(80));
+    assert_eq!(retry_delay(first, 9), Duration::from_secs(2560));
+    assert_eq!(retry_delay(first, 10), Duration::from_secs(3600));
+    assert_eq!(retry_delay(first, u32::MAX), Duration::from_secs(3600));
+}
+
+#[test]
+#[should_panic(expected = "registered twice")]
+fn a_kind_registered_twice_is_a_bug() {
+    let _ = Kinds::new().add::<Plain>().add::<Plain>();
+}

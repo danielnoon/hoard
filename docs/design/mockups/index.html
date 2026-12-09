@@ -332,6 +332,32 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <ol><li>Shown only when closing would quit the app (background running refused) while files are waiting or uploading. With background running allowed, closing just hides the window and the files carry on.</li>
   <li>Keep Open is the default and what Escape does. Stop and Close quits; what the files that were not finished become is the question beside this picture.</li></ol>
 </section>
+<section><h3>GNOME: starting, the first start, and a server that is not running<small>options/r5-start.html</small></h3>
+<div class="pic"><img src="options/r5-start.png" alt="GNOME: starting, the first start, and a server that is not running" loading="lazy"></div>
+<ol><li>The window opens at once with its sidebar and header. If the bundled server needs more than a second, the content says so; the add button and search wait, unavailable.</li>
+  <li>An empty library says how files get in. There is no welcome screen and nothing to set up.</li>
+  <li>The server could not be started: the reason in a sentence, Try Again, and Copy Details, which copies the server's last lines of output for a bug report.</li>
+  <li>The server stopped while the app ran. The app starts it again by itself up to three times; after that this page stays until Start Again. Over a grid already on screen, a banner says the same and the grid stays.</li></ol>
+</section>
+<section><h3>GNOME: Share with Other Devices, and adding a device<small>options/r5-share.html</small></h3>
+<div class="pic"><img src="options/r5-share.png" alt="GNOME: Share with Other Devices, and adding a device" loading="lazy"></div>
+<ol><li>From the main menu: an <code>AdwDialog</code>, 440 px wide, a bottom sheet in a narrow window. Off, the bundled server listens to nothing but this app.</li>
+  <li>On: the server opens its network listener. Turning it off closes the listener at once, without asking; paired devices stay paired and work again when it is back on.</li>
+  <li>Where the library can be reached, with a Copy button. One row for each address the <code>pairing</code> slice decides to offer.</li>
+  <li>A code for one new device of the same user, as a QR code 190 px across. The phone shows who and what it is pairing with before the code is spent.</li>
+  <li>How long the code lasts, counted down by the minute. Copy Link gives the same code as a link, with a toast, “Link copied”. New Code throws this one away. A code that runs out is replaced by itself.</li>
+  <li>When a device has used the code, a toast in the dialog names it and a new code takes the old one's place, so several devices can be added one after another. The list of devices is M3's.</li>
+  <li>If the listener cannot be opened the switch goes back to off and a row under it says why, until the switch is tried again or the dialog is closed.</li></ol>
+</section>
+<section><h3>GNOME: Preferences<small>options/r5-preferences.html</small></h3>
+<div class="pic"><img src="options/r5-preferences.png" alt="GNOME: Preferences" loading="lazy"></div>
+<ol><li>Run in Background, on at first. On: closing the window hides Hoard, the library stays reachable and files go on being added. Off: closing the window quits Hoard and stops the library.</li>
+  <li>Start at Login starts Hoard without a window. It needs Run in Background and is unavailable without it.</li>
+  <li>The bundled server's state: Starting, Running, or Stopped with a Start Again button.</li>
+  <li>Where the library is kept, with a Copy button. It cannot be changed here.</li>
+  <li>Whether the library is shared and at which address; the row opens Share with Other Devices.</li>
+  <li>When the system refuses background running, both switches are off and unavailable and a note says where that is decided and what it means.</li></ol>
+</section>
 </main>
 </body>
 </html>

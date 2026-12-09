@@ -182,6 +182,14 @@ All from the owner, through the question tool. Each is written into
   - A notification when a batch finishes: "Yes, when the window is not in front"; a
     failure gets one too.
   - Typing an unknown name in the Tags field of Add with Options: "It makes the tag".
+- **Round 5, the rest** (2026-12-08; pictures `options/r5-*.png`):
+  - After a device uses the code: "Stays open with a new code"; a toast names the
+    device. The rest of the sharing dialog as drawn.
+  - Hoard's own Run in Background switch: "Yes, on at first". Off, closing the window
+    quits Hoard and stops the library.
+  - A sign in the main window that the library is shared: "No; Background Apps says
+    it" (the Background portal's status line; Preferences shows the address).
+  - Quitting completely: "Ctrl+Q and Background Apps"; no Quit in the main menu.
 - **Pivot, Add with Options** (2026-12-08): "Confirm". Add with Options was the file
   chooser and then a dialog; now its dialog opens first and gathers files and folders
   itself (Files…, Folder…, drop, paste), because the system's chooser cannot pick files
@@ -211,7 +219,7 @@ All from the owner, through the question tool. Each is written into
 
 ## State
 
-2026-12-08: the plan is approved. Rounds 1 to 4 are answered. Both research notes are written
+2026-12-08: the plan is approved. All five rounds are answered. Both research notes are written
 (`design-gnome-research-widgets.md`, `design-gnome-research-conventions.md`). Research (step 1) and round 1 are in progress.
 Read so far: `interaction.md`, `gnome.md`, the mockups README
 and sources, decisions 0010, 0016, 0023 and 0024, issues #7, #8 and #18, and the
@@ -220,7 +228,7 @@ research notes the interaction-model session left
 
 ## Next step
 
-Read the research notes when the subagents finish (`design-gnome-research-widgets.md`
-and `design-gnome-research-conventions.md` in the sessions' shared notes folder), then
-put round 1 (the window) to the owner with the option mockups in
-`docs/design/mockups/options/`.
+Step 7: write `docs/design/gnome-screens.md` from the answers above and the two
+research notes, carry out the three pivots listed above (one decision record), redraw
+the GNOME mockups and draw the new ones, delete `docs/design/mockups/options/`,
+regenerate the gallery and publish it to the owner's review page.

@@ -64,4 +64,6 @@ What this makes easy, what it makes hard, what must be watched.
 | [0020](0020-dependabot-security-updates-on.md) | Dependabot security updates are on as well as version updates | Accepted |
 | [0021](0021-the-http-contract.md) | The HTTP trait's contract, and a suite any implementation can run | Accepted |
 | [0022](0022-whitespace-may-follow-a-negation.md) | In a query, whitespace may follow a negation's `-` | Accepted |
+| [0023](0023-mockups-are-html-rendered-to-png.md) | Mockups are HTML and CSS, rendered to PNG beside their sources | Accepted |
+| [0024](0024-gnome-m2-gains-search-and-sharing.md) | The GNOME app of M2 has text search and a small sharing dialog | Accepted |
 | [0025](0025-an-empty-quoted-tag-is-dropped.md) | An empty quoted tag is dropped from a query, not refused | Accepted |

@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hoard mockups</title>
+<meta name="claude:search" content="Gallery of the design mockups of Hoard, a self-hosted collection manager: its GNOME desktop app and its Android app. Each screen is a picture with a numbered legend beneath it. Generated from the mockup files by render.py.">
+<style>
+:root { --bg: #f4f3f1; --card: #fff; --ink: #1f1e24; --dim: #5f5d68; --line: #d9d7d2; --mark: #d6006e; color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #17171a; --card: #222226; --ink: #ececf0; --dim: #a3a1ad; --line: #38383e; --mark: #ff5fa8; color-scheme: dark; } }
+:root[data-theme="dark"] { --bg: #17171a; --card: #222226; --ink: #ececf0; --dim: #a3a1ad; --line: #38383e; --mark: #ff5fa8; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 "Adwaita Sans", Inter, system-ui, sans-serif; }
+main { max-width: 1320px; margin: 0 auto; padding: 24px 16px 64px; }
+h1 { font-size: 28px; margin: 0 0 4px; } h1 + p { color: var(--dim); margin: 0 0 8px; max-width: 65ch; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 40px 0 12px; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+nav { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 14px; margin-top: 12px; }
+a { color: inherit; }
+section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; margin: 0 0 20px; overflow: hidden; }
+section h3 { font-size: 18px; margin: 0; padding: 14px 18px 0; } section h3 small { font-weight: 400; color: var(--dim); font-size: 13px; margin-left: 8px; }
+section .pic { overflow-x: auto; padding: 12px 18px; } section img { display: block; max-width: 100%; height: auto; border-radius: 6px; }
+section.phone img { max-width: min(100%, 380px); }
+section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li { margin: 3px 0; } section li::marker { color: var(--mark); font-weight: 700; }
+</style>
+</head>
+<body>
+<main>
+<h1>Hoard mockups</h1>
+<p>Every mockup in <code>docs/design/mockups/</code>, as rendered. The numbers on a picture are callouts, not part of the screen; the list under it says what each marks. What the screens do is written in <code>docs/design/interaction.md</code>.</p>
+
+<nav>
+<a href="#map">The whole of v1</a>
+<a href="#gnome">GNOME</a>
+<a href="#android">Android</a>
+</nav>
+<h2 id="map">The whole of v1</h2>
+<section><h3>Map: the GNOME app, every area of v1<small>map/gnome.html</small></h3>
+<div class="pic"><img src="map/gnome.png" alt="Map: the GNOME app, every area of v1" loading="lazy"></div>
+<ol><li>One window. Everything is reached from it; nothing but dialogs opens over it.</li>
+  <li>A search belongs to the place it was started in and can be widened to everywhere. It is a grid like any other.</li>
+  <li>A place and a search differ only in what fills the grid. Both lead to the same viewer.</li>
+  <li>The viewer replaces the grid and the sidebar in the same window and returns to the grid at the item last shown.</li>
+  <li>One details pane for the life of the app: beside the viewer in M2, beside the grid as well and editable from M3.</li>
+  <li>Pulled into M2 so that the Android app has something to pair with (owner, 2026-12-08).</li></ol>
+</section>
+<section><h3>Map: the Android app, every area of v1<small>map/android.html</small></h3>
+<div class="pic"><img src="map/android.png" alt="Map: the Android app, every area of v1" loading="lazy"></div>
+<ol><li>Pairing is the whole app until it has succeeded once.</li>
+  <li>Four top-level places, one tap apart. Going into a collection or tag keeps the bar; search and the viewer cover it.</li>
+  <li>Everything that is not items lives behind the avatar.</li>
+  <li>The viewer is a screen of its own; back returns to the grid at the item last shown.</li></ol>
+</section>
+<h2 id="gnome">GNOME</h2>
+<section><h3>GNOME: the library window, All<small>gnome/library.html</small></h3>
+<div class="pic"><img src="gnome/library.png" alt="GNOME: the library window, All" loading="lazy"></div>
+<ol><li>Places that every library has: All (everything not in the Trash), Inbox (with its count), Tags, Trash. The Trash arrives in M3, with the action that fills it.</li>
+  <li>The library's top-level collections. Regular and smart ones differ by icon. What is inside a collection is reached in the content area, not here.</li>
+  <li>Main menu: Share with Other Devices, Preferences, Keyboard Shortcuts, About Hoard.</li>
+  <li>Add files: a click opens the file chooser and what is picked goes straight in. The arrow opens a short menu with Add with Options.</li>
+  <li>Search, always visible. Typing anywhere in the grid starts a search.</li>
+  <li>View options: sort order and tile size. The app uses the stock icon <code>view-sort-descending-symbolic</code>.</li>
+  <li>A picture is shown whole inside its square, as far as twice as wide as it is tall or the other way round; a longer one is cut to that from its middle. A badge on a tile says what is not a still image: a video's or a sound's length, a page count, an animation.</li>
+  <li>A click opens the item. The gaps between tiles are wide enough to start a rubber band in.</li></ol>
+</section>
+<section><h3>GNOME: inside a collection<small>gnome/collection.html</small></h3>
+<div class="pic"><img src="gnome/collection.png" alt="GNOME: inside a collection" loading="lazy"></div>
+<ol><li>The sidebar keeps the top-level collection selected while the content goes deeper.</li>
+  <li>The path to this place. Each part is a button; the parent is one click or Alt+Up away. Back and forward (Alt+Left, Alt+Right) walk the places visited.</li>
+  <li>What is inside comes first, as folder tiles: child collections, regular or smart. Tags work the same way: a tag opens to its child tags, then the items that carry it.</li>
+  <li>Then the items directly in this collection, in its own order.</li>
+  <li>When the library changes while this grid is scrolled down, nothing moves; this appears instead, and a click reloads the place and goes to the top. Scrolled to the top, new items simply appear.</li></ol>
+</section>
+<section><h3>GNOME: search results<small>gnome/search.html</small></h3>
+<div class="pic"><img src="gnome/search.png" alt="GNOME: search results" loading="lazy"></div>
+<ol><li>The query, as text. It stays here while its results are shown and can be edited at any time. Escape or the clear button ends the search and returns to the place it started from.</li>
+  <li>Scope, shown when the search started inside a place: that place and everything beneath it, or the whole library (Ctrl+F and Ctrl+Shift+F).</li>
+  <li>A search result is always a flat grid: no folder tiles.</li>
+  <li>Sort order, chosen in the view options, outside the query; the line above the grid says which is in force.</li></ol>
+</section>
+<section><h3>GNOME: typing a search<small>gnome/search-typing.html</small></h3>
+<div class="pic"><img src="gnome/search-typing.png" alt="GNOME: typing a search" loading="lazy"></div>
+<ol><li>Ctrl+F, or simply typing while the grid has focus, puts the cursor here.</li>
+  <li>Suggestions for the word at the cursor: tags by name or alias, and field names where one fits. Up and Down choose, Tab completes.</li>
+  <li>The grid follows the query as it is typed, after a short pause, and keeps the last result while the query is incomplete or wrong. A mistake is underlined in the entry with its reason beneath; nothing pops up.</li></ol>
+</section>
+<section><h3>GNOME: the grid when there is nothing, or trouble<small>gnome/grid-states.html</small></h3>
+<div class="pic"><img src="gnome/grid-states.png" alt="GNOME: the grid when there is nothing, or trouble" loading="lazy"></div>
+<ol><li>An empty library, on first run. The whole window is a drop target.</li>
+  <li>Loading a place: the grid takes its size from the item count as soon as that is known, and shows empty tiles. A spinner appears only if the count itself takes more than a second.</li>
+  <li>Tiles fill in as thumbnails arrive, the ones on screen first. Scrolling or jumping anywhere shows empty tiles at once and fills them the same way.</li>
+  <li>A search with no matches. Inside a place, it offers the whole library.</li>
+  <li>An empty collection, tag, Inbox or Trash says so in its own words.</li>
+  <li>The bundled server stopped and could not be restarted by itself. For a library on another machine this reads "Can't Reach" with Try Again. If the connection drops while a grid is shown, the grid stays, with a banner across its top until it is back.</li></ol>
+</section>
+<section><h3>GNOME: view options<small>gnome/view-options.html</small></h3>
+<div class="pic"><img src="gnome/view-options.png" alt="GNOME: view options" loading="lazy"></div>
+<ol><li>Sort field. The list is the sortable fields; these are examples until the item model fixes them. A regular collection adds "Collection order" and starts on it.</li>
+  <li>Direction, worded for the field chosen. Random has "Shuffle again" here.</li>
+  <li>Tile size, three steps (Ctrl+Plus, Ctrl+Minus). The choice of sort belongs to the place; tile size belongs to the window.</li></ol>
+</section>
+<section><h3>GNOME: viewing an image<small>gnome/viewer-image.html</small></h3>
+<div class="pic"><img src="gnome/viewer-image.png" alt="GNOME: viewing an image" loading="lazy"></div>
+<ol><li>Back to the grid, which is scrolled to this item. Escape does the same.</li>
+  <li>The item's title, or its file name when it has none, and its position in the place or search it was opened from.</li>
+  <li>Details: a side pane with the item's fields, tags and files (F9).</li>
+  <li>Item menu. In M2 it holds little: Copy, Open the original in another app, Fullscreen.</li>
+  <li>Previous and next, through the whole result (Left and Right arrows). The controls and the header fade away while the pointer rests and return when it moves.</li>
+  <li>Fullscreen (F11) and zoom. Ctrl+scroll or pinch zooms at the pointer, dragging pans, double-click switches between fit and full size.</li></ol>
+</section>
+<section><h3>GNOME: the viewer with details open<small>gnome/viewer-details.html</small></h3>
+<div class="pic"><img src="gnome/viewer-details.png" alt="GNOME: the viewer with details open" loading="lazy"></div>
+<ol><li>F9 or this button opens and closes the pane. It stays as it was left, from item to item and from one session to the next.</li>
+  <li>Title and description.</li>
+  <li>Tags and collections. A click on one goes to that place. In M2 the pane only shows; from M3 it is where tags and fields are edited, and each edit saves itself.</li>
+  <li>Fields and the item's files: pages, versions and attachments when there is more than one.</li>
+  <li>Previous and next keep the pane open, so going through a run of items never closes it.</li></ol>
+</section>
+<section><h3>GNOME: playing a video<small>gnome/viewer-video.html</small></h3>
+<div class="pic"><img src="gnome/viewer-video.png" alt="GNOME: playing a video" loading="lazy"></div>
+<ol><li>Play and pause (Space). A video starts playing when it is opened.</li>
+  <li>Seek by dragging; Left and Right jump ten seconds, so previous and next item are Page Up and Page Down here, and the buttons at the sides.</li>
+  <li>Volume (Up, Down, M to mute).</li>
+  <li>Subtitles, shown when the item has subtitle attachments or tracks; then playback speed and audio track; then fullscreen (F or F11).</li>
+  <li>A click on the picture plays or pauses, a double-click toggles fullscreen. Controls, header and pointer hide after a few seconds of stillness while playing.</li></ol>
+</section>
+<section><h3>GNOME: playing a sound<small>gnome/viewer-audio.html</small></h3>
+<div class="pic"><img src="gnome/viewer-audio.png" alt="GNOME: playing a sound" loading="lazy"></div>
+<ol><li>A sound shows its cover attachment when it has one, otherwise this placeholder, with its title and description.</li>
+  <li>The same controls and keys as video, without subtitles. Playback stops when the viewer moves to another item or closes.</li></ol>
+</section>
+<section><h3>GNOME: the viewer while loading, or when it cannot show an item<small>gnome/viewer-states.html</small></h3>
+<div class="pic"><img src="gnome/viewer-states.png" alt="GNOME: the viewer while loading, or when it cannot show an item" loading="lazy"></div>
+<ol><li>Opening: the grid's thumbnail is shown at once, enlarged, and the full picture or the first video frame replaces it. A spinner appears over it only after a second of waiting.</li>
+  <li>A file this computer cannot decode. The viewer says which format, and offers the original to another app. Previous and next still work. A file of no first-class kind shows its icon, name and size here the same way.</li>
+  <li>A file that failed to load. An item that was deleted elsewhere while open says so and offers the next one.</li></ol>
+</section>
+<section><h3>GNOME: the add button<small>gnome/add-menu.html</small></h3>
+<div class="pic"><img src="gnome/add-menu.png" alt="GNOME: the add button" loading="lazy"></div>
+<ol><li>A click on the plus opens the file chooser; what is picked starts uploading at once.</li>
+  <li>The arrow opens this menu. M3 adds Add from an Address and New Collection to it.</li>
+  <li>Add with Options opens the file chooser and then one dialog for tags, collections and several files as one item.</li></ol>
+</section>
+<section><h3>GNOME: dropping files on the window<small>gnome/add-drop.html</small></h3>
+<div class="pic"><img src="gnome/add-drop.png" alt="GNOME: dropping files on the window" loading="lazy"></div>
+<ol><li>Dragging files or folders over any part of the window shows this; dropping adds them at once: they upload and arrive in the Inbox, and dropped while inside a regular collection they join it too. Pasting files or a copied picture (Ctrl+V) does the same. Nothing asks first; tags and other choices are made afterwards, or beforehand with Add with Options. Folders are read through to the files inside them.</li></ol>
+</section>
+<section><h3>GNOME: adding with options<small>gnome/add-dialog.html</small></h3>
+<div class="pic"><img src="gnome/add-dialog.png" alt="GNOME: adding with options" loading="lazy"></div>
+<ol><li>Reached only on request: the add button's arrow, Add with Options, then the file chooser. Cancel (Escape) adds nothing.</li>
+  <li>Add (Enter) starts the uploads and closes the dialog at once; nothing here waits for them.</li>
+  <li>Tags for every file added, with the same completion as search. A name that does not exist yet is created.</li>
+  <li>Collections to file them into. When the dialog is opened inside a regular collection, that collection is already here.</li>
+  <li>Arrives in M3, with the viewer that can page through such an item. Shown only for more than one file. Off, each file becomes its own item.</li></ol>
+</section>
+<section><h3>GNOME: uploads in progress<small>gnome/add-progress.html</small></h3>
+<div class="pic"><img src="gnome/add-progress.png" alt="GNOME: uploads in progress" loading="lazy"></div>
+<ol><li>While anything is being added, the foot of the sidebar shows one line of progress for the whole batch. It goes away when everything has finished without trouble.</li>
+  <li>A click on it opens the list, one row per file, with Cancel All.</li>
+  <li>A file whose bytes the library already holds makes no new item; the collection it was dropped into, and anything chosen in Add with Options, is added to the existing one, and Show opens it.</li>
+  <li>A file that failed says why and can be tried again. Failures keep the line at the foot of the sidebar until they are looked at.</li>
+  <li>New items appear in the Inbox, and in any place being shown that they belong to, as they are committed; a new item's tile is empty until its thumbnail has been made. When a batch finishes, a toast says "12 items added" with a Show button that opens the Inbox.</li></ol>
+</section>
+<section><h3>GNOME: sharing, and adding a device<small>gnome/share.html</small></h3>
+<div class="pic"><img src="gnome/share.png" alt="GNOME: sharing, and adding a device" loading="lazy"></div>
+<ol><li>From the main menu. Off, as a new library starts: the bundled server listens to nothing but this app.</li>
+  <li>On: the server opens its network listener and the row says where. Turning it off closes the listener; paired devices stay paired and work again when it is back on.</li>
+  <li>A code for one new device of the same user, replaced after it is used or when it runs out. The phone shows who and what it is pairing with before it is spent.</li>
+  <li>Copy Link gives the same code as a link, for a device that cannot scan. New Code throws this one away.</li></ol>
+</section>
+<section><h3>GNOME, M3 (coarse): making a collection and filling it<small>gnome/m3-collections.html</small></h3>
+<div class="pic"><img src="gnome/m3-collections.png" alt="GNOME, M3 (coarse): making a collection and filling it" loading="lazy"></div>
+<ol><li>A plus on the Collections heading makes a top-level collection.</li>
+  <li>New Collection in the add button's menu makes one inside the collection being shown, or at the top level from anywhere else. Either way a small dialog asks for the name, and the app then shows the new, empty collection.</li>
+  <li>Items dragged from a grid, one or the whole selection, are filed into the collection they are dropped on: a row here, or a folder tile in the content. They stay where they were as well.</li>
+  <li>The row under the pointer shows it will take the drop. Files dragged in from outside the app and dropped on a collection are added to the library and filed there. A collection dragged onto another is nested in it; dragged between rows it is reordered.</li></ol>
+</section>
+<section><h3>GNOME, M3 (coarse): the tag manager<small>gnome/m3-tags.html</small></h3>
+<div class="pic"><img src="gnome/m3-tags.png" alt="GNOME, M3 (coarse): the tag manager" loading="lazy"></div>
+<ol><li>Manage Tags, from the main menu. It shows the tag tree and nothing else: no items. Shown to those who can create tags.</li>
+  <li>A new tag, at the top level or under the tag selected. Search narrows the tree by name or alias.</li>
+  <li>A tag, its other names, and how many items carry it. A tag nobody uses is seen here and nowhere else.</li>
+  <li>For an admin: Rename, Add Another Name, Merge Into, Delete. Show Items goes to the tag as a place.</li>
+  <li>For an admin: a tag dragged onto another moves under it, with everything beneath it.</li></ol>
+</section>
+<h2 id="android">Android</h2>
+<section class="phone"><h3>Android: pairing with a library<small>android/pairing.html</small></h3>
+<div class="pic"><img src="android/pairing.png" alt="Android: pairing with a library" loading="lazy"></div>
+<ol><li>First run, and "Pair with Another Library" later. The camera permission is asked for when this is tapped, not before.</li>
+  <li>For a link received as text. A pairing link tapped in another app opens Hoard and goes straight to checking it.</li>
+  <li>The scanner reads the code as soon as it is in view; there is no shutter button.</li>
+  <li>Close returns to the first screen. If the camera permission is refused, this screen says so and offers Paste a Link and the system settings.</li>
+  <li>What the code says, before anything is used up: the library's name and address, and who this phone will be. The app has asked the library for this, so if the address is on the local network, Android's own local-network prompt came up before this screen.</li>
+  <li>The name this phone will have in the library's device list, filled in with its model.</li>
+  <li>Pair uses the code. On success the app goes straight to the library.</li></ol>
+</section>
+<section class="phone"><h3>Android: when pairing does not work<small>android/pairing-errors.html</small></h3>
+<div class="pic"><img src="android/pairing-errors.png" alt="Android: when pairing does not work" loading="lazy"></div>
+<ol><li>A code that was used, has expired, or is not a Hoard pairing code. Nothing was paired.</li>
+  <li>No answer from the address in the code, when the app asks the library what the code carries. The code is not used up by this, so Try Again can succeed.</li>
+  <li>The address is local and the local-network permission is missing: Android makes this look like a timeout, so the app checks the permission to tell the two apart.</li></ol>
+</section>
+<section class="phone"><h3>Android: the library, All<small>android/library.html</small></h3>
+<div class="pic"><img src="android/library.png" alt="Android: the library, All" loading="lazy"></div>
+<ol><li>Search, always at the top of the four top-level places. Tapping it opens the full-screen search.</li>
+  <li>You and this library: which library this is, switching to another, pairing with one more, settings.</li>
+  <li>A scroll handle appears while scrolling and can be dragged through the whole library; while dragged it shows where it is.</li>
+  <li>The places every library has, one tap apart. Each keeps where it was. Tapping the one you are in goes to its top level, and there scrolls to the top.</li>
+  <li>A tap opens the item. Pulling down at the top reloads the place. Pictures are shown whole inside their squares, as in the GNOME app.</li></ol>
+</section>
+<section class="phone"><h3>Android: you and your libraries<small>android/account.html</small></h3>
+<div class="pic"><img src="android/account.png" alt="Android: you and your libraries" loading="lazy"></div>
+<ol><li>Who you are in the library being shown, and the name of this device there.</li>
+  <li>The libraries this phone is paired with; the one being shown is ticked. A tap switches, and the app opens that library where it was left.</li>
+  <li>Starts pairing, as on first run.</li>
+  <li>Settings: this device's name, forgetting a library, and from M4 showing sensitive items on this device (when an admin has allowed it), the Trash, devices and administration.</li></ol>
+</section>
+<section class="phone"><h3>Android: collections, and inside one<small>android/collections.html</small></h3>
+<div class="pic"><img src="android/collections.png" alt="Android: collections, and inside one" loading="lazy"></div>
+<ol><li>Collections shows the top-level collections; Tags shows the top-level tags the same way.</li>
+  <li>Back goes up one level, as the system back gesture does. The bar names this place and the one above it.</li>
+  <li>Search here starts inside this place; sort and tile size are in the menu beside it.</li>
+  <li>What is inside comes first, as folder tiles.</li>
+  <li>Then the items directly in this collection.</li>
+  <li>When the library changes while this grid is scrolled down, nothing moves; this appears instead, and a tap reloads the place and goes to the top.</li></ol>
+</section>
+<section class="phone"><h3>Android: search<small>android/search.html</small></h3>
+<div class="pic"><img src="android/search.png" alt="Android: search" loading="lazy"></div>
+<ol><li>The query, as text, in the same language as on the desktop. The search opens over the whole screen with the keyboard up; back closes it.</li>
+  <li>Scope, shown when the search was opened inside a place: that place and everything beneath it, or the whole library.</li>
+  <li>Suggestions for the word at the cursor: tags by name or alias, and field names where one fits. A tap completes the word. With nothing typed, this list is the recent searches.</li>
+  <li>Submitting shows the results as a flat grid under the query. Tapping the query edits it again; back or the clear button returns to where the search started.</li>
+  <li>Scope stays changeable on the results.</li>
+  <li>Sort order.</li>
+  <li>A mistake in the query is underlined, with its reason beneath. While a query is wrong, the last good result stays on screen.</li>
+  <li>A search that matches nothing (drawn here in the same phone to save space; the two do not appear together).</li></ol>
+</section>
+<section class="phone"><h3>Android: the grid when there is nothing, or trouble<small>android/grid-states.html</small></h3>
+<div class="pic"><img src="android/grid-states.png" alt="Android: the grid when there is nothing, or trouble" loading="lazy"></div>
+<ol><li>Loading: the grid takes its length from the item count as soon as that is known and shows empty tiles, which fill in as thumbnails arrive, the ones on screen first.</li>
+  <li>The connection dropped while browsing: what is already on screen stays, with a banner until the library answers again. The app keeps trying by itself.</li>
+  <li>Opening the app when the library cannot be reached. The round button in the search bar still leads to the other paired libraries.</li>
+  <li>An empty library. In M2 the phone cannot add files, so it says where they come from. An empty collection, tag or Inbox says so in its own words.</li></ol>
+</section>
+<section class="phone"><h3>Android: viewing an image, and its details<small>android/viewer-image.html</small></h3>
+<div class="pic"><img src="android/viewer-image.png" alt="Android: viewing an image, and its details" loading="lazy"></div>
+<ol><li>Back to the grid, scrolled to this item. The system back gesture and swiping the picture down do the same.</li>
+  <li>Details. Swiping up on the picture opens them too.</li>
+  <li>Swipe left or right for the next or previous item, through the whole result. Pinch or double-tap to zoom, drag to pan. One tap hides or shows the bars.</li>
+  <li>The picture runs edge to edge under the system bars.</li>
+  <li>Details are a sheet over the picture: title and description, tags, collections, fields, files. Dragging it down, or back, closes it. Swiping the picture sideways still changes item, and the sheet stays open.</li>
+  <li>A tap on a tag or a collection goes to that place. In M2 the sheet only shows; editing arrives with M4.</li></ol>
+</section>
+<section class="phone"><h3>Android: playing a video and a sound<small>android/viewer-media.html</small></h3>
+<div class="pic"><img src="android/viewer-media.png" alt="Android: playing a video and a sound" loading="lazy"></div>
+<ol><li>Play and pause. A video starts playing when it is opened. A tap on the picture shows or hides every control; they hide by themselves while playing.</li>
+  <li>Back and forward ten seconds; a double tap on the left or right half of the picture does the same.</li>
+  <li>Seek by dragging.</li>
+  <li>The menu holds subtitles (when the item has any), playback speed and audio track. Turning the phone turns the video; nothing is locked.</li>
+  <li>A sound shows its cover attachment when it has one, otherwise this placeholder, with its title and description.</li>
+  <li>The same controls. A sound keeps playing with the screen off or the app in the background, as long as its viewer is still the open screen, and stops when the viewer moves on or closes.</li></ol>
+</section>
+<section class="phone"><h3>Android: the viewer while loading, or when it cannot show an item<small>android/viewer-states.html</small></h3>
+<div class="pic"><img src="android/viewer-states.png" alt="Android: the viewer while loading, or when it cannot show an item" loading="lazy"></div>
+<ol><li>Opening: the grid's thumbnail grows into place at once and the full picture or first frame replaces it; a progress ring appears over it only after a second of waiting.</li>
+  <li>A file this phone cannot decode; the screen names the format. Swiping to the next item still works. A file of no first-class kind shows its icon, name and size here.</li>
+  <li>A file that failed to load, with one button to try again.</li></ol>
+</section>
+</main>
+</body>
+</html>

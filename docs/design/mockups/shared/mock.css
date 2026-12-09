@@ -1,0 +1,48 @@
+/* Shared by every mockup: the stage a render is cut from, callouts, placeholder media.
+   Toolkit looks are in adwaita.css and material.css. */
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: #c9c9cf; font-size: 14.5px; line-height: 1.35; }
+
+/* render.py screenshots .stage; everything outside it is notes for the gallery. */
+.stage { display: inline-block; padding: 28px; background: #c9c9cf; }
+.mock { position: relative; overflow: hidden; }
+.notes { font: 14px/1.5 "Adwaita Sans", Inter, sans-serif; color: #222; max-width: 60em; padding: 0 28px 28px 52px; margin: 0; }
+
+/* Callouts: numbered markers that are not part of the screen. Place with inline top/left. */
+.co {
+  position: absolute; z-index: 50; width: 22px; height: 22px; border-radius: 50%;
+  background: #d6006e; color: #fff; font: 700 12px/22px "Adwaita Sans", Inter, sans-serif;
+  text-align: center; box-shadow: 0 0 0 2px #fff, 0 1px 4px rgba(0,0,0,.4);
+  font-style: normal; letter-spacing: 0;
+}
+
+/* Icons: <i data-i="name"></i>, drawn by mock.js as inline SVG in the text colour. */
+i[data-i] { display: inline-flex; width: 16px; height: 16px; flex: none; }
+i[data-i] svg { width: 100%; height: 100%; }
+
+/* Placeholder media. A tile is a square; .ph is the picture inside it. */
+.grid { display: grid; grid-template-columns: repeat(var(--cols, 6), 1fr); gap: var(--gap, 6px); align-content: start; }
+.tile { position: relative; aspect-ratio: 1; border-radius: var(--tile-radius, 9px); overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.tile { background: var(--tile-well, rgba(0,0,6,.05)); }
+.tile .ph { width: auto; height: auto; max-width: 100%; max-height: 100%; border-radius: 4px; }
+.tile.loading .ph, .grid.crop .tile .ph { width: 100%; height: 100%; border-radius: 0; }
+.ph { background: hsl(var(--h) 26% var(--l, 66%)); }
+.tile.loading .ph { background: var(--tile-well, rgba(0,0,6,.07)); }
+.tile.selected { outline: 3px solid var(--accent-bg, #3584e4); outline-offset: -3px; }
+.tile.focus { outline: 2px solid var(--accent-bg, #3584e4); outline-offset: 2px; overflow: visible; }
+.badge {
+  position: absolute; left: 6px; bottom: 6px; display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 7px 2px 5px; border-radius: 99px; background: rgba(0,0,0,.62); color: #fff;
+  font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.badge i[data-i] { width: 12px; height: 12px; }
+.tile.folder { flex-direction: column; gap: 6px; background: var(--folder-bg, rgba(0,0,6,.06)); padding: 10px; text-align: center; font-weight: 600; }
+.tile.folder i[data-i] { width: 44%; height: 44%; opacity: .55; }
+.tile.folder small { font-weight: 400; opacity: .6; }
+.tile.folder span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A stand-in for one large piece of media in a viewer. */
+.media { background: hsl(var(--h, 200) 26% 58%); border-radius: 2px; display: grid; place-items: center; color: rgba(255,255,255,.55); }
+.media > i[data-i] { width: 72px; height: 72px; }

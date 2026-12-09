@@ -30,8 +30,10 @@ design of both apps.
 From [decision 0016](decisions/0016-app-design-before-app-code.md). They hold whatever
 else changes in this list.
 
-- `design-interaction-model` is among the first slices started. No view-model slice
-  (`vm-library`, `vm-item`, `vm-upload-queue`) starts before the owner has approved it.
+- No view-model slice (`vm-shell`, `vm-library`, `core-query-editing`, `vm-item`,
+  `vm-upload-queue`, `vm-libraries`) holds anything that
+  [interaction.md](design/interaction.md#what-each-screen-needs-from-the-core), which
+  the owner approved on 2026-12-08, does not give it.
 - No GNOME slice of M2 starts before `design-gnome` is approved, and no Android slice of
   M2 before `design-android` is approved.
 - A design slice ends in a design document the owner approves, a written interaction
@@ -59,11 +61,13 @@ else changes in this list.
 
 ### Design slices
 
-- [ ] `design-interaction-model` (large): the interaction model both apps share is
+- [x] `design-interaction-model` (large): the interaction model both apps share is
   approved: every area of v1 and how the user moves between them, laid out coarsely;
   in detail, the flows M2 builds; and the format of the mockups and where they are kept.
 - [ ] `design-gnome` (large; after `design-interaction-model`): the basic GNOME app's
-  screens and flows are approved, with mockups. Takes issue #18 as input.
+  screens and flows are approved, with mockups, search and Share with Other Devices
+  among them ([decision 0024](decisions/0024-gnome-m2-gains-search-and-sharing.md)).
+  Takes issue #18 as input.
 - [ ] `design-android` (large; after `design-interaction-model`): the basic Android
   app's screens and flows are approved, with mockups. Takes issue #14 as input.
 
@@ -125,8 +129,9 @@ else changes in this list.
   to SQL with full-text search and sorting, its results fetched by position; a smart
   collection shows its matches.
 - [ ] `pairing` (large; after `auth-principals`): invites and add-a-device codes, single
-  use and consumed atomically; the invite from the command line; the TCP listener that
-  sharing opens. Takes issue #7.
+  use and consumed atomically, and readable before they are used; the invite from the
+  command line; the TCP listener that sharing opens and closes while the server runs;
+  the library's name in the server's information. Takes issue #7.
 - [ ] `event-stream` (large; after `jobs`, `items-api`): each client holds one
   server-sent event stream of job progress and change notices, resumable from the last
   event seen.
@@ -149,20 +154,36 @@ else changes in this list.
   client uploads in bounded chunks, resumes an interrupted upload and commits it. It is
   protocol code that holds nothing a screen shows; the queue around it is
   `vm-upload-queue`.
-- [ ] `vm-library` (large; after `design-interaction-model` is approved,
-  `search-execution`, `media-serving`, `core-events`): the library view-model: query,
-  sort, ranges loaded, following the event stream.
-- [ ] `vm-item` (medium; after `design-interaction-model` is approved, `tags`,
-  `custom-fields`, `core-api-client`): the item view-model: files, tags and fields.
-- [ ] `vm-upload-queue` (medium; after `design-interaction-model` is approved,
-  `core-uploads`): the upload queue view-model.
+- [ ] `vm-shell` (medium; after `collections`, `core-events`): what is true of the
+  whole library: its name, what the user's role can do, the Inbox's count, the
+  top-level collections, and the connection's state; and the per-device store for what
+  is kept between uses.
+- [ ] `vm-library` (large; after `vm-shell`, `core-query-editing`, `search-execution`,
+  `media-serving`): a grid: its place, a search with its scope, the order, the
+  children, ranges loaded with the visible ones first, the last good result kept while
+  a query is not good, and whether the result may have changed.
+- [ ] `core-query-editing` (large; after `query-parser`, `tags`, `custom-fields`,
+  `core-api-client`): a
+  query text is validated with the span and reason of a mistake, an incomplete query is
+  told from a wrong one, and suggestions complete the word at the cursor.
+- [ ] `vm-item` (medium; after `vm-library`, `tags`, `custom-fields`): the viewer and
+  details: the current item of a grid, where its file loads from, its tags,
+  collections, fields and files.
+- [ ] `vm-upload-queue` (medium; after `core-uploads`, `core-events`): the upload
+  list: files and folders accepted with their collection and options, each file's
+  state, the whole's progress, cancel and retry.
+- [ ] `vm-libraries` (medium; after `core-api-client`, `pairing`): the paired libraries
+  and the active one; pairing, with a look at the code before it is used; sharing the
+  bundled library and making an add-a-device code.
 
-The three view-model slices are half of the starting set in
-[core.md](design/core.md#what-lives-in-the-core). What each holds follows the interaction
-model, so they are cut again when it is approved. That cut also places what this one
-leaves unplaced: the list of paired servers and pairing, which M2's apps need; the
-core's query editing (validation, suggestions, text to chips) as far as M2's search
-needs it; selection and the tag editor. Slideshow sequencing comes with M3.
+What each holds is in
+[interaction.md](design/interaction.md#what-each-screen-needs-from-the-core). The
+interaction model also asks things of server slices (`item-model`, `items-api`,
+`ingest-commit`, `derivatives`, `query-parser`, `search-execution`, `pairing`,
+`event-stream`): each reads its row in
+[its table](design/interaction.md#what-this-asks-of-other-slices) when it is planned.
+Selection, the tag editor, text to chips, and slideshow sequencing are M3's, each after
+its design slice.
 
 ### Tooling
 
@@ -185,7 +206,9 @@ Each app is built to its approved design from M1. No GNOME slice starts before
 
 - GNOME: the Flatpak and its CI build
   ([decision 0009](decisions/0009-flatpak-built-in-ci.md)); supervise the bundled
-  server, browse the grid, view images, video and audio, add files.
+  server, browse the grid, search by text, view images, video and audio, add files,
+  share with other devices and add one
+  ([decision 0024](decisions/0024-gnome-m2-gains-search-and-sharing.md)).
 - Android: pair with a server, browse, search, view.
 
 ## M3: GNOME complete
@@ -195,9 +218,9 @@ are built.
 
 Tag editor and tag tree, collections and smart collections, chips builder, selection
 and bulk operations, Inbox and Trash, multi-file items, slideshows, rotate and crop,
-custom fields, users and devices, sharing and pairing, add by URL, export and import,
-wtag import, polish. The server sides of reshaping items, rotate and crop, add by URL,
-export and import, and the wtag importer are built here too.
+custom fields, users and devices, invites and pairing with other libraries, add by URL,
+export and import, wtag import, polish. The server sides of reshaping items, rotate and
+crop, add by URL, export and import, and the wtag importer are built here too.
 
 ## M4: Android parity
 

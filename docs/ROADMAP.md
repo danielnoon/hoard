@@ -122,7 +122,7 @@ each in its own session; how many run at once is the owner's call.
 - [x] `collections` (medium; after `items-api`): nestable regular collections in a
   manual order, and smart collections stored as a query and a sort (`search-execution`
   validates them and shows their matches).
-- [ ] `custom-fields` (medium; after `items-api`): typed fields an admin defines, their
+- [x] `custom-fields` (medium; after `items-api`): typed fields an admin defines, their
   values on items, and field edits as operations, the built-in fields' included.
 - [ ] `trash-purge` (large; after `items-api`, `jobs`, `derivatives`): emptying the
   Trash purges its items and removes the blobs nothing references and their derivatives,

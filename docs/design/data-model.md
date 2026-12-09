@@ -140,7 +140,8 @@ version, and an item's are those of the default version of its first page; size 
 the blob's; page count is counted. Every field a person or the file supplies may be
 empty, and none is needed to add an item: not every library looks the same.
 
-**Keys of the built-in fields** (owner's choice, 2026-12-09): `title`, `description`,
+**Keys of the built-in fields** (owner's choice, 2026-12-09,
+[decision 0040](../decisions/0040-a-custom-date-is-a-moment.md)): `title`, `description`,
 `artist`, `source` (the source URL), `rating`, `date` (the content date), `added`,
 `added_by`, `changed`, `changed_by`, `kind`, `type` (the media type), `size`, `width`,
 `height`, `duration`, `pages` (the page count). Of these, `title`, `description`,

@@ -84,8 +84,19 @@ async fn next(mut held: Held) -> Option<(Result<Event, Infallible>, Held)> {
         match held.subscription.next().await? {
             Next::AccountsChanged => held.recheck = true,
             Next::Event(published) => {
-                if published.hidden && !held.sees_sensitive {
-                    continue;
+                // A hidden notice is decided on who holds the stream now: a switch turned
+                // off, or the device revoked, may have committed before the hub was told.
+                // A stream that does not see sensitive items skips it without a read.
+                if published.hidden {
+                    if !held.sees_sensitive {
+                        continue;
+                    }
+                    if !held.recheck_principal().await {
+                        return None;
+                    }
+                    if !held.sees_sensitive {
+                        continue;
+                    }
                 }
                 let data = serde_json::to_string(&published.event)
                     .expect("an event the server sends serialises");

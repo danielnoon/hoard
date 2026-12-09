@@ -153,40 +153,44 @@ pub async fn change(
     Body(change): Body<ItemStateChange>,
 ) -> Result<StatusCode, ApiFailure> {
     let actor = Actor::from(&principal);
-    let (before, after) = state
-        .database
-        .write(move |tx| {
-            // An item the actor does not see is not found, even when no change is asked.
-            let before = items::state(tx, id, actor)?.ok_or(Error::NotFound)?;
-            // Visibility is decided once, here: an item the caller marks sensitive stops
-            // being visible to them, and the rest of their request still applies.
-            let actor = Actor {
-                sees_sensitive: true,
-                ..actor
-            };
-            if let Some(inbox) = change.inbox {
-                items::set_inbox(tx, id, inbox, actor)?;
-            }
-            if let Some(sensitive) = change.sensitive {
-                items::set_sensitive(tx, id, sensitive, actor)?;
-            }
-            match change.trashed {
-                Some(true) => items::trash(tx, id, actor)?,
-                Some(false) => items::restore(tx, id, actor)?,
-                None => {}
-            }
-            let after = items::state(tx, id, actor)?.expect("the item was there at the start");
-            Ok::<_, Error>((before, after))
-        })
+    let device = principal.device.id;
+    state
+        .write_and_publish(
+            move |tx| {
+                // An item the actor does not see is not found, even when no change is asked.
+                let before = items::state(tx, id, actor)?.ok_or(Error::NotFound)?;
+                // Visibility is decided once, here: an item the caller marks sensitive stops
+                // being visible to them, and the rest of their request still applies.
+                let actor = Actor {
+                    sees_sensitive: true,
+                    ..actor
+                };
+                if let Some(inbox) = change.inbox {
+                    items::set_inbox(tx, id, inbox, actor)?;
+                }
+                if let Some(sensitive) = change.sensitive {
+                    items::set_sensitive(tx, id, sensitive, actor)?;
+                }
+                match change.trashed {
+                    Some(true) => items::trash(tx, id, actor)?,
+                    Some(false) => items::restore(tx, id, actor)?,
+                    None => {}
+                }
+                let after = items::state(tx, id, actor)?.expect("the item was there at the start");
+                Ok::<_, Error>((before, after))
+            },
+            move |events, (before, after)| {
+                if before != after {
+                    events.items_changed(ItemsChange {
+                        items: vec![id],
+                        places: places_of(before, after),
+                        device: Some(device),
+                        hidden: before.sensitive && after.sensitive,
+                    });
+                }
+            },
+        )
         .await?;
-    if before != after {
-        state.events.items_changed(ItemsChange {
-            items: vec![id],
-            places: places_of(&before, &after),
-            device: Some(principal.device.id),
-            hidden: before.sensitive && after.sensitive,
-        });
-    }
     Ok(StatusCode::NO_CONTENT)
 }
 

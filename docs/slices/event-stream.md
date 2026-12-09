@@ -250,31 +250,17 @@ passes; 3 scope matches the plan, the departures in the implementer's report acc
 for (a principal read at the stream's start, a `reset`'s ID, `items::state`,
 `devices::principal`, test constructors); 4 docs compared; 5 review done on Fable: two defects back to the implementer (below); a stream whose client stops reading holds the drain up to `DRAIN_DEADLINE`, which bounds it: documented and filed, not fixed; the rest filed.
 
+Review fixes (implementer, 2026-12-09): 1 `AppState::write_and_publish` runs a write and
+its publish in one spawned task; `PATCH /items/{id}` and every account endpoint that
+calls `accounts_changed` use it (unit test `api::tests::a_write_that_commits_is_published_even_if_its_request_is_dropped`,
+seen failing before the fix). 2 a stream that sees sensitive items re-reads its principal
+before each hidden notice, skipping it if it no longer sees them and ending if the device
+is gone (integration test `a_hidden_notice_is_decided_on_who_holds_the_stream_when_it_is_sent`,
+seen failing before the fix). 3 server.md "Events" says notices may be announced out of
+commit order, that a `reset`'s ID is the latest event's (also in `ServerEvent::Reset`'s
+doc comment and `openapi.json`), and that a stream whose client stopped reading can hold
+a stop up to `DRAIN_DEADLINE`; auth.md follows. `cargo xtask check` passes.
+
 ## Next step
 
-Implementer, fix these, test-first where a test can show it, then run `cargo xtask check`:
-
-1. **A publish is lost when the request is dropped after its write commits.**
-   `Database::write` finishes a write whose caller is dropped, but `items_changed` and
-   `accounts_changed` are called by the handler after the await, so a client that
-   disconnects (or the drain deadline) loses them: a revoked device's stream keeps
-   running, a change goes unannounced. Make the write and its publish one unit that
-   finishes even if the request is dropped: for example a helper that spawns the
-   `database.write(..)` and the publish in one tokio task and awaits its handle, used by
-   `PATCH /items/{id}` and every account endpoint that calls `accounts_changed`. Test
-   it at the level where dropping can be shown (drop the handler's future, or the
-   helper's, after the write has started, and see the publish happen).
-2. **A hidden notice can pass a stream on a stale `sees_sensitive`.** Between the commit
-   that turns a device's opt-in or a user's grant off and the `accounts_changed` signal,
-   a stream can send a `hidden` notice. Before sending any `hidden` event, the stream
-   re-reads its principal (`devices::principal`) and decides on that, ending if it is
-   gone. Only streams that currently see sensitive items pay the read. Test with the
-   hub: publish a hidden notice after the switch is off in the database but before any
-   `accounts_changed`.
-3. Documentation, in server.md "Events": notices are published after their write
-   commits, so two changes may be announced in the other order from their commits (a
-   client must not assume commit order); a `reset` carries the ID of the latest event,
-   which is also that event's ID (say so in `ServerEvent::Reset`'s doc comment too, so a
-   client does not deduplicate on IDs); and a stream whose client has stopped reading is
-   not told to end until hyper polls it, so it can hold a stop up to `DRAIN_DEADLINE`
-   (issue to be filed by the orchestrator).
+Orchestrator: check the review fixes and close the slice (`finish-slice`).

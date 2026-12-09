@@ -44,10 +44,11 @@ pub async fn change(
     Body(change): Body<UserChange>,
 ) -> Result<Json<User>, ApiFailure> {
     let user = state
-        .database
-        .write(move |tx| users::change(tx, id, &change))
+        .write_and_publish(
+            move |tx| users::change(tx, id, &change),
+            |events, _| events.accounts_changed(),
+        )
         .await?;
-    state.events.accounts_changed();
     Ok(Json(user))
 }
 
@@ -68,10 +69,11 @@ pub async fn remove(
     Params(id): Params<i64>,
 ) -> Result<StatusCode, ApiFailure> {
     state
-        .database
-        .write(move |tx| users::remove(tx, id))
+        .write_and_publish(
+            move |tx| users::remove(tx, id),
+            |events, _| events.accounts_changed(),
+        )
         .await?;
-    state.events.accounts_changed();
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -122,9 +124,10 @@ pub async fn revoke_device(
     Params((id, device)): Params<(i64, i64)>,
 ) -> Result<StatusCode, ApiFailure> {
     state
-        .database
-        .write(move |tx| devices::revoke(tx, id, device))
+        .write_and_publish(
+            move |tx| devices::revoke(tx, id, device),
+            |events, _| events.accounts_changed(),
+        )
         .await?;
-    state.events.accounts_changed();
     Ok(StatusCode::NO_CONTENT)
 }

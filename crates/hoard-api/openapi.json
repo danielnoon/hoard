@@ -1570,7 +1570,7 @@
           },
           {
             "type": "object",
-            "description": "Events were missed, or the stream could not resume from the `Last-Event-ID`\nsent: what is shown must be fetched again.",
+            "description": "Events were missed, or the stream could not resume from the `Last-Event-ID`\nsent: what is shown must be fetched again. Its `id` is the latest event's, which\nthe stream may have carried already, so a client does not drop an event for an\nID it has seen.",
             "required": [
               "type"
             ],

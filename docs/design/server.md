@@ -630,28 +630,43 @@ last event seen after a reconnect. Built by `event-stream`; reading it is `core-
   events. A stream with no `Last-Event-ID` starts with live events.
 - **Falling behind.** A stream more than 1024 events behind (a client that does not read)
   gets `reset` and goes on with the events after it.
-- **A reset's ID** is the latest event's when it was sent: the events up to it are what
-  the client's refetch covers, so a stream resumed from it misses nothing after.
+- **A reset's ID** is the latest event's when it was sent, so it is also that event's ID,
+  which the stream may have carried already: a client does not drop an event for an ID
+  it has seen. The events up to it are what the client's refetch covers, so a stream
+  resumed from it misses nothing after.
+- **Order.** A notice is published after its write commits, so two changes committed one
+  after the other may be announced in the other order. A client does not take the order
+  of notices for the order of commits; what it fetches after a notice is as of then.
 - **Who gets what** (owner's choice, 2026-12-09). Every stream gets every event, except
   that a notice about items sensitive both before and after the change goes only to
   streams whose principal sees sensitive items. A notice about an item marked or
   un-marked sensitive goes to every stream, so a grid that loses or gains it hears of it.
   Job events go to every stream.
 - **Who holds a stream** is read again at its start and whenever a user or device changes
-  (`Events::accounts_changed`, called by the account and user endpoints after their write
-  commits), before the next event is sent: a revoked device's stream, or a removed
+  (`Events::accounts_changed`, published by the account and user endpoints once their
+  write commits), before the next event is sent: a revoked device's stream, or a removed
   user's, ends, and the sensitive switches apply to the next notice
-  ([auth.md](auth.md#devices-and-tokens)).
+  ([auth.md](auth.md#devices-and-tokens)). A stream that sees sensitive items also reads
+  it again before each notice for sensitive items, which it sends only if it still sees
+  them and ends if its device is gone: the switch turned off, or the device revoked, may
+  have committed before the hub is told.
 - **Keep-alive.** A stream with nothing to send for 15 seconds (`events::KEEP_ALIVE`)
   carries an SSE comment line, so the client can tell a quiet stream from a dead one
   ([core.md](core.md#the-contract)).
 - **What ends a stream:** its device revoked or its user removed, the database failing
   when the stream reads who holds it, and the server stopping: open streams end the
   moment it is told to stop, so they do not hold the [drain](#command-line), and a stream
-  opened after that ends at once.
-- **Publishing a change.** A handler that changes items calls
-  `state.events.items_changed(ItemsChange { items, places, device, hidden })` after its
-  write has committed, and only when something changed. `places` is the union of
+  opened after that ends at once. A stream whose client has stopped reading learns this
+  only when hyper next polls it, which a full connection does not do, so such a stream
+  can hold a stop up to `DRAIN_DEADLINE`, as any stalled request does.
+- **Publishing a change.** A handler that changes items writes with
+  `state.write_and_publish(write, publish)`, which runs the write and then, once it has
+  committed, `publish` with what the write returned, both in a task of their own, so a
+  request dropped meanwhile (its client gone, or the drain's deadline passed) still has
+  its change announced. Its `publish` calls
+  `events.items_changed(ItemsChange { items, places, device, hidden })`, only when
+  something changed. The account and user endpoints publish `accounts_changed` the same
+  way. `places` is the union of
   `items::State::places` before and after, which says All when not trashed, the Inbox when
   not trashed and in it, the Trash when trashed; `hidden` is whether the items were
   sensitive both before and after. `PATCH /api/items/{id}` does so now; items created
@@ -748,7 +763,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::jobs` | The [jobs](#jobs): the `Job` trait, `enqueue`, `kinds()` (every kind the server works) and the runner, `Jobs` |
 | `hoard_server::events` | The [event hub](#events), `Events`: publishing, the ring, subscriptions, the keep-alive interval. `api::events` serves it as `GET /api/events` |
 | `hoard_server::local_endpoint` | The local socket, the [seam](#listening) |
-| `hoard_server::api` | The routes: one module per resource, each handler beside its OpenAPI annotation, all registered in `api::routes()`; `AppState`, what handlers share, holding the database, the blob store and the event hub; `ApiFailure`, the error a handler returns |
+| `hoard_server::api` | The routes: one module per resource, each handler beside its OpenAPI annotation, all registered in `api::routes()`; `AppState`, what handlers share, holding the database, the blob store and the event hub, with `write_and_publish` for a write whose change is announced; `ApiFailure`, the error a handler returns |
 | `hoard_server::api::boundary` | The middleware every operation passes (not the 404 and 405 fallbacks): makes the principal, checks the operation's declared capability ([auth.md](auth.md#the-boundary)) |
 | `hoard_server::api::extract` | `Body`, `Params` and `Query`, which a handler takes in place of axum's `Json`, `Path` and `Query` so that what does not parse is `invalid_request` |
 | `hoard_server::auth` | Roles and their capabilities, `Peer`, `Principal`, `Token` |

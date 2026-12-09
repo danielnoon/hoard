@@ -420,7 +420,9 @@ pub enum ServerEvent {
         happened: JobHappened,
     },
     /// Events were missed, or the stream could not resume from the `Last-Event-ID`
-    /// sent: what is shown must be fetched again.
+    /// sent: what is shown must be fetched again. Its `id` is the latest event's, which
+    /// the stream may have carried already, so a client does not drop an event for an
+    /// ID it has seen.
     Reset,
     /// An event this build does not know; a newer server sent it. Never sent by a
     /// server.

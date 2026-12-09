@@ -314,6 +314,35 @@ async fn the_sensitive_switches_apply_to_the_next_notice() {
 }
 
 #[tokio::test]
+async fn a_hidden_notice_is_decided_on_who_holds_the_stream_when_it_is_sent() {
+    let server = TestServer::start().await;
+    let sam = server.pair("Sam", Role::Viewer).await;
+    let tablet = server.pair_another(&sam.user, "Tablet").await;
+    let_see_sensitive(&server, &sam).await;
+    show_sensitive(&server, &tablet, true).await;
+    let hidden = server.add_item(ItemSpec::default().sensitive()).await;
+    let plain = server.add_item(ItemSpec::default()).await;
+    let mut phone = server.device(&sam).events(None).await;
+    let mut on_tablet = server.device(&tablet).events(None).await;
+    notice(&server, hidden, true);
+    for stream in [&mut phone, &mut on_tablet] {
+        assert_eq!(stream.data().await, the_notice(hidden));
+    }
+
+    // Committed, and not yet announced to the streams.
+    server
+        .shows_sensitive_unannounced(sam.device.id, false)
+        .await;
+    notice(&server, hidden, true);
+    notice(&server, plain, false);
+    assert_eq!(phone.data().await, the_notice(plain));
+
+    server.revoke_unannounced(&tablet).await;
+    notice(&server, hidden, true);
+    on_tablet.ends().await;
+}
+
+#[tokio::test]
 async fn a_quiet_stream_carries_a_keep_alive_comment() {
     let server = TestServer::with_events(Events::with_keep_alive(Duration::from_millis(100))).await;
     let mut stream = server.events(None).await;

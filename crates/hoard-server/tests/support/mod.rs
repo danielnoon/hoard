@@ -125,6 +125,35 @@ impl TestServer {
         EventStream::new(response.map(axum::body::Body::new))
     }
 
+    /// Turns sensitive items on or off for a device in the database alone, telling no
+    /// event stream, as a write whose announcement has not come yet.
+    pub async fn shows_sensitive_unannounced(&self, device: i64, shows: bool) {
+        self.state
+            .database
+            .write(move |tx| {
+                devices::change(
+                    tx,
+                    device,
+                    &hoard_api::DeviceChange {
+                        shows_sensitive: Some(shows),
+                        ..hoard_api::DeviceChange::default()
+                    },
+                )
+            })
+            .await
+            .expect("the write works");
+    }
+
+    /// Revokes a device in the database alone, telling no event stream.
+    pub async fn revoke_unannounced(&self, paired: &Paired) {
+        let (user, device) = (paired.user.id, paired.device.id);
+        self.state
+            .database
+            .write(move |tx| devices::revoke(tx, user, device))
+            .await
+            .expect("the write works");
+    }
+
     /// The server's event hub, the one its handlers publish to.
     pub fn hub(&self) -> Events {
         self.state.events.clone()

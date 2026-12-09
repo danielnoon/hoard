@@ -62,10 +62,12 @@ revoke any device.
   again, by its device's ID (`accounts::devices::principal`), when it starts and whenever
   a user or device changes, before it sends its next event. The endpoints that change or
   remove a user, revoke a device or change the asking device say so
-  (`Events::accounts_changed`) once their write commits. A revoked device's stream and a
-  removed user's streams end, and a change to the grant or the device's switch applies
-  to the next notice (owner's choice, 2026-12-09;
-  [server.md](server.md#events)).
+  (`Events::accounts_changed`) once their write commits, even if the request is dropped
+  meanwhile. A revoked device's stream and a removed user's streams end, and a change to
+  the grant or the device's switch applies to the next notice (owner's choice,
+  2026-12-09). A stream that sees sensitive items also reads its principal again before
+  each notice for sensitive items, so one that reaches it before the hub is told of a
+  change is decided on the database as it is ([server.md](server.md#events)).
 - `last_seen_at` is set by any request that authenticates as the device, a refused one
   included, when it is a minute old or more, so a request does not cost a write each
   time; "last seen" is to the minute. The write happens beside the request, not before

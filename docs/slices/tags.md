@@ -345,6 +345,15 @@ Approved by the owner, 2026-12-09. Built, and `cargo xtask check` passes: schema
 `PATCH /api/items/{id}/tags`, unit and integration tests (`tests/tags.rs`), the
 regenerated OpenAPI document and the design files.
 
+Finish-slice: 1 acceptance checks shown by the orchestrator's own check run (17
+integration tests in `tests/tags.rs`, the `tags` and `items::grid` unit tests); for "Not
+verified": tagging with a new name by a role with `edit_items` but not
+`create_tags_and_collections`, and tagging a trashed item without `triage`, are not
+testable over HTTP (no role has those combinations; the first is unit-tested). 2
+`cargo xtask check` passes. 3 scope matches the plan file for file. 4 design files
+compared; server.md's "owner's choice" for the tag grid's temporary B-tree is to read
+"accepted with the slice's plan". 5 review running on Opus.
+
 ## Next step
 
-The orchestrator checks and reviews the diff.
+Sort the review's findings: defects to the implementer, the rest to issues.

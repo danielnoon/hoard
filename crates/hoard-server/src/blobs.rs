@@ -149,7 +149,9 @@ impl std::error::Error for OpenError {
 pub enum Error {
     Io(io::Error),
     /// The range starts after it ends or ends after the blob does.
-    RangeNotSatisfiable { size: u64 },
+    RangeNotSatisfiable {
+        size: u64,
+    },
 }
 
 impl fmt::Display for Error {
@@ -475,7 +477,10 @@ impl AsyncWrite for BlobWriter {
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
         let this = &mut *self;
-        let file = this.file.as_mut().expect("a writer is not used once finished");
+        let file = this
+            .file
+            .as_mut()
+            .expect("a writer is not used once finished");
         let written = Pin::new(file).poll_write(cx, buf);
         if let Poll::Ready(Ok(n)) = &written {
             this.hasher.update(&buf[..*n]);
@@ -485,12 +490,18 @@ impl AsyncWrite for BlobWriter {
     }
 
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        let file = self.file.as_mut().expect("a writer is not used once finished");
+        let file = self
+            .file
+            .as_mut()
+            .expect("a writer is not used once finished");
         Pin::new(file).poll_flush(cx)
     }
 
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        let file = self.file.as_mut().expect("a writer is not used once finished");
+        let file = self
+            .file
+            .as_mut()
+            .expect("a writer is not used once finished");
         Pin::new(file).poll_shutdown(cx)
     }
 }
@@ -721,7 +732,11 @@ mod tests {
         let stored = rt.block_on(store_chunks(&store, b"finished before the crash", 5));
         // A write that was cut off, and one that was complete but never moved into place.
         fs::write(scratch.path().join("blobs/tmp/0"), b"half").unwrap();
-        fs::write(scratch.path().join("blobs/tmp/1"), b"finished before the crash").unwrap();
+        fs::write(
+            scratch.path().join("blobs/tmp/1"),
+            b"finished before the crash",
+        )
+        .unwrap();
         drop(store);
 
         let store = BlobStore::open(scratch.path()).unwrap();
@@ -916,13 +931,7 @@ mod tests {
     #[tokio::test]
     async fn an_unknown_id_is_not_there() {
         let (_scratch, store) = store();
-        assert!(
-            store
-                .read(&BlobId::of(b"nothing"))
-                .await
-                .unwrap()
-                .is_none()
-        );
+        assert!(store.read(&BlobId::of(b"nothing")).await.unwrap().is_none());
     }
 
     // Ranges
@@ -980,7 +989,10 @@ mod tests {
         let backwards = 60..50;
         let reader = store.read(&id).await.unwrap().unwrap();
         let error = reader.range(backwards).await.unwrap_err();
-        assert!(matches!(error, Error::RangeNotSatisfiable { .. }), "{error:?}");
+        assert!(
+            matches!(error, Error::RangeNotSatisfiable { .. }),
+            "{error:?}"
+        );
     }
 
     // Adopting

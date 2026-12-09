@@ -193,8 +193,40 @@ finish-slice (orchestrator, 2026-12-09):
    without a frame count is an animation; existing ingest tests wait for the probe.
 4. Documentation: server.md, data-model.md, tooling.md, core.md, dependencies.md,
    decision 0045 compared and matching.
-5. Review: running (Opus).
+5. Review (Opus, one pass): six defects, all to fix; nothing filed or dropped. The
+   reviewer's experiments are in `/tmp/claude-1000/s/585044954533/scratchpad/review-probe/`.
+   - D1. A one-frame AVIF (and HEIC, through the same demuxer) is reported by ffprobe
+     8.1.2 as format `mov,mp4,m4a,3gp,3g2,mj2`, codec av1, so `video_kind` makes it
+     `video` and `media_type` `video/mp4`; EXIF is then not read. An ICO (format `ico`)
+     is `video` too. Fix (the plan's table was incomplete; orchestrator's correction):
+     in the mov format, the format tag `major_brand` decides first: `avif` is `image`
+     `image/avif`; `avis` is `animation` `image/avif`; `heic`, `heix`, `heim`, `heis`
+     are `image` `image/heic`; `mif1` is `image` `image/heif`; `msf1`, `hevc` are
+     `animation` `image/heif-sequence`. The format `ico` is `image`,
+     `image/vnd.microsoft.icon`. Unit tests from JSON as ffprobe writes it (the reviewer's
+     AVIF and ICO reports), and a `tests/probe.rs` case for an AVIF made with ffmpeg.
+   - D2. An animated WebP is `webp_pipe`, codec webp, width and height 0, no `nb_frames`
+     in ffprobe 8.1.2, so it is never an animation. Fix: for a `webp_pipe` file, read the
+     file's first 30 bytes: `RIFF....WEBPVP8X` with the animation flag (0x02 in the byte
+     at offset 20) is `animation`, its width and height the VP8X canvas (24-bit
+     little-endian at offsets 24 and 27, plus one each). A unit test on bytes; an
+     integration case for a 3-frame WebP made with ffmpeg (`-c:v libwebp -loop 0`) if the
+     container's ffmpeg can make one. APNG: ffprobe gives no frame count, and its `apng`
+     demuxer is used only for animated PNG, so `apng` is always `animation`; correct
+     server.md's sentence that says a one-frame apng is an image.
+   - D3. The `ogg` row gives `audio/ogg` even when the file has a video stream. Fix:
+     `video/ogg` when the kind is video, `audio/ogg` otherwise, as the mov row does.
+   - D4. The version update matches `versions.id` alone; a rowid reused after a hard
+     delete would let a late probe write onto another item's version. Fix: scope the
+     update to the item (`AND page_id IN (SELECT id FROM pages WHERE item_id = ?)`).
+   - D5. The write commits even if the job is aborted at the stop deadline, but the
+     event is published after the await, so it can be lost (the rerun changes nothing
+     and publishes nothing). Fix: run the write and the publish together in a task of
+     their own (`tokio::spawn`), as `AppState::write_and_publish` does for requests, and
+     await it.
+   - D6. A present but unparseable `DateTimeOriginal` returns no date without trying
+     `DateTimeDigitized`. Fix: fall back when the first does not parse. A unit test.
 
 ## Next step
 
-The orchestrator sorts the review's findings (finish-slice step 5), then closes the slice.
+The implementer fixes D1 to D6 above, brings server.md's probing bullets to match, runs `cargo xtask check` and reports; the orchestrator then reruns the check and closes the slice.

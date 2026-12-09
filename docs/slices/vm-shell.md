@@ -193,8 +193,8 @@ mapping from capabilities; the core checking a collection's name before sending 
 
 ## State
 
-Planned, awaiting the owner's approval.
+Approved by the owner, 2026-12-09.
 
 ## Next step
 
-The owner approves the plan; then dispatch the implementer with this file.
+The implementer builds the plan from step 1.

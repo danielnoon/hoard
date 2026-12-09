@@ -735,6 +735,192 @@
         ]
       }
     },
+    "/api/fields": {
+      "get": {
+        "tags": [
+          "fields"
+        ],
+        "summary": "Every custom field, by lowercase name, with its key, type and choices.",
+        "operationId": "list_fields",
+        "responses": {
+          "200": {
+            "description": "The fields",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Field"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "view"
+            ]
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "fields"
+        ],
+        "summary": "Defines a field: a key, a name and a type, and for a single choice its choices.",
+        "operationId": "define_field",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewField"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Field"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "define_fields"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/fields/{id}": {
+      "delete": {
+        "tags": [
+          "fields"
+        ],
+        "summary": "Deletes a field and every item's value for it.",
+        "operationId": "delete_field",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The field",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/FieldId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The field is deleted"
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "define_fields"
+            ]
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "fields"
+        ],
+        "summary": "Renames a field, changes its key, changes its type while no item has a value for it\n(`in_use` otherwise), and adds, renames and removes choices, all or none. Choices are\nremoved, renamed, then added, then the name, the key and the type change. Renaming a\nchoice changes what every item using it reads; removing one an item uses is `in_use`.",
+        "operationId": "change_field",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The field",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/FieldId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FieldChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Field"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "define_fields"
+            ]
+          }
+        ]
+      }
+    },
     "/api/invites": {
       "post": {
         "tags": [
@@ -788,7 +974,7 @@
         "tags": [
           "items"
         ],
-        "summary": "One item with its pages, versions, attachments, fields and state. An item that is\nsensitive, for a caller who does not see sensitive items, or trashed, for one who may\nnot triage, is not found.",
+        "summary": "One item with its pages, versions, attachments, custom field values and state. An item that is\nsensitive, for a caller who does not see sensitive items, or trashed, for one who may\nnot triage, is not found.",
         "operationId": "get",
         "parameters": [
           {
@@ -877,6 +1063,58 @@
           {
             "device": [
               "triage"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/items/{id}/fields": {
+      "patch": {
+        "tags": [
+          "items"
+        ],
+        "summary": "Sets and clears fields of an item, built-in and custom, each named by its key, all or\nnone: `clear` first, then `set`. The built-in keys that may be edited are `title`,\n`description`, `artist`, `source`, `rating` and `date`. A key may appear once. An empty\nstring clears a text, title, description or artist value. A change that changes\nsomething sets the item's changed date and is told to every event stream that may see\nthe item.",
+        "operationId": "change_item_fields",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The item",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ItemId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemFieldsChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The item's fields are changed"
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "edit_items"
             ]
           }
         ]
@@ -2408,6 +2646,27 @@
           "own_account"
         ]
       },
+      "Choice": {
+        "type": "object",
+        "description": "One choice of a single-choice field.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/ChoiceId"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "ChoiceId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "A choice's ID, unique across fields. Never given again once the choice is gone."
+      },
       "CodeContents": {
         "type": "object",
         "description": "What a pairing code carries, which `POST /api/codes/read` returns without using the\ncode.",
@@ -2868,10 +3127,132 @@
           "not_sharing",
           "offset_mismatch",
           "upload_expired",
+          "in_use",
           "upload_too_large",
           "unsupported_media_type",
           "unsupported_version"
         ]
+      },
+      "Field": {
+        "type": "object",
+        "description": "A custom field an admin defined.",
+        "required": [
+          "id",
+          "key",
+          "name",
+          "type",
+          "choices"
+        ],
+        "properties": {
+          "choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Choice"
+            },
+            "description": "In the order given; empty unless the field is a single choice."
+          },
+          "id": {
+            "$ref": "#/components/schemas/FieldId"
+          },
+          "key": {
+            "type": "string",
+            "description": "What a query writes to name the field; unique ignoring case."
+          },
+          "name": {
+            "type": "string",
+            "description": "What people read; unique ignoring case."
+          },
+          "type": {
+            "$ref": "#/components/schemas/FieldType"
+          }
+        }
+      },
+      "FieldChange": {
+        "type": "object",
+        "description": "What `PATCH /api/fields/{id}` changes. All are applied or none: choices are removed,\nrenamed, then added, then the name, the key and the type change.",
+        "properties": {
+          "add_choices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Choices to add, after those the field has."
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "remove_choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChoiceId"
+            },
+            "description": "Choices to remove; refused (`in_use`) while an item uses one."
+          },
+          "rename_choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Choice"
+            },
+            "description": "Choices to rename, by ID; every item using one reads the new name."
+          },
+          "type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldType",
+                "description": "A type that differs is refused (`in_use`) while any item has a value for the field."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "FieldId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "A custom field's ID. Never given again once the field is gone."
+      },
+      "FieldType": {
+        "type": "string",
+        "description": "What a custom field's values are.",
+        "enum": [
+          "text",
+          "number",
+          "date",
+          "url",
+          "choice",
+          "yes_no"
+        ]
+      },
+      "FieldValue": {
+        "oneOf": [
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "integer",
+            "format": "int64"
+          },
+          {
+            "type": "number",
+            "format": "double"
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "description": "A field's value in JSON: a string (text, a URL, a choice's name), a number, an\ninteger (a date's milliseconds, the rating) or a boolean (yes/no)."
       },
       "GridItem": {
         "type": "object",
@@ -3006,6 +3387,7 @@
           "changed_at",
           "tags",
           "collections",
+          "fields",
           "pages",
           "attachments"
         ],
@@ -3067,6 +3449,13 @@
               "string",
               "null"
             ]
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemField"
+            },
+            "description": "The custom fields the item has a value for, ordered by the field's lowercase name."
           },
           "id": {
             "$ref": "#/components/schemas/ItemId"
@@ -3130,6 +3519,43 @@
             "description": "When the item went to the Trash; null if it is not there."
           }
         }
+      },
+      "ItemField": {
+        "type": "object",
+        "description": "A field of an item, named by its key, with the item's value.",
+        "required": [
+          "key",
+          "value"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/FieldValue"
+          }
+        }
+      },
+      "ItemFieldsChange": {
+        "type": "object",
+        "description": "What `PATCH /api/items/{id}/fields` changes: `clear` is applied, then `set`, and both\nor neither.",
+        "properties": {
+          "clear": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Keys whose values are emptied."
+          },
+          "set": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemField"
+            },
+            "description": "Values to set, by key: a built-in key from `EDITABLE_KEYS` or a custom field's.\nA key at most once in `set` and `clear` together."
+          }
+        },
+        "additionalProperties": false
       },
       "ItemId": {
         "type": "string",
@@ -3411,6 +3837,36 @@
                 "type": "null"
               }
             ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "NewField": {
+        "type": "object",
+        "description": "What `POST /api/fields` defines.",
+        "required": [
+          "key",
+          "name",
+          "type"
+        ],
+        "properties": {
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The choices of a single-choice field, at least one, each a name unique within the\nfield. Left out for any other type."
+          },
+          "key": {
+            "type": "string",
+            "description": "At most 64 characters; one the query language can write as a key; not a built-in\nkey or a query keyword, and not another field's key, ignoring case."
+          },
+          "name": {
+            "type": "string",
+            "description": "At most 128 characters, no control characters; not another field's name."
+          },
+          "type": {
+            "$ref": "#/components/schemas/FieldType"
           }
         },
         "additionalProperties": false

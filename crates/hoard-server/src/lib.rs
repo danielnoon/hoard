@@ -8,6 +8,7 @@ pub mod blobs;
 pub mod collections;
 pub mod db;
 pub mod events;
+pub mod fields;
 pub mod invite;
 pub mod items;
 pub mod jobs;

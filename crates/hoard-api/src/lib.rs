@@ -215,7 +215,7 @@ pub struct GridItem {
 }
 
 /// One item, with everything known about it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct Item {
     pub id: ItemId,
     /// The kind of the default version of the first page.
@@ -245,6 +245,8 @@ pub struct Item {
     pub tags: Vec<TagRef>,
     /// The regular collections the item is in, ordered by lowercase name.
     pub collections: Vec<CollectionRef>,
+    /// The custom fields the item has a value for, ordered by the field's lowercase name.
+    pub fields: Vec<ItemField>,
     pub pages: Vec<Page>,
     pub attachments: Vec<Attachment>,
 }
@@ -642,6 +644,161 @@ pub struct CollectionItemsChange {
     pub move_items: Option<ItemsMove>,
 }
 
+/// The keys of the built-in fields (docs/design/data-model.md), in the order the design
+/// lists them. A custom field's key is none of these.
+pub const BUILT_IN_KEYS: &[&str] = &[
+    "title",
+    "description",
+    "artist",
+    "source",
+    "rating",
+    "date",
+    "added",
+    "added_by",
+    "changed",
+    "changed_by",
+    "kind",
+    "type",
+    "size",
+    "width",
+    "height",
+    "duration",
+    "pages",
+];
+
+/// The built-in keys an operation may set or clear.
+pub const EDITABLE_KEYS: &[&str] = &["title", "description", "artist", "source", "rating", "date"];
+
+/// Keys the query language keeps for itself. A custom field's key is none of these.
+pub const QUERY_KEYWORDS: &[&str] = &["is", "in", "text"];
+
+/// A custom field's ID. Never given again once the field is gone.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, ToSchema,
+)]
+#[serde(transparent)]
+pub struct FieldId(pub i64);
+
+/// A choice's ID, unique across fields. Never given again once the choice is gone.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, ToSchema,
+)]
+#[serde(transparent)]
+pub struct ChoiceId(pub i64);
+
+/// What a custom field's values are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FieldType {
+    /// A string.
+    Text,
+    /// A finite decimal number.
+    Number,
+    /// A moment: an integer of milliseconds since the Unix epoch, UTC.
+    Date,
+    /// An absolute URL.
+    Url,
+    /// One of the field's choices.
+    Choice,
+    /// A boolean.
+    YesNo,
+    /// A type this build does not know; a newer server sent it. Never sent by a server,
+    /// and refused in a request.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// One choice of a single-choice field.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Choice {
+    pub id: ChoiceId,
+    pub name: String,
+}
+
+/// A custom field an admin defined.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Field {
+    pub id: FieldId,
+    /// What a query writes to name the field; unique ignoring case.
+    pub key: String,
+    /// What people read; unique ignoring case.
+    pub name: String,
+    pub r#type: FieldType,
+    /// In the order given; empty unless the field is a single choice.
+    pub choices: Vec<Choice>,
+}
+
+/// What `POST /api/fields` defines.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewField {
+    /// At most 64 characters; one the query language can write as a key; not a built-in
+    /// key or a query keyword, and not another field's key, ignoring case.
+    pub key: String,
+    /// At most 128 characters, no control characters; not another field's name.
+    pub name: String,
+    pub r#type: FieldType,
+    /// The choices of a single-choice field, at least one, each a name unique within the
+    /// field. Left out for any other type.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<String>,
+}
+
+/// What `PATCH /api/fields/{id}` changes. All are applied or none: choices are removed,
+/// renamed, then added, then the name, the key and the type change.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FieldChange {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// A type that differs is refused (`in_use`) while any item has a value for the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub r#type: Option<FieldType>,
+    /// Choices to add, after those the field has.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub add_choices: Vec<String>,
+    /// Choices to rename, by ID; every item using one reads the new name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rename_choices: Vec<Choice>,
+    /// Choices to remove; refused (`in_use`) while an item uses one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remove_choices: Vec<ChoiceId>,
+}
+
+/// A field's value in JSON: a string (text, a URL, a choice's name), a number, an
+/// integer (a date's milliseconds, the rating) or a boolean (yes/no).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(untagged)]
+pub enum FieldValue {
+    Bool(bool),
+    Integer(i64),
+    Number(f64),
+    Text(String),
+}
+
+/// A field of an item, named by its key, with the item's value.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct ItemField {
+    pub key: String,
+    pub value: FieldValue,
+}
+
+/// What `PATCH /api/items/{id}/fields` changes: `clear` is applied, then `set`, and both
+/// or neither.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ItemFieldsChange {
+    /// Values to set, by key: a built-in key from `EDITABLE_KEYS` or a custom field's.
+    /// A key at most once in `set` and `clear` together.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub set: Vec<ItemField>,
+    /// Keys whose values are emptied.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clear: Vec<String>,
+}
+
 /// What an operation requires of whoever asks. Every operation of the API declares one
 /// (or none, when it is public), and the OpenAPI document lists it as the operation's
 /// security requirement.
@@ -994,6 +1151,9 @@ pub enum ErrorCode {
     OffsetMismatch,
     /// The upload is past its time and is being deleted.
     UploadExpired,
+    /// The field's type cannot change, or the choice cannot be removed, while items use
+    /// it.
+    InUse,
     /// The upload is longer than the free space on the library's disk.
     UploadTooLarge,
     /// The request's content type is not the one the operation takes.

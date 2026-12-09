@@ -40,7 +40,8 @@ impl ApiFailure {
             ErrorCode::NameTaken
             | ErrorCode::Permanent
             | ErrorCode::PortInUse
-            | ErrorCode::NotSharing => StatusCode::CONFLICT,
+            | ErrorCode::NotSharing
+            | ErrorCode::InUse => StatusCode::CONFLICT,
             ErrorCode::OffsetMismatch => StatusCode::CONFLICT,
             ErrorCode::CodeUsed | ErrorCode::CodeExpired | ErrorCode::UploadExpired => {
                 StatusCode::GONE
@@ -131,6 +132,7 @@ mod tests {
             (ErrorCode::Permanent, StatusCode::CONFLICT),
             (ErrorCode::PortInUse, StatusCode::CONFLICT),
             (ErrorCode::NotSharing, StatusCode::CONFLICT),
+            (ErrorCode::InUse, StatusCode::CONFLICT),
             (ErrorCode::CodeUsed, StatusCode::GONE),
             (ErrorCode::CodeExpired, StatusCode::GONE),
             (ErrorCode::OffsetMismatch, StatusCode::CONFLICT),

@@ -4,8 +4,8 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use hoard_api::{
-    ApiError, Capability, GridQuery, GridRange, Item, ItemId, ItemStateChange, ItemTagsChange,
-    TagRef,
+    ApiError, Capability, GridQuery, GridRange, Item, ItemFieldsChange, ItemId, ItemStateChange,
+    ItemTagsChange, TagRef,
 };
 
 use super::extract::{Body, Params, Query};
@@ -13,6 +13,7 @@ use super::{ApiFailure, AppState};
 use crate::auth::Principal;
 use crate::collections;
 use crate::events::ItemsChange;
+use crate::fields;
 use crate::items::grid::{GridRequest, Place, grid};
 use crate::items::{self, Actor, Error, State as ItemState};
 use crate::tags;
@@ -107,7 +108,7 @@ pub async fn trash(
     range(state, principal, Place::Trash, query).await
 }
 
-/// One item with its pages, versions, attachments, fields and state. An item that is
+/// One item with its pages, versions, attachments, custom field values and state. An item that is
 /// sensitive, for a caller who does not see sensitive items, or trashed, for one who may
 /// not triage, is not found.
 #[utoipa::path(
@@ -127,7 +128,7 @@ pub async fn get(
     Params(id): Params<ItemId>,
 ) -> Result<Json<Item>, ApiFailure> {
     let actor = Actor::from(&principal);
-    let (item, tags, collections) = state
+    let (item, tags, collections, fields) = state
         .database
         .read(move |connection| {
             let Some(item) = items::find(connection, id, actor)? else {
@@ -137,14 +138,16 @@ pub async fn get(
                 item,
                 tags::of_item(connection, id)?,
                 collections::of_item(connection, id)?,
+                fields::of_item(connection, id)?,
             )))
         })
         .await?
-        .filter(|(item, _, _)| item.trashed_at.is_none() || principal.can(Capability::Triage))
+        .filter(|(item, ..)| item.trashed_at.is_none() || principal.can(Capability::Triage))
         .ok_or(Error::NotFound)?;
     let mut item = Item::from(item);
     item.tags = tags;
     item.collections = collections;
+    item.fields = fields;
     Ok(Json(item))
 }
 
@@ -199,6 +202,58 @@ pub async fn change_tags(
         )
         .await?;
     Ok(Json(tags))
+}
+
+/// Sets and clears fields of an item, built-in and custom, each named by its key, all or
+/// none: `clear` first, then `set`. The built-in keys that may be edited are `title`,
+/// `description`, `artist`, `source`, `rating` and `date`. A key may appear once. An empty
+/// string clears a text, title, description or artist value. A change that changes
+/// something sets the item's changed date and is told to every event stream that may see
+/// the item.
+#[utoipa::path(
+    patch,
+    path = "/items/{id}/fields",
+    operation_id = "change_item_fields",
+    tag = "items",
+    security(("device" = ["edit_items"])),
+    params(("id" = ItemId, Path, description = "The item")),
+    request_body = ItemFieldsChange,
+    responses(
+        (status = 204, description = "The item's fields are changed"),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn change_fields(
+    State(state): State<AppState>,
+    principal: Principal,
+    Params(id): Params<ItemId>,
+    Body(change): Body<ItemFieldsChange>,
+) -> Result<StatusCode, ApiFailure> {
+    let actor = Actor::from(&principal);
+    let device = principal.device.id;
+    let may_triage = principal.can(Capability::Triage);
+    state
+        .write_and_publish(
+            move |tx| {
+                let item_state = items::state(tx, id, actor)?
+                    .filter(|item| item.trashed_at.is_none() || may_triage)
+                    .ok_or(fields::Error::NoSuchItem)?;
+                let changed = fields::change_item(tx, id, &change, actor, may_triage)?;
+                Ok::<_, fields::Error>((item_state, changed))
+            },
+            move |events, (item_state, changed)| {
+                if *changed {
+                    events.items_changed(ItemsChange {
+                        items: vec![id],
+                        places: item_state.places(),
+                        device: Some(device),
+                        hidden: item_state.sensitive,
+                    });
+                }
+            },
+        )
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Changes an item's state: puts it in the Inbox or takes it out, marks it sensitive or
@@ -297,6 +352,7 @@ impl From<items::Item> for Item {
             changed_by: item.changed_by,
             tags: Vec::new(),
             collections: Vec::new(),
+            fields: Vec::new(),
             pages: item
                 .pages
                 .into_iter()

@@ -16,7 +16,7 @@ use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
 #[path = "../../../hoard-server/src/scratch.rs"]
-mod scratch;
+pub mod scratch;
 use scratch::Scratch;
 
 /// A server on the test's runtime with its network listener open on a free port.

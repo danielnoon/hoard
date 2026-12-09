@@ -5,6 +5,8 @@ uniffi::setup_scaffolding!();
 pub mod api;
 pub mod events;
 pub mod http;
+pub mod libraries;
+pub mod listener;
 pub mod pairing;
 pub mod runtime;
 pub mod secrets;

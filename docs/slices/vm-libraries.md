@@ -173,8 +173,9 @@ bare value Rust then panics ("Callback interface failure") in the calling thread
 
 ## State
 
-Approved by the owner, 2026-12-09 (implementer on the medium model).
+Approved by the owner, 2026-12-09 (implementer on the medium model). Built: all four
+steps and every acceptance check; `cargo xtask check` passes. Ready for review.
 
 ## Next step
 
-Implement from step 1 of the plan.
+Review by the orchestrator.

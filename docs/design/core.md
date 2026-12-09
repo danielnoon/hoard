@@ -81,7 +81,11 @@ platform, and leaves rendering and navigation to each toolkit.
 - **A per-device store** for what is kept between uses and is not secret (the place
   last shown, the order chosen per place, recent searches, the list of paired
   libraries) is a directory the platform supplies
-  ([interaction.md](interaction.md#a-grid)).
+  ([interaction.md](interaction.md#a-grid)). The paired libraries are
+  `libraries.json` in it: a version, the active library's id and, per library, its base
+  URL, its name, the user's and the device's names and the device's id. It is written
+  to a temporary file and renamed over the old one; a file that does not parse is
+  moved aside to `libraries.json.damaged` and the device starts with no libraries.
 - **State updates** go to the UI through listener callbacks. Kotlin wraps them as Flows;
   the GTK app receives them over channels on the main loop.
 
@@ -99,8 +103,36 @@ Android app loads, and calls `uniffi::setup_scaffolding!()`. UniFFI is a workspa
 dependency pinned to an exact version, shared with `hoard-uniffi-bindgen`, because the
 generator must match the library it reads. `uniffi.toml` beside the crate's manifest
 names the Kotlin package. The release profile does not strip
-([android.md](android.md#building-the-core-in) says why). The exported surface so far is
-one function, `core_version()`, which the app shows to prove the path end to end.
+([android.md](android.md#building-the-core-in) says why).
+
+**The entry point is `HoardCore`** (`hoard_core::libraries`): the platform makes one
+with its `HttpClient`, its `SecretStore`, the store directory and, on the desktop, a
+client bound to the bundled server's local socket. It owns the runtime and the paired
+libraries, and the view-models that follow hang off it. The exported surface so far is
+`core_version()`, which the app shows to prove the path end to end, and `HoardCore`:
+
+- `state()` is a `LibrariesState`: `libraries` (`LibraryEntry`: `id`, `name`, `address`,
+  `user_name`, `device_name`, `bundled`) and the `active` id. A paired library's `id`
+  is its base URL; the bundled one's is `"bundled"`, it is listed first, read from the
+  server's information and `me` when the core is made, never stored and never
+  forgotten (`LibraryError::CannotForget`). With no active library stored, the bundled
+  one, or the first, is active.
+- `watch_libraries(listener)` and `unwatch_libraries(id)`; the listener is told the new
+  state after each change, once, with no lock held.
+- `look(link)` gives a `CodeLook` (library name, address, user's name, role, kind,
+  expiry) and uses nothing up; `pair(link, device_name)` uses the code, keeps the token
+  under `pairing::token_key` and makes the library active; both fail with a
+  `PairingError`: `Used`, `Expired`, `NotAHoardCode` (also a withdrawn or unknown code,
+  and text that is no link), `NoAnswer`, `UpdateApp`, `UpdateServer`, `NameTaken`,
+  `InvalidDeviceName`, `Failed`.
+- `switch(id)`, `rename_this_device(id, name)` and `forget(id)`; they fail with a
+  `LibraryError`. `forget` revokes the device when the library can be reached (a 401
+  counts, the device being gone already) and returns whether it did; it forgets either
+  way. Any other refusal forgets nothing.
+- Rust-only, `active_client()`: an `ApiClient` for the active library.
+
+Every record and error a view-model exports is its own type, converted from `hoard-api`
+in Rust, and a role or kind this build does not know is `Other`.
 
 The HTTP trait below is the one in `hoard-core`, in its module `http`. The other shapes
 are the ones the `spike-android-bindings` spike ran on the owner's phone (Pixel 11 Pro,
@@ -416,8 +448,23 @@ then the updates still held; if the stream ended meanwhile, it receives `Reset`,
 `Ended`, and then `None`. The
 developer client shows them: `hoard-dev events`.
 
-What Kotlin receives is a view-model's state, through a listener of the shape below,
-first exported by `vm-libraries`; the shape is a sketch until then.
+What Kotlin receives is a view-model's state, through a listener. `vm-libraries`
+exported the first, `LibrariesListener`, whose one method returns a `Result` (see
+[A listener that throws](#a-listener-that-throws)):
+
+```rust
+#[uniffi::export(foreign)]
+pub trait LibrariesListener: Send + Sync {
+    fn on_change(&self, state: LibrariesState) -> Result<(), ListenerError>;
+}
+```
+
+`hoard_core::listener` holds `ListenerError` (`Failed { detail }`, converted from
+`UnexpectedUniFFICallbackError`) and `Listeners<L>`, which a view-model keeps: `add`,
+`remove` and `notify`, which calls each listener with no lock held and drops any that
+returned an error. A listener is called on the core thread that ran the change, or on
+the caller's thread for a synchronous command such as `switch`. The event stream's
+listener below is still a sketch, for `vm-shell`.
 
 ```rust
 #[uniffi::export(foreign)]
@@ -483,7 +530,8 @@ implements `From<UnexpectedUniFFICallbackError>`, it arrives as `Err`; an except
 
 So every listener method Kotlin implements returns `Result<(), ListenerError>`, and a
 listener that returns an error, a Kotlin exception included, is dropped: the core stops
-calling it and goes on (owner's choice, 2026-12-09, with `vm-libraries`).
+calling it and goes on (owner's choice, 2026-12-09, with `vm-libraries`). `LibrariesTest`,
+in the app's host-JVM tests, shows it from Kotlin.
 
 ### Not settled by the spike
 

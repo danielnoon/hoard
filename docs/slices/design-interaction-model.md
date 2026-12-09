@@ -16,29 +16,29 @@ every later design slice.
 
 ## Acceptance checks
 
-- [ ] `docs/design/interaction.md` exists and the table in `docs/design/README.md`
+- [x] `docs/design/interaction.md` exists and the table in `docs/design/README.md`
   points to it.
-- [ ] It lays out every area of v1 ([overview.md](../design/overview.md#in-v1)) for the
+- [x] It lays out every area of v1 ([overview.md](../design/overview.md#in-v1)) for the
   GNOME app and the Android app, and how the user moves between them.
-- [ ] It details the flows M2 builds: for GNOME, browsing the grid, viewing images,
+- [x] It details the flows M2 builds: for GNOME, browsing the grid, viewing images,
   video and audio, and adding files; for Android, pairing, browsing, search and
   viewing. Each has: what the screen is for, navigation, gestures and keyboard, and
   its empty, loading and error states.
-- [ ] It says what state each detailed screen needs from the core, in a form the
+- [x] It says what state each detailed screen needs from the core, in a form the
   view-model slices (`vm-library`, `vm-item`, `vm-upload-queue`) can be cut from.
-- [ ] A rendered mockup of each key screen of those flows is in the repository, in the
+- [x] A rendered mockup of each key screen of those flows is in the repository, in the
   format the owner chose, and the document shows or links each one.
-- [ ] The mockup format, where mockups are kept, how one is rendered and how the owner
+- [x] The mockup format, where mockups are kept, how one is rendered and how the owner
   marks one up are written down where `design-gnome` and `design-android` will find
   them, with a decision record.
-- [ ] The owner has said they approve the document; their words and the date are under
+- [x] The owner has said they approve the document; their words and the date are under
   "Decisions made here".
-- [ ] `docs/design/README.md`'s open-questions table is updated: the first row is
+- [x] `docs/design/README.md`'s open-questions table is updated: the first row is
   narrowed to what the two app design slices still owe, and the Inbox and Trash row is
   resolved into [search-and-viewing.md](../design/search-and-viewing.md#browsing).
-- [ ] `git diff --stat origin/main` lists nothing under `crates/`, `android/` or
+- [x] `git diff --stat origin/main` lists nothing under `crates/`, `android/` or
   `xtask/`: no app code.
-- [ ] `cargo xtask check --for-main` passes.
+- [x] `cargo xtask check --for-main` passes.
 
 ## Out of scope
 
@@ -132,6 +132,18 @@ drafted.
   Collection lives and what that flow is; add a dedicated tag manager screen from the
   main menu "where admins can add, delete, and arrange tags with no content". All
   three are in `interaction.md` (the last two coarsely, as M3) with two sketches.
+- **Approval** (owner, 2026-12-08, through the question tool): to "Do you approve
+  docs/design/interaction.md as the model both apps are designed from?" the owner
+  answered "Approve (Recommended)", which named the calls made without asking: the
+  six view-model slices; "Add as One Item" in M3; both apps reopening where they were
+  left; the phone asking the library about a code before the confirmation; the
+  library's name from the host's name until M3; Left and Right seeking in a video;
+  New Collection in the sidebar heading and the add menu; editors adding tags in the
+  tag manager.
+- **Sweep of what is in flight** (pivot, step 5; owner, 2026-12-08: "Agree; tell
+  sessions and issues (Recommended)"): `core-http-trait`, `query-parser` and
+  `server-skeleton` keep; every open issue keeps; the two sessions get a note and
+  issues #7 and #14 a comment.
 
 ## State
 

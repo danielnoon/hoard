@@ -197,7 +197,7 @@ each in its own session; how many run at once is the owner's call.
   children, ranges loaded with the visible ones first, the last good result kept while
   a query is not good, whether the result may have changed, and a library's last ten
   searches.
-- [ ] `core-query-editing` (medium; after `query-parser`, `tags`, `custom-fields`,
+- [x] `core-query-editing` (medium; after `query-parser`, `tags`, `custom-fields`,
   `core-api-client`): a
   query text is validated with the span and reason of a mistake, an incomplete query is
   told from a wrong one, and suggestions complete the word at the cursor, with the

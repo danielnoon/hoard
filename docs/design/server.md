@@ -658,7 +658,7 @@ last event seen after a reconnect. Built by `event-stream`; reading it is `core-
   moment it is told to stop, so they do not hold the [drain](#command-line), and a stream
   opened after that ends at once. A stream whose client has stopped reading learns this
   only when hyper next polls it, which a full connection does not do, so such a stream
-  can hold a stop up to `DRAIN_DEADLINE`, as any stalled request does.
+  can hold a stop up to `DRAIN_DEADLINE`, as any stalled request does (issue #59).
 - **Publishing a change.** A handler that changes items writes with
   `state.write_and_publish(write, publish)`, which runs the write and then, once it has
   committed, `publish` with what the write returned, both in a task of their own, so a

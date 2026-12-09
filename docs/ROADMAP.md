@@ -149,7 +149,7 @@ each in its own session; how many run at once is the owner's call.
   use and consumed atomically, and readable before they are used; the invite from the
   command line; the TCP listener that sharing opens and closes while the server runs;
   the library's name in the server's information. Takes issue #7.
-- [ ] `event-stream` (large; after `jobs`, `items-api`): each client holds one
+- [x] `event-stream` (large; after `jobs`, `items-api`): each client holds one
   server-sent event stream of job progress and change notices, resumable from the last
   event seen.
 

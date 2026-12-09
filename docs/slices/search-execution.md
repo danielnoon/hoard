@@ -171,7 +171,7 @@ The owner's, 2026-12-09, written into
 - The sort form is `<key>:asc|desc`, `random:<seed>`, `collection`, built by `sorting`,
   split off as the track's fifth slice ([ROADMAP](../ROADMAP.md)).
 
-The orchestrator's, for the owner to approve with this plan:
+The orchestrator's, approved by the owner with this plan:
 
 - Sizes and durations name a span by the precision written, as dates do.
 - Yes/no fields read `yes` and `no`; `added_by` and `changed_by` read a user's name.
@@ -182,8 +182,8 @@ The orchestrator's, for the owner to approve with this plan:
 
 ## State
 
-Planned, not yet approved.
+Approved by the owner, 2026-12-09, with the orchestrator's choices above as written.
 
 ## Next step
 
-The owner approves the plan or asks for changes.
+The implementer starts at plan step 1.

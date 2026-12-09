@@ -133,7 +133,7 @@ each in its own session; how many run at once is the owner's call.
   blob store with the database.
 - [x] `tus-uploads` (medium; after `auth-principals`): the server side of the tus
   protocol, to the specification, with partial uploads kept in the library directory.
-- [ ] `ingest-commit` (medium; after `tus-uploads`, `item-model`, `jobs`, `tags`,
+- [x] `ingest-commit` (medium; after `tus-uploads`, `item-model`, `jobs`, `tags`,
   `collections`): a finished upload is committed with its instructions (tags,
   collections, several uploads as one item) into an item in the Inbox: hashed,
   duplicates resolved, and the place where ingest jobs are enqueued, which

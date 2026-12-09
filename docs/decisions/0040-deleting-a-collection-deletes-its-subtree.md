@@ -1,4 +1,4 @@
-# 0039: Deleting a collection deletes every collection beneath it
+# 0040: Deleting a collection deletes every collection beneath it
 
 - Date: 2026-12-09
 - Status: Accepted

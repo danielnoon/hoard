@@ -1,4 +1,4 @@
-# 0038: Tag names are compared by Unicode case, folded upper then lower
+# 0039: Tag names are compared by Unicode case, folded upper then lower
 
 - Date: 2026-12-09
 - Status: Accepted

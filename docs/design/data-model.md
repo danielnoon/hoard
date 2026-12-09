@@ -59,7 +59,7 @@ sensitive item they cannot see.
   "Élan" and "élan" are one name (owner's choice, 2026-12-09). The comparison goes
   through uppercase and back to lowercase, so that "ΟΔΟΣ", "οδος" and "οδοσ" (final
   sigma) are one name, and "ß" and "ss" too, as Unicode case folding has it
-  ([decision 0038](../decisions/0038-tag-names-fold-upper-then-lower.md)). Names are not normalized
+  ([decision 0039](../decisions/0039-tag-names-fold-upper-then-lower.md)). Names are not normalized
   otherwise (issue #69).
 - Single parent only. The structure is a forest.
 - A tag implies its ancestors. This is computed when querying, never copied onto items,
@@ -110,7 +110,7 @@ whether it is and what it does with the merged tag's aliases and children
   beneath it, each once (owner's choice, 2026-12-09).
 - Deleting a collection deletes every collection beneath it. Their items stay in the
   library and in any other collection (owner's choice, 2026-12-09,
-  [decision 0039](../decisions/0039-deleting-a-collection-deletes-its-subtree.md)).
+  [decision 0040](../decisions/0040-deleting-a-collection-deletes-its-subtree.md)).
 - Renaming, moving, reordering and deleting collections are an editor's work, under a
   capability of their own ([auth.md](auth.md#users-and-roles)).
 - A collection's order among its siblings and an item's order in a collection are
@@ -147,7 +147,7 @@ the blob's; page count is counted. Every field a person or the file supplies may
 empty, and none is needed to add an item: not every library looks the same.
 
 **Keys of the built-in fields** (owner's choice, 2026-12-09,
-[decision 0040](../decisions/0040-a-custom-date-is-a-moment.md)): `title`, `description`,
+[decision 0041](../decisions/0041-a-custom-date-is-a-moment.md)): `title`, `description`,
 `artist`, `source` (the source URL), `rating`, `date` (the content date), `added`,
 `added_by`, `changed`, `changed_by`, `kind`, `type` (the media type), `size`, `width`,
 `height`, `duration`, `pages` (the page count). Of these, `title`, `description`,

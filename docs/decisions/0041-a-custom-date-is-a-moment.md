@@ -1,4 +1,4 @@
-# 0040: A custom date field holds a moment, and built-in fields have their keys now
+# 0041: A custom date field holds a moment, and built-in fields have their keys now
 
 - Date: 2026-12-09
 - Status: Accepted

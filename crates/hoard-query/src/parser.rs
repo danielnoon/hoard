@@ -57,6 +57,7 @@ pub fn parse(text: &str) -> Parsed {
         errors: Vec::new(),
         open_groups: 0,
         ignored_opens: 0,
+        ignored_floor: 0,
         reported_too_deep: false,
     };
     let root = parser.parse_query();
@@ -90,6 +91,10 @@ struct Parser<'a> {
     /// `(` past the nesting limit whose `)` has not been seen yet. Their `)` is consumed
     /// without an error.
     ignored_opens: usize,
+    /// How many of `ignored_opens` were already open when the innermost real group
+    /// opened. Only those above this mark are inside that group and may take a `)`;
+    /// the group's own `)` closes it.
+    ignored_floor: usize,
     reported_too_deep: bool,
 }
 
@@ -162,7 +167,7 @@ impl Parser<'_> {
         while let Some(token) = self.peek() {
             match token.kind {
                 TokenKind::Or => break,
-                TokenKind::CloseParen if self.ignored_opens > 0 => {
+                TokenKind::CloseParen if self.ignored_opens > self.ignored_floor => {
                     self.ignored_opens -= 1;
                     self.pos += 1;
                 }
@@ -242,7 +247,9 @@ impl Parser<'_> {
     fn parse_group(&mut self, open: Token, depth: usize) -> Expr {
         self.pos += 1;
         self.open_groups += 1;
+        let outer_floor = std::mem::replace(&mut self.ignored_floor, self.ignored_opens);
         let mut inner = self.parse_or(depth + 1);
+        self.ignored_floor = outer_floor;
         self.open_groups -= 1;
         let end = match self.peek() {
             Some(close) if close.kind == TokenKind::CloseParen => {
@@ -601,6 +608,27 @@ mod tests {
             [(TooDeep, MAX_DEPTH, MAX_DEPTH + 1)],
             "the extra group's `)` is consumed silently"
         );
+    }
+
+    #[test]
+    fn an_ignored_group_does_not_take_the_close_paren_of_a_real_one() {
+        // At depth 31, `-` reaches the limit, so the `(` after it is ignored. The real
+        // group `(y)` opened inside it keeps its own `)`.
+        let open = "(".repeat(MAX_DEPTH - 1);
+        let close = ")".repeat(MAX_DEPTH - 1);
+        let text = format!("{open}-(x (y) z) w{close}");
+        let parsed = parse(&text);
+        assert_eq!(
+            parsed.root.as_ref().map(sexp).as_deref(),
+            Some("(and (not x) y z w)")
+        );
+        assert_eq!(
+            errors(&text),
+            [(TooDeep, MAX_DEPTH, MAX_DEPTH + 1)],
+            "only the nesting error"
+        );
+        let y = &parsed.root.as_ref().unwrap().children()[1];
+        assert_eq!(y.span.of(&text), "(y)");
     }
 
     #[test]

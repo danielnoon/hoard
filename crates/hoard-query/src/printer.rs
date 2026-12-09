@@ -5,11 +5,18 @@ use crate::{Expr, ExprKind};
 
 /// The canonical text of a tree: terms joined by one space, alternatives by ` or `,
 /// negation as `-` touching its operand, parentheses only where leaving them out would
-/// change the tree, and names and values quoted only when they must be.
+/// change the tree, and names and values quoted by [`needs_quotes_as_tag`] and
+/// [`needs_quotes_as_value`].
 ///
-/// Parsing the text gives the same tree, spans and quoting aside, for any tree without
-/// [`ExprKind::Missing`] or missing keys and values whose keys are
-/// [valid](is_valid_key). For other trees the text is unspecified.
+/// Parsing the text gives the same tree, spans and quoting aside, for a tree that:
+///
+/// - has no [`ExprKind::Missing`] and no missing key or value;
+/// - has only [valid](is_valid_key) keys;
+/// - has at least two children in every `And` and `Or`, as the parser makes them;
+/// - nests groups and negations no deeper than [`MAX_DEPTH`](crate::MAX_DEPTH), counting
+///   a negation and each pair of parentheses the text needs.
+///
+/// For other trees the text is unspecified, and may read back differently.
 pub fn to_text(expr: &Expr) -> String {
     let mut out = String::new();
     write(expr, &mut out);

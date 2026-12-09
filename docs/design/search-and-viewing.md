@@ -77,7 +77,8 @@ Validation may point it out but never refuses the query for it
 ### Errors
 
 Every input gives tokens that tile it, a tree and a list of errors; nothing is
-refused. A missing operand is a `Missing` node in the tree. Spans and the cursor are
+refused. A missing operand is a `Missing` node in the tree, whose span is empty, or
+covers the parentheses around it, as in `()`. Spans and the cursor are
 byte offsets into the UTF-8 text; the core converts them for a platform that counts
 otherwise. The errors are typed codes, and their copy is in the
 [strings catalog](strings.md):
@@ -119,11 +120,16 @@ Text is canonical when terms are joined by one space, alternatives by ` or `, ne
 is `-` touching its operand, parentheses are written only where leaving them out would
 change the tree (an `or` inside a term list or a negation, a term list inside a
 negation, and a list of the same kind inside another), and a name or value is quoted
-only when it must be. A tag must be quoted when it is empty, starts with `-`, is `or` in
-any case, or holds whitespace, `(`, `)`, `"` or `:`; a value when it is empty, starts
-with `>`, `<` or `=`, or holds whitespace, `(`, `)` or `"`. A key is never quoted, so a
-field's key must be one the language can write
-([data-model.md](data-model.md#fields)).
+by these rules. A tag is quoted when it is empty, starts with `-`, is `or` in any case,
+or holds whitespace, `(`, `)`, `"` or `:`; a value when it is empty, starts with `>`,
+`<` or `=`, or holds whitespace, `(`, `)` or `"` (a leading `=` is quoted even where no
+operator precedes it, which keeps the rule independent of the operator). Inside quotes
+every `"` and `\` is escaped. A key is never quoted, so a field's key must be one the
+language can write ([data-model.md](data-model.md#fields)).
+
+A tree built in code, by the chips builder or a smart collection, reads back from its
+canonical text as the same tree when it has no missing parts, only valid keys, at least
+two terms in every list, and nests no deeper than the limit.
 
 ### The line with validation
 

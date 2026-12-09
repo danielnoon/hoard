@@ -222,10 +222,15 @@ fn name() -> impl Strategy<Value = String> {
 }
 
 fn key() -> impl Strategy<Value = String> {
-    prop_oneof!["[a-z_][a-z0-9_.>é-]{0,8}", Just("or".to_owned())]
-        .prop_filter("a key the language can write", |k| {
-            hoard_query::is_valid_key(k)
-        })
+    prop_oneof![
+        "[a-z_][a-z0-9_.>é-]{0,8}",
+        prop::sample::select(vec!["or", "a\\", "<", ">=", "=", "É", "\u{feff}", "\0"])
+            .prop_map(str::to_owned),
+        any::<String>(),
+    ]
+    .prop_filter("a key the language can write", |k| {
+        hoard_query::is_valid_key(k)
+    })
 }
 
 fn op() -> impl Strategy<Value = Option<CompareOp>> {
@@ -257,16 +262,54 @@ fn complete_tree() -> impl Strategy<Value = Expr> {
     })
 }
 
+#[track_caller]
+fn check_round_trip(tree: &Expr) {
+    let printed = to_text(tree);
+    let parsed = parse(&printed);
+    assert_eq!(parsed.errors, [], "errors in {printed:?}");
+    let root = parsed.root.as_ref().expect("a tree");
+    assert_eq!(shape(root), shape(tree), "shape of {printed:?}");
+    assert_eq!(to_text(root), printed);
+}
+
 proptest! {
     #[test]
     fn printed_trees_read_back_as_the_same_tree(tree in complete_tree()) {
-        let printed = to_text(&tree);
-        let parsed = parse(&printed);
-        prop_assert_eq!(&parsed.errors, &[], "errors in {:?}", printed);
-        let root = parsed.root.as_ref().expect("a tree");
-        prop_assert_eq!(shape(root), shape(&tree), "shape of {:?}", printed);
-        prop_assert_eq!(to_text(root), printed);
+        check_round_trip(&tree);
     }
+}
+
+#[test]
+fn printed_trees_at_the_nesting_limit_read_back() {
+    let tag = || node(ExprKind::Tag(text("a".into())));
+    let pair = |kind: fn(Vec<Expr>) -> ExprKind, inner: Expr| node(kind(vec![inner, tag()]));
+    let not = |inner: Expr| node(ExprKind::Not(Box::new(inner)));
+
+    // MAX_DEPTH negations.
+    let mut tree = tag();
+    for _ in 0..hoard_query::MAX_DEPTH {
+        tree = not(tree);
+    }
+    check_round_trip(&tree);
+
+    // Groups and negations alternating, each group printed in parentheses.
+    let mut tree = tag();
+    for i in 0..hoard_query::MAX_DEPTH / 2 {
+        let kind = if i % 2 == 0 {
+            ExprKind::Or
+        } else {
+            ExprKind::And
+        };
+        tree = not(pair(kind, tree));
+    }
+    check_round_trip(&tree);
+
+    // A list inside one of its own kind, which needs its parentheses, to the limit.
+    let mut tree = tag();
+    for _ in 0..hoard_query::MAX_DEPTH {
+        tree = pair(ExprKind::And, tree);
+    }
+    check_round_trip(&tree);
 }
 
 /// A sample of what each expectation stands for, complete in itself.
@@ -385,7 +428,13 @@ fn cursors_near_the_nesting_limit_agree_with_the_parser() {
         format!("{}a ", "(".repeat(depth)),
         format!("{}a) ", "-(".repeat(depth / 2)),
         format!("{}-", "-(".repeat(depth / 2 - 1)),
+        format!(
+            "{}-(x (y) z) w{}",
+            "(".repeat(depth - 1),
+            ")".repeat(depth - 1)
+        ),
     ] {
+        check_parse(&text, &parse(&text));
         check_every_cursor(&text);
     }
 }

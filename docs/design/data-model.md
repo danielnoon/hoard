@@ -98,6 +98,17 @@ whether it is and what it does with the merged tag's aliases and children
   collections.
 - **Smart** collections hold a query and a sort order. Their contents are always the
   current matches. Items cannot be hand-added and there is no manual order.
+- A smart collection has no children; only a regular collection holds others (owner's
+  choice, 2026-12-09).
+- A collection's name is unique among its siblings, the top level counting as one
+  parent, compared as tag names are; the same name may be used elsewhere (owner's
+  choice, 2026-12-09).
+- A regular collection's count, on its tile, is the items in it or in any collection
+  beneath it, each once (owner's choice, 2026-12-09).
+- Deleting a collection deletes every collection beneath it. Their items stay in the
+  library and in any other collection (owner's choice, 2026-12-09).
+- Renaming, moving, reordering and deleting collections are an editor's work, under a
+  capability of their own ([auth.md](auth.md#users-and-roles)).
 - Saving a search offers both: "Smart Collection" keeps it live, "Regular Collection"
   copies the current results.
 - A collection can remember slideshow settings.

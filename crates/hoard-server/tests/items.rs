@@ -1,0 +1,511 @@
+//! Items over HTTP: the grids of All, the Inbox and the Trash, one item, and its state.
+
+mod support;
+
+use hoard_api::{ItemId, Kind, Role};
+use hyper::Method;
+use serde_json::{Value, json};
+use support::{ItemSpec, Paired, Reply, TestServer};
+
+fn assert_error(reply: &Reply, status: u16, code: &str) {
+    assert_eq!(reply.status, status, "{reply:?}");
+    assert_eq!(reply.json()["code"], code, "{reply:?}");
+}
+
+fn titles(reply: &Reply) -> Vec<String> {
+    reply.json()["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["title"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+fn item_path(id: ItemId) -> String {
+    format!("/api/items/{id}")
+}
+
+/// Lets `paired` see sensitive items: the grant, then the opt-in on their device.
+async fn let_see_sensitive(server: &TestServer, paired: &Paired) {
+    let path = format!("/api/users/{}", paired.user.id);
+    let reply = server
+        .send(Method::PATCH, &path, json!({"sensitive_granted": true}))
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    let reply = server
+        .device(paired)
+        .send(
+            Method::PATCH,
+            "/api/me/device",
+            Some(json!({"shows_sensitive": true})),
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+}
+
+/// The owner, who sees sensitive items on the local device from here on.
+async fn owner_sees_sensitive(server: &TestServer) {
+    let reply = server
+        .send(
+            Method::PATCH,
+            "/api/users/1",
+            json!({"sensitive_granted": true}),
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    let reply = server
+        .send(
+            Method::PATCH,
+            "/api/me/device",
+            json!({"shows_sensitive": true}),
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+}
+
+// The places.
+
+#[tokio::test]
+async fn each_place_answers_its_items_with_their_total_and_orders() {
+    let server = TestServer::start().await;
+    server
+        .add_item(ItemSpec::titled("inboxed").added_at(100))
+        .await;
+    server
+        .add_item(ItemSpec::titled("triaged").triaged().added_at(200))
+        .await;
+    server
+        .add_item(ItemSpec::titled("trashed").added_at(300).trashed_at(400))
+        .await;
+
+    let all = server.get("/api/places/all/items").await;
+    assert_eq!(all.status, 200, "{all:?}");
+    assert_eq!(titles(&all), ["triaged", "inboxed"]);
+    let body = all.json();
+    assert_eq!(body["total"], 2);
+    assert_eq!(body["offset"], 0);
+    assert_eq!(body["order"], "added_newest");
+    assert_eq!(body["orders"], json!(["added_newest", "added_oldest"]));
+    assert_eq!(body["until"], 200);
+
+    let inbox = server.get("/api/places/inbox/items").await;
+    assert_eq!(
+        (titles(&inbox), inbox.json()["total"].clone()),
+        (vec!["inboxed".to_owned()], json!(1))
+    );
+
+    let trash = server.get("/api/places/trash/items").await;
+    assert_eq!(trash.status, 200, "{trash:?}");
+    assert_eq!(titles(&trash), ["trashed"]);
+    let body = trash.json();
+    assert_eq!(body["order"], "trashed_newest");
+    assert_eq!(body["orders"], json!(["trashed_newest", "trashed_oldest"]));
+    assert_eq!(
+        (body["total"].clone(), body["until"].clone()),
+        (json!(1), json!(400))
+    );
+    assert_eq!(body["items"][0]["sort_value"], 400);
+}
+
+#[tokio::test]
+async fn a_range_is_by_position_in_the_order_asked_for() {
+    let server = TestServer::start().await;
+    for (title, at) in [("a", 1), ("b", 2), ("c", 3), ("d", 4)] {
+        server.add_item(ItemSpec::titled(title).added_at(at)).await;
+    }
+    let reply = server
+        .get("/api/places/all/items?offset=1&limit=2&order=added_oldest")
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    assert_eq!(titles(&reply), ["b", "c"]);
+    assert_eq!(reply.json()["offset"], 1);
+    assert_eq!(reply.json()["total"], 4);
+    let past = server.get("/api/places/all/items?offset=50").await;
+    assert_eq!(
+        (titles(&past), past.json()["total"].clone()),
+        (vec![], json!(4))
+    );
+}
+
+#[tokio::test]
+async fn a_grid_item_carries_what_a_tile_shows() {
+    let server = TestServer::start().await;
+    let id = server
+        .add_item(ItemSpec {
+            title: Some("clip".into()),
+            file_name: Some("clip.mp4".into()),
+            kind: Kind::Video,
+            pages: 2,
+            added_at: Some(1234),
+            ..ItemSpec::default()
+        })
+        .await;
+    let reply = server.get("/api/places/all/items").await;
+    assert_eq!(
+        reply.json()["items"][0],
+        json!({
+            "id": id.to_string(),
+            "kind": "video",
+            "title": "clip",
+            "file_name": "clip.mp4",
+            "duration_ms": null,
+            "page_count": 2,
+            "sort_value": 1234,
+        })
+    );
+}
+
+#[tokio::test]
+async fn items_that_arrived_after_the_snapshot_are_left_out() {
+    let server = TestServer::start().await;
+    server.add_item(ItemSpec::titled("a").added_at(10)).await;
+    server.add_item(ItemSpec::titled("b").added_at(20)).await;
+    let first = server.get("/api/places/all/items?limit=1").await;
+    let until = first.json()["until"].as_i64().unwrap();
+    assert_eq!(until, 20);
+    server.add_item(ItemSpec::titled("c").added_at(30)).await;
+
+    let held = server
+        .get(&format!(
+            "/api/places/all/items?offset=1&limit=1&until={until}"
+        ))
+        .await;
+    assert_eq!(titles(&held), ["a"]);
+    assert_eq!(
+        (held.json()["total"].clone(), held.json()["until"].clone()),
+        (json!(2), json!(20))
+    );
+    let reload = server.get("/api/places/all/items").await;
+    assert_eq!(
+        (
+            reload.json()["total"].clone(),
+            reload.json()["until"].clone()
+        ),
+        (json!(3), json!(30))
+    );
+
+    // In the Trash, an item that was trashed after the snapshot is the new arrival.
+    server.add_item(ItemSpec::titled("x").trashed_at(100)).await;
+    let first = server.get("/api/places/trash/items").await;
+    let until = first.json()["until"].as_i64().unwrap();
+    assert_eq!(until, 100);
+    server
+        .add_item(ItemSpec::titled("y").added_at(1).trashed_at(200))
+        .await;
+    let held = server
+        .get(&format!("/api/places/trash/items?until={until}"))
+        .await;
+    assert_eq!(
+        (titles(&held), held.json()["total"].clone()),
+        (vec!["x".to_owned()], json!(1))
+    );
+}
+
+// The sensitive filter.
+
+#[tokio::test]
+async fn a_user_who_does_not_see_sensitive_items_gets_none() {
+    let server = TestServer::start().await;
+    let editor = server.pair("Sam", Role::Editor).await;
+    server
+        .add_item(ItemSpec::titled("plain").added_at(10))
+        .await;
+    let hidden = server
+        .add_item(ItemSpec::titled("hidden").added_at(20).sensitive())
+        .await;
+    server
+        .add_item(
+            ItemSpec::titled("hidden in the trash")
+                .sensitive()
+                .trashed_at(50),
+        )
+        .await;
+
+    // The owner has not opted in; the editor has not been granted.
+    let owner = server.get("/api/places/all/items").await;
+    assert_eq!(titles(&owner), ["plain"]);
+    assert_eq!(
+        (owner.json()["total"].clone(), owner.json()["until"].clone()),
+        (json!(1), json!(10))
+    );
+    let inbox = server.get("/api/places/inbox/items").await;
+    assert_eq!(
+        (titles(&inbox), inbox.json()["total"].clone()),
+        (vec!["plain".to_owned()], json!(1))
+    );
+    let trash = server.get("/api/places/trash/items").await;
+    assert_eq!(
+        (trash.json()["total"].clone(), trash.json()["until"].clone()),
+        (json!(0), Value::Null)
+    );
+    assert_error(&server.get(&item_path(hidden)).await, 404, "not_found");
+    let editor_view = server.device(&editor).get("/api/places/all/items").await;
+    assert_eq!(
+        (titles(&editor_view), editor_view.json()["total"].clone()),
+        (vec!["plain".to_owned()], json!(1))
+    );
+
+    owner_sees_sensitive(&server).await;
+    let owner = server.get("/api/places/all/items").await;
+    assert_eq!(titles(&owner), ["hidden", "plain"]);
+    assert_eq!(
+        (owner.json()["total"].clone(), owner.json()["until"].clone()),
+        (json!(2), json!(20))
+    );
+    let trash = server.get("/api/places/trash/items").await;
+    assert_eq!(trash.json()["total"], 1);
+    assert_eq!(server.get(&item_path(hidden)).await.status, 200);
+
+    let_see_sensitive(&server, &editor).await;
+    let editor_view = server.device(&editor).get("/api/places/all/items").await;
+    assert_eq!(titles(&editor_view), ["hidden", "plain"]);
+    assert_eq!(
+        server.device(&editor).get(&item_path(hidden)).await.status,
+        200
+    );
+}
+
+// One item.
+
+#[tokio::test]
+async fn an_item_is_answered_with_everything_known_about_it() {
+    let server = TestServer::start().await;
+    let id = server
+        .add_item(ItemSpec {
+            title: Some("two pages".into()),
+            file_name: Some("a.png".into()),
+            pages: 2,
+            added_at: Some(500),
+            ..ItemSpec::default()
+        })
+        .await;
+    let reply = server.get(&item_path(id)).await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    let item = reply.json();
+    assert_eq!(item["id"], id.to_string());
+    assert_eq!(item["title"], "two pages");
+    assert_eq!(
+        (item["kind"].clone(), item["page_count"].clone()),
+        (json!("image"), json!(2))
+    );
+    assert_eq!(
+        (
+            item["inbox"].clone(),
+            item["sensitive"].clone(),
+            item["trashed_at"].clone(),
+            item["added_at"].clone()
+        ),
+        (json!(true), json!(false), Value::Null, json!(500))
+    );
+    assert_eq!(item["pages"].as_array().unwrap().len(), 2);
+    let version = &item["pages"][1]["versions"][0];
+    assert_eq!(version["is_default"], true);
+    assert_eq!(version["file_name"], "a.png");
+    assert!(
+        version["blob"].as_str().unwrap().starts_with("b3:"),
+        "{version}"
+    );
+    assert!(version["size"].as_u64().unwrap() > 0);
+    assert_eq!(item["attachments"], json!([]));
+}
+
+#[tokio::test]
+async fn an_item_that_is_not_found_is_not_found() {
+    let server = TestServer::start().await;
+    let missing = ItemId::new_v7(1, [0; 10]);
+    assert_error(&server.get(&item_path(missing)).await, 404, "not_found");
+    assert_error(
+        &server.get("/api/items/not-an-id").await,
+        400,
+        "invalid_request",
+    );
+    assert_error(
+        &server
+            .send(Method::PATCH, &item_path(missing), json!({"inbox": false}))
+            .await,
+        404,
+        "not_found",
+    );
+    assert_error(
+        &server
+            .send(Method::PATCH, &item_path(missing), json!({}))
+            .await,
+        404,
+        "not_found",
+    );
+}
+
+#[tokio::test]
+async fn a_trashed_item_is_found_only_by_one_who_may_triage() {
+    let server = TestServer::start().await;
+    let viewer = server.pair("Vi", Role::Viewer).await;
+    let editor = server.pair("Ed", Role::Editor).await;
+    let id = server
+        .add_item(ItemSpec::titled("gone").trashed_at(10))
+        .await;
+    assert_eq!(server.get(&item_path(id)).await.status, 200);
+    assert_error(
+        &server.device(&viewer).get(&item_path(id)).await,
+        404,
+        "not_found",
+    );
+    // An editor's role carries triage.
+    assert_eq!(server.device(&editor).get(&item_path(id)).await.status, 200);
+}
+
+// State.
+
+#[tokio::test]
+async fn a_change_applies_every_field_given_or_none() {
+    let server = TestServer::start().await;
+    let id = server.add_item(ItemSpec::titled("a")).await;
+    let path = item_path(id);
+    let patch = |body: Value| server.send(Method::PATCH, &path, body);
+    let state = || async {
+        let item = server.get(&item_path(id)).await.json();
+        (
+            item["inbox"].clone(),
+            item["sensitive"].clone(),
+            item["trashed_at"].is_null(),
+        )
+    };
+    assert_eq!(state().await, (json!(true), json!(false), true));
+
+    let reply = patch(json!({"inbox": false, "sensitive": true})).await;
+    assert_eq!(reply.status, 204, "{reply:?}");
+    assert!(reply.body.is_empty());
+    // The owner does not see sensitive items yet, so the item is gone for them; opt in.
+    owner_sees_sensitive(&server).await;
+    assert_eq!(state().await, (json!(false), json!(true), true));
+
+    assert_eq!(patch(json!({"trashed": true})).await.status, 204);
+    assert_eq!(state().await, (json!(false), json!(true), false));
+    assert_eq!(
+        patch(json!({"trashed": false, "inbox": true, "sensitive": false}))
+            .await
+            .status,
+        204
+    );
+    assert_eq!(state().await, (json!(true), json!(false), true));
+    assert_eq!(patch(json!({})).await.status, 204);
+}
+
+#[tokio::test]
+async fn a_change_that_fails_part_way_changes_nothing() {
+    let server = TestServer::start().await;
+    // An editor who does not see sensitive items marks an item sensitive, which hides it
+    // from them, and then asks to trash it: the second change cannot find it.
+    let editor = server.pair("Ed", Role::Editor).await;
+    let id = server.add_item(ItemSpec::titled("a")).await;
+    let reply = server
+        .device(&editor)
+        .send(
+            Method::PATCH,
+            &item_path(id),
+            Some(json!({"inbox": false, "sensitive": true, "trashed": true})),
+        )
+        .await;
+    assert_error(&reply, 404, "not_found");
+    let item = server.get(&item_path(id)).await.json();
+    assert_eq!(
+        (
+            item["inbox"].clone(),
+            item["sensitive"].clone(),
+            item["trashed_at"].clone()
+        ),
+        (json!(true), json!(false), Value::Null)
+    );
+}
+
+#[tokio::test]
+async fn a_change_that_is_not_valid_is_refused() {
+    let server = TestServer::start().await;
+    let id = server.add_item(ItemSpec::titled("a")).await;
+    for body in [
+        json!({"title": "new"}),
+        json!({"inbox": "no"}),
+        json!({"inbox": null, "colour": 1}),
+        json!("inbox"),
+    ] {
+        let reply = server
+            .send(Method::PATCH, &item_path(id), body.clone())
+            .await;
+        assert_error(&reply, 400, "invalid_request");
+    }
+}
+
+// Who may.
+
+#[tokio::test]
+async fn capabilities_are_required() {
+    let server = TestServer::start().await;
+    let viewer = server.pair("Vi", Role::Viewer).await;
+    let id = server.add_item(ItemSpec::titled("a")).await;
+    let item = item_path(id);
+    let nobody = server.network(None);
+
+    for path in [
+        "/api/places/all/items",
+        "/api/places/inbox/items",
+        "/api/places/trash/items",
+        item.as_str(),
+    ] {
+        let reply = nobody.get(path).await;
+        assert_eq!(reply.status, 401, "{path}: {reply:?}");
+    }
+    let reply = nobody
+        .send(Method::PATCH, &item, Some(json!({"inbox": false})))
+        .await;
+    assert_eq!(reply.status, 401, "{reply:?}");
+
+    let viewer = server.device(&viewer);
+    for path in [
+        "/api/places/all/items",
+        "/api/places/inbox/items",
+        item.as_str(),
+    ] {
+        let reply = viewer.get(path).await;
+        assert_eq!(reply.status, 200, "{path}: {reply:?}");
+    }
+    assert_error(
+        &viewer.get("/api/places/trash/items").await,
+        403,
+        "forbidden",
+    );
+    let reply = viewer
+        .send(Method::PATCH, &item, Some(json!({"inbox": false})))
+        .await;
+    assert_error(&reply, 403, "forbidden");
+}
+
+// What does not parse.
+
+#[tokio::test]
+async fn a_query_that_is_not_valid_is_refused() {
+    let server = TestServer::start().await;
+    for query in [
+        "limit=0",
+        "limit=501",
+        "limit=many",
+        "offset=-1",
+        "until=soon",
+        "order=added_newest&order=added_oldest",
+        "colour=red",
+        "order=random",
+        "order=trashed_newest",
+    ] {
+        let reply = server.get(&format!("/api/places/all/items?{query}")).await;
+        assert_error(&reply, 400, "invalid_request");
+    }
+    assert_error(
+        &server
+            .get("/api/places/trash/items?order=added_newest")
+            .await,
+        400,
+        "invalid_request",
+    );
+    assert_eq!(
+        server.get("/api/places/all/items?limit=500").await.status,
+        200
+    );
+}

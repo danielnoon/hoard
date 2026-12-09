@@ -19,14 +19,16 @@
 use std::path::{Path, PathBuf};
 
 use axum::extract::ConnectInfo;
-use hoard_api::{Device, Role, User};
+use hoard_api::{Device, ItemId, Kind, Role, User};
 use hoard_server::accounts::{devices, users};
 use hoard_server::api::{self, AppState};
 use hoard_server::auth::Peer;
+use hoard_server::items::{self, Actor, NewItem, NewVersion};
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
 use hyper::{Method, Request};
 use hyper_util::rt::TokioIo;
+use tokio::io::AsyncWriteExt;
 use tokio::net::UnixStream;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
@@ -93,6 +95,94 @@ impl TestServer {
     /// Sends `body` as JSON over the socket.
     pub async fn send(&self, method: Method, path: &str, body: serde_json::Value) -> Reply {
         request(&self.socket, method, path, Some(body)).await
+    }
+
+    /// Adds an item as the owner would: its pages' bytes through the blob store, then the
+    /// item, then the state `spec` asks for through the item operations.
+    pub async fn add_item(&self, spec: ItemSpec) -> ItemId {
+        static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let mut pages = Vec::new();
+        for _ in 0..spec.pages.max(1) {
+            let mut writer = self.state.blobs.writer().await.expect("a blob is written");
+            let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            writer
+                .write_all(format!("test blob {n}").as_bytes())
+                .await
+                .unwrap();
+            pages.push(NewVersion {
+                blob: writer.finish().await.expect("a blob is stored"),
+                file_name: spec.file_name.clone(),
+                media_type: None,
+                kind: spec.kind,
+            });
+        }
+        self.state
+            .database
+            .write(move |tx| {
+                let owner = hoard_server::accounts::users::owner(tx)?;
+                let actor = Actor {
+                    user: owner.id,
+                    sees_sensitive: true,
+                };
+                let id = items::create(
+                    tx,
+                    &NewItem {
+                        pages,
+                        attachments: vec![],
+                    },
+                    owner.id,
+                )
+                .expect("an item is created");
+                tx.execute(
+                    "UPDATE items SET title = ?2, added_at = coalesce(?3, added_at) WHERE id = ?1",
+                    rusqlite::params![id.as_bytes().as_slice(), spec.title, spec.added_at],
+                )?;
+                if !spec.inbox {
+                    items::set_inbox(tx, id, false, actor).unwrap();
+                }
+                if spec.sensitive {
+                    items::set_sensitive(tx, id, true, actor).unwrap();
+                }
+                if let Some(at) = spec.trashed_at {
+                    items::trash(tx, id, actor).unwrap();
+                    tx.execute(
+                        "UPDATE items SET trashed_at = ?2 WHERE id = ?1",
+                        rusqlite::params![id.as_bytes().as_slice(), at],
+                    )?;
+                }
+                Ok::<_, rusqlite::Error>(id)
+            })
+            .await
+            .expect("an item is added")
+    }
+
+    /// Sets when an item was added, so that orders and snapshots can be tested without
+    /// waiting.
+    pub async fn set_added_at(&self, id: ItemId, at: i64) {
+        self.state
+            .database
+            .write(move |tx| {
+                tx.execute(
+                    "UPDATE items SET added_at = ?2 WHERE id = ?1",
+                    rusqlite::params![id.as_bytes().as_slice(), at],
+                )
+            })
+            .await
+            .expect("the write works");
+    }
+
+    /// Moves an item to the Trash at `at`.
+    pub async fn trash_item_at(&self, id: ItemId, at: i64) {
+        self.state
+            .database
+            .write(move |tx| {
+                tx.execute(
+                    "UPDATE items SET trashed_at = ?2 WHERE id = ?1",
+                    rusqlite::params![id.as_bytes().as_slice(), at],
+                )
+            })
+            .await
+            .expect("the write works");
     }
 
     /// Adds a user with one paired device, as an invite would.
@@ -195,6 +285,72 @@ impl Drop for TestServer {
     fn drop(&mut self) {
         if let Some(task) = &self.task {
             task.abort();
+        }
+    }
+}
+
+/// An item for [`TestServer::add_item`]: in the Inbox, not sensitive and not trashed
+/// unless it says so.
+#[derive(Clone, Debug)]
+pub struct ItemSpec {
+    pub title: Option<String>,
+    pub file_name: Option<String>,
+    pub kind: Kind,
+    pub pages: usize,
+    pub added_at: Option<i64>,
+    pub inbox: bool,
+    pub sensitive: bool,
+    pub trashed_at: Option<i64>,
+}
+
+impl Default for ItemSpec {
+    fn default() -> Self {
+        ItemSpec {
+            title: None,
+            file_name: Some("file.png".into()),
+            kind: Kind::Image,
+            pages: 1,
+            added_at: None,
+            inbox: true,
+            sensitive: false,
+            trashed_at: None,
+        }
+    }
+}
+
+impl ItemSpec {
+    pub fn titled(title: &str) -> ItemSpec {
+        ItemSpec {
+            title: Some(title.into()),
+            ..ItemSpec::default()
+        }
+    }
+
+    pub fn added_at(self, at: i64) -> ItemSpec {
+        ItemSpec {
+            added_at: Some(at),
+            ..self
+        }
+    }
+
+    pub fn sensitive(self) -> ItemSpec {
+        ItemSpec {
+            sensitive: true,
+            ..self
+        }
+    }
+
+    pub fn triaged(self) -> ItemSpec {
+        ItemSpec {
+            inbox: false,
+            ..self
+        }
+    }
+
+    pub fn trashed_at(self, at: i64) -> ItemSpec {
+        ItemSpec {
+            trashed_at: Some(at),
+            ..self
         }
     }
 }

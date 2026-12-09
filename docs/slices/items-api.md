@@ -255,4 +255,6 @@ Approved by the owner, 2026-12-09.
 
 ## Next step
 
-Implementer: the `hoard-api` types and `extract::Query`, test-first.
+Implementer: API types, `extract::Query`, migration 0005, `items::grid`, the handlers and
+`tests/items.rs` are built and pass. Left: `tests/grid_at_scale.rs` and its run, then
+regenerate `openapi.json`, the documentation, and `cargo xtask check`.

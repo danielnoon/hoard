@@ -7,7 +7,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 
 /// The version of the API this crate describes.
 ///
@@ -109,6 +109,169 @@ pub enum AttachmentRole {
     /// A role this build does not know; a newer server sent it. Never sent by a server.
     #[serde(other, skip_serializing)]
     Unknown,
+}
+
+/// How a grid is ordered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Order {
+    /// The most recently added first.
+    AddedNewest,
+    /// The earliest added first.
+    AddedOldest,
+    /// The most recently trashed first. Only the Trash offers it.
+    TrashedNewest,
+    /// The earliest trashed first. Only the Trash offers it.
+    TrashedOldest,
+    /// An order this build does not know; a newer server sent it. Never sent by a
+    /// server, and refused in a request.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+fn default_limit() -> u32 {
+    100
+}
+
+/// What a request for a range of a grid asks for, in the query string.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema, IntoParams)]
+#[serde(deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub struct GridQuery {
+    /// How many items to skip from the start of the order. Defaults to 0.
+    #[serde(default)]
+    pub offset: u32,
+    /// How many items to return, 1 to 500. Defaults to 100.
+    #[serde(default = "default_limit")]
+    pub limit: u32,
+    /// The order; the place's default (its first of `orders`) when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<Order>,
+    /// The `until` of an earlier range of the same grid, which leaves out the items that
+    /// arrived in the place after it. Leave it out on the first range and on a reload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<i64>,
+}
+
+/// A range of a place's grid.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct GridRange {
+    /// How many items the place holds, as of `until`.
+    pub total: u64,
+    /// The position of the first of `items`.
+    pub offset: u32,
+    /// The order the items are in.
+    pub order: Order,
+    /// The orders this place offers, its default first.
+    pub orders: Vec<Order>,
+    /// The snapshot: the newest sort value in the place when the grid was first read, or
+    /// the one the request sent. Send it back with every later range of the same grid;
+    /// a reload leaves it out. Null when the place was empty.
+    pub until: Option<i64>,
+    pub items: Vec<GridItem>,
+}
+
+/// One item as a grid shows it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct GridItem {
+    pub id: ItemId,
+    /// The kind of the default version of the item's first page.
+    pub kind: Kind,
+    pub title: Option<String>,
+    /// The file name of the default version of the first page.
+    pub file_name: Option<String>,
+    /// The duration of the default version of the first page.
+    pub duration_ms: Option<u64>,
+    pub page_count: u32,
+    /// The value the grid is sorted by: when the item was added, or in the Trash when it
+    /// was trashed. Milliseconds since the Unix epoch, UTC.
+    pub sort_value: i64,
+}
+
+/// One item, with everything known about it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Item {
+    pub id: ItemId,
+    /// The kind of the default version of the first page.
+    pub kind: Kind,
+    pub page_count: u32,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub artist: Option<String>,
+    pub source_url: Option<String>,
+    /// 1 to 5.
+    pub rating: Option<u8>,
+    /// When the content was made, milliseconds since the Unix epoch, UTC.
+    pub content_at: Option<i64>,
+    /// Whether the item is in the Inbox.
+    pub inbox: bool,
+    pub sensitive: bool,
+    /// When the item went to the Trash; null if it is not there.
+    pub trashed_at: Option<i64>,
+    /// Milliseconds since the Unix epoch, UTC.
+    pub added_at: i64,
+    /// The user who added it; null once that user is removed.
+    pub added_by: Option<i64>,
+    /// Milliseconds since the Unix epoch, UTC.
+    pub changed_at: i64,
+    pub changed_by: Option<i64>,
+    pub pages: Vec<Page>,
+    pub attachments: Vec<Attachment>,
+}
+
+/// One page of an item.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Page {
+    /// From 0.
+    pub position: u32,
+    /// The default first, then the others.
+    pub versions: Vec<Version>,
+}
+
+/// One file of a page.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Version {
+    pub id: i64,
+    /// The stored bytes, as `b3:` and 64 lowercase hex digits.
+    pub blob: String,
+    /// In bytes.
+    pub size: u64,
+    pub is_default: bool,
+    pub file_name: Option<String>,
+    pub media_type: Option<String>,
+    pub kind: Kind,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub duration_ms: Option<u64>,
+}
+
+/// A file that goes with an item as a whole.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Attachment {
+    pub id: i64,
+    pub role: AttachmentRole,
+    /// The stored bytes, as `b3:` and 64 lowercase hex digits.
+    pub blob: String,
+    /// In bytes.
+    pub size: u64,
+    pub file_name: Option<String>,
+    pub media_type: Option<String>,
+}
+
+/// What `PATCH /api/items/{id}` changes. Each field present is one change, and all are
+/// applied or none; the others stay as they are.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ItemStateChange {
+    /// Put the item in the Inbox, or take it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inbox: Option<bool>,
+    /// Mark the item sensitive or not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sensitive: Option<bool>,
+    /// Move the item to the Trash, or restore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trashed: Option<bool>,
 }
 
 /// What an operation requires of whoever asks. Every operation of the API declares one
@@ -394,5 +557,42 @@ mod tests {
         assert_eq!(role, AttachmentRole::Unknown);
         assert!(serde_json::to_string(&Kind::Unknown).is_err());
         assert!(serde_json::to_string(&AttachmentRole::Unknown).is_err());
+    }
+
+    #[test]
+    fn a_grid_query_has_defaults_and_refuses_what_it_does_not_know() {
+        let query: GridQuery = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(
+            query,
+            GridQuery {
+                offset: 0,
+                limit: 100,
+                order: None,
+                until: None
+            }
+        );
+        let query: GridQuery =
+            serde_json::from_value(json!({"order": "trashed_oldest", "until": 5})).unwrap();
+        assert_eq!(
+            (query.order, query.until),
+            (Some(Order::TrashedOldest), Some(5))
+        );
+        assert!(serde_json::from_value::<GridQuery>(json!({"sort": "x"})).is_err());
+        let order: Order = serde_json::from_value(json!("random")).unwrap();
+        assert_eq!(order, Order::Unknown);
+        assert!(serde_json::to_string(&Order::Unknown).is_err());
+    }
+
+    #[test]
+    fn an_item_state_change_refuses_what_it_does_not_know() {
+        let change: ItemStateChange = serde_json::from_value(json!({"trashed": true})).unwrap();
+        assert_eq!(
+            change,
+            ItemStateChange {
+                trashed: Some(true),
+                ..ItemStateChange::default()
+            }
+        );
+        assert!(serde_json::from_value::<ItemStateChange>(json!({"title": "x"})).is_err());
     }
 }

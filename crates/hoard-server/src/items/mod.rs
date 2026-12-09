@@ -13,6 +13,8 @@ use crate::api::ApiFailure;
 use crate::auth::Principal;
 use crate::blobs::{self, BlobId};
 
+pub mod grid;
+
 /// Why a change to an item was refused, or failed.
 #[derive(Debug)]
 pub enum Error {

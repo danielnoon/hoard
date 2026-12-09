@@ -225,25 +225,7 @@ finish-slice, by the orchestrator:
 
 ## Next step
 
-The implementer makes these changes, each test-first, then runs `cargo xtask check`
-and reports:
-
-1. **An invite whose maker can no longer administer.** In `accounts::codes`, `read`
-   and `use_code` treat an invite as `not_found` when its maker's role no longer has
-   `Capability::Administer` (`auth::capabilities`). Use it in the same write, so a code
-   refused this way stays unused. Device codes are unaffected. Tests: an admin makes an
-   invite and is demoted to viewer; read and use answer 404 `not_found`; no user is
-   made; the code's state is still `waiting`. Made admin again, the code works. Say so
-   in auth.md (Pairing).
-2. **"23 hours".** `main.rs` (the `invite` command) prints the hours left by integer
-   division of a span that is a few milliseconds under 24 h, so it often says 23.
-   Round to the nearest hour (or to the minute for spans under an hour); test the
-   function that words it.
-3. **`not_sharing` with the listener open.** When the listener is open but reports no
-   address (no route), `api::codes` answers `not_sharing` with a message saying the
-   listener is closed, and `hoard-server invite` advises starting without
-   `--local-only`. Make the API's message and the command line's say which case it is.
-   Check the listener's state for this, not the message text. Update server.md's
-   `not_sharing` row to name both cases. A unit test of the message choice is enough;
-   the no-route case cannot be made on this machine.
-4. `library.rs`: `SOCKET_FILE` has two doc lines that say the same thing; keep one.
+The implementer made the four review changes on 2026-12-09 (invite needs an
+administering maker, hours rounded, `not_sharing` says which case, duplicate doc line
+removed), with `cargo xtask check` passing. The orchestrator checks them and closes the
+slice.

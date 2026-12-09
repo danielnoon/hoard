@@ -4,7 +4,7 @@
 use std::fmt;
 use std::path::Path;
 
-use hoard_api::{ApiError, CodeMade, ErrorCode, InviteRequest, Role};
+use hoard_api::{ApiError, CodeMade, InviteRequest, Role};
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
 use hyper::{Method, Request};
@@ -26,10 +26,6 @@ impl fmt::Display for InviteError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             InviteError::NotRunning => f.write_str("no server is running on that library"),
-            InviteError::Refused(error) if error.code == ErrorCode::NotSharing => f.write_str(
-                "sharing is off, so an invite's link would have no address: \
-                 start the server without --local-only, or turn sharing on",
-            ),
             InviteError::Refused(error) => f.write_str(&error.message),
             InviteError::Failed(why) => f.write_str(why),
         }
@@ -78,5 +74,34 @@ pub async fn make(socket: &Path, name: &str, role: Role) -> Result<CodeMade, Inv
             Ok(error) => Err(InviteError::Refused(error)),
             Err(error) => Err(failed(&error)),
         }
+    }
+}
+
+/// How long a code has left, in words, as the command line says it: whole hours to the
+/// nearest hour, or whole minutes under an hour.
+pub fn lasts(remaining_ms: i64) -> String {
+    const MINUTE: i64 = 60_000;
+    const HOUR: i64 = 60 * MINUTE;
+    let plural = |n: i64, unit: &str| format!("{n} {unit}{}", if n == 1 { "" } else { "s" });
+    if remaining_ms < HOUR {
+        plural((remaining_ms.max(0) + MINUTE / 2) / MINUTE, "minute")
+    } else {
+        plural((remaining_ms + HOUR / 2) / HOUR, "hour")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn time_left_is_rounded_to_the_nearest_hour_or_minute() {
+        assert_eq!(lasts(24 * 3_600_000 - 7), "24 hours");
+        assert_eq!(lasts(24 * 3_600_000), "24 hours");
+        assert_eq!(lasts(3_600_000), "1 hour");
+        assert_eq!(lasts(90 * 60_000), "2 hours");
+        assert_eq!(lasts(10 * 60_000 - 5), "10 minutes");
+        assert_eq!(lasts(60_000), "1 minute");
+        assert_eq!(lasts(-5), "0 minutes");
     }
 }

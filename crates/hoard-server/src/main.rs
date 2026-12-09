@@ -122,11 +122,9 @@ fn invite(library: &std::path::Path, socket: &std::path::Path, name: &str, role:
     };
     match runtime.block_on(hoard_server::invite::make(socket, name, role)) {
         Ok(made) => {
-            let hours = (made.expires_at - hoard_server::accounts::now()) / 3_600_000;
+            let left = hoard_server::invite::lasts(made.expires_at - hoard_server::accounts::now());
             println!("{}", made.link);
-            eprintln!(
-                "Open this link in Hoard on the new device. It works once, for {hours} hours."
-            );
+            eprintln!("Open this link in Hoard on the new device. It works once, for {left}.");
             ExitCode::SUCCESS
         }
         Err(hoard_server::invite::InviteError::NotRunning) => {

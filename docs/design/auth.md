@@ -130,6 +130,9 @@ Pairing codes are single-use, short-lived, and consumed atomically.
   and stays unused, as does a use with an invalid device name (400). Of any number of
   uses at once, one succeeds and the rest are `code_used`. The code is looked up by its
   hash and sent in a request body, never in a path.
+- An invite works only while its maker can still `administer`: read and use answer 404
+  `not_found` for one whose maker has lost the right, and leave it unused, so it works
+  again if the maker is made an admin again (owner's choice, 2026-12-09).
 - The device that used a code is recorded as text, so its maker still learns its name
   after the device is revoked. The maker asks for a code's state (`waiting`, `used` or
   `expired`) until the event stream can say so; only the maker can, and can withdraw an

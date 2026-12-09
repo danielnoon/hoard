@@ -18,21 +18,30 @@ use crate::accounts::{self, Error, codes};
 use crate::auth::{Code, Principal};
 
 /// The first address the network listener reports, which a link carries; or the failure
-/// when the listener is closed or has none.
+/// when there is none.
 fn first_address(state: &AppState) -> Result<String, ApiFailure> {
-    state
-        .sharing
-        .state()
+    let sharing = state.sharing.state();
+    let open = sharing.on;
+    sharing
         .addresses
         .into_iter()
         .next()
-        .ok_or_else(|| {
-            ApiFailure::new(
-                ErrorCode::NotSharing,
-                "the network listener is closed, so a link would have no address; \
-                 turn sharing on first",
-            )
-        })
+        .ok_or_else(|| not_sharing(open))
+}
+
+/// `not_sharing`, saying which case it is: the listener is closed, or it is open and the
+/// machine reports no address to reach it at.
+fn not_sharing(listener_open: bool) -> ApiFailure {
+    ApiFailure::new(
+        ErrorCode::NotSharing,
+        if listener_open {
+            "the network listener is open, but this machine reports no address to reach \
+             it at (no network route was found), so a link would have no address"
+        } else {
+            "the network listener is closed, so a link would have no address; start the \
+             server without --local-only, or turn sharing on"
+        },
+    )
 }
 
 /// The link a QR code holds: `hoard://pair?at=<address, percent-encoded>&code=<code>`.
@@ -239,6 +248,14 @@ pub async fn withdraw(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn not_sharing_says_which_case_it_is() {
+        let message = |open| format!("{:?}", not_sharing(open));
+        assert!(message(false).contains("is closed"), "{}", message(false));
+        assert!(message(true).contains("is open"), "{}", message(true));
+        assert!(message(true).contains("no address"), "{}", message(true));
+    }
 
     #[test]
     fn a_link_escapes_the_address_and_carries_the_code() {

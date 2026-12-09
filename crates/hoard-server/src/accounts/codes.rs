@@ -6,7 +6,7 @@ use hoard_api::{CodeContents, CodeKind, CodeState, CodeStatus, Device, Role, Use
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use super::{Error, devices, name, users};
-use crate::auth::{Code, Token};
+use crate::auth::{Capability, Code, Token, capabilities};
 
 /// How long an invite lasts: 24 hours.
 pub const INVITE_LIFETIME_MS: i64 = 24 * 60 * 60 * 1000;
@@ -79,6 +79,21 @@ fn by_id(connection: &Connection, maker: i64, id: i64) -> Result<Found, Error> {
         )
         .optional()?
         .ok_or(Error::NotFound)
+}
+
+/// Refuses an invite whose maker can no longer administer, as if it were not there. The
+/// code is left as it was, so it works again if the maker is made an admin again.
+fn require_maker_can_invite(connection: &Connection, found: &Found) -> Result<(), Error> {
+    if found.kind != CodeKind::Invite {
+        return Ok(());
+    }
+    let maker = users::find(connection, found.made_by)?
+        .expect("a code's maker is there, by its foreign key");
+    if capabilities(maker.role).contains(&Capability::Administer) {
+        Ok(())
+    } else {
+        Err(Error::NotFound)
+    }
 }
 
 /// Refuses a code that was used, or that is past its time at `now`.
@@ -163,6 +178,7 @@ pub fn read(
     now: i64,
 ) -> Result<CodeContents, Error> {
     let found = by_code(connection, code)?;
+    require_maker_can_invite(connection, &found)?;
     require_usable(&found, now)?;
     let (user_name, role) = match (found.name, found.role) {
         (Some(name), Some(role)) => (name, users::role_from_column(&role)),
@@ -191,6 +207,7 @@ pub fn use_code(
     now: i64,
 ) -> Result<(User, Device, Token), Error> {
     let found = by_code(tx, code)?;
+    require_maker_can_invite(tx, &found)?;
     require_usable(&found, now)?;
     let device_name = name(device_name)?;
     let user = match (&found.name, &found.role) {
@@ -437,5 +454,47 @@ mod tests {
         ));
         users::remove(&tx, sam.id).unwrap();
         assert!(matches!(read(&tx, &code, "L", NOW), Err(Error::NotFound)));
+    }
+
+    #[test]
+    fn an_invite_works_only_while_its_maker_can_administer() {
+        let mut connection = new_database();
+        let tx = connection.transaction().unwrap();
+        let ada = users::create(&tx, "Ada", Role::Admin).unwrap();
+        let (row, code) = make_invite(&tx, ada.id, "Sam", Role::Admin, NOW).unwrap();
+        let demote = |role| {
+            users::change(
+                &tx,
+                ada.id,
+                &hoard_api::UserChange {
+                    role: Some(role),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+        };
+        demote(Role::Viewer);
+        assert!(matches!(read(&tx, &code, "L", NOW), Err(Error::NotFound)));
+        assert!(matches!(
+            use_code(&tx, &code, "Phone", NOW),
+            Err(Error::NotFound)
+        ));
+        assert_eq!(users::list(&tx).unwrap().len(), 2, "owner and Ada");
+        assert_eq!(
+            state(&tx, ada.id, row.id, NOW).unwrap().state,
+            CodeStatus::Waiting
+        );
+        demote(Role::Admin);
+        read(&tx, &code, "L", NOW).unwrap();
+        use_code(&tx, &code, "Phone", NOW).unwrap();
+    }
+
+    #[test]
+    fn a_device_code_does_not_depend_on_its_makers_capabilities() {
+        let mut connection = new_database();
+        let tx = connection.transaction().unwrap();
+        let sam = users::create(&tx, "Sam", Role::Viewer).unwrap();
+        let (_, code) = make_for_device(&tx, sam.id, NOW).unwrap();
+        use_code(&tx, &code, "Tablet", NOW).unwrap();
     }
 }

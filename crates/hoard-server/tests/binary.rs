@@ -426,7 +426,7 @@ fn an_invite_with_no_server_running_says_so() {
 }
 
 #[tokio::test]
-async fn an_invite_to_a_local_only_server_says_sharing_is_off() {
+async fn an_invite_to_a_local_only_server_says_the_listener_is_closed() {
     let scratch = Scratch::new();
     let library = scratch.path().join("library");
     let socket = library.join("server.sock");
@@ -435,7 +435,7 @@ async fn an_invite_to_a_local_only_server_says_sharing_is_off() {
     let output = invite(&library, &[]);
     assert!(!output.status.success());
     let message = String::from_utf8_lossy(&output.stderr);
-    assert!(message.contains("sharing is off"), "{message}");
+    assert!(message.contains("listener is closed"), "{message}");
     assert!(output.stdout.is_empty());
     assert!(terminate(child).status.success());
 }

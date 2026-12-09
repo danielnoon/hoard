@@ -191,10 +191,44 @@ finish-slice, 2026-12-09:
    file of another version is set aside like a damaged one.
 4. Documentation: core.md (Bindings, Listeners, Platform seams) and android.md match the
    code.
-5. Review: running (large model).
+5. Review (large model) done. Defects, sent to the implementer:
+   - D1, D7. Listeners can be told states out of order (two commits interleave between
+     the lock's release and `notify`), one listener can be called from two threads at
+     once, and `switch` calls listeners on the caller's thread, against the plan's
+     "on a core thread". Fix: each commit publishes the new state on a
+     `tokio::sync::watch` channel; one notifier task on the core's runtime, started by
+     `HoardCore::new`, waits on it and calls the listeners with the latest state, so
+     they are called in order, one call at a time, always on a core thread, never under
+     a lock (the core coalesces: a listener may skip an intermediate state, never see
+     an older one after a newer). `watch_libraries` hands the new listener the current
+     state through the same task. core.md's "Listeners" goes back to "on a core
+     thread". The Kotlin test waits (with a timeout) for the listener instead of
+     asserting right after `pair` returns.
+   - D2. `switch` can make a forgotten library active: the commit closure must check
+     again that the entry exists (else `NotFound`, nothing written).
+   - D3, D4, D5. Concurrent `pair` and `forget` of one address, and store failures,
+     leave the token and the entry for different devices. Fix: one commit lock
+     (`std::sync::Mutex<()>`, never held across an await or a listener call)
+     serialises every step that changes the secret store and the state together:
+     `pair` stores the token and commits the entry inside it, and if saving the store
+     fails puts back the token that was there before (or removes it) before returning
+     `Failed`; `forget`, after its revoke, inside it removes the entry first, saves,
+     and only then removes the token, and does both only if the entry still has the
+     `device_id` it started with (a library re-paired meanwhile is left as it is, and
+     `forget` returns its revoke result). Rust tests for D2 and D3 that drive the
+     interleaving deterministically (a scripted `HttpClient` that waits on a gate
+     during `revoke_my_device`).
+   - D6. A failure reading the bundled library in `new` is `LibraryError::NoAnswer
+     { detail }` whatever it is, as the plan says; a test with a bundled client that
+     refuses the connection.
+   - D8. Keep moving a store file of another version aside (nothing is lost: it is in
+     `libraries.json.damaged`), and say so in core.md's "Platform seams".
+   - D9. android.md: the new paragraph is cut from the bullet list above it by a blank
+     line.
+   Hardening and the other missing tests, filed as an issue: see the close-out commit.
 
 Not verified: anything on a phone; the tests were written after the code.
 
 ## Next step
 
-Orchestrator: sort the review's findings, then close the slice.
+Implementer: fix D1 to D9 under step 5 above, run `cargo xtask check` (the Kotlin test must run, not be up to date), report.

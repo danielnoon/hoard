@@ -209,6 +209,9 @@ Approved by the owner, 2026-12-09, with the orchestrator's choices above as writ
   `functions` feature). `collections.rs`'s unit tests store `title:cats` and
   `title:dogs` where they stored `cats` and `dogs`.
 
+- `cargo xtask check` passed on 2026-12-09 after step 8. Every acceptance check is shown
+  by a test in `tests/search.rs` or `tests/collections.rs`.
+
 ## Next step
 
-Run `cargo xtask check` until it passes, then report to the orchestrator.
+The orchestrator checks and reviews the slice (`finish-slice`).

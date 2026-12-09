@@ -3,7 +3,10 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use hoard_api::{ApiError, Capability, GridQuery, GridRange, Item, ItemId, ItemStateChange};
+use hoard_api::{
+    ApiError, Capability, GridQuery, GridRange, Item, ItemId, ItemStateChange, ItemTagsChange,
+    TagRef,
+};
 
 use super::extract::{Body, Params, Query};
 use super::{ApiFailure, AppState};
@@ -11,9 +14,10 @@ use crate::auth::Principal;
 use crate::events::ItemsChange;
 use crate::items::grid::{GridRequest, Place, grid};
 use crate::items::{self, Actor, Error, State as ItemState};
+use crate::tags;
 
 /// A range of the place's grid, in the order asked for or the place's default.
-async fn range(
+pub(super) async fn range(
     state: AppState,
     principal: Principal,
     place: Place,
@@ -122,13 +126,73 @@ pub async fn get(
     Params(id): Params<ItemId>,
 ) -> Result<Json<Item>, ApiFailure> {
     let actor = Actor::from(&principal);
-    let item = state
+    let (item, tags) = state
         .database
-        .read(move |connection| items::find(connection, id, actor))
+        .read(move |connection| {
+            let Some(item) = items::find(connection, id, actor)? else {
+                return Ok::<_, rusqlite::Error>(None);
+            };
+            Ok(Some((item, tags::of_item(connection, id)?)))
+        })
         .await?
-        .filter(|item| item.trashed_at.is_none() || principal.can(Capability::Triage))
+        .filter(|(item, _)| item.trashed_at.is_none() || principal.can(Capability::Triage))
         .ok_or(Error::NotFound)?;
-    Ok(Json(item.into()))
+    let mut item = Item::from(item);
+    item.tags = tags;
+    Ok(Json(item))
+}
+
+/// Adds tags to an item and removes tags from it, all or none: `add` first, then
+/// `remove`. A tag is named by ID or by a name or alias, ignoring case; a name no tag has
+/// makes a tag at the root, which needs `create_tags_and_collections` as well. Adding a
+/// tag the item carries, or removing one it does not, changes nothing. A change that
+/// changes the item's tags sets its changed date and is told to every event stream that
+/// may see the item. Answers the item's tags.
+#[utoipa::path(
+    patch,
+    path = "/items/{id}/tags",
+    operation_id = "change_item_tags",
+    tag = "items",
+    security(("device" = ["edit_items"])),
+    params(("id" = ItemId, Path, description = "The item")),
+    request_body = ItemTagsChange,
+    responses(
+        (status = 200, description = "The item's tags", body = Vec<TagRef>),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn change_tags(
+    State(state): State<AppState>,
+    principal: Principal,
+    Params(id): Params<ItemId>,
+    Body(change): Body<ItemTagsChange>,
+) -> Result<Json<Vec<TagRef>>, ApiFailure> {
+    let actor = Actor::from(&principal);
+    let device = principal.device.id;
+    let may_triage = principal.can(Capability::Triage);
+    let may_create = principal.can(Capability::CreateTagsAndCollections);
+    let (_, _, tags) = state
+        .write_and_publish(
+            move |tx| {
+                let item_state = items::state(tx, id, actor)?
+                    .filter(|item| item.trashed_at.is_none() || may_triage)
+                    .ok_or(tags::Error::NotFound)?;
+                let changed = tags::change_item(tx, id, &change, actor, may_create)?;
+                Ok::<_, tags::Error>((item_state, changed, tags::of_item(tx, id)?))
+            },
+            move |events, (item_state, changed, _)| {
+                if *changed {
+                    events.items_changed(ItemsChange {
+                        items: vec![id],
+                        places: item_state.places(),
+                        device: Some(device),
+                        hidden: item_state.sensitive,
+                    });
+                }
+            },
+        )
+        .await?;
+    Ok(Json(tags))
 }
 
 /// Changes an item's state: puts it in the Inbox or takes it out, marks it sensitive or
@@ -225,6 +289,7 @@ impl From<items::Item> for Item {
             added_by: item.added_by,
             changed_at: item.changed_at,
             changed_by: item.changed_by,
+            tags: Vec::new(),
             pages: item
                 .pages
                 .into_iter()

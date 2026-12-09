@@ -14,6 +14,7 @@ pub mod extract;
 mod items;
 mod server_info;
 mod sharing;
+mod tags;
 pub mod tus;
 mod uploads;
 mod users;
@@ -95,6 +96,10 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(items::inbox))
         .routes(routes!(items::trash))
         .routes(routes!(items::get, items::change))
+        .routes(routes!(items::change_tags))
+        .routes(routes!(tags::list, tags::make))
+        .routes(routes!(tags::get, tags::change, tags::remove))
+        .routes(routes!(tags::items))
         .routes(routes!(users::devices_of))
         .routes(routes!(users::revoke_device))
         .routes(routes!(sharing::state, sharing::change))

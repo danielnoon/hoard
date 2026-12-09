@@ -13,6 +13,7 @@ pub mod jobs;
 pub mod library;
 pub mod local_endpoint;
 pub mod network;
+pub mod tags;
 pub mod uploads;
 
 #[cfg(test)]

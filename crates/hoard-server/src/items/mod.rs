@@ -18,7 +18,7 @@ pub mod grid;
 /// Why a change to an item was refused, or failed.
 #[derive(Debug)]
 pub enum Error {
-    /// No such item, or one the actor does not see.
+    /// No such item (or tag, for a tag's grid), or an item the actor does not see.
     NotFound,
     /// The change is not valid, as the message says.
     Invalid(String),
@@ -36,7 +36,7 @@ impl From<rusqlite::Error> for Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::NotFound => f.write_str("no such item"),
+            Error::NotFound => f.write_str("not found"),
             Error::Invalid(why) => f.write_str(why),
             Error::Random(error) => write!(f, "no random bytes for an ID: {error}"),
             Error::Database(error) => error.fmt(f),

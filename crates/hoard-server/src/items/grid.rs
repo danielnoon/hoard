@@ -1,10 +1,11 @@
 //! The grids of All, the Inbox and the Trash: a place's items fetched by position, with
 //! the place's total, held still by a snapshot (docs/design/server.md, "HTTP API").
 //!
-//! Each query is served by one of the partial indexes of migration 0007, which the tests
-//! check with `EXPLAIN QUERY PLAN`.
+//! Each query of All, the Inbox and the Trash is served by one of the partial indexes of
+//! migration 0007, and a tag's by the key of `item_tags`, which the tests check with
+//! `EXPLAIN QUERY PLAN`.
 
-use hoard_api::{GridItem, GridRange, ItemId, Kind, Order};
+use hoard_api::{GridItem, GridRange, ItemId, Kind, Order, TagId};
 use rusqlite::{Connection, Row, params_from_iter};
 
 use super::{Actor, Error, kind_from_column, optional_unsigned};
@@ -21,31 +22,38 @@ pub enum Place {
     Inbox,
     /// Every trashed item.
     Trash,
+    /// Every untrashed item carrying the tag itself, not the tags beneath it.
+    Tag(TagId),
 }
 
 impl Place {
     /// The orders this place offers, its default first.
     pub fn orders(self) -> &'static [Order] {
         match self {
-            Place::All | Place::Inbox => &[Order::AddedNewest, Order::AddedOldest],
+            Place::All | Place::Inbox | Place::Tag(_) => &[Order::AddedNewest, Order::AddedOldest],
             Place::Trash => &[Order::TrashedNewest, Order::TrashedOldest],
         }
     }
 
     /// The condition for an item to be in the place. It is spelled as the partial index of
     /// the place spells it, for the planner to match.
-    fn condition(self) -> &'static str {
+    fn condition(self) -> String {
         match self {
-            Place::All => "trashed_at IS NULL",
-            Place::Inbox => "trashed_at IS NULL AND inbox = 1",
-            Place::Trash => "trashed_at IS NOT NULL",
+            Place::All => "trashed_at IS NULL".into(),
+            Place::Inbox => "trashed_at IS NULL AND inbox = 1".into(),
+            Place::Trash => "trashed_at IS NOT NULL".into(),
+            // The ID is a number, so it is written into the statement.
+            Place::Tag(tag) => format!(
+                "trashed_at IS NULL AND id IN (SELECT item_id FROM item_tags WHERE tag_id = {})",
+                tag.0
+            ),
         }
     }
 
     /// The column the place sorts by.
     fn sort_column(self) -> &'static str {
         match self {
-            Place::All | Place::Inbox => "added_at",
+            Place::All | Place::Inbox | Place::Tag(_) => "added_at",
             Place::Trash => "trashed_at",
         }
     }
@@ -113,6 +121,16 @@ pub fn grid(
     actor: Actor,
 ) -> Result<GridRange, Error> {
     let place = request.place;
+    if let Place::Tag(tag) = place {
+        let exists: bool = connection.query_row(
+            "SELECT EXISTS (SELECT 1 FROM tags WHERE id = ?1)",
+            [tag.0],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            return Err(Error::NotFound);
+        }
+    }
     let descending = match request.order {
         Order::AddedNewest | Order::TrashedNewest => true,
         Order::AddedOldest | Order::TrashedOldest => false,
@@ -535,6 +553,7 @@ mod tests {
                                 Place::All => "items_all_by_added",
                                 Place::Inbox => "items_inbox_by_added",
                                 Place::Trash => "items_trash_by_trashed",
+                                Place::Tag(_) => unreachable!("a tag's queries are tested apart"),
                             };
                             assert!(line.contains(index), "{sql}\n{plan:?}");
                         }
@@ -544,5 +563,102 @@ mod tests {
             }
         }
         assert_eq!(checked, 3 * 2 * (3 + 4));
+    }
+
+    /// A tag's queries start from the tag's pairs in the key of `item_tags`, and read no
+    /// row of `items` that does not carry the tag. Ordering them takes a temporary B-tree,
+    /// which this place accepts (docs/design/server.md, "Grids").
+    #[test]
+    fn a_tags_queries_are_served_by_the_key_of_its_pairs() {
+        let db = new_database();
+        let place = Place::Tag(TagId(7));
+        for sees in [false, true] {
+            for bounded in [false, true] {
+                let mut queries = vec![count_sql(place, sees, bounded)];
+                for descending in [false, true] {
+                    queries.push(range_sql(place, descending, sees, bounded));
+                }
+                if !bounded {
+                    queries.push(newest_sql(place, sees));
+                }
+                for sql in queries {
+                    let mut statement = db.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+                    let plan: Vec<String> = statement
+                        .query_map(
+                            rusqlite::params_from_iter(vec![0_i64; sql.matches('?').count()]),
+                            |row| row.get(3),
+                        )
+                        .unwrap()
+                        .collect::<Result<_, _>>()
+                        .unwrap();
+                    assert!(
+                        plan.iter()
+                            .any(|line| line == "SEARCH item_tags USING PRIMARY KEY (tag_id=?)"),
+                        "{sql}\n{plan:?}"
+                    );
+                    // Nothing is scanned: `items` is read by its ID.
+                    for line in &plan {
+                        assert!(!line.starts_with("SCAN"), "{sql}\n{plan:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_tags_grid_holds_the_untrashed_items_carrying_the_tag_itself() {
+        let mut db = new_database();
+        let a = add(&mut db, "a", 10);
+        let b = add(&mut db, "b", 20);
+        let c = add(&mut db, "c", 30);
+        let d = add(&mut db, "d", 40);
+        update(&db, c, "trashed_at = 50");
+        update(&db, d, "sensitive = 1");
+        let tx = db.transaction().unwrap();
+        let parent = crate::tags::create(&tx, "parent", None, 1).unwrap();
+        let child = crate::tags::create(&tx, "child", Some(parent), 1).unwrap();
+        tx.commit().unwrap();
+        for (item, tag) in [
+            (a, parent),
+            (b, parent),
+            (c, parent),
+            (d, parent),
+            (a, child),
+        ] {
+            db.execute(
+                "INSERT INTO item_tags (tag_id, item_id, added_at) VALUES (?1, ?2, 0)",
+                rusqlite::params![tag.0, item.as_bytes().as_slice()],
+            )
+            .unwrap();
+        }
+        let request = |tag, order| ask(Place::Tag(tag), order, 0, 10, None);
+        let seeing = grid(&db, &request(parent, Order::AddedNewest), SEES).unwrap();
+        assert_eq!(
+            (titles(&seeing), seeing.total, seeing.until),
+            (vec!["d", "b", "a"], 3, Some(40))
+        );
+        let blind = grid(&db, &request(parent, Order::AddedOldest), BLIND).unwrap();
+        assert_eq!(
+            (titles(&blind), blind.total, blind.until),
+            (vec!["a", "b"], 2, Some(20))
+        );
+        assert_eq!(blind.orders, [Order::AddedNewest, Order::AddedOldest]);
+        let child_only = grid(&db, &request(child, Order::AddedNewest), SEES).unwrap();
+        assert_eq!(titles(&child_only), ["a"]);
+        let bounded = grid(
+            &db,
+            &ask(Place::Tag(parent), Order::AddedNewest, 0, 10, Some(10)),
+            SEES,
+        )
+        .unwrap();
+        assert_eq!((titles(&bounded), bounded.total), (vec!["a"], 1));
+        assert!(matches!(
+            grid(&db, &request(TagId(99), Order::AddedNewest), SEES),
+            Err(Error::NotFound)
+        ));
+        assert!(matches!(
+            grid(&db, &request(parent, Order::TrashedNewest), SEES),
+            Err(Error::Invalid(_))
+        ));
     }
 }

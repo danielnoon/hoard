@@ -237,6 +237,8 @@ pub struct Item {
     /// Milliseconds since the Unix epoch, UTC.
     pub changed_at: i64,
     pub changed_by: Option<i64>,
+    /// The tags the item carries itself, not those they imply, ordered by lowercase name.
+    pub tags: Vec<TagRef>,
     pub pages: Vec<Page>,
     pub attachments: Vec<Attachment>,
 }
@@ -294,6 +296,154 @@ pub struct ItemStateChange {
     /// Move the item to the Trash, or restore it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trashed: Option<bool>,
+}
+
+/// A tag's ID. Never given again once the tag is gone.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, ToSchema,
+)]
+#[serde(transparent)]
+pub struct TagId(pub i64);
+
+impl fmt::Display for TagId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+/// A tag as an item carries it, or a step of a tag's path.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct TagRef {
+    pub id: TagId,
+    pub name: String,
+}
+
+/// One tag.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Tag {
+    pub id: TagId,
+    pub name: String,
+    /// Other names the tag answers to, ordered by lowercase.
+    pub aliases: Vec<String>,
+    /// The tag it is under; null at the root.
+    pub parent: Option<TagId>,
+    /// Its ancestors from the root, nearest last; empty at the root.
+    pub path: Vec<TagRef>,
+    /// How many untrashed items the caller sees carry the tag or any tag beneath it,
+    /// each counted once.
+    pub item_count: u64,
+}
+
+/// One tag as a list of children shows it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct TagSummary {
+    pub id: TagId,
+    pub name: String,
+    /// Other names the tag answers to, ordered by lowercase.
+    pub aliases: Vec<String>,
+    /// As `Tag::item_count`.
+    pub item_count: u64,
+}
+
+/// What a request for a range of tags asks for, in the query string.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema, IntoParams)]
+#[serde(deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub struct TagsQuery {
+    /// The tag whose children to list; the top-level tags when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<TagId>,
+    /// How many tags to skip from the start of the order. Defaults to 0.
+    #[serde(default)]
+    pub offset: u32,
+    /// How many tags to return, 1 to 500. Defaults to 100.
+    #[serde(default = "default_limit")]
+    pub limit: u32,
+    /// The `until` of an earlier range of the same list, which leaves out the tags made
+    /// after it. Leave it out on the first range and on a reload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<i64>,
+}
+
+/// A range of a tag's children, or of the top-level tags, ordered by lowercase name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct TagRange {
+    /// How many tags the list holds, as of `until`.
+    pub total: u64,
+    /// The position of the first of `tags`.
+    pub offset: u32,
+    /// The snapshot: the greatest tag ID in the list when it was first read, or the one
+    /// the request sent. Send it back with every later range of the same list. Null when
+    /// the list was empty.
+    pub until: Option<i64>,
+    pub tags: Vec<TagSummary>,
+}
+
+/// What `POST /api/tags` makes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewTag {
+    /// At most 128 characters, no control characters; not any tag's name or alias.
+    pub name: String,
+    /// The tag to put it under; the root when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<TagId>,
+}
+
+/// Tells a field that is absent from one that is null.
+fn present<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
+/// What `PATCH /api/tags/{id}` changes. Each field present is one change, and all are
+/// applied or none: aliases are removed, then the name changes, then aliases are added,
+/// then the tag moves.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TagChange {
+    /// The new name. One of the tag's own aliases makes that alias the name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Absent: the tag stays. Null: it moves to the root. An ID: it moves under that tag.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(value_type = Option<TagId>)]
+    pub parent: Option<Option<TagId>>,
+    /// Aliases to add; one the tag has already changes nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub add_aliases: Vec<String>,
+    /// Aliases to remove; one the tag does not have changes nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remove_aliases: Vec<String>,
+}
+
+/// A tag named by its ID (a JSON number), or by a name or alias (a JSON string).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(untagged)]
+pub enum TagChoice {
+    Id(TagId),
+    Name(String),
+}
+
+/// What `PATCH /api/items/{id}/tags` changes: `add` is applied, then `remove`, and both
+/// or neither.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ItemTagsChange {
+    /// Tags to add, by ID or by name or alias, ignoring case. A name no tag has makes a
+    /// tag at the root, which also needs `create_tags_and_collections`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub add: Vec<TagChoice>,
+    /// Tags to remove, by ID.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remove: Vec<TagId>,
 }
 
 /// What an operation requires of whoever asks. Every operation of the API declares one
@@ -629,7 +779,7 @@ pub enum ErrorCode {
     Forbidden,
     /// The request's body, path or query does not parse or is not valid.
     InvalidRequest,
-    /// The name is taken by another user.
+    /// Another user, or another tag's name or alias, has the name.
     NameTaken,
     /// The change would remove or demote the library's owner, or revoke the local
     /// device, neither of which can be.

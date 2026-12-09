@@ -1,0 +1,192 @@
+//! Tags: the tree, one tag, its aliases, and the grid of the items that carry it.
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use hoard_api::{
+    ApiError, GridQuery, GridRange, NewTag, Tag, TagChange, TagId, TagRange, TagsQuery,
+};
+
+use super::extract::{Body, Params, Query};
+use super::items::range;
+use super::{ApiFailure, AppState};
+use crate::accounts::now;
+use crate::auth::Principal;
+use crate::items::Actor;
+use crate::items::grid::Place;
+use crate::tags::{self, ChildrenRequest, Error};
+
+/// A range of the top-level tags, or with `parent` of that tag's children, ordered by
+/// lowercase name, each with its aliases and item count. The first range answers `until`,
+/// which every later range sends back: tags made after it are left out of the range and
+/// the total, so positions hold still while the list is scrolled.
+#[utoipa::path(
+    get,
+    path = "/tags",
+    operation_id = "list_tags",
+    tag = "tags",
+    security(("device" = ["view"])),
+    params(TagsQuery),
+    responses(
+        (status = 200, description = "The range", body = TagRange),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn list(
+    State(state): State<AppState>,
+    principal: Principal,
+    Query(query): Query<TagsQuery>,
+) -> Result<Json<TagRange>, ApiFailure> {
+    let actor = Actor::from(&principal);
+    let request = ChildrenRequest {
+        parent: query.parent,
+        offset: query.offset,
+        limit: query.limit,
+        until: query.until,
+    };
+    let range = state
+        .database
+        .read(move |connection| tags::children(connection, &request, actor))
+        .await?;
+    Ok(Json(range))
+}
+
+/// Makes a tag at the root, or under a parent.
+#[utoipa::path(
+    post,
+    path = "/tags",
+    operation_id = "make_tag",
+    tag = "tags",
+    security(("device" = ["create_tags_and_collections"])),
+    request_body = NewTag,
+    responses(
+        (status = 201, description = "The tag", body = Tag),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn make(
+    State(state): State<AppState>,
+    principal: Principal,
+    Body(new): Body<NewTag>,
+) -> Result<(StatusCode, Json<Tag>), ApiFailure> {
+    let actor = Actor::from(&principal);
+    let tag = state
+        .database
+        .write(move |tx| {
+            let id = tags::create(tx, &new.name, new.parent, now())?;
+            tags::find(tx, id, actor)?.ok_or(Error::NotFound)
+        })
+        .await
+        .map_err(|error: Error| ApiFailure::from(error))?;
+    Ok((StatusCode::CREATED, Json(tag)))
+}
+
+/// One tag with its aliases, parent, path from the root and item count.
+#[utoipa::path(
+    get,
+    path = "/tags/{id}",
+    operation_id = "get_tag",
+    tag = "tags",
+    security(("device" = ["view"])),
+    params(("id" = TagId, Path, description = "The tag")),
+    responses(
+        (status = 200, description = "The tag", body = Tag),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn get(
+    State(state): State<AppState>,
+    principal: Principal,
+    Params(id): Params<TagId>,
+) -> Result<Json<Tag>, ApiFailure> {
+    let actor = Actor::from(&principal);
+    let tag = state
+        .database
+        .read(move |connection| tags::find(connection, id, actor))
+        .await?
+        .ok_or(Error::NotFound)?;
+    Ok(Json(tag))
+}
+
+/// Renames a tag, moves it, and adds and removes its aliases, all or none. Aliases are
+/// removed, then the name changes, then aliases are added, then the tag moves.
+#[utoipa::path(
+    patch,
+    path = "/tags/{id}",
+    operation_id = "change_tag",
+    tag = "tags",
+    security(("device" = ["manage_tags"])),
+    params(("id" = TagId, Path, description = "The tag")),
+    request_body = TagChange,
+    responses(
+        (status = 200, description = "The tag", body = Tag),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn change(
+    State(state): State<AppState>,
+    principal: Principal,
+    Params(id): Params<TagId>,
+    Body(change): Body<TagChange>,
+) -> Result<Json<Tag>, ApiFailure> {
+    let actor = Actor::from(&principal);
+    let tag = state
+        .database
+        .write(move |tx| {
+            tags::change(tx, id, &change)?;
+            tags::find(tx, id, actor)?.ok_or(Error::NotFound)
+        })
+        .await
+        .map_err(|error: Error| ApiFailure::from(error))?;
+    Ok(Json(tag))
+}
+
+/// Deletes a tag: it is removed from every item and its children move to its parent, or
+/// to the root.
+#[utoipa::path(
+    delete,
+    path = "/tags/{id}",
+    operation_id = "delete_tag",
+    tag = "tags",
+    security(("device" = ["manage_tags"])),
+    params(("id" = TagId, Path, description = "The tag")),
+    responses(
+        (status = 204, description = "The tag is deleted"),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn remove(
+    State(state): State<AppState>,
+    _principal: Principal,
+    Params(id): Params<TagId>,
+) -> Result<StatusCode, ApiFailure> {
+    state
+        .database
+        .write(move |tx| tags::delete(tx, id))
+        .await
+        .map_err(|error: Error| ApiFailure::from(error))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// A range of the untrashed items carrying this tag itself, not the tags beneath it,
+/// newest or oldest added first. See `/places/all/items` for the snapshot.
+#[utoipa::path(
+    get,
+    path = "/tags/{id}/items",
+    operation_id = "list_tag_items",
+    tag = "tags",
+    security(("device" = ["view"])),
+    params(("id" = TagId, Path, description = "The tag"), GridQuery),
+    responses(
+        (status = 200, description = "The range", body = GridRange),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn items(
+    State(state): State<AppState>,
+    principal: Principal,
+    Params(id): Params<TagId>,
+    Query(query): Query<GridQuery>,
+) -> Result<Json<GridRange>, ApiFailure> {
+    range(state, principal, Place::Tag(id), query).await
+}

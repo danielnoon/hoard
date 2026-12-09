@@ -1,3 +1,5 @@
+import com.android.build.api.variant.DeviceTestBuilder
+import com.android.build.api.variant.HostTestBuilder
 import javax.inject.Inject
 import org.gradle.process.ExecOperations
 
@@ -24,7 +26,17 @@ android {
         versionCode = 1
         versionName = "0.0.0"
         ndk { abiFilters += targetAbis }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+
+    buildTypes {
+        // Debug, with the core built with its `http-testing` feature, so the HTTP
+        // contract suite can run against the OkHttp client: on the host's JVM as this
+        // variant's unit test, and on a device as its instrumented test. Never shipped
+        // (docs/design/android.md, "The contract suite from Kotlin").
+        create("httpTesting") { initWith(getByName("debug")) }
+    }
+    testBuildType = "httpTesting"
 
     buildFeatures { compose = true }
 
@@ -42,6 +54,17 @@ dependencies {
     // The generated bindings call the Rust library through JNA. The AAR carries
     // libjnidispatch.so for Android.
     implementation("net.java.dev.jna:jna:5.19.1@aar")
+    // The core's HTTP trait is implemented over OkHttp (dev.beaw.hoard.http).
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+
+    // The HTTP contract suite, on the host's JVM. The plain JNA jar carries the
+    // dispatcher library for Linux, which the AAR does not.
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("net.java.dev.jna:jna:5.19.1")
+    // The same suite on a device.
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
 }
 
 // ---------------------------------------------------------------------------------
@@ -64,6 +87,10 @@ abstract class CargoNdkBuild @Inject constructor(private val exec: ExecOperation
 
     @get:Input
     abstract val abis: ListProperty<String>
+
+    /** Cargo features of the package; none for the variants that ship. */
+    @get:Input
+    abstract val features: ListProperty<String>
 
     @get:Input
     abstract val apiLevel: Property<Int>
@@ -89,10 +116,62 @@ abstract class CargoNdkBuild @Inject constructor(private val exec: ExecOperation
                 listOf("cargo", "ndk") +
                     abis.get().flatMap { listOf("-t", it) } +
                     listOf("--platform", apiLevel.get().toString(), "-o", out.absolutePath) +
-                    listOf("build", "--release", "--locked", "-p", cargoPackage.get())
+                    listOf("build", "--release", "--locked", "-p", cargoPackage.get()) +
+                    features.get().let { if (it.isEmpty()) emptyList() else listOf("--features", it.joinToString(",")) }
             )
         }
     }
+}
+
+/**
+ * Builds a crate's library for the host, for tests that load it on the host's JVM, and
+ * copies it into [outputDir].
+ */
+abstract class CargoHostBuild @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sources: ConfigurableFileCollection
+
+    @get:Internal
+    abstract val workspaceDir: DirectoryProperty
+
+    @get:Input
+    abstract val cargoPackage: Property<String>
+
+    @get:Input
+    abstract val features: ListProperty<String>
+
+    @get:Input
+    abstract val libraryFile: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun build() {
+        val workspace = workspaceDir.get().asFile
+        exec.exec {
+            workingDir = workspace
+            commandLine(
+                listOf("cargo", "build", "--locked", "-p", cargoPackage.get()) +
+                    features.get().let { if (it.isEmpty()) emptyList() else listOf("--features", it.joinToString(",")) }
+            )
+        }
+        val targetDir = System.getenv("CARGO_TARGET_DIR")?.let(::File) ?: workspace.resolve("target")
+        val out = outputDir.get().asFile
+        out.deleteRecursively()
+        out.mkdirs()
+        targetDir.resolve("debug").resolve(libraryFile.get()).copyTo(out.resolve(libraryFile.get()))
+    }
+}
+
+/** Tells JNA, in a test JVM, where the host's build of the core is. */
+class JnaLibraryPath(
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.NONE)
+    val dir: Provider<Directory>,
+) : CommandLineArgumentProvider {
+    override fun asArguments() = listOf("-Djna.library.path=${dir.get().asFile.absolutePath}")
 }
 
 /**
@@ -160,12 +239,15 @@ val bindgenSources = coreSources + fileTree(rustWorkspace) { include("crates/hoa
 androidComponents {
     onVariants { variant ->
         val name = variant.name.replaceFirstChar { it.uppercase() }
+        val httpTesting = variant.buildType == "httpTesting"
+        val coreFeatures = if (httpTesting) listOf("http-testing") else emptyList()
 
         val cargoNdk = tasks.register<CargoNdkBuild>("cargoNdk$name") {
             sources.from(coreSources)
             workspaceDir.set(rustWorkspace)
             cargoPackage.set("hoard-core")
             abis.set(targetAbis)
+            features.set(coreFeatures)
             apiLevel.set(android.defaultConfig.minSdk!!)
             ndkVersion.set(android.ndkVersion)
             ndkDir.set(androidComponents.sdkComponents.ndkDirectory)
@@ -179,5 +261,26 @@ androidComponents {
             libraryFile.set("libhoard_core.so")
         }
         variant.sources.kotlin!!.addGeneratedSourceDirectory(bindgen, UniffiBindgen::outputDir)
+
+        if (httpTesting) {
+            // One test class runs the contract suite on the JVM and on a device.
+            val contractTest = "src/contractTest/kotlin"
+            val cargoHost = tasks.register<CargoHostBuild>("cargoHost$name") {
+                sources.from(coreSources)
+                workspaceDir.set(rustWorkspace)
+                cargoPackage.set("hoard-core")
+                features.set(coreFeatures)
+                libraryFile.set("libhoard_core.so")
+                outputDir.set(layout.buildDirectory.dir("rustHost/${variant.name}"))
+            }
+            variant.hostTests[HostTestBuilder.UNIT_TEST_TYPE]?.let { unitTest ->
+                unitTest.sources.kotlin!!.addStaticSourceDirectory(contractTest)
+                unitTest.configureTestTask { test ->
+                    test.jvmArgumentProviders.add(JnaLibraryPath(cargoHost.flatMap { it.outputDir }))
+                    test.testLogging { events("passed", "skipped", "failed") }
+                }
+            }
+            variant.deviceTests[DeviceTestBuilder.ANDROID_TEST_TYPE]?.sources?.kotlin?.addStaticSourceDirectory(contractTest)
+        }
     }
 }

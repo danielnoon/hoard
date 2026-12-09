@@ -247,8 +247,8 @@ option:
 
 ## State
 
-Approved by the owner, 2026-12-09. Built: steps 1 to 9 done; cargo xtask check running.
+Approved by the owner, 2026-12-09. Built, steps 1 to 9; `cargo xtask check` passes, the Android step included (2026-12-09). Waiting on the orchestrator's review and the observation in the last acceptance check.
 
 ## Next step
 
-Run `cargo xtask check` to green and report.
+Orchestrator: check and review the diff, run the last acceptance check, close the slice.

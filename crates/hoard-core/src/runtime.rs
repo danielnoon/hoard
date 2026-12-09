@@ -159,6 +159,10 @@ mod tests {
         panic!("the work broke")
     }
 
+    async fn boom_formatted(what: &'static str) -> u8 {
+        panic!("{what} broke")
+    }
+
     #[test]
     fn work_runs_and_returns_from_a_plain_thread() {
         let core = Core::new().unwrap();
@@ -184,8 +188,7 @@ mod tests {
     fn a_formatted_panic_keeps_its_message() {
         let core = Core::new().unwrap();
         let failed = core
-            .block_on(async { panic!("{} broke", "the formatted work") })
-            .map(|()| ())
+            .block_on(boom_formatted("the formatted work"))
             .unwrap_err();
         assert_eq!(failed.detail, "the formatted work broke");
     }

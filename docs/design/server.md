@@ -440,6 +440,17 @@ several times slower.
   use cursor pagination, except those bounded by the number of people (users,
   devices), which are returned whole (owner's choice, 2026-12-08). The first unbounded
   list sets the cursor's shape.
+- A grid is held still by a snapshot (owner's choice, 2026-12-09): its first range
+  answers `until`, the newest sort value in the place, and later ranges send it back,
+  so items that arrive in the place afterwards are left out of the range and the total
+  until the client reloads. Items that leave a place still shift what follows them; the
+  [event stream](#events) says a grid may have changed. The places All and the Inbox
+  are ordered by added date and the Trash by trashed date, either way round; other
+  orders come with `search-execution` (owner's choice, 2026-12-09). How fast a position
+  is reached at 1M items is measured and recorded, with no budget set (owner's choice,
+  2026-12-09, issue #19).
+- An item's state (Inbox, sensitive, Trash) is changed with `PATCH /api/items/{id}`,
+  naming only what changes (owner's choice, 2026-12-09).
 - A time is an integer of milliseconds since the Unix epoch, UTC, as the database keeps
   it, in a field named `*_at` (owner's choice, 2026-12-08, over RFC 3339 strings: no
   parsing or time crate on either side).

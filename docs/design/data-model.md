@@ -103,6 +103,12 @@ empty, and none is needed to add an item: not every library looks the same.
 
 System state is always a real field. It is never expressed as a tag.
 
+Each of the three is a column of the item, independent of the others: a trashed item
+keeps its Inbox and sensitive state, and the Trash's column is the time it went there
+(null for an item that is not in it). Changing any of them sets the item's changed date
+and changed by, and asking for the state an item is already in changes nothing, those
+included.
+
 - **Inbox**: new items start in the Inbox and leave it when someone marks them triaged,
   one at a time or in bulk. "Has no tags" is a separate, searchable condition.
 - **Sensitive**: hidden from everyone who has not been granted and opted in. See

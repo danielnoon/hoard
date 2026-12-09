@@ -290,8 +290,8 @@ Owner's answers, 2026-12-09, written into [data-model.md](../design/data-model.m
 
 ## State
 
-Approved by the owner, 2026-12-09.
+Built: migration 0004, `hoard_api` types, `hoard_server::items`, design files. `cargo xtask check` passes.
 
 ## Next step
 
-Implementer: add the uuid dependency and the `hoard-api` types, test-first.
+Orchestrator: check and review the slice.

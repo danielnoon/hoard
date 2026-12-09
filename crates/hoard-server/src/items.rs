@@ -1,0 +1,994 @@
+//! Items: what the library keeps, with their pages, versions, attachments, built-in
+//! fields and state (docs/design/data-model.md). The queries run inside `Database::read`
+//! and `Database::write`, as docs/design/server.md describes, and every one that reads or
+//! changes an item applies the sensitive filter (docs/design/auth.md#sensitive-items).
+
+use std::fmt;
+
+use hoard_api::{AttachmentRole, ErrorCode, ItemId, Kind};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
+
+use crate::accounts::now;
+use crate::api::ApiFailure;
+use crate::auth::Principal;
+use crate::blobs::{self, BlobId};
+
+/// Why a change to an item was refused, or failed.
+#[derive(Debug)]
+pub enum Error {
+    /// No such item, or one the actor does not see.
+    NotFound,
+    /// The change is not valid, as the message says.
+    Invalid(String),
+    /// The operating system gave no random bytes for an ID.
+    Random(getrandom::Error),
+    Database(rusqlite::Error),
+}
+
+impl From<rusqlite::Error> for Error {
+    fn from(error: rusqlite::Error) -> Self {
+        Error::Database(error)
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::NotFound => f.write_str("no such item"),
+            Error::Invalid(why) => f.write_str(why),
+            Error::Random(error) => write!(f, "no random bytes for an ID: {error}"),
+            Error::Database(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<Error> for ApiFailure {
+    fn from(error: Error) -> Self {
+        match error {
+            Error::NotFound => ApiFailure::new(ErrorCode::NotFound, error.to_string()),
+            Error::Invalid(_) => ApiFailure::new(ErrorCode::InvalidRequest, error.to_string()),
+            Error::Random(error) => {
+                tracing::error!("the operating system gave no random bytes: {error}");
+                ApiFailure::new(ErrorCode::Internal, "the server failed; its log says why")
+            }
+            Error::Database(error) => error.into(),
+        }
+    }
+}
+
+/// Who is acting, as far as items care.
+#[derive(Clone, Copy, Debug)]
+pub struct Actor {
+    pub user: i64,
+    /// Whether sensitive items are shown to this request ([`Principal::sees_sensitive`]).
+    pub sees_sensitive: bool,
+}
+
+impl From<&Principal> for Actor {
+    fn from(principal: &Principal) -> Self {
+        Actor {
+            user: principal.user.id,
+            sees_sensitive: principal.sees_sensitive(),
+        }
+    }
+}
+
+/// An item to add: its pages in order, then its attachments.
+#[derive(Clone, Debug)]
+pub struct NewItem {
+    pub pages: Vec<NewVersion>,
+    pub attachments: Vec<NewAttachment>,
+}
+
+/// One per page, in page order; it is that page's default and only version.
+#[derive(Clone, Debug)]
+pub struct NewVersion {
+    pub blob: blobs::Stored,
+    pub file_name: Option<String>,
+    pub media_type: Option<String>,
+    pub kind: Kind,
+}
+
+#[derive(Clone, Debug)]
+pub struct NewAttachment {
+    pub role: AttachmentRole,
+    pub blob: blobs::Stored,
+    pub file_name: Option<String>,
+    pub media_type: Option<String>,
+}
+
+/// An item with everything that belongs to it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Item {
+    pub id: ItemId,
+    /// The kind of the default version of the first page.
+    pub kind: Kind,
+    pub page_count: u32,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub artist: Option<String>,
+    pub source_url: Option<String>,
+    /// 1 to 5.
+    pub rating: Option<u8>,
+    pub content_at: Option<i64>,
+    pub inbox: bool,
+    pub sensitive: bool,
+    /// When it went to the Trash; `None` if it is not there.
+    pub trashed_at: Option<i64>,
+    pub added_at: i64,
+    /// `None` once that user is removed.
+    pub added_by: Option<i64>,
+    pub changed_at: i64,
+    pub changed_by: Option<i64>,
+    pub pages: Vec<Page>,
+    pub attachments: Vec<Attachment>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Page {
+    pub position: u32,
+    /// The default first, then the others by ID.
+    pub versions: Vec<Version>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Version {
+    pub id: i64,
+    pub blob: BlobId,
+    pub size: u64,
+    pub is_default: bool,
+    pub file_name: Option<String>,
+    pub media_type: Option<String>,
+    pub kind: Kind,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub duration_ms: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attachment {
+    pub id: i64,
+    pub role: AttachmentRole,
+    pub blob: BlobId,
+    pub size: u64,
+    pub file_name: Option<String>,
+    pub media_type: Option<String>,
+}
+
+fn kind_column(kind: Kind) -> Result<&'static str, Error> {
+    match kind {
+        Kind::Image => Ok("image"),
+        Kind::Animation => Ok("animation"),
+        Kind::Video => Ok("video"),
+        Kind::Audio => Ok("audio"),
+        Kind::Other => Ok("other"),
+        Kind::Unknown => Err(Error::Invalid("no such kind".into())),
+    }
+}
+
+fn kind_from_column(kind: &str) -> Kind {
+    match kind {
+        "image" => Kind::Image,
+        "animation" => Kind::Animation,
+        "video" => Kind::Video,
+        "audio" => Kind::Audio,
+        "other" => Kind::Other,
+        // The column's CHECK allows only the five above.
+        _ => Kind::Unknown,
+    }
+}
+
+fn role_column(role: AttachmentRole) -> Result<&'static str, Error> {
+    match role {
+        AttachmentRole::Subtitles => Ok("subtitles"),
+        AttachmentRole::Cover => Ok("cover"),
+        AttachmentRole::Lyrics => Ok("lyrics"),
+        AttachmentRole::Notes => Ok("notes"),
+        AttachmentRole::Other => Ok("other"),
+        AttachmentRole::Unknown => Err(Error::Invalid("no such attachment role".into())),
+    }
+}
+
+fn role_from_column(role: &str) -> AttachmentRole {
+    match role {
+        "subtitles" => AttachmentRole::Subtitles,
+        "cover" => AttachmentRole::Cover,
+        "lyrics" => AttachmentRole::Lyrics,
+        "notes" => AttachmentRole::Notes,
+        "other" => AttachmentRole::Other,
+        // The column's CHECK allows only the five above.
+        _ => AttachmentRole::Unknown,
+    }
+}
+
+/// A value the schema's CHECKs should have kept out of a column, as a read error.
+fn corrupt(column: usize, why: &str) -> rusqlite::Error {
+    rusqlite::Error::FromSqlConversionFailure(
+        column,
+        rusqlite::types::Type::Text,
+        why.to_owned().into(),
+    )
+}
+
+fn blob_from_column(row: &Row<'_>, column: usize) -> rusqlite::Result<BlobId> {
+    let text: String = row.get(column)?;
+    text.parse().map_err(|_| corrupt(column, "not a blob ID"))
+}
+
+fn unsigned<T: TryFrom<i64>>(row: &Row<'_>, column: usize) -> rusqlite::Result<T> {
+    let value: i64 = row.get(column)?;
+    T::try_from(value).map_err(|_| corrupt(column, "out of range"))
+}
+
+fn optional_unsigned<T: TryFrom<i64>>(row: &Row<'_>, column: usize) -> rusqlite::Result<Option<T>> {
+    row.get::<_, Option<i64>>(column)?
+        .map(|value| T::try_from(value).map_err(|_| corrupt(column, "out of range")))
+        .transpose()
+}
+
+/// Adds an item of `new.pages`, each with its one version, and `new.attachments`, in the
+/// Inbox, not sensitive and not trashed, added and changed by `by` now.
+///
+/// Each blob is recorded in `blobs` if it is not there. An item without pages is
+/// [`Error::Invalid`], and nothing is written.
+pub fn create(tx: &Transaction<'_>, new: &NewItem, by: i64) -> Result<ItemId, Error> {
+    if new.pages.is_empty() {
+        return Err(Error::Invalid("an item has at least one page".into()));
+    }
+    // Everything that can be refused is checked before the first write.
+    let kinds = new
+        .pages
+        .iter()
+        .map(|page| kind_column(page.kind))
+        .collect::<Result<Vec<_>, _>>()?;
+    let roles = new
+        .attachments
+        .iter()
+        .map(|attachment| role_column(attachment.role))
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let at = now();
+    let mut random = [0; 10];
+    getrandom::fill(&mut random).map_err(Error::Random)?;
+    let id = ItemId::new_v7(u64::try_from(at).unwrap_or(0), random);
+
+    tx.execute(
+        "INSERT INTO items (id, added_at, added_by, changed_at, changed_by) \
+         VALUES (?1, ?2, ?3, ?2, ?3)",
+        params![id.as_bytes().as_slice(), at, by],
+    )?;
+    for (position, (page, kind)) in new.pages.iter().zip(kinds).enumerate() {
+        record_blob(tx, &page.blob)?;
+        tx.execute(
+            "INSERT INTO pages (item_id, position) VALUES (?1, ?2)",
+            params![id.as_bytes().as_slice(), position as i64],
+        )?;
+        let page_id = tx.last_insert_rowid();
+        tx.execute(
+            "INSERT INTO versions \
+             (page_id, blob_id, is_default, file_name, media_type, kind, added_at) \
+             VALUES (?1, ?2, 1, ?3, ?4, ?5, ?6)",
+            params![
+                page_id,
+                page.blob.id.to_string(),
+                page.file_name,
+                page.media_type,
+                kind,
+                at
+            ],
+        )?;
+    }
+    for (attachment, role) in new.attachments.iter().zip(roles) {
+        record_blob(tx, &attachment.blob)?;
+        tx.execute(
+            "INSERT INTO attachments (item_id, role, blob_id, file_name, media_type, added_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                id.as_bytes().as_slice(),
+                role,
+                attachment.blob.id.to_string(),
+                attachment.file_name,
+                attachment.media_type,
+                at
+            ],
+        )?;
+    }
+    Ok(id)
+}
+
+fn record_blob(tx: &Transaction<'_>, blob: &blobs::Stored) -> Result<(), Error> {
+    let size =
+        i64::try_from(blob.size).map_err(|_| Error::Invalid("a blob is too large".into()))?;
+    tx.execute(
+        "INSERT INTO blobs (id, size) VALUES (?1, ?2) ON CONFLICT (id) DO NOTHING",
+        params![blob.id.to_string(), size],
+    )?;
+    Ok(())
+}
+
+/// The item, with its pages in order, or `None` if there is no such item or it is
+/// sensitive and the actor does not see sensitive items. A trashed item is returned, with
+/// `trashed_at` set; whether to show it is the caller's.
+pub fn find(connection: &Connection, id: ItemId, actor: Actor) -> rusqlite::Result<Option<Item>> {
+    let key = id.as_bytes().as_slice();
+    let row = connection
+        .query_row(
+            "SELECT title, description, artist, source_url, rating, content_at, inbox, \
+                    sensitive, trashed_at, added_at, added_by, changed_at, changed_by \
+             FROM items WHERE id = ?1 AND (?2 OR NOT sensitive)",
+            params![key, actor.sees_sensitive],
+            |row| {
+                Ok(Item {
+                    id,
+                    kind: Kind::Other,
+                    page_count: 0,
+                    title: row.get(0)?,
+                    description: row.get(1)?,
+                    artist: row.get(2)?,
+                    source_url: row.get(3)?,
+                    rating: optional_unsigned(row, 4)?,
+                    content_at: row.get(5)?,
+                    inbox: row.get(6)?,
+                    sensitive: row.get(7)?,
+                    trashed_at: row.get(8)?,
+                    added_at: row.get(9)?,
+                    added_by: row.get(10)?,
+                    changed_at: row.get(11)?,
+                    changed_by: row.get(12)?,
+                    pages: Vec::new(),
+                    attachments: Vec::new(),
+                })
+            },
+        )
+        .optional()?;
+    let Some(mut item) = row else {
+        return Ok(None);
+    };
+
+    let mut versions = connection.prepare(
+        "SELECT pages.position, versions.id, versions.blob_id, blobs.size, versions.is_default, \
+                versions.file_name, versions.media_type, versions.kind, versions.width, \
+                versions.height, versions.duration_ms \
+         FROM pages \
+         JOIN versions ON versions.page_id = pages.id \
+         JOIN blobs ON blobs.id = versions.blob_id \
+         WHERE pages.item_id = ?1 \
+         ORDER BY pages.position, versions.is_default DESC, versions.id",
+    )?;
+    let mut rows = versions.query([key])?;
+    while let Some(row) = rows.next()? {
+        let position: u32 = unsigned(row, 0)?;
+        let kind: String = row.get(7)?;
+        let version = Version {
+            id: row.get(1)?,
+            blob: blob_from_column(row, 2)?,
+            size: unsigned(row, 3)?,
+            is_default: row.get(4)?,
+            file_name: row.get(5)?,
+            media_type: row.get(6)?,
+            kind: kind_from_column(&kind),
+            width: optional_unsigned(row, 8)?,
+            height: optional_unsigned(row, 9)?,
+            duration_ms: optional_unsigned(row, 10)?,
+        };
+        match item.pages.last_mut() {
+            Some(page) if page.position == position => page.versions.push(version),
+            _ => item.pages.push(Page {
+                position,
+                versions: vec![version],
+            }),
+        }
+    }
+    item.page_count = u32::try_from(item.pages.len()).unwrap_or(u32::MAX);
+    item.kind = item
+        .pages
+        .first()
+        .and_then(|page| page.versions.first())
+        .map_or(Kind::Other, |version| version.kind);
+
+    let mut attachments = connection.prepare(
+        "SELECT attachments.id, attachments.role, attachments.blob_id, blobs.size, \
+                attachments.file_name, attachments.media_type \
+         FROM attachments JOIN blobs ON blobs.id = attachments.blob_id \
+         WHERE attachments.item_id = ?1 ORDER BY attachments.id",
+    )?;
+    let mut rows = attachments.query([key])?;
+    while let Some(row) = rows.next()? {
+        let role: String = row.get(1)?;
+        item.attachments.push(Attachment {
+            id: row.get(0)?,
+            role: role_from_column(&role),
+            blob: blob_from_column(row, 2)?,
+            size: unsigned(row, 3)?,
+            file_name: row.get(4)?,
+            media_type: row.get(5)?,
+        });
+    }
+    Ok(Some(item))
+}
+
+/// Puts the item in the Inbox or takes it out.
+pub fn set_inbox(tx: &Transaction<'_>, id: ItemId, inbox: bool, actor: Actor) -> Result<(), Error> {
+    change(
+        tx,
+        id,
+        actor,
+        |state| state.inbox != inbox,
+        "inbox = ?2, ",
+        inbox.into(),
+    )
+}
+
+/// Marks the item sensitive or not.
+pub fn set_sensitive(
+    tx: &Transaction<'_>,
+    id: ItemId,
+    sensitive: bool,
+    actor: Actor,
+) -> Result<(), Error> {
+    change(
+        tx,
+        id,
+        actor,
+        |state| state.sensitive != sensitive,
+        "sensitive = ?2, ",
+        sensitive.into(),
+    )
+}
+
+/// Moves the item to the Trash, recording when. Its other state stays.
+pub fn trash(tx: &Transaction<'_>, id: ItemId, actor: Actor) -> Result<(), Error> {
+    change(
+        tx,
+        id,
+        actor,
+        |state| state.trashed_at.is_none(),
+        "trashed_at = ?2, ",
+        now().into(),
+    )
+}
+
+/// Takes the item out of the Trash.
+pub fn restore(tx: &Transaction<'_>, id: ItemId, actor: Actor) -> Result<(), Error> {
+    change(
+        tx,
+        id,
+        actor,
+        |state| state.trashed_at.is_some(),
+        "trashed_at = ?2, ",
+        rusqlite::types::Value::Null,
+    )
+}
+
+struct State {
+    inbox: bool,
+    sensitive: bool,
+    trashed_at: Option<i64>,
+}
+
+/// Sets one column (`assignment`, taking `value` as `?2`) and `changed_*`, if `differs`
+/// says the item's state is not already as asked. Writes nothing otherwise.
+fn change(
+    tx: &Transaction<'_>,
+    id: ItemId,
+    actor: Actor,
+    differs: impl FnOnce(&State) -> bool,
+    assignment: &str,
+    value: rusqlite::types::Value,
+) -> Result<(), Error> {
+    let key = id.as_bytes().as_slice();
+    let state = tx
+        .query_row(
+            "SELECT inbox, sensitive, trashed_at FROM items WHERE id = ?1 AND (?2 OR NOT sensitive)",
+            params![key, actor.sees_sensitive],
+            |row| {
+                Ok(State {
+                    inbox: row.get(0)?,
+                    sensitive: row.get(1)?,
+                    trashed_at: row.get(2)?,
+                })
+            },
+        )
+        .optional()?
+        .ok_or(Error::NotFound)?;
+    if differs(&state) {
+        tx.execute(
+            &format!("UPDATE items SET {assignment}changed_at = ?3, changed_by = ?4 WHERE id = ?1"),
+            params![key, value, now(), actor.user],
+        )?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use hoard_api::Role;
+    use rusqlite::ErrorCode as SqlCode;
+
+    use super::*;
+    use crate::accounts::{new_database, users};
+
+    fn blob(seed: u8) -> blobs::Stored {
+        blobs::Stored {
+            id: BlobId::of(&[seed]),
+            size: 100 + u64::from(seed),
+        }
+    }
+
+    fn page(seed: u8, kind: Kind) -> NewVersion {
+        NewVersion {
+            blob: blob(seed),
+            file_name: Some(format!("{seed}.bin")),
+            media_type: Some("application/x-test".into()),
+            kind,
+        }
+    }
+
+    fn one_page() -> NewItem {
+        NewItem {
+            pages: vec![page(1, Kind::Image)],
+            attachments: vec![],
+        }
+    }
+
+    const OWNER: Actor = Actor {
+        user: 1,
+        sees_sensitive: false,
+    };
+    const SEEING: Actor = Actor {
+        user: 1,
+        sees_sensitive: true,
+    };
+
+    fn made(connection: &mut Connection, new: &NewItem) -> ItemId {
+        let tx = connection.transaction().unwrap();
+        let id = create(&tx, new, 1).unwrap();
+        tx.commit().unwrap();
+        id
+    }
+
+    fn sql_code(error: rusqlite::Error) -> SqlCode {
+        match error {
+            rusqlite::Error::SqliteFailure(error, _) => error.code,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn changed_at(connection: &Connection, id: ItemId) -> (i64, Option<i64>) {
+        let item = find(connection, id, SEEING).unwrap().unwrap();
+        (item.changed_at, item.changed_by)
+    }
+
+    /// Sets `changed_at` far in the past, so that a write shows.
+    fn age(connection: &Connection, id: ItemId) {
+        connection
+            .execute(
+                "UPDATE items SET changed_at = 5, changed_by = NULL WHERE id = ?1",
+                [id.as_bytes().as_slice()],
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn creating_makes_an_inbox_item_that_is_not_sensitive_or_trashed() {
+        let mut connection = new_database();
+        let new = NewItem {
+            pages: vec![page(1, Kind::Video), page(2, Kind::Image)],
+            attachments: vec![NewAttachment {
+                role: AttachmentRole::Subtitles,
+                blob: blob(3),
+                file_name: Some("en.srt".into()),
+                media_type: None,
+            }],
+        };
+        let before = now();
+        let id = made(&mut connection, &new);
+        let item = find(&connection, id, OWNER).unwrap().unwrap();
+        assert!(item.inbox && !item.sensitive && item.trashed_at.is_none());
+        assert_eq!((item.added_by, item.changed_by), (Some(1), Some(1)));
+        assert!(item.added_at >= before && item.added_at <= now());
+        assert_eq!(item.added_at, item.changed_at);
+        let blobs: i64 = connection
+            .query_row("SELECT count(*) FROM blobs", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(blobs, 3);
+    }
+
+    #[test]
+    fn finding_returns_pages_versions_attachments_kind_and_count() {
+        let mut connection = new_database();
+        let id = made(
+            &mut connection,
+            &NewItem {
+                pages: vec![page(1, Kind::Video), page(2, Kind::Image)],
+                attachments: vec![NewAttachment {
+                    role: AttachmentRole::Cover,
+                    blob: blob(3),
+                    file_name: None,
+                    media_type: Some("image/png".into()),
+                }],
+            },
+        );
+        // A second version on page 0, added after the default.
+        connection
+            .execute(
+                "INSERT INTO versions (page_id, blob_id, is_default, kind, added_at) \
+                 SELECT id, ?1, 0, 'audio', 0 FROM pages WHERE position = 0",
+                [blob(1).id.to_string()],
+            )
+            .unwrap();
+        let item = find(&connection, id, OWNER).unwrap().unwrap();
+        assert_eq!(item.id, id);
+        assert_eq!((item.kind, item.page_count), (Kind::Video, 2));
+        assert_eq!(item.pages.len(), 2);
+        assert_eq!(item.pages[0].position, 0);
+        assert_eq!(item.pages[1].position, 1);
+        let first = &item.pages[0].versions;
+        assert_eq!(first.len(), 2);
+        assert!(first[0].is_default && !first[1].is_default);
+        assert_eq!(first[0].kind, Kind::Video);
+        assert_eq!(first[0].blob, blob(1).id);
+        assert_eq!(first[0].size, 101);
+        assert_eq!(first[0].file_name.as_deref(), Some("1.bin"));
+        assert_eq!(item.pages[1].versions[0].kind, Kind::Image);
+        assert_eq!(item.attachments.len(), 1);
+        assert_eq!(item.attachments[0].role, AttachmentRole::Cover);
+        assert_eq!(item.attachments[0].size, 103);
+        assert_eq!(item.attachments[0].media_type.as_deref(), Some("image/png"));
+        assert_eq!(
+            (item.title, item.description, item.artist, item.source_url),
+            (None, None, None, None)
+        );
+        assert_eq!((item.rating, item.content_at), (None, None));
+        assert!(
+            find(&connection, ItemId::new_v7(1, [0; 10]), OWNER)
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_blob_used_twice_is_recorded_once() {
+        let mut connection = new_database();
+        made(&mut connection, &one_page());
+        made(&mut connection, &one_page());
+        let blobs: i64 = connection
+            .query_row("SELECT count(*) FROM blobs", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(blobs, 1);
+    }
+
+    #[test]
+    fn an_id_is_a_version_7_uuid_of_the_creation_millisecond() {
+        let low = ItemId::new_v7(1_700_000_000_000, [0xff; 10]);
+        let high = ItemId::new_v7(1_700_000_000_001, [0; 10]);
+        assert_eq!(low.0.get_version_num(), 7);
+        assert_eq!(low.0.get_timestamp().unwrap().to_unix().0, 1_700_000_000);
+        assert!(low < high && low.as_bytes() < high.as_bytes());
+
+        let mut connection = new_database();
+        let first = made(&mut connection, &one_page());
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        let second = made(&mut connection, &one_page());
+        assert_eq!(first.0.get_version_num(), 7);
+        assert!(first < second && first.as_bytes() < second.as_bytes());
+        let stored: Vec<u8> = connection
+            .query_row("SELECT id FROM items ORDER BY id LIMIT 1", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(stored, first.as_bytes());
+    }
+
+    #[test]
+    fn a_sensitive_item_is_hidden_from_an_actor_who_does_not_see_them() {
+        let mut connection = new_database();
+        let id = made(&mut connection, &one_page());
+        let tx = connection.transaction().unwrap();
+        set_sensitive(&tx, id, true, OWNER).unwrap();
+        tx.commit().unwrap();
+
+        assert!(find(&connection, id, OWNER).unwrap().is_none());
+        assert!(find(&connection, id, SEEING).unwrap().unwrap().sensitive);
+        let tx = connection.transaction().unwrap();
+        assert!(matches!(
+            set_inbox(&tx, id, false, OWNER),
+            Err(Error::NotFound)
+        ));
+        assert!(matches!(
+            set_sensitive(&tx, id, false, OWNER),
+            Err(Error::NotFound)
+        ));
+        assert!(matches!(trash(&tx, id, OWNER), Err(Error::NotFound)));
+        assert!(matches!(restore(&tx, id, OWNER), Err(Error::NotFound)));
+        trash(&tx, id, SEEING).unwrap();
+        set_inbox(&tx, id, false, SEEING).unwrap();
+        tx.commit().unwrap();
+        let item = find(&connection, id, SEEING).unwrap().unwrap();
+        assert!(item.trashed_at.is_some() && !item.inbox);
+    }
+
+    #[test]
+    fn an_operation_on_no_item_is_not_found() {
+        let mut connection = new_database();
+        let tx = connection.transaction().unwrap();
+        let id = ItemId::new_v7(1, [0; 10]);
+        assert!(matches!(trash(&tx, id, OWNER), Err(Error::NotFound)));
+    }
+
+    #[test]
+    fn state_operations_change_the_state_and_who_and_when() {
+        let mut connection = new_database();
+        let id = made(&mut connection, &one_page());
+        let user = {
+            let tx = connection.transaction().unwrap();
+            let user = users::create(&tx, "Sam", Role::Editor).unwrap();
+            tx.commit().unwrap();
+            user.id
+        };
+        let sam = Actor {
+            user,
+            sees_sensitive: false,
+        };
+
+        age(&connection, id);
+        let tx = connection.transaction().unwrap();
+        set_inbox(&tx, id, false, sam).unwrap();
+        tx.commit().unwrap();
+        let item = find(&connection, id, sam).unwrap().unwrap();
+        assert!(!item.inbox);
+        assert!(item.changed_at > 5);
+        assert_eq!(item.changed_by, Some(user));
+
+        age(&connection, id);
+        let tx = connection.transaction().unwrap();
+        set_sensitive(&tx, id, true, sam).unwrap();
+        tx.commit().unwrap();
+        assert!(find(&connection, id, SEEING).unwrap().unwrap().sensitive);
+        assert!(changed_at(&connection, id).0 > 5);
+
+        age(&connection, id);
+        let tx = connection.transaction().unwrap();
+        trash(&tx, id, SEEING).unwrap();
+        tx.commit().unwrap();
+        let item = find(&connection, id, SEEING).unwrap().unwrap();
+        assert!(item.trashed_at.is_some());
+        // The Trash leaves the other state alone.
+        assert!(!item.inbox && item.sensitive);
+        assert!(item.changed_at > 5);
+
+        age(&connection, id);
+        let tx = connection.transaction().unwrap();
+        restore(&tx, id, SEEING).unwrap();
+        tx.commit().unwrap();
+        let item = find(&connection, id, SEEING).unwrap().unwrap();
+        assert_eq!(item.trashed_at, None);
+        assert!(item.changed_at > 5);
+    }
+
+    #[test]
+    fn an_operation_that_changes_nothing_writes_nothing() {
+        let mut connection = new_database();
+        let id = made(&mut connection, &one_page());
+        // In the Inbox, not sensitive, not trashed: each of these asks for what is so.
+        age(&connection, id);
+        let tx = connection.transaction().unwrap();
+        set_inbox(&tx, id, true, OWNER).unwrap();
+        set_sensitive(&tx, id, false, OWNER).unwrap();
+        restore(&tx, id, OWNER).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(changed_at(&connection, id), (5, None));
+
+        let tx = connection.transaction().unwrap();
+        trash(&tx, id, OWNER).unwrap();
+        tx.commit().unwrap();
+        let trashed = find(&connection, id, OWNER).unwrap().unwrap().trashed_at;
+        age(&connection, id);
+        let tx = connection.transaction().unwrap();
+        trash(&tx, id, OWNER).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(changed_at(&connection, id), (5, None));
+        assert_eq!(
+            find(&connection, id, OWNER).unwrap().unwrap().trashed_at,
+            trashed
+        );
+    }
+
+    #[test]
+    fn an_item_without_pages_is_invalid_and_writes_nothing() {
+        let mut connection = new_database();
+        let tx = connection.transaction().unwrap();
+        let new = NewItem {
+            pages: vec![],
+            attachments: vec![NewAttachment {
+                role: AttachmentRole::Notes,
+                blob: blob(9),
+                file_name: None,
+                media_type: None,
+            }],
+        };
+        assert!(matches!(create(&tx, &new, 1), Err(Error::Invalid(_))));
+        tx.commit().unwrap();
+        for table in ["items", "pages", "versions", "attachments", "blobs"] {
+            let count: i64 = connection
+                .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(count, 0, "{table}");
+        }
+    }
+
+    fn insert_item(
+        connection: &Connection,
+        id: &[u8],
+        rating: Option<i64>,
+    ) -> rusqlite::Result<usize> {
+        connection.execute(
+            "INSERT INTO items (id, rating, added_at, changed_at) VALUES (?1, ?2, 0, 0)",
+            params![id, rating],
+        )
+    }
+
+    #[test]
+    fn the_schema_refuses_what_the_design_forbids() {
+        let mut connection = new_database();
+        let id = made(&mut connection, &one_page());
+        let key = id.as_bytes().as_slice();
+
+        // A second default version on a page.
+        let page_id: i64 = connection
+            .query_row("SELECT id FROM pages", [], |row| row.get(0))
+            .unwrap();
+        let second_default = connection.execute(
+            "INSERT INTO versions (page_id, blob_id, is_default, kind, added_at) \
+             VALUES (?1, ?2, 1, 'image', 0)",
+            params![page_id, blob(1).id.to_string()],
+        );
+        assert_eq!(
+            sql_code(second_default.unwrap_err()),
+            SqlCode::ConstraintViolation
+        );
+
+        // A rating outside 1 to 5.
+        for bad in [0, 6] {
+            let error = insert_item(&connection, &[7; 16], Some(bad)).unwrap_err();
+            assert_eq!(sql_code(error), SqlCode::ConstraintViolation, "{bad}");
+        }
+        insert_item(&connection, &[7; 16], Some(5)).unwrap();
+
+        // A blob ID not of the form `b3:` and 64 lowercase hex digits.
+        let good = "b3:".to_owned() + &"a".repeat(64);
+        connection
+            .execute("INSERT INTO blobs (id, size) VALUES (?1, 0)", [&good])
+            .unwrap();
+        for bad in [
+            "b3:".to_owned() + &"a".repeat(63),
+            "b3:".to_owned() + &"a".repeat(65),
+            "b2:".to_owned() + &"a".repeat(64),
+            "b3:".to_owned() + &"A".repeat(64),
+            "b3:".to_owned() + &"g".repeat(64),
+            "b3:".to_owned() + &"a".repeat(63) + "\n",
+        ] {
+            let error = connection
+                .execute("INSERT INTO blobs (id, size) VALUES (?1, 0)", [&bad])
+                .unwrap_err();
+            assert_eq!(sql_code(error), SqlCode::ConstraintViolation, "{bad:?}");
+        }
+
+        // An item ID not 16 bytes.
+        for bad in [&[1u8; 15][..], &[1u8; 17][..]] {
+            let error = insert_item(&connection, bad, None).unwrap_err();
+            assert_eq!(sql_code(error), SqlCode::ConstraintViolation);
+        }
+
+        // Two pages at one position.
+        let error = connection
+            .execute(
+                "INSERT INTO pages (item_id, position) VALUES (?1, 0)",
+                [key],
+            )
+            .unwrap_err();
+        assert_eq!(sql_code(error), SqlCode::ConstraintViolation);
+
+        // A role outside the five.
+        let error = connection
+            .execute(
+                "INSERT INTO attachments (item_id, role, blob_id, added_at) VALUES (?1, 'poster', ?2, 0)",
+                params![key, good],
+            )
+            .unwrap_err();
+        assert_eq!(sql_code(error), SqlCode::ConstraintViolation);
+    }
+
+    #[test]
+    fn removing_a_user_clears_who_added_and_changed_but_keeps_the_items() {
+        let mut connection = new_database();
+        let tx = connection.transaction().unwrap();
+        let user = users::create(&tx, "Sam", Role::Editor).unwrap().id;
+        let id = create(&tx, &one_page(), user).unwrap();
+        set_inbox(
+            &tx,
+            id,
+            false,
+            Actor {
+                user,
+                sees_sensitive: false,
+            },
+        )
+        .unwrap();
+        users::remove(&tx, user).unwrap();
+        tx.commit().unwrap();
+        let item = find(&connection, id, OWNER).unwrap().unwrap();
+        assert_eq!((item.added_by, item.changed_by), (None, None));
+    }
+
+    #[test]
+    fn deleting_an_item_deletes_its_parts_and_a_referenced_blob_cannot_be_deleted() {
+        let mut connection = new_database();
+        let id = made(
+            &mut connection,
+            &NewItem {
+                pages: vec![page(1, Kind::Image)],
+                attachments: vec![NewAttachment {
+                    role: AttachmentRole::Notes,
+                    blob: blob(2),
+                    file_name: None,
+                    media_type: None,
+                }],
+            },
+        );
+        let error = connection
+            .execute("DELETE FROM blobs WHERE id = ?1", [blob(1).id.to_string()])
+            .unwrap_err();
+        assert_eq!(sql_code(error), SqlCode::ConstraintViolation);
+        let error = connection
+            .execute("DELETE FROM blobs WHERE id = ?1", [blob(2).id.to_string()])
+            .unwrap_err();
+        assert_eq!(sql_code(error), SqlCode::ConstraintViolation);
+
+        connection
+            .execute(
+                "DELETE FROM items WHERE id = ?1",
+                [id.as_bytes().as_slice()],
+            )
+            .unwrap();
+        for table in ["pages", "versions", "attachments"] {
+            let count: i64 = connection
+                .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(count, 0, "{table}");
+        }
+        assert_eq!(connection.execute("DELETE FROM blobs", []).unwrap(), 2);
+    }
+
+    #[test]
+    fn an_actor_sees_sensitive_items_as_its_principal_does() {
+        use hoard_api::{Device, User};
+        let principal = Principal {
+            user: User {
+                id: 4,
+                name: "Sam".into(),
+                role: Role::Viewer,
+                sensitive_granted: true,
+                owner: false,
+                created_at: 0,
+            },
+            device: Device {
+                id: 5,
+                user_id: 4,
+                name: "Phone".into(),
+                local: false,
+                shows_sensitive: true,
+                created_at: 0,
+                last_seen_at: None,
+            },
+        };
+        let actor = Actor::from(&principal);
+        assert_eq!((actor.user, actor.sees_sensitive), (4, true));
+    }
+}

@@ -185,9 +185,11 @@ only be a generic parameter on everything that uses the store (owner's choice,
 - **Whether a blob may be removed is decided against the database**, by `trash-purge`,
   which must hold to what ingest does at the same moment: a blob that an ingest has just
   found "already stored" and is about to reference must not be removed under it.
-- **The `blobs` table is `item-model`'s**: the store is files only (owner's choice,
-  2026-12-08), so the table that names blobs arrives with the pages and versions that
-  refer to them, and carries the size the store returns.
+- **The `blobs` table exists** (migration 0004): the store is files only (owner's choice,
+  2026-12-08), so the table that names blobs is the database's, not the store's. A row is
+  an ID and the size the store returned; `items::create` writes it, once per blob, for
+  each version or attachment that refers to it. A row a version or attachment still
+  refers to cannot be deleted, so purging cannot leave one dangling.
 - The store lists nothing and verifies nothing: finding blobs no row refers to, and
   hashing stored files against their names, belong to the reconcile job.
 
@@ -609,6 +611,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::api::boundary` | The middleware every operation passes (not the 404 and 405 fallbacks): makes the principal, checks the operation's declared capability ([auth.md](auth.md#the-boundary)) |
 | `hoard_server::api::extract` | `Body` and `Params`, which a handler takes in place of axum's `Json` and `Path` so that what does not parse is `invalid_request` |
 | `hoard_server::auth` | Roles and their capabilities, `Peer`, `Principal`, `Token` |
+| `hoard_server::items` | Items in the database: `create`, `find` (through the sensitive filter, taking an `Actor`), the state operations `set_inbox`, `set_sensitive`, `trash` and `restore`, and their `items::Error` |
 | `hoard_server::accounts` | Users and devices in the database: `accounts::users`, `accounts::devices`, and their `accounts::Error` |
 
 ### Adding an endpoint

@@ -3,6 +3,9 @@
 //! Every type here derives `ToSchema`, from which the server builds the OpenAPI document
 //! checked in beside this file as `openapi.json` (docs/design/server.md).
 
+use std::fmt;
+use std::str::FromStr;
+
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -36,6 +39,74 @@ pub enum Role {
     Admin,
     /// A role this build does not know; a newer server sent it. Never sent by a server,
     /// and refused in a request.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// An item's ID: a version-7 UUID, time-ordered to the millisecond. Written as the
+/// lowercase hyphenated UUID.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, ToSchema,
+)]
+#[serde(transparent)]
+pub struct ItemId(pub uuid::Uuid);
+
+impl ItemId {
+    /// A new ID for an item made at `unix_ms`, with `random` as its random bits (only
+    /// the 74 the layout has room for are used).
+    pub fn new_v7(unix_ms: u64, random: [u8; 10]) -> ItemId {
+        ItemId(uuid::Builder::from_unix_timestamp_millis(unix_ms, &random).into_uuid())
+    }
+
+    /// The ID's 16 bytes, which sort in time order.
+    pub fn as_bytes(&self) -> &[u8; 16] {
+        self.0.as_bytes()
+    }
+
+    pub fn from_bytes(bytes: [u8; 16]) -> ItemId {
+        ItemId(uuid::Uuid::from_bytes(bytes))
+    }
+}
+
+impl fmt::Display for ItemId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.hyphenated().fmt(f)
+    }
+}
+
+impl FromStr for ItemId {
+    type Err = uuid::Error;
+
+    fn from_str(text: &str) -> Result<ItemId, uuid::Error> {
+        text.parse().map(ItemId)
+    }
+}
+
+/// What a file is, for showing it: the kind of a version.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Image,
+    Animation,
+    Video,
+    Audio,
+    /// Any other file.
+    Other,
+    /// A kind this build does not know; a newer server sent it. Never sent by a server.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// What an attachment is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AttachmentRole {
+    Subtitles,
+    Cover,
+    Lyrics,
+    Notes,
+    Other,
+    /// A role this build does not know; a newer server sent it. Never sent by a server.
     #[serde(other, skip_serializing)]
     Unknown,
 }
@@ -283,5 +354,45 @@ mod tests {
     #[test]
     fn unknown_is_not_a_code_servers_send() {
         assert!(serde_json::to_string(&ErrorCode::Unknown).is_err());
+    }
+
+    #[test]
+    fn an_item_id_is_a_version_7_uuid_written_hyphenated() {
+        let id = ItemId::new_v7(0x0123_4567_89ab, [0xff; 10]);
+        assert_eq!(id.0.get_version_num(), 7);
+        let text = id.to_string();
+        assert!(text.starts_with("01234567-89ab-7"), "{text}");
+        assert_eq!(serde_json::to_value(id).unwrap(), json!(text));
+        let back: ItemId = serde_json::from_value(json!(text)).unwrap();
+        assert_eq!(back, id);
+        assert_eq!(text.parse::<ItemId>().unwrap(), id);
+        assert_eq!(ItemId::from_bytes(*id.as_bytes()), id);
+        assert!(serde_json::from_value::<ItemId>(json!("nope")).is_err());
+    }
+
+    #[test]
+    fn item_ids_of_later_milliseconds_sort_later() {
+        let early = ItemId::new_v7(1_000, [0xff; 10]);
+        let late = ItemId::new_v7(1_001, [0; 10]);
+        assert!(early < late);
+        assert!(early.as_bytes() < late.as_bytes());
+    }
+
+    #[test]
+    fn kind_and_attachment_role_wire_forms() {
+        assert_eq!(
+            serde_json::to_value(Kind::Animation).unwrap(),
+            json!("animation")
+        );
+        assert_eq!(
+            serde_json::to_value(AttachmentRole::Subtitles).unwrap(),
+            json!("subtitles")
+        );
+        let kind: Kind = serde_json::from_value(json!("hologram")).unwrap();
+        assert_eq!(kind, Kind::Unknown);
+        let role: AttachmentRole = serde_json::from_value(json!("poster")).unwrap();
+        assert_eq!(role, AttachmentRole::Unknown);
+        assert!(serde_json::to_string(&Kind::Unknown).is_err());
+        assert!(serde_json::to_string(&AttachmentRole::Unknown).is_err());
     }
 }

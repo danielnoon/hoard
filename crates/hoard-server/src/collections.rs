@@ -14,13 +14,15 @@ use std::hash::Hash;
 use hoard_api::{
     Collection, CollectionChange, CollectionId, CollectionItemsChange, CollectionKind,
     CollectionRange, CollectionRef, CollectionSummary, ErrorCode, ItemId, NewCollection,
+    QueryMistake,
 };
 use rusqlite::types::FromSql;
 use rusqlite::{Connection, OptionalExtension, ToSql, Transaction, params};
 
 use crate::api::ApiFailure;
 use crate::items::{self, Actor, State};
-use crate::names::{Invalid as InvalidName, fold, valid_name};
+use crate::names::{Invalid as InvalidName, fold};
+use crate::search;
 
 /// The distance between neighbouring positions when they are made or renumbered.
 pub const GAP: i64 = 1024;
@@ -37,6 +39,8 @@ pub enum Error {
     Invalid(String),
     /// Another collection in the same parent has the name, ignoring case.
     NameTaken,
+    /// A smart collection's query has these mistakes.
+    Mistakes(Vec<QueryMistake>),
     Database(rusqlite::Error),
 }
 
@@ -58,6 +62,7 @@ impl fmt::Display for Error {
             Error::NotFound => f.write_str("no such collection"),
             Error::Invalid(why) => f.write_str(why),
             Error::NameTaken => f.write_str("another collection in that place has that name"),
+            Error::Mistakes(_) => f.write_str("the query has mistakes"),
             Error::Database(error) => error.fmt(f),
         }
     }
@@ -71,9 +76,41 @@ impl From<Error> for ApiFailure {
             Error::NotFound => ApiFailure::new(ErrorCode::NotFound, error.to_string()),
             Error::Invalid(_) => ApiFailure::new(ErrorCode::InvalidRequest, error.to_string()),
             Error::NameTaken => ApiFailure::new(ErrorCode::NameTaken, error.to_string()),
+            Error::Mistakes(mistakes) => ApiFailure::invalid_query(mistakes),
             Error::Database(error) => error.into(),
         }
     }
+}
+
+/// A collection's name as it is kept: a name as `names::valid_name` has it, without `/`,
+/// which separates the levels of a path in a query's `in:`.
+fn valid_name(text: &str) -> Result<String, Error> {
+    let name = crate::names::valid_name(text)?;
+    if name.contains('/') {
+        return Err(Error::Invalid("a collection's name cannot hold /".into()));
+    }
+    Ok(name)
+}
+
+/// Refuses a smart collection's query that has mistakes against the library as it is.
+fn check_query(connection: &Connection, query: &str) -> Result<(), Error> {
+    match search::check(connection, query, 0) {
+        Ok(_) => Ok(()),
+        Err(search::Error::Mistakes(mistakes)) => Err(Error::Mistakes(mistakes)),
+        Err(search::Error::Database(error)) => Err(Error::Database(error)),
+        Err(error) => Err(Error::Invalid(error.to_string())),
+    }
+}
+
+/// A smart collection's stored query; `None` for a regular collection or none.
+pub fn smart_query(connection: &Connection, id: CollectionId) -> rusqlite::Result<Option<String>> {
+    connection
+        .query_row(
+            "SELECT query FROM collections WHERE id = ?1 AND smart = 1",
+            [id.0],
+            |row| row.get(0),
+        )
+        .optional()
 }
 
 // The order.
@@ -293,6 +330,9 @@ pub fn create(tx: &Transaction<'_>, new: &NewCollection, now: i64) -> Result<Col
     if let Some(parent) = new.parent {
         check_parent(tx, parent)?;
     }
+    if let Some(smart) = &new.smart {
+        check_query(tx, &smart.query)?;
+    }
     refuse_taken(tx, new.parent, &fold(&name), None)?;
     let position = end_position(tx, &COLLECTIONS, new.parent.map(|parent| parent.0))?;
     tx.execute(
@@ -384,10 +424,9 @@ pub fn find(
         kind: kind(smart),
         parent: parent.map(CollectionId),
         path,
-        item_count: if smart {
-            None
-        } else {
-            Some(item_count(connection, id, actor)?)
+        item_count: match &query {
+            Some(query) => search::count(connection, query, actor)?,
+            None => Some(item_count(connection, id, actor)?),
         },
         query,
         sort,
@@ -441,7 +480,7 @@ pub fn children(
     )?;
     let rows = connection
         .prepare(
-            "SELECT id, name, smart FROM collections \
+            "SELECT id, name, smart, query FROM collections \
              WHERE parent_id IS ?1 AND id <= ?2 \
              ORDER BY position, id LIMIT ?3 OFFSET ?4",
         )?
@@ -452,20 +491,20 @@ pub fn children(
                     CollectionId(row.get(0)?),
                     row.get::<_, String>(1)?,
                     row.get::<_, bool>(2)?,
+                    row.get::<_, Option<String>>(3)?,
                 ))
             },
         )?
         .collect::<Result<Vec<_>, _>>()?;
     let mut collections = Vec::with_capacity(rows.len());
-    for (id, name, smart) in rows {
+    for (id, name, smart, query) in rows {
         collections.push(CollectionSummary {
             id,
             name,
             kind: kind(smart),
-            item_count: if smart {
-                None
-            } else {
-                Some(item_count(connection, id, actor)?)
+            item_count: match &query {
+                Some(query) => search::count(connection, query, actor)?,
+                None => Some(item_count(connection, id, actor)?),
             },
         });
     }
@@ -495,6 +534,9 @@ pub fn change(
         ));
     }
     let name = change.name.as_deref().map(valid_name).transpose()?;
+    if let Some(query) = &change.query {
+        check_query(tx, query)?;
+    }
 
     let new_parent = change.parent.unwrap_or(parent);
     let moved = new_parent != parent;

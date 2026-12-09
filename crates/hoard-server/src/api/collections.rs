@@ -5,18 +5,19 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use hoard_api::{
     ApiError, Capability, Collection, CollectionChange, CollectionId, CollectionItemsChange,
-    CollectionRange, CollectionsQuery, GridQuery, GridRange, NewCollection, Place,
+    CollectionItemsQuery, CollectionRange, CollectionsQuery, GridRange, NewCollection, Place,
+    SearchScope,
 };
 
 use super::extract::{Body, Params, Query};
-use super::items::range;
 use super::{ApiFailure, AppState};
 use crate::accounts::now;
 use crate::auth::Principal;
 use crate::collections::{self, ChildrenRequest, Error};
 use crate::events::ItemsChange;
 use crate::items::Actor;
-use crate::items::grid::Place as GridPlace;
+use crate::items::grid::{GridRequest, Place as GridPlace, grid};
+use crate::search::{self, ORDERS, SearchRequest};
 
 /// A range of the top-level collections, or with `parent` of that collection's children,
 /// in their manual order, each with its kind and item count. The first range answers
@@ -174,17 +175,20 @@ pub async fn remove(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// A range of the untrashed items in this regular collection itself, not the collections
-/// beneath it, in its own order (the default) or newest or oldest added first. In its own
-/// order the snapshot `until` is a position: items filed after the first range are left
-/// out of the range and the total. See `/places/all/items` for the snapshot.
+/// A range of a collection's items. For a regular collection, the untrashed items in it
+/// itself, not the collections beneath it, in its own order (the default) or newest or
+/// oldest added first; in its own order the snapshot `until` is a position: items filed
+/// after the first range are left out of the range and the total. For a smart collection,
+/// its query's matches, as `/search` answers them over the whole library, newest
+/// (the default) or oldest added first, with its dates read at `utc_offset`; a query that
+/// has mistakes now is `invalid_query`. See `/places/all/items` for the snapshot.
 #[utoipa::path(
     get,
     path = "/collections/{id}/items",
     operation_id = "list_collection_items",
     tag = "collections",
     security(("device" = ["view"])),
-    params(("id" = CollectionId, Path, description = "The collection"), GridQuery),
+    params(("id" = CollectionId, Path, description = "The collection"), CollectionItemsQuery),
     responses(
         (status = 200, description = "The range", body = GridRange),
         (status = "default", description = "The request failed", body = ApiError),
@@ -194,9 +198,36 @@ pub async fn items(
     State(state): State<AppState>,
     principal: Principal,
     Params(id): Params<CollectionId>,
-    Query(query): Query<GridQuery>,
+    Query(query): Query<CollectionItemsQuery>,
 ) -> Result<Json<GridRange>, ApiFailure> {
-    range(state, principal, GridPlace::Collection(id), query).await
+    let actor = Actor::from(&principal);
+    let range = state
+        .database
+        .read(move |connection| {
+            if let Some(stored) = collections::smart_query(connection, id)? {
+                let request = SearchRequest {
+                    query: stored,
+                    scope: SearchScope::All,
+                    utc_offset: query.utc_offset,
+                    order: query.order.unwrap_or(ORDERS[0]),
+                    offset: query.offset,
+                    limit: query.limit,
+                    until: query.until,
+                };
+                return Ok::<_, ApiFailure>(search::search(connection, &request, actor)?);
+            }
+            let place = GridPlace::Collection(id);
+            let request = GridRequest {
+                place,
+                order: query.order.unwrap_or_else(|| place.orders()[0]),
+                offset: query.offset,
+                limit: query.limit,
+                until: query.until,
+            };
+            Ok(grid(connection, &request, actor)?)
+        })
+        .await?;
+    Ok(Json(range))
 }
 
 /// Puts items in a regular collection and takes them out, and moves items within it, all

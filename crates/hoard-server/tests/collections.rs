@@ -41,7 +41,7 @@ async fn make(server: &TestServer, name: &str, parent: Option<i64>) -> i64 {
 async fn make_smart(server: &TestServer, name: &str, parent: Option<i64>) -> i64 {
     let reply = post(
         server,
-        json!({"name": name, "parent": parent, "smart": {"query": "cats", "sort": "title"}}),
+        json!({"name": name, "parent": parent, "smart": {"query": "title:cats", "sort": "title"}}),
     )
     .await;
     assert_eq!(reply.status, 201, "{reply:?}");
@@ -167,7 +167,12 @@ async fn a_collection_is_made_at_the_top_level_or_inside_one_and_a_smart_one_kee
             smart["query"].clone(),
             smart["sort"].clone()
         ),
-        (json!("smart"), Value::Null, json!("cats"), json!("title"))
+        (
+            json!("smart"),
+            json!(0),
+            json!("title:cats"),
+            json!("title")
+        )
     );
     // An empty query is stored; the sort is the default when left out.
     let reply = post(&server, json!({"name": "All", "smart": {"query": ""}})).await;
@@ -246,7 +251,7 @@ async fn collections_are_listed_in_their_manual_order_with_a_snapshot() {
         (vec!["c"], json!(3))
     );
     assert_eq!(later["collections"][0]["kind"], "smart");
-    assert_eq!(later["collections"][0]["item_count"], Value::Null);
+    assert_eq!(later["collections"][0]["item_count"], 0);
     assert_eq!(children(&server, "").await["total"], 4);
 
     let under = children(&server, &format!("?parent={b}")).await;
@@ -624,7 +629,9 @@ async fn a_collections_grid_refuses_what_it_cannot_serve() {
         "no such collection"
     );
     assert_error(
-        &server.get(&items_path(smart)).await,
+        &server
+            .get(&format!("{}?order=collection", items_path(smart)))
+            .await,
         400,
         "invalid_request",
     );
@@ -711,19 +718,19 @@ async fn a_smart_collections_query_and_sort_change_and_a_regular_ones_cannot() {
         .send(
             Method::PATCH,
             &path(smart),
-            json!({"query": "dogs", "sort": null}),
+            json!({"query": "title:dogs", "sort": null}),
         )
         .await;
     assert_eq!(reply.status, 200, "{reply:?}");
     assert_eq!(
         (reply.json()["query"].clone(), reply.json()["sort"].clone()),
-        (json!("dogs"), Value::Null)
+        (json!("title:dogs"), Value::Null)
     );
     let reply = server
         .send(Method::PATCH, &path(smart), json!({"sort": "added"}))
         .await;
     assert_eq!(reply.json()["sort"], "added");
-    assert_eq!(reply.json()["query"], "dogs");
+    assert_eq!(reply.json()["query"], "title:dogs");
     for body in [
         json!({"query": "x"}),
         json!({"sort": null}),
@@ -985,4 +992,149 @@ async fn a_deep_tree_is_deleted() {
     let reply = server.request(Method::DELETE, &path(top)).await;
     assert_eq!(reply.status, 204, "{reply:?}");
     assert_error(&server.get(&path(parent)).await, 404, "not_found");
+}
+
+// Smart collections.
+
+/// 2026-01-01T00:00:00Z.
+const JAN: i64 = 1_767_225_600_000;
+
+async fn tag(server: &TestServer, item: ItemId, name: &str) {
+    let reply = server
+        .send(
+            Method::PATCH,
+            &format!("/api/items/{item}/tags"),
+            json!({"add": [name]}),
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+}
+
+async fn make_smart_with(server: &TestServer, name: &str, query: &str) -> i64 {
+    let reply = post(server, json!({"name": name, "smart": {"query": query}})).await;
+    assert_eq!(reply.status, 201, "{reply:?}");
+    reply.json()["id"].as_i64().unwrap()
+}
+
+#[tokio::test]
+async fn a_smart_collections_items_and_count_are_its_querys_matches() {
+    let server = TestServer::start().await;
+    let a = server.add_item(ItemSpec::titled("a").added_at(10)).await;
+    let b = server.add_item(ItemSpec::titled("b").added_at(20)).await;
+    let c = server.add_item(ItemSpec::titled("c").added_at(30)).await;
+    tag(&server, a, "cat").await;
+    tag(&server, b, "cat").await;
+    tag(&server, c, "dog").await;
+    let reply = server
+        .send(
+            Method::PATCH,
+            &format!("/api/items/{b}"),
+            json!({"sensitive": true}),
+        )
+        .await;
+    assert_eq!(reply.status, 204, "{reply:?}");
+    let cats = make_smart_with(&server, "Cats", "cat").await;
+
+    let reply = server.get(&items_path(cats)).await;
+    assert_eq!(titles(&reply), ["a"]);
+    let range = reply.json();
+    assert_eq!(
+        (
+            range["total"].clone(),
+            range["until"].clone(),
+            range["order"].clone()
+        ),
+        (json!(1), json!(10), json!("added_newest"))
+    );
+    assert_eq!(range["orders"], json!(["added_newest", "added_oldest"]));
+    assert_eq!(collection(&server, cats).await["item_count"], 1);
+    assert_eq!(
+        children(&server, "").await["collections"][0]["item_count"],
+        1
+    );
+
+    owner_sees_sensitive(&server).await;
+    assert_eq!(grid(&server, cats, "").await, ["b", "a"]);
+    assert_eq!(grid(&server, cats, "?order=added_oldest").await, ["a", "b"]);
+    assert_eq!(grid(&server, cats, "?offset=1&limit=1").await, ["a"]);
+    assert_eq!(collection(&server, cats).await["item_count"], 2);
+    assert_eq!(
+        children(&server, "").await["collections"][0]["item_count"],
+        2
+    );
+
+    // A stored query's dates are read in the time zone the request gives.
+    server
+        .add_item(ItemSpec::titled("late").added_at(JAN + 31 * 86_400_000 - 30 * 60_000))
+        .await;
+    let february = make_smart_with(&server, "February", "added:2026-02").await;
+    assert!(grid(&server, february, "").await.is_empty());
+    assert_eq!(grid(&server, february, "?utc_offset=60").await, ["late"]);
+}
+
+#[tokio::test]
+async fn a_smart_collection_whose_query_has_mistakes_now_answers_them() {
+    let server = TestServer::start().await;
+    let item = server.add_item(ItemSpec::titled("a")).await;
+    tag(&server, item, "cat").await;
+    let cats = make_smart_with(&server, "Cats", "cat").await;
+    let tag_id = server.get(&format!("/api/items/{item}")).await.json()["tags"][0]["id"]
+        .as_i64()
+        .unwrap();
+    let reply = server
+        .request(Method::DELETE, &format!("/api/tags/{tag_id}"))
+        .await;
+    assert_eq!(reply.status, 204, "{reply:?}");
+
+    let reply = server.get(&items_path(cats)).await;
+    assert_error(&reply, 400, "invalid_query");
+    assert_eq!(
+        reply.json()["mistakes"],
+        json!([{"start": 0, "end": 3, "reason": "no_such_tag", "unfinished": false}])
+    );
+    assert_eq!(collection(&server, cats).await["item_count"], Value::Null);
+    assert_eq!(
+        children(&server, "").await["collections"][0]["item_count"],
+        Value::Null
+    );
+}
+
+#[tokio::test]
+async fn a_smart_collections_query_is_checked_when_it_is_made_or_changed() {
+    let server = TestServer::start().await;
+    let reply = post(
+        &server,
+        json!({"name": "Ghosts", "smart": {"query": "title:x ghost"}}),
+    )
+    .await;
+    assert_error(&reply, 400, "invalid_query");
+    assert_eq!(
+        reply.json()["mistakes"],
+        json!([{"start": 8, "end": 13, "reason": "no_such_tag", "unfinished": false}])
+    );
+    assert_eq!(children(&server, "").await["total"], 0);
+
+    let smart = make_smart_with(&server, "S", "title:x").await;
+    let reply = server
+        .send(Method::PATCH, &path(smart), json!({"query": "(title:y"}))
+        .await;
+    assert_error(&reply, 400, "invalid_query");
+    assert_eq!(reply.json()["mistakes"][0]["reason"], "unclosed_group");
+    assert_eq!(collection(&server, smart).await["query"], "title:x");
+}
+
+#[tokio::test]
+async fn a_collections_name_may_not_hold_a_slash() {
+    let server = TestServer::start().await;
+    assert_error(
+        &post(&server, json!({"name": "Reference/Anatomy"})).await,
+        400,
+        "invalid_request",
+    );
+    let c = make(&server, "Reference", None).await;
+    let reply = server
+        .send(Method::PATCH, &path(c), json!({"name": "a/b"}))
+        .await;
+    assert_error(&reply, 400, "invalid_request");
+    assert_eq!(collection(&server, c).await["name"], "Reference");
 }

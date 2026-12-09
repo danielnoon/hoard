@@ -463,7 +463,7 @@
         "tags": [
           "collections"
         ],
-        "summary": "A range of the untrashed items in this regular collection itself, not the collections\nbeneath it, in its own order (the default) or newest or oldest added first. In its own\norder the snapshot `until` is a position: items filed after the first range are left\nout of the range and the total. See `/places/all/items` for the snapshot.",
+        "summary": "A range of a collection's items. For a regular collection, the untrashed items in it\nitself, not the collections beneath it, in its own order (the default) or newest or\noldest added first; in its own order the snapshot `until` is a position: items filed\nafter the first range are left out of the range and the total. For a smart collection,\nits query's matches, as `/search` answers them over the whole library, newest\n(the default) or oldest added first, with its dates read at `utc_offset`; a query that\nhas mistakes now is `invalid_query`. See `/places/all/items` for the snapshot.",
         "operationId": "list_collection_items",
         "parameters": [
           {
@@ -500,7 +500,7 @@
           {
             "name": "order",
             "in": "query",
-            "description": "The order; the place's default (its first of `orders`) when left out.",
+            "description": "The order; the collection's default (its first of `orders`) when left out.",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/Order"
@@ -509,11 +509,21 @@
           {
             "name": "until",
             "in": "query",
-            "description": "The `until` of an earlier range of the same grid, which leaves out the items that\narrived in the place after it. Leave it out on the first range and on a reload.",
+            "description": "The `until` of an earlier range of the same grid, which leaves out the items that\narrived after it. Leave it out on the first range and on a reload.",
             "required": false,
             "schema": {
               "type": "integer",
               "format": "int64"
+            }
+          },
+          {
+            "name": "utc_offset",
+            "in": "query",
+            "description": "For a smart collection, the client's offset from UTC in minutes, −1080 to 1080, in\nwhich dates in its query are read. Defaults to 0, UTC.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
             }
           }
         ],
@@ -1550,6 +1560,115 @@
         ]
       }
     },
+    "/api/search": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "summary": "A range of the untrashed items in the scope that match the query `q`, newest or oldest\nadded first. An empty query matches every item in the scope. A query with mistakes is\n`invalid_query`, whose error lists every one with its span and reason, in order of\nposition. The first range answers `until`, the newest added date among the matches,\nwhich every later range sends back; see `/places/all/items`.",
+        "operationId": "search",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "The query, at most 4096 bytes. Empty, the default, matches every item in the\nscope.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "description": "Where to look; `all` when left out.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SearchScope"
+            }
+          },
+          {
+            "name": "utc_offset",
+            "in": "query",
+            "description": "The client's offset from UTC in minutes, −1080 to 1080, in which dates in the\nquery are read. Defaults to 0, UTC.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "description": "`added_newest` (the default) or `added_oldest`.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Order"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many items to skip from the start of the order. Defaults to 0.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "How many items to return, 1 to 500. Defaults to 100.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "description": "The `until` of an earlier range of the same search, which leaves out the items\nadded after it. Leave it out on the first range and on a reload.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GridRange"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed; `invalid_query` lists the query's mistakes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "view"
+            ]
+          }
+        ]
+      }
+    },
     "/api/server-info": {
       "get": {
         "tags": [
@@ -2573,6 +2692,13 @@
           "message": {
             "type": "string",
             "description": "A description in English for developers and logs. Never shown to users, and not\nstable."
+          },
+          "mistakes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QueryMistake"
+            },
+            "description": "For `invalid_query`, every mistake in the query, in order of position; left out\notherwise."
           }
         }
       },
@@ -2839,7 +2965,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "How many untrashed items the caller sees are in the collection or any collection\nbeneath it, each counted once. Null for a smart collection, until its query is run.",
+            "description": "How many untrashed items the caller sees are in the collection or any collection\nbeneath it, each counted once; for a smart collection, how many its query matches\n(dates read in UTC), null while the query has mistakes.",
             "minimum": 0
           },
           "kind": {
@@ -2920,7 +3046,7 @@
               "string",
               "null"
             ],
-            "description": "A smart collection's new query."
+            "description": "A smart collection's new query, checked against the library."
           },
           "sort": {
             "type": [
@@ -3147,7 +3273,8 @@
           "in_use",
           "upload_too_large",
           "unsupported_media_type",
-          "unsupported_version"
+          "unsupported_version",
+          "invalid_query"
         ]
       },
       "Field": {
@@ -3839,6 +3966,29 @@
           }
         }
       },
+      "MistakeReason": {
+        "type": "string",
+        "description": "Why part of a query is a mistake. Typed codes only: what the user is shown is in the\nstrings catalog.",
+        "enum": [
+          "unterminated_string",
+          "missing_operand",
+          "missing_key",
+          "missing_value",
+          "unclosed_group",
+          "unexpected_close_paren",
+          "too_deep",
+          "unknown_key",
+          "no_such_tag",
+          "no_such_collection",
+          "smart_collection",
+          "no_such_user",
+          "no_such_choice",
+          "not_a_value",
+          "operator_not_allowed",
+          "list_not_allowed",
+          "empty_not_allowed"
+        ]
+      },
       "NewCollection": {
         "type": "object",
         "description": "What `POST /api/collections` makes.",
@@ -3848,7 +3998,7 @@
         "properties": {
           "name": {
             "type": "string",
-            "description": "At most 128 characters, no control characters; not the name of a collection in\nthe same parent, ignoring case."
+            "description": "At most 128 characters, no control characters and no `/`; not the name of a\ncollection in the same parent, ignoring case."
           },
           "parent": {
             "oneOf": [
@@ -3998,6 +4148,37 @@
           "inbox",
           "trash"
         ]
+      },
+      "QueryMistake": {
+        "type": "object",
+        "description": "A mistake in a query, and where it is.",
+        "required": [
+          "start",
+          "end",
+          "reason",
+          "unfinished"
+        ],
+        "properties": {
+          "end": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Where it ends, a byte offset; equal to `start` where something missing was\nexpected.",
+            "minimum": 0
+          },
+          "reason": {
+            "$ref": "#/components/schemas/MistakeReason"
+          },
+          "start": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Where it starts: a byte offset into the query's UTF-8 text.",
+            "minimum": 0
+          },
+          "unfinished": {
+            "type": "boolean",
+            "description": "The query is unfinished here rather than wrong: typing on at its end could clear\nthe mistake. An app waits on an unfinished mistake and marks a wrong one. Only a\nsyntax error is ever unfinished."
+          }
+        }
       },
       "Role": {
         "type": "string",
@@ -4183,7 +4364,7 @@
       },
       "SmartQuery": {
         "type": "object",
-        "description": "A smart collection's stored query and sort. Neither is checked until the query is run.",
+        "description": "A smart collection's stored query and sort. The query is checked against the library\nwhen it is given (`invalid_query` lists its mistakes); the sort is not checked.",
         "required": [
           "query"
         ],

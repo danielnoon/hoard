@@ -196,7 +196,15 @@ Approved by the owner, 2026-12-09, with the orchestrator's choices above as writ
   out for both grids. `tests/search.rs` passes; `TestServer::sql` and `sql_integer` were
   added to the test support for what no endpoint sets.
 
+- Step 6 done: a smart collection's items come from `search::search` (scope `all`, the
+  request's `utc_offset`), its `item_count` from `search::count`; its query is checked
+  on create and change (`collections::Error::Mistakes`, `invalid_query`); a name with
+  `/` is refused. Existing collection tests that stored the query `cats` (no such tag)
+  now store `title:cats`, and expect a smart collection's count where they expected
+  null. `openapi.json` regenerated.
+
 ## Next step
 
-Step 6: smart collections (items from the query, counts, validating a stored query, `/`
-in names), with tests in `tests/collections.rs`.
+Step 8: `server.md` (Search section, Collections, errors table), `dependencies.md` (the
+`functions` feature), `search-and-viewing.md` and `data-model.md` where they say
+"until `search-execution`"; then `cargo xtask check`.

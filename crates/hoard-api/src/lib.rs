@@ -498,7 +498,8 @@ pub struct Collection {
     /// Its ancestors from the top level, nearest last; empty at the top level.
     pub path: Vec<CollectionRef>,
     /// How many untrashed items the caller sees are in the collection or any collection
-    /// beneath it, each counted once. Null for a smart collection, until its query is run.
+    /// beneath it, each counted once; for a smart collection, how many its query matches
+    /// (dates read in UTC), null while the query has mistakes.
     pub item_count: Option<u64>,
     /// A smart collection's query, as it was given; null for a regular one.
     pub query: Option<String>,
@@ -552,7 +553,8 @@ pub struct CollectionRange {
     pub collections: Vec<CollectionSummary>,
 }
 
-/// A smart collection's stored query and sort. Neither is checked until the query is run.
+/// A smart collection's stored query and sort. The query is checked against the library
+/// when it is given (`invalid_query` lists its mistakes); the sort is not checked.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SmartQuery {
@@ -567,8 +569,8 @@ pub struct SmartQuery {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NewCollection {
-    /// At most 128 characters, no control characters; not the name of a collection in
-    /// the same parent, ignoring case.
+    /// At most 128 characters, no control characters and no `/`; not the name of a
+    /// collection in the same parent, ignoring case.
     pub name: String,
     /// The regular collection to put it in; the top level when left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -604,7 +606,7 @@ pub struct CollectionChange {
     )]
     #[schema(value_type = Option<CollectionId>)]
     pub before: Option<Option<CollectionId>>,
-    /// A smart collection's new query.
+    /// A smart collection's new query, checked against the library.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub query: Option<String>,
     /// A smart collection's new sort; null for the default.

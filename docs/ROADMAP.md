@@ -60,10 +60,13 @@ each in its own session; how many run at once is the owner's call.
 | `ingest` | `ingest-commit`, `probe-and-metadata`, `derivatives` | `organising`, `pairing-and-uploads` |
 | `serving-and-purge` | `media-serving`, `trash-purge` | `ingest` |
 | `core-uploads` | `core-uploads`, `vm-upload-queue` | `core-client`, `ingest` |
-| `view-models` | `vm-shell`, `core-query-editing`, `vm-library`, `vm-item` | `organising`, `core-client`, `serving-and-purge` |
+| `shell-and-query` | `vm-shell`, `core-query-editing` | `organising`, `core-client` |
+| `view-models` | `vm-library`, `vm-item` | `shell-and-query`, `serving-and-purge` |
 
 - The table follows from the "after" on each slice's line. When a track merged only in
   part, those lines decide what may start.
+- `shell-and-query` was split from `view-models` so that its two slices, which do not
+  need `media-serving`, run before `serving-and-purge` merges (owner, 2026-12-09).
 
 - The slices ticked below ran before tracks, each as its own pull request.
 - Tracks meet each other in `Cargo.lock`, `docs/design/dependencies.md`, the checked-in

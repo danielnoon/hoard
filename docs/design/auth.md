@@ -71,7 +71,9 @@ at that moment.
 
 - A connection to the local socket is the owner on the local device. The listener says
   so (`auth::Peer::Local`); a header changes nothing.
-- Any other connection needs a device's token. With none, one that does not read as a
+- A connection to the network listener is a network peer (`auth::Peer::Network`), from
+  whatever address, loopback included. It and any other connection need a device's
+  token. With none, one that does not read as a
   token, or one no device holds (a revoked device's included), the answer is 401
   `unauthenticated` with `WWW-Authenticate: Bearer`. A connection no listener vouched
   for is treated as one from the network: it fails closed.
@@ -149,6 +151,8 @@ epoch ([server.md](server.md#http-api)).
 | `DELETE /api/users/{id}` | `administer` | Removes a user and their devices |
 | `GET /api/users/{id}/devices` | `administer` | A user's devices |
 | `DELETE /api/users/{id}/devices/{device}` | `administer` | Revokes any user's device |
+| `GET /api/sharing` | `administer` | Whether the [network listener](#network) is open, and the addresses it can be reached at, Tailscale's first |
+| `PUT /api/sharing` | `administer` | Opens or closes the network listener (`{"on": true}`); `port_in_use` when another program has its port. Answered over the listener it closes too |
 
 Users are created by invite, which is `pairing`'s, as is adding a device.
 

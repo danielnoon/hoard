@@ -8,12 +8,14 @@ a slice adds to it: [building on the server](#building-on-the-server).
 
 | Command | Does |
 |---|---|
-| `hoard-server serve --library <dir> [--socket <path>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, recovers the [jobs](#jobs) a crash cut off, opens its [blob store](#blob-store), and serves it on the [local socket](#listening) and works its jobs until SIGTERM or SIGINT. Then it stops accepting connections and taking jobs, gives the requests and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, or a socket it cannot create, is an error on standard error and a non-zero exit |
+| `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, recovers the [jobs](#jobs) a crash cut off, opens its [blob store](#blob-store), and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT. With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, gives the requests and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port in use (the message names the port), is an error on standard error and a non-zero exit |
 | `hoard-server openapi` | Prints the API's [OpenAPI document](#openapi-document) |
 
 The log goes to standard error, one line per event, which the app that supervises the
-server keeps. The server logs starting (with the library, its ID, the socket and the version),
-stopping and failures; per-request logging comes with the first slice that needs it.
+server keeps. The server logs starting (with the library, its ID, the socket, the
+network listener's addresses or `off`, and the version), opening and closing the network
+listener, stopping and failures; per-request logging comes with the first slice that
+needs it.
 
 ## Library directory
 
@@ -442,12 +444,17 @@ several times slower.
   it, in a field named `*_at` (owner's choice, 2026-12-08, over RFC 3339 strings: no
   parsing or time crate on either side).
 - Edits are operations (add this tag, remove that one), never whole-object replacement.
-- `GET /api/server-info` returns `{"api_version": 1, "server_version": "0.0.0"}`.
+- `GET /api/server-info` returns
+  `{"api_version": 1, "server_version": "0.0.0", "library_name": "lounge"}`.
   `api_version` is `hoard_api::API_VERSION`, one integer raised only by a change that
   breaks existing clients; an addition does not raise it. A client built for version N
   that meets a server reporting more than N says to update the app, and one reporting
   less, to update the server. `server_version` is the server crate's version, for display
   and bug reports; clients do not compare it (owner's choice, 2026-12-08).
+  `library_name` is what a person recognises the library by: the host's name (Linux's
+  `/proc/sys/kernel/hostname`, trimmed), or `Hoard` when that cannot be read or is
+  blank, read when the server opens the library. Library Settings (M3) will let it be
+  changed.
 - Unversioned paths until a consumer needs a second version.
 
 ### Errors
@@ -480,6 +487,7 @@ Every response whose status is not a success has a JSON body of one shape,
 | `invalid_request` | 400 | The body or the path's parameters do not parse (`api::extract::Body` and `Params` turn axum's rejections into this, a body that is not JSON, has no JSON content type or is too large included), or a value is not valid, such as an empty name. A change's body refuses a field it does not know, so that an older server never ignores a change a newer client asked for |
 | `name_taken` | 409 | Another user has the name, ignoring ASCII case |
 | `permanent` | 409 | The change would remove or demote the library's owner, or revoke the local device |
+| `port_in_use` | 409 | The network listener cannot open because another program has its port. Any other refusal to open it is `internal`, and logged |
 
 Requests no route takes get this shape too. What does not, yet:
 
@@ -556,13 +564,24 @@ form one item.
   only code that knows it is a Unix socket. Windows support for the server may be wanted
   later (issue #33); there that module would be a named pipe, named from the library's
   path, and nothing else would change. Nothing builds or tests Hoard on Windows today.
-- A **network listener** serves the same API over plain HTTP. `hoard-server serve` opens
-  it at start; with `--local-only` it starts closed, which is how the desktop app starts
-  its bundled server. Either way an admin opens and closes it while the server runs,
-  which is what the app's Share on the Network switch does. The server keeps no record
-  of it: the app remembers its switch and starts the server the way it is told (owner's
-  choice, 2026-12-09, over a setting kept in the library and over guessing from a
-  terminal).
+- A **network listener** serves the same API, with the same router, over plain HTTP.
+  `hoard-server serve` opens it at start, after the socket; with `--local-only` it
+  starts closed, which is how the desktop app starts its bundled server. Either way an
+  admin opens and closes it while the server runs, with `PUT /api/sharing`, which is
+  what the app's Share on the Network switch does; `GET /api/sharing` says whether it
+  is open and where it can be reached. The server keeps no record of it: the app
+  remembers its switch and starts the server the way it is told (owner's choice,
+  2026-12-09, over a setting kept in the library and over guessing from a terminal).
+- The network listener sits behind a seam too: `hoard_server::network` is the only code
+  that knows it is TCP. Its `Sharing`, held in `AppState`, opens and closes it, one at
+  a time; asking for the state it is in changes nothing. Closing returns once the
+  listening socket is closed, so the port is free and a new connection is refused; the
+  connections it had finish in the background under the drain deadline, idle ones
+  closed at once, which is what lets a request that closes the listener get its answer
+  over it. Opening it again binds the same port; port 0 binds any free port, and once
+  bound that port is the one reported and bound again (the tests use it). When the
+  server stops, both listeners stop accepting and the requests in progress on either
+  get the one deadline; the database is closed only after both are done or dropped.
 - It binds every IPv4 interface, `0.0.0.0`, on port 4673 (owner's choice, 2026-12-09,
   issue #7, over the Tailscale address only and over the user's choice). Choosing
   interfaces is left to a settings option later. Every connection to it is a network
@@ -571,7 +590,11 @@ form one item.
 - The addresses it reports, and that a pairing code carries, are found without listing
   interfaces: the local address the operating system would use to reach Tailscale's
   `100.100.100.100`, when that is a Tailscale address (100.64.0.0/10), then the one it
-  would use to reach the internet. No packet is sent. Tailscale comes first, so a device
+  would use to reach the internet (`192.0.2.1`), unless that is loopback, unspecified or
+  the Tailscale one again. No packet is sent: a UDP socket is connected and its local
+  address read (`network::addresses`). A route that does not exist leaves its address
+  out, so an open listener can report none. Each is a base URL,
+  `http://100.101.102.103:4673`, with the port bound. Tailscale comes first, so a device
   paired where Tailscale runs sends its token over the encrypted overlay (owner's
   choice, 2026-12-09). A device paired at a local-network address sends its token in
   the clear on that network, which is accepted.
@@ -613,14 +636,16 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 |---|---|
 | `hoard-api` | Every request and response type, deriving `Serialize`, `Deserialize` and `ToSchema`; `API_VERSION`; `ApiError` and `ErrorCode`. Nothing server-only, since the core compiles it too |
 | `hoard-server`, `main.rs` | The command line only: parse, set up logging and signals, call the library |
-| `hoard_server::Server` (`lib.rs`) | Opening a library, its database (recovering its jobs), its blob store and its socket (`Server::open`, async), then serving and working jobs until a shutdown future completes (`Server::run`) |
-| `hoard_server::library` | The library directory and its lock; the `library` row |
+| `hoard_server::Server` (`lib.rs`) | Opening a library, its database (recovering its jobs), its blob store, its socket and, unless `local_only`, its network listener (`Server::open`, async), then serving and working jobs until a shutdown future completes (`Server::run`) |
+| `hoard_server::library` | The library directory and its lock; the `library` row; the library's name (`library::name`) |
 | `hoard_server::blobs` | The [blob store](#blob-store) and its [seam](#the-seam): `BlobId`, `BlobStore`, `BlobWriter`, `BlobReader` |
 | `hoard_server::db` | The [database](#database-access): `Database` with its writer and readers, `db::Error`, and `db::migrations` with the runner and the list |
 | `crates/hoard-server/migrations/` | The numbered migrations |
 | `hoard_server::jobs` | The [jobs](#jobs): the `Job` trait, `enqueue`, `kinds()` (every kind the server works) and the runner, `Jobs` |
 | `hoard_server::local_endpoint` | The local socket, the [seam](#listening) |
-| `hoard_server::api` | The routes: one module per resource, each handler beside its OpenAPI annotation, all registered in `api::routes()`; `AppState`, what handlers share, holding the database and the blob store; `ApiFailure`, the error a handler returns |
+| `hoard_server::network` | The network listener, its [seam](#listening): `Sharing`, which opens and closes it, `OpenError`, `DEFAULT_PORT`, and the addresses it reports |
+| `hoard_server::api` | The routes: one module per resource, each handler beside its OpenAPI annotation, all registered in `api::routes()`; `AppState`, what handlers share, holding the database, the blob store, the network listener's `Sharing` and the library's name; `ApiFailure`, the error a handler returns |
+| `hoard_server::api::sharing` | `GET` and `PUT /api/sharing` |
 | `hoard_server::api::boundary` | The middleware every operation passes (not the 404 and 405 fallbacks): makes the principal, checks the operation's declared capability ([auth.md](auth.md#the-boundary)) |
 | `hoard_server::api::extract` | `Body` and `Params`, which a handler takes in place of axum's `Json` and `Path` so that what does not parse is `invalid_request` |
 | `hoard_server::auth` | Roles and their capabilities, `Peer`, `Principal`, `Token` |
@@ -662,16 +687,22 @@ async fn server_info_reports_the_api_version() {
 ```
 
 `TestServer::start` opens a fresh scratch library (its database migrated), serves it inside the test's runtime
-and returns once the socket accepts connections; `get` and `request` send one request
+on its socket only and returns once the socket accepts connections; `TestServer::sharing`
+does the same with the network listener open on a free port, and `start_with(local_only,
+port)` as `serve` would with those options. `get` and `request` send one request
 with an empty body over the socket with hyper's client, and `send` one with a JSON body.
 Over the socket a request is the owner's. `pair(name, role)` adds a user with a device
-and returns its token, and `device(&paired)` or `network(token)` is a client that hands
-requests to the server's router in process as a network peer, with that token or none,
-since the TCP listener is `pairing`'s. A test of an operation covers its refusals: no
+and returns its token. `tcp(token)` is a client that sends each request over a new TCP
+connection from `127.0.0.1` to the network listener, as a paired device would, with
+that token or none; `port()` is the port the listener binds. `device(&paired)` or
+`network(token)` is a client that hands requests to the server's router in process as
+a network peer, which needs no listener open and lets a test say what the listener
+vouched for. A test of an operation covers its refusals: no
 token, and a role without the capability. Dropping a `TestServer` aborts its server without waiting; a test
 that needs the server's files closed calls `stop()`. Tests of the binary itself
 (`tests/binary.rs`) start `hoard-server serve`, wait until its socket accepts a connection, as the app will, and
-stop it with SIGTERM. Unit tests that need a directory use the `Scratch` type in
+stop it with SIGTERM; those not about the network pass `--local-only`, so the default
+port is never in their way. Unit tests that need a directory use the `Scratch` type in
 `src/scratch.rs`, which keeps paths short enough for a socket.
 
 ### Adding to the schema

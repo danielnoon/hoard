@@ -159,10 +159,10 @@ Owner's answers on 2026-12-09, written into the design files in this commit:
 
 ## State
 
-Approved by the owner, 2026-12-09. Steps 1 to 6 built and committed: the API types, the
-`network` module, the command line, the library's name, the endpoints and their tests;
-`cargo xtask check` passes. Step 7, the documents, is not done.
+Approved by the owner, 2026-12-09. Built: every step of the plan, with the documents
+brought to what the code does. `cargo xtask check` passes. Awaiting the orchestrator's
+review.
 
 ## Next step
 
-Step 7: bring server.md, auth.md and dependencies.md to what is built.
+The orchestrator checks and reviews the slice (`finish-slice`).

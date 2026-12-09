@@ -219,16 +219,34 @@ All from the owner, through the question tool. Each is written into
 
 ## State
 
-2026-12-08: the plan is approved. All five rounds are answered. Both research notes are written
-(`design-gnome-research-widgets.md`, `design-gnome-research-conventions.md`). Research (step 1) and round 1 are in progress.
-Read so far: `interaction.md`, `gnome.md`, the mockups README
-and sources, decisions 0010, 0016, 0023 and 0024, issues #7, #8 and #18, and the
-research notes the interaction-model session left
-(`design-interaction-model-research-gnome-hig.md` in the sessions' shared notes folder).
+2026-12-08: the plan is approved and all five rounds are answered and recorded above
+(commit 27128c1). Steps 1 to 6 are done. Step 7 has not produced anything yet: no part
+of `docs/design/gnome-screens.md` exists, no pivot edit has been made, no decision
+record is written, and `docs/design/mockups/gnome/` still holds the 18 pictures from
+the interaction-model slice. `docs/design/mockups/options/` holds the pictures the
+owner answered from; `r5-share`, `r5-preferences` and `r5-start` there are close to
+final and can be moved into `gnome/` as `share`, `preferences` and `start-states`.
+
+The verified facts (widgets, breakpoints, icon names, portal behaviour, HIG wording
+rules) are in two notes in the sessions' shared notes folder,
+`design-gnome-research-widgets.md` and `design-gnome-research-conventions.md`; the
+hand-over note `design-gnome.md` beside them lists the calls to make without asking
+and name at approval.
 
 ## Next step
 
-Step 7: write `docs/design/gnome-screens.md` from the answers above and the two
-research notes, carry out the three pivots listed above (one decision record), redraw
-the GNOME mockups and draw the new ones, delete `docs/design/mockups/options/`,
-regenerate the gallery and publish it to the owner's review page.
+Step 7, in this order:
+
+1. Draw the final GNOME mockups: redraw the 18 to the answers above (no Trash row in
+   M2; a plus on the Collections heading; four tile sizes in view options; the
+   suggestions popover sharing the entry's start edge and width; the mistake on the
+   line above the grid; the add menu with Add Files, Add Folder, Add with Options, New
+   Collection; Add with Options gathering files itself) and draw the new ones (narrow
+   window with the sidebar over the grid, the narrow search bar, a 3440 px window, the
+   tile menu, details as a bottom sheet, the header's progress button, the alert on
+   closing while files upload, New Collection, Preferences, the start states, the main
+   menu). Add a `copy` icon to `mock.js`. Delete `options/`, regenerate the gallery.
+2. Write `docs/design/gnome-screens.md`, citing each mockup.
+3. Carry out the pivots listed above with one decision record (next free number; 0027
+   is taken), then the pivot skill's sweep, shown to the owner.
+4. Publish the gallery to the owner's review page, then steps 8 and 9.

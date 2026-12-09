@@ -90,6 +90,19 @@ pub fn resolve(connection: &Connection, name: &str) -> rusqlite::Result<Option<T
         .optional()
 }
 
+/// The tag and every tag beneath it, by ID: what a search's tag term matches, resolved
+/// before the statement so that each term costs no recursive query of its own.
+pub fn subtree(connection: &Connection, id: TagId) -> rusqlite::Result<Vec<i64>> {
+    connection
+        .prepare_cached(
+            "WITH RECURSIVE sub(id) AS ( \
+                 SELECT ?1 UNION SELECT tags.id FROM tags JOIN sub ON tags.parent_id = sub.id) \
+             SELECT id FROM sub",
+        )?
+        .query_map([id.0], |row| row.get(0))?
+        .collect()
+}
+
 /// SQL that is true when the item in `item_column` carries the tag bound to
 /// `tag_parameter` or any tag beneath it: ancestors are implied here, never copied.
 pub fn carries_sql(item_column: &str, tag_parameter: &str) -> String {

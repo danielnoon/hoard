@@ -614,8 +614,10 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
   it is ordered by name.
 - **Matching.** A tag implies its ancestors, computed at match time: `tags::carries_sql`
   gives the condition that an item carries a tag or any tag beneath it (a recursive
-  query over `tags.parent_id`), which [a search](#search) compiles a tag term to;
-  `tags::resolve` finds a tag by a name or alias. A move writes one row.
+  query over `tags.parent_id`), which [a search](#search) compiles a tag scope to;
+  `tags::subtree` reads the IDs of a tag and every tag beneath it, which a search
+  resolves a tag term to; `tags::resolve` finds a tag by a name or alias. A move writes
+  one row.
 - **A tag's items** are `items::grid::Place::Tag`: the condition is the tag's own pairs
   in `item_tags`, sorted by `added_at`. A tag's pairs are read by the primary key of
   `item_tags` and each item by its ID, so no row of `items` that does not carry the
@@ -695,8 +697,9 @@ levels of a path in a query's `in:`; a smart collection has no children
   moved, reordered, deleted) are not announced yet (issue #75), so a client shows them
   when it next fetches.
 - **Matching.** `collections::holds_sql` gives the condition that an item is in a
-  collection or any collection beneath it, which [a search](#search) compiles a scope and
-  an `in:` to.
+  collection or any collection beneath it, which [a search](#search) compiles a scope
+  to; `collections::subtree` reads the IDs of a collection and every one beneath it,
+  which a search resolves an `in:` term to.
 
 ### Search
 
@@ -725,7 +728,9 @@ a `GridRange` of its matches:
   unfinished and span the whole field term, key to value, or the tag's word:
   `unknown_key`, `no_such_tag`, `no_such_collection`, `smart_collection` (an `in:` naming
   one), `no_such_user`, `no_such_choice`, `not_a_value` (the value does not read for the
-  key's type, its words included: `kind:`, `is:`, `yes`/`no`), `operator_not_allowed` (a
+  key's type, its words included: `kind:`, `is:`, `yes`/`no`; and a `text:` word holding
+  a control character, NUL included, which FTS5 would read only up to the NUL),
+  `operator_not_allowed` (a
   comparison or a range on a key with no order, or a comparison with a range or list),
   `list_not_allowed` (`text:`) and `empty_not_allowed` (`text:""`, `is:""`, `in:""`). An
   empty value with a comparison (`rating:>""`) is `not_a_value`. A key is compared as a
@@ -744,11 +749,20 @@ a `GridRange` of its matches:
   the mistakes; `search::compile` turns it into a condition over `items` with every value
   from the query bound as a parameter, never written into the SQL text. Every condition
   is 0 or 1, never NULL (`coalesce`, `IS NULL`, `EXISTS`), so a negation includes the
-  items with no value: `-rating:>3` finds unrated items. A tag compiles to
-  `tags::carries_sql`, an `in:` and a collection scope to `collections::holds_sql`, a
-  custom field to an `EXISTS` on its row of `item_fields` (`NOT EXISTS` for `key:""`).
-  Terms side by side and alternatives are joined as a balanced tree, as SQLite limits an
-  expression's depth. An empty quoted tag is dropped
+  items with no value: `-rating:>3` finds unrated items. A tag term and an `in:` are
+  resolved during validation to the IDs of the tag's or collection's subtree
+  (`tags::subtree`, `collections::subtree`), bound once per tag or collection as a JSON
+  array, and compile to a plain `EXISTS` on `item_tags` or `collection_items` whose ID
+  is `IN (SELECT value FROM json_each(?))`. They are never a recursive query each:
+  SQLite counts every recursive query as a level of subquery nesting, against the limit
+  of expression depth (1000), and about 250 of them in one statement exceed it, which a
+  balanced tree does not help. A tag or collection scope, one per statement, compiles to
+  `tags::carries_sql` or `collections::holds_sql`, a custom field to an `EXISTS` on its
+  row of `item_fields` (`NOT EXISTS` for `key:""`). Terms side by side and alternatives
+  are joined as a balanced tree, which keeps the expression's own depth to the
+  logarithm of the number of terms (SQLite limits it to 1000); a test runs the worst
+  queries the 4096 bytes hold, of tags, `in:` and `(a or -a)` groups, through a search
+  and through making a smart collection. An empty quoted tag is dropped
   ([decision 0025](../decisions/0025-an-empty-quoted-tag-is-dropped.md)). The statements
   are prepared each time, not cached, as their text varies with the query; no index
   serves a search yet, and its time at the full library size is not measured.
@@ -1121,10 +1135,10 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::auth` | Roles and their capabilities, `Peer`, `Principal`, `Token`, `Code` |
 | `hoard_server::items` | Items in the database: `create`, `find` and `state` (through the sensitive filter, taking an `Actor`), the state operations `set_inbox`, `set_sensitive`, `trash` and `restore`, `State::places` (which places an item is in), and their `items::Error`. `items::grid` has the [grids](#grids): `Place`, `GridRequest` and `grid`. `api::items` has the handlers of both |
 | `hoard_server::names` | How a tag's or collection's name is checked (`valid_name`) and compared (`fold`), and `names::Invalid` |
-| `hoard_server::tags` | Tags in the database: `create`, `find`, `children`, `change` and `delete` of the tree, `change_item` and `of_item` for an item's tags, `resolve` for names, `carries_sql` for matching, and their `tags::Error`. `api::tags` has the handlers; `PATCH /api/items/{id}/tags` is in `api::items` |
+| `hoard_server::tags` | Tags in the database: `create`, `find`, `children`, `change` and `delete` of the tree, `change_item` and `of_item` for an item's tags, `resolve` for names, `subtree` and `carries_sql` for matching, and their `tags::Error`. `api::tags` has the handlers; `PATCH /api/items/{id}/tags` is in `api::items` |
 | `hoard_server::fields` | Custom fields in the database: `define`, `find`, `list`, `by_key`, `change` and `delete` of the definitions, `change_item` (the one edit of an item's fields, built-in ones included) and `of_item` for an item's custom values, `valid_key`, and their `fields::Error`. `api::fields` has the handlers; `PATCH /api/items/{id}/fields` is in `api::items` |
 | `hoard_server::search` | [Search](#search): `check`, `search` and `count`, with `search::values` (reading dates, sizes, durations, numbers, ranges and lists), `search::validate` (a parsed query against the library) and `search::compile` (a checked query to SQL). `api::search` has the handler |
-| `hoard_server::collections` | Collections in the database: `create`, `find`, `children`, `change` and `delete` of the tree, `change_items` and `of_item` for a collection's items and an item's collections, `holds_sql` for matching, the order's helpers, and their `collections::Error`. `api::collections` has the handlers |
+| `hoard_server::collections` | Collections in the database: `create`, `find`, `children`, `change` and `delete` of the tree, `change_items` and `of_item` for a collection's items and an item's collections, `subtree` and `holds_sql` for matching, the order's helpers, and their `collections::Error`. `api::collections` has the handlers |
 | `hoard_server::accounts` | Users, devices and pairing codes in the database: `accounts::users`, `accounts::devices` (`principal` reads a device and its user by the device's ID), `accounts::codes`, and their `accounts::Error` |
 | `hoard_server::api::codes` | The pairing endpoints; the link and its percent-encoding |
 | `hoard_server::invite` | The command-line invite's client: one request over the local socket with hyper |

@@ -671,6 +671,21 @@ pub fn of_item(connection: &Connection, item: ItemId) -> rusqlite::Result<Vec<Co
         .collect()
 }
 
+/// The collection and every collection beneath it, by ID: what a search's `in:` term
+/// matches, resolved before the statement so that each term costs no recursive query of
+/// its own.
+pub fn subtree(connection: &Connection, id: CollectionId) -> rusqlite::Result<Vec<i64>> {
+    connection
+        .prepare_cached(
+            "WITH RECURSIVE sub(id) AS ( \
+                 SELECT ?1 UNION SELECT collections.id FROM collections \
+                 JOIN sub ON collections.parent_id = sub.id) \
+             SELECT id FROM sub",
+        )?
+        .query_map([id.0], |row| row.get(0))?
+        .collect()
+}
+
 /// SQL that is true when the item in `item_column` is in the collection bound to
 /// `collection_parameter` or any collection beneath it, which is what a search scoped to a
 /// collection matches.

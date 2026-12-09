@@ -972,3 +972,113 @@ async fn text_stays_right_through_edits() {
         1
     );
 }
+
+// The worst queries within the limit.
+
+/// `term` repeated, joined by `joint`, as many times as 4096 bytes hold.
+fn repeated(term: &str, joint: &str) -> String {
+    let mut query = term.to_owned();
+    while query.len() + joint.len() + term.len() <= 4096 {
+        query.push_str(joint);
+        query.push_str(term);
+    }
+    query
+}
+
+#[tokio::test]
+async fn the_longest_queries_of_tags_and_collections_run() {
+    let server = TestServer::start().await;
+    let animal = make_tag(&server, "a", None).await;
+    let mut parent = animal;
+    for name in ["b", "c", "d"] {
+        parent = make_tag(&server, name, Some(parent)).await;
+    }
+    let item = add(&server, "tagged").await;
+    tag(&server, item, &["d"]).await;
+    add(&server, "plain").await;
+    let top = make_collection(&server, json!({"name": "R"})).await;
+    let inner = make_collection(&server, json!({"name": "S", "parent": top})).await;
+    file(&server, inner, &[item]).await;
+
+    for query in [
+        repeated("a", " "),
+        repeated("a", " or "),
+        repeated("-a", " "),
+        repeated("in:R", " "),
+        repeated("in:R/S", " or "),
+        repeated("(a or -a)", " "),
+        repeated("(a -in:R)", " or "),
+    ] {
+        assert!(query.len() <= 4096 && query.len() > 4000, "{}", query.len());
+        let reply = server.get(&path(&query, "")).await;
+        assert_eq!(reply.status, 200, "{}: {reply:?}", &query[..20]);
+        let reply = server
+            .send(
+                Method::POST,
+                "/api/collections",
+                json!({"name": format!("q{}", query.len()), "smart": {"query": query}}),
+            )
+            .await;
+        assert!(
+            reply.status == 201 || reply.status == 409,
+            "{}: {reply:?}",
+            &query[..20]
+        );
+    }
+    // Each smart collection's count runs its query.
+    let reply = server.get("/api/collections?limit=500").await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    for listed in reply.json()["collections"].as_array().unwrap() {
+        assert!(listed["item_count"].is_u64(), "{listed}");
+    }
+    assert_eq!(found(&server, &repeated("a", " ")).await, ["tagged"]);
+    assert_eq!(found(&server, &repeated("-a", " ")).await, ["plain"]);
+    assert_eq!(found(&server, &repeated("in:R", " ")).await, ["tagged"]);
+    assert_eq!(
+        found(&server, &repeated("(a or -a)", " ")).await,
+        ["plain", "tagged"]
+    );
+    // Within a scope, which a recursive query of its own resolves.
+    assert_eq!(
+        found_with(
+            &server,
+            &repeated("a", " "),
+            &format!("&scope=tag:{animal}")
+        )
+        .await,
+        ["tagged"]
+    );
+    assert_eq!(
+        found_with(
+            &server,
+            &repeated("in:R/S", " or "),
+            &format!("&scope=collection:{top}")
+        )
+        .await,
+        ["tagged"]
+    );
+}
+
+#[tokio::test]
+async fn a_text_word_holding_a_control_character_is_not_a_value() {
+    let server = TestServer::start().await;
+    add(&server, "ab").await;
+    // A control character elsewhere is matched as written, never a failure.
+    assert!(found(&server, "title:a\0b").await.is_empty());
+    for q in ["text:a\0b", "text:\"x a\u{1}b\""] {
+        assert_eq!(
+            mistakes(&server, q).await,
+            [mistake(0, q.len() as u64, "not_a_value", false)],
+            "{q:?}"
+        );
+        let reply = server
+            .send(
+                Method::POST,
+                "/api/collections",
+                json!({"name": "T", "smart": {"query": q}}),
+            )
+            .await;
+        assert_error(&reply, 400, "invalid_query");
+        assert_eq!(reply.json()["mistakes"][0]["reason"], "not_a_value");
+    }
+}

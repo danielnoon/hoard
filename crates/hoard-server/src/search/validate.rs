@@ -3,15 +3,17 @@
 //! its names resolve to, and how each value reads for its key's type. What comes out
 //! names everything it matches by ID, for [`super::compile`].
 
-use hoard_api::{Choice, FieldType, MistakeReason, QueryMistake};
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use hoard_api::{Choice, CollectionId, FieldType, MistakeReason, QueryMistake, TagId};
 use hoard_query::{CompareOp, Expr, ExprKind, Parsed, Span, SyntaxErrorKind, Text};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::values::{self, Bounds, Num, Shape};
-use crate::fields;
 use crate::names::fold;
-use crate::tags;
+use crate::{collections, fields, tags};
 
 /// A query checked against the library.
 #[derive(Clone, Debug, PartialEq)]
@@ -27,10 +29,10 @@ pub enum Checked {
 /// One condition on an item.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Leaf {
-    /// Carries the tag or a tag beneath it.
-    Tag(i64),
-    /// Is in the collection or a collection beneath it.
-    In(i64),
+    /// Carries the tag or a tag beneath it: the tag's subtree.
+    Tag(Subtree),
+    /// Is in the collection or a collection beneath it: the collection's subtree.
+    In(Subtree),
     /// Holds words starting with these: an FTS5 query.
     Words(String),
     Is(Is),
@@ -39,6 +41,15 @@ pub enum Leaf {
         of: Of,
         test: Test,
     },
+}
+
+/// A tag or collection and every one beneath it, resolved during validation: its ID, and
+/// the IDs of the subtree as a JSON array, which the statement binds once per tag or
+/// collection however often the query names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Subtree {
+    pub id: i64,
+    pub members: Rc<str>,
 }
 
 /// The words of `is:`.
@@ -146,6 +157,7 @@ pub fn validate(
         connection,
         utc_offset,
         fields: None,
+        subtrees: HashMap::new(),
         mistakes: parsed
             .errors
             .iter()
@@ -192,6 +204,8 @@ struct Validator<'c> {
     utc_offset: i32,
     /// Every custom field, read once when a key is not built in.
     fields: Option<Vec<hoard_api::Field>>,
+    /// The subtrees read so far, by whether a collection's and its ID.
+    subtrees: HashMap<(bool, i64), Subtree>,
     mistakes: Vec<QueryMistake>,
 }
 
@@ -236,7 +250,7 @@ impl Validator<'_> {
             return Ok(None);
         }
         Ok(match tags::resolve(self.connection, &name.text)? {
-            Some(tag) => Some(Checked::Leaf(Leaf::Tag(tag.0))),
+            Some(tag) => Some(Checked::Leaf(Leaf::Tag(self.subtree(false, tag.0)?))),
             None => {
                 self.mistakes
                     .push(mistake(name.span, MistakeReason::NoSuchTag, false));
@@ -444,10 +458,14 @@ impl Validator<'_> {
                 }
             }
             Key::In => match collection_at(self.connection, text)? {
-                Some((id, false)) => Ok(Checked::Leaf(Leaf::In(id))),
+                Some((id, false)) => Ok(Checked::Leaf(Leaf::In(self.subtree(true, id)?))),
                 Some((_, true)) => Err(MistakeReason::SmartCollection),
                 None => Err(NoSuchCollection),
             },
+            Key::Words if text.chars().any(char::is_control) => {
+                // FTS5 reads its query only up to a NUL; no word holds a control character.
+                Err(NotAValue)
+            }
             Key::Words => {
                 let words: Vec<String> = text
                     .split_whitespace()
@@ -462,6 +480,25 @@ impl Validator<'_> {
                 }
             }
         })
+    }
+
+    /// The subtree of the tag, or of the collection when `collection`, read once.
+    fn subtree(&mut self, collection: bool, id: i64) -> rusqlite::Result<Subtree> {
+        if let Some(subtree) = self.subtrees.get(&(collection, id)) {
+            return Ok(subtree.clone());
+        }
+        let members = if collection {
+            collections::subtree(self.connection, CollectionId(id))?
+        } else {
+            tags::subtree(self.connection, TagId(id))?
+        };
+        let members: Vec<String> = members.iter().map(i64::to_string).collect();
+        let subtree = Subtree {
+            id,
+            members: format!("[{}]", members.join(",")).into(),
+        };
+        self.subtrees.insert((collection, id), subtree.clone());
+        Ok(subtree)
     }
 
     fn bounds(&self, read: Read, text: &str) -> Option<Bounds> {

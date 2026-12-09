@@ -231,18 +231,20 @@ Checking (orchestrator, finish-slice), 2026-12-09:
 - For "Not verified": nothing in a GUI; time at 1M items; FTS rowids after a `VACUUM`
   (nothing runs one).
 
+Fixing the review (implementer), 2026-12-09:
+
+1. A tag term and an `in:` no longer compile to a recursive query each: validation
+   resolves the subtree (`tags::subtree`, `collections::subtree`, read once per tag or
+   collection) and the compiler binds it once as a JSON array, matched with
+   `IN (SELECT value FROM json_each(?))`. Measured on the bundled SQLite: 250 recursive
+   terms fail, 2048 plain ones pass. `tests/search.rs`
+   `the_longest_queries_of_tags_and_collections_run` runs seven 4096-byte queries
+   through `GET /api/search` and making a smart collection, and lists the collections
+   (each count runs its query). `server.md` "Search" corrected.
+2. A `text:` value holding a control character is `not_a_value`:
+   `a_text_word_holding_a_control_character_is_not_a_value`, through the search and
+   making a smart collection.
+
 ## Next step
 
-The implementer fixes the two defects under State, step 5, each test-first:
-
-1. No query within the 4096-byte limit answers 500. Prefer compiling a tag or `in:` term
-   without a subquery per term (for instance, resolve a tag's or collection's subtree to
-   its IDs during validation and bind them in one `IN` list per term, or gather the
-   terms' trees into one CTE for the statement), and prove it with tests of the worst
-   4096-byte queries of tags, `in:`, and `(a or -a)` groups, through `GET /api/search`
-   and through making a smart collection. If no such compilation holds, cap the number
-   of terms instead, answering `invalid_request` with the cap in `server.md`, and say so
-   in the report. Correct `server.md` "Search" on what the balanced tree protects.
-2. A `text:` word holding a control character (NUL included) is the mistake
-   `not_a_value`, never a 500; a test through `GET /api/search` and one making a smart
-   collection. Then run `cargo xtask check` and report.
+The orchestrator checks and reviews the fixes.

@@ -4,9 +4,10 @@
 
 use rusqlite::types::Value;
 
-use super::validate::{Checked, Is, Leaf, Of, Test};
+use std::collections::HashMap;
+
+use super::validate::{Checked, Is, Leaf, Of, Subtree, Test};
 use super::values::Num;
-use crate::{collections, tags};
 
 /// Binds `value` as the next of `parameters` and answers its placeholder.
 pub fn bind(parameters: &mut Vec<Value>, value: Value) -> String {
@@ -17,66 +18,132 @@ pub fn bind(parameters: &mut Vec<Value>, value: Value) -> String {
 /// The condition `checked` is, over `items`, binding its values after those already in
 /// `parameters`.
 pub fn condition(checked: &Checked, parameters: &mut Vec<Value>) -> String {
-    match checked {
-        Checked::All(children) => balanced(children, "AND", parameters),
-        Checked::Any(children) => balanced(children, "OR", parameters),
-        Checked::Not(operand) => format!("NOT ({})", condition(operand, parameters)),
-        Checked::Leaf(leaf) => self::leaf(leaf, parameters),
+    Compiler {
+        parameters,
+        subtrees: HashMap::new(),
     }
+    .condition(checked)
 }
 
-/// The children joined by `operator` as a balanced tree, so that a long list of terms
-/// nests only as deep as its logarithm: SQLite limits an expression's depth.
-fn balanced(children: &[Checked], operator: &str, parameters: &mut Vec<Value>) -> String {
-    if let [one] = children {
-        return condition(one, parameters);
-    }
-    let (left, right) = children.split_at(children.len() / 2);
-    let left = balanced(left, operator, parameters);
-    let right = balanced(right, operator, parameters);
-    format!("({left} {operator} {right})")
+struct Compiler<'p> {
+    parameters: &'p mut Vec<Value>,
+    /// The placeholder of each subtree bound so far, by whether a collection's and its
+    /// ID: a tag named many times is bound once.
+    subtrees: HashMap<(bool, i64), String>,
 }
 
-fn leaf(leaf: &Leaf, parameters: &mut Vec<Value>) -> String {
-    match leaf {
-        Leaf::Tag(tag) => tags::carries_sql("items.id", &bind(parameters, Value::Integer(*tag))),
-        Leaf::In(collection) => {
-            collections::holds_sql("items.id", &bind(parameters, Value::Integer(*collection)))
+impl Compiler<'_> {
+    fn bind(&mut self, value: Value) -> String {
+        bind(self.parameters, value)
+    }
+
+    fn condition(&mut self, checked: &Checked) -> String {
+        match checked {
+            Checked::All(children) => self.balanced(children, "AND"),
+            Checked::Any(children) => self.balanced(children, "OR"),
+            Checked::Not(operand) => format!("NOT ({})", self.condition(operand)),
+            Checked::Leaf(leaf) => self.leaf(leaf),
         }
-        Leaf::Words(query) => format!(
-            "items.rowid IN (SELECT rowid FROM item_text WHERE item_text MATCH {})",
-            bind(parameters, Value::Text(query.clone()))
-        ),
-        Leaf::Is(Is::Inbox) => "items.inbox = 1".into(),
-        Leaf::Is(Is::Sensitive) => "items.sensitive = 1".into(),
-        Leaf::Is(Is::Untagged) => {
-            "NOT EXISTS (SELECT 1 FROM item_tags WHERE item_tags.item_id = items.id)".into()
+    }
+
+    /// The children joined by `operator` as a balanced tree, so that a long list of terms
+    /// nests only as deep as its logarithm: SQLite limits an expression's depth.
+    fn balanced(&mut self, children: &[Checked], operator: &str) -> String {
+        if let [one] = children {
+            return self.condition(one);
         }
-        Leaf::Value {
-            of: Of::Field { id, column },
-            test,
-        } => {
-            let row = format!(
-                "SELECT 1 FROM item_fields WHERE item_fields.item_id = items.id \
-                 AND item_fields.field_id = {}",
-                bind(parameters, Value::Integer(*id))
-            );
-            match test {
-                Test::Empty => format!("NOT EXISTS ({row})"),
-                test => format!(
-                    "EXISTS ({row} AND {})",
-                    self::test(&format!("item_fields.{column}"), test, parameters)
-                ),
+        let (left, right) = children.split_at(children.len() / 2);
+        let left = self.balanced(left, operator);
+        let right = self.balanced(right, operator);
+        format!("({left} {operator} {right})")
+    }
+
+    /// The placeholder of the subtree's members, a JSON array of IDs.
+    fn subtree(&mut self, collection: bool, subtree: &Subtree) -> String {
+        if let Some(placeholder) = self.subtrees.get(&(collection, subtree.id)) {
+            return placeholder.clone();
+        }
+        let placeholder = self.bind(Value::Text(subtree.members.to_string()));
+        self.subtrees
+            .insert((collection, subtree.id), placeholder.clone());
+        placeholder
+    }
+
+    fn leaf(&mut self, leaf: &Leaf) -> String {
+        match leaf {
+            // A plain subquery per term, never a recursive one: SQLite counts each
+            // recursive query as nesting, and a few hundred of them exceed its limit.
+            Leaf::Tag(subtree) => format!(
+                "EXISTS (SELECT 1 FROM item_tags WHERE item_tags.item_id = items.id \
+                 AND item_tags.tag_id IN (SELECT value FROM json_each({})))",
+                self.subtree(false, subtree)
+            ),
+            Leaf::In(subtree) => format!(
+                "EXISTS (SELECT 1 FROM collection_items \
+                 WHERE collection_items.item_id = items.id \
+                 AND collection_items.collection_id IN (SELECT value FROM json_each({})))",
+                self.subtree(true, subtree)
+            ),
+            Leaf::Words(query) => format!(
+                "items.rowid IN (SELECT rowid FROM item_text WHERE item_text MATCH {})",
+                self.bind(Value::Text(query.clone()))
+            ),
+            Leaf::Is(Is::Inbox) => "items.inbox = 1".into(),
+            Leaf::Is(Is::Sensitive) => "items.sensitive = 1".into(),
+            Leaf::Is(Is::Untagged) => {
+                "NOT EXISTS (SELECT 1 FROM item_tags WHERE item_tags.item_id = items.id)".into()
+            }
+            Leaf::Value {
+                of: Of::Field { id, column },
+                test,
+            } => {
+                let row = format!(
+                    "SELECT 1 FROM item_fields WHERE item_fields.item_id = items.id \
+                     AND item_fields.field_id = {}",
+                    self.bind(Value::Integer(*id))
+                );
+                match test {
+                    Test::Empty => format!("NOT EXISTS ({row})"),
+                    test => format!(
+                        "EXISTS ({row} AND {})",
+                        self.test(&format!("item_fields.{column}"), test)
+                    ),
+                }
+            }
+            Leaf::Value { of, test } => match test {
+                Test::Empty => format!("{} IS NULL", value_sql(*of)),
+                // A comparison with NULL is NULL: no value passes no test.
+                test => format!("coalesce({}, 0)", self.test(&value_sql(*of), test)),
+            },
+        }
+    }
+
+    /// `value` passes `test`. NULL when `value` is.
+    fn test(&mut self, value: &str, test: &Test) -> String {
+        match test {
+            Test::Empty => format!("{value} IS NULL"),
+            Test::Contains(needle) => format!(
+                "instr(hoard_fold({value}), {}) > 0",
+                self.bind(Value::Text(needle.clone()))
+            ),
+            Test::Equals(equal) => format!("{value} = {}", self.bind(equal.clone())),
+            Test::Within { low, high } => {
+                let mut parts = Vec::new();
+                if let Some((low, included)) = low {
+                    let operator = if *included { ">=" } else { ">" };
+                    parts.push(format!("{value} {operator} {}", self.bind(number(*low))));
+                }
+                if let Some((high, included)) = high {
+                    let operator = if *included { "<=" } else { "<" };
+                    parts.push(format!("{value} {operator} {}", self.bind(number(*high))));
+                }
+                if parts.is_empty() {
+                    // Validation never leaves both ends open; were it to, all values pass.
+                    return format!("{value} IS NOT NULL");
+                }
+                format!("({})", parts.join(" AND "))
             }
         }
-        Leaf::Value { of, test } => match test {
-            Test::Empty => format!("{} IS NULL", value_sql(*of)),
-            // A comparison with NULL is NULL: no value passes no test.
-            test => format!(
-                "coalesce({}, 0)",
-                self::test(&value_sql(*of), test, parameters)
-            ),
-        },
     }
 }
 
@@ -96,40 +163,6 @@ fn value_sql(of: Of) -> String {
         ),
         Of::Pages => "(SELECT count(*) FROM pages WHERE pages.item_id = items.id)".into(),
         Of::Field { .. } => unreachable!("a custom field's value is matched in its own row"),
-    }
-}
-
-/// `value` passes `test`. NULL when `value` is.
-fn test(value: &str, test: &Test, parameters: &mut Vec<Value>) -> String {
-    match test {
-        Test::Empty => format!("{value} IS NULL"),
-        Test::Contains(needle) => format!(
-            "instr(hoard_fold({value}), {}) > 0",
-            bind(parameters, Value::Text(needle.clone()))
-        ),
-        Test::Equals(equal) => format!("{value} = {}", bind(parameters, equal.clone())),
-        Test::Within { low, high } => {
-            let mut parts = Vec::new();
-            if let Some((low, included)) = low {
-                let operator = if *included { ">=" } else { ">" };
-                parts.push(format!(
-                    "{value} {operator} {}",
-                    bind(parameters, number(*low))
-                ));
-            }
-            if let Some((high, included)) = high {
-                let operator = if *included { "<=" } else { "<" };
-                parts.push(format!(
-                    "{value} {operator} {}",
-                    bind(parameters, number(*high))
-                ));
-            }
-            if parts.is_empty() {
-                // Validation never leaves both ends open; were it to, all values pass.
-                return format!("{value} IS NOT NULL");
-            }
-            format!("({})", parts.join(" AND "))
-        }
     }
 }
 

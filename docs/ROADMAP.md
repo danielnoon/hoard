@@ -142,7 +142,7 @@ else changes in this list.
 - [x] `core-http-trait` (large): the HTTP trait with its contract written down
   (timeouts, redirects, retries, how a stream ends, cancellation), implemented with
   reqwest and in memory, both passing one shared test suite. Takes issue #15.
-- [ ] `android-http-client` (medium; after `core-http-trait`): the Kotlin implementation
+- [x] `android-http-client` (medium; after `core-http-trait`): the Kotlin implementation
   of the HTTP trait over OkHttp passes the same suite, cancelling during a body read
   included. It draws no screen.
 - [ ] `core-api-client` (medium; after `android-http-client`, `items-api`, `pairing`):

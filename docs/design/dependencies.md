@@ -63,14 +63,17 @@ before it is added.
 |---|---|---|---|
 | Rust build | cargo-ndk from a Gradle task | 4.1.2 | No plugin to wait on. No release since 2025-08-09, though the repository had commits up to 2026-10-17; a pure-Rust crate also builds with one cargo linker variable and no cargo-ndk ([android.md](android.md#building-the-core-in)) |
 | NDK | r30 | 30.0.16248370 | The current long-term-support release, which is what Rust's Android target supports. Links 16 KB-aligned by default |
-| HTTP | OkHttp | 5.5.1 | Implements the core's HTTP trait; later shared with Coil and Media3 ([decision 0005](../decisions/0005-platform-http-behind-a-trait.md)) |
+| HTTP | OkHttp | 5.5.1 | Implements the core's HTTP trait; later shared with Coil and Media3 ([decision 0005](../decisions/0005-platform-http-behind-a-trait.md)). In the app since `android-http-client` (owner's choice, 2026-12-08; released 2026-10-22). Apache-2.0; brings Okio 3.18.1. Its Android artifact declares the `INTERNET` permission |
 | Binding runtime | JNA, as an AAR | 5.19.1 | UniFFI's generated Kotlin calls the Rust library through it. Dual-licensed; taken under Apache-2.0. Its `libjnidispatch.so` is 16 KB-aligned |
-| Coroutines | kotlinx-coroutines-android | 1.11.0 | The generated suspend functions need it, and Flows wrap the core's listeners |
+| Coroutines | kotlinx-coroutines-android | 1.11.0 | The generated suspend functions need it, and Flows wrap the core's listeners. Declared by the app since `android-http-client` (owner's choice, 2026-12-08), rather than taken from Compose's dependencies |
 | UI | Jetpack Compose, through the Compose BOM; activity-compose | 2026.12.00; 1.13.0 | The BOM pins Compose 1.13.1, which needs `compileSdk` 37.1 or later |
 | Images | Coil 3 | 3.6.3 | Compose-native; auth headers; animated formats; zoom companion (Telephoto 0.19.0) |
 | Playback | AndroidX Media3 | 1.11.1 | Standard; background audio through a media session service |
 | QR scanning | CameraX, zxing-cpp | 1.7.0, 3.2.1 | Open source; no Play Services |
 | Background work | WorkManager | 2.12.0 | Reliable uploads as a foreground data-sync task |
+| Tests | JUnit 4 | 4.13.2 | Owner's choice, 2026-12-08, for the HTTP contract suite. What the Android plugin's JVM tests and AndroidX Test's runner run with no plugin. EPL-1.0, test-only, never in an APK. Last released 2021. Brings hamcrest-core 1.3 (BSD-3-Clause) |
+| Tests on a device | AndroidX Test runner | 1.7.0 | Owner's choice, 2026-12-08: the standard way to run a JUnit 4 test on a device. Apache-2.0; in the test APK only. 1.8.0 was an alpha. ext-junit 1.3.0, approved with it, was dropped unused: the suite runs under JUnit's own `Parameterized` runner |
+| Tests on the JVM: binding runtime | JNA's plain jar | 5.19.1 | Owner's choice, 2026-12-08. The JVM test needs JNA's Linux dispatcher, which the AAR lacks. Same library and licence as the AAR |
 
 ## Tooling
 
@@ -135,6 +138,8 @@ the hygiene pass checks against upstream:
 | ureq 3.6.0 | A blocking client: a blocked read can be cancelled only by closing its socket from elsewhere, the hard part of the HTTP contract (2026-12-08) |
 | rustls with aws-lc-rs; native-tls | Deferred with the choice of TLS, not ruled out (issue #31). The first adds about 19 crates, C built from source, and the ISC and BSD-3-Clause licences; the second needs OpenSSL's headers in every build environment (2026-12-08) |
 | Gobley Gradle plugin | Pinned to UniFFI 0.29, no release in 14 months |
+| OkHttp 4.12; `HttpURLConnection` | The previous OkHttp line is in maintenance; `HttpURLConnection` has no clean way to end a blocked read or to tell a failed connect from a lost connection, and could not be shared with Coil and Media3 (2026-12-08) |
+| JUnit Jupiter 6.1.3; kotlin-test | Jupiter needs the third-party android-junit5 Gradle plugin on Android, for JVM and device tests alike; kotlin-test adds assertions the suite does not use, since its checks are in Rust (2026-12-08) |
 | UniFFI's experimental JNI Kotlin backend (`uniffi-bindgen-kotlin-jni`, new in 0.33) | Would remove JNA, but upstream calls it experimental. Not tried; worth another look when it is stable |
 | `uniffi-bindgen generate src:<crate>` (bindings from sources, new in 0.33) | Needs no built library, but leaves out the checksum verification that generating from the library includes |
 | Kotlin 2.5.0, Android Gradle Plugin 9.6 alpha | Too new on 2026-12-06 to record findings against |

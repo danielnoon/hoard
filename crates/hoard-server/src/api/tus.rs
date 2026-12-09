@@ -33,7 +33,8 @@ pub fn metadata_is_valid(text: &str) -> bool {
         !key.is_empty()
             && key.bytes().all(|byte| byte.is_ascii_graphic())
             && keys.insert(key)
-            && value.is_none_or(|value| decode_base64(value).is_some())
+            // The value may be empty, as tus-js-client sends it.
+            && value.is_none_or(|value| value.is_empty() || decode_base64(value).is_some())
     })
 }
 
@@ -159,13 +160,13 @@ mod tests {
             "filename aGVsbG8=",
             "filename aGVsbG8=,is_confidential",
             "filename",
+            "filename ,filetype aW1hZ2UvcG5n",
             "a aA==,b aA==,c",
         ] {
             assert!(metadata_is_valid(good), "{good:?}");
         }
         for bad in [
             ",",
-            "filename ",
             " aGk=",
             "a aA==,a aA==",
             "a !!!!",

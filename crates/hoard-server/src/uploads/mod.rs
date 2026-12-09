@@ -13,6 +13,7 @@ use std::fs::{self, DirBuilder, OpenOptions};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use http_body_util::BodyExt;
@@ -114,6 +115,8 @@ struct Inner {
 #[derive(Debug)]
 struct Running {
     stop: watch::Sender<bool>,
+    /// Set when the upload is being deleted, which is why the request is stopped.
+    deleted: Arc<AtomicBool>,
     /// Closed, with no value ever sent, when the request has ended.
     ended: watch::Receiver<()>,
 }
@@ -125,6 +128,7 @@ pub struct Claim {
     uploads: Uploads,
     id: UploadId,
     stop: watch::Receiver<bool>,
+    deleted: Arc<AtomicBool>,
     _ended: watch::Sender<()>,
 }
 
@@ -132,6 +136,13 @@ impl Claim {
     /// Becomes true when a newer request has asked this one to stop.
     pub fn stop(&self) -> watch::Receiver<bool> {
         self.stop.clone()
+    }
+}
+
+impl Claim {
+    /// Whether a request to delete the upload stopped this one.
+    pub fn was_deleted(&self) -> bool {
+        self.deleted.load(Ordering::SeqCst)
     }
 }
 
@@ -204,22 +215,49 @@ impl Uploads {
     /// waits until it has ended, so that what the next read of [`Uploads::offset`] says
     /// is final.
     pub async fn claim(&self, id: &UploadId) -> Claim {
+        self.claim_for(id, false).await
+    }
+
+    /// Takes the right to write `id` in order to delete it: the same as [`Uploads::claim`],
+    /// and the request it stops is told ([`Claim::was_deleted`]).
+    pub async fn claim_to_delete(&self, id: &UploadId) -> Claim {
+        self.claim_for(id, true).await
+    }
+
+    /// Whether a request is writing `id` now. An upload being written is not expired.
+    pub fn is_claimed(&self, id: &UploadId) -> bool {
+        self.running().contains_key(id)
+    }
+
+    async fn claim_for(&self, id: &UploadId, deleting: bool) -> Claim {
         loop {
             let mut ended = {
                 let mut running = self.running();
                 match running.get(id) {
                     Some(earlier) => {
+                        if deleting {
+                            earlier.deleted.store(true, Ordering::SeqCst);
+                        }
                         earlier.stop.send_replace(true);
                         earlier.ended.clone()
                     }
                     None => {
                         let (stop, stopped) = watch::channel(false);
                         let (ended_by, ended) = watch::channel(());
-                        running.insert(id.clone(), Running { stop, ended });
+                        let deleted = Arc::new(AtomicBool::new(false));
+                        running.insert(
+                            id.clone(),
+                            Running {
+                                stop,
+                                deleted: deleted.clone(),
+                                ended,
+                            },
+                        );
                         return Claim {
                             uploads: self.clone(),
                             id: id.clone(),
                             stop: stopped,
+                            deleted,
                             _ended: ended_by,
                         };
                     }
@@ -297,8 +335,12 @@ impl Uploads {
         let uploads = self.clone();
         database
             .write(move |tx| {
-                for id in rows::delete_expired(tx, now)? {
-                    uploads.remove(&id)?;
+                for id in rows::expired(tx, now)? {
+                    // One being written is live, whatever its row says.
+                    if !uploads.is_claimed(&id) {
+                        rows::delete_any(tx, &id)?;
+                        uploads.remove(&id)?;
+                    }
                 }
                 for entry in fs::read_dir(&uploads.inner.directory)? {
                     let entry = entry?;

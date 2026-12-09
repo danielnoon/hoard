@@ -185,6 +185,21 @@ mod tests {
         assert!(operations > 0);
     }
 
+    #[test]
+    fn every_operation_id_is_unique() {
+        let document = document();
+        let mut seen = std::collections::HashSet::new();
+        for (path, item) in document["paths"].as_object().unwrap() {
+            for (method, operation) in item.as_object().unwrap() {
+                let id = operation["operationId"].as_str().unwrap_or_default();
+                assert!(
+                    seen.insert(id.to_owned()),
+                    "{id} (at {method} {path}) is used twice"
+                );
+            }
+        }
+    }
+
     /// A handler whose annotation leaves out its requirement.
     #[utoipa::path(get, path = "/forgotten", responses((status = 200)))]
     async fn forgotten() -> &'static str {

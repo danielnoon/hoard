@@ -515,6 +515,48 @@ async fn an_expired_upload_is_gone_and_the_sweep_deletes_it() {
 }
 
 #[tokio::test]
+async fn an_upload_receiving_bytes_does_not_expire_under_its_patch() {
+    let server = TestServer::start().await;
+    let client = owner(&server);
+    let source = bytes(20);
+    let path = client.make(20).await;
+    let id = id_of(&path).to_owned();
+    let patch = client.patch_streaming(&path, 0).await;
+    patch.send(&source[..10]).await;
+    client.reaches(&path, 10).await;
+    // Its time passes while the bytes are still coming.
+    server.backdate_upload(&id, 1).await;
+    server.sweep().await;
+    assert_eq!(client.head(&path).await.status, 200);
+    assert!(server.upload_file(&id).exists());
+    patch.send(&source[10..]).await;
+    let reply = patch.finish().await;
+    assert_eq!(reply.status, 204, "{reply:?}");
+    assert_eq!(reply.header("upload-offset"), Some("20"));
+    assert_eq!(client.offset(&path).await, 20);
+    assert_eq!(std::fs::read(server.upload_file(&id)).unwrap(), source);
+    // Its expiry is 24 hours after the last bytes again, so the sweep leaves it.
+    server.sweep().await;
+    assert_eq!(client.head(&path).await.status, 200);
+}
+
+#[tokio::test]
+async fn deleting_during_a_patch_stops_it_and_it_does_not_answer_for_a_deleted_upload() {
+    let server = TestServer::start().await;
+    let client = owner(&server);
+    let path = client.make(100).await;
+    let patch = client.patch_streaming(&path, 0).await;
+    patch.send(b"0123456789").await;
+    client.reaches(&path, 10).await;
+    let deleted = client.request(Method::DELETE, &path, &[], b"").await;
+    assert_eq!(deleted.status, 204, "{deleted:?}");
+    let reply = patch.finish().await;
+    assert_eq!(reply.status, 404, "{reply:?}");
+    assert_eq!(client.head(&path).await.status, 404);
+    assert!(!server.upload_file(id_of(&path)).exists());
+}
+
+#[tokio::test]
 async fn opening_the_library_sweeps_the_expired() {
     let scratch = support::Scratch::new();
     let options = hoard_server::ServeOptions {
@@ -648,7 +690,10 @@ async fn a_paired_editor_uploads_a_file_over_tcp_in_pieces() {
     let client = Client::new(Target::Tcp(server.port(), Some(editor.token)));
     let source = bytes(1_000_000);
     let created = client
-        .create(source.len() as u64, Some("filename Y2F0LmpwZw=="))
+        .create(
+            source.len() as u64,
+            Some("filename Y2F0LmpwZw==,empty ,flag"),
+        )
         .await;
     assert_eq!(created.status, 201);
     let path = created.header("location").unwrap().to_owned();
@@ -668,6 +713,6 @@ async fn a_paired_editor_uploads_a_file_over_tcp_in_pieces() {
     assert_eq!(head.header("upload-offset"), Some("1000000"));
     assert_eq!(
         head.header("upload-metadata"),
-        Some("filename Y2F0LmpwZw==")
+        Some("filename Y2F0LmpwZw==,empty ,flag")
     );
 }

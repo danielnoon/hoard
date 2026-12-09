@@ -12,6 +12,7 @@ use super::{ApiFailure, AppState};
 #[utoipa::path(
     get,
     path = "/sharing",
+    operation_id = "sharing_state",
     tag = "server",
     security(("device" = ["administer"])),
     responses(
@@ -29,6 +30,7 @@ pub async fn state(State(state): State<AppState>) -> Json<Sharing> {
 #[utoipa::path(
     put,
     path = "/sharing",
+    operation_id = "change_sharing",
     tag = "server",
     security(("device" = ["administer"])),
     request_body = SharingChange,

@@ -136,16 +136,21 @@ fn expires(milliseconds: i64) -> (HeaderName, String) {
     (UPLOAD_EXPIRES, tus::http_date(milliseconds))
 }
 
-/// The asking user's upload `id`, or why not: `not_found` for another user's or none,
-/// `upload_expired` when its time has passed.
-async fn find(state: &AppState, principal: &Principal, id: &UploadId) -> Result<Row, ApiFailure> {
+/// The asking user's upload `id`, expired or not; `not_found` for another user's or none.
+async fn owned(state: &AppState, principal: &Principal, id: &UploadId) -> Result<Row, ApiFailure> {
     let (user, wanted) = (principal.user.id, id.clone());
-    let row = state
+    state
         .database
         .read(move |connection| rows::find(connection, user, &wanted))
         .await?
-        .ok_or_else(not_found)?;
-    if row.expires_at <= accounts::now() {
+        .ok_or_else(not_found)
+}
+
+/// The asking user's upload `id`, or why not: `not_found` for another user's or none,
+/// `upload_expired` when its time has passed and no request is writing it.
+async fn find(state: &AppState, principal: &Principal, id: &UploadId) -> Result<Row, ApiFailure> {
+    let row = owned(state, principal, id).await?;
+    if row.expires_at <= accounts::now() && !state.uploads.is_claimed(id) {
         return Err(ApiFailure::new(
             ErrorCode::UploadExpired,
             "the upload is past its time and is being deleted",
@@ -355,7 +360,10 @@ async fn write(state: AppState, row: Row, from: u64, body: Body) -> Result<Patch
         .append(&id, from, length, body, claim.stop())
         .await
         .map_err(file_failed)?;
-    drop(claim);
+    // Held until the expiry is set, so that the sweep cannot take the upload meanwhile.
+    if claim.was_deleted() {
+        return Err(not_found());
+    }
     let mut expires_at = row.expires_at;
     if appended.offset > from {
         expires_at = accounts::now().saturating_add(rows::LIFETIME_MS);
@@ -364,6 +372,7 @@ async fn write(state: AppState, row: Row, from: u64, body: Body) -> Result<Patch
             .write(move |tx| rows::set_expiry(tx, &id, expires_at))
             .await?;
     }
+    drop(claim);
     if appended.overflowed {
         return Err(invalid(format!(
             "the body goes past the upload's length of {length}; nothing past it was kept"
@@ -397,6 +406,9 @@ pub async fn remove(
     Params(id): Params<String>,
 ) -> Result<StatusCode, ApiFailure> {
     let id = id_of(&id)?;
+    owned(&state, &principal, &id).await?;
+    // Stops a PATCH that is writing it, which then answers `not_found`.
+    let claim = state.uploads.claim_to_delete(&id).await;
     let (user, uploads) = (principal.user.id, state.uploads.clone());
     let removed = state
         .database
@@ -408,6 +420,7 @@ pub async fn remove(
             Ok::<_, uploads::Error>(removed)
         })
         .await?;
+    drop(claim);
     if removed {
         Ok(StatusCode::NO_CONTENT)
     } else {

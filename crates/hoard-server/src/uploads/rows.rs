@@ -85,13 +85,19 @@ pub fn delete(tx: &Transaction<'_>, user: i64, id: &UploadId) -> rusqlite::Resul
     Ok(removed > 0)
 }
 
-/// Removes every upload whose time is `now` or past; their ids.
-pub fn delete_expired(tx: &Transaction<'_>, now: i64) -> rusqlite::Result<Vec<UploadId>> {
-    let mut statement = tx.prepare("DELETE FROM uploads WHERE expires_at <= ?1 RETURNING id")?;
+/// The uploads whose time is `now` or past.
+pub fn expired(connection: &Connection, now: i64) -> rusqlite::Result<Vec<UploadId>> {
+    let mut statement = connection.prepare("SELECT id FROM uploads WHERE expires_at <= ?1")?;
     let ids = statement
         .query_map([now], |row| row.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(ids.iter().filter_map(|id| UploadId::parse(id)).collect())
+}
+
+/// Removes the row of `id`, whoever it belongs to.
+pub fn delete_any(tx: &Transaction<'_>, id: &UploadId) -> rusqlite::Result<()> {
+    tx.execute("DELETE FROM uploads WHERE id = ?1", [id.as_str()])?;
+    Ok(())
 }
 
 /// Whether a row names `id`, whoever it belongs to.

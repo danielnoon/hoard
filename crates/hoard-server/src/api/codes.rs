@@ -197,6 +197,7 @@ pub async fn use_code(
 #[utoipa::path(
     get,
     path = "/codes/{id}",
+    operation_id = "code_state",
     tag = "pairing",
     security(("device" = ["own_account"])),
     params(("id" = i64, Path, description = "The code")),

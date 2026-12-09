@@ -100,7 +100,7 @@
           "pairing"
         ],
         "summary": "Where a code the asking user made stands: waiting, used (when, and by which device's\nname) or expired. Another user's code is not found.",
-        "operationId": "state",
+        "operationId": "code_state",
         "parameters": [
           {
             "name": "id",
@@ -482,7 +482,7 @@
           "server"
         ],
         "summary": "Whether the network listener is open, and the addresses it can be reached at,\nTailscale's first.",
-        "operationId": "state",
+        "operationId": "sharing_state",
         "responses": {
           "200": {
             "description": "The network listener",
@@ -518,7 +518,7 @@
           "server"
         ],
         "summary": "Opens or closes the network listener. Asking for the state it is in changes nothing.\nClosing it answers over a connection to it too; the connections it had finish, and\nnew ones are refused.",
-        "operationId": "change",
+        "operationId": "change_sharing",
         "requestBody": {
           "content": {
             "application/json": {

@@ -578,10 +578,12 @@ As built (`tus-uploads`), in `hoard_server::uploads` (the store) and `api::uploa
 - **One PATCH at a time per upload.** A newer PATCH tells the one running to stop, waits
   for it to end, reads the offset afresh and compares it with its `Upload-Offset`: 409
   `offset_mismatch` if they differ, otherwise it appends. The stopped PATCH answers 204
-  with the offset it reached.
+  with the offset it reached. DELETE takes the same claim, stopping a running PATCH
+  first; that PATCH then answers 404, not 204, for an upload that is gone.
 - **Expiry.** A new upload expires 24 hours on; each PATCH that brings bytes moves it
   to 24 hours after them. `Upload-Expires` is in the HTTP date format. HEAD and PATCH
-  on an expired upload answer 410; the sweep deletes the rows past their time, their
+  on an expired upload answer 410, unless a PATCH is writing it: an upload with a
+  running PATCH is live, and the sweep skips it. The sweep deletes the rows past their time, their
   files, and any file in `uploads/` that no row names (an upload whose row was never
   written, or whose user was removed). It runs as one database write, so an upload
   being made is never taken for one without a row. `Server::open` runs it once and
@@ -590,7 +592,7 @@ As built (`tus-uploads`), in `hoard_server::uploads` (the store) and `api::uploa
   (`f_bavail * f_frsize`) and refuses a larger length with 413. It refuses a missing
   or non-numeric `Upload-Length`, `Upload-Defer-Length`, and an `Upload-Metadata` that
   is not comma-separated `key base64value` pairs with unique, non-empty, visible-ASCII
-  keys (a key may have no value) with 400. The response is 201 with `Location:
+  keys (a key may have no value, or an empty one after its space) with 400. The response is 201 with `Location:
   /api/uploads/<id>` and `Upload-Expires`.
 - **`Tus-Resumable`.** A layer outside the boundary and the fallbacks puts
   `Tus-Resumable: 1.0.0` on every response under `/api/uploads`, errors and the

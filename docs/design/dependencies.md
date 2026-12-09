@@ -1,8 +1,8 @@
 # Dependencies
 
 Which library fills which slot, and why. Versions were checked against crates.io,
-Maven and upstream repositories on **2026-12-06**, and those the Android build uses on
-**2026-12-08**, unchanged; re-check before adding each one,
+Maven and upstream repositories on **2026-12-06**, and those the Android build and
+`hoard-core` use on **2026-12-08**, unchanged; re-check before adding each one,
 since this is a record of a decision and not a lock file.
 
 The project is MIT/Apache-2.0. A dependency under GPL or AGPL is not acceptable. LGPL is
@@ -35,9 +35,11 @@ before it is added.
 | Slot | Choice | Version seen | Why |
 |---|---|---|---|
 | Kotlin bindings | UniFFI, proc macros, with its standard JNA-based Kotlin generator | 0.33.0 | Mature; async as suspend functions; Kotlin can implement Rust traits. No stream type. MPL-2.0, which the owner accepted on 2026-12-06 ([facts](#facts-to-keep-in-mind)). In `hoard-core` since `android-skeleton` |
-| Async runtime | tokio | 1.54.1 | Owner's choice. The core runs its own tokio runtime and spawns exported work on it ([core.md](core.md#async-functions-and-the-runtime)); the desktop's reqwest needs tokio anyway. UniFFI's `tokio` feature, which the spike enabled to compare, belongs to the shape that was not chosen |
-| Async methods on platform traits | async-trait | 0.1.92 | UniFFI requires it for a trait with async methods that Kotlin implements. A proc macro only |
-| HTTP | Platform client behind a trait | | Owner's choice. reqwest 0.13.5 on desktop, OkHttp on Android |
+| Async runtime | tokio | 1.54.1 | Owner's choice. The core runs its own tokio runtime and spawns exported work on it ([core.md](core.md#async-functions-and-the-runtime)); the desktop's reqwest needs tokio anyway. UniFFI's `tokio` feature, which the spike enabled to compare, belongs to the shape that was not chosen. In `hoard-core` since `core-http-trait`, optional until the core's runtime arrives with `core-api-client` (owner's choice, 2026-12-08): only the `reqwest` and `http-testing` features pull it in, so the Android library does not link it yet |
+| Async methods on platform traits | async-trait | 0.1.92 | UniFFI requires it for a trait with async methods that Kotlin implements. A proc macro only. In `hoard-core` since `core-http-trait` |
+| HTTP | Platform client behind a trait | | Owner's choice. reqwest on desktop, OkHttp on Android ([decision 0005](../decisions/0005-platform-http-behind-a-trait.md)); the contract both follow is in [core.md](core.md#the-contract) |
+| Desktop HTTP client | reqwest, default features off, behind `hoard-core`'s `reqwest` feature | 0.13.5 | Owner's choice, 2026-12-08. Plain HTTP/1.1: no TLS, no HTTP/2, no system proxy lookup, no charset decoding. With tokio and async-trait about 69 crates, all under MIT, Apache-2.0 or Unicode-3.0 |
+| Desktop TLS | Not chosen | | Owner's choice, 2026-12-08: nothing in M1 speaks HTTPS, so the first slice that needs it chooses, against a real HTTPS server (issue #31) |
 | Event-stream parsing | A transport-agnostic parser plus own reconnect logic | | The popular reqwest add-on is stuck on reqwest 0.12 |
 
 ## GNOME
@@ -117,6 +119,9 @@ the hygiene pass checks against upstream:
 | Turso (Rust SQLite rewrite) | Pre-1.0; no FTS5 |
 | apalis | Its SQLite backend needs sqlx |
 | reqwest-eventsource | Pinned to reqwest 0.12, idle since 2024 |
+| hyper 1.13.1 and hyper-util 0.1.21 directly, for the desktop's HTTP | Fewer crates, but redirects, URL handling and connection management would be Hoard's own code (2026-12-08) |
+| ureq 3.6.0 | A blocking client: a blocked read can be cancelled only by closing its socket from elsewhere, the hard part of the HTTP contract (2026-12-08) |
+| rustls with aws-lc-rs; native-tls | Deferred with the choice of TLS, not ruled out (issue #31). The first adds about 19 crates, C built from source, and the ISC and BSD-3-Clause licences; the second needs OpenSSL's headers in every build environment (2026-12-08) |
 | Gobley Gradle plugin | Pinned to UniFFI 0.29, no release in 14 months |
 | UniFFI's experimental JNI Kotlin backend (`uniffi-bindgen-kotlin-jni`, new in 0.33) | Would remove JNA, but upstream calls it experimental. Not tried; worth another look when it is stable |
 | `uniffi-bindgen generate src:<crate>` (bindings from sources, new in 0.33) | Needs no built library, but leaves out the checksum verification that generating from the library includes |

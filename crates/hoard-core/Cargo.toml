@@ -11,5 +11,21 @@ publish.workspace = true
 # `cdylib` is the library the Android app loads; `lib` is for Rust callers.
 crate-type = ["lib", "cdylib"]
 
+[features]
+# The desktop's HTTP client. The Android library is built without it.
+reqwest = ["dep:reqwest", "dep:tokio"]
+# The in-memory HTTP client, the scripted server and the HTTP contract suite, exported
+# through the bindings so a Kotlin test can run the suite (docs/design/core.md).
+http-testing = ["dep:tokio"]
+
 [dependencies]
 uniffi.workspace = true
+async-trait = "0.1.92"
+# Plain HTTP/1.1 only, until a slice needs HTTPS (docs/design/core.md, Implementations).
+reqwest = { version = "0.13.5", default-features = false, optional = true }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "sync", "net", "io-util", "macros"], optional = true }
+
+[dev-dependencies]
+# The crate's own tests run with both features on.
+hoard-core = { path = ".", features = ["reqwest", "http-testing"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "sync", "net", "io-util", "macros"] }

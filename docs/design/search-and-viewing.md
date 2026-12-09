@@ -37,6 +37,16 @@ regular collection's own order; items with no value for the key sort last either
 for a filter. That form replaces the grids' order names (`added_newest` and the like)
 everywhere, and is built by `sorting`.
 
+Sorting, the owner's choices of 2026-12-09:
+
+- **Every place offers every sort**: every field, built-in or custom, and random, in
+  All, the Inbox, a tag, a collection, the Trash and every search. A regular collection
+  adds `collection`, its own order; the Trash adds `trashed`, when an item was trashed,
+  which is its default.
+- **Text sorts ignoring case, with numbers as numbers**: "Part 2" before "Part 10",
+  "apple" beside "Apple".
+- **A single choice sorts in the order its choices were given**, not by name.
+
 ### Grammar
 
 ```

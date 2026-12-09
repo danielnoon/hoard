@@ -75,3 +75,5 @@ What this makes easy, what it makes hard, what must be watched.
 | [0031](0031-gnome-design-changes-three-points.md) | GNOME has four tile sizes, gathers files in Add With Options, and makes collections in M2 | Accepted |
 | [0032](0032-slices-run-in-tracks.md) | Slices run in tracks: an orchestrator plans, a subagent implements, one pull request per track | Accepted |
 | [0033](0033-models-by-role.md) | In a track, the model follows the role: Opus orchestrates, Sonnet implements, the reviewer is one size above | Accepted |
+| [0034](0034-the-listener-binds-every-interface.md) | The network listener binds every interface; codes carry the Tailscale address first | Accepted |
+| [0035](0035-a-standalone-server-listens-by-default.md) | A server listens on the network by default; the desktop app opts out | Accepted |

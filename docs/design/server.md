@@ -571,7 +571,8 @@ form one item.
   what the app's Share on the Network switch does; `GET /api/sharing` says whether it
   is open and where it can be reached. The server keeps no record of it: the app
   remembers its switch and starts the server the way it is told (owner's choice,
-  2026-12-09, over a setting kept in the library and over guessing from a terminal).
+  2026-12-09, over a setting kept in the library and over guessing from a terminal;
+  [decision 0035](../decisions/0035-a-standalone-server-listens-by-default.md)).
 - The network listener sits behind a seam too: `hoard_server::network` is the only code
   that knows it is TCP. Its `Sharing`, held in `AppState`, opens and closes it, one at
   a time; asking for the state it is in changes nothing. Closing returns once the
@@ -583,7 +584,8 @@ form one item.
   server stops, both listeners stop accepting and the requests in progress on either
   get the one deadline; the database is closed only after both are done or dropped.
 - It binds every IPv4 interface, `0.0.0.0`, on port 4673 (owner's choice, 2026-12-09,
-  issue #7, over the Tailscale address only and over the user's choice). Choosing
+  issue #7, over the Tailscale address only and over the user's choice;
+  [decision 0034](../decisions/0034-the-listener-binds-every-interface.md)). Choosing
   interfaces is left to a settings option later. Every connection to it is a network
   peer, from whatever address, loopback included: it proves who it is with a device's
   token.

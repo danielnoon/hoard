@@ -18,36 +18,36 @@ the library's name in its information.
 
 ## Acceptance checks
 
-- [ ] `hoard-server serve --library <dir>` listens on `0.0.0.0:4673` as well as the
+- [x] `hoard-server serve --library <dir>` listens on `0.0.0.0:4673` as well as the
   local socket; `--port <port>` changes the port; `--local-only` opens no TCP listener.
   Shown by `tests/binary.rs`.
-- [ ] A connection to the TCP listener is a network peer whatever address it comes from,
+- [x] A connection to the TCP listener is a network peer whatever address it comes from,
   loopback included: `GET /api/me` over TCP from `127.0.0.1` with no token is 401
   `unauthenticated`, and with a paired device's token is 200 for that device.
-- [ ] `GET /api/server-info` over TCP and over the socket gives `library_name`, the host's
+- [x] `GET /api/server-info` over TCP and over the socket gives `library_name`, the host's
   name; an empty host name gives the fallback name.
-- [ ] `GET /api/sharing` (requires `administer`) gives `{"on": false, "addresses": []}`
+- [x] `GET /api/sharing` (requires `administer`) gives `{"on": false, "addresses": []}`
   on a `--local-only` server, and `on: true` with each address an `http://<ip>:<port>`
   URL using the port actually bound when the listener is open.
-- [ ] `PUT /api/sharing` with `{"on": true}` opens the listener and with `{"on": false}`
+- [x] `PUT /api/sharing` with `{"on": true}` opens the listener and with `{"on": false}`
   closes it; it answers the new state; asking for the state it is already in changes
   nothing and answers 200. After `off`, a new TCP connection to the port is refused, and
   `on` again binds the same port.
-- [ ] When the port is taken, `PUT /api/sharing` `{"on": true}` answers 409 `port_in_use`
+- [x] When the port is taken, `PUT /api/sharing` `{"on": true}` answers 409 `port_in_use`
   and the state stays off; `serve` without `--local-only` exits non-zero with a message
   that names the port.
-- [ ] `PUT /api/sharing` `{"on": false}` sent over a TCP connection gets its 200
+- [x] `PUT /api/sharing` `{"on": false}` sent over a TCP connection gets its 200
   response on that connection.
-- [ ] `GET` and `PUT /api/sharing` refuse a request with no token (401) and an editor's
+- [x] `GET` and `PUT /api/sharing` refuse a request with no token (401) and an editor's
   (403); a body with an unknown field is 400 `invalid_request`.
-- [ ] A server stopped with the listener open and an idle keep-alive TCP connection
+- [x] A server stopped with the listener open and an idle keep-alive TCP connection
   returns from `run` within the drain deadline, and the port can be bound again
   afterwards.
-- [ ] `is_tailscale` is true from `100.64.0.0` to `100.127.255.255` and false just
+- [x] `is_tailscale` is true from `100.64.0.0` to `100.127.255.255` and false just
   outside; `addresses` never reports a loopback or unspecified address and puts a
   Tailscale address first.
-- [ ] `crates/hoard-api/openapi.json` is regenerated, and `cargo xtask check` passes.
-- [ ] server.md and auth.md describe what is built: the command line, the listener, the
+- [x] `crates/hoard-api/openapi.json` is regenerated, and `cargo xtask check` passes.
+- [x] server.md and auth.md describe what is built: the command line, the listener, the
   new endpoints and error code, and the test support for TCP.
 
 ## Out of scope
@@ -159,10 +159,22 @@ Owner's answers on 2026-12-09, written into the design files in this commit:
 
 ## State
 
-Approved by the owner, 2026-12-09. Built: every step of the plan, with the documents
-brought to what the code does. `cargo xtask check` passes. Awaiting the orchestrator's
-review.
+Approved by the owner, 2026-12-09. Built by the implementer (commits `07359ac`,
+`aaa0d8e`).
+
+finish-slice, by the orchestrator:
+
+1. Acceptance checks: each shown by its named test; `cargo test -p hoard-server` passes
+   (151 unit tests and every integration file). Not verified here: the default port
+   4673 itself (only `--port` is exercised), a phone or the GNOME app on the network,
+   behaviour with no Tailscale or no route beyond the unit tests of the address rules,
+   and a request still running at the drain deadline on a closed listener.
+2. `cargo xtask check` passes (strings, openapi, fmt, clippy, test, deny, android).
+3. Scope: every changed file is accounted for by the plan.
+4. Documents: server.md, auth.md and dependencies.md match the code; decision records
+   0034 (every interface) and 0035 (listening by default) written and indexed.
+5. Independent review: running.
 
 ## Next step
 
-The orchestrator checks and reviews the slice (`finish-slice`).
+Sort the review's findings: defects back to the implementer, the rest to issues.

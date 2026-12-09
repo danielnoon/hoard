@@ -251,9 +251,17 @@ Owner's answers, 2026-12-09, written into server.md's "HTTP API" in this commit;
 
 ## State
 
-Approved by the owner, 2026-12-09.
+Approved by the owner, 2026-12-09. Built (becdbdb, 132dccc).
+
+Finish-slice: 1 acceptance checks shown (13 integration and 24 unit tests pass; the
+orchestrator's own 1M run: 47 / 66 / 84 ms at offsets 0, 500 000 and the last range,
+against the implementer's 54 / 77 / 95); 2 `cargo xtask check` passes; 3 scope matches
+the plan (doc pointers in gnome.md, gnome-screens.md, interaction.md included); 4 docs
+compared; 5 review running on Opus. Found by the orchestrator, a defect: PATCH
+`{"sensitive": true, "trashed": true}` from an actor who does not see sensitive items is
+`not_found` as a whole, since `trash` no longer finds the item once it is sensitive.
 
 ## Next step
 
-Built, documented and checked (`cargo xtask check` passes; the 1M measurement is in
-server.md). Orchestrator: review, then close the slice.
+Orchestrator: sort the review's findings and send the defects, this one included, to
+the implementer.

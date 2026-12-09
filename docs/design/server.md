@@ -584,7 +584,7 @@ caller sees the item is decided once, at the start; once it is found, every chan
 the body applies, so a caller who does not see sensitive items can mark one sensitive
 and trash it in one request, though they no longer see it afterwards. Edits to fields,
 built-in ones included, are [`PATCH /api/items/{id}/fields`](#fields); bulk changes over a
-selection are M3's.
+selection are M3's. `POST /api/items` is [Ingest](#ingest)'s.
 
 ### Fields
 
@@ -867,6 +867,7 @@ Every response whose status is not a success has a JSON body of one shape,
 | `code_expired` | 410 | The pairing code is past its time |
 | `offset_mismatch` | 409 | A PATCH's `Upload-Offset` is not where the upload is; the message says where it is |
 | `upload_expired` | 410 | The upload is past its time and is being deleted |
+| `upload_incomplete` | 409 | A commit names an upload whose offset is short of its length |
 | `upload_too_large` | 413 | The upload's length is more than the free space on the library's disk |
 | `unsupported_media_type` | 415 | A PATCH's `Content-Type` is not `application/offset+octet-stream` |
 | `unsupported_version` | 412 | A request to the upload routes does not carry `Tus-Resumable: 1.0.0`; the response has `Tus-Version` |
@@ -978,9 +979,9 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   `places` is the union of
   `items::State::places` before and after, which says All when not trashed, the Inbox when
   not trashed and in it, the Trash when trashed; `hidden` is whether the items were
-  sensitive both before and after. `PATCH /api/items/{id}` does so now; items created
-  (`ingest-commit`) and changes made by jobs (`probe-and-metadata`, `derivatives`, with
-  `device: None`) are their slices'. `PATCH /api/items/{id}/tags` does so too, when it
+  sensitive both before and after. `PATCH /api/items/{id}` does so now, and so does
+  `POST /api/items` ([Ingest](#ingest)); changes made by jobs (`probe-and-metadata`,
+  `derivatives`, with `device: None`) are their slices'. `PATCH /api/items/{id}/tags` does so too, when it
   changes the item's tags, and `PATCH /api/items/{id}/fields` when it changes the item's fields, a built-in field's included. The tag tree's own changes (a tag made, renamed, moved,
   aliased or deleted) are not announced yet (issue #68), so a client shows them when it
   next fetches; and a client showing a tag's items reads every `items_changed` as maybe
@@ -1051,7 +1052,7 @@ As built (`tus-uploads`), in `hoard_server::uploads` (the store) and `api::uploa
   boundary's refusals included, except OPTIONS's, which sets its own, and refuses a
   request without it, OPTIONS excepted, with 412 before it reaches the boundary.
 - A finished upload's bytes are at `Uploads::path`, for the commit's
-  `BlobStore::adopt`.
+  `BlobStore::adopt` ([Ingest](#ingest)).
 - The protocol's small parts (header numbers, the metadata check, base64 for that
   check, the date) are in `api::tus`, with no dependency.
 
@@ -1065,6 +1066,69 @@ As built (`tus-uploads`), in `hoard_server::uploads` (the store) and `api::uploa
   derivatives.
 
 **Open:** limits for URL fetches (maximum size, whether private addresses are allowed).
+
+### The commit
+
+As built (`ingest-commit`), in `hoard_server::ingest` (the write) and `POST /api/items`
+in `api::items` (the request), in [auth.md](auth.md#the-api)'s rows.
+
+`POST /api/items` (`edit_items`) takes `{"uploads": [...], "tags": [...], "collections":
+[...]}`: the IDs of finished uploads of the caller's, at least one and none twice; tags,
+each an ID (a number) or a name or alias (a string, ignoring case); regular collections
+by ID. `tags` and `collections` may be left out; an unknown field is `invalid_request`.
+One commit makes or finds one item; separate items are separate commits. It answers
+`{"outcome", "item"}`:
+
+| Outcome | Status | When |
+|---|---|---|
+| `added` | 201 | A new item was made in the Inbox, its pages the uploads in the order given, with the tags and collections (at the end of each) |
+| `existing` | 200 | One upload whose bytes already back a page's version of an item the caller sees: no item is made, and the tags and collections are applied to that one |
+| `restored` | 200 | The same, and the item was in the Trash: it is out of it |
+| `hidden` | 200 | Only an item the caller does not see holds the bytes: `item` is null and nothing is applied |
+
+Several uploads are always the pages of a new item, never a match. Only a page's
+version counts, not an attachment. Of several holders a visible item not in the Trash
+comes first, then a trashed one, then the lowest (oldest) ID; a hidden one only when no
+other holds the bytes. Every upload named is consumed in every outcome. A new item's
+`kind` comes from `ingest::kind_of`: the top level of the upload's `filetype` metadata
+(`image/`, `video/`, `audio/`, ignoring case), else the extension of its `filename` from
+a fixed table, else `other`; probing corrects it later. File name and media type are the
+`filename` and `filetype` values of the upload's metadata (base64 of UTF-8; one that is
+not is ignored).
+
+The steps, in this order:
+
+1. Parse the IDs (one that does not parse is `not_found`); refuse an empty list or a
+   repeat.
+2. **Claim** every upload (`Uploads::claim`), in the order of their IDs, so that two
+   commits naming the same uploads cannot each wait for the other, and hold the claims to
+   the end. Then read each row and offset: none, or another user's, is `not_found`; past
+   its time `upload_expired`; an offset short of its length `upload_incomplete`.
+3. **Check** the tags and collections in one read (`ingest::check`): every tag ID exists,
+   a name no tag has needs `create_tags_and_collections` (`forbidden`), every collection
+   exists and is regular (`invalid_request`). A refusal in steps 1 to 3 leaves every
+   upload as it was.
+4. **Adopt** each upload's file into the blob store (`BlobStore::adopt`), in order. From
+   here the files are gone from `uploads/`.
+5. **One write** (`ingest::commit`, through `write_and_publish`): look for a match when
+   there is one page; `hidden` ends it; a match is restored if trashed and given the tags
+   and collections; otherwise `items::create`, the tags and collections, and
+   `ingest::enqueue_jobs`. In every outcome the uploads' rows are deleted in the same
+   transaction. The match is looked for inside the write, and writes are one at a time,
+   so two commits of the same bytes at once make one item: the second finds the first's.
+6. If the write fails, the rows are deleted in a write of their own (their files are
+   gone) and the write's error is answered. The bytes remain in the blob store, harmless
+   leftover for `trash-purge`'s reconcile; the client uploads again. The file is stored
+   before the row that names it commits ([above](#what-the-code-around-the-store-must-hold-to)).
+
+`items_changed` is published once per change, with the caller's device: `added` with the
+new item and places `all` and `inbox`; `existing` and `restored` only when something
+changed (the item left the Trash, or gained a tag or collection), with the item's places
+before and after; `hidden` publishes nothing.
+
+`ingest::enqueue_jobs(tx, item)` is called in the write that makes an item. It enqueues
+nothing yet: each of the job slices (`probe-and-metadata`, `derivatives`) adds its kind
+and its line there.
 
 ## Listening
 
@@ -1175,6 +1239,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::api::sharing` | `GET` and `PUT /api/sharing` |
 | `hoard_server::uploads` | The [upload](#uploads) store: `Uploads` (the files in `uploads/`, `claim`, `append`, `sweep`; `AppState` holds one), `UploadId`, and `uploads::rows`, the queries on the `uploads` table |
 | `hoard_server::api::uploads`, `api::tus` | The upload endpoints and the layer that puts `Tus-Resumable` on their responses; the protocol's header parsing, base64 and date |
+| `hoard_server::ingest` | The [commit](#the-commit)'s write: `commit` (the one write, in a transaction), `check` (tags and collections, before anything moves), `matching` (the item that holds some bytes), `kind_of`, `file_of` (an upload's metadata), `enqueue_jobs`, and their `ingest::Error`. The request's side, `POST /api/items`, is in `api::items` |
 | `hoard_server::api::boundary` | The middleware every operation passes (not the 404 and 405 fallbacks): makes the principal, checks the operation's declared capability ([auth.md](auth.md#the-boundary)) |
 | `hoard_server::api::extract` | `Body`, `Params` and `Query`, which a handler takes in place of axum's `Json`, `Path` and `Query` so that what does not parse is `invalid_request` |
 | `hoard_server::auth` | Roles and their capabilities, `Peer`, `Principal`, `Token`, `Code` |

@@ -179,7 +179,10 @@ The orchestrator's, for the owner to approve with this plan:
 ## State
 
 Approved by the owner, 2026-12-09, with the orchestrator's choices above as written.
+Built and `cargo xtask check` passes: API types, `hoard_server::ingest`, `POST /api/items`,
+`tests/ingest.rs`, the core's `commit` and `hoard-dev commit`, the design files,
+`openapi.json`. Awaiting the orchestrator's review.
 
 ## Next step
 
-The implementer starts at plan step 1.
+The orchestrator checks and reviews the diff, then closes the slice.

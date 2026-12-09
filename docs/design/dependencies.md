@@ -71,8 +71,8 @@ before it is added.
 | Playback | AndroidX Media3 | 1.11.1 | Standard; background audio through a media session service |
 | QR scanning | CameraX, zxing-cpp | 1.7.0, 3.2.1 | Open source; no Play Services |
 | Background work | WorkManager | 2.12.0 | Reliable uploads as a foreground data-sync task |
-| Tests | JUnit 4 | 4.13.2 | Owner's choice, 2026-12-08, for the HTTP contract suite. What the Android plugin's JVM tests and AndroidX Test's runner run with no plugin. EPL-1.0, test-only, never in an APK. Last released 2021 |
-| Tests on a device | AndroidX Test runner, ext-junit | 1.7.0, 1.3.0 | Owner's choice, 2026-12-08: the standard way to run a JUnit 4 test on a device. Apache-2.0; in the test APK only. Newer versions were alphas |
+| Tests | JUnit 4 | 4.13.2 | Owner's choice, 2026-12-08, for the HTTP contract suite. What the Android plugin's JVM tests and AndroidX Test's runner run with no plugin. EPL-1.0, test-only, never in an APK. Last released 2021. Brings hamcrest-core 1.3 (BSD-3-Clause) |
+| Tests on a device | AndroidX Test runner | 1.7.0 | Owner's choice, 2026-12-08: the standard way to run a JUnit 4 test on a device. Apache-2.0; in the test APK only. 1.8.0 was an alpha. ext-junit 1.3.0, approved with it, was dropped unused: the suite runs under JUnit's own `Parameterized` runner |
 | Tests on the JVM: binding runtime | JNA's plain jar | 5.19.1 | Owner's choice, 2026-12-08. The JVM test needs JNA's Linux dispatcher, which the AAR lacks. Same library and licence as the AAR |
 
 ## Tooling

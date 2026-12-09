@@ -68,12 +68,13 @@ dependencies {
     testImplementation("net.java.dev.jna:jna:5.19.1")
     // The same suite on a device.
     androidTestImplementation("androidx.test:runner:1.7.0")
-    androidTestImplementation("androidx.test.ext:junit:1.3.0")
 }
 
 // ---------------------------------------------------------------------------------
 // The Rust core, built into the app by two plain tasks: no third-party Gradle plugin.
-// Design: docs/design/android.md, "Building the core in".
+// A third builds it for the host, for the httpTesting build type's JVM test.
+// Design: docs/design/android.md, "Building the core in" and "The contract suite from
+// Kotlin".
 // ---------------------------------------------------------------------------------
 
 /** Cross-compiles a crate with cargo-ndk into a `jniLibs` layout (`<abi>/lib*.so`). */
@@ -148,6 +149,11 @@ abstract class CargoHostBuild @Inject constructor(private val exec: ExecOperatio
     @get:Input
     abstract val libraryFile: Property<String>
 
+    /** `CARGO_TARGET_DIR`, if set; relative to the workspace, as cargo reads it there. */
+    @get:Input
+    @get:Optional
+    abstract val cargoTargetDir: Property<String>
+
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
 
@@ -161,7 +167,7 @@ abstract class CargoHostBuild @Inject constructor(private val exec: ExecOperatio
                     features.get().let { if (it.isEmpty()) emptyList() else listOf("--features", it.joinToString(",")) }
             )
         }
-        val targetDir = System.getenv("CARGO_TARGET_DIR")?.let(::File) ?: workspace.resolve("target")
+        val targetDir = workspace.resolve(cargoTargetDir.getOrElse("target"))
         val out = outputDir.get().asFile
         out.deleteRecursively()
         out.mkdirs()
@@ -275,6 +281,7 @@ androidComponents {
                 cargoPackage.set("hoard-core")
                 features.set(coreFeatures)
                 libraryFile.set("libhoard_core.so")
+                cargoTargetDir.set(providers.environmentVariable("CARGO_TARGET_DIR"))
                 outputDir.set(layout.buildDirectory.dir("rustHost/${variant.name}"))
             }
             variant.hostTests[HostTestBuilder.UNIT_TEST_TYPE]?.let { unitTest ->

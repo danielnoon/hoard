@@ -309,7 +309,8 @@ shipped app never enables.
   ([android.md](android.md#the-contract-suite-from-kotlin)). Each call crosses the real
   binding layer, so cancelling is exercised as it happens in the app: the Rust case
   drops the call and UniFFI cancels the Kotlin coroutine. It runs on the host's JVM in
-  every check and CI run, and ran once on the owner's phone; every case passed in both,
+  `cargo xtask check` and whenever CI's `android` job runs, and ran once on the owner's
+  phone; every case passed in both,
   with the timing margins (two seconds for a connection to close, half a second for
   `release`) unchanged (2026-12-08).
 - `run_http_contract_case` is awaited by an executor that is not tokio's, and makes its

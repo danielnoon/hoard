@@ -15,6 +15,7 @@ import java.net.Proxy
 import java.net.SocketTimeoutException
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.toKotlinDuration
 import kotlinx.coroutines.Dispatchers
@@ -57,7 +58,6 @@ class OkHttpHttpClient(base: OkHttpClient = OkHttpClient()) : HttpClient {
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .writeTimeout(0, TimeUnit.MILLISECONDS)
         .callTimeout(0, TimeUnit.MILLISECONDS)
-        .eventListener(ConnectionTracker)
         .addInterceptor(RetryAfterOnUnavailable.restore)
         .addNetworkInterceptor(RetryAfterOnUnavailable.hide)
         .build()
@@ -75,8 +75,18 @@ class OkHttpHttpClient(base: OkHttpClient = OkHttpClient()) : HttpClient {
 
     override suspend fun open(request: HttpRequest, timeouts: StreamTimeouts): OpenResponse {
         val exchange = newExchange(request)
-        val response = withLimit(timeouts.head, "the head did not arrive within ${timeouts.head}") {
-            exchange.blocking(onDiscard = Response::close) { exchange.call.execute() }
+        // A response that arrives as the call is cancelled or times out must be closed,
+        // wherever between the reading thread and here the cancellation lands.
+        val arrived = AtomicReference<Response?>()
+        val response = try {
+            withLimit(timeouts.head, "the head did not arrive within ${timeouts.head}") {
+                exchange.blocking(onDiscard = Response::close) {
+                    exchange.call.execute().also(arrived::set)
+                }
+            }
+        } catch (e: Throwable) {
+            arrived.getAndSet(null)?.close()
+            throw e
         }
         val opened = OpenResponse(response.head(), OkHttpResponseBody(exchange, response, timeouts.idle))
         if (!currentCoroutineContext().isActive) {
@@ -88,13 +98,15 @@ class OkHttpHttpClient(base: OkHttpClient = OkHttpClient()) : HttpClient {
     }
 
     private fun newExchange(request: HttpRequest): Exchange {
-        val state = CallState()
         val okRequest = try {
-            request.toOkHttp().newBuilder().tag(CallState::class.java, state).build()
+            request.toOkHttp()
         } catch (e: IllegalArgumentException) {
             throw HttpException.Unexpected("the request could not be formed: ${e.message}")
         }
-        return Exchange(client.newCall(okRequest), state)
+        val state = CallState()
+        val call = client.newCall(okRequest)
+        call.addEventListener(ConnectionTracker(state))
+        return Exchange(call, state)
     }
 
     private companion object {
@@ -219,10 +231,13 @@ private class CallState {
     var connected = false
 }
 
-/** Marks a call's [CallState] connected once OkHttp hands it a connection. */
-private object ConnectionTracker : EventListener() {
+/**
+ * Marks a call's [CallState] connected once OkHttp hands it a connection, which is after
+ * connecting and TLS. Added to each call, beside any listener the base client has.
+ */
+private class ConnectionTracker(private val state: CallState) : EventListener() {
     override fun connectionAcquired(call: Call, connection: Connection) {
-        call.request().tag(CallState::class.java)?.connected = true
+        state.connected = true
     }
 }
 
@@ -262,6 +277,8 @@ private fun Throwable.describe(): String = "${javaClass.simpleName}: $message"
 
 private fun HttpRequest.toOkHttp(): Request {
     val headers = Headers.Builder()
+    // OkHttp takes visible ASCII and tab in a value, as the desktop's client does
+    // (`HeaderValue::from_str`); anything else is a request it cannot form.
     for (header in this.headers) headers.add(header.name, header.value)
     val body = when {
         body.isNotEmpty() -> body.toRequestBody(null)

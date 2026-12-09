@@ -32,7 +32,9 @@ application plugin and the Compose compiler plugin. Versions are in
 
 1. **`cargoNdk<Variant>`** runs, in the repository root,
    `cargo ndk -t <abi> --platform <minSdk> -o <dir> build --release --locked -p hoard-core`
-   with `ANDROID_NDK_HOME` set from the Android plugin's NDK directory. Its output
+   with `ANDROID_NDK_HOME` set from the Android plugin's NDK directory, adding
+   `--features http-testing` for the `httpTesting` build type only
+   ([below](#the-contract-suite-from-kotlin)). Its output
    directory has the `jniLibs` layout (`<abi>/libhoard_core.so`).
 2. **`uniffiBindgen<Variant>`** runs the workspace's own `uniffi-bindgen` binary, from
    the `hoard-uniffi-bindgen` crate (its `main` is `uniffi::uniffi_bindgen_main()`), on
@@ -188,12 +190,20 @@ How it meets [the contract](core.md#the-contract):
   a blocking read does not notice its coroutine was cancelled, and only cancelling the
   call ends it. This covers connecting, writing, the wait for the head and every body
   read, `send`'s included. `call.execute()` is used, not `enqueue`, so OkHttp's
-  dispatcher and its five-requests-per-host limit are not involved.
+  dispatcher and its five-requests-per-host limit are not involved. Each waiting read
+  holds one of `Dispatchers.IO`'s threads (64 by default, shared with the rest of the
+  app) for as long as it waits; the slice that keeps event streams open (`core-events`)
+  decides whether reads get a budget of their own (`limitedParallelism`).
+- **Requests OkHttp refuses to form** are `Unexpected`: a header value outside visible
+  ASCII and tab, which the desktop's client refuses too, and a body on a GET or HEAD,
+  which reqwest would send.
 - **Errors are classified in one function.** A failure after the body was released is
   `Cancelled`; a `SocketTimeoutException` is `Timeout`; anything that is not an
   `IOException` is `Unexpected`; an `IOException` is `ConnectionLost` if the call ever
-  had a connection and `Connect` if not. An `EventListener` marks the call connected at
-  `connectionAcquired`, which follows connecting and TLS, so a TLS failure is `Connect`.
+  had a connection and `Connect` if not. An `EventListener` added to each call
+  (`Call.addEventListener`, beside any listener of the base client) marks it connected
+  at `connectionAcquired`, which follows connecting and TLS, so a TLS failure is
+  `Connect`.
   A URL OkHttp cannot parse is `Unexpected`. A cancelled call's own `IOException` never
   reaches the core: the coroutine has already ended.
 - **The body.** `nextChunk` reads what has arrived, up to 64 KiB, and returns `None` at
@@ -202,9 +212,11 @@ How it meets [the contract](core.md#the-contract):
   response. A release that arrives during a read on another thread only cancels the
   call, and the reading thread closes the response once its read ends, since an Okio
   source is not safe to share between threads.
-- **A response nobody waits for.** If the coroutine is cancelled as the head arrives,
-  the response is closed (`resume` with an `onCancellation` that closes it), and `open`
-  closes the body itself if its coroutine is no longer active when it would return. A
+- **A response nobody waits for.** If the coroutine is cancelled or times out as the
+  head arrives, the response is closed, wherever the cancellation lands: on the reading
+  thread's `resume` (an `onCancellation` that closes it), in the timeout around it (the
+  response is held until it is handed over), or as `open` returns (it closes the body
+  if its coroutine is no longer active). A
   narrower window remains: UniFFI's generated code passes a result to Rust after the
   Rust future was dropped, and Rust then drops the body without `release`. OkHttp's
   pool closes such a connection once the call is garbage-collected, and logs it as
@@ -215,7 +227,9 @@ How it meets [the contract](core.md#the-contract):
   `compressed_response_arrives_decoded` failed with the raw gzip bytes: the case does
   exercise OkHttp's decoding.
 - **Not observed:** whether a stale pooled connection, with retries off, reaches the
-  core as `ConnectionLost`; nothing in the suite provokes one.
+  core as `ConnectionLost`; nothing in the suite provokes one. A TLS handshake has no
+  limit of its own: with `readTimeout` off, a stalled one is bounded by the call's
+  limit, not the 10-second connect limit. TLS waits for issue #31.
 
 ### The contract suite from Kotlin
 
@@ -232,10 +246,11 @@ as its own test against one shared `OkHttpHttpClient`, and fails if the core rep
 cases. Both test source sets of the build type read it:
 
 - **On the host's JVM**, as `./gradlew testHttpTestingUnitTest`, which
-  `cargo xtask android` runs and so `cargo xtask check` and CI do too
+  `cargo xtask android` runs and so `cargo xtask check` and CI's `android` job do too
+  (Gradle skips it when none of its inputs changed)
   ([tooling.md](tooling.md#the-check-command)). A task, `cargoHostHttpTesting`, builds
   `hoard-core` for the host with the feature (`cargo build`, the dev profile) and the
-  test JVM finds it through `jna.library.path`. JNA's plain jar supplies the Linux
+  test JVM finds it through `jna.library.path`. It honours `CARGO_TARGET_DIR`. JNA's plain jar supplies the Linux
   dispatcher the AAR lacks. All 37 cases pass in about 13.5 seconds; five runs in
   a row passed on 2026-12-08, so the suite's timing margins hold from Kotlin unchanged.
 - **On a device**, as `./gradlew connectedHttpTestingAndroidTest` (`testBuildType` is
@@ -316,7 +331,7 @@ Not observed:
 - a minified release build;
 - a stream the server ends, a read that fails part-way, and a stream that goes quiet
   from a real server; the contract suite has them from its scripted server, on the
-  phone too (2026-12-08, below).
+  phone too (2026-12-08, above).
 
 ## Open
 

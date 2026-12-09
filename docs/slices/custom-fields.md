@@ -295,6 +295,15 @@ Approved by the owner, 2026-12-09. Built: the keys and types in `hoard-api`, mig
 data-model.md and server.md. README's open questions and search-and-viewing.md already
 agreed. `cargo xtask check` passes.
 
+Finish-slice: 1 acceptance checks shown by the orchestrator's own check run (the
+integration tests in `tests/fields.rs` and the `fields` unit tests; 692 tests in all
+passing); for "Not verified": a trashed item refused to a caller without `triage` is
+unit-tested only (no role has `edit_items` without `triage`); the tests were written
+with the code, not seen failing first. 2 `cargo xtask check` passes. 3 scope matches
+the plan (Cargo.lock and hoard-server's Cargo.toml for the hoard-query path
+dependency, `api/error.rs` for `in_use`). 4 design files compared with the code: they
+match. 5 review running on Opus.
+
 ## Next step
 
-Review.
+Sort the review's findings: defects to the implementer, the rest to issues.

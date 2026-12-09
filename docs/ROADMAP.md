@@ -141,7 +141,7 @@ each in its own session; how many run at once is the owner's call.
   is settled. Takes issue #10.
 - [x] `query-parser` (large): `hoard-query` turns any input, half-typed included, into a
   tolerant syntax tree with spans, error positions and the set expected at the cursor.
-- [ ] `search-execution` (large; after `query-parser`, `tags`, `collections`,
+- [x] `search-execution` (large; after `query-parser`, `tags`, `collections`,
   `custom-fields`): a query runs on the server within a scope: validated against the
   schema, with the span and reason of a mistake, compiled to SQL with full-text search,
   its results fetched by position in the orders places already have; a smart collection

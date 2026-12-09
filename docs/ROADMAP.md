@@ -189,7 +189,7 @@ each in its own session; how many run at once is the owner's call.
   this device told from one that does not answer; the command that makes a
   collection ([decision 0031](decisions/0031-gnome-design-changes-three-points.md));
   and the per-device store for what is kept between uses.
-- [ ] `vm-shell-android` (medium; after `vm-shell`, `design-android`): what the
+- [x] `vm-shell-android` (medium; after `vm-shell`, `design-android`): what the
   Android design adds to the shell and the paired libraries: the library's server
   version; the user's role in each paired library, kept with its entry; a device name
   the library refuses on renaming, told from no answer

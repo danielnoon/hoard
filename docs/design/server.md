@@ -123,7 +123,8 @@ the blob store. None is built yet; how a slice adds one:
 - **Enqueuing.** `jobs::enqueue(tx, &job)` inserts the row in the caller's transaction.
   A write that inserts into `jobs` wakes the runner once it commits, through SQLite's
   update hook (`Database::inserts`); one that rolls back wakes nobody and leaves no job
-  (owner's choice, 2026-12-08, over waking on every commit or having callers wake it).
+  (owner's choice, 2026-12-08, over waking on every commit or having callers wake it;
+  [decision 0029](../decisions/0029-jobs-woken-by-the-update-hook.md)).
 - **Order and concurrency.** Due jobs are taken oldest first. Each kind sets how many of
   its jobs run at once (one by default); there is no cap across kinds (owner's choice,
   2026-12-08). One scheduler task claims jobs, in one write that marks them running and

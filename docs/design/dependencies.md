@@ -2,8 +2,8 @@
 
 Which library fills which slot, and why. Versions were checked against crates.io,
 Maven and upstream repositories on **2026-12-06**, and those the Android build,
-`hoard-core` and the server skeleton use on **2026-12-08**; re-check before adding each one,
-since this is a record of a decision and not a lock file.
+`hoard-core`, the server skeleton and the database use on **2026-12-08**; re-check
+before adding each one, since this is a record of a decision and not a lock file.
 
 The project is MIT/Apache-2.0. A dependency under GPL or AGPL is not acceptable. LGPL is
 acceptable only when dynamically linked or run as a separate program.
@@ -22,8 +22,9 @@ before it is added.
 | Command line | clap (derive) | 4.6.10 | Owner's choice, 2026-12-08: the parser xtask already uses, for `serve`, `openapi` and the commands to come |
 | Logging | tracing, tracing-subscriber (`fmt`, no default features) | 0.1.44, 0.3.23 | Owner's choice, 2026-12-08: spans for following a request or a job through async code later. To standard error |
 | Tests: HTTP client | hyper (`client`, `http1`), hyper-util, http-body-util; dev-dependencies | 1.13.1, 0.1.21, 0.1.5 | Owner's choice, 2026-12-08. Tests speak HTTP over the real socket; all three were already in the tree through axum. All MIT |
-| SQLite | rusqlite (bundled) | 0.43.0 | Bundles SQLite with FTS5; direct control; queries are dynamic so compile-time-checked macros add little |
-| Migrations | rusqlite_migration | 2.9.0 | Pairs with rusqlite |
+| SQLite | rusqlite, with its default features and `bundled` | 0.43.0 (SQLite 3.54.1) | Owner's choice, 2026-12-08. Compiles SQLite in, with FTS5, JSON and STRICT tables, so neither its version nor its features depend on the host; direct control; queries are built at runtime, so compile-time-checked macros add little. rusqlite and libsqlite3-sys are MIT, SQLite itself public domain. In `hoard-server` since `database` |
+| Database pool | Own: one writer, a fixed set of read-only readers, run on tokio's blocking threads | | Owner's choice, 2026-12-08 ([decision 0028](../decisions/0028-own-pool-and-migration-runner.md)): the pool crates each require one rusqlite version, and the writer-and-readers shape is narrower than theirs ([server.md](server.md#database-access)) |
+| Migrations | Own runner on `PRAGMA user_version` | | Owner's choice, 2026-12-08 ([decision 0028](../decisions/0028-own-pool-and-migration-runner.md)), over rusqlite_migration, named here on 2026-12-06 |
 | Jobs | Own table and workers | | Enqueue in the same transaction as the change; the one mature crate needs sqlx |
 | Still images | image, fast_image_resize, jxl-oxide | 0.25.10, 6.2.0, 0.12.6 | Mostly pure Rust, easy to build everywhere |
 | AVIF decode | dav1d through the image crate | | Needs the C library |
@@ -62,14 +63,17 @@ before it is added.
 |---|---|---|---|
 | Rust build | cargo-ndk from a Gradle task | 4.1.2 | No plugin to wait on. No release since 2025-08-09, though the repository had commits up to 2026-10-17; a pure-Rust crate also builds with one cargo linker variable and no cargo-ndk ([android.md](android.md#building-the-core-in)) |
 | NDK | r30 | 30.0.16248370 | The current long-term-support release, which is what Rust's Android target supports. Links 16 KB-aligned by default |
-| HTTP | OkHttp | 5.5.1 | Implements the core's HTTP trait; later shared with Coil and Media3 ([decision 0005](../decisions/0005-platform-http-behind-a-trait.md)) |
+| HTTP | OkHttp | 5.5.1 | Implements the core's HTTP trait; later shared with Coil and Media3 ([decision 0005](../decisions/0005-platform-http-behind-a-trait.md)). In the app since `android-http-client` (owner's choice, 2026-12-08; released 2026-10-22). Apache-2.0; brings Okio 3.18.1. Its Android artifact declares the `INTERNET` permission |
 | Binding runtime | JNA, as an AAR | 5.19.1 | UniFFI's generated Kotlin calls the Rust library through it. Dual-licensed; taken under Apache-2.0. Its `libjnidispatch.so` is 16 KB-aligned |
-| Coroutines | kotlinx-coroutines-android | 1.11.0 | The generated suspend functions need it, and Flows wrap the core's listeners |
+| Coroutines | kotlinx-coroutines-android | 1.11.0 | The generated suspend functions need it, and Flows wrap the core's listeners. Declared by the app since `android-http-client` (owner's choice, 2026-12-08), rather than taken from Compose's dependencies |
 | UI | Jetpack Compose, through the Compose BOM; activity-compose | 2026.12.00; 1.13.0 | The BOM pins Compose 1.13.1, which needs `compileSdk` 37.1 or later |
 | Images | Coil 3 | 3.6.3 | Compose-native; auth headers; animated formats; zoom companion (Telephoto 0.19.0) |
 | Playback | AndroidX Media3 | 1.11.1 | Standard; background audio through a media session service |
 | QR scanning | CameraX, zxing-cpp | 1.7.0, 3.2.1 | Open source; no Play Services |
 | Background work | WorkManager | 2.12.0 | Reliable uploads as a foreground data-sync task |
+| Tests | JUnit 4 | 4.13.2 | Owner's choice, 2026-12-08, for the HTTP contract suite. What the Android plugin's JVM tests and AndroidX Test's runner run with no plugin. EPL-1.0, test-only, never in an APK. Last released 2021. Brings hamcrest-core 1.3 (BSD-3-Clause) |
+| Tests on a device | AndroidX Test runner | 1.7.0 | Owner's choice, 2026-12-08: the standard way to run a JUnit 4 test on a device. Apache-2.0; in the test APK only. 1.8.0 was an alpha. ext-junit 1.3.0, approved with it, was dropped unused: the suite runs under JUnit's own `Parameterized` runner |
+| Tests on the JVM: binding runtime | JNA's plain jar | 5.19.1 | Owner's choice, 2026-12-08. The JVM test needs JNA's Linux dispatcher, which the AAR lacks. Same library and licence as the AAR |
 
 ## Tooling
 
@@ -124,12 +128,18 @@ the hygiene pass checks against upstream:
 | Linking ffmpeg libraries | Binding crate is maintenance-only; makes the binary LGPL or GPL |
 | GTK's built-in video widget | No way to add request headers; meant for previews |
 | Turso (Rust SQLite rewrite) | Pre-1.0; no FTS5 |
+| sqlx 0.9.1 for SQLite | Many more crates; its checked-query macros need a database or saved query data at build time, and Hoard's queries are mostly built at runtime (2026-12-08) |
+| rusqlite over the system's SQLite | FTS5 and the SQLite version would depend on the host or the Flatpak runtime (2026-12-08) |
+| rusqlite_migration 2.9.0; refinery 0.10.0 | The first requires one rusqlite version, refuses an empty list and brings down migrations Hoard does not use; the second keeps a history table for several databases. See [decision 0028](../decisions/0028-own-pool-and-migration-runner.md) (2026-12-08) |
+| deadpool-sqlite 0.15.0; r2d2_sqlite 0.38.0 with r2d2 0.8.10; tokio-rusqlite 0.10.0 | Each requires one rusqlite version. deadpool-sqlite would be two pools, one sized 1; r2d2 is blocking and was last released in 2022; tokio-rusqlite is one connection per thread, balanced by hand. See [decision 0028](../decisions/0028-own-pool-and-migration-runner.md) (2026-12-08) |
 | apalis | Its SQLite backend needs sqlx |
 | reqwest-eventsource | Pinned to reqwest 0.12, idle since 2024 |
 | hyper 1.13.1 and hyper-util 0.1.21 directly, for the desktop's HTTP | Fewer crates, but redirects, URL handling and connection management would be Hoard's own code (2026-12-08) |
 | ureq 3.6.0 | A blocking client: a blocked read can be cancelled only by closing its socket from elsewhere, the hard part of the HTTP contract (2026-12-08) |
 | rustls with aws-lc-rs; native-tls | Deferred with the choice of TLS, not ruled out (issue #31). The first adds about 19 crates, C built from source, and the ISC and BSD-3-Clause licences; the second needs OpenSSL's headers in every build environment (2026-12-08) |
 | Gobley Gradle plugin | Pinned to UniFFI 0.29, no release in 14 months |
+| OkHttp 4.12; `HttpURLConnection` | The previous OkHttp line is in maintenance; `HttpURLConnection` has no clean way to end a blocked read or to tell a failed connect from a lost connection, and could not be shared with Coil and Media3 (2026-12-08) |
+| JUnit Jupiter 6.1.3; kotlin-test | Jupiter needs the third-party android-junit5 Gradle plugin on Android, for JVM and device tests alike; kotlin-test adds assertions the suite does not use, since its checks are in Rust (2026-12-08) |
 | UniFFI's experimental JNI Kotlin backend (`uniffi-bindgen-kotlin-jni`, new in 0.33) | Would remove JNA, but upstream calls it experimental. Not tried; worth another look when it is stable |
 | `uniffi-bindgen generate src:<crate>` (bindings from sources, new in 0.33) | Needs no built library, but leaves out the checksum verification that generating from the library includes |
 | Kotlin 2.5.0, Android Gradle Plugin 9.6 alpha | Too new on 2026-12-06 to record findings against |
@@ -171,7 +181,14 @@ the hygiene pass checks against upstream:
   brings `target-lexicon`, under `Apache-2.0 WITH LLVM-exception`, allowed too.
   `unicode-ident`, reached through clap's derive macros, is under Unicode-3.0, the
   fifth licence on the list. BSD-3-Clause, for axum's router `matchit`, is the sixth
+  (2026-12-08). Zlib, for `foldhash`, which rusqlite's default `cache` feature brings
+  through hashlink and hashbrown, is the seventh: the owner chose to allow it and keep
+  rusqlite's prepared-statement cache, over turning rusqlite's default features off
   (2026-12-08).
+- rusqlite's `bundled` feature compiles SQLite's C source, so a C compiler is needed
+  wherever the server is built; the dev container, CI's runner and the Flatpak SDK have
+  one. Its build turns on foreign keys by default (`SQLITE_DEFAULT_FOREIGN_KEYS=1`);
+  the server sets the pragma anyway. Seen 2026-12-08.
 - Play requires 16 KB page-size compliance for native libraries from February 2027.
 - `rustls-platform-verifier` on Android needs a Kotlin helper and a one-time init. This
   applies only if the core ever uses reqwest on Android.

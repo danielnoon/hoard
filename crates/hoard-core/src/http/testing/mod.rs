@@ -62,7 +62,10 @@ pub async fn run_http_contract_case(
         .iter()
         .find(|c| c.name == name)
         .ok_or(HttpContractFailure::UnknownCase { name })?;
-    let task = runtime().spawn(tokio::time::timeout(CASE_LIMIT, (case.run)(client)));
+    // The timer is made inside the task: the caller's executor is not tokio's, and
+    // `tokio::time::timeout` panics when made outside a runtime.
+    let run = case.run;
+    let task = runtime().spawn(async move { tokio::time::timeout(CASE_LIMIT, run(client)).await });
     let _stop_if_cancelled = AbortOnDrop(task.abort_handle());
     match task.await {
         Ok(Ok(Ok(()))) => Ok(()),

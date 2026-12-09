@@ -133,7 +133,7 @@ at the first failure.
 | `clippy` | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | `test` | `cargo test --workspace --locked` |
 | `deny` | `cargo deny --all-features check licenses bans sources` ([below](#dependency-checks)) |
-| `android` | `cargo xtask android`: `./gradlew assembleDebug` in `android/`, then a check that the APK holds the core's library and the [16 KB page-size check](android.md#16-kb-page-size) on it |
+| `android` | `cargo xtask android`: `./gradlew assembleDebug` in `android/`, then a check that the APK holds the core's library and the [16 KB page-size check](android.md#16-kb-page-size) on it, then `./gradlew testHttpTestingUnitTest`, the [HTTP contract suite](android.md#the-contract-suite-from-kotlin) against the OkHttp client on the host's JVM |
 | `slices` | `docs/slices/` holds no files |
 
 - `--skip <step>` leaves a step out and may be repeated.
@@ -145,7 +145,8 @@ at the first failure.
   runs the server's binary rather than linking the server, so its other commands do not
   compile the server.
 - `cargo xtask android` runs the `android` step on its own. With `--apk <path>` it
-  checks that APK instead of building one, and needs no Android toolchain.
+  checks that APK instead of building one, runs no tests, and needs no Android
+  toolchain.
 - The `cargo xtask` alias builds with `--locked`, as do the steps, so a `Cargo.lock`
   that does not match the manifests fails the check. After changing a dependency, run
   `cargo check` once to update the lock file.
@@ -194,7 +195,7 @@ cancels the run still in progress for it; a run on `main` is never cancelled.
 | `changes` | Always | Feeds the changed paths to `.github/scripts/changed-areas.sh`, which decides which optional jobs are needed |
 | `check` | Always | `cargo xtask check --for-main --skip deny --skip android`, with the build cached |
 | `deny` | Always | The `deny` step, through cargo-deny's own action against the same `deny.toml` |
-| `android` | When `changes` says so | `cargo xtask android`: builds the debug APK and checks it for 16 KB page size |
+| `android` | When `changes` says so | `cargo xtask android`: builds the debug APK, checks it for 16 KB page size, and runs the HTTP contract suite on the JVM |
 | `ci` | Always, last | Fails if any job above failed or was cancelled; a skipped job counts as passing |
 
 `check`, `deny` and `android` together are exactly `cargo xtask check --for-main`.

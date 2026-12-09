@@ -1,0 +1,441 @@
+//! Numbered migrations and the runner that applies them (docs/design/server.md,
+//! "Migrations").
+//!
+//! A migration is an SQL file in `crates/hoard-server/migrations/`, named
+//! `NNNN-slug.sql` and listed in [`MIGRATIONS`] in order. The database's
+//! `PRAGMA user_version` is the number of the last one applied.
+
+use std::fmt;
+
+use rusqlite::{Connection, TransactionBehavior};
+
+/// One schema change.
+#[derive(Clone, Copy, Debug)]
+pub struct Migration {
+    /// The file's name without `.sql`, such as `0001-library`.
+    pub name: &'static str,
+    pub sql: &'static str,
+}
+
+macro_rules! migration {
+    ($name:literal) => {
+        Migration {
+            name: $name,
+            sql: include_str!(concat!("../../migrations/", $name, ".sql")),
+        }
+    };
+}
+
+/// Every migration, in order: the one at index `i` takes the database to version `i + 1`.
+/// A merged migration is never edited; a change is a new one at the end.
+pub const MIGRATIONS: &[Migration] = &[migration!("0001-library")];
+
+/// Applies every migration in `migrations` after the database's version, each in its own
+/// transaction together with its new version.
+///
+/// Foreign keys are not enforced while a migration runs, so that rebuilding a table does
+/// not cascade into the tables that refer to it; `PRAGMA foreign_key_check` after each
+/// one fails it instead. Enforcement is left as it was found.
+pub fn migrate(
+    connection: &mut Connection,
+    migrations: &[Migration],
+) -> Result<(), MigrationError> {
+    let found = version(connection)?;
+    let applied = match usize::try_from(found) {
+        Ok(applied) if applied <= migrations.len() => applied,
+        Ok(_) => {
+            return Err(MigrationError::TooNew {
+                found,
+                known: migrations.len(),
+            });
+        }
+        Err(_) => return Err(MigrationError::Unknown { found }),
+    };
+    if applied == migrations.len() {
+        return Ok(());
+    }
+    // The pragma has no effect inside a transaction, so it is set around them.
+    let enforced: bool = connection.pragma_query_value(None, "foreign_keys", |row| row.get(0))?;
+    connection.pragma_update(None, "foreign_keys", false)?;
+    let result = migrations
+        .iter()
+        .enumerate()
+        .skip(applied)
+        .try_for_each(|(index, migration)| apply(connection, migration, index + 1));
+    let restored = connection.pragma_update(None, "foreign_keys", enforced);
+    result?;
+    Ok(restored?)
+}
+
+/// Applies one migration and sets the database's version to `version`, or nothing.
+fn apply(
+    connection: &mut Connection,
+    migration: &Migration,
+    version: usize,
+) -> Result<(), MigrationError> {
+    let failed = |source| MigrationError::Failed {
+        migration: migration.name,
+        source,
+    };
+    let tx = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(failed)?;
+    tx.execute_batch(migration.sql).map_err(failed)?;
+    if let Some(table) = foreign_key_violation(&tx).map_err(failed)? {
+        return Err(MigrationError::ForeignKeys {
+            migration: migration.name,
+            table,
+        });
+    }
+    tx.pragma_update(None, "user_version", version as i64)
+        .map_err(failed)?;
+    tx.commit().map_err(failed)
+}
+
+/// The first table with a row whose foreign key points at nothing, if any.
+fn foreign_key_violation(connection: &Connection) -> rusqlite::Result<Option<String>> {
+    let mut check = connection.prepare("PRAGMA foreign_key_check")?;
+    let mut rows = check.query([])?;
+    rows.next()?.map(|row| row.get(0)).transpose()
+}
+
+/// The database's schema version: the number of migrations applied to it.
+pub fn version(connection: &Connection) -> rusqlite::Result<i64> {
+    connection.pragma_query_value(None, "user_version", |row| row.get(0))
+}
+
+/// Why the database could not be brought to the latest version.
+#[derive(Debug)]
+pub enum MigrationError {
+    /// The database's version is one this server does not know: a newer Hoard wrote it.
+    TooNew { found: i64, known: usize },
+    /// The database's version is negative, which no Hoard writes.
+    Unknown { found: i64 },
+    /// A migration's SQL failed. The database is at the version before it.
+    Failed {
+        migration: &'static str,
+        source: rusqlite::Error,
+    },
+    /// A migration left rows that break a foreign key. The database is at the version
+    /// before it.
+    ForeignKeys {
+        migration: &'static str,
+        table: String,
+    },
+    /// The database could not be read or written outside any one migration.
+    Sqlite(rusqlite::Error),
+}
+
+impl fmt::Display for MigrationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            MigrationError::TooNew { found, known } => write!(
+                f,
+                "the database is at schema version {found} and this server knows versions \
+                 up to {known}: it was written by a newer Hoard"
+            ),
+            MigrationError::Unknown { found } => write!(
+                f,
+                "the database is at schema version {found}, which no Hoard writes"
+            ),
+            MigrationError::Failed { migration, source } => {
+                write!(f, "migration {migration} failed: {source}")
+            }
+            MigrationError::ForeignKeys { migration, table } => write!(
+                f,
+                "migration {migration} left rows in {table} that break a foreign key"
+            ),
+            MigrationError::Sqlite(source) => {
+                write!(f, "could not migrate the database: {source}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for MigrationError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            MigrationError::Failed { source, .. } | MigrationError::Sqlite(source) => Some(source),
+            MigrationError::TooNew { .. }
+            | MigrationError::Unknown { .. }
+            | MigrationError::ForeignKeys { .. } => None,
+        }
+    }
+}
+
+impl From<rusqlite::Error> for MigrationError {
+    fn from(source: rusqlite::Error) -> Self {
+        MigrationError::Sqlite(source)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+
+    use super::*;
+
+    const CREATE_A: Migration = Migration {
+        name: "0001-a",
+        sql: "CREATE TABLE a (x INTEGER NOT NULL) STRICT;",
+    };
+    const CREATE_B: Migration = Migration {
+        name: "0002-b",
+        sql: "CREATE TABLE b (y INTEGER NOT NULL) STRICT; INSERT INTO b VALUES (1);",
+    };
+
+    fn tables(connection: &Connection) -> Vec<String> {
+        let mut statement = connection
+            .prepare(
+                "SELECT name FROM pragma_table_list \
+                 WHERE schema = 'main' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+            )
+            .unwrap();
+        statement
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_new_database_gets_every_migration_in_order() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        migrate(&mut connection, &[CREATE_A, CREATE_B]).unwrap();
+        assert_eq!(version(&connection).unwrap(), 2);
+        assert_eq!(tables(&connection), ["a", "b"]);
+    }
+
+    #[test]
+    fn an_empty_list_leaves_a_new_database_at_version_0() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        migrate(&mut connection, &[]).unwrap();
+        assert_eq!(version(&connection).unwrap(), 0);
+    }
+
+    #[test]
+    fn only_the_pending_migrations_are_applied() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        migrate(&mut connection, &[CREATE_A]).unwrap();
+        // Running CREATE_A again would fail: its table exists.
+        migrate(&mut connection, &[CREATE_A, CREATE_B]).unwrap();
+        assert_eq!(version(&connection).unwrap(), 2);
+        migrate(&mut connection, &[CREATE_A, CREATE_B]).unwrap();
+        let rows: i64 = connection
+            .query_row("SELECT count(*) FROM b", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(rows, 1);
+    }
+
+    #[test]
+    fn a_failing_migration_leaves_the_database_at_the_one_before_and_is_named() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        let broken = Migration {
+            name: "0002-broken",
+            // The first statement succeeds; the second does not. Neither may remain.
+            sql: "CREATE TABLE half (x INTEGER) STRICT; CREATE TABLE nonsense (",
+        };
+        let error = migrate(&mut connection, &[CREATE_A, broken]).unwrap_err();
+        assert!(
+            matches!(
+                error,
+                MigrationError::Failed {
+                    migration: "0002-broken",
+                    ..
+                }
+            ),
+            "{error:?}"
+        );
+        assert!(error.to_string().contains("0002-broken"), "{error}");
+        assert_eq!(version(&connection).unwrap(), 1);
+        assert_eq!(tables(&connection), ["a"]);
+    }
+
+    const PARENT_AND_CHILD: Migration = Migration {
+        name: "0001-parent",
+        sql: "CREATE TABLE parent (id INTEGER PRIMARY KEY) STRICT;
+              CREATE TABLE child (
+                  parent INTEGER NOT NULL REFERENCES parent (id) ON DELETE CASCADE
+              ) STRICT;
+              INSERT INTO parent VALUES (1);
+              INSERT INTO child VALUES (1);",
+    };
+
+    /// A connection as the server's writer is: foreign keys enforced.
+    fn enforcing() -> Connection {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .pragma_update(None, "foreign_keys", true)
+            .unwrap();
+        connection
+    }
+
+    fn enforced(connection: &Connection) -> bool {
+        connection
+            .pragma_query_value(None, "foreign_keys", |row| row.get(0))
+            .unwrap()
+    }
+
+    fn children(connection: &Connection) -> i64 {
+        connection
+            .query_row("SELECT count(*) FROM child", [], |row| row.get(0))
+            .unwrap()
+    }
+
+    /// Changing a table's constraints means rebuilding it. With foreign keys enforced,
+    /// dropping the old table would delete its children through `ON DELETE CASCADE`,
+    /// and no check afterwards could see it.
+    #[test]
+    fn a_table_rebuild_keeps_the_rows_that_refer_to_it() {
+        let mut connection = enforcing();
+        let rebuild = Migration {
+            name: "0002-rebuild-parent",
+            sql: "CREATE TABLE parent_new (id INTEGER PRIMARY KEY CHECK (id > 0)) STRICT;
+                  INSERT INTO parent_new SELECT id FROM parent;
+                  DROP TABLE parent;
+                  ALTER TABLE parent_new RENAME TO parent;",
+        };
+        migrate(&mut connection, &[PARENT_AND_CHILD, rebuild]).unwrap();
+        assert_eq!(children(&connection), 1);
+        assert!(enforced(&connection), "foreign keys were left off");
+    }
+
+    #[test]
+    fn a_migration_that_breaks_a_foreign_key_fails() {
+        let mut connection = enforcing();
+        let orphan = Migration {
+            name: "0002-orphan",
+            sql: "INSERT INTO child VALUES (7);",
+        };
+        let error = migrate(&mut connection, &[PARENT_AND_CHILD, orphan]).unwrap_err();
+        assert!(
+            matches!(
+                &error,
+                MigrationError::ForeignKeys { migration: "0002-orphan", table } if table == "child"
+            ),
+            "{error:?}"
+        );
+        assert!(error.to_string().contains("0002-orphan"), "{error}");
+        assert_eq!(version(&connection).unwrap(), 1);
+        assert_eq!(children(&connection), 1);
+        assert!(enforced(&connection), "foreign keys were left off");
+    }
+
+    #[test]
+    fn a_negative_version_is_not_mistaken_for_a_newer_hoard() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        connection.pragma_update(None, "user_version", -3).unwrap();
+        let error = migrate(&mut connection, &[CREATE_A]).unwrap_err();
+        assert!(
+            matches!(error, MigrationError::Unknown { found: -3 }),
+            "{error:?}"
+        );
+        assert!(!error.to_string().contains("newer"), "{error}");
+    }
+
+    #[test]
+    fn a_database_from_a_newer_hoard_is_refused_untouched() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        connection.pragma_update(None, "user_version", 5).unwrap();
+        let error = migrate(&mut connection, &[CREATE_A]).unwrap_err();
+        assert!(
+            matches!(error, MigrationError::TooNew { found: 5, known: 1 }),
+            "{error:?}"
+        );
+        assert!(error.to_string().contains("newer Hoard"), "{error}");
+        assert_eq!(version(&connection).unwrap(), 5);
+        assert!(tables(&connection).is_empty());
+    }
+
+    /// Two slices that each add the next migration in parallel both take the same
+    /// number, in files of different names that git merges without a conflict. This
+    /// fails until the second to merge renumbers its own.
+    #[test]
+    fn the_migration_files_are_numbered_from_1_without_gaps_and_all_listed() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+        let mut files: Vec<String> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        files.sort();
+        let listed: Vec<String> = MIGRATIONS
+            .iter()
+            .map(|migration| format!("{}.sql", migration.name))
+            .collect();
+        assert_eq!(
+            files,
+            listed,
+            "the files in {} and MIGRATIONS differ",
+            dir.display()
+        );
+        for (index, migration) in MIGRATIONS.iter().enumerate() {
+            let (number, slug) = migration.name.split_at(5);
+            assert_eq!(number, format!("{:04}-", index + 1), "{}", migration.name);
+            assert!(
+                !slug.is_empty()
+                    && slug
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'),
+                "{} is not NNNN-slug in lowercase",
+                migration.name
+            );
+        }
+    }
+
+    /// Ordinary tables not declared STRICT. Virtual tables, such as full-text search,
+    /// and SQLite's own are not counted.
+    fn loose_tables(connection: &Connection) -> Vec<String> {
+        let mut statement = connection
+            .prepare(
+                "SELECT name FROM pragma_table_list \
+                 WHERE schema = 'main' AND type = 'table' AND NOT strict \
+                 AND name NOT LIKE 'sqlite_%'",
+            )
+            .unwrap();
+        statement
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn every_table_of_the_schema_is_strict() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        migrate(&mut connection, MIGRATIONS).unwrap();
+        assert_eq!(version(&connection).unwrap(), MIGRATIONS.len() as i64);
+        let loose = loose_tables(&connection);
+        assert!(loose.is_empty(), "tables not declared STRICT: {loose:?}");
+    }
+
+    #[test]
+    fn a_table_not_declared_strict_is_found() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE loose (x INTEGER);
+                 CREATE TABLE tight (x INTEGER) STRICT;
+                 CREATE VIRTUAL TABLE words USING fts5(body);",
+            )
+            .unwrap();
+        assert_eq!(loose_tables(&connection), ["loose"]);
+    }
+
+    #[test]
+    fn full_text_search_is_built_in() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(
+                "CREATE VIRTUAL TABLE t USING fts5(body);
+                 INSERT INTO t VALUES ('a red fox');",
+            )
+            .unwrap();
+        let hits: i64 = connection
+            .query_row("SELECT count(*) FROM t WHERE t MATCH 'fox'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(hits, 1);
+    }
+}

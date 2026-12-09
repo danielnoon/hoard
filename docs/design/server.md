@@ -8,12 +8,12 @@ a slice adds to it: [building on the server](#building-on-the-server).
 
 | Command | Does |
 |---|---|
-| `hoard-server serve --library <dir> [--socket <path>]` | Opens the library, creating the directory if it is missing, and serves it on the [local socket](#listening) until SIGTERM or SIGINT. Then it stops accepting connections, gives the requests in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, removes the socket, releases the library and exits with status 0. A library already in use, or a socket it cannot create, is an error on standard error and a non-zero exit |
+| `hoard-server serve --library <dir> [--socket <path>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, and serves it on the [local socket](#listening) until SIGTERM or SIGINT. Then it stops accepting connections, gives the requests in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), or a socket it cannot create, is an error on standard error and a non-zero exit |
 | `hoard-server openapi` | Prints the API's [OpenAPI document](#openapi-document) |
 
 The log goes to standard error, one line per event, which the app that supervises the
-server keeps. The skeleton logs starting (with the library, socket and version), stopping
-and failures; per-request logging comes with the first slice that needs it.
+server keeps. The server logs starting (with the library, its ID, the socket and the version),
+stopping and failures; per-request logging comes with the first slice that needs it.
 
 ## Library directory
 
@@ -25,7 +25,8 @@ its mode.
   library has at most one server. A second server says the library is in use and exits.
   The file stays; only the lock matters.
 - `server.sock`, the [local socket](#listening), while the server runs.
-- The database: SQLite in WAL mode, with full-text search.
+- `hoard.db`, the [database](#database-access), with SQLite's `hoard.db-wal` and
+  `hoard.db-shm` beside it while the server runs.
 - The blob store: originals, byte-exact, addressed by `b3:<hash>` (BLAKE3, with the
   algorithm in the ID so another can be added).
 - Derivatives: thumbnails and previews. Disposable; can be deleted and regenerated.
@@ -39,9 +40,69 @@ directory.
 
 ## Database access
 
-One dedicated writer and a pool of readers, matching SQLite's single-writer model.
-Schema changes are numbered migrations. Uniqueness that the design relies on (one blob
-per hash, one name per tag) is a database constraint.
+SQLite, compiled into the server with FTS5 (rusqlite's `bundled` feature,
+[dependencies.md](dependencies.md#server)). One dedicated writer and a pool of readers,
+matching SQLite's single-writer model; the pool and the migration runner are Hoard's own
+code in `hoard_server::db`
+([decision 0028](../decisions/0028-own-pool-and-migration-runner.md)).
+
+- Every connection is in WAL mode with `synchronous` FULL, so a committed write survives
+  a power cut and not only a crash (owner's choice, 2026-12-08), foreign keys on, and a
+  busy timeout of five seconds.
+- `Database::write(f)` runs `f` with an immediate transaction on the one writer,
+  commits it when `f` returns `Ok` and rolls it back when `f` returns `Err`. Writes run
+  one at a time, in the order they asked.
+- `Database::read(f)` runs `f` on one of the readers, as many as the machine has cores
+  between 2 and 8. Readers are `query_only`, so a write there is an error. A read runs
+  in a transaction, so it sees the database as of its first query, whatever a write
+  does meanwhile.
+- Both are async and run `f` on tokio's blocking threads. `f` returns its own error type,
+  which converts from `rusqlite::Error`. A panic in `f` resumes in the caller. `f` never
+  changes a connection's settings or ends its transaction; nothing enforces that.
+- A read or write that has started finishes even if its caller is dropped, so a
+  cancelled request cannot leave half a change. An abandoned read keeps its reader until
+  it ends, so a query that can run long has to be bounded by the slice that writes it.
+- The server opens the database after taking the library's lock. When it stops,
+  `Database::close` waits for the reads and the write in progress and closes every
+  connection, for every handle, before the lock is released; a request dropped at the
+  drain deadline that asks for the database afterwards gets an error.
+- The library's identity is the one row of the `library` table: a random 128-bit ID as
+  32 lowercase hex characters, and when the library was created. Migration 0001 writes
+  it (owner's choice, 2026-12-08, over starting with no table). What reports it beyond
+  the log is left to `pairing`.
+
+### Migrations
+
+Schema changes are numbered migrations: SQL files in `crates/hoard-server/migrations/`,
+named `NNNN-slug.sql`, listed in order in `db::migrations::MIGRATIONS`. The database's
+`PRAGMA user_version` is the number of the last one applied.
+
+- At start the server applies every migration after that number, each in its own
+  transaction together with the new `user_version`. A migration that fails leaves the
+  database at the one before and stops the server with the migration's name.
+- Foreign keys are not enforced while migrations run, so that rebuilding a table (the
+  only way to change its constraints) does not cascade into the tables that refer to
+  it; `PRAGMA foreign_key_check` after each migration fails one that left a broken
+  reference. Enforcement is back on before the server serves.
+- The database is put in WAL mode after migrating, so a database the server refuses is
+  left as it was.
+- A database whose version is higher than the server knows was written by a newer
+  Hoard, and a negative one by none; the server refuses either and does not start. There
+  are no down migrations: a database never goes back to an older version.
+- A merged migration is never edited; a change is a new migration.
+
+### Schema conventions
+
+Owner's choices, 2026-12-08, for every table:
+
+- Every table is `STRICT`; a test fails for one that is not. Virtual tables (full-text
+  search) are exempt.
+- A time is an `INTEGER` of milliseconds since the Unix epoch, UTC, in a column named
+  `*_at`. It becomes the API's format at the boundary.
+- A boolean is an `INTEGER` with `CHECK (x IN (0, 1))`.
+- Uniqueness that the design relies on (one blob per hash, one name per tag) is a
+  constraint, and so is every reference: a foreign key with its `ON DELETE` written out.
+- A table of many rows has a plural name (`jobs`); `library`, which has one, does not.
 
 ## Jobs
 
@@ -276,7 +337,7 @@ Every response whose status is not a success has a JSON body of one shape,
 |---|---|---|
 | `not_found` | 404 | No route matches the path |
 | `method_not_allowed` | 405 | The path exists but not with this method; the `Allow` header lists the methods it takes |
-| `internal` | 500 | The server failed in a way the request could not have caused |
+| `internal` | 500 | The server failed in a way the request could not have caused. A database error becomes this through `From<db::Error> for ApiFailure`, which logs the cause and keeps it out of the message |
 
 Requests no route takes get this shape too. What does not, yet:
 
@@ -285,10 +346,9 @@ Requests no route takes get this shape too. What does not, yet:
   shape.
 - A request that is not valid HTTP: hyper answers 400 with an empty body before any
   route sees it.
-- A handler that panics: the connection closes with no response. Nothing produces
-  `internal` yet. The first handler that can fail inside the server adds the conversion
-  into `ApiFailure` with code `internal`, logging the cause, and a layer that turns a
-  panic into the same response (tower-http's, when a slice adds tower-http).
+- A handler that panics: the connection closes with no response. The first handler
+  that can panic inside the server adds a layer that turns a panic into `internal`
+  (tower-http's, when a slice adds tower-http).
 
 ### OpenAPI document
 
@@ -396,10 +456,12 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 |---|---|
 | `hoard-api` | Every request and response type, deriving `Serialize`, `Deserialize` and `ToSchema`; `API_VERSION`; `ApiError` and `ErrorCode`. Nothing server-only, since the core compiles it too |
 | `hoard-server`, `main.rs` | The command line only: parse, set up logging and signals, call the library |
-| `hoard_server::Server` (`lib.rs`) | Opening a library and its socket (`Server::open`), then serving until a shutdown future completes (`Server::run`) |
-| `hoard_server::library` | The library directory and its lock |
+| `hoard_server::Server` (`lib.rs`) | Opening a library, its database and its socket (`Server::open`, async), then serving until a shutdown future completes (`Server::run`) |
+| `hoard_server::library` | The library directory and its lock; the `library` row |
+| `hoard_server::db` | The [database](#database-access): `Database` with its writer and readers, `db::Error`, and `db::migrations` with the runner and the list |
+| `crates/hoard-server/migrations/` | The numbered migrations |
 | `hoard_server::local_endpoint` | The local socket, the [seam](#listening) |
-| `hoard_server::api` | The routes: one module per resource, each handler beside its OpenAPI annotation, all registered in `api::routes()`; `ApiFailure`, the error a handler returns |
+| `hoard_server::api` | The routes: one module per resource, each handler beside its OpenAPI annotation, all registered in `api::routes()`; `AppState`, what handlers share, holding the database; `ApiFailure`, the error a handler returns |
 
 ### Adding an endpoint
 
@@ -411,7 +473,8 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
    operation without that default.
 3. Have it return `Result<Json<T>, ApiFailure>` when it can fail, and build the failure
    with `ApiFailure::new(code, message)`. A new code goes into `ErrorCode` and gets its
-   status in `ApiFailure::status`, and into the table [above](#errors).
+   status in `ApiFailure::status`, and into the table [above](#errors). A handler that
+   needs the database takes `State<AppState>`; `?` on a `db::Error` answers `internal`.
 4. Register it in `api::routes()` with `routes!(...)`. Run `cargo xtask openapi` and
    commit the document with the change.
 5. Test it test-first in `crates/hoard-server/tests/`, over the real socket:
@@ -429,11 +492,39 @@ async fn server_info_reports_the_api_version() {
 }
 ```
 
-`TestServer::start` opens a fresh scratch library, serves it inside the test's runtime
+`TestServer::start` opens a fresh scratch library (its database migrated), serves it inside the test's runtime
 and returns once the socket accepts connections; `get` and `request` send one request
 with an empty body over the socket with hyper's client. The first endpoint that takes a
 body extends them. Dropping a `TestServer` aborts its server without waiting; a test
-that needs the server's files closed calls `stop()`. Tests of the binary itself (`tests/binary.rs`) start
-`hoard-server serve`, wait until its socket accepts a connection, as the app will, and
+that needs the server's files closed calls `stop()`. Tests of the binary itself
+(`tests/binary.rs`) start `hoard-server serve`, wait until its socket accepts a connection, as the app will, and
 stop it with SIGTERM. Unit tests that need a directory use the `Scratch` type in
 `src/scratch.rs`, which keeps paths short enough for a socket.
+
+### Adding to the schema
+
+1. Add the next migration: `crates/hoard-server/migrations/NNNN-slug.sql`, one number
+   past the last, and its line in `db::migrations::MIGRATIONS`. Follow the
+   [conventions](#schema-conventions). A test fails when a file is missing from the
+   list, a number is skipped or taken twice, or a table is not `STRICT`. Two slices that
+   add a migration in parallel both take the same number; the second to merge renumbers
+   its own after taking `main` in. To change a table's constraints, rebuild it: create
+   the new table, copy the rows, drop the old one and rename the new one, as SQLite's
+   documentation for `ALTER TABLE` describes; the runner keeps the rows that refer to
+   it.
+2. Write the queries as functions in the module of their area, taking
+   `&rusqlite::Connection` to read and `&rusqlite::Transaction` to write, as
+   `library::identity` does. Something that has to change with a write, such as a job
+   it enqueues, takes the same `&Transaction`, so both commit or neither does.
+3. Call them inside `Database::read` or `Database::write`:
+
+```rust
+let identity = state.database.read(library::identity).await?;
+state.database.write(move |tx| tags::add(tx, item, &tag)).await?;
+```
+
+4. Test them test-first against a database migrated to the latest version, as
+   `library.rs`'s tests do: `rusqlite::Connection::open_in_memory()` and
+   `db::migrations::migrate(&mut connection, MIGRATIONS)` for the queries alone, or a
+   `TestServer` through the API. Tests of `Database` itself use `Database::open_with`
+   with a migration list of their own.

@@ -45,6 +45,7 @@ impl TestServer {
             library: scratch.path().join("library"),
             socket: None,
         })
+        .await
         .expect("the server starts on a fresh library");
         let socket = server.socket().to_owned();
         let (stop, stopped) = oneshot::channel();

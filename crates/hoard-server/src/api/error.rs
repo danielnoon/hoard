@@ -39,6 +39,15 @@ impl ApiFailure {
     }
 }
 
+/// A database error is the server's failure, never the request's: the response says
+/// `internal` and the cause goes to the log, not to the client.
+impl From<crate::db::Error> for ApiFailure {
+    fn from(error: crate::db::Error) -> Self {
+        tracing::error!("a database operation failed: {error}");
+        ApiFailure::new(ErrorCode::Internal, "the server failed; its log says why")
+    }
+}
+
 impl IntoResponse for ApiFailure {
     fn into_response(self) -> Response {
         let status = self.status();
@@ -52,6 +61,8 @@ impl IntoResponse for ApiFailure {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
+
     use super::*;
 
     async fn body(response: Response) -> serde_json::Value {
@@ -69,6 +80,50 @@ mod tests {
             body(response).await,
             serde_json::json!({"code": "not_found", "message": "gone"})
         );
+    }
+
+    #[tokio::test]
+    async fn a_database_error_is_internal_and_its_cause_goes_to_the_log() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer({
+                let log = log.clone();
+                move || Log(log.clone())
+            })
+            .with_ansi(false)
+            .finish();
+        let cause = rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CORRUPT),
+            Some("the disk image is malformed".into()),
+        );
+        let failure = tracing::subscriber::with_default(subscriber, || ApiFailure::from(cause));
+        let response = failure.into_response();
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let body = body(response).await;
+        assert_eq!(body["code"], "internal");
+        assert!(
+            !body["message"].as_str().unwrap().contains("malformed"),
+            "the cause reached the client: {body}"
+        );
+        let log = String::from_utf8(log.lock().unwrap().clone()).unwrap();
+        assert!(
+            log.contains("malformed"),
+            "the cause is not in the log: {log:?}"
+        );
+    }
+
+    /// A writer for the log that a test reads back.
+    struct Log(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Log {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
     }
 
     /// `Unknown` is for clients reading a newer server. A server that used it would send a

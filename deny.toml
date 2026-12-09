@@ -46,6 +46,9 @@ allow = [
     "Apache-2.0 WITH LLVM-exception",
     # matchit, axum's router, is "MIT AND BSD-3-Clause". Permissive: notice only.
     "BSD-3-Clause",
+    # foldhash, reached through rusqlite's statement cache (hashlink, hashbrown).
+    # Permissive: notice only.
+    "Zlib",
 ]
 confidence-threshold = 0.93
 

@@ -1,7 +1,8 @@
 //! The library directory: everything one server holds lives under it
 //! (docs/design/server.md).
 //!
-//! Opening a library takes its lock, so one library has at most one server.
+//! Opening a library takes its lock, so one library has at most one server. The
+//! library's identity is the one row of its database's `library` table.
 
 use std::fmt;
 use std::fs::{self, DirBuilder, File, TryLockError};
@@ -66,10 +67,35 @@ impl Library {
         &self.root
     }
 
+    /// The library's database.
+    pub fn database(&self) -> PathBuf {
+        self.root.join(crate::db::FILE)
+    }
+
     /// Where the local socket is when `--socket` does not say otherwise.
     pub fn default_socket(&self) -> PathBuf {
         self.root.join(SOCKET_FILE)
     }
+}
+
+/// Who the library is: the one row of the `library` table, written by migration 0001
+/// when the library was created.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Identity {
+    /// A random 128-bit ID as 32 lowercase hex characters.
+    pub id: String,
+    /// Milliseconds since the Unix epoch, UTC.
+    pub created_at: i64,
+}
+
+/// Reads the library's identity.
+pub fn identity(connection: &rusqlite::Connection) -> rusqlite::Result<Identity> {
+    connection.query_row("SELECT id, created_at FROM library", [], |row| {
+        Ok(Identity {
+            id: row.get(0)?,
+            created_at: row.get(1)?,
+        })
+    })
 }
 
 /// Why a library could not be opened.
@@ -168,6 +194,54 @@ mod tests {
         let scratch = Scratch::new();
         drop(Library::open(scratch.path()).unwrap());
         Library::open(scratch.path()).unwrap();
+    }
+
+    fn new_database() -> rusqlite::Connection {
+        let mut connection = rusqlite::Connection::open_in_memory().unwrap();
+        crate::db::migrations::migrate(&mut connection, crate::db::migrations::MIGRATIONS).unwrap();
+        connection
+    }
+
+    fn now_ms() -> i64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64
+    }
+
+    #[test]
+    fn a_new_library_gets_a_random_id_and_its_creation_time() {
+        let before = now_ms();
+        let identity = identity(&new_database()).unwrap();
+        let after = now_ms();
+        assert_eq!(identity.id.len(), 32, "{identity:?}");
+        assert!(
+            identity
+                .id
+                .chars()
+                .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)),
+            "{identity:?}"
+        );
+        // SQLite's clock is read as a fraction of a second and rounded to a millisecond.
+        assert!(
+            (before - 1..=after + 1).contains(&identity.created_at),
+            "{before} <= {} <= {after}",
+            identity.created_at
+        );
+        assert_ne!(identity.id, super::identity(&new_database()).unwrap().id);
+    }
+
+    #[test]
+    fn the_library_table_holds_one_row_only() {
+        let connection = new_database();
+        let error = connection
+            .execute(
+                "INSERT INTO library (only, id, created_at) \
+                 VALUES (2, '0123456789abcdef0123456789abcdef', 0)",
+                [],
+            )
+            .unwrap_err();
+        assert!(error.to_string().contains("CHECK"), "{error}");
     }
 
     #[test]

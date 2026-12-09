@@ -64,12 +64,13 @@ else changes in this list.
 - [x] `design-interaction-model` (large): the interaction model both apps share is
   approved: every area of v1 and how the user moves between them, laid out coarsely;
   in detail, the flows M2 builds; and the format of the mockups and where they are kept.
-- [ ] `design-gnome` (large; after `design-interaction-model`): the basic GNOME app's
-  screens and flows are approved, with mockups, search and Share with Other Devices
-  among them ([decision 0024](decisions/0024-gnome-m2-gains-search-and-sharing.md)).
-  Takes issue #18 as input.
-- [ ] `design-android` (large; after `design-interaction-model`): the basic Android
-  app's screens and flows are approved, with mockups. Takes issue #14 as input.
+- [ ] `design-gnome` (extra large; after `design-interaction-model`): the basic GNOME
+  app's screens and flows are approved, with mockups, search and Share with Other
+  Devices among them
+  ([decision 0024](decisions/0024-gnome-m2-gains-search-and-sharing.md)). Takes issue
+  #18 as input.
+- [ ] `design-android` (extra large; after `design-interaction-model`): the basic
+  Android app's screens and flows are approved, with mockups. Takes issue #14 as input.
 
 ### Server
 
@@ -77,7 +78,7 @@ else changes in this list.
   answers a server-info request over the local socket; `hoard-api` holds the types, the
   one error shape and the checked-in OpenAPI document the check command keeps current.
   It sets the patterns every later server slice follows. Takes issue #1.
-- [ ] `database` (large; after `server-skeleton`): SQLite in WAL mode behind one writer
+- [x] `database` (large; after `server-skeleton`): SQLite in WAL mode behind one writer
   and a pool of readers, with numbered migrations.
 - [ ] `jobs` (large; after `database`): a jobs table whose rows are enqueued in the
   caller's transaction and worked by async tasks, with retries, progress and recovery
@@ -141,7 +142,7 @@ else changes in this list.
 - [x] `core-http-trait` (large): the HTTP trait with its contract written down
   (timeouts, redirects, retries, how a stream ends, cancellation), implemented with
   reqwest and in memory, both passing one shared test suite. Takes issue #15.
-- [ ] `android-http-client` (medium; after `core-http-trait`): the Kotlin implementation
+- [x] `android-http-client` (medium; after `core-http-trait`): the Kotlin implementation
   of the HTTP trait over OkHttp passes the same suite, cancelling during a body read
   included. It draws no screen.
 - [ ] `core-api-client` (medium; after `android-http-client`, `items-api`, `pairing`):

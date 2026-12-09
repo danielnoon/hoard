@@ -30,8 +30,9 @@ enum Task {
     /// strings, openapi, fmt, clippy, test, deny, android, slices, each described under
     /// `--skip` in `--help`. docs/design/tooling.md says how CI runs them
     Check(check::CheckArgs),
-    /// Build the Android app's debug APK and check its native libraries for 16 KB page
-    /// size. Needs the Android toolchain in docs/design/tooling.md
+    /// Build the Android app's debug APK, check its native libraries for 16 KB page
+    /// size, and run the core's HTTP contract suite against the app's OkHttp client on
+    /// the host's JVM. Needs the Android toolchain in docs/design/tooling.md
     Android(android::AndroidArgs),
     /// Generate each platform's string files from strings/catalog.toml
     /// (docs/design/strings.md)

@@ -32,7 +32,9 @@ application plugin and the Compose compiler plugin. Versions are in
 
 1. **`cargoNdk<Variant>`** runs, in the repository root,
    `cargo ndk -t <abi> --platform <minSdk> -o <dir> build --release --locked -p hoard-core`
-   with `ANDROID_NDK_HOME` set from the Android plugin's NDK directory. Its output
+   with `ANDROID_NDK_HOME` set from the Android plugin's NDK directory, adding
+   `--features http-testing` for the `httpTesting` build type only
+   ([below](#the-contract-suite-from-kotlin)). Its output
    directory has the `jniLibs` layout (`<abi>/libhoard_core.so`).
 2. **`uniffiBindgen<Variant>`** runs the workspace's own `uniffi-bindgen` binary, from
    the `hoard-uniffi-bindgen` crate (its `main` is `uniffi::uniffi_bindgen_main()`), on
@@ -81,8 +83,9 @@ androidComponents {
   surface of synchronous functions, as now, JNA is all it imports (2026-12-08). The
   spike's surface, with async functions and foreign traits, also imported
   `androidx.annotation` and `kotlinx.coroutines`, so the slice that exports the first
-  async function adds `kotlinx-coroutines-android`. Compose brings
-  `androidx.annotation`; a module without Compose declares it.
+  async function adds `kotlinx-coroutines-android`. The HTTP trait's async methods
+  brought that import, and the app declares the library since `android-http-client`.
+  Compose brings `androidx.annotation`; a module without Compose declares it.
 - **Without cargo-ndk** the same library comes from plain cargo with one variable:
   `CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=<ndk>/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android31-clang`
   and `cargo build --release --target aarch64-linux-android`. Same size, same `NEEDED`
@@ -157,66 +160,108 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
 
 ### The HTTP trait in Kotlin
 
-What the spike's OkHttp implementation needed, beyond calling OkHttp:
+`OkHttpHttpClient` (`dev.beaw.hoard.http`, in the app module) implements the core's
+`HttpClient` over OkHttp, and passes all of [the contract suite](core.md#the-contract-suite)
+on the host's JVM and on the owner's phone ([below](#the-contract-suite-from-kotlin)).
+How it meets [the contract](core.md#the-contract):
 
-- A call is awaited with `suspendCancellableCoroutine`, and `invokeOnCancellation`
-  cancels the OkHttp call. This is the path that was observed closing the connection
-  when a core task was cancelled, and it covers the wait for the response head only.
-- Blocking reads of a body run on `Dispatchers.IO`. A blocking read does not notice
-  that its coroutine was cancelled; only cancelling the OkHttp call ends it. The spike's
-  `send` read the whole body with nothing watching for cancellation, so a cancelled
-  `send` would have finished its download. The real implementation cancels the call
-  when the coroutine is cancelled during a body read as well.
-- OkHttp reports its own cancellation as an `IOException`. The implementation turns
-  that back into a `CancellationException` when its coroutine is no longer active;
-  otherwise a cancelled call would be reported as `Unexpected`.
-- A response body handed to the core holds the OkHttp response open until the core
-  calls `release`, which cancels the call and closes the response. A release can arrive
-  while a read is blocked on another thread; cancelling the call ends that read.
-- Exceptions are classified in one function: `ConnectException`, `UnknownHostException`
-  and `NoRouteToHostException` to `Connect`, `SocketTimeoutException` to `Timeout`,
-  other `IOException`s to `Unexpected`. A read that fails because the core released
-  the body is `Cancelled`.
-
-What [the contract](core.md#the-contract) asks of it beyond the spike, for the
-`android-http-client` slice. None of this has run yet; the [contract
-suite](core.md#the-contract-suite) is the judge.
-
-- **Redirects and retries:** `followRedirects(false)`, `followSslRedirects(false)` and
-  `retryOnConnectionFailure(false)`. With the last off, OkHttp also stops trying
-  another route or a fresh connection when a pooled one turns out stale; whether a
-  stale pooled connection then reaches the core as `ConnectionLost` is for that slice
-  to see.
-- **Time limits:** `connectTimeout` of 10 seconds. `send`'s limit is OkHttp's
-  `callTimeout`, set per call on a `newBuilder()` of the shared client (which shares
-  its pool). `open`'s head limit covers only the wait for the head, which
-  `callTimeout` does not express, since it would also end the body: a coroutine
-  timeout around that wait, cancelling the call. The idle limit is not simply
-  OkHttp's `readTimeout`, which also bounds the wait for the head: with an idle limit
-  shorter than the head limit, a slow head would fail at the idle limit
-  (`slow_head_within_head_limit_opens` catches it). Either `readTimeout` is set to the
-  larger of the two and each read gets a coroutine timeout of the idle limit, or reads
-  are timed by coroutine only. A timeout is `Timeout`, and it cancels the call, which
-  closes the connection.
-- **Errors:** the spike's mapping above sends most failures to `Unexpected`. The
-  contract wants `ConnectionLost` for any failure after the connection was made, and
-  `Connect` for TLS failures. An `IOException` does not say which side of connecting
-  it came from; an OkHttp `EventListener` (`connectEnd`, `connectionAcquired`) can.
+- **One OkHttp client** with redirects, TLS redirects and retries off
+  (`followRedirects(false)`, `followSslRedirects(false)`, `retryOnConnectionFailure(false)`),
+  a 10-second `connectTimeout`, no proxy (`Proxy.NO_PROXY`, for the reason the desktop's
+  client has none: a proxy set for the network would not reach a server on the local
+  network or the tailnet), and OkHttp's read, write and call timeouts off. It takes an
+  `OkHttpClient` to derive from, so the image loader and the media player can later share
+  its pool.
+- **A 503 is not resent.** OkHttp sends a request again when it is answered by a 503
+  with `Retry-After: 0`, and no setting stops it (`RetryAndFollowUpInterceptor`, OkHttp
+  5.5.1; its 408 retry does obey `retryOnConnectionFailure`). The suite's
+  `error_status_is_not_retried` caught it. A network interceptor, below that step,
+  renames `retry-after` on a 503; an application interceptor, above it, restores the
+  name in place, so the core sees the response as it arrived. A 401 or 407 goes to
+  OkHttp's authenticators, which are its defaults and answer nothing.
+- **Time limits are coroutine timeouts.** `send`'s limit wraps the whole exchange and
+  the read of its body, `open`'s wraps the wait for the head, and each `nextChunk` has
+  the idle limit. A limit that passes cancels the OkHttp call, which closes its
+  connection, and is `Timeout`. OkHttp's `readTimeout` is not used, since it would also
+  bound the wait for the head. Only connecting is limited by OkHttp; its
+  `SocketTimeoutException` is `Timeout`.
+- **Blocking work runs on `Dispatchers.IO`** and is awaited through
+  `suspendCancellableCoroutine`, whose `invokeOnCancellation` cancels the OkHttp call:
+  a blocking read does not notice its coroutine was cancelled, and only cancelling the
+  call ends it. This covers connecting, writing, the wait for the head and every body
+  read, `send`'s included. `call.execute()` is used, not `enqueue`, so OkHttp's
+  dispatcher and its five-requests-per-host limit are not involved. Each waiting read
+  holds one of `Dispatchers.IO`'s threads (64 by default, shared with the rest of the
+  app) for as long as it waits; the slice that keeps event streams open (`core-events`)
+  decides whether reads get a budget of their own (`limitedParallelism`, issue #38).
+- **Requests OkHttp refuses to form** are `Unexpected`: a header value outside visible
+  ASCII and tab, which the desktop's client refuses too, and a body on a GET or HEAD,
+  which reqwest would send.
+- **Errors are classified in one function.** A failure after the body was released is
+  `Cancelled`; a `SocketTimeoutException` is `Timeout`; anything that is not an
+  `IOException` is `Unexpected`; an `IOException` is `ConnectionLost` if the call ever
+  had a connection and `Connect` if not. An `EventListener` added to each call
+  (`Call.addEventListener`, beside any listener of the base client) marks it connected
+  at `connectionAcquired`, which follows connecting and TLS, so a TLS failure is
+  `Connect`.
+  A URL OkHttp cannot parse is `Unexpected`. A cancelled call's own `IOException` never
+  reaches the core: the coroutine has already ended.
+- **The body.** `nextChunk` reads what has arrived, up to 64 KiB, and returns `None` at
+  OkHttp's end of the body, which for a sized or chunked body is its framing: a body cut
+  short throws, and is `ConnectionLost`. `release` cancels the call and closes the
+  response. A release that arrives during a read on another thread only cancels the
+  call, and the reading thread closes the response once its read ends, since an Okio
+  source is not safe to share between threads.
+- **A response nobody waits for.** If the coroutine is cancelled or times out as the
+  head arrives, the response is closed, wherever the cancellation lands: on the reading
+  thread's `resume` (an `onCancellation` that closes it), in the timeout around it (the
+  response is held until it is handed over), or as `open` returns (it closes the body
+  if its coroutine is no longer active). A
+  narrower window remains: UniFFI's generated code passes a result to Rust after the
+  Rust future was dropped, and Rust then drops the body without `release`. OkHttp's
+  pool closes such a connection once the call is garbage-collected, and logs it as
+  leaked.
 - **Compression:** OkHttp asks for gzip and decodes it by itself, which the contract
-  allows. It does neither when the request names an `accept-encoding` itself.
-- **A response nobody waits for:** if the core drops `open` just as the head arrives,
-  the result is dropped in Rust without `release`, and the Kotlin object is told
-  nothing. A coroutine cancelled once the response exists closes it, for example
-  through `resume(value) { response.close() }`.
-- **The suite:** a Kotlin test calls `runHttpContractCase` for each of
-  `httpContractCases()`, from bindings generated from a build of the core with
-  `--features http-testing` ([core.md](core.md#the-contract-suite)).
+  allows; it does neither when the request names an `accept-encoding`. On 2026-12-08,
+  with a network interceptor that stripped `content-encoding` added for one run,
+  `compressed_response_arrives_decoded` failed with the raw gzip bytes: the case does
+  exercise OkHttp's decoding.
+- **Not observed:** whether a stale pooled connection, with retries off, reaches the
+  core as `ConnectionLost`; nothing in the suite provokes one. A TLS handshake has no
+  limit of its own: with `readTimeout` off, a stalled one is bounded by the call's
+  limit, not the 10-second connect limit (issue #39).
+
+### The contract suite from Kotlin
+
+A third build type, `httpTesting`, is `debug` with the core built with
+`--features http-testing` and its bindings generated from that build, so they include
+`httpContractCases()` and `runHttpContractCase()`. `debug` and `release` are built
+without the feature. The build type installs as `dev.beaw.Hoard.httptesting`, beside
+the debug app, and its own manifest (`src/httpTesting/`) grants `INTERNET` and plain
+HTTP to `127.0.0.1` and `localhost` for the suite's scripted server, which runs in the
+app's process.
+
+One JUnit 4 test class, `HttpContractTest` in `src/contractTest/kotlin`, runs each case
+as its own test against one shared `OkHttpHttpClient`, and fails if the core reports no
+cases. Both test source sets of the build type read it:
+
+- **On the host's JVM**, as `./gradlew testHttpTestingUnitTest`, which
+  `cargo xtask android` runs and so `cargo xtask check` and CI's `android` job do too
+  (Gradle skips it when none of its inputs changed)
+  ([tooling.md](tooling.md#the-check-command)). A task, `cargoHostHttpTesting`, builds
+  `hoard-core` for the host with the feature (`cargo build`, the dev profile) and the
+  test JVM finds it through `jna.library.path`. It honours `CARGO_TARGET_DIR`. JNA's plain jar supplies the Linux
+  dispatcher the AAR lacks. All 37 cases pass in about 13.5 seconds; five runs in
+  a row passed on 2026-12-08, so the suite's timing margins hold from Kotlin unchanged.
+- **On a device**, as `./gradlew connectedHttpTestingAndroidTest` (`testBuildType` is
+  `httpTesting`), run by hand: CI has no device. Result in [the table
+  below](#observed-on-the-owners-phone).
 
 ## Network
 
-The skeleton app makes no request yet and declares none of `INTERNET`, the
-configuration below and `ACCESS_LOCAL_NETWORK`; the first slice whose app makes a
-request adds them.
+The app makes no request yet. It holds `INTERNET` from OkHttp's Android artifact, whose
+manifest declares it, and declares neither the configuration below nor
+`ACCESS_LOCAL_NETWORK`; the first slice whose app makes a request adds them.
 
 The server may be reached over plain HTTP at whatever address its pairing code carries,
 so the app permits cleartext traffic for every host, through a network security config:
@@ -269,6 +314,13 @@ on the phone logged the package as `HARMFUL` (`adb logcat`; no prompt was seen).
 did not stop the install or the launch. A sideloaded, unsigned debug build is the
 likely trigger; not looked into.
 
+2026-12-08, `android-http-client`, the same phone, over wireless debugging:
+`./gradlew connectedHttpTestingAndroidTest` ran the HTTP contract suite against
+`OkHttpHttpClient` on the phone, with the scripted server in the app's process on
+`127.0.0.1`. All 37 cases passed in 16.2 seconds, cancelling during a body read
+included (`cancelling_send_while_body_arrives_closes`, `release_ends_a_waiting_read`).
+No margin had to change. Gradle uninstalled the test packages afterwards.
+
 Not observed:
 
 - the app on a 16 KB system;
@@ -278,7 +330,8 @@ Not observed:
 - Android 16 or earlier;
 - a minified release build;
 - a stream the server ends, a read that fails part-way, and a stream that goes quiet
-  ([core.md](core.md#not-settled-by-the-spike)).
+  from a real server; the contract suite has them from its scripted server, on the
+  phone too (2026-12-08, above).
 
 ## Open
 

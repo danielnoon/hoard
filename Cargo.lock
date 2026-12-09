@@ -565,6 +565,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "hoard-dev"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "hoard-api",
+ "hoard-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "hoard-gnome"
 version = "0.0.0"
 

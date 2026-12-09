@@ -73,7 +73,9 @@ impl Core {
     }
 
     fn runtime(&self) -> &tokio::runtime::Runtime {
-        self.runtime.as_ref().expect("the runtime is held until drop")
+        self.runtime
+            .as_ref()
+            .expect("the runtime is held until drop")
     }
 
     /// Spawns `work` on the core's runtime now, and returns the wait for it. Dropping

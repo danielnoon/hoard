@@ -11,10 +11,7 @@ const JSON: &[(&str, &str)] = &[("content-type", "application/json")];
 fn json_route(path: &str, status: u16, body: &str) -> Route {
     let length = body.len().to_string();
     Route::new(path)
-        .head(
-            status,
-            &[JSON[0], ("content-length", &length)],
-        )
+        .head(status, &[JSON[0], ("content-length", &length)])
         .chunk(body)
         .finish()
 }
@@ -40,8 +37,12 @@ fn info_body(api_version: u32) -> String {
 
 #[tokio::test]
 async fn a_success_decodes_and_the_request_carries_the_token() {
-    let (server, client) =
-        client_for(vec![json_route("/api/server-info", 200, &info_body(API_VERSION))]).await;
+    let (server, client) = client_for(vec![json_route(
+        "/api/server-info",
+        200,
+        &info_body(API_VERSION),
+    )])
+    .await;
     let info = client.server_info().await.unwrap();
     assert_eq!(info.library_name, "lounge");
     let request = &server.requests()[0];
@@ -119,7 +120,9 @@ async fn a_success_that_does_not_decode_is_a_protocol_error() {
 async fn a_success_with_no_body_is_fine_for_a_call_that_returns_nothing() {
     let item = ItemId::new_v7(1, [0; 10]);
     let (server, client) = client_for(vec![
-        Route::new(format!("/api/items/{item}")).sized(204, 0).finish(),
+        Route::new(format!("/api/items/{item}"))
+            .sized(204, 0)
+            .finish(),
     ])
     .await;
     client
@@ -168,16 +171,37 @@ async fn a_failed_exchange_is_an_http_error() {
 #[tokio::test]
 async fn the_version_is_checked_both_ways() {
     for (reported, expected) in [
-        (API_VERSION + 1, Err(ClientError::ServerTooNew { server_api: API_VERSION + 1 })),
-        (API_VERSION - 1, Err(ClientError::ServerTooOld { server_api: API_VERSION - 1 })),
+        (
+            API_VERSION + 1,
+            Err(ClientError::ServerTooNew {
+                server_api: API_VERSION + 1,
+            }),
+        ),
+        (
+            API_VERSION - 1,
+            Err(ClientError::ServerTooOld {
+                server_api: API_VERSION - 1,
+            }),
+        ),
     ] {
-        let (_server, client) =
-            client_for(vec![json_route("/api/server-info", 200, &info_body(reported))]).await;
+        let (_server, client) = client_for(vec![json_route(
+            "/api/server-info",
+            200,
+            &info_body(reported),
+        )])
+        .await;
         assert_eq!(client.check_version().await, expected);
     }
-    let (_server, client) =
-        client_for(vec![json_route("/api/server-info", 200, &info_body(API_VERSION))]).await;
-    assert_eq!(client.check_version().await.unwrap().api_version, API_VERSION);
+    let (_server, client) = client_for(vec![json_route(
+        "/api/server-info",
+        200,
+        &info_body(API_VERSION),
+    )])
+    .await;
+    assert_eq!(
+        client.check_version().await.unwrap().api_version,
+        API_VERSION
+    );
 }
 
 #[test]
@@ -206,5 +230,8 @@ fn no_debug_form_shows_a_token() {
         token,
     );
     let shown = format!("{client:?}");
-    assert!(shown.contains("http://h:1") && !shown.contains("sekrit"), "{shown}");
+    assert!(
+        shown.contains("http://h:1") && !shown.contains("sekrit"),
+        "{shown}"
+    );
 }

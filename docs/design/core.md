@@ -30,9 +30,13 @@ platform, and leaves rendering and navigation to each toolkit.
   link (`hoard_core::pairing`). They are Rust API: the GNOME app and the developer
   client call them directly, and Kotlin reaches the server only through view-models.
   How `hoard-api` types cross the bindings is settled by `vm-libraries`, the first slice
-  that exports one (owner's choice, 2026-12-09). A call names its `operationId`; the
-  client reads a refusal as its `ErrorCode`, and an error body it cannot read as
-  `unknown` with the status kept.
+  that exports one (owner's choice, 2026-12-09). One method per operation of the
+  OpenAPI document, except the tus uploads and the event stream, which later slices add;
+  a test fails when the document disagrees with `api::OPERATIONS` and `api::NOT_HERE`.
+  Every request has a 30-second limit and none is retried. A success is decoded as the
+  operation's type; any other status is `ClientError::Refused` with the body's
+  `ErrorCode` and message, or `unknown` and no message, the status kept, when the body
+  is not an `ApiError`.
 - Query editing: parsing, validation, autocomplete suggestions, text-to-chips and back.
 - View-models, with state owned outside the widgets. What each one holds is set by
   the interaction model both apps share
@@ -251,9 +255,9 @@ and cancellation on 2026-12-08
   proxy from the environment would not reach a server on the local network or the
   tailnet), applies the call's limits itself with tokio's timers, and must be polled on
   a tokio runtime, the core's own. It speaks plain HTTP/1.1 only: TLS, and HTTP/2 with
-  it, come with the first slice that needs HTTPS (issue #31). Reaching the bundled
-  server's local socket is `core-api-client`'s; reqwest can
-  (`ClientBuilder::unix_socket`).
+  it, come with the first slice that needs HTTPS (issue #31). `unix_socket(path)`
+  builds the same client bound to the bundled server's local socket
+  (`ClientBuilder::unix_socket`), where the peer is the library's owner.
 - **`MemoryHttpClient`**, behind the cargo feature `http-testing`, plays a scripted
   server's routes without a socket. A URL on `127.0.0.1`, `::1` or `localhost` reaches
   the scripted server on its port, nothing listening there is a refused connection,
@@ -263,8 +267,8 @@ and cancellation on 2026-12-08
 - **`OkHttpHttpClient`**, in the Android app, is Android's. How it meets the contract,
   and what OkHttp needed beyond its settings, is in
   [android.md](android.md#the-http-trait-in-kotlin).
-- The Android library the app ships is built without either feature, so it links
-  neither reqwest nor tokio until the core's runtime arrives. Only the app's
+- The Android library the app ships is built without either feature, so it links no
+  reqwest; it links tokio, which the core's runtime needs. Only the app's
   `httpTesting` build type, never shipped, enables `http-testing`.
 - The core reads a body through its own wrapper, `Body`. Dropping the wrapper calls
   `release`, because dropping the last Rust reference to a Kotlin object frees its
@@ -360,6 +364,10 @@ impl Core {
 
 - The work ran on the core's threads. The calling coroutine resumed on its own
   dispatcher, which was the main thread in the spike.
+- `hoard_core::runtime::Core` has this shape: `run` spawns at once and returns the wait;
+  a task's failure is `TaskFailed`, which `ClientError` carries as `Internal`;
+  `block_on` is for Rust callers with no executor of their own, such as `hoard-dev`.
+  The bindings do not export `Core` yet.
 - A task that panics gives its caller a typed error, `Internal`, carrying the panic's
   message, and the core goes on (owner's choice, 2026-12-09, over resuming the panic in
   the caller, which Kotlin would see as an unchecked `InternalException`). A task whose

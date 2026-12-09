@@ -33,7 +33,10 @@ impl ReqwestHttpClient {
     #[cfg(unix)]
     pub fn unix_socket(path: impl AsRef<std::path::Path>) -> Self {
         ReqwestHttpClient {
-            client: Self::builder().unix_socket(path.as_ref()).build().expect(BUILDS),
+            client: Self::builder()
+                .unix_socket(path.as_ref())
+                .build()
+                .expect(BUILDS),
         }
     }
 

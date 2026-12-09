@@ -150,7 +150,11 @@ mod tests {
 
     #[test]
     fn the_code_is_lowered_and_a_trailing_slash_dropped() {
-        let parsed = parse(&link("https%3A%2F%2Fhoard.example%2F", &CODE.to_uppercase())).unwrap();
+        let parsed = parse(&link(
+            "https%3A%2F%2Fhoard.example%2F",
+            &CODE.to_uppercase(),
+        ))
+        .unwrap();
         assert_eq!(parsed.at(), "https://hoard.example");
         assert_eq!(parsed.code(), CODE);
     }
@@ -177,7 +181,10 @@ mod tests {
     #[test]
     fn debug_hides_the_code() {
         let shown = format!("{:?}", parse(&link("http%3A%2F%2Fx", CODE)).unwrap());
-        assert!(shown.contains("http://x") && !shown.contains(CODE), "{shown}");
+        assert!(
+            shown.contains("http://x") && !shown.contains(CODE),
+            "{shown}"
+        );
     }
 
     #[test]

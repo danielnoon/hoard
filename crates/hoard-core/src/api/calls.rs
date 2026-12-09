@@ -77,7 +77,8 @@ impl ApiClient {
 
     /// `change_this_device`
     pub async fn change_this_device(&self, change: DeviceChange) -> Result<Device, ClientError> {
-        self.call(Patch, "/api/me/device", json_body(&change)?).await
+        self.call(Patch, "/api/me/device", json_body(&change)?)
+            .await
     }
 
     /// `my_devices`
@@ -116,12 +117,8 @@ impl ApiClient {
 
     /// `revoke_device`
     pub async fn revoke_device(&self, user: i64, device: i64) -> Result<(), ClientError> {
-        self.call_empty(
-            Delete,
-            &format!("/api/users/{user}/devices/{device}"),
-            None,
-        )
-        .await
+        self.call_empty(Delete, &format!("/api/users/{user}/devices/{device}"), None)
+            .await
     }
 
     /// `sharing_state`
@@ -150,12 +147,14 @@ impl ApiClient {
         let request = CodeRequest {
             code: code.to_owned(),
         };
-        self.call(Post, "/api/codes/read", json_body(&request)?).await
+        self.call(Post, "/api/codes/read", json_body(&request)?)
+            .await
     }
 
     /// `use_code`
     pub async fn use_code(&self, request: UseCode) -> Result<PairedDevice, ClientError> {
-        self.call(Post, "/api/codes/use", json_body(&request)?).await
+        self.call(Post, "/api/codes/use", json_body(&request)?)
+            .await
     }
 
     /// `code_state`

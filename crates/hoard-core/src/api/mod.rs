@@ -59,18 +59,26 @@ pub enum ClientError {
         message: String,
     },
     /// A success whose body is not what the operation returns.
-    Protocol { detail: String },
+    Protocol {
+        detail: String,
+    },
     /// The server speaks a newer API than this client; the app needs updating.
-    ServerTooNew { server_api: u32 },
+    ServerTooNew {
+        server_api: u32,
+    },
     /// The server speaks an older API than this client; the server needs updating.
-    ServerTooOld { server_api: u32 },
+    ServerTooOld {
+        server_api: u32,
+    },
     /// No token is kept for this server.
     NotPaired,
     /// The text is not a pairing link.
     NotAPairingLink,
     SecretStore(SecretStoreError),
     /// The core's own task failed: it panicked, or the core stopped.
-    Internal { detail: String },
+    Internal {
+        detail: String,
+    },
 }
 
 impl fmt::Display for ClientError {

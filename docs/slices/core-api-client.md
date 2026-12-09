@@ -247,8 +247,8 @@ option:
 
 ## State
 
-Approved by the owner, 2026-12-09.
+Approved by the owner, 2026-12-09. Built: steps 1 to 9 done; cargo xtask check running.
 
 ## Next step
 
-Implement from step 1 of the plan.
+Run `cargo xtask check` to green and report.

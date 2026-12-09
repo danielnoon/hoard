@@ -1,0 +1,15 @@
+[package]
+name = "hoard-dev"
+description = "The Hoard developer command-line client: drives the core's API client. Never shipped."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+clap.workspace = true
+hoard-api.workspace = true
+hoard-core = { path = "../hoard-core", features = ["reqwest"] }
+serde.workspace = true
+serde_json.workspace = true

@@ -11,7 +11,7 @@ use hoard_api::{
     ItemStateChange, Kind, Role, UserChange,
 };
 use hoard_core::api::{ApiClient, ClientError, GridPlace};
-use hoard_core::http::{HttpError, HttpClient, ReqwestHttpClient};
+use hoard_core::http::{HttpClient, HttpError, ReqwestHttpClient};
 use hoard_core::pairing::{self, PairingLink};
 use hoard_core::runtime::Core;
 use hoard_core::secrets::{MemorySecretStore, SecretStore};
@@ -163,7 +163,11 @@ async fn the_owner_over_the_socket_calls_every_operation() {
         .unwrap();
     assert_eq!(renamed.name, "Desk");
     let devices = owner.my_devices().await.unwrap();
-    assert!(devices.iter().any(|d| d.id == me.device.id && d.name == "Desk"));
+    assert!(
+        devices
+            .iter()
+            .any(|d| d.id == me.device.id && d.name == "Desk")
+    );
 
     // Sharing.
     let sharing = owner.sharing().await.unwrap();
@@ -347,7 +351,10 @@ async fn a_paired_device_over_tcp_does_what_its_role_allows() {
 
     // What the device may read and do.
     assert_eq!(client.item(item).await.unwrap().id, item);
-    assert_eq!(client.sharing().await.unwrap().addresses, vec![harness.base()]);
+    assert_eq!(
+        client.sharing().await.unwrap().addresses,
+        vec![harness.base()]
+    );
     let query = GridQuery {
         offset: 0,
         limit: 10,
@@ -373,19 +380,20 @@ async fn a_paired_device_over_tcp_does_what_its_role_allows() {
         })
         .await
         .unwrap();
-    let viewer = pairing::pair(harness.tcp(), &MemorySecretStore::new(), &link_of(&invite), "Tab".into())
-        .await
-        .unwrap()
-        .client;
+    let viewer = pairing::pair(
+        harness.tcp(),
+        &MemorySecretStore::new(),
+        &link_of(&invite),
+        "Tab".into(),
+    )
+    .await
+    .unwrap()
+    .client;
     assert_eq!(refusal(viewer.users().await), (403, ErrorCode::Forbidden));
 
     // A link that nothing answers on is no connection, and the code stays usable.
     let next = owner.device_code().await.unwrap();
-    let dead = pairing::parse(&next.link.replace(
-        &format!("%3A{}", harness.port),
-        "%3A1",
-    ))
-    .unwrap();
+    let dead = pairing::parse(&next.link.replace(&format!("%3A{}", harness.port), "%3A1")).unwrap();
     assert!(matches!(
         pairing::pair(harness.tcp(), &secrets, &dead, "X".into())
             .await

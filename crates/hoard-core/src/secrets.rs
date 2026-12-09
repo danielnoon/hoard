@@ -102,6 +102,9 @@ mod tests {
         let store = MemorySecretStore::new();
         store.set("k".into(), "hunter2".into()).unwrap();
         let shown = format!("{store:?}");
-        assert!(shown.contains("\"k\"") && !shown.contains("hunter2"), "{shown}");
+        assert!(
+            shown.contains("\"k\"") && !shown.contains("hunter2"),
+            "{shown}"
+        );
     }
 }

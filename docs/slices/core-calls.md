@@ -66,6 +66,23 @@ carrying `mistakes`, the `hoard-dev` commands, `tests/api_organising.rs`, `core.
 `cargo xtask check` passed (one run failed once in `sharing.rs`'s
 `a_port_in_use_is_the_failure_until_a_success_clears_it`, which passed alone and on rerun).
 
+Checking (orchestrator), 2026-12-09: the orchestrator's own `cargo xtask check` passed
+(839 tests, none failed; `api_organising` 4, `operations_cover_the_api` 2);
+`hoard-dev --help` lists the 20 commands; every changed file is named by the plan. Review
+(large model): five defects back to the implementer:
+
+1. `hoard-dev` loses `mistakes` outside `search`: `collection-make --query 'nokey:x'`,
+   `collection-change` with a bad `query`, and `collection-items` on a smart collection
+   whose query has mistakes print only "refused with 400 (InvalidQuery)"; the
+   `ClientError::Refused` Display (`api/mod.rs` ~90) drops them.
+2. `field-define`'s help says `yes_no`; clap takes only `yes-no`.
+3. `calls.rs` ~258: `tag_items`'s doc says "or any tag beneath it"; it is the tag itself.
+4. `core.md` 43-45 says `tag_items` and `collection_items` each take their own query
+   type; `tag_items` takes `GridQuery`.
+5. `hoard-dev search '-is:inbox'` fails (`unexpected argument '-i'`): the query argument
+   must accept a leading `-`.
+
 ## Next step
 
-The orchestrator checks and reviews the slice.
+The implementer fixes the five defects under State, a test where one fits (1 and 5),
+runs `cargo xtask check` and reports.

@@ -102,7 +102,10 @@ impl Drop for Jobs {
 impl Runner {
     /// The same runner whose jobs publish to `events`.
     pub fn with_events(self, events: Events) -> Runner {
-        Runner { hub: events, ..self }
+        Runner {
+            hub: events,
+            ..self
+        }
     }
 
     /// Starts working jobs, on the current tokio runtime.

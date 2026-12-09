@@ -183,6 +183,12 @@ become a trait with the local disk as its first implementation; until then a tra
 only be a generic parameter on everything that uses the store (owner's choice,
 2026-12-08).
 
+The one operation that shows a path is `BlobStore::local_path(&BlobId) -> Option<PathBuf>`
+(`probe-and-metadata`, owner's choice, 2026-12-09): the stored file, for a program
+outside the process, `ffprobe` and later `ffmpeg`, to read; `None` when nothing is stored
+under the ID. The caller only reads it. A backend that is not the local disk would stage a
+temporary copy here and the callers would not change.
+
 ### What the code around the store must hold to
 
 - **The file is stored before the row that names it commits.** An item's version row is
@@ -207,10 +213,18 @@ in the server (`hoard_server::jobs`). A job is enqueued in the same transaction 
 change that needs it, so the two cannot disagree. No whole-library work ever runs inside
 an HTTP request. New kinds of analysis are added as new job kinds.
 
-Job kinds to come, each with its slice: probe a file, extract embedded metadata, make
-derivatives, fetch a URL, apply an image edit, import, export, purge the Trash, reconcile
-the blob store. None is built yet; how a slice adds one:
+Job kinds built: `probe` (below, [Derivatives](#derivatives)). To come, each with its
+slice: make derivatives, fetch a URL, apply an image edit, import, export, purge the
+Trash, reconcile the blob store. How a slice adds one:
 [adding a job kind](#adding-a-job-kind).
+
+- **`probe`** (`hoard_server::probe`, `probe-and-metadata`): one job per new item,
+  enqueued by the commit that makes it, payload `{item, time_zone}`; concurrency 2, the
+  other settings the defaults. It reads every file of the item, sets each version's
+  kind, media type, width, height and duration where they differ, and fills the item's
+  content date, title and artist where they are empty, then publishes `items_changed`
+  with `device: null` when it changed anything. Details under
+  [Derivatives](#derivatives).
 
 - **Enqueuing.** `jobs::enqueue(tx, &job)` inserts the row in the caller's transaction.
   A write that inserts into `jobs` wakes the runner once it commits, through SQLite's
@@ -231,6 +245,11 @@ the blob store. None is built yet; how a slice adds one:
   next one and so on, up to an hour; a job has five attempts unless its kind says
   otherwise. A permanent failure, or the last attempt's, fails it (owner's choice,
   2026-12-08).
+- **What a job is given.** Its context ([`jobs::Context`]) has the database, the blob
+  store (`blobs()`) and the server's event hub (`events()`), which `Jobs::recover` takes
+  from `Server::open`, so a job reads a file through `BlobStore::local_path` and
+  announces its change with `items_changed` and `device: None`. Scheduling does not
+  depend on them.
 - **Progress.** A job reports done-of-total through its context. Progress is published
   to subscribers and not stored: a job that runs again starts over (owner's choice,
   2026-12-08).
@@ -277,13 +296,34 @@ it); priorities and a cap across kinds (issue #42).
   AVIF originals are decoded through dav1d, a C library the build needs
   ([dependencies.md](dependencies.md#facts-to-keep-in-mind)).
 - Video and audio are probed, and poster frames extracted, by spawning `ffprobe` and
-  `ffmpeg`, which have to be installed beside the server. The GNOME runtime has them.
-- Embedded metadata is mapped onto built-in fields by the `probe` job
-  (`probe-and-metadata`): a photo's EXIF in-process with kamadak-exif, everything else
-  from ffprobe's report. A photo's EXIF date without an offset is read in the uploading
-  client's time zone, which the commit names
-  ([decision 0045](../decisions/0045-a-zoneless-date-is-read-in-the-clients-zone.md)).
-  XMP is not read.
+  `ffmpeg`, which have to be installed beside the server and are found on the `PATH`.
+  The GNOME runtime has them. A missing `ffprobe` fails a `probe` job for good, saying
+  so.
+- **Probing, as built** (`probe-and-metadata`). The `probe` job runs `ffprobe -v error
+  -print_format json -show_format -show_streams` on each version's file (60 seconds at
+  most, then a retry); a non-zero exit means the file is not media, which is not a
+  failure: the version stays as committed. From the report:
+  - The first video stream that is not an attached picture gives width and height; with
+    none and an audio stream the file is `audio`; with neither the commit's guess stays.
+    A gif or webp of more than one frame, or an apng, is `animation`; the format
+    `image2`, one ending `_pipe`, or a one-frame gif, apng or webp, is `image`; any other
+    video stream is `video`. Duration, in milliseconds, is the format's, for video,
+    audio and animation. A media type comes from a table of format names (and, for
+    Matroska, codecs: `video/webm` when all are VP8, VP9, AV1, Opus or Vorbis); for a
+    format not in the table the committed one stays.
+  - A photo's EXIF is read in-process with kamadak-exif: `DateTimeOriginal`, else
+    `DateTimeDigitized`, with its offset tag when present, else in the commit's zone
+    (UTC without one) ([decision
+    0045](../decisions/0045-a-zoneless-date-is-read-in-the-clients-zone.md)); an
+    orientation of 5 to 8 swaps the width and height read. Anything else comes from
+    ffprobe's tags, the format's then the first audio stream's, ignoring case: `title`,
+    `artist`, and a date from `creation_time` (RFC 3339) or `date` (`YYYY`, `YYYY-MM-DD`
+    or RFC 3339; without a time it is midnight in the zone). XMP is not read; nor are a
+    photo's title or description, an album, cover art or a video's rotation.
+  - Item-level fields come from the default version of the first page only, and only
+    where empty: a value set by hand, before or after, is never overwritten. The probe
+    does not touch the item's changed date or changed by. Running it again changes
+    nothing.
 
 **Open:** the format of short video previews.
 
@@ -984,8 +1024,9 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   `items::State::places` before and after, which says All when not trashed, the Inbox when
   not trashed and in it, the Trash when trashed; `hidden` is whether the items were
   sensitive both before and after. `PATCH /api/items/{id}` does so now, and so does
-  `POST /api/items` ([Ingest](#ingest)); changes made by jobs (`probe-and-metadata`,
-  `derivatives`, with `device: None`) are their slices'. `PATCH /api/items/{id}/tags` does so too, when it
+  `POST /api/items` ([Ingest](#ingest)); the `probe` job does so with `device: None`, the
+  item's places and its sensitivity as `hidden`, when it changed something; the other
+  job slices (`derivatives`) do the same. `PATCH /api/items/{id}/tags` does so too, when it
   changes the item's tags, and `PATCH /api/items/{id}/fields` when it changes the item's fields, a built-in field's included. The tag tree's own changes (a tag made, renamed, moved,
   aliased or deleted) are not announced yet (issue #68), so a client shows them when it
   next fetches; and a client showing a tag's items reads every `items_changed` as maybe
@@ -1077,9 +1118,12 @@ As built (`ingest-commit`), in `hoard_server::ingest` (the write) and `POST /api
 in `api::items` (the request), in [auth.md](auth.md#the-api)'s rows.
 
 `POST /api/items` (`edit_items`) takes `{"uploads": [...], "tags": [...], "collections":
-[...]}`: the IDs of finished uploads of the caller's, at least one and none twice; tags,
-each an ID (a number) or a name or alias (a string, ignoring case); regular collections
-by ID. `tags` and `collections` may be left out; an unknown field is `invalid_request`.
+[...], "time_zone": "..."}`: the IDs of finished uploads of the caller's, at least one
+and none twice; tags, each an ID (a number) or a name or alias (a string, ignoring
+case); regular collections by ID; the IANA name of the client's time zone, which the
+probe reads a photo's zoneless date in (a name `jiff` does not know is `invalid_request`,
+refused in step 1 before anything is claimed). `tags`, `collections` and `time_zone` may
+be left out; an unknown field is `invalid_request`.
 One commit makes or finds one item; separate items are separate commits. It answers
 `{"outcome", "item"}`:
 
@@ -1103,7 +1147,7 @@ not is ignored).
 The steps, in this order:
 
 1. Parse the IDs (one that does not parse is `not_found`); refuse an empty list or a
-   repeat.
+   repeat, and a `time_zone` that is not a zone name.
 2. **Look before claiming.** Read each upload's row and offset: none, or another user's,
    is `not_found`; past its time `upload_expired`; an offset short of its length
    `upload_incomplete`. Then **check** the tags and collections in one read
@@ -1137,9 +1181,9 @@ new item and places `all` and `inbox`; `existing` and `restored` only when somet
 changed (the item left the Trash, or gained a tag or collection), with the item's places
 before and after; `hidden` publishes nothing.
 
-`ingest::enqueue_jobs(tx, item)` is called in the write that makes an item. It enqueues
-nothing yet: each of the job slices (`probe-and-metadata`, `derivatives`) adds its kind
-and its line there.
+`ingest::enqueue_jobs(tx, item, time_zone)` is called in the write that makes an item,
+and only there: an `existing`, `restored` or `hidden` commit enqueues nothing. It
+enqueues `Probe { item, time_zone }`; `derivatives` adds its kind and its line there.
 
 ## Listening
 
@@ -1370,7 +1414,7 @@ state.database.write(move |tx| tags::add(tx, item, &tag)).await?;
 ```rust
 state.database.write(move |tx| {
     let item = items::create(tx, &upload)?;
-    jobs::enqueue(tx, &Probe { item })?;
+    jobs::enqueue(tx, &Probe { item, time_zone: None })?;
     Ok(item)
 }).await?;
 ```

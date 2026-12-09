@@ -159,6 +159,13 @@ version, and an item's are those of the default version of its first page; size 
 the blob's; page count is counted. Every field a person or the file supplies may be
 empty, and none is needed to add an item: not every library looks the same.
 
+The `probe` job fills what a file supplies (`probe-and-metadata`, 2026-12-09): each
+version's kind, media type, width, height and duration, and the item's content date,
+title and artist from the embedded metadata of its first page's default version. It
+fills a field only while it is empty, so a value set by hand is never overwritten, and it
+leaves the changed date and changed by alone: reading a file is not an edit. Description,
+source URL and rating are never filled from a file.
+
 **Keys of the built-in fields** (owner's choice, 2026-12-09,
 [decision 0041](../decisions/0041-a-custom-date-is-a-moment.md)): `title`, `description`,
 `artist`, `source` (the source URL), `rating`, `date` (the content date), `added`,

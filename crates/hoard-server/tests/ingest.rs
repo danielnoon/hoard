@@ -484,6 +484,12 @@ async fn bytes_held_only_by_an_item_the_caller_does_not_see_are_reported_hidden(
     assert_eq!(reply.status, 204, "{reply:?}");
     let changed = "SELECT changed_at FROM items";
     let before = server.sql_integer(changed).await;
+    // The probe of the new item has finished, so its notices are not mistaken for the
+    // commit's.
+    while server.sql_integer("SELECT count(*) FROM jobs").await > 0 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    tokio::time::sleep(SETTLE).await;
 
     let upload = editor.upload(b"secret", &[]).await;
     let mut published = server.hub().subscribe(None);
@@ -647,6 +653,27 @@ async fn a_commit_is_refused_without_consuming_anything() {
     assert_eq!(count(&server, "items").await, 0);
 }
 
+/// The next event that is not about a job: the probe of a new item runs meanwhile.
+async fn change(stream: &mut support::EventStream) -> Value {
+    loop {
+        let event = stream.data().await;
+        if event["type"] != "job" {
+            return event;
+        }
+    }
+}
+
+/// Panics if an event that is not about a job arrives within `SETTLE`.
+async fn no_change(stream: &mut support::EventStream) {
+    let _ = tokio::time::timeout(SETTLE, async {
+        loop {
+            let event = stream.data().await;
+            assert_eq!(event["type"], "job", "the stream was not quiet");
+        }
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn each_change_is_told_to_the_event_streams() {
     let server = TestServer::start().await;
@@ -656,13 +683,13 @@ async fn each_change_is_told_to_the_event_streams() {
     let changed = |id: &str, places: &[&str]| json!({"type": "items_changed", "items": [id], "places": places, "device": device});
 
     let item = added(&owner, b"watched").await;
-    assert_eq!(stream.data().await, changed(&item, &["all", "inbox"]));
+    assert_eq!(change(&mut stream).await, changed(&item, &["all", "inbox"]));
 
     // Found again with nothing to apply: nothing changed, nothing told.
     let upload = owner.upload(b"watched", &[]).await;
     let reply = owner.commit(json!({"uploads": [upload]})).await;
     assert_eq!(outcome(&reply), "existing");
-    stream.quiet_for(SETTLE).await;
+    no_change(&mut stream).await;
 
     // With a tag: told, with the places before and after.
     let upload = owner.upload(b"watched", &[]).await;
@@ -670,7 +697,7 @@ async fn each_change_is_told_to_the_event_streams() {
         .commit(json!({"uploads": [upload], "tags": ["Cats"]}))
         .await;
     assert_eq!(outcome(&reply), "existing");
-    assert_eq!(stream.data().await, changed(&item, &["all", "inbox"]));
+    assert_eq!(change(&mut stream).await, changed(&item, &["all", "inbox"]));
 
     // Restored from the Trash.
     let trashed = owner
@@ -682,14 +709,14 @@ async fn each_change_is_told_to_the_event_streams() {
         .await;
     assert_eq!(trashed.status, 204);
     assert_eq!(
-        stream.data().await,
+        change(&mut stream).await,
         changed(&item, &["all", "inbox", "trash"])
     );
     let upload = owner.upload(b"watched", &[]).await;
     let reply = owner.commit(json!({"uploads": [upload]})).await;
     assert_eq!(outcome(&reply), "restored");
     assert_eq!(
-        stream.data().await,
+        change(&mut stream).await,
         changed(&item, &["all", "inbox", "trash"])
     );
 }

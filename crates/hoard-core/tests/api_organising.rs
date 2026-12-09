@@ -164,6 +164,7 @@ async fn uploads_are_committed_into_an_item_and_found_again() {
             uploads: vec![upload],
             tags: vec![TagChoice::Name("Cats".into())],
             collections: vec![],
+            time_zone: None,
         })
         .await
         .unwrap();

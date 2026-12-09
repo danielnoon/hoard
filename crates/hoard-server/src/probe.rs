@@ -328,7 +328,10 @@ pub fn facts(report: &Report) -> Facts {
         None if has_audio => Kind::Audio,
         None => return Facts::default(),
     };
-    let positive = |size: Option<i64>| size.and_then(|size| u32::try_from(size).ok()).filter(|&n| n > 0);
+    let positive = |size: Option<i64>| {
+        size.and_then(|size| u32::try_from(size).ok())
+            .filter(|&n| n > 0)
+    };
     let duration_ms = report
         .format
         .duration
@@ -341,7 +344,11 @@ pub fn facts(report: &Report) -> Facts {
         media_type: media_type(report, kind),
         width: video.and_then(|stream| positive(stream.width)),
         height: video.and_then(|stream| positive(stream.height)),
-        duration_ms: if kind == Kind::Image { None } else { duration_ms },
+        duration_ms: if kind == Kind::Image {
+            None
+        } else {
+            duration_ms
+        },
     }
 }
 
@@ -386,7 +393,11 @@ fn media_type(report: &Report, kind: Kind) -> Option<&'static str> {
                     Some("vp8" | "vp9" | "av1" | "opus" | "vorbis")
                 )
             });
-        return Some(if web { "video/webm" } else { "video/x-matroska" });
+        return Some(if web {
+            "video/webm"
+        } else {
+            "video/x-matroska"
+        });
     }
     Some(match format {
         "png_pipe" => "image/png",
@@ -630,7 +641,10 @@ mod tests {
             facts(&report).media_type
         };
         assert_eq!(of("matroska,webm", &["vp9", "opus"]), Some("video/webm"));
-        assert_eq!(of("matroska,webm", &["h264", "aac"]), Some("video/x-matroska"));
+        assert_eq!(
+            of("matroska,webm", &["h264", "aac"]),
+            Some("video/x-matroska")
+        );
         assert_eq!(of("ogg", &["vorbis"]), Some("audio/ogg"));
         assert_eq!(of("mov,mp4,m4a,3gp,3g2,mj2", &["aac"]), Some("audio/mp4"));
         assert_eq!(of("avi", &["mpeg4"]), None);
@@ -725,7 +739,10 @@ mod tests {
             exif_date(&zoneless, &zone("Europe/Berlin")),
             Some(1_623_751_200_000)
         );
-        assert_eq!(exif_date(&zoneless, &TimeZone::UTC), Some(1_623_758_400_000));
+        assert_eq!(
+            exif_date(&zoneless, &TimeZone::UTC),
+            Some(1_623_758_400_000)
+        );
         let offset = exif_with(vec![
             (exif::Tag::DateTimeOriginal, ascii("2021:06:15 12:00:00")),
             (exif::Tag::OffsetTimeOriginal, ascii("-05:00")),
@@ -738,7 +755,10 @@ mod tests {
             exif::Tag::DateTimeDigitized,
             ascii("2021:06:15 12:00:00"),
         )]);
-        assert_eq!(exif_date(&digitized, &TimeZone::UTC), Some(1_623_758_400_000));
+        assert_eq!(
+            exif_date(&digitized, &TimeZone::UTC),
+            Some(1_623_758_400_000)
+        );
         let blank = exif_with(vec![(
             exif::Tag::DateTimeOriginal,
             ascii("    :  :     :  :  "),
@@ -755,7 +775,10 @@ mod tests {
         assert!(!swaps_axes(9));
         let turned = exif_with(vec![(exif::Tag::Orientation, exif::Value::Short(vec![6]))]);
         assert_eq!(exif_orientation(&turned), Some(6));
-        let undated = exif_with(vec![(exif::Tag::DateTimeOriginal, ascii("2021:06:15 12:00:00"))]);
+        let undated = exif_with(vec![(
+            exif::Tag::DateTimeOriginal,
+            ascii("2021:06:15 12:00:00"),
+        )]);
         assert_eq!(exif_orientation(&undated), None);
     }
 
@@ -772,8 +795,13 @@ mod tests {
     async fn a_file_ffprobe_cannot_read_is_not_media() {
         let scratch = crate::scratch::Scratch::new();
         let path = scratch.path().join("noise");
-        std::fs::write(&path, (0..4000u32).map(|n| (n * 7919 % 251) as u8).collect::<Vec<_>>())
-            .unwrap();
+        std::fs::write(
+            &path,
+            (0..4000u32)
+                .map(|n| (n * 7919 % 251) as u8)
+                .collect::<Vec<_>>(),
+        )
+        .unwrap();
         assert!(ffprobe(&path).await.unwrap().is_none());
     }
 }

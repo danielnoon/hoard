@@ -108,9 +108,14 @@ impl Server {
             .expect("opening the blob store does not panic")
             .map_err(StartError::Blobs)?;
         let events = Events::new();
-        let jobs = Jobs::recover(database.clone(), jobs::kinds(), blobs.clone(), events.clone())
-            .await
-            .map_err(in_database)?;
+        let jobs = Jobs::recover(
+            database.clone(),
+            jobs::kinds(),
+            blobs.clone(),
+            events.clone(),
+        )
+        .await
+        .map_err(in_database)?;
         let uploads = Uploads::open(library.root()).map_err(StartError::Uploads)?;
         if let Err(error) = uploads.sweep(&database, accounts::now()).await {
             tracing::warn!("could not sweep the expired uploads: {error}");

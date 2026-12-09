@@ -176,6 +176,9 @@ The orchestrator's, for the owner to approve with this plan:
 
 Approved by the owner, 2026-12-09, with the orchestrator's choices above as written.
 
+Built, 2026-12-09: all nine plan steps; `cargo xtask check` passes. Awaiting the
+orchestrator's check and review.
+
 ## Next step
 
-The implementer starts at plan step 1.
+The orchestrator checks and reviews, then closes the slice.

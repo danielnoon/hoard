@@ -3338,6 +3338,13 @@
             },
             "description": "Tags to put on the item, by ID or by name or alias, ignoring case. A name no tag\nhas makes a tag at the root, which also needs `create_tags_and_collections`."
           },
+          "time_zone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The IANA name of the zone the client is in, such as `Europe/Berlin`. A photo's\ndate that carries no zone is read in it, as of the date itself. Without it, such a\ndate is read as UTC. A name the server does not know is `invalid_request`."
+          },
           "uploads": {
             "type": "array",
             "items": {

@@ -374,9 +374,11 @@ pub fn enqueue_jobs(
 
 /// Whether `name` is a time zone the server knows, as the commit's `time_zone` must be.
 pub fn check_time_zone(name: &str) -> Result<(), Error> {
-    jiff::tz::TimeZone::get(name)
-        .map(drop)
-        .map_err(|_| Error::Invalid(format!("`{name}` is not a time zone name this server knows")))
+    jiff::tz::TimeZone::get(name).map(drop).map_err(|_| {
+        Error::Invalid(format!(
+            "`{name}` is not a time zone name this server knows"
+        ))
+    })
 }
 
 #[cfg(test)]

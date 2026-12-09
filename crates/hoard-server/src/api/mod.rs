@@ -7,6 +7,7 @@
 mod error;
 mod server_info;
 
+use crate::db::Database;
 use axum::Router;
 use axum::http::{Method, Uri};
 use hoard_api::ErrorCode;
@@ -19,19 +20,26 @@ pub use error::ApiFailure;
 /// Every path of the API starts with this.
 pub const PREFIX: &str = "/api";
 
+/// What every handler shares, taken with axum's `State<AppState>`.
+#[derive(Clone, Debug)]
+pub struct AppState {
+    pub database: Database,
+}
+
 /// Every endpoint, with its OpenAPI entry, under [`PREFIX`].
-fn routes() -> OpenApiRouter {
+fn routes() -> OpenApiRouter<AppState> {
     let api = OpenApiRouter::new().routes(routes!(server_info::server_info));
     OpenApiRouter::with_openapi(document_base()).nest(PREFIX, api)
 }
 
 /// The router the server serves. A request no route takes gets the error shape too.
-pub fn router() -> Router {
+pub fn router(state: AppState) -> Router {
     routes()
         .split_for_parts()
         .0
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
+        .with_state(state)
 }
 
 async fn not_found(uri: Uri) -> ApiFailure {

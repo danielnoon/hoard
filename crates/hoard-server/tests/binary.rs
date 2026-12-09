@@ -74,6 +74,21 @@ fn terminate(running: Running) -> Output {
     running.stop_with("TERM")
 }
 
+/// The library's ID as the start log line gives it.
+fn logged_library_id(log: &str) -> &str {
+    let start = log
+        .find("library_id=")
+        .unwrap_or_else(|| panic!("no library_id in the log: {log}"))
+        + "library_id=".len();
+    &log[start..start + 32]
+}
+
+/// The library's identity as its database holds it.
+fn stored_identity(library: &Path) -> hoard_server::library::Identity {
+    let database = rusqlite::Connection::open(library.join("hoard.db")).unwrap();
+    hoard_server::library::identity(&database).unwrap()
+}
+
 #[tokio::test]
 async fn serves_a_new_library_and_stops_cleanly_on_sigterm() {
     let scratch = Scratch::new();
@@ -91,6 +106,11 @@ async fn serves_a_new_library_and_stops_cleanly_on_sigterm() {
     assert!(output.status.success(), "{}: {log}", output.status);
     assert!(!socket.exists(), "the socket outlived the server");
     assert!(log.contains(&socket.display().to_string()), "{log}");
+    assert_eq!(logged_library_id(&log), stored_identity(&library).id);
+    assert!(
+        !library.join("hoard.db-wal").exists(),
+        "the database was not closed before the server exited"
+    );
 }
 
 #[tokio::test]
@@ -115,12 +135,40 @@ async fn a_killed_server_is_replaced_by_the_next_start() {
     let output = first.stop_with("KILL");
     assert!(!output.status.success());
     assert!(socket.exists(), "a killed server leaves its socket behind");
+    let first_id = logged_library_id(&String::from_utf8_lossy(&output.stderr)).to_owned();
 
     let mut second = serve(&["--library".as_ref(), library.as_ref()]);
     wait_until_listening(&mut second, &socket);
     let reply = support::request(&socket, hyper::Method::GET, "/api/server-info").await;
     assert_eq!(reply.status, 200);
-    assert!(terminate(second).status.success());
+    let output = terminate(second);
+    assert!(output.status.success());
+    // The database came through the kill: the same library, not a new one.
+    assert_eq!(
+        logged_library_id(&String::from_utf8_lossy(&output.stderr)),
+        first_id
+    );
+}
+
+#[test]
+fn a_library_from_a_newer_hoard_is_refused() {
+    let scratch = Scratch::new();
+    let library = scratch.path().join("library");
+    std::fs::create_dir(&library).unwrap();
+    rusqlite::Connection::open(library.join("hoard.db"))
+        .unwrap()
+        .pragma_update(None, "user_version", 9999)
+        .unwrap();
+    let output = Command::new(BINARY)
+        .arg("serve")
+        .arg("--library")
+        .arg(&library)
+        .output()
+        .unwrap();
+    let log = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{log}");
+    assert!(log.contains("newer Hoard"), "{log}");
+    assert!(!library.join("server.sock").exists());
 }
 
 #[tokio::test]

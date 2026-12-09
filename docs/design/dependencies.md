@@ -2,8 +2,8 @@
 
 Which library fills which slot, and why. Versions were checked against crates.io,
 Maven and upstream repositories on **2026-12-06**, and those the Android build,
-`hoard-core` and the server skeleton use on **2026-12-08**; re-check before adding each one,
-since this is a record of a decision and not a lock file.
+`hoard-core`, the server skeleton and the database use on **2026-12-08**; re-check
+before adding each one, since this is a record of a decision and not a lock file.
 
 The project is MIT/Apache-2.0. A dependency under GPL or AGPL is not acceptable. LGPL is
 acceptable only when dynamically linked or run as a separate program.
@@ -22,8 +22,9 @@ before it is added.
 | Command line | clap (derive) | 4.6.10 | Owner's choice, 2026-12-08: the parser xtask already uses, for `serve`, `openapi` and the commands to come |
 | Logging | tracing, tracing-subscriber (`fmt`, no default features) | 0.1.44, 0.3.23 | Owner's choice, 2026-12-08: spans for following a request or a job through async code later. To standard error |
 | Tests: HTTP client | hyper (`client`, `http1`), hyper-util, http-body-util; dev-dependencies | 1.13.1, 0.1.21, 0.1.5 | Owner's choice, 2026-12-08. Tests speak HTTP over the real socket; all three were already in the tree through axum. All MIT |
-| SQLite | rusqlite (bundled) | 0.43.0 | Bundles SQLite with FTS5; direct control; queries are dynamic so compile-time-checked macros add little |
-| Migrations | rusqlite_migration | 2.9.0 | Pairs with rusqlite |
+| SQLite | rusqlite, with its default features and `bundled` | 0.43.0 (SQLite 3.54.1) | Owner's choice, 2026-12-08. Compiles SQLite in, with FTS5, JSON and STRICT tables, so neither its version nor its features depend on the host; direct control; queries are built at runtime, so compile-time-checked macros add little. rusqlite and libsqlite3-sys are MIT, SQLite itself public domain. In `hoard-server` since `database` |
+| Database pool | Own: one writer, a fixed set of read-only readers, run on tokio's blocking threads | | Owner's choice, 2026-12-08 ([decision 0028](../decisions/0028-own-pool-and-migration-runner.md)): the pool crates each require one rusqlite version, and the writer-and-readers shape is narrower than theirs ([server.md](server.md#database-access)) |
+| Migrations | Own runner on `PRAGMA user_version` | | Owner's choice, 2026-12-08 ([decision 0028](../decisions/0028-own-pool-and-migration-runner.md)), over rusqlite_migration, named here on 2026-12-06 |
 | Jobs | Own table and workers | | Enqueue in the same transaction as the change; the one mature crate needs sqlx |
 | Still images | image, fast_image_resize, jxl-oxide | 0.25.10, 6.2.0, 0.12.6 | Mostly pure Rust, easy to build everywhere |
 | AVIF decode | dav1d through the image crate | | Needs the C library |
@@ -124,6 +125,10 @@ the hygiene pass checks against upstream:
 | Linking ffmpeg libraries | Binding crate is maintenance-only; makes the binary LGPL or GPL |
 | GTK's built-in video widget | No way to add request headers; meant for previews |
 | Turso (Rust SQLite rewrite) | Pre-1.0; no FTS5 |
+| sqlx 0.9.1 for SQLite | Many more crates; its checked-query macros need a database or saved query data at build time, and Hoard's queries are mostly built at runtime (2026-12-08) |
+| rusqlite over the system's SQLite | FTS5 and the SQLite version would depend on the host or the Flatpak runtime (2026-12-08) |
+| rusqlite_migration 2.9.0; refinery 0.10.0 | The first requires one rusqlite version, refuses an empty list and brings down migrations Hoard does not use; the second keeps a history table for several databases. See [decision 0028](../decisions/0028-own-pool-and-migration-runner.md) (2026-12-08) |
+| deadpool-sqlite 0.15.0; r2d2_sqlite 0.38.0 with r2d2 0.8.10; tokio-rusqlite 0.10.0 | Each requires one rusqlite version. deadpool-sqlite would be two pools, one sized 1; r2d2 is blocking and was last released in 2022; tokio-rusqlite is one connection per thread, balanced by hand. See [decision 0028](../decisions/0028-own-pool-and-migration-runner.md) (2026-12-08) |
 | apalis | Its SQLite backend needs sqlx |
 | reqwest-eventsource | Pinned to reqwest 0.12, idle since 2024 |
 | hyper 1.13.1 and hyper-util 0.1.21 directly, for the desktop's HTTP | Fewer crates, but redirects, URL handling and connection management would be Hoard's own code (2026-12-08) |
@@ -171,7 +176,14 @@ the hygiene pass checks against upstream:
   brings `target-lexicon`, under `Apache-2.0 WITH LLVM-exception`, allowed too.
   `unicode-ident`, reached through clap's derive macros, is under Unicode-3.0, the
   fifth licence on the list. BSD-3-Clause, for axum's router `matchit`, is the sixth
+  (2026-12-08). Zlib, for `foldhash`, which rusqlite's default `cache` feature brings
+  through hashlink and hashbrown, is the seventh: the owner chose to allow it and keep
+  rusqlite's prepared-statement cache, over turning rusqlite's default features off
   (2026-12-08).
+- rusqlite's `bundled` feature compiles SQLite's C source, so a C compiler is needed
+  wherever the server is built; the dev container, CI's runner and the Flatpak SDK have
+  one. Its build turns on foreign keys by default (`SQLITE_DEFAULT_FOREIGN_KEYS=1`);
+  the server sets the pragma anyway. Seen 2026-12-08.
 - Play requires 16 KB page-size compliance for native libraries from February 2027.
 - `rustls-platform-verifier` on Android needs a Kotlin helper and a one-time init. This
   applies only if the core ever uses reqwest on Android.

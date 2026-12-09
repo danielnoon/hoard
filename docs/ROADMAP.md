@@ -78,7 +78,7 @@ else changes in this list.
   answers a server-info request over the local socket; `hoard-api` holds the types, the
   one error shape and the checked-in OpenAPI document the check command keeps current.
   It sets the patterns every later server slice follows. Takes issue #1.
-- [ ] `database` (large; after `server-skeleton`): SQLite in WAL mode behind one writer
+- [x] `database` (large; after `server-skeleton`): SQLite in WAL mode behind one writer
   and a pool of readers, with numbered migrations.
 - [ ] `jobs` (large; after `database`): a jobs table whose rows are enqueued in the
   caller's transaction and worked by async tasks, with retries, progress and recovery

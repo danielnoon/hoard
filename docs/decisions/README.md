@@ -69,3 +69,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0025](0025-an-empty-quoted-tag-is-dropped.md) | An empty quoted tag is dropped from a query, not refused | Accepted |
 | [0026](0026-advisories-read-in-the-hygiene-pass.md) | Advisories are read in the hygiene pass, not checked on every pull request | Accepted |
 | [0027](0027-large-work-runs-on-opus.md) | Large slices run on Opus; Fable is for design, pivots and reviewing large work | Accepted |
+| [0028](0028-own-pool-and-migration-runner.md) | The database's pool and migration runner are Hoard's own code | Accepted |

@@ -14,6 +14,7 @@ mod users;
 
 use std::sync::Arc;
 
+use crate::blobs::BlobStore;
 use crate::db::Database;
 use axum::Router;
 use axum::http::{Method, Uri};
@@ -33,6 +34,7 @@ pub const PREFIX: &str = "/api";
 #[derive(Clone, Debug)]
 pub struct AppState {
     pub database: Database,
+    pub blobs: BlobStore,
 }
 
 /// Every endpoint, with its OpenAPI entry, under [`PREFIX`].
@@ -181,6 +183,7 @@ mod tests {
             OpenApiRouter::new().nest(PREFIX, routes),
             AppState {
                 database: database.clone(),
+                blobs: crate::blobs::BlobStore::open(scratch.path()).unwrap(),
             },
         );
         for peer in [Peer::Local, Peer::Network] {

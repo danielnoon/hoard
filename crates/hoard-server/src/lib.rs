@@ -4,6 +4,7 @@
 pub mod accounts;
 pub mod api;
 pub mod auth;
+pub mod blobs;
 pub mod db;
 pub mod jobs;
 pub mod library;
@@ -19,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use api::AppState;
+use blobs::BlobStore;
 use db::{Database, OpenError};
 use jobs::{Jobs, Runner};
 use library::{Identity, Library, LibraryError};
@@ -44,6 +46,7 @@ pub struct Server {
     // released, so a server that takes the lock next never finds this one's socket still
     // answering or its connections still open.
     listener: LocalListener,
+    blobs: BlobStore,
     jobs: Runner,
     database: Database,
     identity: Identity,
@@ -51,8 +54,8 @@ pub struct Server {
 }
 
 impl Server {
-    /// Opens the library, its database (applying any pending migrations) and its local
-    /// socket. Once this returns, connections to the socket wait for [`Server::run`].
+    /// Opens the library, its database (applying any pending migrations), its blob store
+    /// and its local socket. Once this returns, connections to the socket wait for [`Server::run`].
     pub async fn open(options: &ServeOptions) -> Result<Server, StartError> {
         let library = Library::open(&options.library).map_err(StartError::Library)?;
         let path = library.database();
@@ -73,6 +76,12 @@ impl Server {
         let jobs = Jobs::recover(database.clone(), jobs::kinds())
             .await
             .map_err(in_database)?;
+        // After the lock, which is what makes clearing the store's half-written files safe.
+        let root = library.root().to_owned();
+        let blobs = tokio::task::spawn_blocking(move || BlobStore::open(&root))
+            .await
+            .expect("opening the blob store does not panic")
+            .map_err(StartError::Blobs)?;
         let socket = match &options.socket {
             Some(socket) => socket.clone(),
             None => library.default_socket(),
@@ -80,6 +89,7 @@ impl Server {
         let listener = LocalListener::bind(&socket).map_err(StartError::Endpoint)?;
         Ok(Server {
             listener,
+            blobs,
             jobs,
             database,
             identity,
@@ -105,6 +115,7 @@ impl Server {
     pub fn state(&self) -> AppState {
         AppState {
             database: self.database.clone(),
+            blobs: self.blobs.clone(),
         }
     }
 
@@ -123,6 +134,7 @@ impl Server {
     ) -> io::Result<()> {
         let Server {
             listener,
+            blobs,
             jobs,
             database,
             identity: _,
@@ -131,6 +143,7 @@ impl Server {
         let jobs = jobs.start();
         let router = api::router(AppState {
             database: database.clone(),
+            blobs,
         });
         let (stopping, stopped) = tokio::sync::watch::channel(false);
         let stopping = std::sync::Arc::new(stopping);
@@ -195,6 +208,7 @@ impl Server {
 pub enum StartError {
     Library(LibraryError),
     Database(OpenError),
+    Blobs(blobs::OpenError),
     Endpoint(EndpointError),
 }
 
@@ -203,6 +217,7 @@ impl fmt::Display for StartError {
         match self {
             StartError::Library(error) => error.fmt(f),
             StartError::Database(error) => error.fmt(f),
+            StartError::Blobs(error) => error.fmt(f),
             StartError::Endpoint(error) => error.fmt(f),
         }
     }
@@ -213,6 +228,7 @@ impl std::error::Error for StartError {
         match self {
             StartError::Library(error) => error.source(),
             StartError::Database(error) => error.source(),
+            StartError::Blobs(error) => error.source(),
             StartError::Endpoint(error) => error.source(),
         }
     }

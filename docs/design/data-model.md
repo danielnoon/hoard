@@ -124,8 +124,8 @@ included.
 
 Each item records who added it and when, and who last changed it and when. When a user
 is removed, the items they added or last changed keep the times and name nobody
-(owner's choice, 2026-12-09). There is no change log. Undo is a short-lived client-side action that reverses the last operation,
-including a bulk one.
+(owner's choice, 2026-12-09). There is no change log. Undo is a short-lived client-side
+action that reverses the last operation, including a bulk one.
 
 ## Users and devices
 

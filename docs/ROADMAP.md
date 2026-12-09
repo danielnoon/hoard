@@ -85,7 +85,7 @@ each in its own session; how many run at once is the owner's call.
   Devices among them
   ([decision 0024](decisions/0024-gnome-m2-gains-search-and-sharing.md)). Takes issue
   #18 as input.
-- [ ] `design-android` (extra large; after `design-interaction-model`): the basic
+- [x] `design-android` (extra large; after `design-interaction-model`): the basic
   Android app's screens and flows are approved, with mockups. Takes issue #14 as input.
 
 ### Server

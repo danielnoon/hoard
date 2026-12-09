@@ -47,8 +47,7 @@ view-model or app code with no approved design behind it stops and says so.
 ## Open questions
 
 Resolve each in the slice named, by asking the owner. Slices of M1 are named as the
-[roadmap](../ROADMAP.md#m1-server-and-core) names them. The first row is resolved by the
-design slices and by no other slice.
+[roadmap](../ROADMAP.md#m1-server-and-core) names them.
 
 | Question | Where it blocks |
 |---|---|

@@ -60,7 +60,6 @@ design slices and by no other slice.
 | How sorting is given (proposed: outside the query text) | `query-parser` ([search-and-viewing.md](search-and-viewing.md#query-language)) |
 | Query keys, named to agree with the fields `item-model` fixes | `search-execution` ([search-and-viewing.md](search-and-viewing.md#query-language)) |
 | Which interfaces the listener binds when sharing; how a standalone server is told to listen | `pairing` ([server.md](server.md#listening), issue #7) |
-| The HTTP trait's timeouts, redirects and retries; how a streamed response ends | `core-http-trait` ([core.md](core.md#not-settled-by-the-spike), issue #15) |
 | What a core task that panics becomes for its caller; what a listener method that throws does to the core's task | `core-api-client`, the first to export an async function, and `core-events`, the first with a listener; a throwing listener is seen from Kotlin in M2 ([core.md](core.md#not-settled-by-the-spike), issue #15) |
 | Add-by-URL fetch limits (size, private addresses) | URL ingest, M3 ([server.md](server.md#ingest)) |
 | Keeping the Flatpak SDK's Rust compatible with the pinned toolchain; whether the CI image is pinned by digest | GNOME packaging, M2 ([tooling.md](tooling.md#flatpak), [dependencies.md](dependencies.md#tooling)) |

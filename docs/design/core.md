@@ -82,71 +82,234 @@ names the Kotlin package. The release profile does not strip
 ([android.md](android.md#building-the-core-in) says why). The exported surface so far is
 one function, `core_version()`, which the app shows to prove the path end to end.
 
-The shapes below are the ones the `spike-android-bindings` spike ran on the owner's
-phone (Pixel 11 Pro, Android 17, UniFFI 0.33.0, 2026-12-07), simplified. They fix the
-form; the exact fields and methods are written by the slice that builds the real trait.
-What the phone did not exercise is listed [at the end](#not-settled-by-the-spike). How
-the library gets into the app is in [android.md](android.md#building-the-core-in).
+The HTTP trait below is the one in `hoard-core`, in its module `http`. The other shapes
+are the ones the `spike-android-bindings` spike ran on the owner's phone (Pixel 11 Pro,
+Android 17, UniFFI 0.33.0, 2026-12-07), simplified: they fix the form, and the slice
+that builds each writes its exact fields and methods. What the phone did not exercise
+is listed [at the end](#not-settled-by-the-spike). How the library gets into the app is
+in [android.md](android.md#building-the-core-in).
 
 ### The HTTP trait
 
 ```rust
-#[uniffi::export(foreign)]
+#[uniffi::export(rust, foreign)]
 #[async_trait::async_trait]
 pub trait HttpClient: Send + Sync {
-    /// A whole request and a whole response in memory. Upload chunks use this.
-    async fn send(&self, request: HttpRequest) -> Result<HttpResponse, HttpError>;
+    /// The whole exchange within `timeout`; the whole response in memory.
+    async fn send(&self, request: HttpRequest, timeout: Duration)
+        -> Result<HttpResponse, HttpError>;
     /// Returns once the response head has arrived. The core pulls the body.
-    async fn open(&self, request: HttpRequest) -> Result<OpenResponse, HttpError>;
+    async fn open(&self, request: HttpRequest, timeouts: StreamTimeouts)
+        -> Result<OpenResponse, HttpError>;
 }
 
-#[derive(uniffi::Record)]
-pub struct OpenResponse {
-    pub head: HttpResponseHead,
-    pub body: Arc<dyn ResponseBody>,
+pub struct HttpRequest {            // uniffi::Record, as are the other structs
+    pub method: HttpMethod,         // Get, Head, Post, Put, Patch, Delete
+    pub url: String,
+    pub headers: Vec<HttpHeader>,   // { name, value }, in order, repeats kept
+    pub body: Vec<u8>,              // empty: no body
 }
+pub struct StreamTimeouts { pub head: Duration, pub idle: Duration }
+pub struct HttpResponseHead { pub status: u16, pub headers: Vec<HttpHeader> }
+pub struct HttpResponse { pub head: HttpResponseHead, pub body: Vec<u8> }
+pub struct OpenResponse { pub head: HttpResponseHead, pub body: Arc<dyn ResponseBody> }
 
-#[uniffi::export(foreign)]
+#[uniffi::export(rust, foreign)]
 #[async_trait::async_trait]
 pub trait ResponseBody: Send + Sync {
-    /// The next chunk, or `None` at the end of the body.
+    /// The next chunk, never empty, or `None` once the server has completed the body.
     async fn next_chunk(&self) -> Result<Option<Vec<u8>>, HttpError>;
-    /// The core calls this when it stops reading, finished or not.
+    /// The core calls this when it stops reading, finished or not. Never blocks.
     fn release(&self);
 }
 
-#[derive(Debug, uniffi::Error)] // and `Display` and `std::error::Error`
+#[derive(Debug, Clone, uniffi::Error)] // and `Display` and `std::error::Error`
 pub enum HttpError {
-    /// No connection: refused, unreachable, or the name did not resolve.
+    /// No connection was made: refused, unreachable, the name did not resolve, or TLS
+    /// failed. Nothing reached the server.
     Connect { detail: String },
+    /// A time limit the core set passed.
     Timeout { detail: String },
-    /// The request was cancelled, or its body was released while being read.
+    /// The body was released while a read was waiting.
     Cancelled,
+    /// The connection failed after it was made: the server may have acted on the request.
+    ConnectionLost { detail: String },
     /// A response arrived that the core cannot use. Raised by the core, not the platform.
     Protocol { detail: String },
-    /// Anything the platform did not classify.
+    /// Anything the platform did not classify, a request it could not form included.
     Unexpected { detail: String },
 }
 ```
 
-- A status such as 404 is a response, not an error. The platform raises `Connect`,
-  `Timeout`, `Cancelled` and `Unexpected`; the core raises `Protocol` itself and shares
-  the type.
-- Which platform failure becomes which `HttpError` is part of the contract. The Kotlin
-  implementation does that mapping in one place
-  ([android.md](android.md#the-http-trait-in-kotlin)).
+`rust, foreign` lets both Rust and Kotlin implement a trait (`foreign` alone admits
+only Kotlin; `with_foreign` is its deprecated spelling). `Duration` is a
+`java.time.Duration` in Kotlin.
+
+#### The contract
+
+Both implementations follow it, and [the contract suite](#the-contract-suite) checks
+each point. The owner settled the time limits, redirects, retries, the end of a stream
+and cancellation on 2026-12-08
+([decision 0021](../decisions/0021-the-http-contract.md)).
+
+**Requests and responses.**
+
+- A status such as 404 or 302 is a response, not an error.
+- The request's method, headers and body reach the server as given; header names
+  compare without regard to case, and a repeated name keeps its values' order. The
+  platform owns
+  `host`, `content-length`, `transfer-encoding` and `connection`; the core does not set
+  them. The platform may add others, such as `user-agent` and `accept-encoding`.
+- A content encoding the platform asked for is decoded before the core sees the body;
+  one it did not ask for is passed through.
+- Response header names arrive in lower case, and the values of a repeated name in the
+  order received. Different names may arrive in any order (reqwest groups them by
+  name).
+
+**Time limits.** The core sets them on every call; no platform default applies.
+
+- `send` finishes within `timeout`, counted from the call to the last byte of the body,
+  connecting and the request's body included, or fails with `Timeout`.
+- `open` returns the head within `timeouts.head`, counted from the call, or fails with
+  `Timeout`.
+- Each `next_chunk` call fails with `Timeout` when no byte of the body arrives for
+  `timeouts.idle` while it waits. Bytes that arrived while the core was not reading are
+  returned at once. A quiet event stream therefore lives as long as the server's
+  keep-alives arrive within `idle`; the slice that reads the stream picks the numbers.
+- Connecting is limited to 10 seconds on both platforms, inside the call's own limit.
+  A connect that times out is `Timeout`.
+
+**Redirects and retries.**
+
+- A 3xx is returned as a response; the platform never follows it.
+- The platform sends a request at most once. The one exception is a request it knows
+  was never written, such as one whose pooled connection was found closed before use.
+  Every other retry, and every reconnect of a stream, is the core's.
+
+**How a response ends.**
+
+- `next_chunk` returns `None` only when the server completed the body by its framing:
+  its `content-length` reached, or the last chunk of a chunked body. A body that ends
+  any other way fails with `ConnectionLost` once the chunks that arrived are returned.
+- `send` never returns a shortened body: it fails with `ConnectionLost` instead.
+- After `next_chunk` returns `None` or an error, the core does not call it again.
+- A body delimited only by the connection closing cannot be told from a lost one, so
+  its end is `None`. Hoard's server always frames its bodies.
+
+**Cancelling.**
+
+- The core cancels `send` or `open` by dropping its future, at any stage: connecting,
+  writing, waiting for the head, or reading `send`'s body. The platform abandons the
+  exchange and closes the connection, so the server sees it close promptly (the suite
+  allows two seconds).
+- A call that ends in `Timeout` abandons the exchange and closes its connection, as a
+  cancelled one does; so does a `next_chunk` that ends in `Timeout`, before any
+  `release`. After `open` times out no body exists to release, so this is the only
+  thing that closes it.
+- `release` never blocks and may be called more than once. It closes the connection if
+  the body is unfinished, and a `next_chunk` waiting at that moment fails with
+  `Cancelled`.
+- A `next_chunk` future the core drops part-way leaves the body unusable: its bytes may
+  be lost. The core releases the body after it.
+
+**Errors.** Which platform failure becomes which `HttpError` is part of the contract:
+
+| What happened | Result |
+|---|---|
+| Any status | `Ok`, a response |
+| No connection was made (refused, unreachable, name not resolved, TLS failed) | `Connect` |
+| A time limit passed, connecting included | `Timeout` |
+| The connection failed or closed after it was made, before the response was complete | `ConnectionLost` |
+| The body was released during a read | `Cancelled` |
+| A request the platform cannot form (a URL that does not parse); anything else | `Unexpected` |
+
+- The core raises `Protocol` itself and shares the type.
 - `HttpError` implements `From<uniffi::UnexpectedUniFFICallbackError>`, mapping to
   `Unexpected`. That is how an exception the implementation did not classify arrives;
-  observed with an `IllegalStateException` thrown in Kotlin.
-- The core wraps the body so that dropping the wrapper calls `release`. Dropping the
-  last Rust reference to a Kotlin object frees its handle and tells the object nothing.
-- A Rust type can implement the same trait. The spike's tests ran the core against an
-  in-memory `HttpClient`, as
-  [decision 0005](../decisions/0005-platform-http-behind-a-trait.md) expects.
+  observed with an `IllegalStateException` thrown in Kotlin. The Kotlin implementation
+  does its mapping in one place ([android.md](android.md#the-http-trait-in-kotlin)).
+
+#### Implementations
+
+- **`ReqwestHttpClient`**, behind the cargo feature `reqwest`, is the desktop's. It is
+  built with redirects and retries off, the 10-second connect limit and no proxy (a
+  proxy from the environment would not reach a server on the local network or the
+  tailnet), applies the call's limits itself with tokio's timers, and must be polled on
+  a tokio runtime, the core's own. It speaks plain HTTP/1.1 only: TLS, and HTTP/2 with
+  it, come with the first slice that needs HTTPS (issue #31). Reaching the bundled
+  server's local socket is `core-api-client`'s; reqwest can
+  (`ClientBuilder::unix_socket`).
+- **`MemoryHttpClient`**, behind the cargo feature `http-testing`, plays a scripted
+  server's routes without a socket. A URL on `127.0.0.1`, `::1` or `localhost` reaches
+  the scripted server on its port, nothing listening there is a refused connection,
+  and any other host is a name that does not resolve. It passes every case, and the
+  core's own tests use it. It is a model, not a network: a script's waits elapse only
+  while it is being read, and a script that runs out without finishing ends its body.
+- The Android library is built without either feature, so it links neither reqwest nor
+  tokio until the core's runtime arrives.
+- The core reads a body through its own wrapper, `Body`. Dropping the wrapper calls
+  `release`, because dropping the last Rust reference to a Kotlin object frees its
+  handle and tells the object nothing. The wrapper also releases after the end, after
+  an error, and after a read it dropped, and then calls the platform no more.
 - Bytes are copied each way (`Vec<u8>` is a Kotlin `ByteArray`). A 4 MiB request body
   answered by a 4 MiB response took 217 ms from the phone to the desktop and back over
   Tailscale, 1 MiB took 124 ms and 64 KiB took 19 ms, network included (the second of
   two runs of each size). The binding layer does not limit upload chunks of a few MiB.
+
+#### The contract suite
+
+One set of cases, written in Rust, checks any `HttpClient` against the contract, Kotlin
+ones included. It is in `hoard-core` behind the cargo feature `http-testing`, which the
+shipped app never enables.
+
+- A case plays a **script** on a server: for each path, steps such as send the head,
+  send a chunk, wait, wait for a gate the case opens, finish the body, drop the
+  connection, hang. A head without `content-length` makes a chunked body. The server
+  logs each request it received and when the client closed or abandoned the
+  connection. `ScriptedServer` listens on `127.0.0.1` inside the library;
+  `MemoryHttpClient` plays the same scripts without the socket, so the cases serve
+  both. `Route`, `Step`, `RecordedRequest`, `ScriptedServer` and `MemoryHttpClient` are
+  public, for the core's own tests.
+- The cases cover [the contract](#the-contract) above, with these limits:
+  - Nothing on loopback reliably provokes a connect that times out, or lets a case
+    cancel while connecting or while the request is being written. Those are untested.
+  - The server is one address, so a client that retries over another route is not
+    caught.
+  - `compressed_response_arrives_decoded` exercises decoding only in a client that asks
+    for compression. Neither Rust client does, so OkHttp is the first to run it;
+    `unrequested_encoding_is_passed_through` runs for all.
+  - Every case that cancels or releases keeps the body alive until the server has seen
+    the connection close: dropping a Kotlin object tells it nothing.
+- Two functions are exported through the bindings:
+
+  ```rust
+  pub fn http_contract_cases() -> Vec<String>;
+  pub async fn run_http_contract_case(name: String, client: Arc<dyn HttpClient>)
+      -> Result<(), HttpContractFailure>; // Failed { detail } or UnknownCase { name }
+  ```
+
+  A case starts its own scripted server, drives the client it was given, and reports
+  what broke the contract. It runs on a tokio runtime of the testing module's own; the
+  caller only awaits it. Every case finishes within 15 seconds.
+- **From Rust**, `hoard-core`'s tests (`tests/http_contract.rs`) run every case
+  against `MemoryHttpClient` and `ReqwestHttpClient` through these functions, one test
+  per case and client, and check that the list of tests matches
+  `http_contract_cases()`. The crate enables both features for its own tests through a
+  dev-dependency on itself. `tests/http_contract_breakers.rs` shows that the suite
+  fails clients that each break one rule, for that reason.
+- **From Kotlin**, the `android-http-client` slice builds `hoard-core` with
+  `--features http-testing`, generates the bindings from that build, and from a Kotlin
+  test calls `runHttpContractCase(name, client)` with its OkHttp client for each name
+  in `httpContractCases()`, failing on an `HttpContractFailure`. Each call crosses the
+  real binding layer, so cancelling is exercised as it happens in the app: the Rust
+  case drops the call and UniFFI cancels the Kotlin coroutine. The server is in the
+  same process, so the test can run on a phone or on the host's JVM; which one is that
+  slice's choice. On a phone the test app needs the `INTERNET` permission and plain
+  HTTP to `127.0.0.1` allowed, as the app's network security configuration already
+  does globally ([dependencies.md](dependencies.md#facts-to-keep-in-mind)). Timing
+  margins (two seconds for a connection to close, half a second for `release`) were
+  set for a loaded CI runner and a binding crossing; a JVM's first call may need them. Generating Kotlin from a host build with the feature was checked
+  here (2026-12-08); running it from Kotlin was not.
 
 ### Async functions and the runtime
 
@@ -244,14 +407,13 @@ also be passed as a value, as `on_end` does.
 
 ### Not settled by the spike
 
-- **Timeouts, redirects and retries.** Decision 0005 wants the trait's contract explicit
-  about them. The spike set a 5-second connect timeout and otherwise ran OkHttp's
-  defaults; the request record has no timeout field. An event stream that goes quiet
-  was not observed: the test server sent an event every 250 ms. OkHttp's default read
-  timeout would end a quiet stream, so the streamed request needs its own rule.
-- **How a stream ends.** On the phone every stream was ended by cancelling it. A stream
-  the server ends, a read that fails part-way, and `on_end` carrying an error ran only
-  in the Rust tests against the in-memory client, and there only the clean end.
+- **The HTTP contract on the phone.** The spike set a 5-second connect timeout and
+  otherwise ran OkHttp's defaults, and on the phone every stream was ended by
+  cancelling it. [The contract](#the-contract) now settles time limits, redirects,
+  retries and how a stream ends; the OkHttp implementation is shown against it by the
+  `android-http-client` slice, cancelling during a body read included.
+- **`on_end` carrying an error** ran only in the spike's Rust tests, and there only the
+  clean end. It belongs to `core-events`.
 - **A listener method that throws** in Kotlin, and what that does to the core's task.
 - **A core task that panics**, and what the caller receives
   ([above](#async-functions-and-the-runtime)).

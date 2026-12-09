@@ -180,9 +180,13 @@ pub async fn use_code(
     Body(request): Body<UseCode>,
 ) -> Result<Json<PairedDevice>, ApiFailure> {
     let code = parse(&request.code)?;
-    let (user, device, token) = state
-        .database
-        .write(move |tx| codes::use_code(tx, &code, &request.device_name, accounts::now()))
+    let (user, device, token, _) = state
+        .write_and_publish(
+            move |tx| codes::use_code(tx, &code, &request.device_name, accounts::now()),
+            |events, (_, device, _, used): &(_, _, _, codes::Used)| {
+                events.code_used(used.maker, used.code, device.name.clone())
+            },
+        )
         .await?;
     Ok(Json(PairedDevice {
         token: token.to_string(),

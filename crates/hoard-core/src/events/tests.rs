@@ -1,0 +1,620 @@
+//! The reconnect loop against scripted servers: a fake platform client that answers
+//! each open from a queue, and, for the release, a real socket.
+
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use hoard_api::{ErrorCode, ItemId, Place};
+
+use super::*;
+use crate::api::DeviceToken;
+use crate::http::testing::{Route, ScriptedServer};
+use crate::http::{
+    HttpClient, HttpHeader, HttpRequest, HttpResponse, HttpResponseHead, OpenResponse,
+    ReqwestHttpClient, ResponseBody, StreamTimeouts,
+};
+
+const SETTINGS: EventSettings = EventSettings {
+    first_wait: Duration::from_millis(20),
+    longest_wait: Duration::from_millis(80),
+};
+
+/// What a scripted body does at one read.
+#[derive(Clone)]
+enum Read {
+    Data(String),
+    End,
+    Fail(HttpError),
+    /// Never answers.
+    Silent,
+    /// Answers with the next read after this long.
+    Pause(Duration),
+}
+
+/// What the scripted platform does at one open.
+enum Open {
+    Fail(HttpError),
+    Answer {
+        status: u16,
+        content_type: Option<&'static str>,
+        body: Vec<Read>,
+    },
+}
+
+fn stream(body: Vec<Read>) -> Open {
+    Open::Answer {
+        status: 200,
+        content_type: Some("text/event-stream; charset=utf-8"),
+        body,
+    }
+}
+
+fn data(text: &str) -> Read {
+    Read::Data(text.to_owned())
+}
+
+fn lost() -> Read {
+    Read::Fail(HttpError::ConnectionLost {
+        detail: "cut".into(),
+    })
+}
+
+/// A platform client that answers the opens in turn, then waits for ever.
+struct Platform {
+    opens: Mutex<VecDeque<Open>>,
+    requests: Mutex<Vec<HttpRequest>>,
+    timeouts: Mutex<Vec<StreamTimeouts>>,
+    released: Arc<AtomicUsize>,
+}
+
+impl Platform {
+    fn new(opens: Vec<Open>) -> Arc<Platform> {
+        Arc::new(Platform {
+            opens: Mutex::new(opens.into()),
+            requests: Mutex::default(),
+            timeouts: Mutex::default(),
+            released: Arc::default(),
+        })
+    }
+
+    fn requests(&self) -> Vec<HttpRequest> {
+        self.requests.lock().unwrap().clone()
+    }
+
+    fn last_event_id(request: &HttpRequest) -> Option<&str> {
+        request
+            .headers
+            .iter()
+            .find(|h| h.name == "last-event-id")
+            .map(|h| h.value.as_str())
+    }
+}
+
+#[async_trait::async_trait]
+impl HttpClient for Platform {
+    async fn send(&self, _: HttpRequest, _: Duration) -> Result<HttpResponse, HttpError> {
+        unreachable!("the event stream only opens")
+    }
+
+    async fn open(
+        &self,
+        request: HttpRequest,
+        timeouts: StreamTimeouts,
+    ) -> Result<OpenResponse, HttpError> {
+        self.requests.lock().unwrap().push(request);
+        self.timeouts.lock().unwrap().push(timeouts);
+        let open = self.opens.lock().unwrap().pop_front();
+        match open {
+            None => std::future::pending().await,
+            Some(Open::Fail(error)) => Err(error),
+            Some(Open::Answer {
+                status,
+                content_type,
+                body,
+            }) => Ok(OpenResponse {
+                head: HttpResponseHead {
+                    status,
+                    headers: content_type
+                        .map(|t| vec![HttpHeader::new("content-type", t)])
+                        .unwrap_or_default(),
+                },
+                body: Arc::new(ScriptedBody {
+                    reads: Mutex::new(body.into()),
+                    released: self.released.clone(),
+                }),
+            }),
+        }
+    }
+}
+
+struct ScriptedBody {
+    reads: Mutex<VecDeque<Read>>,
+    released: Arc<AtomicUsize>,
+}
+
+#[async_trait::async_trait]
+impl ResponseBody for ScriptedBody {
+    async fn next_chunk(&self) -> Result<Option<Vec<u8>>, HttpError> {
+        let read = self.reads.lock().unwrap().pop_front();
+        match read {
+            Some(Read::Data(text)) => Ok(Some(text.into_bytes())),
+            Some(Read::Fail(error)) => Err(error),
+            Some(Read::End) => Ok(None),
+            Some(Read::Pause(wait)) => {
+                tokio::time::sleep(wait).await;
+                Box::pin(self.next_chunk()).await
+            }
+            Some(Read::Silent) | None => std::future::pending().await,
+        }
+    }
+
+    fn release(&self) {
+        self.released.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+fn client(platform: &Arc<Platform>) -> ApiClient {
+    ApiClient::local(platform.clone())
+}
+
+fn refused_body(code: &str) -> Vec<Read> {
+    vec![
+        data(&format!(r#"{{"code":"{code}","message":"no"}}"#)),
+        Read::End,
+    ]
+}
+
+fn changed(id: &str) -> String {
+    let event = ServerEvent::ItemsChanged {
+        items: vec![ItemId::new_v7(1, [7; 10])],
+        places: vec![Place::Inbox],
+        device: Some(3),
+    };
+    format!(
+        "id: {id}\ndata: {}\n\n",
+        serde_json::to_string(&event).unwrap()
+    )
+}
+
+fn trash_change(id: &str) -> String {
+    let event = ServerEvent::ItemsChanged {
+        items: vec![ItemId::new_v7(1, [7; 10])],
+        places: vec![Place::Trash],
+        device: None,
+    };
+    format!(
+        "id: {id}\ndata: {}\n\n",
+        serde_json::to_string(&event).unwrap()
+    )
+}
+
+fn item_event() -> ServerEvent {
+    ServerEvent::ItemsChanged {
+        items: vec![ItemId::new_v7(1, [7; 10])],
+        places: vec![Place::Inbox],
+        device: Some(3),
+    }
+}
+
+/// The next update, within a limit.
+async fn next(subscription: &mut Subscription) -> Update {
+    tokio::time::timeout(Duration::from_secs(5), subscription.next())
+        .await
+        .expect("an update arrives")
+        .expect("the stream has not ended")
+}
+
+#[tokio::test]
+async fn the_stream_resumes_after_the_body_ends_and_after_it_is_lost() {
+    for ending in [Read::End, lost()] {
+        let platform = Platform::new(vec![
+            stream(vec![data(&changed("a-1")), ending]),
+            stream(vec![
+                data(&changed("a-2")),
+                data(": keep-alive\n\n"),
+                lost(),
+            ]),
+            stream(vec![Read::Silent]),
+        ]);
+        let core = Core::new().unwrap();
+        let events = EventStream::start_with(&core, client(&platform), SETTINGS);
+        let mut updates = events.subscribe();
+
+        let mut kinds = Vec::new();
+        while kinds.len() < 8 {
+            kinds.push(match next(&mut updates).await {
+                Update::Event(event) => {
+                    assert_eq!(event, item_event());
+                    "event"
+                }
+                Update::Connection(Connection::Connecting) => "connecting",
+                Update::Connection(Connection::Connected) => "connected",
+                Update::Connection(Connection::Retrying { .. }) => "retrying",
+                Update::Connection(Connection::Ended { .. }) => "ended",
+            });
+        }
+        assert_eq!(
+            kinds,
+            [
+                "connecting",
+                "connected",
+                "event",
+                "retrying",
+                "connected",
+                "event",
+                "retrying",
+                "connected"
+            ]
+        );
+
+        let requests = platform.requests();
+        assert_eq!(requests.len(), 3);
+        assert_eq!(Platform::last_event_id(&requests[0]), None);
+        assert_eq!(Platform::last_event_id(&requests[1]), Some("a-1"));
+        assert_eq!(Platform::last_event_id(&requests[2]), Some("a-2"));
+        assert!(requests[0].url.ends_with("/api/events"));
+        assert!(
+            requests[0]
+                .headers
+                .contains(&HttpHeader::new("accept", "text/event-stream"))
+        );
+        assert_eq!(
+            *platform.timeouts.lock().unwrap().first().unwrap(),
+            StreamTimeouts {
+                head: EVENTS_HEAD_TIMEOUT,
+                idle: EVENTS_IDLE_TIMEOUT
+            }
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_4xx_ends_the_stream_and_no_further_request_is_made() {
+    for (status, code, expected) in [
+        (401, "unauthenticated", ErrorCode::Unauthenticated),
+        (403, "forbidden", ErrorCode::Forbidden),
+        (404, "not_found", ErrorCode::NotFound),
+    ] {
+        let platform = Platform::new(vec![Open::Answer {
+            status,
+            content_type: Some("application/json"),
+            body: refused_body(code),
+        }]);
+        let core = Core::new().unwrap();
+        let events = EventStream::start_with(&core, client(&platform), SETTINGS);
+        let mut updates = events.subscribe();
+        let mut last = next(&mut updates).await;
+        while !matches!(last, Update::Connection(Connection::Ended { .. })) {
+            last = next(&mut updates).await;
+        }
+        let Update::Connection(Connection::Ended { error }) = last else {
+            unreachable!()
+        };
+        assert!(
+            matches!(&error, ClientError::Refused { status: s, code: c, .. } if *s == status && *c == expected),
+            "{error:?}"
+        );
+        assert_eq!(events.connection(), Connection::Ended { error });
+        assert_eq!(updates.next().await, None);
+        tokio::time::sleep(SETTINGS.longest_wait * 2).await;
+        assert_eq!(platform.requests().len(), 1);
+        // The answer's body was released.
+        assert_eq!(platform.released.load(Ordering::SeqCst), 1);
+    }
+}
+
+#[tokio::test]
+async fn a_failure_that_may_pass_gives_retrying_and_a_new_attempt() {
+    let platform = Platform::new(vec![
+        Open::Answer {
+            status: 500,
+            content_type: None,
+            body: vec![Read::End],
+        },
+        Open::Fail(HttpError::Connect {
+            detail: "refused".into(),
+        }),
+        Open::Answer {
+            status: 200,
+            content_type: Some("text/html"),
+            body: vec![Read::End],
+        },
+        stream(vec![Read::Fail(HttpError::Timeout {
+            detail: "idle".into(),
+        })]),
+        stream(vec![Read::Silent]),
+    ]);
+    let core = Core::new().unwrap();
+    let events = EventStream::start_with(&core, client(&platform), SETTINGS);
+    let mut updates = events.subscribe();
+    let mut errors = Vec::new();
+    loop {
+        match next(&mut updates).await {
+            Update::Connection(Connection::Retrying { error, .. }) => errors.push(error),
+            Update::Connection(Connection::Connected) if errors.len() == 4 => {
+                // The next open is the fifth only after the fourth failed to stay open.
+                if platform.requests().len() == 5 {
+                    break;
+                }
+            }
+            Update::Connection(Connection::Ended { .. }) => panic!("ended"),
+            _ => {}
+        }
+    }
+    assert!(matches!(
+        &errors[0],
+        ClientError::Refused { status: 500, .. }
+    ));
+    assert!(matches!(
+        &errors[1],
+        ClientError::Http(HttpError::Connect { .. })
+    ));
+    assert!(matches!(&errors[2], ClientError::Protocol { .. }));
+    assert!(matches!(
+        &errors[3],
+        ClientError::Http(HttpError::Timeout { .. })
+    ));
+    assert_eq!(platform.requests().len(), 5);
+}
+
+#[tokio::test]
+async fn the_waits_double_to_a_cap_with_jitter_and_start_over_once_a_stream_opens() {
+    let failure = || {
+        Open::Fail(HttpError::Connect {
+            detail: "refused".into(),
+        })
+    };
+    let platform = Platform::new(vec![
+        failure(),
+        failure(),
+        failure(),
+        failure(),
+        stream(vec![lost()]),
+        failure(),
+    ]);
+    let core = Core::new().unwrap();
+    let events = EventStream::start_with(&core, client(&platform), SETTINGS);
+    let mut updates = events.subscribe();
+    let mut waits = Vec::new();
+    while waits.len() < 6 {
+        if let Update::Connection(Connection::Retrying {
+            next_attempt_in, ..
+        }) = next(&mut updates).await
+        {
+            waits.push(next_attempt_in);
+        }
+    }
+    // 20, 40, 80, 80 ms; the stream that opened and was lost; then 20 and 40 again.
+    let expected = [20u64, 40, 80, 80, 20, 40];
+    for (wait, centre) in waits.iter().zip(expected) {
+        let centre = centre as f64;
+        let ms = wait.as_secs_f64() * 1000.0;
+        assert!(
+            (0.8 * centre..=1.2 * centre).contains(&ms),
+            "{waits:?}: {ms} ms is not within 20 % of {centre} ms"
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_event_that_is_not_a_server_event_is_skipped_and_its_id_still_counts() {
+    let platform = Platform::new(vec![
+        stream(vec![
+            data("id: a-1\ndata: this is not json\n\n"),
+            data(&changed("a-2")),
+            data("id: a-3\ndata: {\"type\":\"items_changed\"}\n\n"),
+            Read::End,
+        ]),
+        stream(vec![Read::Silent]),
+    ]);
+    let core = Core::new().unwrap();
+    let events = EventStream::start_with(&core, client(&platform), SETTINGS);
+    let mut updates = events.subscribe();
+    let mut event_count = 0;
+    loop {
+        match next(&mut updates).await {
+            Update::Event(event) => {
+                assert_eq!(event, item_event());
+                event_count += 1;
+            }
+            Update::Connection(Connection::Connected) if platform.requests().len() == 2 => break,
+            _ => {}
+        }
+    }
+    assert_eq!(event_count, 1);
+    assert_eq!(
+        Platform::last_event_id(&platform.requests()[1]),
+        Some("a-3")
+    );
+}
+
+#[tokio::test]
+async fn a_subscriber_that_falls_behind_gets_reset_the_state_then_what_is_held_and_live_events() {
+    let mut chunks: Vec<Read> = (1..=300)
+        .map(|n| data(&changed(&format!("a-{n}"))))
+        .collect();
+    chunks.push(Read::Pause(Duration::from_millis(600)));
+    chunks.push(data(&trash_change("a-301")));
+    chunks.push(Read::Silent);
+    let platform = Platform::new(vec![stream(chunks)]);
+    let core = Core::new().unwrap();
+    let events = EventStream::start_with(&core, client(&platform), SETTINGS);
+    let mut updates = events.subscribe();
+    assert_eq!(
+        next(&mut updates).await,
+        Update::Connection(Connection::Connecting)
+    );
+    // Let the task publish all it has while this subscriber reads nothing.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(next(&mut updates).await, Update::Event(ServerEvent::Reset));
+    assert_eq!(
+        next(&mut updates).await,
+        Update::Connection(Connection::Connected)
+    );
+    // What the channel still holds follows, then the event sent after the reset.
+    for _ in 0..CHANNEL_CAPACITY {
+        assert_eq!(next(&mut updates).await, Update::Event(item_event()));
+    }
+    let live = next(&mut updates).await;
+    assert!(
+        matches!(&live, Update::Event(ServerEvent::ItemsChanged { places, .. }) if places == &[Place::Trash]),
+        "{live:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_subscriber_that_fell_behind_still_learns_the_stream_ended() {
+    let mut chunks: Vec<Read> = (1..=600)
+        .map(|n| data(&changed(&format!("a-{n}"))))
+        .collect();
+    chunks.push(Read::End);
+    let platform = Platform::new(vec![
+        stream(chunks),
+        Open::Answer {
+            status: 401,
+            content_type: None,
+            body: refused_body("unauthenticated"),
+        },
+    ]);
+    let core = Core::new().unwrap();
+    let events = EventStream::start_with(&core, client(&platform), SETTINGS);
+    let mut updates = events.subscribe();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let mut last = None;
+    while let Some(update) = next_or_end(&mut updates).await {
+        last = Some(update);
+    }
+    assert!(
+        matches!(last, Some(Update::Connection(Connection::Ended { .. }))),
+        "{last:?}"
+    );
+}
+
+async fn next_or_end(subscription: &mut Subscription) -> Option<Update> {
+    tokio::time::timeout(Duration::from_secs(5), subscription.next())
+        .await
+        .expect("the subscription ends")
+}
+
+#[tokio::test]
+async fn a_new_subscriber_starts_from_the_current_state() {
+    let platform = Platform::new(vec![stream(vec![Read::Silent])]);
+    let core = Core::new().unwrap();
+    let events = EventStream::start_with(&core, client(&platform), SETTINGS);
+    let mut first = events.subscribe();
+    while next(&mut first).await != Update::Connection(Connection::Connected) {}
+    let mut late = events.subscribe();
+    assert_eq!(
+        next(&mut late).await,
+        Update::Connection(Connection::Connected)
+    );
+    assert_eq!(events.connection(), Connection::Connected);
+}
+
+#[tokio::test]
+async fn dropping_the_stream_releases_the_body_and_ends_the_task() {
+    let platform = Platform::new(vec![stream(vec![Read::Silent])]);
+    let core = Core::new().unwrap();
+    let events = EventStream::start_with(&core, client(&platform), SETTINGS);
+    let mut updates = events.subscribe();
+    while next(&mut updates).await != Update::Connection(Connection::Connected) {}
+    assert!(Arc::strong_count(&platform) > 1);
+    drop(events);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    while (platform.released.load(Ordering::SeqCst) == 0 || Arc::strong_count(&platform) > 1)
+        && tokio::time::Instant::now() < deadline
+    {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(platform.released.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        Arc::strong_count(&platform),
+        1,
+        "the task still holds the client"
+    );
+}
+
+#[tokio::test]
+async fn dropping_the_stream_closes_the_connection_to_the_server() {
+    let server = ScriptedServer::start(vec![
+        Route::new("/api/events")
+            .head(200, &[("content-type", "text/event-stream")])
+            .chunk(": hello\n\n")
+            .hang(),
+    ])
+    .await
+    .unwrap();
+    let core = Core::new().unwrap();
+    let client = ApiClient::with_token(
+        Arc::new(ReqwestHttpClient::new()),
+        server.url(""),
+        DeviceToken::new("t".into()),
+    );
+    let events = EventStream::start_with(&core, client, SETTINGS);
+    let mut updates = events.subscribe();
+    while next(&mut updates).await != Update::Connection(Connection::Connected) {}
+    let requests = server
+        .wait_for_requests(1, Duration::from_secs(5))
+        .await
+        .unwrap();
+    let connection = requests[0].connection;
+    assert!(!server.is_closed(connection));
+    drop(events);
+    server
+        .wait_for_close(connection, Duration::from_secs(2))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn an_id_line_without_its_blank_line_is_not_resumed_from() {
+    let platform = Platform::new(vec![
+        stream(vec![
+            data(&changed("a-1")),
+            data("id: a-2\ndata: {\"type\":"),
+            lost(),
+        ]),
+        stream(vec![Read::Silent]),
+    ]);
+    let core = Core::new().unwrap();
+    let events = EventStream::start_with(&core, client(&platform), SETTINGS);
+    let mut updates = events.subscribe();
+    while platform.requests().len() < 2 {
+        next(&mut updates).await;
+    }
+    assert_eq!(
+        Platform::last_event_id(&platform.requests()[1]),
+        Some("a-1")
+    );
+}
+
+#[tokio::test]
+async fn an_empty_id_clears_the_resume_id() {
+    let platform = Platform::new(vec![
+        stream(vec![data(&changed("a-1")), data("id:\n\n"), Read::End]),
+        stream(vec![Read::Silent]),
+    ]);
+    let core = Core::new().unwrap();
+    let events = EventStream::start_with(&core, client(&platform), SETTINGS);
+    let mut updates = events.subscribe();
+    while platform.requests().len() < 2 {
+        next(&mut updates).await;
+    }
+    assert_eq!(Platform::last_event_id(&platform.requests()[1]), None);
+}
+
+#[tokio::test]
+async fn a_subscription_ends_when_its_stream_is_dropped() {
+    let platform = Platform::new(vec![stream(vec![Read::Silent])]);
+    let core = Core::new().unwrap();
+    let events = EventStream::start_with(&core, client(&platform), SETTINGS);
+    let mut updates = events.subscribe();
+    while next(&mut updates).await != Update::Connection(Connection::Connected) {}
+    drop(events);
+    let ended = tokio::time::timeout(Duration::from_secs(1), updates.next())
+        .await
+        .expect("next() does not wait for ever");
+    assert_eq!(ended, None);
+}

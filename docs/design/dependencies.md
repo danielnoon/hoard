@@ -46,12 +46,13 @@ before it is added.
 | Slot | Choice | Version seen | Why |
 |---|---|---|---|
 | Kotlin bindings | UniFFI, proc macros, with its standard JNA-based Kotlin generator | 0.33.0 | Mature; async as suspend functions; Kotlin can implement Rust traits. No stream type. MPL-2.0, which the owner accepted on 2026-12-06 ([facts](#facts-to-keep-in-mind)). In `hoard-core` since `android-skeleton` |
-| Async runtime | tokio | 1.54.1 | Owner's choice. The core runs its own tokio runtime and spawns exported work on it ([core.md](core.md#async-functions-and-the-runtime)); the desktop's reqwest needs tokio anyway. UniFFI's `tokio` feature, which the spike enabled to compare, belongs to the shape that was not chosen. In `hoard-core` since `core-http-trait`, optional until the core's runtime arrives with `core-api-client` (owner's choice, 2026-12-08): only the `reqwest` and `http-testing` features pull it in, so the Android library does not link it yet |
+| Async runtime | tokio | 1.54.1 | Owner's choice. The core runs its own tokio runtime and spawns exported work on it ([core.md](core.md#async-functions-and-the-runtime)); the desktop's reqwest needs tokio anyway. UniFFI's `tokio` feature, which the spike enabled to compare, belongs to the shape that was not chosen. In `hoard-core` since `core-http-trait`; a plain dependency since `core-api-client`, which brought the core's runtime, so the Android library links it now |
 | Async methods on platform traits | async-trait | 0.1.92 | UniFFI requires it for a trait with async methods that Kotlin implements. A proc macro only. In `hoard-core` since `core-http-trait` |
 | HTTP | Platform client behind a trait | | Owner's choice. reqwest on desktop, OkHttp on Android ([decision 0005](../decisions/0005-platform-http-behind-a-trait.md)); the contract both follow is in [core.md](core.md#the-contract) |
 | Desktop HTTP client | reqwest, default features off, behind `hoard-core`'s `reqwest` feature | 0.13.5 | Owner's choice, 2026-12-08. Plain HTTP/1.1: no TLS, no HTTP/2, no system proxy lookup, no charset decoding. With tokio and async-trait about 69 crates, all under MIT, Apache-2.0 or Unicode-3.0 |
 | Desktop TLS | Not chosen | | Owner's choice, 2026-12-08: nothing in M1 speaks HTTPS, so the first slice that needs it chooses, against a real HTTPS server (issue #31) |
-| Event-stream parsing | A transport-agnostic parser plus own reconnect logic | | The popular reqwest add-on is stuck on reqwest 0.12 |
+| Event-stream parsing | A transport-agnostic parser plus own reconnect logic | | Built, own, in `hoard_core::events::parser` and `hoard_core::events` (`core-events`). The popular reqwest add-on is stuck on reqwest 0.12 |
+| Query strings and links | serde_urlencoded | 0.7.1 | Owner's choice, 2026-12-09, with `core-api-client`, over form_urlencoded alone and hand-written encoding: writes a grid's query string from `hoard_api::GridQuery`'s serde derive and reads a pairing link's query. Already in `Cargo.lock` through axum; brings form_urlencoded, itoa and ryu, all in the tree. MIT OR Apache-2.0. Checked against crates.io 2026-12-09: 0.7.1 is the latest release, from January 2022 |
 
 ## GNOME
 

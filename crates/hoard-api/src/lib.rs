@@ -553,6 +553,14 @@ pub enum ServerEvent {
         kind: String,
         happened: JobHappened,
     },
+    /// A code the user made was used, by a new device. Sent only to the event streams
+    /// of the user who made the code.
+    CodeUsed {
+        /// The code's id, as `POST /api/me/codes` answered.
+        code: i64,
+        /// The new device's name.
+        used_by: String,
+    },
     /// Events were missed, or the stream could not resume from the `Last-Event-ID`
     /// sent: what is shown must be fetched again. Its `id` is the latest event's, which
     /// the stream may have carried already, so a client does not drop an event for an
@@ -886,6 +894,13 @@ mod tests {
         });
         assert_eq!(serde_json::to_value(&job).unwrap(), json);
         assert_eq!(serde_json::from_value::<ServerEvent>(json).unwrap(), job);
+        let used = ServerEvent::CodeUsed {
+            code: 4,
+            used_by: "Phone".into(),
+        };
+        let json = json!({"type": "code_used", "code": 4, "used_by": "Phone"});
+        assert_eq!(serde_json::to_value(&used).unwrap(), json);
+        assert_eq!(serde_json::from_value::<ServerEvent>(json).unwrap(), used);
     }
 
     #[test]

@@ -553,10 +553,26 @@ name = "hoard-core"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "hoard-api",
  "hoard-core",
+ "hoard-server",
  "reqwest",
+ "serde",
+ "serde_json",
+ "serde_urlencoded",
  "tokio",
  "uniffi",
+]
+
+[[package]]
+name = "hoard-dev"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "hoard-api",
+ "hoard-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

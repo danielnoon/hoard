@@ -14,6 +14,7 @@ directly; the Android app calls it through generated Kotlin bindings.
 | `hoard-gnome` | The GNOME app |
 | `hoard-import-wtag` | The wtag importer |
 | `hoard-uniffi-bindgen` | UniFFI's binding generator, built from the same UniFFI version as `hoard-core`; the Android build runs it |
+| `hoard-dev` | The developer command-line client: drives the core's API client against a server, over the local socket or as a paired device. Never shipped |
 | `xtask` | Repository tasks: the check command, the Android build, string generation |
 
 The Hoard crates live under `crates/` and `xtask` at the repository root. The Android
@@ -25,7 +26,19 @@ and CI are described in [tooling.md](tooling.md).
 The core is of medium thickness: it owns state that would otherwise be rewritten per
 platform, and leaves rendering and navigation to each toolkit.
 
-- The API client, speaking `hoard-api` types.
+- The API client, speaking `hoard-api` types (`hoard_core::api`), and pairing from a
+  link (`hoard_core::pairing`). They are Rust API: the GNOME app and the developer
+  client call them directly, and Kotlin reaches the server only through view-models.
+  `hoard-api` types do not cross the bindings: each view-model defines its own records
+  for what its screen needs, converted in Rust (owner's choice, 2026-12-09, with
+  `vm-libraries`). One method per operation of the
+  OpenAPI document, except the tus uploads, which a later slice adds; the event stream
+  is `ApiClient::events`, read by `hoard_core::events`; a test fails when the document
+  disagrees with `api::OPERATIONS` and `api::NOT_HERE`.
+  Every request has a 30-second limit and none is retried. A success is decoded as the
+  operation's type; any other status is `ClientError::Refused` with the body's
+  `ErrorCode` and message, or `unknown` and no message, the status kept, when the body
+  is not an `ApiError`.
 - Query editing: parsing, validation, autocomplete suggestions, text-to-chips and back.
 - View-models, with state owned outside the widgets. What each one holds is set by
   the interaction model both apps share
@@ -40,7 +53,8 @@ platform, and leaves rendering and navigation to each toolkit.
   Selection, the tag editor, and slideshow sequencing and timing are added in M3, each
   after its design slice ([decision 0016](../decisions/0016-app-design-before-app-code.md)).
 - The tus client the upload queue drives: bounded chunks, resuming.
-- Consumption of the server's event stream, turned into view-model updates.
+- Consumption of the server's event stream (`hoard_core::events`), turned into
+  view-model updates by the view-models.
 
 ## What stays out
 
@@ -57,11 +71,22 @@ platform, and leaves rendering and navigation to each toolkit.
   trait covers plain requests, bounded upload chunks, and a streamed response for the
   event stream, which the core pulls chunk by chunk
   ([decision 0012](../decisions/0012-streamed-responses-are-pulled.md)).
-- **Secure storage** for device tokens is supplied by the platform.
+- **Secure storage** for device tokens is supplied by the platform, behind the
+  `SecretStore` trait (`get`, `set`, `remove` by a string key), which Kotlin can
+  implement. The core keeps a library's token under `pairing::token_key(base URL)`.
+  `MemorySecretStore` serves tests; the developer client keeps its tokens in a JSON
+  file readable by the user only (mode 0600) in its own configuration directory
+  (owner's choice, 2026-12-09). The GNOME app's store and Android's come with the M2
+  slices that pair from each app.
 - **A per-device store** for what is kept between uses and is not secret (the place
   last shown, the order chosen per place, recent searches, the list of paired
   libraries) is a directory the platform supplies
-  ([interaction.md](interaction.md#a-grid)).
+  ([interaction.md](interaction.md#a-grid)). The paired libraries are
+  `libraries.json` in it: a version, the active library's id and, per library, its base
+  URL, its name, the user's and the device's names and the device's id. It is written
+  to a temporary file and renamed over the old one; a file that does not parse is
+  moved aside to `libraries.json.damaged` and the device starts with no libraries. A file
+  of another version is moved aside the same way, so nothing is lost.
 - **State updates** go to the UI through listener callbacks. Kotlin wraps them as Flows;
   the GTK app receives them over channels on the main loop.
 
@@ -79,8 +104,53 @@ Android app loads, and calls `uniffi::setup_scaffolding!()`. UniFFI is a workspa
 dependency pinned to an exact version, shared with `hoard-uniffi-bindgen`, because the
 generator must match the library it reads. `uniffi.toml` beside the crate's manifest
 names the Kotlin package. The release profile does not strip
-([android.md](android.md#building-the-core-in) says why). The exported surface so far is
-one function, `core_version()`, which the app shows to prove the path end to end.
+([android.md](android.md#building-the-core-in) says why).
+
+**The entry point is `HoardCore`** (`hoard_core::libraries`): the platform makes one
+with its `HttpClient`, its `SecretStore`, the store directory and, on the desktop, a
+client bound to the bundled server's local socket. It owns the runtime and the paired
+libraries, and the view-models that follow hang off it. The exported surface so far is
+`core_version()`, which the app shows to prove the path end to end, and `HoardCore`:
+
+- `state()` is a `LibrariesState`: `libraries` (`LibraryEntry`: `id`, `name`, `address`,
+  `user_name`, `device_name`, `bundled`) and the `active` id. A paired library's `id`
+  is its base URL; the bundled one's is `"bundled"`, it is listed first, read from the
+  server's information and `me` when the core is made, never stored and never
+  forgotten (`LibraryError::CannotForget`). With no active library stored, the bundled
+  one, or the first, is active.
+- `watch_libraries(listener)` and `unwatch_libraries(id)`; the listener is told the
+  current state at once, then each change, as below.
+- `look(link)` gives a `CodeLook` (library name, address, user's name, role, kind,
+  expiry) and uses nothing up; `pair(link, device_name)` uses the code, keeps the token
+  under `pairing::token_key` and makes the library active; both fail with a
+  `PairingError`: `Used`, `Expired`, `NotAHoardCode` (also a withdrawn or unknown code,
+  and text that is no link), `NoAnswer`, `UpdateApp`, `UpdateServer`, `NameTaken`,
+  `InvalidDeviceName`, `Failed`.
+- `switch(id)`, `rename_this_device(id, name)` and `forget(id)`; they fail with a
+  `LibraryError`. `forget` revokes the device when the library can be reached (a 401
+  counts, the device being gone already) and returns whether it did; it forgets either
+  way. Any other refusal forgets nothing.
+- `sharing()` is the `SharingModel` of the bundled library, the same one each time, or
+  `SharingError::NotBundled` without one. Its `state()` is a `SharingState`: `on`,
+  `changing`, `addresses`, `failure` (`SharingFailure`: `PortInUse` or `Failed`, the
+  last change of the switch that failed, cleared by the next success and when the last
+  listener leaves) and `code` (`CodeView`: `None`, `Making`, `Ready { link,
+  expires_at }`, `Failed`). `watch(listener)` and `unwatch(id)` take a `SharingListener`
+  (`on_change(state)`, `on_device_added(device_name)`); `set_sharing(on)` and
+  `new_code()` answer with the state, a refusal being in it, not an error. While at
+  least one listener watches, one task holds the library's event stream, reads the
+  switch again at each (re)connection and `reset`, and while sharing is on keeps one
+  add-a-device code: made at once, renewed at its `expires_at` and when `code_used`
+  names it, asked about again after a `reset` or reconnect. A `code_used` of any code
+  this watch made, the one being replaced included, names the device to the listeners
+  once. A code that cannot be made is `CodeView::Failed` until `new_code()`. A code
+  exists only while a listener watches: the last listener to go withdraws it, and any
+  made in flight, and stops the stream; `new_code()` with nobody watching makes none
+  ([auth.md](auth.md#pairing)).
+- Rust-only, `active_client()`: an `ApiClient` for the active library.
+
+Every record and error a view-model exports is its own type, converted from `hoard-api`
+in Rust, and a role or kind this build does not know is `Other`.
 
 The HTTP trait below is the one in `hoard-core`, in its module `http`. The other shapes
 are the ones the `spike-android-bindings` spike ran on the owner's phone (Pixel 11 Pro,
@@ -175,7 +245,8 @@ and cancellation on 2026-12-08
 - Each `next_chunk` call fails with `Timeout` when no byte of the body arrives for
   `timeouts.idle` while it waits. Bytes that arrived while the core was not reading are
   returned at once. A quiet event stream therefore lives as long as the server's
-  keep-alives arrive within `idle`; the slice that reads the stream picks the numbers.
+  keep-alives arrive within `idle`. The event stream's limits are a 10-second head and a
+  45-second idle, three keep-alives (owner's choice, 2026-12-09, with `core-events`).
   The server sends a keep-alive comment after 15 seconds with nothing else to send
   ([server.md](server.md#events)), so `idle` for the event stream is set above that.
 - Connecting is limited to 10 seconds on both platforms, inside the call's own limit.
@@ -238,9 +309,9 @@ and cancellation on 2026-12-08
   proxy from the environment would not reach a server on the local network or the
   tailnet), applies the call's limits itself with tokio's timers, and must be polled on
   a tokio runtime, the core's own. It speaks plain HTTP/1.1 only: TLS, and HTTP/2 with
-  it, come with the first slice that needs HTTPS (issue #31). Reaching the bundled
-  server's local socket is `core-api-client`'s; reqwest can
-  (`ClientBuilder::unix_socket`).
+  it, come with the first slice that needs HTTPS (issue #31). `unix_socket(path)`
+  builds the same client bound to the bundled server's local socket
+  (`ClientBuilder::unix_socket`), where the peer is the library's owner.
 - **`MemoryHttpClient`**, behind the cargo feature `http-testing`, plays a scripted
   server's routes without a socket. A URL on `127.0.0.1`, `::1` or `localhost` reaches
   the scripted server on its port, nothing listening there is a refused connection,
@@ -250,8 +321,8 @@ and cancellation on 2026-12-08
 - **`OkHttpHttpClient`**, in the Android app, is Android's. How it meets the contract,
   and what OkHttp needed beyond its settings, is in
   [android.md](android.md#the-http-trait-in-kotlin).
-- The Android library the app ships is built without either feature, so it links
-  neither reqwest nor tokio until the core's runtime arrives. Only the app's
+- The Android library the app ships is built without either feature, so it links no
+  reqwest; it links tokio, which the core's runtime needs. Only the app's
   `httpTesting` build type, never shipped, enables `http-testing`.
 - The core reads a body through its own wrapper, `Body`. Dropping the wrapper calls
   `release`, because dropping the last Rust reference to a Kotlin object frees its
@@ -329,9 +400,11 @@ aborts the task:
 ```rust
 #[uniffi::export]
 impl Core {
-    pub async fn fetch(&self, url: String) -> Result<Thing, HttpError> {
+    pub async fn fetch(&self, url: String) -> Result<Thing, ClientError> {
         let http = self.http.clone();
-        self.run(async move { /* the work, on the core's runtime */ }).await
+        // The work returns `Result<Thing, ClientError>`; a task that failed is
+        // `TaskFailed`, which `ClientError` carries as `Internal`.
+        self.run(async move { /* the work, on the core's runtime */ }).await?
     }
 }
 
@@ -339,7 +412,7 @@ impl Core {
     fn run<T: Send + 'static>(
         &self,
         work: impl Future<Output = T> + Send + 'static,
-    ) -> impl Future<Output = T> + Send + 'static {
+    ) -> impl Future<Output = Result<T, TaskFailed>> + Send + 'static {
         AbortOnDrop(self.runtime().spawn(work)) // a JoinHandle that aborts when dropped
     }
 }
@@ -347,8 +420,14 @@ impl Core {
 
 - The work ran on the core's threads. The calling coroutine resumed on its own
   dispatcher, which was the main thread in the spike.
-- The spike's wrapper panics if the task panicked. What a panic in a core task should
-  become for the caller is for the real core to decide.
+- `hoard_core::runtime::Core` has this shape: `run` spawns at once and returns the wait;
+  a task's failure is `TaskFailed`, which `ClientError` carries as `Internal`;
+  `block_on` is for Rust callers with no executor of their own, such as `hoard-dev`.
+  The bindings do not export `Core` yet.
+- A task that panics gives its caller a typed error, `Internal`, carrying the panic's
+  message, and the core goes on (owner's choice, 2026-12-09, over resuming the panic in
+  the caller, which Kotlin would see as an unchecked `InternalException`). A task whose
+  runtime stopped under it gives the same error.
 - Cancelling the calling coroutine drops the Rust future; the task was gone 2 ms later.
   When the task was waiting on HTTP, the Kotlin implementation's coroutine was cancelled
   in turn and the OkHttp call with it, 14 ms after the cancel, and the server saw the
@@ -362,6 +441,53 @@ impl Core {
   `GlobalScope`. The implementation moves blocking reads to `Dispatchers.IO`.
 
 ### Listeners
+
+The event stream is consumed in Rust (owner's choice, 2026-12-09, with `core-events`),
+by `hoard_core::events`: `EventStream::start(&core, client)` holds one stream per
+library on the core's runtime, and dropping it closes the connection and stops the
+task. It parses the server-sent events (`events::parser::SseParser`, the HTML standard's
+rules for the `id` and `data` fields), resumes with `Last-Event-ID` after any drop, and
+reconnects after 1 second, doubling to 30, each wait within ±20 %, back to 1 second once
+a stream opens (`EventSettings`); it stops only on a 4xx answer, such as 401 for a
+revoked device. A stream that ends or is lost, a 5xx, a refused connection, an answer
+that is not `text/event-stream` and a body silent past the idle limit are all retried.
+An event whose `data` is not a `ServerEvent` is skipped; its `id` still counts for
+resuming.
+
+`EventStream::subscribe` gives a `Subscription`; its `next()` returns `Update`s: a
+`ServerEvent`, or a `Connection` state, which is the shell's one connection fact
+([interaction.md](interaction.md#the-shell)): `Connecting`, `Connected`, `Retrying`
+(with the error and the wait), `Ended` (with the error). The first update is the
+state when subscribing, and `next()` gives `None` once `Ended` was read, or once the
+`EventStream` was dropped or its task stopped and every update was read. Updates travel
+on a broadcast channel of 256. A subscriber that falls behind receives
+`ServerEvent::Reset` in place of what it missed, then the latest connection state,
+then the updates still held; if the stream ended meanwhile, it receives `Reset`, then
+`Ended`, and then `None`. The
+developer client shows them: `hoard-dev events`.
+
+What Kotlin receives is a view-model's state, through a listener. `vm-libraries`
+exported the first, `LibrariesListener`, whose one method returns a `Result` (see
+[A listener that throws](#a-listener-that-throws)):
+
+```rust
+#[uniffi::export(foreign)]
+pub trait LibrariesListener: Send + Sync {
+    fn on_change(&self, state: LibrariesState) -> Result<(), ListenerError>;
+}
+```
+
+`hoard_core::listener` holds `ListenerError` (`Failed { detail }`, converted from
+`UnexpectedUniFFICallbackError`) and `Listeners<L>`, which a view-model keeps: `add`,
+`remove`, `len` and `notify(version, ..)`, which calls each listener not yet told that
+version, with no lock held, and drops any that returned an error; `notify_all` calls
+every listener, for an event told once (`SharingListener::on_device_added`). A view-model counts
+its changes and wakes one notifier task on the core's runtime, started when the core
+is made. The task reads the latest state and calls the listeners: always on a core
+thread, one call at a time, in order. The core coalesces: a listener may miss an
+intermediate state, but never sees an older one after a newer. A listener just added
+is told the current state through the same task. The event stream's
+listener below is still a sketch, for `vm-shell`.
 
 ```rust
 #[uniffi::export(foreign)]
@@ -414,13 +540,27 @@ Found by compiling, 2026-12-06:
 A Rust error named `HttpError` is the sealed class `HttpException` in Kotlin. It can
 also be passed as a value, as `on_end` does.
 
+### A listener that throws
+
+Read in UniFFI 0.33.0's sources on 2026-12-09: the generated Kotlin for a
+Kotlin-implemented trait method catches every `Throwable` and reports it to Rust as an
+unexpected error. For a method returning `()` or a bare value, Rust then panics
+("Callback interface failure") in whichever thread called it, which on the core's
+runtime ends the task that called. For a method returning `Result<_, E>` where `E`
+implements `From<UnexpectedUniFFICallbackError>`, it arrives as `Err`; an exception of
+`E`'s own generated class arrives as that `E`. Async foreign methods catch only
+`kotlin.Exception`.
+
+So every listener method Kotlin implements returns `Result<(), ListenerError>`, and a
+listener that returns an error, a Kotlin exception included, is dropped: the core stops
+calling it and goes on (owner's choice, 2026-12-09, with `vm-libraries`). `LibrariesTest`,
+in the app's host-JVM tests, shows it from Kotlin.
+
 ### Not settled by the spike
 
-- **`on_end` carrying an error** ran only in the spike's Rust tests, and there only the
-  clean end. It belongs to `core-events`.
-- **A listener method that throws** in Kotlin, and what that does to the core's task.
-- **A core task that panics**, and what the caller receives
-  ([above](#async-functions-and-the-runtime)).
+- **`on_end` carrying an error** to Kotlin: it ran only in the spike's Rust tests, and
+  there only the clean end. The Rust subscription's `Ended` carries a `ClientError`;
+  the first view-model that passes an end to Kotlin settles its shape.
 
 ## Strings
 

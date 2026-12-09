@@ -11,6 +11,9 @@ use super::{
     HttpResponseHead, OpenResponse, ResponseBody, StreamTimeouts,
 };
 
+// With no TLS backend and no system proxy lookup, nothing here can fail.
+const BUILDS: &str = "a plain HTTP reqwest client builds";
+
 /// The desktop's HTTP client: plain HTTP/1.1, no redirects followed, no retries, no
 /// proxy. Must be polled on a tokio runtime, the core's own.
 pub struct ReqwestHttpClient {
@@ -19,7 +22,26 @@ pub struct ReqwestHttpClient {
 
 impl ReqwestHttpClient {
     pub fn new() -> Self {
-        let client = reqwest::Client::builder()
+        ReqwestHttpClient {
+            client: Self::builder().build().expect(BUILDS),
+        }
+    }
+
+    /// The same client, whose every request goes over the Unix socket at `path`
+    /// whatever its URL's host: the bundled server's local endpoint, where the peer is
+    /// the library's owner.
+    #[cfg(unix)]
+    pub fn unix_socket(path: impl AsRef<std::path::Path>) -> Self {
+        ReqwestHttpClient {
+            client: Self::builder()
+                .unix_socket(path.as_ref())
+                .build()
+                .expect(BUILDS),
+        }
+    }
+
+    fn builder() -> reqwest::ClientBuilder {
+        reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             // Only a request the client knows was never written is sent again
             // (hyper-util retries those by itself); every other retry is the core's.
@@ -28,10 +50,6 @@ impl ReqwestHttpClient {
             // Hoard's servers are on the local network or the tailnet, which a proxy
             // from the environment would not reach.
             .no_proxy()
-            .build()
-            // With no TLS backend and no system proxy lookup, nothing here can fail.
-            .expect("a plain HTTP reqwest client builds");
-        ReqwestHttpClient { client }
     }
 
     fn request(&self, request: HttpRequest) -> Result<reqwest::Request, HttpError> {

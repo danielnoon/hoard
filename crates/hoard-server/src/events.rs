@@ -61,6 +61,8 @@ pub struct Published {
     pub event: ServerEvent,
     /// Whether only those who see sensitive items may be sent it.
     pub hidden: bool,
+    /// The only user whose streams may be sent it, when it is for one user.
+    pub for_user: Option<i64>,
 }
 
 /// A change to items, for [`Events::items_changed`].
@@ -126,7 +128,14 @@ impl Events {
                 device,
             },
             hidden,
+            None,
         );
+    }
+
+    /// Publishes that a code was used, for the streams of the user who made it only.
+    /// Called after the write that used it has committed.
+    pub fn code_used(&self, maker: i64, code: i64, used_by: String) {
+        self.publish(ServerEvent::CodeUsed { code, used_by }, false, Some(maker));
     }
 
     /// Forwards job events until the sender closes. Job events this falls behind on are
@@ -143,6 +152,7 @@ impl Events {
                             happened: event.happened.into(),
                         },
                         false,
+                        None,
                     ),
                     Err(RecvError::Lagged(missed)) => {
                         tracing::warn!("{missed} job events were not passed on to event streams")
@@ -193,7 +203,7 @@ impl Events {
 
     /// Numbers `event`, keeps it in the ring and sends it to open streams, all under the
     /// ring's lock.
-    fn publish(&self, event: ServerEvent, hidden: bool) {
+    fn publish(&self, event: ServerEvent, hidden: bool, for_user: Option<i64>) {
         let mut ring = self.ring();
         ring.latest += 1;
         let published = Published {
@@ -201,6 +211,7 @@ impl Events {
             id: self.id(ring.latest),
             event,
             hidden,
+            for_user,
         };
         if ring.events.len() == BUFFER {
             ring.events.pop_front();
@@ -242,6 +253,7 @@ impl Events {
             id: self.id(latest),
             event: ServerEvent::Reset,
             hidden: false,
+            for_user: None,
         }
     }
 
@@ -438,6 +450,35 @@ mod tests {
                 device: None,
             }
         );
+    }
+
+    #[tokio::test]
+    async fn a_used_code_is_published_for_its_maker_and_kept_so_in_the_ring() {
+        let events = Events::new();
+        let mut live = events.subscribe(None);
+        events.code_used(7, 3, "Phone".into());
+        events.items_changed(change(1));
+        let Some(Next::Event(published)) = live.next().await else {
+            panic!("no event");
+        };
+        assert_eq!(published.for_user, Some(7));
+        assert!(!published.hidden);
+        assert_eq!(
+            published.event,
+            ServerEvent::CodeUsed {
+                code: 3,
+                used_by: "Phone".into()
+            }
+        );
+        let mut resumed = events.subscribe(Some(&format!("{}-0", events.inner.instance)));
+        let Some(Next::Event(replayed)) = resumed.next().await else {
+            panic!("no event");
+        };
+        assert_eq!(replayed, published);
+        let Some(Next::Event(items)) = live.next().await else {
+            panic!("no event");
+        };
+        assert_eq!(items.for_user, None);
     }
 
     #[tokio::test]

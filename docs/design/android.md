@@ -253,6 +253,14 @@ cases. Both test source sets of the build type read it:
   test JVM finds it through `jna.library.path`. It honours `CARGO_TARGET_DIR`. JNA's plain jar supplies the Linux
   dispatcher the AAR lacks. All 37 cases pass in about 13.5 seconds; five runs in
   a row passed on 2026-12-08, so the suite's timing margins hold from Kotlin unchanged.
+
+Tests of the view-models from Kotlin live in `src/test/kotlin`, run by the same
+`testHttpTestingUnitTest` against the same host build of the core: `LibrariesTest` has
+Kotlin implement `HttpClient` with canned answers and `SecretStore` in memory, pairs
+through `HoardCore`, and checks that a listener that throws is called once and dropped
+while another goes on receiving; it waits, with a timeout, for the core's thread to
+tell the listener.
+
 - **On a device**, as `./gradlew connectedHttpTestingAndroidTest` (`testBuildType` is
   `httpTesting`), run by hand: CI has no device. Result in [the table
   below](#observed-on-the-owners-phone).

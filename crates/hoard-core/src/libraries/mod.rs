@@ -1,0 +1,499 @@
+//! The paired libraries and the active one, kept on the device, and pairing from a link:
+//! the first view-model, and the bindings' entry point, [`HoardCore`]
+//! (docs/design/interaction.md, "Libraries and pairing"; docs/design/core.md).
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use tokio::sync::Notify;
+
+use hoard_api::DeviceChange;
+
+use crate::api::ApiClient;
+use crate::api::ClientError;
+use crate::http::{HttpClient, HttpError};
+use crate::listener::{ListenerError, Listeners};
+use crate::pairing;
+use crate::runtime::{Core, Task};
+use crate::secrets::SecretStore;
+use crate::sharing::{SharingError, SharingModel};
+
+mod records;
+mod store;
+
+pub use records::{
+    CodeKind, CodeLook, LibrariesState, LibraryEntry, LibraryError, LibraryRole, PairingError,
+};
+use store::{Store, Stored, StoredLibrary};
+
+/// The `id` of the desktop's bundled library.
+pub const BUNDLED_ID: &str = "bundled";
+
+/// Told the libraries' state when it is first watched and after each change. Called on
+/// a core thread, one call at a time, never with a lock of the view-model held, and in
+/// order: a state may be skipped when changes come quickly, but an older one never
+/// follows a newer.
+#[uniffi::export(foreign)]
+pub trait LibrariesListener: Send + Sync {
+    fn on_change(&self, state: LibrariesState) -> Result<(), ListenerError>;
+}
+
+#[derive(Clone)]
+struct Entry {
+    record: LibraryEntry,
+    device_id: i64,
+}
+
+#[derive(Clone)]
+struct State {
+    entries: Vec<Entry>,
+    active: Option<String>,
+    /// Counts the changes, from 1.
+    version: u64,
+}
+
+impl State {
+    fn view(&self) -> LibrariesState {
+        LibrariesState {
+            libraries: self.entries.iter().map(|e| e.record.clone()).collect(),
+            active: self.active.clone(),
+        }
+    }
+
+    fn entry(&self, id: &str) -> Option<&Entry> {
+        self.entries.iter().find(|e| e.record.id == id)
+    }
+
+    fn stored(&self) -> Stored {
+        Stored {
+            active: self.active.clone(),
+            libraries: self
+                .entries
+                .iter()
+                .filter(|e| !e.record.bundled)
+                .map(|e| StoredLibrary {
+                    base: e.record.id.clone(),
+                    name: e.record.name.clone(),
+                    user_name: e.record.user_name.clone(),
+                    device_name: e.record.device_name.clone(),
+                    device_id: e.device_id,
+                })
+                .collect(),
+        }
+    }
+}
+
+struct Shared {
+    http: Arc<dyn HttpClient>,
+    secrets: Arc<dyn SecretStore>,
+    bundled: Option<Arc<dyn HttpClient>>,
+    store: Store,
+    state: Mutex<State>,
+    /// Held, never across an await or a listener call, by each step that changes the
+    /// secret store and the state together, so that a token and its entry agree.
+    commit_lock: Mutex<()>,
+    listeners: Listeners<dyn LibrariesListener>,
+    /// Wakes the notifier: the state changed, or a listener was added.
+    wake: Notify,
+}
+
+impl Shared {
+    /// Applies `change` to a copy of the state. It returns whether it changed anything
+    /// and a result. A change is saved to the store first, then kept and announced to the
+    /// listeners; a failed save changes nothing.
+    fn commit<R>(&self, change: impl FnOnce(&mut State) -> (bool, R)) -> Result<R, String> {
+        let result = {
+            let mut state = self.state.lock().expect("libraries lock");
+            let mut next = state.clone();
+            let (changed, result) = change(&mut next);
+            if !changed {
+                return Ok(result);
+            }
+            next.version += 1;
+            self.store
+                .save(&next.stored())
+                .map_err(|error| format!("the libraries could not be saved: {error}"))?;
+            *state = next;
+            result
+        };
+        self.wake.notify_one();
+        Ok(result)
+    }
+
+    /// Tells the listeners the latest state, one call at a time, for as long as the
+    /// core lives.
+    async fn announce(self: Arc<Self>) {
+        loop {
+            self.wake.notified().await;
+            let (version, view) = {
+                let state = self.state.lock().expect("libraries lock");
+                (state.version, state.view())
+            };
+            self.listeners
+                .notify(version, |listener| listener.on_change(view.clone()));
+        }
+    }
+
+    fn entry(&self, id: &str) -> Result<Entry, LibraryError> {
+        self.state
+            .lock()
+            .expect("libraries lock")
+            .entry(id)
+            .cloned()
+            .ok_or(LibraryError::NotFound)
+    }
+
+    fn client(&self, entry: &Entry) -> Result<ApiClient, ClientError> {
+        match (&self.bundled, entry.record.bundled) {
+            (Some(local), true) => Ok(ApiClient::local(local.clone())),
+            _ => ApiClient::paired(self.http.clone(), entry.record.id.clone(), &*self.secrets),
+        }
+    }
+}
+
+fn saving(detail: String) -> LibraryError {
+    LibraryError::Failed { detail }
+}
+
+/// The bindings' entry point: the core, with the platform's HTTP client and secret
+/// store, holding the paired libraries.
+#[derive(uniffi::Object)]
+pub struct HoardCore {
+    // Stops the notifier when the core is dropped, before the runtime goes.
+    _announcer: Task,
+    core: Arc<Core>,
+    shared: Arc<Shared>,
+    /// The bundled library's sharing, when there is one.
+    sharing: Option<Arc<SharingModel>>,
+}
+
+#[uniffi::export]
+impl HoardCore {
+    /// Loads the libraries kept in `store_dir`. `bundled` is the desktop's client bound
+    /// to the local socket: when given, its server is read now and listed first.
+    #[uniffi::constructor]
+    pub fn new(
+        http: Arc<dyn HttpClient>,
+        secrets: Arc<dyn SecretStore>,
+        store_dir: String,
+        bundled: Option<Arc<dyn HttpClient>>,
+    ) -> Result<Arc<HoardCore>, LibraryError> {
+        let core = Core::new()
+            .map(Arc::new)
+            .map_err(|error| LibraryError::Failed {
+                detail: format!("the core's runtime did not start: {error}"),
+            })?;
+        let store = Store::new(PathBuf::from(store_dir));
+        let stored = store.load().map_err(|error| LibraryError::Failed {
+            detail: format!("the libraries could not be read: {error}"),
+        })?;
+
+        let mut entries = Vec::new();
+        if let Some(local) = &bundled {
+            let client = ApiClient::local(local.clone());
+            let (info, me) = core
+                .block_on(async move {
+                    let info = client.server_info().await?;
+                    let me = client.me().await?;
+                    Ok::<_, ClientError>((info, me))
+                })?
+                .map_err(|error| LibraryError::NoAnswer {
+                    detail: error.to_string(),
+                })?;
+            entries.push(Entry {
+                record: LibraryEntry {
+                    id: BUNDLED_ID.to_owned(),
+                    name: info.library_name,
+                    address: "http://localhost".to_owned(),
+                    user_name: me.user.name,
+                    device_name: me.device.name,
+                    bundled: true,
+                },
+                device_id: me.device.id,
+            });
+        }
+        entries.extend(stored.libraries.into_iter().map(|library| Entry {
+            record: LibraryEntry {
+                id: library.base.clone(),
+                name: library.name,
+                address: library.base,
+                user_name: library.user_name,
+                device_name: library.device_name,
+                bundled: false,
+            },
+            device_id: library.device_id,
+        }));
+        let active = stored
+            .active
+            .filter(|id| entries.iter().any(|e| &e.record.id == id))
+            .or_else(|| entries.first().map(|e| e.record.id.clone()));
+
+        let shared = Arc::new(Shared {
+            http,
+            secrets,
+            bundled,
+            store,
+            state: Mutex::new(State {
+                entries,
+                active,
+                version: 1,
+            }),
+            commit_lock: Mutex::new(()),
+            listeners: Listeners::default(),
+            wake: Notify::new(),
+        });
+        let announcer = core.spawn(shared.clone().announce());
+        let sharing = shared
+            .bundled
+            .clone()
+            .map(|local| SharingModel::new(core.clone(), ApiClient::local(local)));
+        Ok(Arc::new(HoardCore {
+            _announcer: announcer,
+            core,
+            shared,
+            sharing,
+        }))
+    }
+
+    pub fn state(&self) -> LibrariesState {
+        self.shared.state.lock().expect("libraries lock").view()
+    }
+
+    /// Calls `listener` with the current state, then with each change. The id stops it.
+    pub fn watch_libraries(&self, listener: Arc<dyn LibrariesListener>) -> u64 {
+        let id = self.shared.listeners.add(listener);
+        self.shared.wake.notify_one();
+        id
+    }
+
+    pub fn unwatch_libraries(&self, id: u64) {
+        self.shared.listeners.remove(id);
+    }
+
+    /// What the link would do, asking the library: it uses nothing up.
+    pub async fn look(&self, link: String) -> Result<CodeLook, PairingError> {
+        let http = self.shared.http.clone();
+        self.core
+            .run(async move {
+                let link = pairing::parse(&link)?;
+                let looked = pairing::look(http, &link).await?;
+                Ok::<_, ClientError>(CodeLook::new(link.at().to_owned(), looked.code))
+            })
+            .await?
+            .map_err(PairingError::from)
+    }
+
+    /// Pairs this device with the library the link names, and makes it active. A
+    /// library already listed at that address is replaced.
+    pub async fn pair(
+        &self,
+        link: String,
+        device_name: String,
+    ) -> Result<LibraryEntry, PairingError> {
+        let shared = self.shared.clone();
+        self.core
+            .run(async move {
+                let link = pairing::parse(&link).map_err(PairingError::from)?;
+                // The token is kept below, with the entry, not by `pairing::pair`.
+                let capture = CapturedToken::default();
+                let paired = pairing::pair(shared.http.clone(), &capture, &link, device_name)
+                    .await
+                    .map_err(PairingError::from)?;
+                let (key, token) =
+                    capture
+                        .0
+                        .lock()
+                        .expect("capture lock")
+                        .take()
+                        .ok_or_else(|| PairingError::Failed {
+                            detail: "no token was kept".to_owned(),
+                        })?;
+                let entry = Entry {
+                    record: LibraryEntry {
+                        id: link.at().to_owned(),
+                        name: paired.library_name,
+                        address: link.at().to_owned(),
+                        user_name: paired.user.name,
+                        device_name: paired.device.name,
+                        bundled: false,
+                    },
+                    device_id: paired.device.id,
+                };
+                let record = entry.record.clone();
+
+                let _together = shared.commit_lock.lock().expect("commit lock");
+                let failed = |detail: String| PairingError::Failed { detail };
+                let before = shared
+                    .secrets
+                    .get(key.clone())
+                    .map_err(|error| failed(error.to_string()))?;
+                shared
+                    .secrets
+                    .set(key.clone(), token)
+                    .map_err(|error| failed(error.to_string()))?;
+                let committed = shared.commit(move |state| {
+                    match state
+                        .entries
+                        .iter_mut()
+                        .find(|e| e.record.id == entry.record.id)
+                    {
+                        Some(listed) => *listed = entry,
+                        None => state.entries.push(entry),
+                    }
+                    state.active = Some(record.id.clone());
+                    (true, record)
+                });
+                match committed {
+                    Ok(record) => Ok(record),
+                    Err(detail) => {
+                        // The token and the entry must name the same device.
+                        let _ = match before {
+                            Some(before) => shared.secrets.set(key, before),
+                            None => shared.secrets.remove(key),
+                        };
+                        Err(failed(detail))
+                    }
+                }
+            })
+            .await?
+    }
+
+    /// The sharing of the bundled library; `NotBundled` without one. The same model each
+    /// time.
+    pub fn sharing(&self) -> Result<Arc<SharingModel>, SharingError> {
+        self.sharing.clone().ok_or(SharingError::NotBundled)
+    }
+
+    /// Makes another library the active one.
+    pub fn switch(&self, id: String) -> Result<(), LibraryError> {
+        self.shared
+            .commit(|state| {
+                if state.entry(&id).is_none() {
+                    return (false, Err(LibraryError::NotFound));
+                }
+                let changed = state.active.as_ref() != Some(&id);
+                state.active = Some(id);
+                (changed, Ok(()))
+            })
+            .map_err(saving)?
+    }
+
+    /// Renames this device in the library, which keeps the name too.
+    pub async fn rename_this_device(
+        &self,
+        id: String,
+        name: String,
+    ) -> Result<LibraryEntry, LibraryError> {
+        let shared = self.shared.clone();
+        self.core
+            .run(async move {
+                let entry = shared.entry(&id)?;
+                let device = shared
+                    .client(&entry)?
+                    .change_this_device(DeviceChange {
+                        name: Some(name),
+                        shows_sensitive: None,
+                    })
+                    .await?;
+                shared
+                    .commit(
+                        |state| match state.entries.iter_mut().find(|e| e.record.id == id) {
+                            Some(listed) => {
+                                listed.record.device_name = device.name;
+                                (true, Ok(listed.record.clone()))
+                            }
+                            None => (false, Err(LibraryError::NotFound)),
+                        },
+                    )
+                    .map_err(saving)?
+            })
+            .await?
+    }
+
+    /// Revokes this device in the library when it can be reached, and forgets the
+    /// library and its token either way. `true` if the device was revoked.
+    pub async fn forget(&self, id: String) -> Result<bool, LibraryError> {
+        let shared = self.shared.clone();
+        self.core
+            .run(async move {
+                let entry = shared.entry(&id)?;
+                if entry.record.bundled {
+                    return Err(LibraryError::CannotForget);
+                }
+                let revoked = match shared.client(&entry) {
+                    // No token is kept: nothing there to revoke.
+                    Err(ClientError::NotPaired) => false,
+                    Err(error) => return Err(error.into()),
+                    Ok(client) => match client.revoke_my_device(entry.device_id).await {
+                        Ok(()) => true,
+                        // Already revoked.
+                        Err(ClientError::Refused { status: 401, .. }) => true,
+                        Err(ClientError::Http(
+                            HttpError::Connect { .. }
+                            | HttpError::Timeout { .. }
+                            | HttpError::ConnectionLost { .. },
+                        )) => false,
+                        Err(error) => return Err(error.into()),
+                    },
+                };
+
+                let _together = shared.commit_lock.lock().expect("commit lock");
+                // The entry first, then its token. A library paired again while the
+                // revoke waited belongs to another device now: leave it as it is.
+                let removed = shared
+                    .commit(|state| {
+                        let same = state
+                            .entry(&id)
+                            .is_some_and(|e| e.device_id == entry.device_id);
+                        if same {
+                            state.entries.retain(|e| e.record.id != id);
+                            if state.active.as_deref() == Some(&id) {
+                                state.active = state.entries.first().map(|e| e.record.id.clone());
+                            }
+                        }
+                        (same, same)
+                    })
+                    .map_err(saving)?;
+                if removed {
+                    shared
+                        .secrets
+                        .remove(pairing::token_key(&id))
+                        .map_err(|error| LibraryError::Failed {
+                            detail: error.to_string(),
+                        })?;
+                }
+                Ok(revoked)
+            })
+            .await?
+    }
+}
+
+/// A [`SecretStore`] that keeps nothing but the one secret set, for `pairing::pair`,
+/// which stores a token; the core stores it itself, with the entry.
+#[derive(Default)]
+struct CapturedToken(Mutex<Option<(String, String)>>);
+
+impl SecretStore for CapturedToken {
+    fn get(&self, _: String) -> Result<Option<String>, crate::secrets::SecretStoreError> {
+        Ok(None)
+    }
+
+    fn set(&self, key: String, secret: String) -> Result<(), crate::secrets::SecretStoreError> {
+        *self.0.lock().expect("capture lock") = Some((key, secret));
+        Ok(())
+    }
+
+    fn remove(&self, _: String) -> Result<(), crate::secrets::SecretStoreError> {
+        Ok(())
+    }
+}
+
+impl HoardCore {
+    /// A client for the active library, for the view-models that follow. `None` when
+    /// there is none, or its token is missing.
+    pub fn active_client(&self) -> Option<ApiClient> {
+        let state = self.shared.state.lock().expect("libraries lock");
+        let entry = state.entry(state.active.as_deref()?)?;
+        self.shared.client(entry).ok()
+    }
+}

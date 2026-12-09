@@ -374,3 +374,93 @@ async fn stopping_ends_open_streams_at_once() {
     stream.ends().await;
     network.ends().await;
 }
+
+async fn make_code(server: &TestServer, by: Option<&Paired>) -> Value {
+    let reply = match by {
+        None => {
+            server
+                .send(Method::POST, "/api/me/codes", json!(null))
+                .await
+        }
+        Some(paired) => {
+            server
+                .tcp(Some(&paired.token))
+                .send(Method::POST, "/api/me/codes", None)
+                .await
+        }
+    };
+    assert_eq!(reply.status, 200, "{reply:?}");
+    reply.json()
+}
+
+async fn use_code(server: &TestServer, code: &Value, device: &str) -> support::Reply {
+    server
+        .tcp(None)
+        .send(
+            Method::POST,
+            "/api/codes/use",
+            Some(json!({"code": code["code"], "device_name": device})),
+        )
+        .await
+}
+
+#[tokio::test]
+async fn a_used_code_is_told_to_its_makers_streams_only() {
+    let server = TestServer::sharing().await;
+    let sam = server.pair("Sam", Role::Editor).await;
+    let other = server.pair("Other", Role::Admin).await;
+    let mut owner = server.events(None).await;
+    let mut sams = server.device(&sam).events(None).await;
+    let mut others = server.device(&other).events(None).await;
+
+    let code = make_code(&server, None).await;
+    assert_eq!(use_code(&server, &code, "Phone").await.status, 200);
+    let expected = json!({"type": "code_used", "code": code["id"], "used_by": "Phone"});
+    assert_eq!(owner.data().await, expected);
+    sams.quiet_for(SETTLE).await;
+    others.quiet_for(SETTLE).await;
+
+    // The maker's own code, made by a device of theirs, reaches only them too.
+    let code = make_code(&server, Some(&sam)).await;
+    assert_eq!(use_code(&server, &code, "Tablet").await.status, 200);
+    assert_eq!(
+        sams.data().await,
+        json!({"type": "code_used", "code": code["id"], "used_by": "Tablet"})
+    );
+    owner.quiet_for(SETTLE).await;
+    others.quiet_for(SETTLE).await;
+}
+
+#[tokio::test]
+async fn a_resume_from_before_a_use_gets_it_only_if_it_is_the_makers() {
+    let server = TestServer::sharing().await;
+    let sam = server.pair("Sam", Role::Editor).await;
+    let id = server.add_item(ItemSpec::default()).await;
+    let mut marker = server.device(&sam).events(None).await;
+    notice(&server, id, false);
+    let before = marker.next().await.unwrap().id;
+    drop(marker);
+
+    let code = make_code(&server, None).await;
+    assert_eq!(use_code(&server, &code, "Phone").await.status, 200);
+    let expected = json!({"type": "code_used", "code": code["id"], "used_by": "Phone"});
+    let mut owner = server.events(Some(&before)).await;
+    assert_eq!(owner.data().await, expected);
+    let mut sams = server.device(&sam).events(Some(&before)).await;
+    sams.quiet_for(SETTLE).await;
+}
+
+#[tokio::test]
+async fn a_refused_use_tells_nobody() {
+    let server = TestServer::sharing().await;
+    let mut owner = server.events(None).await;
+    let code = make_code(&server, None).await;
+    let bad = json!({"code": "0".repeat(32), "id": 0});
+    assert_eq!(use_code(&server, &bad, "Phone").await.status, 404);
+    assert_eq!(use_code(&server, &code, "  ").await.status, 400);
+    owner.quiet_for(SETTLE).await;
+    assert_eq!(use_code(&server, &code, "Phone").await.status, 200);
+    assert_eq!(owner.data().await["type"], "code_used");
+    assert_eq!(use_code(&server, &code, "Again").await.status, 410);
+    owner.quiet_for(SETTLE).await;
+}

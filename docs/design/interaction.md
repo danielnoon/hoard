@@ -642,7 +642,8 @@ The view-model slices on the [roadmap](../ROADMAP.md#core) are cut from this fil
 | `core-query-editing` | Validation of a query text, and suggestions |
 | `vm-item` | The viewer and details |
 | `vm-upload-queue` | The upload list |
-| `vm-libraries` | The paired libraries, pairing, and sharing with add-a-device |
+| `vm-libraries` | The paired libraries and pairing |
+| `vm-sharing` | Sharing with add-a-device |
 
 ## What this asks of other slices
 

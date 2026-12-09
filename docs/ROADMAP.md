@@ -145,7 +145,7 @@ each in its own session; how many run at once is the owner's call.
   `custom-fields`): a query runs on the server: validated against the schema, compiled
   to SQL with full-text search and sorting, its results fetched by position; a smart
   collection shows its matches.
-- [ ] `sharing` (large; after `auth-principals`): the TCP listener, on every interface,
+- [x] `sharing` (large; after `auth-principals`): the TCP listener, on every interface,
   which a standalone server opens at start and an admin opens and closes while the
   server runs, saying why when it cannot; the addresses it can be reached at; the
   library's name in the server's information. Takes issue #7.

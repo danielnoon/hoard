@@ -584,14 +584,15 @@ form one item.
   it accepted until the connection ends, and at the deadline shuts down those still
   open: axum serves each connection in a task of its own, which dropping its serve
   future does not end. A handler still running then finishes, but its connection is
-  gone. The local socket's connections are not ended this way yet. Opening it again binds the same port; port 0 binds any free port, and once
-  bound that port is the one reported and bound again (the tests use it). When the
+  gone. The local socket's connections are not ended this way yet (issue #53). Opening
+  it again binds the same port; port 0 binds any free port, and once bound that port is
+  the one reported and bound again (the tests use it). When the
   server stops, both listeners stop accepting and the requests in progress on either
   get the one deadline; the database is closed only after both are done or dropped.
 - It binds every IPv4 interface, `0.0.0.0`, on port 4673 (owner's choice, 2026-12-09,
   issue #7, over the Tailscale address only and over the user's choice;
   [decision 0034](../decisions/0034-the-listener-binds-every-interface.md)). Choosing
-  interfaces is left to a settings option later. Every connection to it is a network
+  interfaces is left to a settings option later (issue #51). Every connection to it is a network
   peer, from whatever address, loopback included: it proves who it is with a device's
   token.
 - The addresses it reports, and that a pairing code carries, are found without listing

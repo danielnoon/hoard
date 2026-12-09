@@ -190,9 +190,42 @@ finish-slice, by the orchestrator:
      operation ids (`state` for `/sharing` and `/codes/{id}`; `change` for `/sharing`
      and `/users/{id}`). `main` has none.
 4. Documents: server.md, auth.md and dependencies.md match the code.
-5. Independent review (Opus): running.
+5. Independent review (Opus):
+   - Two defects, sent back with the duplicate operation ids (below). DELETE during a
+     running PATCH is fixed with them, being the same mechanism.
+   - Not a defect, to an issue at close-out: with three PATCHes at once, an older one
+     may stop a newer; no byte is lost or doubled.
 
 ## Next step
 
-Sort the review's findings; send the defects back to the implementer together with the
-duplicate operation ids.
+The implementer makes these changes, each test-first, then runs `cargo xtask check`
+and reports:
+
+1. **An upload receiving bytes must not expire.** Today `expires_at` moves only after
+   `append` returns, and `sweep` ignores running claims. So a PATCH that runs past
+   `expires_at` (a resume after nearly 24 h idle, or one huge PATCH on a slow link) has
+   its row and file deleted mid-write, still answers 204, and then every byte is lost.
+   A second PATCH meanwhile gets 410. Make an upload with a running PATCH count as
+   live: the sweep skips ids with a claim, and `find` does not answer `upload_expired`
+   for a claimed upload. The expiry is still set to 24 h after the last bytes when the
+   PATCH ends.
+   - Test, the reviewer's sequence: start a streaming PATCH, send part, backdate the
+     expiry and run the sweep, send the rest. The PATCH's 204 offset must then be what
+     HEAD reports, and the file must be kept.
+2. **DELETE during a running PATCH.** DELETE takes the upload's claim (stopping the
+   running PATCH, as a newer PATCH does) before it removes the row and the file, so the
+   stopped PATCH cannot answer 204 for an upload that is gone.
+   - Test: DELETE during a streaming PATCH; the PATCH does not answer 204 with an
+     offset, and HEAD is 404.
+3. **Empty metadata values.** `api::tus` refuses `key ` (a key, its space, an empty
+   value), which tus 1.0.0 allows ("the space … MAY be left out", so it may also be
+   present) and tus-js-client sends.
+   - Accept an empty value after the space.
+   - Drop `"filename "` from the unit test's bad inputs.
+   - Add `filename ,filetype aW1hZ2UvcG5n` as an accepted header in the API test.
+4. **Duplicate OpenAPI operation ids**, from this track's earlier slices:
+   - `state` is used by both `GET /sharing` and `GET /codes/{id}`;
+   - `change` is used by both `PUT /sharing` and `PATCH /users/{id}`.
+   Give the sharing and code operations explicit `operation_id`s (`sharing_state`,
+   `change_sharing`, `code_state`). Add a unit test in `api` that every operation id in
+   `openapi()` is unique. Regenerate `openapi.json`.

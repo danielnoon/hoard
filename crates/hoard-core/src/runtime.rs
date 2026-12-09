@@ -89,6 +89,12 @@ impl Core {
         AbortOnDrop(self.runtime().spawn(work))
     }
 
+    /// Spawns `work` on the core's runtime now. The task stops when the returned handle
+    /// is dropped.
+    pub fn spawn(&self, work: impl Future<Output = ()> + Send + 'static) -> Task {
+        Task(self.runtime().spawn(work))
+    }
+
     /// Runs `work` on the core's runtime and waits for it on the calling thread, which
     /// must not be inside a runtime. For Rust callers with no executor of their own,
     /// such as the developer client.
@@ -105,6 +111,24 @@ impl Drop for Core {
         if let Some(runtime) = self.runtime.take() {
             runtime.shutdown_background();
         }
+    }
+}
+
+/// A task spawned by [`Core::spawn`]. Dropping it aborts the task, which drops whatever
+/// the task holds at its next await.
+#[derive(Debug)]
+pub struct Task(JoinHandle<()>);
+
+impl Task {
+    /// Whether the task has ended, by finishing, panicking or being aborted.
+    pub fn is_finished(&self) -> bool {
+        self.0.is_finished()
+    }
+}
+
+impl Drop for Task {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 
@@ -215,6 +239,21 @@ mod tests {
         });
         thread::sleep(Duration::from_millis(50));
         drop(wait);
+        thread::sleep(Duration::from_millis(600));
+        assert!(!happened.load(Ordering::SeqCst), "the task ran on");
+    }
+
+    #[test]
+    fn dropping_a_spawned_task_aborts_it() {
+        let core = Core::new().unwrap();
+        let happened = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&happened);
+        let task = core.spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            flag.store(true, Ordering::SeqCst);
+        });
+        thread::sleep(Duration::from_millis(50));
+        drop(task);
         thread::sleep(Duration::from_millis(600));
         assert!(!happened.load(Ordering::SeqCst), "the task ran on");
     }

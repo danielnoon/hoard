@@ -3,6 +3,7 @@
 uniffi::setup_scaffolding!();
 
 pub mod api;
+pub mod events;
 pub mod http;
 pub mod pairing;
 pub mod runtime;

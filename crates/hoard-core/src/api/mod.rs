@@ -209,14 +209,15 @@ impl ApiClient {
         }
     }
 
-    /// Sends one request and returns the response if its status is a success.
-    async fn exchange(
+    /// The request for `path`, with the token when the client has one.
+    fn request(
         &self,
         method: HttpMethod,
         path: &str,
         body: Option<Vec<u8>>,
-    ) -> Result<HttpResponse, ClientError> {
-        let mut headers = Vec::new();
+        extra_headers: Vec<HttpHeader>,
+    ) -> HttpRequest {
+        let mut headers = extra_headers;
         if let Some(token) = &self.token {
             headers.push(HttpHeader::new(
                 "authorization",
@@ -226,25 +227,40 @@ impl ApiClient {
         if body.is_some() {
             headers.push(HttpHeader::new("content-type", "application/json"));
         }
-        let request = HttpRequest {
+        HttpRequest {
             method,
             url: format!("{}{path}", self.base),
             headers,
             body: body.unwrap_or_default(),
+        }
+    }
+
+    /// The failure a non-success response's body describes.
+    fn refusal(status: u16, body: &[u8]) -> ClientError {
+        let (code, message) = match serde_json::from_slice::<ApiError>(body) {
+            Ok(error) => (error.code, error.message),
+            Err(_) => (ErrorCode::Unknown, String::new()),
         };
+        ClientError::Refused {
+            status,
+            code,
+            message,
+        }
+    }
+
+    /// Sends one request and returns the response if its status is a success.
+    async fn exchange(
+        &self,
+        method: HttpMethod,
+        path: &str,
+        body: Option<Vec<u8>>,
+    ) -> Result<HttpResponse, ClientError> {
+        let request = self.request(method, path, body, Vec::new());
         let response = self.http.send(request, REQUEST_TIMEOUT).await?;
         if (200..300).contains(&response.head.status) {
             return Ok(response);
         }
-        let (code, message) = match serde_json::from_slice::<ApiError>(&response.body) {
-            Ok(error) => (error.code, error.message),
-            Err(_) => (ErrorCode::Unknown, String::new()),
-        };
-        Err(ClientError::Refused {
-            status: response.head.status,
-            code,
-            message,
-        })
+        Err(Self::refusal(response.head.status, &response.body))
     }
 
     /// A call whose success body is a `T`.

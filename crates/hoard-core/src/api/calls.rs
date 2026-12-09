@@ -7,7 +7,12 @@ use hoard_api::{
 };
 
 use super::{ApiClient, ClientError, json_body};
+use crate::events::{EVENTS_HEAD_TIMEOUT, EVENTS_IDLE_TIMEOUT};
 use crate::http::HttpMethod::{Delete, Get, Patch, Post, Put};
+use crate::http::{Body, HttpHeader, StreamTimeouts};
+
+/// The most of a failed `events` answer that is read for its `ApiError`.
+const ERROR_BODY_LIMIT: usize = 64 * 1024;
 
 /// The `operationId`s `ApiClient` calls.
 pub const OPERATIONS: &[&str] = &[
@@ -34,11 +39,11 @@ pub const OPERATIONS: &[&str] = &[
     "all",
     "inbox",
     "trash",
+    "events",
 ];
 
 /// The operations `ApiClient` does not call, each with the slice that owns it.
 pub const NOT_HERE: &[(&str, &str)] = &[
-    ("events", "core-events"),
     ("create_upload", "core-uploads"),
     ("upload_options", "core-uploads"),
     ("terminate_upload", "core-uploads"),
@@ -191,5 +196,51 @@ impl ApiClient {
         })?;
         let path = format!("/api/places/{}/items?{query}", place.segment());
         self.call(Get, &path, None).await
+    }
+
+    /// `events`: opens the event stream, resuming after `last_event_id` when given, and
+    /// returns its body for the caller to read. Any other answer than a stream is an
+    /// error, and its body is released.
+    pub async fn events(&self, last_event_id: Option<&str>) -> Result<Body, ClientError> {
+        let mut headers = vec![HttpHeader::new("accept", "text/event-stream")];
+        if let Some(id) = last_event_id {
+            headers.push(HttpHeader::new("last-event-id", id));
+        }
+        let request = self.request(Get, "/api/events", None, headers);
+        let timeouts = StreamTimeouts {
+            head: EVENTS_HEAD_TIMEOUT,
+            idle: EVENTS_IDLE_TIMEOUT,
+        };
+        let opened = self.http.open(request, timeouts).await?;
+        let status = opened.head.status;
+        let mut body = Body::new(opened.body);
+        if (200..300).contains(&status) {
+            let is_stream = opened
+                .head
+                .header_values("content-type")
+                .next()
+                .is_some_and(|v| {
+                    v.split(';')
+                        .next()
+                        .is_some_and(|media| media.trim().eq_ignore_ascii_case("text/event-stream"))
+                });
+            if !is_stream {
+                return Err(ClientError::Protocol {
+                    detail: "the answer is not a text/event-stream".to_owned(),
+                });
+            }
+            return Ok(body);
+        }
+        // What was read before a failure still says what the refusal was.
+        let mut read = Vec::new();
+        while read.len() < ERROR_BODY_LIMIT {
+            match body.next_chunk().await {
+                Ok(Some(chunk)) => read.extend(chunk),
+                Ok(None) | Err(_) => break,
+            }
+        }
+        body.release();
+        read.truncate(ERROR_BODY_LIMIT);
+        Err(Self::refusal(status, &read))
     }
 }

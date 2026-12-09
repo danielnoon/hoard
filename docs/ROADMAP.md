@@ -149,7 +149,7 @@ each in its own session; how many run at once is the owner's call.
   which a standalone server opens at start and an admin opens and closes while the
   server runs, saying why when it cannot; the addresses it can be reached at; the
   library's name in the server's information. Takes issue #7.
-- [ ] `pairing` (medium; after `sharing`): invites and add-a-device codes, single use and
+- [x] `pairing` (medium; after `sharing`): invites and add-a-device codes, single use and
   consumed atomically, and readable before they are used; the invite from the command
   line.
 - [ ] `event-stream` (large; after `jobs`, `items-api`): each client holds one

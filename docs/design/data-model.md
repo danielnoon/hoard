@@ -48,9 +48,18 @@ already back a page or version of an existing item, no new item is made: the tag
 collections chosen for the upload are added to the existing item, and the uploader is
 shown that item.
 
-**Open:** what happens when the match is an item in the Trash (offer restore?), whether
-a match on an attachment counts, and what the uploader is shown when the match is a
-sensitive item they cannot see.
+Owner's choices, 2026-12-09, with `ingest-commit`:
+
+- **Only a page's version counts.** Bytes that back only an attachment (a cover,
+  subtitles) are no match: the file becomes an item of its own.
+- **A match in the Trash is restored.** Adding the file again says the user wants it:
+  the item comes back from the Trash as it was, the add's tags and collections are
+  applied to it, and the uploader is told it was restored.
+- **A match the uploader cannot see** (a sensitive item, for someone who does not see
+  them) is reported as held, naming no item, and nothing is applied to it. It tells the
+  uploader that a hidden item holds the file, and nothing more.
+- A match is looked for only when one file is added as one item. Several files added as
+  the pages of one item always make a new item.
 
 ## Tags
 

@@ -178,8 +178,9 @@ else changes in this list.
 
 What each holds is in
 [interaction.md](design/interaction.md#what-each-screen-needs-from-the-core). The
-interaction model also asks things of server slices (`item-model`, `items-api`, `ingest-commit`, `derivatives`, `query-parser`, `search-execution`,
-`pairing`, `event-stream`): each reads its row in
+interaction model also asks things of server slices (`item-model`, `items-api`,
+`ingest-commit`, `derivatives`, `query-parser`, `search-execution`, `pairing`,
+`event-stream`): each reads its row in
 [its table](design/interaction.md#what-this-asks-of-other-slices) when it is planned.
 Selection, the tag editor, text to chips, and slideshow sequencing are M3's, each after
 its design slice.

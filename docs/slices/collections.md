@@ -348,6 +348,13 @@ API types, `Place::Collection` and the `collection` order, the handlers, the int
 and unit tests, the regenerated OpenAPI document and the design files. `cargo xtask check`
 passes.
 
+Finish-slice: 1 acceptance checks shown by the orchestrator's own check run (18
+integration tests in `tests/collections.rs`, the `collections`, `names` and
+`items::grid` unit tests, 662 tests in all passing). 2 `cargo xtask check` passes. 3
+scope matches the plan; `tests/auth.rs` changed for the new capability, `items::grid`'s
+SQL builders now take an `Order`, and `items::Error::NoSuchCollection` was added, all
+kept. 4 design files compared with the code: they match. 5 review running on Opus.
+
 ## Next step
 
-The orchestrator checks and reviews the slice, then closes it.
+Sort the review's findings: defects to the implementer, the rest to issues.

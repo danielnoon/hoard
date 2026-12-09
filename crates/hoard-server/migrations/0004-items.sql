@@ -4,7 +4,7 @@
 -- Stored bytes the items refer to; the files themselves are the blob store's.
 CREATE TABLE blobs (
     id TEXT PRIMARY KEY
-        CHECK (length(id) = 67 AND substr(id, 1, 3) = 'b3:'
+        CHECK (length(id) = 67 AND length(CAST(id AS BLOB)) = 67 AND substr(id, 1, 3) = 'b3:'
                AND substr(id, 4) NOT GLOB '*[^0-9a-f]*'),
     size INTEGER NOT NULL CHECK (size >= 0)
 ) STRICT, WITHOUT ROWID;

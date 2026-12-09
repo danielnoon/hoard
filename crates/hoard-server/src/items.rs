@@ -248,6 +248,14 @@ pub fn create(tx: &Transaction<'_>, new: &NewItem, by: i64) -> Result<ItemId, Er
         .iter()
         .map(|attachment| role_column(attachment.role))
         .collect::<Result<Vec<_>, _>>()?;
+    for blob in new
+        .pages
+        .iter()
+        .map(|page| &page.blob)
+        .chain(new.attachments.iter().map(|attachment| &attachment.blob))
+    {
+        blob_size(blob)?;
+    }
 
     let at = now();
     let mut random = [0; 10];
@@ -298,9 +306,13 @@ pub fn create(tx: &Transaction<'_>, new: &NewItem, by: i64) -> Result<ItemId, Er
     Ok(id)
 }
 
+/// A blob's size as the column holds it.
+fn blob_size(blob: &blobs::Stored) -> Result<i64, Error> {
+    i64::try_from(blob.size).map_err(|_| Error::Invalid("a blob is too large".into()))
+}
+
 fn record_blob(tx: &Transaction<'_>, blob: &blobs::Stored) -> Result<(), Error> {
-    let size =
-        i64::try_from(blob.size).map_err(|_| Error::Invalid("a blob is too large".into()))?;
+    let size = blob_size(blob)?;
     tx.execute(
         "INSERT INTO blobs (id, size) VALUES (?1, ?2) ON CONFLICT (id) DO NOTHING",
         params![blob.id.to_string(), size],
@@ -821,6 +833,33 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_blob_too_large_for_the_column_is_invalid_and_writes_nothing() {
+        let mut connection = new_database();
+        let tx = connection.transaction().unwrap();
+        let mut huge = blob(2);
+        huge.size = u64::MAX;
+        let new = NewItem {
+            pages: vec![page(1, Kind::Image)],
+            attachments: vec![NewAttachment {
+                role: AttachmentRole::Notes,
+                blob: huge,
+                file_name: None,
+                media_type: None,
+            }],
+        };
+        assert!(matches!(create(&tx, &new, 1), Err(Error::Invalid(_))));
+        tx.commit().unwrap();
+        for table in ["items", "pages", "versions", "attachments", "blobs"] {
+            let count: i64 = connection
+                .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(count, 0, "{table}");
+        }
+    }
+
     fn insert_item(
         connection: &Connection,
         id: &[u8],
@@ -871,6 +910,8 @@ mod tests {
             "b3:".to_owned() + &"A".repeat(64),
             "b3:".to_owned() + &"g".repeat(64),
             "b3:".to_owned() + &"a".repeat(63) + "\n",
+            // length() and GLOB stop at a NUL; the bytes stored do not.
+            "b3:".to_owned() + &"a".repeat(64) + "\0junk",
         ] {
             let error = connection
                 .execute("INSERT INTO blobs (id, size) VALUES (?1, 0)", [&bad])

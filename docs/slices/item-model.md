@@ -292,14 +292,10 @@ Owner's answers, 2026-12-09, written into [data-model.md](../design/data-model.m
 
 Approved by the owner, 2026-12-09.
 
-Built: migration 0004, `hoard_api` types, `hoard_server::items`, design files. `cargo xtask check` passes.
+Built, and the review's three defects fixed (uuid without v7/rng, NUL-proof blobs.id CHECK, blob sizes checked before any write). `cargo xtask check` passes.
 
 Finish-slice: 1 acceptance checks shown (items 14 tests, hoard-api 10 tests pass); 2 `cargo xtask check` passes; 3 scope matches the plan; 4 docs compared, decision 0034 written; 5 review done on Opus; three defects go back to the implementer (below), the rest are filed or dropped.
 
 ## Next step
 
-Implementer, fix the review's three defects, test-first where a test can show it, then run `cargo xtask check`:
-
-1. The plan asked for uuid's `v7` feature and also for none of its randomness, but in uuid 1.29.3 `v7 = ["rng"]`, so getrandom comes in through uuid. Drop `v7` from the workspace entry's features (`std`, `serde` stay); `Builder::from_unix_timestamp_millis` and `get_version_num` are not behind it. Show with `cargo tree -p hoard-server -i uuid -e features` that no `rng` feature is on. (`dependencies.md` already says `std` and `serde`.)
-2. The `blobs.id` CHECK accepts `'b3:' || 64 hex || char(0) || 'junk'`, because `length()` and `GLOB` stop at a NUL. Add `length(CAST(id AS BLOB)) = 67` to the CHECK in `0004-items.sql` (not merged yet, so edit it in place) and a schema test with that value.
-3. In `items::create`, `record_blob` can return `Invalid` (size over `i64::MAX`) after the item and page rows are written, against the comment that everything refusable is checked first. Do the size conversion in the pre-check loop, with a test that a too-large size writes nothing.
+Orchestrator: re-check and close the slice.

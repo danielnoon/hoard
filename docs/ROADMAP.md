@@ -158,7 +158,7 @@ else changes in this list.
 - [ ] `vm-shell` (medium; after `collections`, `core-events`): what is true of the
   whole library: its name, what the user's role can do, the Inbox's count, the
   top-level collections, and the connection's state; the command that makes a
-  collection ([decision 0030](decisions/0030-gnome-design-changes-three-points.md));
+  collection ([decision 0031](decisions/0031-gnome-design-changes-three-points.md));
   and the per-device store for what is kept between uses.
 - [ ] `vm-library` (large; after `vm-shell`, `core-query-editing`, `search-execution`,
   `media-serving`): a grid: its place, a search with its scope, the order, the
@@ -212,7 +212,7 @@ Each app is built to its approved design from M1. No GNOME slice starts before
   ([decision 0009](decisions/0009-flatpak-built-in-ci.md)); supervise the bundled
   server, browse the grid, search by text, view images, video and audio, add files,
   make a collection
-  ([decision 0030](decisions/0030-gnome-design-changes-three-points.md)), share with
+  ([decision 0031](decisions/0031-gnome-design-changes-three-points.md)), share with
   other devices and add one
   ([decision 0024](decisions/0024-gnome-m2-gains-search-and-sharing.md)). Built to
   [gnome-screens.md](design/gnome-screens.md).

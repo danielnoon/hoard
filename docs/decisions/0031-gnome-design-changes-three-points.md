@@ -1,4 +1,4 @@
-# 0030: GNOME has four tile sizes, gathers files in Add With Options, and makes collections in M2
+# 0031: GNOME has four tile sizes, gathers files in Add With Options, and makes collections in M2
 
 - Date: 2026-12-08
 - Status: Accepted

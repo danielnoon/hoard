@@ -140,7 +140,23 @@ version, and an item's are those of the default version of its first page; size 
 the blob's; page count is counted. Every field a person or the file supplies may be
 empty, and none is needed to add an item: not every library looks the same.
 
-**Proposed custom field types:** text, number, date, URL, single choice, yes/no.
+**Keys of the built-in fields** (owner's choice, 2026-12-09): `title`, `description`,
+`artist`, `source` (the source URL), `rating`, `date` (the content date), `added`,
+`added_by`, `changed`, `changed_by`, `kind`, `type` (the media type), `size`, `width`,
+`height`, `duration`, `pages` (the page count). Of these, `title`, `description`,
+`artist`, `source`, `rating` and `date` are edited by hand; the rest are the library's
+or the file's. A custom field's key may not be one of them, nor a keyword of the query
+language (`is`, `in`, `text`).
+
+**Custom field types** (owner's choice, 2026-12-09): text; number, a decimal; date, a
+moment in milliseconds like every time in the API, which clients show in local time;
+URL; single choice, from choices the admin lists; yes/no. Any value may be empty. There
+are no fields of several values in v1.
+
+- A choice has an ID: renaming it changes what every item using it reads, and a choice
+  that items use cannot be removed until they are changed.
+- A field's type can change only while no item has a value for it; its name and key can
+  change at any time.
 
 ## State
 

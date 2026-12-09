@@ -9,7 +9,7 @@ smart collections and the API. Its lexer, parser and syntax tree live in the
 The style is terse:
 
 ```
-cat -dog (rating:>=4 or type:video) added:>2026-01
+cat -dog (rating:>=4 or kind:video) added:>2026-01
 ```
 
 - Whitespace between terms means AND.
@@ -152,14 +152,13 @@ it against the schema: which keys exist, which tags and aliases a name resolves 
 fits that type, and the vocabularies of keys such as `is` and `in`. The core's query
 editing uses the same validation for chips and suggestions.
 
-**Proposed keys:** `type`, `rating`, `added`, `created`, `title`, `text` (full-text over
-title, description and text fields), `in` (a collection), `is` (`inbox`, `sensitive`,
-`untagged`), `pages`, `duration`, `size`, plus every custom field by its key.
-
-The proposed keys and the [proposed built-in fields](data-model.md#fields) do not use the
-same names yet (`type` for kind, `created` for the content date, `pages` for the page
-count), and no key reaches the Trash. The fields are settled first; the keys are then
-named to agree with them, in `search-execution`.
+**Keys** (owner's choice, 2026-12-09): the built-in fields' keys
+([data-model.md](data-model.md#fields)): `title`, `description`, `artist`, `source`,
+`rating`, `date`, `added`, `added_by`, `changed`, `changed_by`, `kind`, `type`, `size`,
+`width`, `height`, `duration`, `pages`; the keywords `text` (full-text over title,
+description and text fields), `in` (a collection) and `is` (`inbox`, `sensitive`,
+`untagged`); and every custom field by its key. No key reaches the Trash yet. How each
+reads its value is `search-execution`'s.
 
 ### Text and chips
 

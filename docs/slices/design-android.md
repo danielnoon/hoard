@@ -233,6 +233,22 @@ All from the owner, through the question tool.
     problem, Copy details and the licences; Pair with another library as the first
     pairing screen with a close button; a role changes nothing else in M2.
 
+- **The review and the approval** (2026-12-09):
+  - The independent review on Fable found no acceptance check failing and fourteen
+    defects; all were applied (commit "Apply the review of design-android"). What it
+    added to the calls made without a question: a device with no camera has no Scan
+    button; the scanner fills the window at every width; search inside a collection or
+    tag puts the search bar in the top bar's place; the Inbox has scope chips; leaving
+    the viewer for a tag, a collection or another app pauses what plays; an animated
+    image loops with no controls; a code of an unknown kind reads "Update Hoard to
+    pair".
+  - Navigation library: "Navigation 3 (Recommended)". 1.2.2, over Navigation Compose
+    2.10.2 (in maintenance mode) and over no library. In `dependencies.md`.
+  - The word in the copy: "\"device\" everywhere (Recommended)". The document and the
+    mockups say "device" where the copy said "phone".
+  - The document, the mockups, decision 0043 as one record for three choices, and the
+    calls made without asking: "Approve (Recommended)".
+
 ## State
 
 Approved by the owner, 2026-12-09.
@@ -294,8 +310,5 @@ approval:
 
 ## Next step
 
-Step 9: the independent review on Fable, given `git diff origin/main` and this file;
-apply its findings. Then step 10: the owner's approval of the document and the
-mockups (the gallery is on the owner's review page), recorded here in their words with
-the date; add "approved on" for android-screens.md to `docs/design/README.md`'s
-paragraph on screens; then `finish-slice`.
+`finish-slice`: tick the roadmap box, delete this file, the close-out commit; then
+`cargo xtask check --for-main` and the track's pull request.

@@ -35,13 +35,17 @@ copy.
   ellipsis on a button or a menu item. Where the GNOME app says the same thing it uses
   the same words with GNOME's capitals and, on a label that opens a dialog, GNOME's
   ellipsis ("Open in Another App…", "Open in another app").
+- The copy says "device", never "phone", since the app also runs on tablets and in
+  desktop windows (owner, 2026-12-09). This file's own prose says phone where it means
+  one.
 - **Icons** are named as Material Symbols. [Icons](#icons) lists them.
 - Every button that shows only an icon has a content description, given with it as
   "says". It is also its tooltip where a pointer can hover.
 
 ## The window
 
-The app is one activity, drawn edge to edge, with Navigation 3 holding the screens.
+The app is one activity, drawn edge to edge, with Navigation 3 holding the screens and
+the back stack (owner, 2026-12-09; [dependencies.md](dependencies.md#android)).
 
 ### What changes with width
 
@@ -127,7 +131,7 @@ Bottom-aligned, so both buttons are under the thumb:
 | Part | Component | Copy |
 |---|---|---|
 | Name | Text, display size | Hoard |
-| Body | Text | Pair this phone with a library to browse it. Scan the code shown by a device that is already paired, or by an invite. |
+| Body | Text | Pair this device with a library to browse it. Scan the code shown by a device that is already paired, or by an invite. |
 | Scan | `Button`, filled, full width, 56 dp, with `qr_code_scanner` | Scan a code |
 | Link | `TextButton` | Paste a link instead |
 
@@ -201,9 +205,9 @@ Top bar: back, "Pair with this library?". Then:
 
 | Part | Component | Holds |
 |---|---|---|
-| What the code says | A tonal card of two `ListItem`s | `dns`, the library's name, and its address as "100.101.12.7, port 4673". `person`, the user's name, and under it "This phone becomes one of Daniel’s devices" for a code from a device, or "You’ll join as a new user, an editor" for an invite ("a viewer", "an admin"; with a role the app does not know, "You’ll join as a new user") |
-| Already paired ([pairing-errors](mockups/android/pairing-errors.png) (6)) | `info` and text, only when this phone is already paired with a library at that address | This phone is already paired with Home library as Daniel. Pairing again replaces that. |
-| The device's name | `OutlinedTextField`, label "Name of this device", filled in with the phone's model (`Build.MODEL`) | Supporting text: How this phone is listed among the library’s devices |
+| What the code says | A tonal card of two `ListItem`s | `dns`, the library's name, and its address as "100.101.12.7, port 4673". `person`, the user's name, and under it "This device becomes one of Daniel’s devices" for a code from a device, or "You’ll join as a new user, an editor" for an invite ("a viewer", "an admin"; with a role the app does not know, "You’ll join as a new user") |
+| Already paired ([pairing-errors](mockups/android/pairing-errors.png) (6)) | `info` and text, only when this phone is already paired with a library at that address | This device is already paired with Home library as Daniel. Pairing again replaces that. |
+| The device's name | `OutlinedTextField`, label "Name of this device", filled in with the phone's model (`Build.MODEL`) | Supporting text: How this device is listed among the library’s devices |
 | Pair | `Button`, filled, full width, at the bottom | Pair |
 
 - Pair is unavailable while the name is empty. While it works the button shows a
@@ -258,7 +262,7 @@ a title, a body and buttons. Nothing was paired in any of them.
 | The code was used (1) | `warning` | This code can’t be used | It was used already. A code works once. | Scan another code |
 | The code has expired | `warning` | This code can’t be used | It has expired. A code works for a short time. | Scan another code |
 | A link that is not Hoard's, from another app | `warning` | This code can’t be used | This isn’t a Hoard pairing code | Scan another code |
-| No answer (2) | `cloud_off` | No answer from the library | Nothing answered at 192.168.1.20, port 4673. Check that the library is running and shared, and that this phone is on its network. | Try again; Scan another code |
+| No answer (2) | `cloud_off` | No answer from the library | Nothing answered at 192.168.1.20, port 4673. Check that the library is running and shared, and that this device is on its network. | Try again; Scan another code |
 | The library is newer than the app (3) | `update` | Update Hoard to pair | Home library is newer than this app | Scan another code |
 | The library is older than the app | `update` | Home library needs updating | It runs an older version of Hoard than this app works with | Scan another code |
 | An invite whose name was taken since (4) | `person` | Mika is already taken | Someone in Home library already has that name. Ask whoever invited you for a new invite. | Scan another code |
@@ -438,7 +442,7 @@ and the navigation stay.
 | No tags | `sell` | No tags | Tags appear here once items have them | |
 | Could not load (8) | `warning` | Couldn’t load this place | The reason in a sentence | Try again, when trying again can help |
 | The library does not answer, nothing on screen (3) | `cloud_off` | Can’t reach Home library | Nothing answered at 100.101.12.7, port 4673 | Try again |
-| The library no longer accepts this phone (4) | `smartphone` | This phone is no longer paired | Home library stopped accepting it. It may have been removed from the library’s devices. | Pair again; Forget this library |
+| The library no longer accepts this phone (4) | `devices` | This device is no longer paired | Home library stopped accepting it. It may have been removed from the library’s devices. | Pair again; Forget this library |
 
 - **The connection drops with a grid on screen** (2): the grid stays, and a banner sits
   between the bar and the grid until the library answers again: a custom row in the
@@ -674,7 +678,7 @@ For any item, from the title bar's menu and from the pages of [the viewer's stat
   intent: Android shows its own chooser. A file already in the cache is offered at
   once.
 - When no app on the phone opens that kind of file, a `Snackbar` says "No app on this
-  phone can open this file". When the fetch fails, "Couldn’t fetch the file" and the
+  device can open this file". When the fetch fails, "Couldn’t fetch the file" and the
   reason.
 - The cache is the app's own and Android may clear it; nothing is saved to the
   phone's shared storage in M2.
@@ -744,14 +748,14 @@ The title bar, swiping and the details stay in every one.
 | State | Icon | Title | Body | Button |
 |---|---|---|---|---|
 | Waiting more than a second (1) | A progress ring over the enlarged thumbnail | | | |
-| A format this phone cannot decode (2) | The kind's icon | Can’t play this video; Can’t show this image; Can’t play this sound | It uses AV1, which this phone has no decoder for | Open in another app |
+| A format this phone cannot decode (2) | The kind's icon | Can’t play this video; Can’t show this image; Can’t play this sound | It uses AV1, which this device has no decoder for | Open in another app |
 | A file of no kind Hoard shows (3) | `draft` | The file's name | Its kind and size | Open in another app |
 | Failed to load (4) | `warning` | Couldn’t load this item | The reason in a sentence | Try again |
 | Deleted elsewhere while open (5) | `delete` | This item is gone | It was deleted from the library | Next item, or Back to the grid when there is none |
 
-- When the format's name is not known the body is "This phone has no decoder for it".
+- When the format's name is not known the body is "This device has no decoder for it".
 - A video whose picture cannot be decoded but whose sound can plays as a sound, with
-  `videocam_off` on the tinted square and "This phone can’t show the picture" under
+  `videocam_off` on the tinted square and "This device can’t show the picture" under
   the title.
 - The buttons here are tonal, since the page is dark.
 
@@ -795,23 +799,23 @@ follows the system, and tile size is in view options.
 |---|---|---|
 | Heading | | The library's name |
 | Where and who (1) | `ListItem` with `dns`, not a button | The address; under it "You are Daniel, an admin" ("an editor", "a viewer"; "You are Daniel" for a role the app does not know) |
-| Name (2) | `ListItem` with `smartphone` | "This phone’s name"; under it the name |
+| Name (2) | `ListItem` with `devices` | "This device’s name"; under it the name |
 | Forget (3) | `ListItem` with `close`, in the error colour | Forget this library |
 
-- **This phone's name** (4) opens an `AlertDialog` titled "This phone’s name": an
+- **This device's name** (4) opens an `AlertDialog` titled "This device’s name": an
   `OutlinedTextField` labelled "Name", holding the name, with the supporting text
-  "What Home library calls this phone"; buttons "Cancel" and "Save". Save is
+  "What Home library calls this device"; buttons "Cancel" and "Save". Save is
   unavailable while the field is empty or unchanged. The name is saved to the library:
   Save shows a progress ring, and a failure is said under the field with the dialog
   left open ("Home library did not answer"; "Home library can’t use that name. Try
   another.").
 - **Forget this library** (5) opens an `AlertDialog` titled "Forget Home library?":
-  "This phone will no longer be paired with it. Nothing in the library is deleted. To
+  "This device will no longer be paired with it. Nothing in the library is deleted. To
   come back you need a new code."; buttons "Cancel" and, in the error colour,
   "Forget".
   - Forgetting tells the library, when it can be reached, to stop accepting this
     phone. When it cannot, a `Snackbar` says so afterwards (6): "Home library couldn’t
-    be told. This phone stays in its device list until an admin removes it."
+    be told. This device stays in its list until an admin removes it."
   - Forgetting the library being shown switches to the next in the list. Forgetting
     the last one returns to the first pairing screen.
 - M4 adds showing sensitive items on this phone, per library, when an admin allows it.
@@ -853,11 +857,11 @@ that first draws it:
 
 `arrow_back`, `arrow_upward`, `broken_image`, `bug_report`, `check`, `chevron_left`,
 `chevron_right`, `close`, `cloud_off`, `content_copy`, `content_paste`, `delete`,
-`description`, `dns`, `draft`, `filter_alt`, `flashlight_off`, `flashlight_on`,
+`description`, `devices`, `dns`, `draft`, `filter_alt`, `flashlight_off`, `flashlight_on`,
 `folder`, `forward_10`, `gif`, `history`, `image`, `inbox`, `info`, `link`,
 `more_vert`, `music_note`, `pause`, `person`, `photo_camera`, `photo_library`,
 `play_arrow`, `qr_code_scanner`, `refresh`, `replay`, `replay_10`, `screen_rotation`,
-`search`, `sell`, `settings`, `smartphone`, `sort`, `star`, `update`, `videocam`,
+`search`, `sell`, `settings`, `sort`, `star`, `update`, `videocam`,
 `videocam_off`, `warning`.
 
 The mockups draw their own simple glyphs in these places, not the symbols themselves.
@@ -875,7 +879,7 @@ without a code and without blame.
 | A query | Rating needs a number from 0 to 5; No field is called “raiting”; “2026-13” is not a date |
 | Loading a place, an item or its details | The library did not answer; The connection was lost |
 | Pairing | The library answered in a way Hoard did not understand |
-| Fetching a file for another app | The phone has no room left; The library did not answer |
+| Fetching a file for another app | The device has no room left; The library did not answer |
 
 ## What this adds to what the core and the server are asked for
 
@@ -883,7 +887,7 @@ Beyond [interaction.md](interaction.md#what-each-screen-needs-from-the-core):
 
 | Of | What |
 |---|---|
-| `vm-shell` | The connection tells apart a library that does not answer from one that answers and refuses this device's token, so the app can say "This phone is no longer paired". The version of the library being shown, for About. The user's role in each paired library, kept with its entry and refreshed when the library is shown, so Settings can say it of a library that is not being shown; until one is known the line is "You are Daniel". Renaming this device says when the library refused the name, apart from not answering |
+| `vm-shell` | The connection tells apart a library that does not answer from one that answers and refuses this device's token, so the app can say "This device is no longer paired". The version of the library being shown, for About. The user's role in each paired library, kept with its entry and refreshed when the library is shown, so Settings can say it of a library that is not being shown; until one is known the line is "You are Daniel". Renaming this device says when the library refused the name, apart from not answering |
 | `vm-library` | The recent searches it already keeps are the last ten submitted in each library, each with its scope, the same text listed once, with a command that forgets them |
 | `vm-item` | For a file the viewer cannot show, its kind's name ([the desktop asks the same](gnome-screens.md#what-this-adds-to-what-the-core-and-the-server-are-asked-for)) |
 | `vm-libraries` | Nothing new for pairing: looking at a code gives its address, which the app compares with the paired libraries to say "already paired". What Settings needs beyond it is `vm-shell`'s row, since this slice is built |

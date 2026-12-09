@@ -310,3 +310,60 @@ async fn with_no_active_library_suggestions_are_refused() {
     // A check needs no library.
     assert_eq!(editor.check("cat".into()).state, QueryState::Good);
 }
+
+/// `text` with the suggestion's replacement applied, in bytes.
+fn applied(text: &str, suggestion: &Suggestion) -> String {
+    let (start, end) = (
+        suggestion.replaces.start as usize,
+        suggestion.replaces.end as usize,
+    );
+    format!(
+        "{}{}{}",
+        &text[..start],
+        suggestion.replacement,
+        &text[end..]
+    )
+}
+
+#[tokio::test]
+async fn a_word_that_a_colon_follows_is_a_key_and_its_suggestion_takes_the_colon() {
+    let harness = Harness::start().await;
+    let (dir, owner) = (Scratch::new(), harness.owner());
+    make(&owner, "rainbow", None).await;
+    let editor = editor(&harness, &dir, TextUnits::Utf8).await;
+    let found = editor.suggest("rating:4".into(), 3, 8).await.unwrap();
+    assert_eq!(shown(&found), ["rating"]);
+    assert_eq!(applied("rating:4", &found[0]), "rating:4");
+    let found = editor.suggest("rat:4".into(), 3, 8).await.unwrap();
+    assert_eq!(applied("rat:4", &found[0]), "rating:4");
+}
+
+#[tokio::test]
+async fn a_word_over_128_characters_has_no_tags_and_is_no_failure() {
+    let harness = Harness::start().await;
+    let (dir, owner) = (Scratch::new(), harness.owner());
+    make(&owner, "panda", None).await;
+    let editor = editor(&harness, &dir, TextUnits::Utf8).await;
+    let long = "a".repeat(200);
+    assert!(
+        editor
+            .suggest(long.clone(), 200, 8)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(editor.suggest_tags(long, 8).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_suggestion_in_an_unclosed_quote_replaces_up_to_the_cursor_only() {
+    let harness = Harness::start().await;
+    let (dir, owner) = (Scratch::new(), harness.owner());
+    make(&owner, "red panda", None).await;
+    let editor = editor(&harness, &dir, TextUnits::Utf8).await;
+    let text = "\"red pa cat dog";
+    let found = editor.suggest(text.into(), 7, 8).await.unwrap();
+    assert_eq!(shown(&found), ["red panda"]);
+    assert_eq!(found[0].replaces, span(0, 7));
+    assert_eq!(applied(text, &found[0]), "\"red panda\" cat dog");
+}

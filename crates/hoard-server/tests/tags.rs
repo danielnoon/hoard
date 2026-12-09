@@ -893,6 +893,31 @@ async fn suggestions_take_a_limit_of_1_to_50_and_text_of_up_to_128_characters() 
 }
 
 #[tokio::test]
+async fn a_prefix_ending_in_a_sigma_matches_a_name_with_it_inside_a_word() {
+    let server = TestServer::start().await;
+    make(&server, "ΒΑΣΙΛΙΑΣ", None).await;
+    for text in ["βασ", "ΒΑΣ", "βασιλιας", "βασιλιασ"] {
+        let found = suggestions(&server, text).await;
+        assert_eq!(names(&found), ["ΒΑΣΙΛΙΑΣ"], "{text}");
+        assert_eq!(found[0]["matched"]["start"], 0, "{text}");
+    }
+    let found = suggestions(&server, "βασ").await;
+    assert_eq!(found[0]["matched"], json!({"start": 0, "end": 6}));
+}
+
+#[tokio::test]
+async fn suggestion_text_is_counted_after_trimming() {
+    let server = TestServer::start().await;
+    make(&server, "panda", None).await;
+    let padded = format!("pan{}", "%20".repeat(200));
+    let reply = server
+        .get(&format!("/api/tags/suggestions?text={padded}"))
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    assert_eq!(names(&reply.json()), ["panda"]);
+}
+
+#[tokio::test]
 async fn suggestions_need_a_device_and_their_counts_follow_the_sensitive_filter() {
     let server = TestServer::start().await;
     let tag_id = make(&server, "Pan", None).await;

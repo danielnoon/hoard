@@ -10,7 +10,9 @@
 use std::sync::Arc;
 
 use hoard_api::{Field, QueryMistake, TagSuggestion, TagSuggestionsQuery};
-use hoard_query::{Expectation, Expected, Span, expected_at, needs_quotes_as_tag, parse};
+use hoard_query::{
+    Expectation, Expected, Span, TokenKind, expected_at, lex, needs_quotes_as_tag, parse,
+};
 
 use crate::libraries::Shared;
 use crate::runtime::Core;
@@ -21,6 +23,9 @@ pub use records::{
     Mistake, MistakeKind, QueryCheck, QueryEditingError, QueryState, Suggestion, SuggestionKind,
     TextSpan, TextUnits,
 };
+
+/// The longest a tag's name is, in characters: a longer text matches no tag.
+const MAX_NAME_CHARS: usize = 128;
 
 /// The most tags the server answers at once.
 const MOST_TAGS: u32 = 50;
@@ -95,7 +100,11 @@ impl QueryEditor {
                     .and_then(|active| active.client)
                     .ok_or(QueryEditingError::NoLibrary)?;
                 let expected = expected_at(&text, units.byte_at(&text, cursor));
-                let wants_tags = expected.set.contains(&Expectation::Tag);
+                // A word that a colon follows is a key, whatever the cursor is in.
+                let before_colon = expected
+                    .token
+                    .is_some_and(|token| text[token.end..].starts_with(':'));
+                let wants_tags = expected.set.contains(&Expectation::Tag) && !before_colon;
                 let wants_keys = expected.set.contains(&Expectation::Key);
                 if expected.typed.is_empty() || limit == 0 || !(wants_tags || wants_keys) {
                     return Ok(Vec::new());
@@ -106,7 +115,9 @@ impl QueryEditor {
                     tokio::spawn(async move { client.fields().await })
                 });
                 let mut found = Vec::new();
-                if wants_tags {
+                // No tag has a name that long, and the server refuses the text.
+                let too_long = expected.typed.trim().chars().count() > MAX_NAME_CHARS;
+                if wants_tags && !too_long {
                     let tags = client
                         .tag_suggestions(TagSuggestionsQuery {
                             text: expected.typed.clone(),
@@ -114,7 +125,7 @@ impl QueryEditor {
                         })
                         .await?;
                     let quoted = text[expected.editing.start..].starts_with('"');
-                    let replaces = replaced(&expected);
+                    let replaces = replaced(&text, &expected);
                     for tag in tags {
                         let replacement = tag_text(&tag.name, quoted);
                         found.push(tag_suggestion(
@@ -129,7 +140,12 @@ impl QueryEditor {
                     let custom = fields.await.map_err(|error| QueryEditingError::Failed {
                         detail: error.to_string(),
                     })??;
-                    let replaces = units.span(&text, replaced(&expected));
+                    let mut replaces = replaced(&text, &expected);
+                    if before_colon {
+                        // `key:` replaces the colon that is there.
+                        replaces.end += 1;
+                    }
+                    let replaces = units.span(&text, replaces);
                     found.extend(key_suggestions(units, &expected.typed, custom, replaces));
                 }
                 found.truncate(limit as usize);
@@ -153,7 +169,10 @@ impl QueryEditor {
                     .active()
                     .and_then(|active| active.client)
                     .ok_or(QueryEditingError::NoLibrary)?;
-                if text.trim().is_empty() || limit == 0 {
+                if text.trim().is_empty()
+                    || limit == 0
+                    || text.trim().chars().count() > MAX_NAME_CHARS
+                {
                     return Ok(Vec::new());
                 }
                 let tags = client
@@ -178,9 +197,18 @@ impl QueryEditor {
 }
 
 /// The part of the text a suggestion takes the place of: the whole word, else what was
-/// typed of it.
-fn replaced(expected: &Expected) -> Span {
-    expected.token.unwrap_or(expected.editing)
+/// typed of it. A quote with no closing one runs to the end of the text, so it is only
+/// what was typed of it: from the opening quote to the cursor.
+fn replaced(text: &str, expected: &Expected) -> Span {
+    let unterminated = lex(text).iter().any(|token| {
+        token.span.start == expected.editing.start
+            && token.kind == TokenKind::String { terminated: false }
+    });
+    if unterminated {
+        expected.editing
+    } else {
+        expected.token.unwrap_or(expected.editing)
+    }
 }
 
 /// A tag's name as the query writes it: quoted when the language needs it, or when the

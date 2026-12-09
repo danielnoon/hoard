@@ -158,6 +158,11 @@ an alias, then the tags with more items (owner's choice, 2026-12-09, with
 `core-query-editing`). The server does the lookup (`GET /api/tags/suggestions`,
 [server.md](server.md#tags)); a tag's replacement is its name, never the alias, quoted
 by the canonical rules below, and always quoted where the word being replaced was.
+A word that a colon follows in the text is a key, wherever the cursor is in it: only keys
+are suggested for it, and a key's replacement takes in the colon (`rat|ing:4` becomes
+`rating:4`). In an unclosed quote a suggestion replaces from the opening quote to the
+cursor, not the rest of the query. A typed word over 128 characters matches no tag and
+asks the server nothing.
 The core also suggests keys: the built-in keys, the keywords and every custom field's
 key that starts with what is typed, after the tags. It suggests no value yet, and
 nothing where nothing is typed. Its spans and cursors are in the text unit the app

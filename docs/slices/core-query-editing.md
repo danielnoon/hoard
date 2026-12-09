@@ -169,7 +169,7 @@ mistakes coming from the search `vm-library` runs.
 
 ## State
 
-Approved by the owner, 2026-12-09. All four steps built; `cargo xtask check` passed. Awaiting the orchestrator's review.
+Approved by the owner, 2026-12-09. All four steps built; `cargo xtask check` passed. The review's four defects are fixed, each with a test; `cargo xtask check` passed after them.
 
 Orchestrator's check (finish-slice):
 
@@ -199,40 +199,4 @@ Orchestrator's check (finish-slice):
 
 ## Next step
 
-The implementer fixes the review's four defects, each with a test, then runs
-`cargo xtask check`:
-
-1. **A Greek prefix ending in sigma never matches** (`crates/hoard-server/src/tags.rs`,
-   `suggestions`, `word_match`, `matched_run`). `names::fold` turns a sigma at the end
-   of a word into final `ς`, so the typed `βασ` folds to `βας` while the stored
-   `βασιλιας` holds `σ` there: `instr` finds nothing. Fix: for matching only (the read,
-   `word_match` and `matched_run`), compare with every `ς` read as `σ`, on both the
-   typed text and the folded name or alias; the stored `folded` column and `fold` itself
-   stay as they are. Test: a tag `ΒΑΣΙΛΙΑΣ` is suggested for `βασ`, `ΒΑΣ` and `βασιλιας`,
-   with its run.
-2. **A suggestion inside a `key:` word leaves an extra colon**
-   (`crates/hoard-core/src/query/mod.rs`, `suggest` and `replaced`). With the cursor in
-   `rat|ing:4`, the token is the key without its colon, so the field `rating:` gives
-   `rating::4` and a tag gives `rainbow:4`. Fix: when the token at the cursor is
-   followed by `:` in the full text, the word is a key: suggest keys only (no tag
-   lookup), and a key's `replaces` takes in that colon, so `rating:` gives `rating:4`.
-   Test: `suggest("rating:4", 3)` gives the field `rating` only, and applying it gives
-   `rating:4`.
-3. **A typed word over 128 characters fails the whole `suggest`.** The server refuses
-   such a text and the core answers `Failed` on every keystroke, though no tag can
-   match it. Fix: the server counts characters after trimming
-   (`tags::suggestions`); the core sends no lookup when the typed text, trimmed, is
-   over 128 characters, and answers the keys alone (or nothing) instead; the same in
-   `suggest_tags`. Test: `suggest` and `suggest_tags` with a 200-character word answer
-   `Ok` with no tags; the server answers a short word padded with spaces inside the 128
-   characters after trimming.
-4. **A suggestion inside an unclosed quote replaces the rest of the query.** In
-   `"red pa| cat dog` the token runs to the end, so choosing `red panda` drops
-   ` cat dog`. Fix: when the typed word is an unterminated string, `replaces` runs from
-   its opening quote to the cursor (`Expected::editing`), not to the end of the text.
-   Test: that text, cursor after `pa`, `red panda` replaces `"red pa` only.
-
-Then server.md (Suggestions: `ς` read as `σ` when matching; characters counted after
-trimming) and search-and-viewing.md, At the cursor (a word followed by `:` is a key;
-what an unclosed quote's suggestion replaces) to match. Commit, update this State, and
-report.
+The orchestrator re-checks the four fixes and closes the slice. Fixed 2026-12-09: sigma matching, key-before-colon, over-long word, unclosed quote; each has a test.

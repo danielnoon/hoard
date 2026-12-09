@@ -639,6 +639,9 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
   match, ranked by an exact name, then a start of the name or alias before a start of
   a later word, a name before an alias at each; ties go to the tag with more items (the
   item counts above, read for the tags that could be answered), then to the folded name.
+  Matching reads a final sigma `ς` as `σ` on both sides, so that a typed prefix ending in
+  a sigma matches (folding gives `ς` only at the end of a word); the stored folded names are
+  unchanged. The text's length (at most 128 characters) is counted after trimming.
   The matched run is found on the name or alias as shown: from the start of the word,
   the shortest run whose fold equals the folded text, or the rest of the word where
   folding changes length (`ß` and `ss`). The read is every `tag_names` row that contains

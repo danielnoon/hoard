@@ -332,7 +332,13 @@ fn word_match(folded: &str, text: &str) -> Option<bool> {
 
 /// A name as it is folded, but not trimmed: what a run of a shown name is compared as.
 fn fold_run(run: &str) -> String {
-    run.to_uppercase().to_lowercase()
+    loose(&run.to_uppercase().to_lowercase())
+}
+
+/// A folded text as matching reads it: a final sigma `ς`, which folding gives a sigma
+/// that ends a word, is read as `σ`, so that a prefix ending in one matches.
+fn loose(folded: &str) -> String {
+    folded.replace('ς', "σ")
 }
 
 /// The run of `shown` that the folded `text` matched, in bytes: from the start of a word,
@@ -388,12 +394,12 @@ pub fn suggestions(
             "limit is from 1 to {MAX_SUGGESTIONS}"
         )));
     }
-    if text.chars().count() > MAX_NAME_CHARS {
+    if text.trim().chars().count() > MAX_NAME_CHARS {
         return Err(Error::Invalid(format!(
             "text is at most {MAX_NAME_CHARS} characters"
         )));
     }
-    let folded_text = fold(text);
+    let folded_text = loose(&fold(text));
     if folded_text.is_empty() {
         return Ok(Vec::new());
     }
@@ -405,7 +411,7 @@ pub fn suggestions(
         "SELECT names.tag_id, names.folded, names.name, names.alias, canonical.folded \
          FROM tag_names AS names \
          JOIN tag_names AS canonical ON canonical.tag_id = names.tag_id AND canonical.alias = 0 \
-         WHERE instr(names.folded, ?1) > 0",
+         WHERE instr(replace(names.folded, 'ς', 'σ'), ?1) > 0",
     )?;
     let rows = statement.query_map([&folded_text], |row| {
         Ok((
@@ -418,6 +424,7 @@ pub fn suggestions(
     })?;
     for row in rows {
         let (id, folded, name, alias, canonical) = row?;
+        let folded = loose(&folded);
         let Some(later) = word_match(&folded, &folded_text) else {
             continue;
         };

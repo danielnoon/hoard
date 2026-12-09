@@ -117,7 +117,7 @@ impl Statements<'_> {
     /// The `FROM` and `WHERE` clauses shared by the range, the count and the snapshot's
     /// query: the place, the sensitive filter, and when `bound` the snapshot. In a
     /// collection's own order, over `collection_items` joined to `items`.
-    fn from_where(&self, join: &str, bound: Option<&str>) -> String {
+    fn clauses(&self, join: &str, bound: Option<&str>) -> String {
         let place_parameter = self.place_parameter.unwrap_or_default();
         let mut text = if self.snapshot == Snapshot::Position {
             format!(
@@ -143,20 +143,20 @@ impl Statements<'_> {
     fn newest(&self) -> String {
         format!(
             "SELECT {column} {} ORDER BY {column} DESC LIMIT 1",
-            self.from_where("", None),
+            self.clauses("", None),
             column = self.snapshot_column(),
         )
     }
 
     fn count(&self, bound: &str) -> String {
-        format!("SELECT count(*) {}", self.from_where("", Some(bound)))
+        format!("SELECT count(*) {}", self.clauses("", Some(bound)))
     }
 
     fn range(&self, ordering: &Ordering, bound: &str, limit: &str, offset: &str) -> String {
         format!(
             "SELECT items.id, items.title, {} {} ORDER BY {} LIMIT {limit} OFFSET {offset}",
             ordering.value,
-            self.from_where(&ordering.join, Some(bound)),
+            self.clauses(&ordering.join, Some(bound)),
             ordering.order_by,
         )
     }

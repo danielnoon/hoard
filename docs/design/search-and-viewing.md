@@ -31,11 +31,15 @@ second ([interaction.md](interaction.md#search); the rule is under [Errors](#err
 **Sorting is not part of the language** (owner's choice, 2026-12-08). A sort travels
 beside the query as its own value, in the API, in links and in a smart collection: by
 any field, ascending or descending, or random with a seed. It is written `<key>:asc` or
-`<key>:desc` for any field, built-in or custom, `random:<seed>`, or `collection` for a
-regular collection's own order; items with no value for the key sort last either way
+`<key>:desc` for any field, built-in or custom (its key compared ignoring case),
+`random:<seed>` (a seed from 0 to 4294967295), `collection` for a regular collection's
+own order, or `trashed:asc` or `trashed:desc` in the Trash; items with no value for the
+key sort last either way, and ties are broken by the item's ID in the same direction
 (owner's choice, 2026-12-09). It is never parsed with the query, so it cannot be taken
-for a filter. That form replaces the grids' order names (`added_newest` and the like)
-everywhere, and is built by `sorting`.
+for a filter. That form, `hoard_api::Sort`, replaced the grids' order names everywhere;
+`sorting` built it ([server.md](server.md#grids)). `random` and `trashed` before a
+colon are always the sort's own words, so a custom field keyed `random` or `trashed`
+cannot be sorted by (`collection:asc` is a field's sort).
 
 Sorting, the owner's choices of 2026-12-09:
 
@@ -46,6 +50,11 @@ Sorting, the owner's choices of 2026-12-09:
 - **Text sorts ignoring case, with numbers as numbers**: "Part 2" before "Part 10",
   "apple" beside "Apple".
 - **A single choice sorts in the order its choices were given**, not by name.
+
+The orchestrator's, approved by the owner with `sorting`'s plan: a kind sorts by its
+name, yes/no puts no before yes, and a user sorts by name. A smart collection's saved
+sort is checked when it is given, and one whose field was deleted since falls back to
+`added:desc`.
 
 ### Grammar
 

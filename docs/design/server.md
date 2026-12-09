@@ -469,53 +469,80 @@ several times slower.
 
 ### Grids
 
-Built by `items-api`. `GET /api/places/all/items`, `/api/places/inbox/items` and
-`/api/places/trash/items` answer a range of the place:
+Built by `items-api`, its sorts by `sorting`. `GET /api/places/all/items`,
+`/api/places/inbox/items` and `/api/places/trash/items` answer a range of the place:
 
 | Query | |
 |---|---|
 | `offset` | Items to skip, default 0 |
 | `limit` | 1 to 500, default 100 |
-| `order` | `added_newest` or `added_oldest` in All and the Inbox; `trashed_newest` or `trashed_oldest` in the Trash; `collection`, a collection's own order, as well as those two in a collection. The place's default, the first of those, when left out. Other orders come with `sorting` (owner's choice, 2026-12-09) |
+| `sort` | A sort as `hoard_api::Sort` writes it ([search-and-viewing.md](search-and-viewing.md#query-language)): `<key>:asc` or `<key>:desc` by any field, built-in or custom, its key compared ignoring case; `random:<seed>`, a seed from 0 to 4294967295; `collection` in a regular collection; `trashed:asc` or `trashed:desc` in the Trash. The place's default when left out: `added:desc`, `collection` in a regular collection, `trashed:desc` in the Trash |
 | `until` | The snapshot of an earlier range of the same grid |
 
-The answer is `total`, `offset`, `order`, `orders` (the place's, default first), `until`
-and `items`, each with its ID, kind, title, the file name and duration of its first
-page's default version, its page count and `sort_value`, the value it is ordered by
-(`added_at`, or `trashed_at` in the Trash, or the item's position in a collection in its
-own order). A thumbnail's address joins them with
-`media-serving`, an addition.
+The answer is `total`, `offset`, `sort` (the sort in force, its key as the library
+spells it: a built-in key in lowercase, a custom field's as defined), `default_sort`
+(the place's), `until` and `items`, each with its ID, kind, title, the file name and
+duration of its first page's default version, its page count and `sort_value`: the
+item's value for the sort's key as a `FieldValue` (a string, a number, an integer or a
+boolean; a date in milliseconds, a choice's or a user's name, a kind's name), the
+item's position in `collection`, and null when it has no value and in random. A client
+learns the sortable fields from `GET /api/fields` and the built-in keys, so a grid
+answers no list of sorts. A thumbnail's address joins them with `media-serving`, an
+addition.
 
 - **The places.** All holds every item not in the Trash, the Inbox's included; the Inbox
   every untrashed item in it; the Trash every trashed item; a tag's place
   (`items::grid::Place::Tag`, [Tags](#tags)) every untrashed item carrying that tag itself; a collection's place
   (`items::grid::Place::Collection`, [Collections](#collections)) every untrashed item in
   that regular collection itself.
-  All, the Inbox, a tag's place and a collection's need `view`, the Trash `triage`. Ties in the sort value are broken by the item's ID in the
-  same direction, so an order is total.
+  All, the Inbox, a tag's place and a collection's need `view`, the Trash `triage`.
+- **Sorts** (`items::order`, used by every grid and by [search](#search)). One total
+  order: items with no value for the key come last both ways, and ties are broken by
+  the item's ID in the same direction (in random, ascending). A key reads its value as
+  a search reads it (`search::compile`'s value expressions for the built-in keys; a
+  custom field through a `LEFT JOIN` on its row of `item_fields`, the field's ID
+  bound). Text, and a user's name, sort by `hoard_sort_key(text)`, a blob folded by
+  `names::fold` with each run of ASCII digits written as a `0`, its length without
+  leading zeros in four bytes, then those digits, so that case is ignored and "Part 2"
+  comes before "Part 10"; a single choice by its position among the field's choices;
+  `kind` by its name; yes/no as 0 and 1, no first. Random sorts by
+  `hoard_shuffle(seed, id)`, SplitMix64's finalizer over the seed and the two halves of
+  the item's ID, ties by the ID. Both functions are registered on every connection by
+  `db::add_functions`. The missing-value term (`key IS NULL`) is written only where the
+  value can be missing, so `added`, and `trashed` in the Trash, keep their index.
 - **The snapshot** (owner's choice, 2026-12-09). The first range, which sends no
-  `until`, answers the newest sort value in the place, read in the same transaction as
-  the range; every later range of the grid sends it back, and the range and the total
-  leave out whatever has a greater sort value: items added after it, or in the Trash
-  trashed after it. A reload sends none and sees the place as it is; an empty place
-  answers `until: null`. It holds still the items added after it (and in the Trash,
-  trashed after it), since the bound is `sort value <= until`. It does not hold still what changes
+  `until`, answers the newest added date in the place, read in the same transaction as
+  the range, whatever the sort; but in `collection` the greatest position, and in the
+  Trash's `trashed` the newest trashed date. Every later range of the grid sends it
+  back, and the range and the total leave out whatever has a greater one: items added
+  after it, or filed after it in a collection's own order, or trashed after it in
+  `trashed`. A reload sends none and sees the place as it is; an empty place answers
+  `until: null` and no items. It holds still the items added after it (and in those two
+  sorts, filed or trashed after it), since the bound is `added_at <= until` (or the
+  position, or `trashed_at`). It does not hold still what changes
   place otherwise: an item that leaves shifts the positions after it (trashed, moved out
   of the Inbox, marked sensitive for a caller who does not see them), and one that comes
-  in with a sort value no greater than `until` shifts them too: a restore from the Trash
-  (its added date is old), an item tagged after the first read (its added date is old
-  too), an item put back in the Inbox, an item un-marked sensitive for
-  such a caller, and in the Trash two items trashed in one millisecond. Either way the
+  in with a snapshot value no greater than `until` shifts them too: a restore from the
+  Trash (its added date is old), an item tagged after the first read (its added date is
+  old too), an item put back in the Inbox, an item un-marked sensitive for such a
+  caller, in the Trash in any sort but `trashed` an item trashed after the first read,
+  and in `trashed` two items trashed in one millisecond. Either way the
   client's grid may have changed, which the [event stream](#events) says; a reload starts
   again.
 - **The sensitive filter** is applied to the range, to the total and to the snapshot, so
   neither a count nor an `until` betrays an item the caller does not see.
-- **Indexes.** Migration `0007-grid-indexes` has one partial index per place, on its sort
-  value, the ID and `sensitive`: the range, the count and the snapshot are served by an
-  index with or without the filter, with no sort in a temporary B-tree and no read of the
-  rows skipped over to reach an offset. A unit test checks the plan of every query.
-- **Orders** come as `Order` in `hoard-api`; one a place does not offer, a `limit` of 0 or over 500 and a query string that does not parse
-  are `invalid_request`. An offset past the end answers no items and the total.
+- **Indexes.** Migration `0007-grid-indexes` has one partial index per place, on its
+  default sort's value, the ID and `sensitive`: in `added:desc` and `added:asc` in All
+  and the Inbox, and `trashed:desc` and `trashed:asc` in the Trash, the range, the count
+  and the snapshot are served by an index with or without the filter, with no sort in a
+  temporary B-tree and no read of the rows skipped over to reach an offset. A unit test
+  checks the plan of every such query. Any other sort orders the range in a temporary
+  B-tree, and the Trash's count and snapshot in a field sort read its rows (accepted;
+  indexes for them and their time at 1M items are issue #85).
+- **Refused** as `invalid_request`: a sort that does not parse, a key no field has or
+  that no value sorts by (`text`, `in`, `is`), `collection` outside a regular
+  collection, `trashed` outside the Trash, a `limit` of 0 or over 500, and a query
+  string that does not parse. An offset past the end answers no items and the total.
 
 #### Measured at 1M items
 
@@ -524,7 +551,7 @@ what it costs. `crates/hoard-server/tests/grid_at_scale.rs` (ignored; run by han
 release mode) fills a library with 1,000,000 items (one page and one version each, 5 %
 sensitive, 2 % trashed, 30 % in the Inbox, blobs as rows) and times `items::grid` with
 its count for All as a caller who does not see sensitive items (930,000 items), 200 items
-in `added_newest`, five runs each. Measured on 2026-12-09 on the owner's desktop (AMD
+in `added:desc`, five runs each. Measured on 2026-12-09 on the owner's desktop (AMD
 Ryzen 5 5600X, Bazzite), SQLite 3.54.1 bundled by rusqlite, release build:
 
 | Range of 200 | Median of five |
@@ -582,7 +609,7 @@ rules of keys, types and values are in [data-model.md](data-model.md#fields).
   in one change is written through a parked fold, as the folded names are unique within
   a field.
 - Field definitions are not announced yet (issue #80). Searching and filtering by a
-  field are under [Search](#search), sorting by one is `sorting`'s.
+  field are under [Search](#search), sorting by one under [Grids](#grids).
 
 ### Tags
 
@@ -596,7 +623,7 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
 | `GET /api/tags/{id}` | `view` | The `Tag`: name, aliases (by lowercase), parent, path from the root (ancestors, nearest last) and item count |
 | `PATCH /api/tags/{id}` | `manage_tags` | Renames (`name`), moves (`parent`: an ID, or null for the root) and adds and removes aliases, all or none, applied in the order aliases removed, name, aliases added, parent; the `Tag`. A parent that is the tag itself, beneath it, or no tag is `invalid_request`; a name or alias another tag has is `name_taken` |
 | `DELETE /api/tags/{id}` | `manage_tags` | 204; the tag is removed from every item and its children move to its parent, or the root |
-| `GET /api/tags/{id}/items` | `view` | A grid of the untrashed items carrying that tag itself, not its descendants, as `GridRange`, in `added_newest` (default) or `added_oldest`; the snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such tag |
+| `GET /api/tags/{id}/items` | `view` | A grid of the untrashed items carrying that tag itself, not its descendants, as `GridRange`, in any field sort or random, `added:desc` by default; the snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such tag |
 | `PATCH /api/items/{id}/tags` | `edit_items` | `add` (tag IDs, or names matched against names and aliases) then `remove` (tag IDs), all or none; the item's tags (`TagRef`, by lowercase name). A name no tag has makes a tag at the root, which also needs `create_tags_and_collections` (403, nothing applied, otherwise). An item the caller does not see is `not_found` |
 
 - **Item counts** (`item_count`, on a tag and on every tile of a list) are the number of
@@ -619,7 +646,7 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
   resolves a tag term to; `tags::resolve` finds a tag by a name or alias. A move writes
   one row.
 - **A tag's items** are `items::grid::Place::Tag`: the condition is the tag's own pairs
-  in `item_tags`, sorted by `added_at`. A tag's pairs are read by the primary key of
+  in `item_tags`, sorted as asked. A tag's pairs are read by the primary key of
   `item_tags` and each item by its ID, so no row of `items` that does not carry the
   tag is read, but ordering them takes a temporary B-tree (accepted with the slice's
   plan), so a very large tag's range costs more than All's. A unit test
@@ -640,11 +667,11 @@ levels of a path in a query's `in:`; a smart collection has no children
 | Operation | Requires | Answers |
 |---|---|---|
 | `GET /api/collections` | `view` | A range of the top-level collections, or with `?parent={id}` of that collection's children, in their manual order, by `offset` and `limit` (1 to 500, default 100): `total`, `offset`, `until` and the `collections`, each with its kind and item count. `not_found` for a parent that is no collection; a smart one has no children, so an empty range |
-| `POST /api/collections` | `create_tags_and_collections` | 201 with the `Collection` made at the end of those at the top level, or in `parent`; with `smart` (`query`, and `sort`, default when left out) a smart one. `name_taken` for a name a sibling has; `invalid_request` for an empty, over-long or control-character name, a parent that is no collection or is smart, and a body that does not parse |
+| `POST /api/collections` | `create_tags_and_collections` | 201 with the `Collection` made at the end of those at the top level, or in `parent`; with `smart` (`query`, and `sort`, default when left out) a smart one. `name_taken` for a name a sibling has; `invalid_request` for an empty, over-long or control-character name, a parent that is no collection or is smart, a `sort` that does not parse, names a key no field has, or is `collection` or `trashed`, and a body that does not parse |
 | `GET /api/collections/{id}` | `view` | The `Collection`: name, kind, parent, path from the top level (ancestors, nearest last), item count, and a smart one's query and sort |
-| `PATCH /api/collections/{id}` | `arrange_collections` | Renames (`name`), moves (`parent`: an ID, or null for the top level), reorders (`before`: a sibling's ID, or null for the end) and changes a smart one's `query` and `sort` (null: the default), all or none; the `Collection`. A moved collection goes to the end of its new siblings unless `before` is given; the same parent, or none given, leaves it where it is. A parent that is the collection itself, beneath it, smart or no collection, a `before` that is not a sibling after the move (itself included), and a `query` or `sort` for a regular collection are `invalid_request`; a name a sibling has, in the parent it ends up in, is `name_taken` |
+| `PATCH /api/collections/{id}` | `arrange_collections` | Renames (`name`), moves (`parent`: an ID, or null for the top level), reorders (`before`: a sibling's ID, or null for the end) and changes a smart one's `query` and `sort` (null: the default), all or none; the `Collection`. A moved collection goes to the end of its new siblings unless `before` is given; the same parent, or none given, leaves it where it is. A parent that is the collection itself, beneath it, smart or no collection, a `before` that is not a sibling after the move (itself included), a `sort` refused as when made, and a `query` or `sort` for a regular collection are `invalid_request`; a name a sibling has, in the parent it ends up in, is `name_taken` |
 | `DELETE /api/collections/{id}` | `arrange_collections` | 204; the collection and every collection beneath it are deleted (explicitly, deepest first, as a cascade would nest past SQLite's trigger depth in a deep tree), with their pairs; the items stay, and so do their changed dates |
-| `GET /api/collections/{id}/items` | `view` | A grid as `GridRange`: of a regular collection, the untrashed items in it itself, not the collections beneath it, in `collection` (default), `added_newest` or `added_oldest`; of a smart one, its stored query's matches as [a search](#search) with the scope `all` answers them, in `added_newest` (default) or `added_oldest`, its dates read at the request's `utc_offset` (minutes, default 0, read only for a smart one). The snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such collection; `invalid_query` for a smart one whose query has mistakes now (a tag it names was deleted, say) |
+| `GET /api/collections/{id}/items` | `view` | A grid as `GridRange`: of a regular collection, the untrashed items in it itself, not the collections beneath it, in `collection` (default), any field sort or random; of a smart one, its stored query's matches as [a search](#search) with the scope `all` answers them, in any field sort or random, by default its saved sort, or `added:desc` when it has none or its key no longer names a field, its dates read at the request's `utc_offset` (minutes, default 0, read only for a smart one). The snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such collection; `invalid_query` for a smart one whose query has mistakes now (a tag it names was deleted, say) |
 | `PATCH /api/collections/{id}/items` | `edit_items` | 204. `remove`, then `add` (at the end, in the order given), then `move` (`items`, in the order given, before the item `before`, or at the end when it is null), all or none. Adding an item that is there and removing one that is not change nothing; IDs repeated count once; an item the caller does not see (a trashed one without `triage`), or that is no item, is `invalid_request`, as is an item to move or a `before` that is not in the collection, a `before` that is among the items moved, and a smart collection. `not_found` for no such collection |
 
 - **The order.** Positions are integers with gaps (`collections::GAP`, 1024), kept in
@@ -671,7 +698,10 @@ levels of a path in a query's `in:`; a smart collection has no children
   it changes, as a search's is (`search::check`); one with mistakes is refused as
   `invalid_query` with its mistakes, and one over 4096 bytes as `invalid_request`. The
   library can change under a stored query afterwards: its grid then answers
-  `invalid_query` and its count is null. Its sort is stored unchecked until `sorting`.
+  `invalid_query` and its count is null. Its sort is checked when it is given
+  (`collections::check_sort`: it parses, its key names a field, and it is one a search
+  offers) and stored as given; a field it names may be deleted afterwards, and the grid
+  then falls back to `added:desc`.
 - **Children's snapshot.** `until` is the greatest collection ID among the children when
   the list was first read; a later range sends it back and collections with a greater ID
   are left out of the range and the total. IDs are never given again (`AUTOINCREMENT`).
@@ -683,9 +713,9 @@ levels of a path in a query's `in:`; a smart collection has no children
   (collection, position), joined to `items` by ID, and the sort value and the snapshot
   are the item's position in the collection: items filed (or moved to the end) after the
   first range are left out of the range and the total; one moved before another gets a
-  lower position and so appears and shifts the positions after it. In `added_newest` and
-  `added_oldest` the condition is the tag's: the collection's pairs read by key, sorted by
-  the item's `added_at`, which takes a temporary B-tree (accepted with the slice's plan).
+  lower position and so appears and shifts the positions after it. In any other sort the
+  condition is the tag's: the collection's pairs read by key, sorted as asked, which takes
+  a temporary B-tree (accepted with the slice's plan).
   Unit tests check the plans.
 - **Filing.** `change_items` checks every item named (it is one the caller sees, a
   trashed one only with `triage`), applies the three parts in one write, and answers which
@@ -712,13 +742,13 @@ a `GridRange` of its matches:
 | `q` | The query, at most 4096 bytes (more is `invalid_request`); empty, the default, matches every item in the scope |
 | `scope` | `all` (the default), `inbox`, `tag:{id}` (the items carrying the tag or any tag beneath it) or `collection:{id}` (the items in the regular collection or any collection beneath it). Anything else is `invalid_request`; a tag or collection that is not there is `not_found`, a smart collection `invalid_request` |
 | `utc_offset` | The client's offset from UTC in minutes, −1080 to 1080, default 0: dates in the query are read in that time zone |
-| `order` | `added_newest` (the default) or `added_oldest`; other orders come with `sorting` |
+| `sort` | Any field sort or random, as in [Grids](#grids); `added:desc` when left out. `collection` and `trashed` are `invalid_request` |
 | `offset`, `limit`, `until` | As in [Grids](#grids) |
 
 - **What it holds.** The untrashed items in the scope that match, through the sensitive
   filter, which applies to the range, the total and the snapshot alike, `is:sensitive`
-  included. The snapshot is the newest added date among the matches at the first read;
-  ties in the added date are broken by the ID.
+  included. The snapshot is the newest added date among the matches at the first read,
+  whatever the sort; an order is total as in [Grids](#grids).
 - **Mistakes.** A query with mistakes answers 400 `invalid_query`, whose `ApiError`
   carries `mistakes`: each a `QueryMistake` with a byte span of `q` (`start`, `end`), a
   `MistakeReason` and `unfinished`, in order of position, a syntax error before a mistake

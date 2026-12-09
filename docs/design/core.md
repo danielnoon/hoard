@@ -42,7 +42,9 @@ platform, and leaves rendering and navigation to each toolkit.
   The calls of the organising endpoints (tags, collections, fields, an item's tags and
   fields, search) follow the same pattern: a tag's items and a collection's items are
   `tag_items` and `collection_items`, not places of `grid`, since a collection's items
-  take `utc_offset` too. The developer client has a command for each call; a change with many
+  take `utc_offset` too. Those, `grid` and `search` take `sort` as the text
+  `hoard_api::Sort` writes, and the developer client's `--sort` reads it with `Sort`'s
+  parse before it is sent. The developer client has a command for each call; a change with many
   optional parts (`tag-change`, `collection-change`, `collection-items-change`,
   `field-change`, `item-fields`) takes its body as JSON, and any command that fails with
   mistakes prints them.

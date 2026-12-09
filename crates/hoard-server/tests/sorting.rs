@@ -565,7 +565,7 @@ async fn each_place_has_its_default_and_offers_every_field_sort_and_random() {
     let t = server
         .add_item(ItemSpec::titled("trashed").added_at(5).trashed_at(30))
         .await;
-    let u = server
+    server
         .add_item(ItemSpec::titled("also trashed").added_at(6).trashed_at(40))
         .await;
     define(&server, "note", "text", &[]).await;
@@ -667,7 +667,6 @@ async fn each_place_has_its_default_and_offers_every_field_sort_and_random() {
     // In the Trash, the custom field's missing value comes last.
     let body = range(&server, "/api/places/trash/items?sort=note:desc").await;
     assert_eq!(titles(&body), ["trashed", "also trashed"]);
-    let _ = u;
 }
 
 #[tokio::test]
@@ -781,7 +780,6 @@ async fn the_added_snapshot_holds_in_a_field_sort_and_in_random() {
         (json!(2), json!(20))
     );
     assert_eq!(titles(&blind), ["c", "b"]);
-    let _ = hidden;
 }
 
 #[tokio::test]

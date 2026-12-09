@@ -183,6 +183,21 @@ All from the owner, through the question tool.
     role its maker chose); the trouble pages (code used, expired or not Hoard's; no
     answer; app or library too old; an invite's name taken; no answer on opening).
 
+- **Round 3, the grid and search** (2026-12-09; pictures `options/r3-android-*.png`):
+  - View options: "A sheet from the bottom (Recommended)". A modal bottom sheet with
+    the orders, the direction and the four tile sizes; it stays open across choices; at
+    most 640 dp wide in a wide window.
+  - The bars on scroll: "Slide away, return on scrolling up (Recommended)". The search
+    bar at the top level and the title bar inside a place; the navigation bar or rail
+    stays.
+  - Search in a wide window: "A panel under the bar (Recommended)". Docked from 600 dp
+    wide and 480 dp high; the full screen below either.
+  - The rest: "As drawn (Recommended)". The Inbox's count as a badge; view options in
+    the search bar on All and the Inbox; folder tiles three across on a phone; the
+    scroll handle's label (the month, or a first letter); New items; the last ten
+    searches with Clear; a mistake's reason in place of the suggestions; results
+    without the navigation bar.
+
 ## State
 
 Approved by the owner, 2026-12-09.
@@ -214,5 +229,5 @@ Nothing of the document is written yet.
 
 ## Next step
 
-Round 3 (the grid and search): draw the top level and a place in sentence case with
-the rail, view options, the scroll handle, the states, and search; ask what is open.
+Round 4 (the viewer and details): the bars and how they hide, the gestures and which
+wins, video and sound controls, sound in the background, the details sheet and pane.

@@ -340,8 +340,8 @@ children held still by the greatest tag ID.
 
 ## State
 
-Planned.
+Approved by the owner, 2026-12-09.
 
 ## Next step
 
-The owner approves the plan; then the implementer builds it from step "Schema".
+The implementer builds it, starting from "Schema: migration `0008-tags.sql`".

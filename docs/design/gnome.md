@@ -158,7 +158,7 @@ Tooltips on tiles added no frames over budget.
 
 What a person sees when the result changes while a grid is shown is in
 [interaction.md](interaction.md#a-library-that-changes); how positions stay put is
-`items-api`'s to design.
+settled by the snapshot in [server.md](server.md#grids).
 
 **Open:** who owns the selection (Android needs the same state), how a selection is
 named to the server for a bulk operation (after "select all" over 1M items almost no

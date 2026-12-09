@@ -440,17 +440,8 @@ several times slower.
   use cursor pagination, except those bounded by the number of people (users,
   devices), which are returned whole (owner's choice, 2026-12-08). The first unbounded
   list sets the cursor's shape.
-- A grid is held still by a snapshot (owner's choice, 2026-12-09): its first range
-  answers `until`, the newest sort value in the place, and later ranges send it back,
-  so items that arrive in the place afterwards are left out of the range and the total
-  until the client reloads. Items that leave a place still shift what follows them; the
-  [event stream](#events) says a grid may have changed. The places All and the Inbox
-  are ordered by added date and the Trash by trashed date, either way round; other
-  orders come with `search-execution` (owner's choice, 2026-12-09). How fast a position
-  is reached at 1M items is measured and recorded, with no budget set (owner's choice,
-  2026-12-09, issue #19).
-- An item's state (Inbox, sensitive, Trash) is changed with `PATCH /api/items/{id}`,
-  naming only what changes (owner's choice, 2026-12-09).
+- Grids of items, the snapshot and the item operations are under [Grids](#grids) and
+  [Items](#items).
 - A time is an integer of milliseconds since the Unix epoch, UTC, as the database keeps
   it, in a field named `*_at` (owner's choice, 2026-12-08, over RFC 3339 strings: no
   parsing or time crate on either side).
@@ -462,6 +453,85 @@ several times slower.
   less, to update the server. `server_version` is the server crate's version, for display
   and bug reports; clients do not compare it (owner's choice, 2026-12-08).
 - Unversioned paths until a consumer needs a second version.
+
+### Grids
+
+Built by `items-api`. `GET /api/places/all/items`, `/api/places/inbox/items` and
+`/api/places/trash/items` answer a range of the place:
+
+| Query | |
+|---|---|
+| `offset` | Items to skip, default 0 |
+| `limit` | 1 to 500, default 100 |
+| `order` | `added_newest` or `added_oldest` in All and the Inbox; `trashed_newest` or `trashed_oldest` in the Trash. The place's default, the first of those, when left out. Other orders come with `search-execution` (owner's choice, 2026-12-09) |
+| `until` | The snapshot of an earlier range of the same grid |
+
+The answer is `total`, `offset`, `order`, `orders` (the place's, default first), `until`
+and `items`, each with its ID, kind, title, the file name and duration of its first
+page's default version, its page count and `sort_value`, the value it is ordered by
+(`added_at`, or `trashed_at` in the Trash). A thumbnail's address joins them with
+`media-serving`, an addition.
+
+- **The places.** All holds every item not in the Trash, the Inbox's included; the Inbox
+  every untrashed item in it; the Trash every trashed item. All and the Inbox need
+  `view`, the Trash `triage`. Ties in the sort value are broken by the item's ID in the
+  same direction, so an order is total.
+- **The snapshot** (owner's choice, 2026-12-09). The first range, which sends no
+  `until`, answers the newest sort value in the place, read in the same transaction as
+  the range; every later range of the grid sends it back, and the range and the total
+  leave out whatever has a greater sort value: items added after it, or in the Trash
+  trashed after it. A reload sends none and sees the place as it is; an empty place
+  answers `until: null`. It holds still what arrives. It does not hold still what leaves:
+  an item trashed, moved out of the Inbox, or removed shifts the positions after it, and
+  a restore puts an item back among its old neighbours in All and the Inbox (its added
+  date is old), so the client's grid may have changed; the [event stream](#events) says
+  so. Two items added in one millisecond with the snapshot taken between them are both
+  inside it.
+- **The sensitive filter** is applied to the range, to the total and to the snapshot, so
+  neither a count nor an `until` betrays an item the caller does not see.
+- **Indexes.** Migration `0005-grid-indexes` has one partial index per place, on its sort
+  value, the ID and `sensitive`: the range, the count and the snapshot are served by an
+  index with or without the filter, with no sort in a temporary B-tree and no read of the
+  rows skipped over to reach an offset. A unit test checks the plan of every query.
+- **Orders** come as `Order` in `hoard-api`; one a place does not offer, a `limit` of 0 or over 500 and a query string that does not parse
+  are `invalid_request`. An offset past the end answers no items and the total.
+
+#### Measured at 1M items
+
+Positional fetching has no budget (owner's choice, 2026-12-09, issue #19); this records
+what it costs. `crates/hoard-server/tests/grid_at_scale.rs` (ignored; run by hand in
+release mode) fills a library with 1,000,000 items (one page and one version each, 5 %
+sensitive, 2 % trashed, 30 % in the Inbox, blobs as rows) and times `items::grid` with
+its count for All as a caller who does not see sensitive items (930,000 items), 200 items
+in `added_newest`, five runs each. Measured on 2026-12-09 on the owner's desktop (AMD
+Ryzen 5 5600X, Bazzite), SQLite 3.54.1 bundled by rusqlite, release build:
+
+| Range of 200 | Median of five |
+|---|---|
+| offset 0 | 54 ms |
+| offset 500,000 | 77 ms |
+| the last full range (offset 929,800) | 95 ms |
+
+The count reads every entry of the place's index, which is most of the time at offset 0
+(not measured apart); the rest grows with the offset, as OFFSET does, by about 0.05 ms
+per 1,000 items skipped. A faster way
+to a position than OFFSET, or a count kept apart, is for an issue if these numbers prove
+too slow in an app.
+
+### Items
+
+`GET /api/items/{id}` (`view`) answers the item with its pages, their versions
+(`is_default` first), its attachments, built-in fields and state; blobs are named
+`b3:` and 64 hex digits. `not_found` answers an ID that is no item, a sensitive item for
+a caller who does not see them, and a trashed one for a caller without `triage`.
+
+`PATCH /api/items/{id}` (`triage`) takes `inbox`, `sensitive` and `trashed`, each a
+boolean and each optional, and applies those given in that order in one write: all or
+none, answering 204. An unknown field or a body that does not parse is `invalid_request`;
+an item the caller does not see is `not_found`, also for an empty body. A caller who does
+not see sensitive items and marks one sensitive no longer sees it, so a later change in
+the same body finds nothing and the whole request is `not_found`. Edits to built-in
+fields are `custom-fields`', bulk changes over a selection M3's.
 
 ### Errors
 
@@ -490,14 +560,12 @@ Every response whose status is not a success has a JSON body of one shape,
 | `internal` | 500 | The server failed in a way the request could not have caused. A database error becomes this through `From<db::Error> for ApiFailure`, which logs the cause and keeps it out of the message. An operation that declares no requirement answers this to everyone ([auth.md](auth.md#the-boundary)) |
 | `unauthenticated` | 401 | A request that did not come over the local socket carries no device token, one that does not read as a token, or one no device holds. The response has `WWW-Authenticate: Bearer` |
 | `forbidden` | 403 | The principal's role lacks the capability the operation requires |
-| `invalid_request` | 400 | The body or the path's parameters do not parse (`api::extract::Body` and `Params` turn axum's rejections into this, a body that is not JSON, has no JSON content type or is too large included), or a value is not valid, such as an empty name. A change's body refuses a field it does not know, so that an older server never ignores a change a newer client asked for |
+| `invalid_request` | 400 | The body, the path's parameters or the query string do not parse (`api::extract::Body`, `Params` and `Query` turn axum's rejections into this, a body that is not JSON, has no JSON content type or is too large included), or a value is not valid, such as an empty name. A change's body refuses a field it does not know, so that an older server never ignores a change a newer client asked for |
 | `name_taken` | 409 | Another user has the name, ignoring ASCII case |
 | `permanent` | 409 | The change would remove or demote the library's owner, or revoke the local device |
 
 Requests no route takes get this shape too. What does not, yet:
 
-- A query string that does not parse: no endpoint takes one. The first slice whose
-  endpoint does adds an extractor beside `Body` and `Params`.
 - A request that is not valid HTTP: hyper answers 400 with an empty body before any
   route sees it.
 - A handler that panics: the connection closes with no response. The first handler
@@ -620,9 +688,9 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::local_endpoint` | The local socket, the [seam](#listening) |
 | `hoard_server::api` | The routes: one module per resource, each handler beside its OpenAPI annotation, all registered in `api::routes()`; `AppState`, what handlers share, holding the database and the blob store; `ApiFailure`, the error a handler returns |
 | `hoard_server::api::boundary` | The middleware every operation passes (not the 404 and 405 fallbacks): makes the principal, checks the operation's declared capability ([auth.md](auth.md#the-boundary)) |
-| `hoard_server::api::extract` | `Body` and `Params`, which a handler takes in place of axum's `Json` and `Path` so that what does not parse is `invalid_request` |
+| `hoard_server::api::extract` | `Body`, `Params` and `Query`, which a handler takes in place of axum's `Json`, `Path` and `Query` so that what does not parse is `invalid_request` |
 | `hoard_server::auth` | Roles and their capabilities, `Peer`, `Principal`, `Token` |
-| `hoard_server::items` | Items in the database: `create`, `find` (through the sensitive filter, taking an `Actor`), the state operations `set_inbox`, `set_sensitive`, `trash` and `restore`, and their `items::Error` |
+| `hoard_server::items` | Items in the database: `create`, `find` (through the sensitive filter, taking an `Actor`), the state operations `set_inbox`, `set_sensitive`, `trash` and `restore`, and their `items::Error`. `items::grid` has the [grids](#grids): `Place`, `GridRequest` and `grid`. `api::items` has the handlers of both |
 | `hoard_server::accounts` | Users and devices in the database: `accounts::users`, `accounts::devices`, and their `accounts::Error` |
 
 ### Adding an endpoint

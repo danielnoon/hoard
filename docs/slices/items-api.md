@@ -255,6 +255,5 @@ Approved by the owner, 2026-12-09.
 
 ## Next step
 
-Implementer: API types, `extract::Query`, migration 0005, `items::grid`, the handlers and
-`tests/items.rs` are built and pass. Left: `tests/grid_at_scale.rs` and its run, then
-regenerate `openapi.json`, the documentation, and `cargo xtask check`.
+Built, documented and checked (`cargo xtask check` passes; the 1M measurement is in
+server.md). Orchestrator: review, then close the slice.

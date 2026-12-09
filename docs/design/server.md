@@ -481,8 +481,8 @@ page's default version, its page count and `sort_value`, the value it is ordered
   the range; every later range of the grid sends it back, and the range and the total
   leave out whatever has a greater sort value: items added after it, or in the Trash
   trashed after it. A reload sends none and sees the place as it is; an empty place
-  answers `until: null`. It holds still the items added after it (and in the Trash, trashed after
-  it), since the bound is `sort value <= until`. It does not hold still what changes
+  answers `until: null`. It holds still the items added after it (and in the Trash,
+  trashed after it), since the bound is `sort value <= until`. It does not hold still what changes
   place otherwise: an item that leaves shifts the positions after it (trashed, moved out
   of the Inbox, marked sensitive for a caller who does not see them), and one that comes
   in with a sort value no greater than `until` shifts them too: a restore from the Trash

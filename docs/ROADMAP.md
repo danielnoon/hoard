@@ -110,7 +110,7 @@ each in its own session; how many run at once is the owner's call.
 - [x] `item-model` (medium; after `auth-principals`, `blob-store`): items, pages,
   versions, attachments, built-in fields, attribution and state (Inbox, sensitive,
   Trash) are in the schema, with the operations on them and time-ordered IDs.
-- [ ] `items-api` (medium; after `item-model`): items are read and changed over HTTP: a
+- [x] `items-api` (medium; after `item-model`): items are read and changed over HTTP: a
   grid fetched by position with its total, the state operations (triage, sensitive,
   Trash and restore), and the sensitive filter on every response. Takes issue #19.
 - [ ] `media-serving` (medium; after `items-api`, `derivatives`): originals and

@@ -96,6 +96,9 @@ platform, and leaves rendering and navigation to each toolkit.
   to a temporary file and renamed over the old one; a file that does not parse is
   moved aside to `libraries.json.damaged` and the device starts with no libraries. A file
   of another version is moved aside the same way, so nothing is lost.
+  What the view-models keep per library is `kept.json` beside it, with the same rules
+  for writing and for a file that does not parse; the shell keeps there the place and
+  scroll position last shown (owner's choice, 2026-12-09, with `vm-shell`).
 - **State updates** go to the UI through listener callbacks. Kotlin wraps them as Flows;
   the GTK app receives them over channels on the main loop.
 
@@ -157,6 +160,9 @@ libraries, and the view-models that follow hang off it. The exported surface so 
   made in flight, and stops the stream; `new_code()` with nobody watching makes none
   ([auth.md](auth.md#pairing)).
 - Rust-only, `active_client()`: an `ApiClient` for the active library.
+- `shell()` is the shell view-model: one for the core's life, following the active
+  library, so an app keeps one listener across a switch (owner's choice, 2026-12-09,
+  with `vm-shell`).
 
 Every record and error a view-model exports is its own type, converted from `hoard-api`
 in Rust, and a role or kind this build does not know is `Other`.

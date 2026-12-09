@@ -340,8 +340,11 @@ children held still by the greatest tag ID.
 
 ## State
 
-Approved by the owner, 2026-12-09.
+Approved by the owner, 2026-12-09. Built, and `cargo xtask check` passes: schema
+`0008-tags`, `hoard_api` types, `hoard_server::tags`, `Place::Tag`, `api::tags`,
+`PATCH /api/items/{id}/tags`, unit and integration tests (`tests/tags.rs`), the
+regenerated OpenAPI document and the design files.
 
 ## Next step
 
-The implementer builds it, starting from "Schema: migration `0008-tags.sql`".
+The orchestrator checks and reviews the diff.

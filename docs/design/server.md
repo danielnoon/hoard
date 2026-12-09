@@ -536,7 +536,8 @@ too slow in an app.
 ### Items
 
 `GET /api/items/{id}` (`view`) answers the item with its pages, their versions
-(`is_default` first), its attachments, built-in fields and state; blobs are named
+(`is_default` first), its attachments, its tags (ID and name, by lowercase name; not those
+they imply), built-in fields and state; blobs are named
 `b3:` and 64 hex digits. `not_found` answers an ID that is no item, a sensitive item for
 a caller who does not see them, and a trashed one for a caller without `triage`.
 
@@ -548,6 +549,48 @@ caller sees the item is decided once, at the start; once it is found, every chan
 the body applies, so a caller who does not see sensitive items can mark one sensitive
 and trash it in one request, though they no longer see it afterwards. Edits to built-in
 fields are `custom-fields`', bulk changes over a selection M3's.
+
+### Tags
+
+Built by `tags`. Names and aliases are one namespace across the library, compared by Unicode
+lowercase ([data-model.md](data-model.md#tags)); a name is at most 128 characters.
+
+| Operation | Requires | Answers |
+|---|---|---|
+| `GET /api/tags` | `view` | A range of the top-level tags, or with `?parent={id}` of that tag's children, by `offset` and `limit` (1 to 500, default 100): `total`, `offset`, `until` and the `tags`, each with its aliases and item count. `not_found` for a parent that is no tag |
+| `POST /api/tags` | `create_tags_and_collections` | 201 with the `Tag` made at the root, or under `parent`; `name_taken` for a name or alias any tag has; `invalid_request` for an empty, over-long or control-character name, or a parent that is no tag |
+| `GET /api/tags/{id}` | `view` | The `Tag`: name, aliases (by lowercase), parent, path from the root (ancestors, nearest last) and item count |
+| `PATCH /api/tags/{id}` | `manage_tags` | Renames (`name`), moves (`parent`: an ID, or null for the root) and adds and removes aliases, all or none, applied in the order aliases removed, name, aliases added, parent; the `Tag`. A parent that is the tag itself, beneath it, or no tag is `invalid_request`; a name or alias another tag has is `name_taken` |
+| `DELETE /api/tags/{id}` | `manage_tags` | 204; the tag is removed from every item and its children move to its parent, or the root |
+| `GET /api/tags/{id}/items` | `view` | A grid of the untrashed items carrying that tag itself, not its descendants, as `GridRange`, in `added_newest` (default) or `added_oldest`; the snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such tag |
+| `PATCH /api/items/{id}/tags` | `edit_items` | `add` (tag IDs, or names matched against names and aliases) then `remove` (tag IDs), all or none; the item's tags (`TagRef`, by lowercase name). A name no tag has makes a tag at the root, which also needs `create_tags_and_collections` (403, nothing applied, otherwise). An item the caller does not see is `not_found` |
+
+- **Item counts** (`item_count`, on a tag and on every tile of a list) are the number of
+  distinct untrashed items the caller sees that carry the tag or any tag beneath it, so
+  a count never betrays a sensitive item. Each is a query of its own, so a range of 500
+  tags is 500 of them; how long that takes at the full library size is not measured
+  (issue if a client finds it slow).
+- **Children's snapshot.** `until` is the greatest tag ID among the children when the list
+  was first read; a later range sends it back and tags with a greater ID are left out of
+  the range and the total. IDs are never given again (`AUTOINCREMENT`), so a deleted
+  tag's ID is never given to a newer tag that would then be left out wrongly. A tag
+  that is deleted or moved away still shifts the positions after it, as an item leaving
+  a place does.
+- **Matching.** A tag implies its ancestors, computed at match time: `tags::carries_sql`
+  gives the condition that an item carries a tag or any tag beneath it (a recursive
+  query over `tags.parent_id`), which `search-execution` compiles a tag term to;
+  `tags::resolve` finds a tag by a name or alias. A move writes one row.
+- **A tag's items** are `items::grid::Place::Tag`: the condition is the tag's own pairs
+  in `item_tags`, sorted by `added_at`. A tag's pairs are read by the primary key of
+  `item_tags` and each item by its ID, so no row of `items` that does not carry the
+  tag is read, but ordering them takes a temporary B-tree (owner's choice, 2026-12-09,
+  for this place), so a very large tag's range costs more than All's. A unit test
+  checks the plan.
+- **Tagging.** `change_item` resolves the choices, makes tags for names that match none
+  (when allowed), adds the pairs that are new (recording the caller and the time) and
+  removes those named, in one write. It answers whether the item's tags changed,
+  compared before and after; only then are the item's changed date and changed by set
+  and `items_changed` published, with the device.
 
 ### Errors
 
@@ -577,7 +620,7 @@ Every response whose status is not a success has a JSON body of one shape,
 | `unauthenticated` | 401 | A request that did not come over the local socket carries no device token, one that does not read as a token, or one no device holds. The response has `WWW-Authenticate: Bearer` |
 | `forbidden` | 403 | The principal's role lacks the capability the operation requires |
 | `invalid_request` | 400 | The body, the path's parameters or the query string do not parse (`api::extract::Body`, `Params` and `Query` turn axum's rejections into this, a body that is not JSON, has no JSON content type or is too large included), or a value is not valid, such as an empty name. A change's body refuses a field it does not know, so that an older server never ignores a change a newer client asked for |
-| `name_taken` | 409 | Another user has the name, ignoring ASCII case |
+| `name_taken` | 409 | Another user has the name, ignoring ASCII case, or another tag has the name or alias, by Unicode lowercase |
 | `permanent` | 409 | The change would remove or demote the library's owner, or revoke the local device |
 | `port_in_use` | 409 | The network listener cannot open because another program has its port. Any other refusal to open it is `internal`, and logged |
 | `not_sharing` | 409 | A pairing code was asked for while the network listener is closed, or open but with no address to report (no network route), so its link would have no address; the message says which |
@@ -698,8 +741,12 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   not trashed and in it, the Trash when trashed; `hidden` is whether the items were
   sensitive both before and after. `PATCH /api/items/{id}` does so now; items created
   (`ingest-commit`) and changes made by jobs (`probe-and-metadata`, `derivatives`, with
-  `device: None`) are their slices'. Notices about tags, collections, fields, users or
-  devices come with their slices, when a screen needs them.
+  `device: None`) are their slices'. `PATCH /api/items/{id}/tags` does so too, when it
+  changes the item's tags. The tag tree's own changes (a tag made, renamed, moved,
+  aliased or deleted) are not announced yet (issue #68), so a client shows them when it
+  next fetches; and a client showing a tag's items reads every `items_changed` as maybe
+  changing them, since the notice names the item's places and not its tags. Notices about
+  collections, fields, users or devices come with their slices, when a screen needs them.
 - **The hub**, `hoard_server::events::Events`, numbers each event under the lock that
   appends it to the ring and sends it on a tokio broadcast channel of 1024, so the ring,
   the order streams see and the IDs agree; a stream subscribes and copies the ring's
@@ -891,6 +938,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::api::extract` | `Body`, `Params` and `Query`, which a handler takes in place of axum's `Json`, `Path` and `Query` so that what does not parse is `invalid_request` |
 | `hoard_server::auth` | Roles and their capabilities, `Peer`, `Principal`, `Token`, `Code` |
 | `hoard_server::items` | Items in the database: `create`, `find` and `state` (through the sensitive filter, taking an `Actor`), the state operations `set_inbox`, `set_sensitive`, `trash` and `restore`, `State::places` (which places an item is in), and their `items::Error`. `items::grid` has the [grids](#grids): `Place`, `GridRequest` and `grid`. `api::items` has the handlers of both |
+| `hoard_server::tags` | Tags in the database: `create`, `find`, `children`, `change` and `delete` of the tree, `change_item` and `of_item` for an item's tags, `fold`, `valid_name` and `resolve` for names, `carries_sql` for matching, and their `tags::Error`. `api::tags` has the handlers; `PATCH /api/items/{id}/tags` is in `api::items` |
 | `hoard_server::accounts` | Users, devices and pairing codes in the database: `accounts::users`, `accounts::devices` (`principal` reads a device and its user by the device's ID), `accounts::codes`, and their `accounts::Error` |
 | `hoard_server::api::codes` | The pairing endpoints; the link and its percent-encoding |
 | `hoard_server::invite` | The command-line invite's client: one request over the local socket with hyper |

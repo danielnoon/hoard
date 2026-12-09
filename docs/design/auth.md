@@ -23,6 +23,11 @@ of capabilities; operations check capabilities, never role names. A capability i
 | `administer` | Manage users, invites and devices; server settings | | | yes |
 | `own_account` | See who they are; list and revoke their own devices; add a device for themselves; name this device and turn sensitive items on or off for it | yes | yes | yes |
 
+Tagging an item needs `edit_items`; a name that makes a new tag needs
+`create_tags_and_collections` as well, and a request that has one without it is refused
+(403) with nothing applied ([server.md](server.md#tags)). Today every role with
+`edit_items` also has the other.
+
 A user's name is unique in the library, ignoring ASCII case (SQLite's `NOCASE`; "Élan"
 and "élan" are two names); a name of a user or a device
 is trimmed, not empty, at most 64 characters and without control characters. A user's

@@ -199,8 +199,12 @@ from its items, so the items' positions and total never include folder tiles; th
 interaction model already shows them before the items and counts them apart. Whether a
 grid keeps its place when items arrive is settled by its snapshot
 ([server.md](server.md#grids)); a client that reloads sends none and starts from the
-library as it is. `items-api` built the grids of items; the children come with `tags`
-and `collections`.
+library as it is. `items-api` built the grids of items. `tags` built a tag's children
+(`GET /api/tags?parent=`, with the snapshot of the greatest tag ID) and its items
+(`GET /api/tags/{id}/items`, the items carrying that tag itself); a tag's tile counts
+everything a search for the tag finds, the items carrying it or any tag beneath it, each
+once and as the caller sees them ([server.md](server.md#tags)). A collection's children
+come with `collections`.
 
 ## Selection and bulk operations
 

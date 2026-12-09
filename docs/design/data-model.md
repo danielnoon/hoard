@@ -74,8 +74,19 @@ sensitive item they cannot see.
   count, on its tile and in the tag manager, is what a search for it finds: the items
   carrying it or any tag beneath it (owner's choice, 2026-12-09).
 
-**Open:** merging two tags is not built now (owner, 2026-12-09, issue #67); M3's design
-slice decides whether it is and what it does with the merged tag's aliases and children
+- A tag's names are in a table of their own, one row each, with the name in Rust's
+  Unicode lowercase as its key, so the one namespace is one unique key. A name is at most
+  128 characters, trimmed, with no control characters. Renaming a tag to one of its own
+  aliases makes that alias the name and drops the old name.
+- Each (item, tag) pair keeps who added it and when. Tagging an item with a tag it
+  carries leaves the pair as it was, and a change of an item's tags sets the item's
+  changed date and changed by.
+- Tag IDs are never given again, so a list of tags held still by the greatest ID it
+  held when first read (the snapshot of a tag's children) cannot take in a tag that a
+  deletion freed an ID for.
+
+**Not built:** merging two tags (owner, 2026-12-09, issue #67); M3's design slice decides
+whether it is and what it does with the merged tag's aliases and children
 ([auth.md](auth.md#users-and-roles) makes merging an admin's operation).
 
 ## Collections

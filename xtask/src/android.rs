@@ -66,7 +66,7 @@ fn check(apk_path: &Path) -> Result<(), String> {
 }
 
 /// The Android SDK and cargo-ndk must be present. Without them the step fails and says
-/// what to install, as the licences step does for cargo-deny.
+/// what to install, as the deny step does for cargo-deny.
 fn require_toolchain(root: &Path) -> Result<(), String> {
     const SETUP: &str = "see docs/design/tooling.md, \"Android toolchain\", or leave the \
                          step out with `--skip android`";

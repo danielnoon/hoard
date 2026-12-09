@@ -6,7 +6,7 @@ use std::process::Command;
 
 use clap::{Args, ValueEnum};
 
-use crate::{android, slices, strings};
+use crate::{android, openapi, slices, strings};
 
 /// The version of cargo-deny the project is checked with.
 const CARGO_DENY_VERSION: &str = "0.22.3";
@@ -29,14 +29,17 @@ pub enum Step {
     /// The strings catalog is valid and the files generated from it are current:
     /// `cargo xtask strings`
     Strings,
+    /// The checked-in OpenAPI document matches the server's code: `cargo xtask openapi`
+    Openapi,
     /// Formatting: `cargo fmt --all --check`
     Fmt,
     /// Lints, warnings as errors: `cargo clippy`
     Clippy,
     /// Tests: `cargo test`
     Test,
-    /// Dependency licences: `cargo deny --all-features check licenses`
-    Licences,
+    /// Dependencies: licences, banned or duplicate crates, and sources, by
+    /// `cargo deny --all-features check licenses bans sources`
+    Deny,
     /// The Android APK builds and its native libraries suit 16 KB pages:
     /// `cargo xtask android`
     Android,
@@ -45,12 +48,13 @@ pub enum Step {
 }
 
 impl Step {
-    const ALL: [Step; 7] = [
+    const ALL: [Step; 8] = [
         Step::Strings,
+        Step::Openapi,
         Step::Fmt,
         Step::Clippy,
         Step::Test,
-        Step::Licences,
+        Step::Deny,
         Step::Android,
         Step::Slices,
     ];
@@ -60,10 +64,11 @@ impl fmt::Display for Step {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Step::Strings => "strings",
+            Step::Openapi => "openapi",
             Step::Fmt => "fmt",
             Step::Clippy => "clippy",
             Step::Test => "test",
-            Step::Licences => "licences",
+            Step::Deny => "deny",
             Step::Android => "android",
             Step::Slices => "slices",
         })
@@ -98,6 +103,7 @@ pub fn run(args: &CheckArgs) -> Result<(), String> {
 fn run_step(step: Step, root: &Path, for_main: bool) -> Result<Outcome, String> {
     match step {
         Step::Strings => strings::check(root).map(|()| Outcome::Passed),
+        Step::Openapi => openapi::check(root).map(|()| Outcome::Passed),
         Step::Fmt => cargo(root, &["fmt", "--all", "--check"]),
         Step::Clippy => cargo(
             root,
@@ -112,7 +118,7 @@ fn run_step(step: Step, root: &Path, for_main: bool) -> Result<Outcome, String> 
             ],
         ),
         Step::Test => cargo(root, &["test", "--workspace", "--locked"]),
-        Step::Licences => licences(root),
+        Step::Deny => deny(root),
         Step::Android => android::build_and_check(root).map(|()| Outcome::Passed),
         Step::Slices => slices_step(root, for_main),
     }
@@ -126,7 +132,7 @@ pub fn workspace_root() -> PathBuf {
         .to_path_buf()
 }
 
-fn cargo_command(root: &Path) -> Command {
+pub(crate) fn cargo_command(root: &Path) -> Command {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut command = Command::new(cargo);
     command.current_dir(root);
@@ -146,7 +152,7 @@ fn cargo(root: &Path, args: &[&str]) -> Result<Outcome, String> {
     }
 }
 
-fn licences(root: &Path) -> Result<Outcome, String> {
+fn deny(root: &Path) -> Result<Outcome, String> {
     let installed = cargo_command(root)
         .args(["deny", "--version"])
         .output()
@@ -157,7 +163,19 @@ fn licences(root: &Path) -> Result<Outcome, String> {
              `cargo install --locked cargo-deny@{CARGO_DENY_VERSION}`"
         ));
     }
-    cargo(root, &["deny", "--all-features", "check", "licenses"])
+    // Advisories are left out on purpose: they change without the repository changing,
+    // and are read in the hygiene pass (docs/design/tooling.md).
+    cargo(
+        root,
+        &[
+            "deny",
+            "--all-features",
+            "check",
+            "licenses",
+            "bans",
+            "sources",
+        ],
+    )
 }
 
 fn slices_step(root: &Path, for_main: bool) -> Result<Outcome, String> {

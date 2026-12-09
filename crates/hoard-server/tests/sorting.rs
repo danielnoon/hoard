@@ -741,7 +741,7 @@ async fn the_added_snapshot_holds_in_a_field_sort_and_in_random() {
     let server = TestServer::start().await;
     server.add_item(ItemSpec::titled("b").added_at(10)).await;
     server.add_item(ItemSpec::titled("c").added_at(20)).await;
-    let hidden = server
+    server
         .add_item(ItemSpec::titled("h").added_at(30).sensitive())
         .await;
     for sort in ["title:asc", "random:9"] {

@@ -26,7 +26,7 @@ Item
   edit, another format. Rotate and crop create one and make it the default.
 - The item's **kind** comes from the default version of its first page.
 - Items have a server-assigned, time-ordered ID: a version-7 UUID, whose first 48
-  bits are the millisecond the item was made (owner's choice, 2026-12-09). Identity
+  bits are the millisecond the item was made (owner's choice, 2026-12-09, [decision 0034](../decisions/0034-item-ids-are-uuidv7.md)). Identity
   never depends on content, because an item's files can change.
 
 The structure drawn above, pages holding versions, is the one the owner confirmed on

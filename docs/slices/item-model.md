@@ -290,8 +290,12 @@ Owner's answers, 2026-12-09, written into [data-model.md](../design/data-model.m
 
 ## State
 
+Approved by the owner, 2026-12-09.
+
 Built: migration 0004, `hoard_api` types, `hoard_server::items`, design files. `cargo xtask check` passes.
+
+Finish-slice: 1 acceptance checks shown (items 14 tests, hoard-api 10 tests pass); 2 `cargo xtask check` passes; 3 scope matches the plan; 4 docs compared, decision 0034 written; 5 review running on Opus.
 
 ## Next step
 
-Orchestrator: check and review the slice.
+Orchestrator: sort the review's findings.

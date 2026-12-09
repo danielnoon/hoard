@@ -2667,6 +2667,23 @@
         "format": "int64",
         "description": "A choice's ID, unique across fields. Never given again once the choice is gone."
       },
+      "ChoiceRename": {
+        "type": "object",
+        "description": "A choice to rename in a `FieldChange`.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/ChoiceId"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "CodeContents": {
         "type": "object",
         "description": "What a pairing code carries, which `POST /api/codes/read` returns without using the\ncode.",
@@ -3200,7 +3217,7 @@
           "rename_choices": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/Choice"
+              "$ref": "#/components/schemas/ChoiceRename"
             },
             "description": "Choices to rename, by ID; every item using one reads the new name."
           },
@@ -3236,7 +3253,7 @@
         ]
       },
       "FieldValue": {
-        "oneOf": [
+        "anyOf": [
           {
             "type": "boolean"
           },
@@ -3252,7 +3269,7 @@
             "type": "string"
           }
         ],
-        "description": "A field's value in JSON: a string (text, a URL, a choice's name), a number, an\ninteger (a date's milliseconds, the rating) or a boolean (yes/no)."
+        "description": "A field's value in JSON: a string (text, a URL, a choice's name), a number, an integer (a date's milliseconds, the rating) or a boolean (yes/no)."
       },
       "GridItem": {
         "type": "object",
@@ -3536,6 +3553,23 @@
           }
         }
       },
+      "ItemFieldSet": {
+        "type": "object",
+        "description": "A value to set in an `ItemFieldsChange`.",
+        "required": [
+          "key",
+          "value"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/FieldValue"
+          }
+        },
+        "additionalProperties": false
+      },
       "ItemFieldsChange": {
         "type": "object",
         "description": "What `PATCH /api/items/{id}/fields` changes: `clear` is applied, then `set`, and both\nor neither.",
@@ -3550,7 +3584,7 @@
           "set": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ItemField"
+              "$ref": "#/components/schemas/ItemFieldSet"
             },
             "description": "Values to set, by key: a built-in key from `EDITABLE_KEYS` or a custom field's.\nA key at most once in `set` and `clear` together."
           }

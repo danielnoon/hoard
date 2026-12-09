@@ -363,10 +363,7 @@ pub fn change(tx: &Transaction<'_>, id: FieldId, change: &FieldChange) -> Result
             "only a single-choice field has choices".into(),
         ));
     }
-    if new_type == FieldType::Choice
-        && field.r#type != FieldType::Choice
-        && choices.len() + added.len() == 0
-    {
+    if new_type == FieldType::Choice && choices.len() + added.len() == 0 {
         return Err(Error::Invalid(
             "a single-choice field needs at least one choice".into(),
         ));
@@ -562,7 +559,8 @@ fn custom_value(
             Ok(Some(Stored::Text(text.clone())))
         }
         (FieldType::Url, _) => Err(wrong_type(key, "an absolute URL")),
-        (FieldType::Number, FieldValue::Integer(number)) => {
+        // A number is stored as a decimal, which holds an integer exactly up to 2^53.
+        (FieldType::Number, FieldValue::Integer(number)) if number.unsigned_abs() <= 1 << 53 => {
             Ok(Some(Stored::Number(*number as f64)))
         }
         (FieldType::Number, FieldValue::Number(number)) if number.is_finite() => {
@@ -731,7 +729,7 @@ pub fn change_item(
 
 #[cfg(test)]
 mod tests {
-    use hoard_api::Kind;
+    use hoard_api::{ChoiceRename, ItemFieldSet, Kind};
 
     use super::*;
     use crate::accounts::new_database;
@@ -793,7 +791,7 @@ mod tests {
             connection,
             item,
             &ItemFieldsChange {
-                set: vec![ItemField {
+                set: vec![ItemFieldSet {
                     key: key.into(),
                     value,
                 }],
@@ -1031,7 +1029,7 @@ mod tests {
             let change = ItemFieldsChange {
                 set: set_keys
                     .iter()
-                    .map(|key| ItemField {
+                    .map(|key| ItemFieldSet {
                         key: (*key).into(),
                         value: text("v"),
                     })
@@ -1053,27 +1051,27 @@ mod tests {
         let x = item(&mut db, 1);
         let change = ItemFieldsChange {
             set: vec![
-                ItemField {
+                ItemFieldSet {
                     key: "title".into(),
                     value: text("T"),
                 },
-                ItemField {
+                ItemFieldSet {
                     key: "description".into(),
                     value: text("D"),
                 },
-                ItemField {
+                ItemFieldSet {
                     key: "artist".into(),
                     value: text("A"),
                 },
-                ItemField {
+                ItemFieldSet {
                     key: "source".into(),
                     value: text("https://e.com"),
                 },
-                ItemField {
+                ItemFieldSet {
                     key: "rating".into(),
                     value: FieldValue::Integer(4),
                 },
-                ItemField {
+                ItemFieldSet {
                     key: "date".into(),
                     value: FieldValue::Integer(99),
                 },
@@ -1156,7 +1154,7 @@ mod tests {
             &mut db,
             mood,
             &FieldChange {
-                rename_choices: vec![Choice {
+                rename_choices: vec![ChoiceRename {
                     id: sad,
                     name: "Blue".into(),
                 }],
@@ -1171,11 +1169,11 @@ mod tests {
             mood,
             &FieldChange {
                 rename_choices: vec![
-                    Choice {
+                    ChoiceRename {
                         id: happy,
                         name: "Calm".into(),
                     },
-                    Choice {
+                    ChoiceRename {
                         id: calm,
                         name: "Happy".into(),
                     },
@@ -1233,7 +1231,7 @@ mod tests {
                 ..FieldChange::default()
             },
             FieldChange {
-                rename_choices: vec![Choice {
+                rename_choices: vec![ChoiceRename {
                     id: sad,
                     name: "x".into(),
                 }],
@@ -1241,11 +1239,11 @@ mod tests {
             },
             FieldChange {
                 rename_choices: vec![
-                    Choice {
+                    ChoiceRename {
                         id: calm,
                         name: "x".into(),
                     },
-                    Choice {
+                    ChoiceRename {
                         id: calm,
                         name: "y".into(),
                     },
@@ -1257,7 +1255,7 @@ mod tests {
                 ..FieldChange::default()
             },
             FieldChange {
-                rename_choices: vec![Choice {
+                rename_choices: vec![ChoiceRename {
                     id: calm,
                     name: "CALM".into(),
                 }],
@@ -1477,5 +1475,58 @@ mod tests {
             change_item(&tx, ItemId::new_v7(1, [0; 10]), &change, SEES, true),
             Err(Error::NoSuchItem)
         ));
+    }
+
+    #[test]
+    fn a_change_cannot_leave_a_choice_field_with_no_choice() {
+        let mut db = new_database();
+        let mood = field(&mut db, "mood", FieldType::Choice, &["A", "B"]);
+        let ids: Vec<ChoiceId> = find(&db, mood)
+            .unwrap()
+            .unwrap()
+            .choices
+            .iter()
+            .map(|choice| choice.id)
+            .collect();
+        let result = patch(
+            &mut db,
+            mood,
+            &FieldChange {
+                remove_choices: ids.clone(),
+                ..FieldChange::default()
+            },
+        );
+        assert!(matches!(result, Err(Error::Invalid(_))), "{result:?}");
+        assert_eq!(find(&db, mood).unwrap().unwrap().choices.len(), 2);
+        // Replacing them in the same change is fine.
+        patch(
+            &mut db,
+            mood,
+            &FieldChange {
+                remove_choices: ids,
+                add_choices: vec!["C".into()],
+                ..FieldChange::default()
+            },
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_number_fields_integer_beyond_two_to_the_53_is_refused() {
+        let mut db = new_database();
+        let x = item(&mut db, 1);
+        field(&mut db, "n", FieldType::Number, &[]);
+        let limit = 1_i64 << 53;
+        assert!(set(&mut db, x, "n", FieldValue::Integer(limit)).unwrap());
+        assert!(set(&mut db, x, "n", FieldValue::Integer(-limit)).unwrap());
+        for bad in [limit + 1, -limit - 1, i64::MAX, i64::MIN] {
+            assert!(
+                matches!(
+                    set(&mut db, x, "n", FieldValue::Integer(bad)),
+                    Err(Error::Invalid(_))
+                ),
+                "{bad}"
+            );
+        }
     }
 }

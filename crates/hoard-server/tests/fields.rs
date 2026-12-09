@@ -739,3 +739,61 @@ async fn capabilities_are_required() {
     let reply = editor.send(method.clone(), path, body(json)).await;
     assert_eq!(reply.status, 204, "{reply:?}");
 }
+
+#[tokio::test]
+async fn a_request_refuses_members_it_does_not_know_at_any_depth() {
+    let server = TestServer::start().await;
+    let mood = define(&server, "mood", "choice", &["A"]).await;
+    let x = server.add_item(ItemSpec::titled("x")).await;
+    let choice = field(&server, mood).await["choices"][0]["id"].clone();
+    let reply = server
+        .send(
+            Method::PATCH,
+            &field_path(mood),
+            json!({"rename_choices": [{"id": choice, "name": "B", "bogus": 1}]}),
+        )
+        .await;
+    assert_error(&reply, 400, "invalid_request");
+    let reply = server
+        .send(
+            Method::PATCH,
+            &item_fields_path(x),
+            json!({"set": [{"key": "title", "value": "t", "bogus": 1}]}),
+        )
+        .await;
+    assert_error(&reply, 400, "invalid_request");
+    assert_eq!(field(&server, mood).await["choices"][0]["name"], "A");
+}
+
+#[tokio::test]
+async fn a_choice_field_keeps_a_choice_and_a_number_stays_within_what_a_decimal_holds() {
+    let server = TestServer::start().await;
+    let mood = define(&server, "mood", "choice", &["A"]).await;
+    define(&server, "n", "number", &[]).await;
+    let x = server.add_item(ItemSpec::titled("x")).await;
+    let only = field(&server, mood).await["choices"][0]["id"].clone();
+    let reply = server
+        .send(
+            Method::PATCH,
+            &field_path(mood),
+            json!({"remove_choices": [only]}),
+        )
+        .await;
+    assert_error(&reply, 400, "invalid_request");
+    assert_eq!(
+        set(&server, x, "n", json!(9_007_199_254_740_992_i64))
+            .await
+            .status,
+        204
+    );
+    assert_error(
+        &set(&server, x, "n", json!(9_007_199_254_740_993_i64)).await,
+        400,
+        "invalid_request",
+    );
+    assert_error(
+        &set(&server, x, "n", json!(-9_007_199_254_740_993_i64)).await,
+        400,
+        "invalid_request",
+    );
+}

@@ -152,18 +152,19 @@ language (`is`, `in`, `text`).
 are no fields of several values in v1. A field has a key, a name, a type and, for a single
 choice, its choices; keys and names are each unique among fields, compared as tag names
 are (Unicode case folding, uppercase then lowercase); a key is at most 64 characters, one
-the query language can write, and neither a built-in key nor a query keyword; a name is
+the query language can write, with no control character, and neither a built-in key nor a query keyword; a name is
 at most 128 characters. A value is:
 
 | Type | A value | Stored in |
 |---|---|---|
 | text | a string; the empty string is no value | `text_value` |
-| number | a finite decimal, an integer included | `number_value` (a real) |
+| number | a finite decimal; an integer is accepted up to 2^53 in size, which a decimal holds exactly, and is answered as a decimal (`3` reads back as `3.0`) | `number_value` (a real) |
 | date | an integer of milliseconds since the Unix epoch, UTC, like every time in the API; clients show it in local time | `integer_value` |
 | URL | an absolute URL: a scheme (an ASCII letter, then letters, digits, `+`, `-` or `.`), a `:` and at least one more character, with no whitespace or control character, at most 2048 characters. Not checked beyond that | `text_value` |
 | single choice | one of the field's choices, named by its name (matched ignoring case) in the API | `choice_id` |
 | yes/no | a boolean | `integer_value`, 0 or 1 |
 
+- A single-choice field always keeps at least one choice: a change that would leave none is refused.
 - An item's values are rows of `item_fields`, one per field the item has a value for; no
   row is an empty value. Exactly one value column is set, the one the type uses.
 - A choice has an ID, in the order the admin gave: renaming it changes what every item

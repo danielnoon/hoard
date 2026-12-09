@@ -761,7 +761,7 @@ pub struct FieldChange {
     pub add_choices: Vec<String>,
     /// Choices to rename, by ID; every item using one reads the new name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub rename_choices: Vec<Choice>,
+    pub rename_choices: Vec<ChoiceRename>,
     /// Choices to remove; refused (`in_use`) while an item uses one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub remove_choices: Vec<ChoiceId>,
@@ -769,13 +769,62 @@ pub struct FieldChange {
 
 /// A field's value in JSON: a string (text, a URL, a choice's name), a number, an
 /// integer (a date's milliseconds, the rating) or a boolean (yes/no).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum FieldValue {
     Bool(bool),
     Integer(i64),
     Number(f64),
     Text(String),
+}
+
+/// Written by hand: derived, an untagged enum is a `oneOf`, which an integer satisfies
+/// twice (as an integer and as a number), so a validating client would refuse it.
+impl utoipa::PartialSchema for FieldValue {
+    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
+        use utoipa::openapi::schema::{
+            AnyOfBuilder, KnownFormat, ObjectBuilder, SchemaFormat, SchemaType, Type,
+        };
+        let branch = |kind, format| {
+            ObjectBuilder::new()
+                .schema_type(SchemaType::Type(kind))
+                .format(format)
+        };
+        AnyOfBuilder::new()
+            .description(Some(
+                "A field's value in JSON: a string (text, a URL, a choice's name), a number, \
+                 an integer (a date's milliseconds, the rating) or a boolean (yes/no).",
+            ))
+            .item(branch(Type::Boolean, None))
+            .item(branch(
+                Type::Integer,
+                Some(SchemaFormat::KnownFormat(KnownFormat::Int64)),
+            ))
+            .item(branch(
+                Type::Number,
+                Some(SchemaFormat::KnownFormat(KnownFormat::Double)),
+            ))
+            .item(branch(Type::String, None))
+            .into()
+    }
+}
+
+impl ToSchema for FieldValue {}
+
+/// A choice to rename in a `FieldChange`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ChoiceRename {
+    pub id: ChoiceId,
+    pub name: String,
+}
+
+/// A value to set in an `ItemFieldsChange`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ItemFieldSet {
+    pub key: String,
+    pub value: FieldValue,
 }
 
 /// A field of an item, named by its key, with the item's value.
@@ -793,7 +842,7 @@ pub struct ItemFieldsChange {
     /// Values to set, by key: a built-in key from `EDITABLE_KEYS` or a custom field's.
     /// A key at most once in `set` and `clear` together.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub set: Vec<ItemField>,
+    pub set: Vec<ItemFieldSet>,
     /// Keys whose values are emptied.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub clear: Vec<String>,
@@ -1170,6 +1219,22 @@ pub enum ErrorCode {
 mod tests {
     use super::*;
     use serde_json::{Value, json};
+
+    /// A date is an integer, and an integer is also a decimal: a validating client must
+    /// accept it by one branch at least, which a `oneOf` of both would refuse.
+    #[test]
+    fn a_field_values_schema_is_any_of_its_branches() {
+        use utoipa::PartialSchema;
+        let schema = serde_json::to_value(FieldValue::schema()).unwrap();
+        assert!(schema.get("oneOf").is_none(), "{schema}");
+        let types: Vec<&str> = schema["anyOf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|branch| branch["type"].as_str().unwrap())
+            .collect();
+        assert_eq!(types, ["boolean", "integer", "number", "string"]);
+    }
 
     #[test]
     fn server_info_wire_form() {

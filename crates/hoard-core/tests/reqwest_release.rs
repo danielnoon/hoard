@@ -46,3 +46,35 @@ async fn release_closes_even_when_the_waiting_read_is_dropped_unpolled() {
         .expect("release closes the connection");
     drop(opened);
 }
+
+/// A request reaches a server listening on a Unix socket, whatever host its URL names.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_unix_socket_client_reaches_a_server_on_the_socket() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let dir = std::env::temp_dir().join(format!("hoard-core-uds-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("s");
+    let listener = tokio::net::UnixListener::bind(&path).unwrap();
+    let serve = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut head = vec![0u8; 1024];
+        let n = stream.read(&mut head).await.unwrap();
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok")
+            .await
+            .unwrap();
+        String::from_utf8_lossy(&head[..n]).into_owned()
+    });
+    let response = ReqwestHttpClient::unix_socket(&path)
+        .send(
+            HttpRequest::new(HttpMethod::Get, "http://localhost/api/me"),
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap();
+    assert_eq!((response.head.status, response.body), (200, b"ok".to_vec()));
+    assert!(serve.await.unwrap().starts_with("GET /api/me HTTP/1.1"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -2,7 +2,11 @@
 
 uniffi::setup_scaffolding!();
 
+pub mod api;
 pub mod http;
+pub mod pairing;
+pub mod runtime;
+pub mod secrets;
 
 /// The core's version, as built. Exported so a platform app can show which core it
 /// loaded; for now it is also the whole bindings surface.

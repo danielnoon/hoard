@@ -6,13 +6,183 @@
     "version": "1"
   },
   "paths": {
+    "/api/devices": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "The devices of the user asking, the local one first and then in the order they were\npaired.",
+        "operationId": "my_devices",
+        "responses": {
+          "200": {
+            "description": "The user's devices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Device"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "own_account"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/devices/{id}": {
+      "delete": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Revokes one of the asking user's devices, the one asking included; its token is\nrefused from then on. Another user's device is not found; the local device cannot be\nrevoked.",
+        "operationId": "revoke_my_device",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The device",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The device is revoked"
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "own_account"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/me": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Who is asking, from which device, and what they may do.",
+        "operationId": "me",
+        "responses": {
+          "200": {
+            "description": "Who is asking",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "own_account"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/me/device": {
+      "patch": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Renames the device making the request, or turns sensitive items on or off for it.\nThey show only if an admin has also granted the user the right.",
+        "operationId": "change_this_device",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The device as it is now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Device"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "own_account"
+            ]
+          }
+        ]
+      }
+    },
     "/api/server-info": {
       "get": {
         "tags": [
           "server"
         ],
         "summary": "Which API version and server build this is.",
-        "description": "A client compares `api_version` with its own to tell the user whether the app or the\nserver needs updating.",
+        "description": "A client compares `api_version` with its own to tell the user whether the app or the\nserver needs updating. Anyone may ask, before pairing too.",
         "operationId": "server_info",
         "responses": {
           "200": {
@@ -35,7 +205,258 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/users": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Every user, the owner first and then in the order they were added.",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "description": "Every user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/User"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "administer"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/users/{id}": {
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Removes a user and every device of theirs. The owner cannot be removed.",
+        "operationId": "remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The user",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The user is removed"
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "administer"
+            ]
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Renames a user, changes their role, or grants or withdraws the right to see sensitive\nitems. The owner's role cannot change.",
+        "operationId": "change",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The user",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The user as they are now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "administer"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/users/{id}/devices": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "A user's devices, the local one first and then in the order they were paired.",
+        "operationId": "devices_of",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The user",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The user's devices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Device"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "administer"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/users/{id}/devices/{device}": {
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Revokes any user's device; its token is refused from then on. The local device\ncannot be revoked.",
+        "operationId": "revoke_device",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The user",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "device",
+            "in": "path",
+            "description": "The user's device",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The device is revoked"
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "administer"
+            ]
+          }
+        ]
       }
     }
   },
@@ -59,13 +480,140 @@
           }
         }
       },
+      "Capability": {
+        "type": "string",
+        "description": "What an operation requires of whoever asks. Every operation of the API declares one\n(or none, when it is public), and the OpenAPI document lists it as the operation's\nsecurity requirement.",
+        "enum": [
+          "view",
+          "edit_items",
+          "create_tags_and_collections",
+          "triage",
+          "reshape",
+          "manage_tags",
+          "define_fields",
+          "empty_trash",
+          "export_import",
+          "administer",
+          "own_account"
+        ]
+      },
+      "Device": {
+        "type": "object",
+        "description": "One client installation, belonging to a user.",
+        "required": [
+          "id",
+          "user_id",
+          "name",
+          "local",
+          "shows_sensitive",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Milliseconds since the Unix epoch, UTC."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "last_seen_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When the device last made a request, to the minute; milliseconds since the Unix\nepoch, UTC. Null if it never has."
+          },
+          "local": {
+            "type": "boolean",
+            "description": "Whether this is the computer the server runs on, reached over its local socket.\nIt holds no token and cannot be revoked."
+          },
+          "name": {
+            "type": "string"
+          },
+          "shows_sensitive": {
+            "type": "boolean",
+            "description": "Whether its user has turned sensitive items on for this device."
+          },
+          "user_id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "DeviceChange": {
+        "type": "object",
+        "description": "What `PATCH /api/me/device` changes on the device making the request.",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A new name for this device."
+          },
+          "shows_sensitive": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Turn sensitive items on or off for this device."
+          }
+        },
+        "additionalProperties": false
+      },
       "ErrorCode": {
         "type": "string",
         "description": "The stable, machine-readable reason a request failed.\n\nA code is never renamed or reused. A new one may be added without raising\n[`API_VERSION`], so a client reads a code it does not know as [`ErrorCode::Unknown`]\nand falls back on the status.",
         "enum": [
           "not_found",
           "method_not_allowed",
-          "internal"
+          "internal",
+          "unauthenticated",
+          "forbidden",
+          "invalid_request",
+          "name_taken",
+          "permanent"
+        ]
+      },
+      "Me": {
+        "type": "object",
+        "description": "What `GET /api/me` returns: who is asking, from which device, and what they may do.",
+        "required": [
+          "user",
+          "device",
+          "capabilities",
+          "sees_sensitive"
+        ],
+        "properties": {
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Capability"
+            },
+            "description": "Every capability the user's role carries, so that a client leaves out the\ncontrols for what it may not do."
+          },
+          "device": {
+            "$ref": "#/components/schemas/Device"
+          },
+          "sees_sensitive": {
+            "type": "boolean",
+            "description": "Whether sensitive items are shown to this device: the user's grant and the\ndevice's opt-in are both on."
+          },
+          "user": {
+            "$ref": "#/components/schemas/User"
+          }
+        }
+      },
+      "Role": {
+        "type": "string",
+        "description": "A person's role: a bundle of [`Capability`]s. Operations check capabilities, never\nroles (docs/design/auth.md).",
+        "enum": [
+          "viewer",
+          "editor",
+          "admin"
         ]
       },
       "ServerInfo": {
@@ -87,6 +635,83 @@
             "description": "The server's own version, for display and bug reports. Clients do not compare\nit."
           }
         }
+      },
+      "User": {
+        "type": "object",
+        "description": "A person who uses the library.",
+        "required": [
+          "id",
+          "name",
+          "role",
+          "sensitive_granted",
+          "owner",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Milliseconds since the Unix epoch, UTC."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string",
+            "description": "Unique in the library, ignoring case."
+          },
+          "owner": {
+            "type": "boolean",
+            "description": "Whether this is the library's owner: the user of the computer the server runs on.\nThe owner is an admin and cannot be removed or demoted."
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "sensitive_granted": {
+            "type": "boolean",
+            "description": "Whether an admin has granted this user the right to see sensitive items. They see\nthem only on a device where they have also turned them on."
+          }
+        }
+      },
+      "UserChange": {
+        "type": "object",
+        "description": "What `PATCH /api/users/{id}` changes. Each field present is one change; the others\nstay as they are.",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A new name, unique in the library ignoring case."
+          },
+          "role": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Role",
+                "description": "A new role. The owner's cannot change."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sensitive_granted": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Grant or withdraw the right to see sensitive items."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "securitySchemes": {
+      "device": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "A paired device's token. Each operation's requirement names the one capability it needs; an empty requirement means anyone may ask. A request over the local socket carries no token: it is the library's owner on the local device."
       }
     }
   }

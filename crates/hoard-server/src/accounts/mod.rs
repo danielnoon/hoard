@@ -91,14 +91,18 @@ pub fn name(text: &str) -> Result<String, Error> {
 pub fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
+        .map_or(0, |since| {
+            i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+        })
 }
 
 #[cfg(test)]
 pub(crate) fn new_database() -> rusqlite::Connection {
     let mut connection = rusqlite::Connection::open_in_memory().unwrap();
     crate::db::migrations::migrate(&mut connection, crate::db::migrations::MIGRATIONS).unwrap();
-    connection.pragma_update(None, "foreign_keys", true).unwrap();
+    connection
+        .pragma_update(None, "foreign_keys", true)
+        .unwrap();
     connection
 }
 
@@ -113,7 +117,13 @@ mod tests {
 
     #[test]
     fn a_name_that_is_empty_too_long_or_has_control_characters_is_invalid() {
-        for bad in ["", "   ", "a\nb", "tab\there", &"x".repeat(MAX_NAME_CHARS + 1)] {
+        for bad in [
+            "",
+            "   ",
+            "a\nb",
+            "tab\there",
+            &"x".repeat(MAX_NAME_CHARS + 1),
+        ] {
             assert!(matches!(name(bad), Err(Error::Invalid(_))), "{bad:?}");
         }
         assert!(name(&"é".repeat(MAX_NAME_CHARS)).is_ok());

@@ -96,7 +96,10 @@ pub fn change(tx: &Transaction<'_>, id: i64, change: &UserChange) -> Result<User
         if user.owner && role != Role::Admin {
             return Err(Error::Permanent("the library's owner is always an admin"));
         }
-        tx.execute("UPDATE users SET role = ?1 WHERE id = ?2", params![column, id])?;
+        tx.execute(
+            "UPDATE users SET role = ?1 WHERE id = ?2",
+            params![column, id],
+        )?;
     }
     if let Some(granted) = change.sensitive_granted {
         tx.execute(
@@ -162,15 +165,24 @@ mod tests {
         let mut connection = new_database();
         let tx = connection.transaction().unwrap();
         create(&tx, "Sam", Role::Viewer).unwrap();
-        assert!(matches!(create(&tx, "sAM", Role::Viewer), Err(Error::NameTaken)));
-        assert!(matches!(create(&tx, "owner", Role::Viewer), Err(Error::NameTaken)));
+        assert!(matches!(
+            create(&tx, "sAM", Role::Viewer),
+            Err(Error::NameTaken)
+        ));
+        assert!(matches!(
+            create(&tx, "owner", Role::Viewer),
+            Err(Error::NameTaken)
+        ));
     }
 
     #[test]
     fn an_unknown_role_is_invalid() {
         let mut connection = new_database();
         let tx = connection.transaction().unwrap();
-        assert!(matches!(create(&tx, "Sam", Role::Unknown), Err(Error::Invalid(_))));
+        assert!(matches!(
+            create(&tx, "Sam", Role::Unknown),
+            Err(Error::Invalid(_))
+        ));
     }
 
     #[test]
@@ -221,9 +233,18 @@ mod tests {
             name: Some(name.into()),
             ..UserChange::default()
         };
-        assert!(matches!(change(&tx, sam.id, &rename("owner")), Err(Error::NameTaken)));
-        assert!(matches!(change(&tx, sam.id, &rename(" ")), Err(Error::Invalid(_))));
-        assert!(matches!(change(&tx, 999, &rename("x")), Err(Error::NotFound)));
+        assert!(matches!(
+            change(&tx, sam.id, &rename("owner")),
+            Err(Error::NameTaken)
+        ));
+        assert!(matches!(
+            change(&tx, sam.id, &rename(" ")),
+            Err(Error::Invalid(_))
+        ));
+        assert!(matches!(
+            change(&tx, 999, &rename("x")),
+            Err(Error::NotFound)
+        ));
     }
 
     #[test]
@@ -236,7 +257,10 @@ mod tests {
                 role: Some(role),
                 ..UserChange::default()
             };
-            assert!(matches!(change(&tx, owner.id, &demote), Err(Error::Permanent(_))));
+            assert!(matches!(
+                change(&tx, owner.id, &demote),
+                Err(Error::Permanent(_))
+            ));
         }
         let changed = change(
             &tx,
@@ -260,7 +284,11 @@ mod tests {
         crate::accounts::devices::create(&tx, sam.id, "Phone").unwrap();
         remove(&tx, sam.id).unwrap();
         assert_eq!(find(&tx, sam.id).unwrap(), None);
-        assert!(crate::accounts::devices::list(&tx, sam.id).unwrap().is_empty());
+        assert!(
+            crate::accounts::devices::list(&tx, sam.id)
+                .unwrap()
+                .is_empty()
+        );
         assert!(matches!(remove(&tx, sam.id), Err(Error::NotFound)));
         let owner = super::owner(&tx).unwrap();
         assert!(matches!(remove(&tx, owner.id), Err(Error::Permanent(_))));

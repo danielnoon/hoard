@@ -97,8 +97,9 @@ impl Token {
             return None;
         }
         let mut bytes = [0; Token::BYTES];
-        for (byte, pair) in bytes.iter_mut().zip(text.chunks_exact(2)) {
-            *byte = (hex_digit(pair[0])? << 4) | hex_digit(pair[1])?;
+        let (pairs, _) = text.as_chunks::<2>();
+        for (byte, [high, low]) in bytes.iter_mut().zip(pairs) {
+            *byte = (hex_digit(*high)? << 4) | hex_digit(*low)?;
         }
         Some(Token(bytes))
     }
@@ -172,11 +173,23 @@ mod tests {
         for capability in [View, EditItems, CreateTagsAndCollections, Triage, Reshape] {
             assert!(editor.can(capability), "{capability:?}");
         }
-        for capability in [ManageTags, DefineFields, EmptyTrash, ExportImport, Administer] {
+        for capability in [
+            ManageTags,
+            DefineFields,
+            EmptyTrash,
+            ExportImport,
+            Administer,
+        ] {
             assert!(!editor.can(capability), "{capability:?}");
         }
         let admin = principal(Role::Admin, false, false);
-        for capability in [ManageTags, DefineFields, EmptyTrash, ExportImport, Administer] {
+        for capability in [
+            ManageTags,
+            DefineFields,
+            EmptyTrash,
+            ExportImport,
+            Administer,
+        ] {
             assert!(admin.can(capability), "{capability:?}");
         }
     }
@@ -212,7 +225,10 @@ mod tests {
         let token = Token::generate().unwrap();
         let text = token.to_string();
         assert_eq!(text.len(), 64);
-        assert!(text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+        assert!(
+            text.bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        );
         assert_eq!(Token::parse(&text), Some(token.clone()));
         assert_eq!(Token::parse(&text.to_uppercase()), Some(token));
     }

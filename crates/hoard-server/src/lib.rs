@@ -89,6 +89,13 @@ impl Server {
         self.listener.path()
     }
 
+    /// What the server's handlers share, for tests that drive the router in process.
+    pub fn state(&self) -> AppState {
+        AppState {
+            database: self.database.clone(),
+        }
+    }
+
     /// Answers requests until `shutdown` completes, then gives the requests in progress
     /// up to [`DRAIN_DEADLINE`] to finish, removes the socket and releases the library.
     pub async fn run(self, shutdown: impl Future<Output = ()> + Send + 'static) -> io::Result<()> {
@@ -111,7 +118,11 @@ impl Server {
             database: database.clone(),
         });
         let (stopping, stopped) = tokio::sync::oneshot::channel();
-        let serve = axum::serve(listener, router).with_graceful_shutdown(async move {
+        let serve = axum::serve(
+            listener,
+            router.into_make_service_with_connect_info::<auth::Peer>(),
+        )
+        .with_graceful_shutdown(async move {
             shutdown.await;
             let _ = stopping.send(());
         });

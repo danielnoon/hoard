@@ -43,7 +43,9 @@ pub enum Role {
 /// What an operation requires of whoever asks. Every operation of the API declares one
 /// (or none, when it is public), and the OpenAPI document lists it as the operation's
 /// security requirement.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, ToSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Capability {
     /// Browse, search, view, play slideshows.
@@ -106,7 +108,7 @@ pub struct Device {
     /// Milliseconds since the Unix epoch, UTC.
     pub created_at: i64,
     /// When the device last made a request, to the minute; milliseconds since the Unix
-    /// epoch, UTC. Absent if it never has.
+    /// epoch, UTC. Null if it never has.
     pub last_seen_at: Option<i64>,
 }
 
@@ -268,7 +270,10 @@ mod tests {
             role: Some(Role::Editor),
             ..UserChange::default()
         };
-        assert_eq!(serde_json::to_value(&change).unwrap(), json!({"role": "editor"}));
+        assert_eq!(
+            serde_json::to_value(&change).unwrap(),
+            json!({"role": "editor"})
+        );
         let empty: UserChange = serde_json::from_value(json!({})).unwrap();
         assert_eq!(empty, UserChange::default());
         assert!(serde_json::from_value::<UserChange>(json!({"rol": "editor"})).is_err());

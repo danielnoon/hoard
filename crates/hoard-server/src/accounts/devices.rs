@@ -28,7 +28,11 @@ pub const SEEN_EVERY_MS: i64 = 60_000;
 
 /// Pairs a new device to a user. Returns it with its token, which is shown to the
 /// device once and kept nowhere.
-pub fn create(tx: &Transaction<'_>, user_id: i64, name_text: &str) -> Result<(Device, Token), Error> {
+pub fn create(
+    tx: &Transaction<'_>,
+    user_id: i64,
+    name_text: &str,
+) -> Result<(Device, Token), Error> {
     let name = name(name_text)?;
     users::find(tx, user_id)?.ok_or(Error::NotFound)?;
     let token = Token::generate().map_err(Error::Random)?;
@@ -103,7 +107,11 @@ pub fn revoke(tx: &Transaction<'_>, user_id: i64, device_id: i64) -> Result<(), 
 }
 
 /// Makes each change `change` holds to a device, or none of them.
-pub fn change(tx: &Transaction<'_>, device_id: i64, change: &DeviceChange) -> Result<Device, Error> {
+pub fn change(
+    tx: &Transaction<'_>,
+    device_id: i64,
+    change: &DeviceChange,
+) -> Result<Device, Error> {
     find(tx, device_id)?.ok_or(Error::NotFound)?;
     if let Some(new_name) = &change.name {
         let new_name = name(new_name)?;
@@ -153,7 +161,10 @@ mod tests {
         assert_eq!(local.device.name, "This computer");
         assert!(!local.device.shows_sensitive);
         assert_eq!(local.device.last_seen_at, None);
-        assert_eq!(list(&connection, local.user.id).unwrap(), vec![local.device]);
+        assert_eq!(
+            list(&connection, local.user.id).unwrap(),
+            vec![local.device]
+        );
     }
 
     #[test]
@@ -214,7 +225,10 @@ mod tests {
         revoke(&tx, sam.id, phone.id).unwrap();
         assert_eq!(holder(&tx, &token).unwrap(), None);
         assert_eq!(list(&tx, sam.id).unwrap(), vec![tablet]);
-        assert!(matches!(revoke(&tx, sam.id, phone.id), Err(Error::NotFound)));
+        assert!(matches!(
+            revoke(&tx, sam.id, phone.id),
+            Err(Error::NotFound)
+        ));
     }
 
     #[test]
@@ -224,7 +238,10 @@ mod tests {
         let sam = users::create(&tx, "Sam", Role::Admin).unwrap();
         let alex = users::create(&tx, "Alex", Role::Viewer).unwrap();
         let (phone, _) = create(&tx, alex.id, "Phone").unwrap();
-        assert!(matches!(revoke(&tx, sam.id, phone.id), Err(Error::NotFound)));
+        assert!(matches!(
+            revoke(&tx, sam.id, phone.id),
+            Err(Error::NotFound)
+        ));
         let local = local(&tx).unwrap();
         assert!(matches!(
             revoke(&tx, local.user.id, local.device.id),
@@ -295,7 +312,10 @@ mod tests {
         };
         assert!(insert("zeroblob(31)", 0).is_err(), "a hash is 32 bytes");
         assert!(insert("NULL", 0).is_err(), "a paired device has a token");
-        assert!(insert("zeroblob(32)", 1).is_err(), "the local device has none");
+        assert!(
+            insert("zeroblob(32)", 1).is_err(),
+            "the local device has none"
+        );
         assert!(insert("NULL", 1).is_err(), "there is one local device");
         insert("zeroblob(32)", 0).unwrap();
         assert!(insert("zeroblob(32)", 0).is_err(), "one device per token");

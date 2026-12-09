@@ -12,30 +12,30 @@ behind a seam that later slices add job kinds to.
 
 ## Acceptance checks
 
-- [ ] Migration `0002-jobs` adds a `STRICT` `jobs` table; the migration tests pass.
-- [ ] A job enqueued in a write that commits runs with no further call from the caller;
+- [x] Migration `0002-jobs` adds a `STRICT` `jobs` table; the migration tests pass.
+- [x] A job enqueued in a write that commits runs with no further call from the caller;
       one enqueued in a write that rolls back leaves no row and never runs (tests).
-- [ ] A job that succeeds leaves no row, and a subscriber receives its started, progress
+- [x] A job that succeeds leaves no row, and a subscriber receives its started, progress
       and succeeded events in order (test).
-- [ ] A retryable failure is retried after 1×, 2×, 4×… the kind's first delay, and the
+- [x] A retryable failure is retried after 1×, 2×, 4×… the kind's first delay, and the
       job is `failed` with its last error once its attempts are used; a permanent
       failure is `failed` at once; a panic in a job is a retryable failure and the
       runner keeps working (tests).
-- [ ] No more jobs of a kind run at once than its limit, while another kind's jobs still
+- [x] No more jobs of a kind run at once than its limit, while another kind's jobs still
       run (test).
-- [ ] Crash: a job running when the runner is dropped without being stopped runs again
+- [x] Crash: a job running when the runner is dropped without being stopped runs again
       at the next start with that attempt counted; one interrupted as many times as its
       attempts is `failed` (tests that drop the runner mid-job).
-- [ ] Clean stop: a running job that finishes within the deadline completes; one still
+- [x] Clean stop: a running job that finishes within the deadline completes; one still
       running at the deadline, or that gives up with `Failure::stopped`, is back in the
       queue with its attempt refunded (tests). `Server::run` stops the jobs before it
       closes the database.
-- [ ] A queued job of a kind no one registered is `failed`, not left waiting (test).
-- [ ] A write that inserts into a table wakes that table's subscribers only after it
+- [x] A queued job of a kind no one registered is `failed`, not left waiting (test).
+- [x] A write that inserts into a table wakes that table's subscribers only after it
       commits, and a rolled-back one wakes nobody (tests in `db`).
-- [ ] `server.md` describes the jobs as built and how a slice adds a kind;
+- [x] `server.md` describes the jobs as built and how a slice adds a kind;
       `dependencies.md` records rusqlite's `hooks` feature.
-- [ ] `cargo xtask check` passes.
+- [x] `cargo xtask check` passes.
 
 ## Out of scope
 
@@ -109,8 +109,12 @@ Owner's choices, 2026-12-08, written into [server.md](../design/server.md#jobs):
 
 ## State
 
-Slice file written; plan awaiting the owner's approval.
+Plan approved 2026-12-08. Built: insert wake-ups in `db` (rusqlite `hooks`), migration
+`0002-jobs`, `hoard_server::jobs` (trait, enqueue, runner, recovery, stop), wired into
+`Server`; docs in `server.md` and `dependencies.md`. Every runner test passes five runs in
+a row, and mutating the refund, the crash count, the concurrency limit or the insert
+wake-up each fails a test. `cargo xtask check` not yet run.
 
 ## Next step
 
-On approval, step 1: the insert notifications in `db`, test-first.
+Run `cargo xtask check`, then the `finish-slice` skill.

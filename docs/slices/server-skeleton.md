@@ -6,7 +6,7 @@
   [dependencies.md](../design/dependencies.md)
 - Model: large; the hardest decisions are the ones every later server slice copies: the
   error shape, how the local socket is kept to its user, and how an endpoint and its
-  OpenAPI entry stay in step. Run on: Fable 5.2
+  OpenAPI entry stay in step. Run on: Fable 5.2 (planning), Opus 5.5 (implementation, owner's choice after the session's model changed)
 
 ## Goal
 
@@ -50,8 +50,7 @@ Each is shown by the named test or command.
   the hygiene skill runs it.
 - [ ] `server.md` says how a later slice adds an endpoint, an error code and a test,
   and where the library directory, the socket and the lock are.
-- [ ] `cargo xtask check --for-main` passes, the `android` step included (`hoard-api`
-  now brings utoipa into the core's build).
+- [ ] `cargo xtask check --for-main` passes, the `android` step included.
 
 ## Out of scope
 
@@ -125,11 +124,13 @@ All by the owner through the question tool, 2026-12-08.
 
 ## State
 
-Plan written and decisions taken; waiting for the owner's approval of the plan. No code
-yet. Facts found while planning: with these dependencies the tree has no duplicate
-crates of its own; today's workspace already has syn 2 and syn 3; matchit's licence is
-`MIT AND BSD-3-Clause`; reqwest 0.13.5 has `unix_socket` and `windows_named_pipe`.
+Implemented and documented (2026-12-08): `hoard-api` types, `hoard-server` (library
+lock, local socket, `/api/server-info`, error shape, command line), the OpenAPI file and
+its check step, cargo-deny's `deny` step, the hygiene skill's advisories step, decision
+0021, issue #33 (Windows). serde held at 1.0.228 because 1.0.229 is yanked (owner's
+choice). Rebased onto `main` after the `dependabot` slice merged, which took decision
+0020.
 
 ## Next step
 
-On approval, step 1 of the plan: the manifests.
+Run `finish-slice`: the full check, the independent review on Fable, close-out.

@@ -1,8 +1,8 @@
 # Dependencies
 
 Which library fills which slot, and why. Versions were checked against crates.io,
-Maven and upstream repositories on **2026-12-06**, and those the Android build and
-`hoard-core` use on **2026-12-08**, unchanged; re-check before adding each one,
+Maven and upstream repositories on **2026-12-06**, and those the Android build,
+`hoard-core` and the server skeleton use on **2026-12-08**; re-check before adding each one,
 since this is a record of a decision and not a lock file.
 
 The project is MIT/Apache-2.0. A dependency under GPL or AGPL is not acceptable. LGPL is
@@ -15,8 +15,13 @@ before it is added.
 
 | Slot | Choice | Version seen | Why |
 |---|---|---|---|
-| HTTP framework | axum, tower-http | 0.8.9, 0.7.1 | Built-in event streams and streaming bodies; tower-http serves files with range requests; largest ecosystem |
-| OpenAPI | utoipa, utoipa-axum | 6.0.0, 0.3.0 | Generated from the shared types; current with axum 0.8 |
+| HTTP framework | axum, tower-http | 0.8.9, 0.7.1 | Built-in event streams and streaming bodies; tower-http serves files with range requests; largest ecosystem. axum is in `hoard-server` since `server-skeleton` (owner's choice, 2026-12-08), without default features: `http1`, `json`, `tokio`, and a slice adds the others it uses. Its router, matchit 0.8.4, is MIT AND BSD-3-Clause, which brought BSD-3-Clause onto the allow-list. tower-http is not added yet |
+| OpenAPI | utoipa, utoipa-axum | 6.0.0, 0.3.0 | Generated from the shared types; current with axum 0.8. In use since `server-skeleton` (owner's choice, 2026-12-08). `hoard-api` derives `ToSchema` unconditionally, so the core compiles utoipa too, which costs build time and nothing in the Android library; a feature for it was ruled out below |
+| Async runtime | tokio | 1.54.1 | The core's choice. In `hoard-server` with only `rt-multi-thread`, `net`, `signal` and `macros` (owner's choice, 2026-12-08); a slice adds the features it uses |
+| JSON | serde (derive), serde_json | 1.0.228, 1.0.157 | The standard pair; axum and utoipa build on them. serde is held at 1.0.228 because 1.0.229 is yanked (found by cargo-deny's advisories check, 2026-12-08) and 1.0.230 was hours old; owner's choice |
+| Command line | clap (derive) | 4.6.10 | Owner's choice, 2026-12-08: the parser xtask already uses, for `serve`, `openapi` and the commands to come |
+| Logging | tracing, tracing-subscriber (`fmt`, no default features) | 0.1.44, 0.3.23 | Owner's choice, 2026-12-08: spans for following a request or a job through async code later. To standard error |
+| Tests: HTTP client | hyper (`client`, `http1`), hyper-util, http-body-util; dev-dependencies | 1.13.1, 0.1.21, 0.1.5 | Owner's choice, 2026-12-08. Tests speak HTTP over the real socket; all three were already in the tree through axum. All MIT |
 | SQLite | rusqlite (bundled) | 0.43.0 | Bundles SQLite with FTS5; direct control; queries are dynamic so compile-time-checked macros add little |
 | Migrations | rusqlite_migration | 2.9.0 | Pairs with rusqlite |
 | Jobs | Own table and workers | | Enqueue in the same transaction as the change; the one mature crate needs sqlx |
@@ -87,9 +92,9 @@ the hygiene pass checks against upstream:
 | Slot | Choice | Version seen | Why |
 |---|---|---|---|
 | Rust toolchain | Exact pin in `rust-toolchain.toml` | 1.100.1 | A new compiler's lints never fail an unrelated pull request |
-| Licence check | cargo-deny | 0.22.3 | Allow-list with per-crate exceptions; can later check advisories and duplicates |
+| Dependency check | cargo-deny | 0.22.3 | Licences as an allow-list with per-crate exceptions, bans and sources in the check; advisories in the hygiene pass ([tooling.md](tooling.md#dependency-checks)) |
 | xtask arguments | clap (derive) | 4.6.10 | Owner's choice. Subcommands and help for a task runner that will grow |
-| xtask: strings catalog | toml (`preserve_order`), serde (derive) | 1.2.3, 1.0.229 | Owner's choice, 2026-12-08. Reads `strings/catalog.toml` ([strings.md](strings.md)); both were already in `Cargo.lock` through UniFFI. All MIT OR Apache-2.0 |
+| xtask: strings catalog | toml (`preserve_order`), serde (derive) | 1.2.3, 1.0.228 | Owner's choice, 2026-12-08. Reads `strings/catalog.toml` ([strings.md](strings.md)); both were already in `Cargo.lock` through UniFFI. All MIT OR Apache-2.0 |
 | JDK for the Android build | OpenJDK, from the container's packages | 21 | Owner's choice. Long-term support; the Android Gradle Plugin needs 17 or later |
 | CI: JDK | actions/setup-java, Temurin 21 | v6.3.0 | Owner's choice, 2026-12-08. GitHub's own; the JDK version is stated in the workflow rather than taken from whatever the runner image ships |
 | CI: Gradle | gradle/actions/setup-gradle, `cache-provider: basic` | v6.4.1 | Owner's choice, 2026-12-08. Gradle's own; checks the wrapper jar and caches downloads. The `basic` provider is MIT; the default `enhanced` one is proprietary |
@@ -142,6 +147,13 @@ the hygiene pass checks against upstream:
 | Hand-written `flatpak-builder` and `build-bundle` steps in CI | Owner chose the Flatpak project's action, which also handles caching and the artifact |
 | Building the Flatpak only on the owner's machine | Would hide whatever that setup supplies by accident ([decision 0009](../decisions/0009-flatpak-built-in-ci.md)) |
 | In-app passkeys | See [decision 0001](../decisions/0001-pairing-before-passkeys.md) |
+| actix-web 4.22.0; poem 3.1.12 with poem-openapi 5.1.16 | Instead of axum. actix-web has no OpenAPI pairing as current as utoipa-axum; poem would tie the shared API types to its macros, which the core would then compile (2026-12-08) |
+| aide 0.15.1 with schemars; a hand-written OpenAPI document | aide's axum 0.8 line was still alpha (0.16.0-alpha.4); a hand-written document can drift from the types (2026-12-08) |
+| utoipa behind a feature of `hoard-api` | Two build configurations and a `cfg_attr` on every type, to spare the core's build a crate it never calls (2026-12-08) |
+| interprocess 2.4.11 for the local socket | Unix sockets and Windows named pipes behind one API, but Windows is not a target and would be untested; the local socket sits behind a seam instead (2026-12-08, issue #33) |
+| lexopt, hand-written arguments for the server | A second parser in the repository, help text by hand (2026-12-08) |
+| log with env_logger | No spans (2026-12-08) |
+| reqwest as the server tests' client | Heavier, and the core's HTTP trait was being settled at the same time; hyper's client is already in the tree (2026-12-08) |
 
 ## Facts to keep in mind
 
@@ -155,7 +167,8 @@ the hygiene pass checks against upstream:
   every dependency is put to the owner, not by the check. Its binding generator also
   brings `target-lexicon`, under `Apache-2.0 WITH LLVM-exception`, allowed too.
   `unicode-ident`, reached through clap's derive macros, is under Unicode-3.0, the
-  fifth licence on the list.
+  fifth licence on the list. BSD-3-Clause, for axum's router `matchit`, is the sixth
+  (2026-12-08).
 - Play requires 16 KB page-size compliance for native libraries from February 2027.
 - `rustls-platform-verifier` on Android needs a Kotlin helper and a one-time init. This
   applies only if the core ever uses reqwest on Android.

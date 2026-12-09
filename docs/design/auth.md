@@ -44,6 +44,9 @@ Pairing codes are single-use, short-lived, and consumed atomically.
 
 - The desktop app on the server's own machine connects over a local socket and is
   trusted as the library's owner (an admin) without pairing.
+  The trust rests on the operating system: the socket is created readable and writable
+  by the server's own user only, before it accepts a connection
+  ([server.md](server.md#listening)), so only that user's processes can connect.
 - A standalone server's first admin is created by an invite generated on its command
   line. There is no unauthenticated bootstrap endpoint.
 - Recovery when every device is lost is the same: an invite from the command line, or

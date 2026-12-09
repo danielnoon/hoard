@@ -1,12 +1,30 @@
 # Server
 
 `hoard-server` is one Rust binary. It needs no external services. Library choices and
-their reasons are in [dependencies.md](dependencies.md).
+their reasons are in [dependencies.md](dependencies.md). How its code is laid out and how
+a slice adds to it: [building on the server](#building-on-the-server).
+
+## Command line
+
+| Command | Does |
+|---|---|
+| `hoard-server serve --library <dir> [--socket <path>]` | Opens the library, creating the directory if it is missing, and serves it on the [local socket](#listening) until SIGTERM or SIGINT. Then it finishes the requests in progress, removes the socket and exits with status 0. A library already in use, or a socket it cannot create, is an error on standard error and a non-zero exit |
+| `hoard-server openapi` | Prints the API's [OpenAPI document](#openapi-document) |
+
+The log goes to standard error, one line per event, which the app that supervises the
+server keeps. The skeleton logs starting (with the library, socket and version), stopping
+and failures; per-request logging comes with the first slice that needs it.
 
 ## Library directory
 
-Everything a library consists of lives under one directory.
+Everything a library consists of lives under one directory. The server creates the
+directory if it is missing, readable only by its user (mode 0700); an existing one keeps
+its mode.
 
+- `server.lock`, held with an exclusive lock while a server has the library open, so one
+  library has at most one server. A second server says the library is in use and exits.
+  The file stays; only the lock matters.
+- `server.sock`, the [local socket](#listening), while the server runs.
 - The database: SQLite in WAL mode, with full-text search.
 - The blob store: originals, byte-exact, addressed by `b3:<hash>` (BLAKE3, with the
   algorithm in the ID so another can be added).
@@ -209,21 +227,65 @@ several times slower.
 
 ## HTTP API
 
-- Plain HTTP with JSON bodies, resource-style.
+- Plain HTTP with JSON bodies, resource-style. Every path starts with `/api`, which
+  leaves the rest of the origin to the later web client and share links (owner's choice,
+  2026-12-08).
 - Request and response types live in the `hoard-api` crate, used by both server and core.
-  An OpenAPI document is generated from them and checked into the repository; the check
-  command fails if it is stale.
-- Input is validated at the boundary. Errors use one shape with a stable machine-readable
-  code; status codes mean what they say.
+  An [OpenAPI document](#openapi-document) is generated from them and checked into the
+  repository; the check command fails if it is stale.
+- Input is validated at the boundary. Errors use [one shape](#errors) with a stable
+  machine-readable code; status codes mean what they say.
 - What a grid shows (the All view, search results, a collection's or tag's contents) is
   fetched by position: offset and limit in, that range of the grid's contents and the
   total count out
   ([decision 0014](../decisions/0014-grid-fetched-by-position.md)). Other lists
   use cursor pagination.
 - Edits are operations (add this tag, remove that one), never whole-object replacement.
-- A server-info endpoint reports the API version so a mismatched client can say "update
-  needed".
-- Unversioned until a consumer needs a second version.
+- `GET /api/server-info` returns `{"api_version": 1, "server_version": "0.1.0"}`.
+  `api_version` is `hoard_api::API_VERSION`, one integer raised only by a change that
+  breaks existing clients; an addition does not raise it. A client built for version N
+  that meets a server reporting more than N says to update the app, and one reporting
+  less, to update the server. `server_version` is the server crate's version, for display
+  and bug reports; clients do not compare it (owner's choice, 2026-12-08).
+- Unversioned paths until a consumer needs a second version.
+
+### Errors
+
+Every response whose status is not a success has a JSON body of one shape,
+`hoard_api::ApiError` (owner's choice, 2026-12-08, over RFC 9457 problem details, whose
+`type`, `title` and `status` would repeat what the code and the status line say):
+
+```json
+{"code": "not_found", "message": "nothing is at /api/nope"}
+```
+
+- `code` is a `hoard_api::ErrorCode`, written in snake case. A code is never renamed or
+  reused. A new one may be added without raising the API version, so a client reads a
+  code it does not know as `ErrorCode::Unknown` and falls back on the status. Servers
+  never send `unknown`, and the OpenAPI document leaves it out.
+- `message` is English for developers and logs. It is not stable and never shown to
+  users: clients choose what to show from the code, through the
+  [strings catalog](strings.md).
+- Each code has exactly one status, set in one place (`ApiFailure::status` in
+  `hoard-server`). The codes so far:
+
+| Code | Status | When |
+|---|---|---|
+| `not_found` | 404 | No route matches the path |
+| `method_not_allowed` | 405 | The path exists but not with this method; the `Allow` header lists the methods it takes |
+| `internal` | 500 | The server failed in a way the request could not have caused |
+
+Requests no route takes get this shape too. A request body or query that does not parse
+does not yet: no endpoint takes input. The first slice whose endpoint does adds a code
+for it and turns axum's extractor rejections into this shape.
+
+### OpenAPI document
+
+The document is `crates/hoard-api/openapi.json`, printed by `hoard-server openapi` and
+written by `cargo xtask openapi`; the check's `openapi` step fails when the file differs
+from what the code generates ([tooling.md](tooling.md#the-check-command)). It is built
+from the same route list the server serves, so a route cannot be served without being
+documented. It is not served over HTTP.
 
 ### Authorization
 
@@ -264,7 +326,18 @@ form one item.
 
 ## Listening
 
-- A local socket is always available to the desktop app on the same machine.
+- A local socket is always available to the desktop app on the same machine. It is a
+  Unix socket, `server.sock` in the library directory unless `--socket <path>` puts it
+  elsewhere (owner's choice, 2026-12-08). It is created readable and writable by the
+  server's user only (mode 0600) before it accepts a connection, which is what lets the
+  server trust whoever connects as the library's owner ([auth.md](auth.md)). A socket
+  file left by a server that was killed is replaced at the next start; a socket something
+  still answers on, or a file that is not a socket, is left alone and is an error. A Unix
+  socket path is at most 107 bytes; a longer one fails and names `--socket`.
+- The local socket sits behind a seam: `hoard-server`'s `local_endpoint` module is the
+  only code that knows it is a Unix socket. Windows support for the server may be wanted
+  later (issue #33); there that module would be a named pipe, named from the library's
+  path, and nothing else would change. Nothing builds or tests Hoard on Windows today.
 - A TCP listener is off until sharing is enabled, then serves plain HTTP. HTTPS, when
   wanted, is provided by something in front (Tailscale's serve feature, a reverse proxy).
 - Run standalone, the binary also offers commands to create an invite, export and import.
@@ -296,3 +369,53 @@ A separate tool pulls a library from a running wtag server through its API.
 - Its "autotagged" marker is kept as an ordinary tag.
 - Other tags arrive flat, to be arranged into a tree afterwards.
 - Files are imported as wtag stored them; wtag did not keep originals.
+
+## Building on the server
+
+The patterns the `server-skeleton` slice set, for every later server slice to follow.
+
+### Where code goes
+
+| Crate or module | Holds |
+|---|---|
+| `hoard-api` | Every request and response type, deriving `Serialize`, `Deserialize` and `ToSchema`; `API_VERSION`; `ApiError` and `ErrorCode`. Nothing server-only, since the core compiles it too |
+| `hoard-server`, `main.rs` | The command line only: parse, set up logging and signals, call the library |
+| `hoard_server::Server` (`lib.rs`) | Opening a library and its socket (`Server::open`), then serving until a shutdown future completes (`Server::run`) |
+| `hoard_server::library` | The library directory and its lock |
+| `hoard_server::local_endpoint` | The local socket, the [seam](#listening) |
+| `hoard_server::api` | The routes: one module per resource, each handler beside its OpenAPI annotation, all registered in `api::routes()`; `ApiFailure`, the error a handler returns |
+
+### Adding an endpoint
+
+1. Put its request and response types in `hoard-api`, with doc comments: they become the
+   document's descriptions.
+2. Write the handler in a module of `hoard_server::api`, annotated with
+   `#[utoipa::path(...)]`. Its path is written without `/api`. Its responses list every
+   success it returns and `(status = "default", body = ApiError)`; a test fails for any
+   operation without that default.
+3. Have it return `Result<Json<T>, ApiFailure>` when it can fail, and build the failure
+   with `ApiFailure::new(code, message)`. A new code goes into `ErrorCode` and gets its
+   status in `ApiFailure::status`, and into the table [above](#errors).
+4. Register it in `api::routes()` with `routes!(...)`. Run `cargo xtask openapi` and
+   commit the document with the change.
+5. Test it test-first in `crates/hoard-server/tests/`, over the real socket:
+
+```rust
+mod support;
+use support::TestServer;
+
+#[tokio::test]
+async fn server_info_reports_the_api_version() {
+    let server = TestServer::start().await;
+    let reply = server.get("/api/server-info").await;
+    assert_eq!(reply.status, 200);
+    assert_eq!(reply.json()["api_version"], hoard_api::API_VERSION);
+}
+```
+
+`TestServer::start` opens a fresh scratch library, serves it inside the test's runtime
+and returns once the socket accepts connections; `get` and `request` send one request
+over the socket with hyper's client. Tests of the binary itself (`tests/binary.rs`) start
+`hoard-server serve`, wait until its socket accepts a connection, as the app will, and
+stop it with SIGTERM. Unit tests that need a directory use the `Scratch` type in
+`src/scratch.rs`, which keeps paths short enough for a socket.

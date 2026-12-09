@@ -107,11 +107,11 @@ fn number(headers: &HeaderMap, name: &HeaderName) -> Result<u64, ApiFailure> {
     tus::number(text).ok_or_else(|| invalid(format!("{name} is not a non-negative integer")))
 }
 
-fn id_of(text: &str) -> Result<UploadId, ApiFailure> {
+pub(super) fn id_of(text: &str) -> Result<UploadId, ApiFailure> {
     UploadId::parse(text).ok_or_else(not_found)
 }
 
-fn not_found() -> ApiFailure {
+pub(super) fn not_found() -> ApiFailure {
     ApiFailure::new(ErrorCode::NotFound, "no such upload")
 }
 
@@ -124,7 +124,7 @@ impl From<uploads::Error> for ApiFailure {
 
 /// An upload's file failing: that it is gone is `not_found`, anything else is the
 /// server's.
-fn file_failed(error: std::io::Error) -> ApiFailure {
+pub(super) fn file_failed(error: std::io::Error) -> ApiFailure {
     if error.kind() == std::io::ErrorKind::NotFound {
         not_found()
     } else {

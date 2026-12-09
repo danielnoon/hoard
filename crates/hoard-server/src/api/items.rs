@@ -4,19 +4,22 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use hoard_api::{
-    ApiError, Capability, ErrorCode, GridQuery, GridRange, Item, ItemFieldsChange, ItemId,
-    ItemStateChange, ItemTagsChange, Sort, TagRef,
+    ApiError, Capability, CommitOutcome, CommitRequest, Committed, ErrorCode, GridQuery,
+    GridRange, Item, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, Sort, TagRef,
 };
 
 use super::extract::{Body, Params, Query};
+use super::uploads;
 use super::{ApiFailure, AppState};
 use crate::auth::Principal;
 use crate::collections;
 use crate::events::ItemsChange;
 use crate::fields;
+use crate::ingest;
 use crate::items::grid::{GridRequest, Place, grid};
-use crate::items::{self, Actor, Error, State as ItemState};
+use crate::items::{self, Actor, Error, NewVersion, State as ItemState};
 use crate::tags;
+use crate::uploads::{UploadId, rows};
 
 /// A request's `sort` read as a `Sort`; one that does not parse is `invalid_request`.
 pub(super) fn parse_sort(text: Option<String>) -> Result<Option<Sort>, ApiFailure> {
@@ -158,6 +161,210 @@ pub async fn get(
     item.collections = collections;
     item.fields = fields;
     Ok(Json(item))
+}
+
+/// Commits finished uploads of the caller's, with tags and collections.
+///
+/// One upload whose bytes already back a page of an item is applied to that item: the
+/// tags and collections are added to it, and an item in the Trash is restored (`existing`,
+/// `restored`; 200). When only an item the caller does not see holds the bytes, nothing is
+/// applied and no item is named (`hidden`; 200). Otherwise one item is made in the Inbox
+/// whose pages are the uploads in the order given (`added`; 201). Where several items hold
+/// the bytes, one that is not in the Trash is chosen before one that is, then the oldest.
+/// An item's kind comes from the upload's `filetype` metadata, else its `filename`'s
+/// extension, else it is `other`; the file's own bytes correct it later. Every upload named
+/// is consumed, whatever the outcome; a request refused leaves them all. Two uploads of the
+/// same bytes committed at the same time make one item.
+///
+/// A name no tag has makes a tag at the root, which needs `create_tags_and_collections`
+/// as well; a collection must exist and be regular. An upload that is not the caller's or
+/// does not exist is `not_found`, an expired one `upload_expired`, one that has not
+/// received all its bytes `upload_incomplete`. A change to an item is told to every event
+/// stream that may see it.
+#[utoipa::path(
+    post,
+    path = "/items",
+    operation_id = "commit_uploads",
+    tag = "items",
+    security(("device" = ["edit_items"])),
+    request_body = CommitRequest,
+    responses(
+        (status = 201, description = "A new item was made", body = Committed),
+        (status = 200, description = "The file was held already: `existing`, `restored` or `hidden`", body = Committed),
+        (status = "default", description = "The request failed; `upload_expired`, `upload_incomplete`", body = ApiError),
+    ),
+)]
+pub async fn commit(
+    State(state): State<AppState>,
+    principal: Principal,
+    Body(request): Body<CommitRequest>,
+) -> Result<(StatusCode, Json<Committed>), ApiFailure> {
+    let actor = Actor::from(&principal);
+    let (user, device) = (principal.user.id, principal.device.id);
+    let may_create = principal.can(Capability::CreateTagsAndCollections);
+
+    // Which uploads, each once.
+    let ids = request
+        .uploads
+        .iter()
+        .map(|text| uploads::id_of(text))
+        .collect::<Result<Vec<_>, _>>()?;
+    if ids.is_empty() {
+        return Err(ApiFailure::new(
+            ErrorCode::InvalidRequest,
+            "a commit names at least one upload",
+        ));
+    }
+    let mut sorted: Vec<&UploadId> = ids.iter().collect();
+    sorted.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+    if sorted.windows(2).any(|pair| pair[0] == pair[1]) {
+        return Err(ApiFailure::new(
+            ErrorCode::InvalidRequest,
+            "an upload is named twice",
+        ));
+    }
+
+    // Claimed in one fixed order, so that two commits naming the same uploads cannot each
+    // wait for the other; held until the request ends.
+    let mut claims = Vec::new();
+    for id in sorted {
+        claims.push(state.uploads.claim(id).await);
+    }
+
+    // Every upload is the caller's, unexpired and whole before anything moves.
+    let found = {
+        let ids = ids.clone();
+        state
+            .database
+            .read(move |connection| {
+                ids.iter()
+                    .map(|id| rows::find(connection, user, id))
+                    .collect::<rusqlite::Result<Vec<_>>>()
+            })
+            .await?
+    };
+    let now = crate::accounts::now();
+    let mut rows_found = Vec::new();
+    for (id, row) in ids.iter().zip(found) {
+        let row = row.ok_or_else(uploads::not_found)?;
+        if row.expires_at <= now {
+            return Err(ApiFailure::new(
+                ErrorCode::UploadExpired,
+                "an upload is past its time and is being deleted",
+            ));
+        }
+        let offset = state.uploads.offset(id).map_err(uploads::file_failed)?;
+        if i64::try_from(offset).map_or(true, |offset| offset < row.length) {
+            return Err(ApiFailure::new(
+                ErrorCode::UploadIncomplete,
+                "an upload has not received all its bytes",
+            ));
+        }
+        rows_found.push(row);
+    }
+
+    // The tags and collections can be applied, before anything moves.
+    {
+        let (tags, collections) = (request.tags.clone(), request.collections.clone());
+        state
+            .database
+            .read(move |connection| ingest::check(connection, &tags, &collections, may_create))
+            .await?;
+    }
+
+    // The bytes are stored before the row that names them commits.
+    let mut pages = Vec::new();
+    for (id, row) in ids.iter().zip(&rows_found) {
+        let (file_name, media_type) = ingest::file_of(&row.metadata);
+        match state.blobs.adopt(&state.uploads.path(id)).await {
+            Ok(blob) => pages.push(NewVersion {
+                kind: ingest::kind_of(media_type.as_deref(), file_name.as_deref()),
+                blob,
+                file_name,
+                media_type,
+            }),
+            Err(error) => {
+                tracing::error!("an upload could not be moved into the blob store: {error}");
+                // The files of the uploads before this one are gone.
+                forget(&state, user, &ids[..pages.len()]).await;
+                return Err(ApiFailure::new(
+                    ErrorCode::Internal,
+                    "the server failed; its log says why",
+                ));
+            }
+        }
+    }
+
+    let written = state
+        .write_and_publish(
+            {
+                let (ids, tags, collections) = (
+                    ids.clone(),
+                    request.tags.clone(),
+                    request.collections.clone(),
+                );
+                move |tx| {
+                    ingest::commit(
+                        tx,
+                        ingest::Commit {
+                            pages,
+                            uploads: &ids,
+                            tags: &tags,
+                            collections: &collections,
+                            may_create_tags: may_create,
+                        },
+                        actor,
+                    )
+                }
+            },
+            move |events, done| {
+                let Some(change) = &done.change else { return };
+                let (places, hidden) = match &change.before {
+                    Some(before) => (
+                        places_of(before, &change.after),
+                        before.sensitive && change.after.sensitive,
+                    ),
+                    None => (change.after.places(), change.after.sensitive),
+                };
+                events.items_changed(ItemsChange {
+                    items: vec![change.item],
+                    places,
+                    device: Some(device),
+                    hidden,
+                });
+            },
+        )
+        .await;
+    drop(claims);
+    match written {
+        Ok(done) => {
+            let status = match done.committed.outcome {
+                CommitOutcome::Added => StatusCode::CREATED,
+                _ => StatusCode::OK,
+            };
+            Ok((status, Json(done.committed)))
+        }
+        Err(error) => {
+            // Their files are in the store now, so the rows name nothing.
+            forget(&state, user, &ids).await;
+            Err(error.into())
+        }
+    }
+}
+
+/// Deletes the rows of uploads whose files are gone.
+async fn forget(state: &AppState, user: i64, ids: &[UploadId]) {
+    let ids = ids.to_vec();
+    let result = state
+        .database
+        .write(move |tx| {
+            ids.iter()
+                .try_for_each(|id| rows::delete(tx, user, id).map(drop))
+        })
+        .await;
+    if let Err(error) = result {
+        tracing::error!("could not delete the rows of uploads that were moved: {error}");
+    }
 }
 
 /// Adds tags to an item and removes tags from it, all or none: `add` first, then

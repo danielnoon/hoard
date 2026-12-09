@@ -52,7 +52,8 @@ impl ApiFailure {
             | ErrorCode::Permanent
             | ErrorCode::PortInUse
             | ErrorCode::NotSharing
-            | ErrorCode::InUse => StatusCode::CONFLICT,
+            | ErrorCode::InUse
+            | ErrorCode::UploadIncomplete => StatusCode::CONFLICT,
             ErrorCode::OffsetMismatch => StatusCode::CONFLICT,
             ErrorCode::CodeUsed | ErrorCode::CodeExpired | ErrorCode::UploadExpired => {
                 StatusCode::GONE
@@ -150,6 +151,7 @@ mod tests {
             (ErrorCode::CodeExpired, StatusCode::GONE),
             (ErrorCode::OffsetMismatch, StatusCode::CONFLICT),
             (ErrorCode::UploadExpired, StatusCode::GONE),
+            (ErrorCode::UploadIncomplete, StatusCode::CONFLICT),
             (ErrorCode::UploadTooLarge, StatusCode::PAYLOAD_TOO_LARGE),
             (
                 ErrorCode::UnsupportedMediaType,

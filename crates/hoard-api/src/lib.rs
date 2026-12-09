@@ -595,6 +595,51 @@ pub struct ItemTagsChange {
     pub remove: Vec<TagId>,
 }
 
+/// What `POST /api/items` commits: finished uploads of the caller's, which become one
+/// item in the Inbox, or are applied to the item that already holds the file.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CommitRequest {
+    /// The uploads' IDs, at least one, none twice. Several are the pages of one new item,
+    /// in the order given; one whose bytes already back a page of an item is applied to
+    /// that item instead.
+    pub uploads: Vec<String>,
+    /// Tags to put on the item, by ID or by name or alias, ignoring case. A name no tag
+    /// has makes a tag at the root, which also needs `create_tags_and_collections`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<TagChoice>,
+    /// Regular collections to put the item in, at the end of each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub collections: Vec<CollectionId>,
+}
+
+/// What a commit did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CommitOutcome {
+    /// A new item was made, in the Inbox.
+    Added,
+    /// An item the caller sees already held the file; the tags and collections were
+    /// applied to it.
+    Existing,
+    /// The same, and the item was in the Trash; it is out of it now.
+    Restored,
+    /// An item the caller does not see holds the file. Nothing was applied.
+    Hidden,
+    /// An outcome this build does not know; a newer server sent it. Never sent by a
+    /// server.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// The answer to a commit.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Committed {
+    pub outcome: CommitOutcome,
+    /// The item made or found; none for `hidden`.
+    pub item: Option<ItemId>,
+}
+
 /// A collection's ID. Never given again once the collection is gone.
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, ToSchema,
@@ -1552,6 +1597,8 @@ pub enum ErrorCode {
     InUse,
     /// The upload is longer than the free space on the library's disk.
     UploadTooLarge,
+    /// An upload named by a commit has not received all its bytes.
+    UploadIncomplete,
     /// The request's content type is not the one the operation takes.
     UnsupportedMediaType,
     /// The request does not name a tus version the server speaks.
@@ -1801,6 +1848,31 @@ mod tests {
         assert_eq!(role, AttachmentRole::Unknown);
         assert!(serde_json::to_string(&Kind::Unknown).is_err());
         assert!(serde_json::to_string(&AttachmentRole::Unknown).is_err());
+    }
+
+    #[test]
+    fn a_commit_has_defaults_and_refuses_what_it_does_not_know() {
+        let request: CommitRequest = serde_json::from_value(json!({"uploads": ["a"]})).unwrap();
+        assert_eq!(
+            request,
+            CommitRequest {
+                uploads: vec!["a".into()],
+                ..CommitRequest::default()
+            }
+        );
+        assert!(serde_json::from_value::<CommitRequest>(json!({"uploads": [], "x": 1})).is_err());
+        assert!(serde_json::from_value::<CommitRequest>(json!({})).is_err());
+        let hidden = Committed {
+            outcome: CommitOutcome::Hidden,
+            item: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&hidden).unwrap(),
+            json!({"outcome": "hidden", "item": null})
+        );
+        let outcome: CommitOutcome = serde_json::from_value(json!("merged")).unwrap();
+        assert_eq!(outcome, CommitOutcome::Unknown);
+        assert!(serde_json::to_string(&CommitOutcome::Unknown).is_err());
     }
 
     #[test]

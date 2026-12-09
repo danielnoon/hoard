@@ -292,7 +292,7 @@ where
 // Collections.
 
 /// What the collection `id` is: whether it is smart, and the collection it is in.
-fn row(connection: &Connection, id: CollectionId) -> rusqlite::Result<Option<(bool, Option<i64>)>> {
+pub(crate) fn row(connection: &Connection, id: CollectionId) -> rusqlite::Result<Option<(bool, Option<i64>)>> {
     connection
         .query_row(
             "SELECT smart, parent_id FROM collections WHERE id = ?1",

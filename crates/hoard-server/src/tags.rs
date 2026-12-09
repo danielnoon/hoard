@@ -117,7 +117,8 @@ pub fn carries_sql(item_column: &str, tag_parameter: &str) -> String {
     )
 }
 
-fn exists(connection: &Connection, id: TagId) -> rusqlite::Result<bool> {
+/// Whether a tag has the ID.
+pub fn exists(connection: &Connection, id: TagId) -> rusqlite::Result<bool> {
     connection.query_row(
         "SELECT EXISTS (SELECT 1 FROM tags WHERE id = ?1)",
         [id.0],

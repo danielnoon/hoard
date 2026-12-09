@@ -169,8 +169,8 @@ mistakes coming from the search `vm-library` runs.
 
 ## State
 
-Approved by the owner, 2026-12-09.
+Approved by the owner, 2026-12-09. Step 1 (server endpoint, tests, openapi.json) done.
 
 ## Next step
 
-The implementer builds the plan from step 1.
+Step 2: the client's call and `hoard-dev tag-suggestions`; then step 3, then step 4.

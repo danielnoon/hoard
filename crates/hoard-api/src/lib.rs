@@ -487,6 +487,47 @@ pub struct TagRange {
     pub tags: Vec<TagSummary>,
 }
 
+fn default_suggestion_limit() -> u32 {
+    8
+}
+
+/// What a request for tag suggestions asks for, in the query string.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema, IntoParams)]
+#[serde(deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub struct TagSuggestionsQuery {
+    /// The text typed: a tag matches when its name or an alias, or any word in one,
+    /// starts with it, ignoring case. At most 128 characters; blank answers nothing.
+    pub text: String,
+    /// How many tags to return, 1 to 50. Defaults to 8.
+    #[serde(default = "default_suggestion_limit")]
+    pub limit: u32,
+}
+
+/// A run of bytes in a tag's name or alias.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct MatchedRun {
+    /// Where it starts: a byte offset into the UTF-8 text.
+    pub start: u32,
+    /// Where it ends, a byte offset.
+    pub end: u32,
+}
+
+/// A tag that matches the text typed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct TagSuggestion {
+    pub id: TagId,
+    pub name: String,
+    /// The alias that matched, when the match was on an alias rather than the name.
+    pub alias: Option<String>,
+    /// The tag it is under; null at the root.
+    pub parent: Option<TagRef>,
+    /// As `Tag::item_count`.
+    pub item_count: u64,
+    /// The run the text matched: in `alias` when one matched, else in `name`.
+    pub matched: MatchedRun,
+}
+
 /// What `POST /api/tags` makes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]

@@ -742,6 +742,178 @@ async fn capabilities_are_required() {
     assert_eq!(reply.status, 200, "{reply:?}");
 }
 
+// Suggestions.
+
+fn suggest_path(text: &str, limit: Option<u32>) -> String {
+    let mut path = format!("/api/tags/suggestions?text={}", text.replace(' ', "%20"));
+    if let Some(limit) = limit {
+        path.push_str(&format!("&limit={limit}"));
+    }
+    path
+}
+
+async fn suggestions(server: &TestServer, text: &str) -> Value {
+    let reply = server.get(&suggest_path(text, None)).await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    reply.json()
+}
+
+async fn add_alias(server: &TestServer, id: i64, alias: &str) {
+    let reply = server
+        .send(
+            Method::PATCH,
+            &tag_path(id),
+            json!({"add_aliases": [alias]}),
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+}
+
+#[tokio::test]
+async fn suggestions_match_a_name_or_a_word_in_it_by_its_start_ignoring_case() {
+    let server = TestServer::start().await;
+    for name in ["panda", "red_panda", "expand", "spandex", "Giant Panda"] {
+        make(&server, name, None).await;
+    }
+    let found = names(&suggestions(&server, "pand").await);
+    assert_eq!(found, ["panda", "Giant Panda", "red_panda"]);
+    assert_eq!(
+        suggestions(&server, "Pand").await,
+        suggestions(&server, "pand").await
+    );
+    assert_eq!(
+        suggestions(&server, "PAND").await,
+        suggestions(&server, "pand").await
+    );
+    assert_eq!(suggestions(&server, "xyz").await, json!([]));
+}
+
+#[tokio::test]
+async fn suggestions_rank_exact_then_name_start_then_later_word_then_names_before_aliases() {
+    let server = TestServer::start().await;
+    let late = make(&server, "Red Cat", None).await;
+    let start = make(&server, "Catalog", None).await;
+    let exact = make(&server, "cat", None).await;
+    let aliased = make(&server, "Feline", None).await;
+    add_alias(&server, aliased, "Cats").await;
+    // A tag by its name and by an alias is listed once, by the better.
+    let both = make(&server, "Cattle", None).await;
+    add_alias(&server, both, "Cat food").await;
+
+    let found = suggestions(&server, "cat").await;
+    let ids: Vec<i64> = found
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tag| tag["id"].as_i64().unwrap())
+        .collect();
+    // Exact, then names starting with it ("Catalog", "Cattle" by name), then an alias
+    // start, then a later word.
+    assert_eq!(ids, [exact, start, both, aliased, late]);
+    let aliased_entry = &found[3];
+    assert_eq!(aliased_entry["name"], "Feline");
+    assert_eq!(aliased_entry["alias"], "Cats");
+    assert_eq!(aliased_entry["matched"], json!({"start": 0, "end": 3}));
+    assert_eq!(found[2]["alias"], Value::Null);
+    assert_eq!(found[4]["matched"], json!({"start": 4, "end": 7}));
+}
+
+#[tokio::test]
+async fn suggestions_order_by_item_count_then_name_and_each_names_parent_count_and_run() {
+    let server = TestServer::start().await;
+    let animals = make(&server, "Animals", None).await;
+    let beta = make(&server, "Pan beta", Some(animals)).await;
+    let alpha = make(&server, "Pan alpha", None).await;
+    let busy = make(&server, "Pan busy", None).await;
+    let item = server.add_item(ItemSpec::titled("x")).await;
+    let other = server.add_item(ItemSpec::titled("y")).await;
+    assert_eq!(add(&server, item, json!([busy, beta])).await.status, 200);
+    assert_eq!(add(&server, other, json!([busy])).await.status, 200);
+
+    let found = suggestions(&server, "pan").await;
+    let ids: Vec<i64> = found
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tag| tag["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(ids, [busy, beta, alpha]);
+    assert_eq!(found[0]["parent"], Value::Null);
+    assert_eq!(found[0]["item_count"], 2);
+    assert_eq!(found[1]["item_count"], 1);
+    assert_eq!(
+        found[1]["parent"],
+        json!({"id": animals, "name": "Animals"})
+    );
+    assert_eq!(found[2]["item_count"], 0);
+    assert_eq!(found[2]["matched"], json!({"start": 0, "end": 3}));
+}
+
+#[tokio::test]
+async fn a_matched_run_is_in_bytes_of_the_shown_name_even_when_folding_changes_its_length() {
+    let server = TestServer::start().await;
+    make(&server, "Élan vital", None).await;
+    make(&server, "Straße", None).await;
+    let found = suggestions(&server, "vit").await;
+    assert_eq!(found[0]["matched"], json!({"start": 6, "end": 9}));
+    let found = suggestions(&server, "élan").await;
+    assert_eq!(found[0]["matched"], json!({"start": 0, "end": 5}));
+    // "ss" folds from "ß", which is one character of two bytes: the rest of the word.
+    let found = suggestions(&server, "stras").await;
+    assert_eq!(found[0]["name"], "Straße");
+    assert_eq!(found[0]["matched"], json!({"start": 0, "end": 7}));
+}
+
+#[tokio::test]
+async fn suggestions_take_a_limit_of_1_to_50_and_text_of_up_to_128_characters() {
+    let server = TestServer::start().await;
+    for n in 0..12 {
+        make(&server, &format!("tag{n:02}"), None).await;
+    }
+    assert_eq!(
+        suggestions(&server, "tag").await.as_array().unwrap().len(),
+        8
+    );
+    let reply = server.get(&suggest_path("tag", Some(3))).await;
+    assert_eq!(reply.json().as_array().unwrap().len(), 3);
+    let reply = server.get(&suggest_path("tag", Some(50))).await;
+    assert_eq!(reply.json().as_array().unwrap().len(), 12);
+    for limit in [0, 51] {
+        let reply = server.get(&suggest_path("tag", Some(limit))).await;
+        assert_error(&reply, 400, "invalid_request");
+    }
+    assert_eq!(suggestions(&server, "").await, json!([]));
+    assert_eq!(suggestions(&server, "%20%20").await, json!([]));
+    let reply = server.get(&suggest_path(&"a".repeat(128), None)).await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    let reply = server.get(&suggest_path(&"a".repeat(129), None)).await;
+    assert_error(&reply, 400, "invalid_request");
+    let reply = server.get("/api/tags/suggestions").await;
+    assert_error(&reply, 400, "invalid_request");
+}
+
+#[tokio::test]
+async fn suggestions_need_a_device_and_their_counts_follow_the_sensitive_filter() {
+    let server = TestServer::start().await;
+    let tag_id = make(&server, "Pan", None).await;
+    let shown = server.add_item(ItemSpec::titled("shown")).await;
+    let hidden = server
+        .add_item(ItemSpec::titled("hidden").sensitive())
+        .await;
+    assert_eq!(add(&server, shown, json!([tag_id])).await.status, 200);
+    owner_sees_sensitive(&server).await;
+    assert_eq!(add(&server, hidden, json!([tag_id])).await.status, 200);
+    assert_eq!(suggestions(&server, "pan").await[0]["item_count"], 2);
+
+    let viewer = server.pair("Vi", Role::Viewer).await;
+    let viewer = server.device(&viewer);
+    let reply = viewer.get(&suggest_path("pan", None)).await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    assert_eq!(reply.json()[0]["item_count"], 1);
+    let nobody = server.network(None);
+    assert_eq!(nobody.get(&suggest_path("pan", None)).await.status, 401);
+}
+
 // Review fixes.
 
 #[tokio::test]

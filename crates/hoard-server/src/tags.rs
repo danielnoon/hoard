@@ -10,17 +10,20 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use hoard_api::{
-    ErrorCode, ItemId, ItemTagsChange, Tag, TagChange, TagChoice, TagId, TagRange, TagRef,
-    TagSummary,
+    ErrorCode, ItemId, ItemTagsChange, MatchedRun, Tag, TagChange, TagChoice, TagId, TagRange,
+    TagRef, TagSuggestion, TagSummary,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::api::ApiFailure;
 use crate::items::{self, Actor};
-use crate::names::{Invalid as InvalidName, fold, valid_name};
+use crate::names::{Invalid as InvalidName, MAX_NAME_CHARS, fold, valid_name};
 
 /// The greatest `limit` of a range of tags.
 pub const MAX_LIMIT: u32 = 500;
+
+/// The greatest `limit` of a list of suggestions.
+pub const MAX_SUGGESTIONS: u32 = 50;
 
 /// Why a change to tags was refused, or failed.
 #[derive(Debug)]
@@ -305,6 +308,187 @@ pub fn children(
         until,
         tags,
     })
+}
+
+/// How well a name or alias matches the typed text; the lesser is the better. Compared as
+/// a tuple: an exact name first, then a start of the name or alias before the start of a
+/// later word, then a name before an alias.
+type Rank = (bool, bool, bool);
+
+/// Whether `folded` starts with `text` at its beginning, or at the start of a word: after
+/// a character that is not alphanumeric. Answers the rank's second part: `Some(false)` for
+/// the beginning, `Some(true)` for a later word.
+fn word_match(folded: &str, text: &str) -> Option<bool> {
+    let mut previous: Option<char> = None;
+    for (at, c) in folded.char_indices() {
+        let starts_word = previous.is_none_or(|p| !p.is_alphanumeric());
+        if starts_word && folded[at..].starts_with(text) {
+            return Some(previous.is_some());
+        }
+        previous = Some(c);
+    }
+    None
+}
+
+/// A name as it is folded, but not trimmed: what a run of a shown name is compared as.
+fn fold_run(run: &str) -> String {
+    run.to_uppercase().to_lowercase()
+}
+
+/// The run of `shown` that the folded `text` matched, in bytes: from the start of a word,
+/// the shortest run that folds to the text, or when none does (folding changed the length,
+/// as "ß" and "ss") the rest of the word.
+fn matched_run(shown: &str, text: &str) -> MatchedRun {
+    let mut previous: Option<char> = None;
+    for (start, c) in shown.char_indices() {
+        let starts_word = previous.is_none_or(|p| !p.is_alphanumeric());
+        previous = Some(c);
+        if !starts_word || !fold_run(&shown[start..]).starts_with(text) {
+            continue;
+        }
+        let rest = &shown[start..];
+        let ends = rest
+            .char_indices()
+            .map(|(at, c)| at + c.len_utf8())
+            .collect::<Vec<_>>();
+        let end = ends
+            .iter()
+            .copied()
+            .find(|&end| fold_run(&rest[..end]) == text)
+            .unwrap_or_else(|| {
+                rest.char_indices()
+                    .find(|&(at, c)| at > 0 && !c.is_alphanumeric())
+                    .map_or(rest.len(), |(at, _)| at)
+            });
+        return run(start, start + end);
+    }
+    run(0, shown.len())
+}
+
+fn run(start: usize, end: usize) -> MatchedRun {
+    MatchedRun {
+        start: u32::try_from(start).unwrap_or(u32::MAX),
+        end: u32::try_from(end).unwrap_or(u32::MAX),
+    }
+}
+
+/// The tags whose name or an alias, or any word in one, starts with `text`, ignoring
+/// case, best first: an exact name, then a name or alias starting with the text, then one
+/// with a later word that does, a name before an alias at each; then by item count,
+/// descending, and the folded name. One entry per tag, by its best match; at most `limit`.
+/// Blank text answers nothing.
+pub fn suggestions(
+    connection: &Connection,
+    text: &str,
+    limit: u32,
+    actor: Actor,
+) -> Result<Vec<TagSuggestion>, Error> {
+    if limit == 0 || limit > MAX_SUGGESTIONS {
+        return Err(Error::Invalid(format!(
+            "limit is from 1 to {MAX_SUGGESTIONS}"
+        )));
+    }
+    if text.chars().count() > MAX_NAME_CHARS {
+        return Err(Error::Invalid(format!(
+            "text is at most {MAX_NAME_CHARS} characters"
+        )));
+    }
+    let folded_text = fold(text);
+    if folded_text.is_empty() {
+        return Ok(Vec::new());
+    }
+    // Per tag, its folded name and its best row: rank, the name or alias, and whether it
+    // is an alias.
+    let mut best: std::collections::BTreeMap<i64, (String, Rank, String, bool)> =
+        std::collections::BTreeMap::new();
+    let mut statement = connection.prepare_cached(
+        "SELECT names.tag_id, names.folded, names.name, names.alias, canonical.folded \
+         FROM tag_names AS names \
+         JOIN tag_names AS canonical ON canonical.tag_id = names.tag_id AND canonical.alias = 0 \
+         WHERE instr(names.folded, ?1) > 0",
+    )?;
+    let rows = statement.query_map([&folded_text], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, bool>(3)?,
+            row.get::<_, String>(4)?,
+        ))
+    })?;
+    for row in rows {
+        let (id, folded, name, alias, canonical) = row?;
+        let Some(later) = word_match(&folded, &folded_text) else {
+            continue;
+        };
+        let rank = (!(!alias && folded == folded_text), later, alias);
+        match best.get(&id) {
+            Some((_, current, _, _)) if *current <= rank => {}
+            _ => {
+                best.insert(id, (canonical, rank, name, alias));
+            }
+        }
+    }
+    let mut ranked: Vec<(i64, String, Rank, String, bool)> = best
+        .into_iter()
+        .map(|(id, (canonical, rank, name, alias))| (id, canonical, rank, name, alias))
+        .collect();
+    // Item counts only break ties, so they are read for the tags that could be answered:
+    // all those of the best ranks that fit in `limit`, and the ties at the last.
+    ranked.sort_by(|a, b| (a.2, &a.1, a.0).cmp(&(b.2, &b.1, b.0)));
+    let mut counted: Vec<(i64, String, Rank, String, bool, u64)> = Vec::new();
+    let cut = ranked
+        .get(limit as usize - 1)
+        .map(|last| last.2)
+        .unwrap_or((true, true, true));
+    for (id, canonical, rank, name, alias) in ranked {
+        if rank > cut {
+            break;
+        }
+        let count = item_count(connection, TagId(id), actor)?;
+        counted.push((id, canonical, rank, name, alias, count));
+    }
+    counted.sort_by(|a, b| {
+        a.2.cmp(&b.2)
+            .then(b.5.cmp(&a.5))
+            .then_with(|| a.1.cmp(&b.1))
+            .then(a.0.cmp(&b.0))
+    });
+    counted.truncate(limit as usize);
+    let mut answer = Vec::with_capacity(counted.len());
+    for (id, _, _, shown, alias, item_count) in counted {
+        let id = TagId(id);
+        let name = if alias {
+            name_of(connection, id)?
+        } else {
+            shown.clone()
+        };
+        let parent = connection
+            .query_row(
+                "SELECT parent.id, parent_name.name FROM tags \
+                 JOIN tags AS parent ON parent.id = tags.parent_id \
+                 JOIN tag_names AS parent_name \
+                   ON parent_name.tag_id = parent.id AND parent_name.alias = 0 \
+                 WHERE tags.id = ?1",
+                [id.0],
+                |row| {
+                    Ok(TagRef {
+                        id: TagId(row.get(0)?),
+                        name: row.get(1)?,
+                    })
+                },
+            )
+            .optional()?;
+        answer.push(TagSuggestion {
+            id,
+            name,
+            alias: alias.then(|| shown.clone()),
+            parent,
+            item_count,
+            matched: matched_run(&shown, &folded_text),
+        });
+    }
+    Ok(answer)
 }
 
 /// Applies `change` to the tag: aliases removed, then the name, then aliases added, then

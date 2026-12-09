@@ -22,39 +22,39 @@ fills the item's empty content date, title and artist from the file's embedded m
 Tests in `crates/hoard-server/tests/probe.rs` (through the API, media made at test time
 with `ffmpeg -f lavfi`) and unit tests in the probe module, unless a check says otherwise.
 
-- [ ] A commit that makes an item enqueues one `probe` job in the same write (an
+- [x] A commit that makes an item enqueues one `probe` job in the same write (an
       `existing`, `restored` or `hidden` commit enqueues none). A unit test reads the
       `jobs` table after `ingest::commit`.
-- [ ] After the job: a PNG committed as `other` (no `filetype`, no extension) is `image`
+- [x] After the job: a PNG committed as `other` (no `filetype`, no extension) is `image`
       with `image/png`, its width and height, no duration; an MP4 is `video`, `video/mp4`,
       width, height and duration in ms; an Ogg Vorbis is `audio`, `audio/ogg`, its
       duration; a 3-frame GIF is `animation`, `image/gif`; a 1-frame GIF is `image`.
       Shown by `GET /api/items/{id}` once the job has succeeded.
-- [ ] Embedded metadata fills the item's empty fields: an Ogg with `title`, `artist` and
+- [x] Embedded metadata fills the item's empty fields: an Ogg with `title`, `artist` and
       `date=2019` tags gets that title and artist and the content date 2019-01-01 00:00 in
       the commit's zone; an MP4 with `creation_time=2020-05-01T10:00:00Z` gets that
       moment; a JPEG whose EXIF has `DateTimeOriginal` 2021:06:15 12:00:00 and no offset,
       committed with `time_zone: "Europe/Berlin"`, gets 2021-06-15T10:00:00Z (summer
       time), and with no zone 12:00Z; with `OffsetTimeOriginal` `-05:00` it gets 17:00Z
       whatever the zone.
-- [ ] A field already set is not overwritten: an item whose title was set through
+- [x] A field already set is not overwritten: an item whose title was set through
       `PATCH /api/items/{id}/fields` before the job ran keeps it. The job does not change
       the item's changed date or changed by.
-- [ ] EXIF orientation 5 to 8 swaps the width and height read (unit test on the mapping).
-- [ ] A file ffprobe cannot read (random bytes) leaves the version as committed and the
+- [x] EXIF orientation 5 to 8 swaps the width and height read (unit test on the mapping).
+- [x] A file ffprobe cannot read (random bytes) leaves the version as committed and the
       job succeeds. `ffprobe` missing from `PATH` fails the job permanently with a message
       saying so (unit test running the probe with a program name that does not exist).
-- [ ] The job runs twice to the same result (run it again directly; the item is equal).
-- [ ] When the job changed something it publishes one `items_changed` with `device`
+- [x] The job runs twice to the same result (run it again directly; the item is equal).
+- [x] When the job changed something it publishes one `items_changed` with `device`
       null, the item's places and `hidden` as its sensitivity; when it changed nothing,
       none. Read on the event stream.
-- [ ] `time_zone` in `CommitRequest` is optional; a name jiff does not know is
+- [x] `time_zone` in `CommitRequest` is optional; a name jiff does not know is
       `invalid_request` and consumes nothing.
-- [ ] `BlobStore::local_path` answers the stored file's path, or `None` for a blob not
+- [x] `BlobStore::local_path` answers the stored file's path, or `None` for a blob not
       stored (unit test in `blobs`).
-- [ ] CI's check job installs ffmpeg (shown by reading `.github/workflows/ci.yml`; the
+- [x] CI's check job installs ffmpeg (shown by reading `.github/workflows/ci.yml`; the
       job itself runs when the pull request is open).
-- [ ] `openapi.json` regenerated; `cargo xtask check` passes (deny included, with
+- [x] `openapi.json` regenerated; `cargo xtask check` passes (deny included, with
       BSD-2-Clause allowed).
 
 ## Out of scope
@@ -179,6 +179,22 @@ Approved by the owner, 2026-12-09, with the orchestrator's choices above as writ
 Built, 2026-12-09: all nine plan steps; `cargo xtask check` passes. Awaiting the
 orchestrator's check and review.
 
+finish-slice (orchestrator, 2026-12-09):
+1. Acceptance checks: each shown by its test in the orchestrator's `cargo xtask check`
+   (7 in `tests/probe.rs`, 11 unit tests in `probe.rs`, the `ingest` and `blobs` unit
+   tests); CI's ffmpeg step read in `ci.yml`. For "Not verified": CI's job has not run;
+   real camera files, HEIC, animated WebP and MKV not probed (Matroska only as written
+   JSON); "set before the job ran" shown as a re-probe after a PATCH; the 60 s timeout
+   and stopping between versions untested; sensitivity as `hidden` in code only.
+2. `cargo xtask check` passes (exit 0, every step, deny and android included).
+3. Scope: every changed file is in the plan. Departures accepted: `Server::with_events`
+   also rewires the runner's hub, the store and hub opened before `Jobs::recover`;
+   `Failure::is_permanent`; `kind_column` `pub(crate)`; EXIF read once per file; an apng
+   without a frame count is an animation; existing ingest tests wait for the probe.
+4. Documentation: server.md, data-model.md, tooling.md, core.md, dependencies.md,
+   decision 0045 compared and matching.
+5. Review: running (Opus).
+
 ## Next step
 
-The orchestrator checks and reviews, then closes the slice.
+The orchestrator sorts the review's findings (finish-slice step 5), then closes the slice.

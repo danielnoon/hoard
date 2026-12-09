@@ -244,6 +244,12 @@ endpoints; `Server` wiring; the integration tests in `tests/events.rs`; `openapi
 server.md, auth.md, interaction.md, core.md and dependencies.md. `cargo xtask check`
 passes.
 
+Finish-slice (orchestrator, 2026-12-09): 1 acceptance checks shown (9 integration tests,
+run four times without a failure, and 12 hub unit tests pass); 2 `cargo xtask check`
+passes; 3 scope matches the plan, the departures in the implementer's report accounted
+for (a principal read at the stream's start, a `reset`'s ID, `items::state`,
+`devices::principal`, test constructors); 4 docs compared; 5 review running on Fable.
+
 ## Next step
 
-Orchestrator: check and review the slice (`finish-slice`).
+Orchestrator: sort the Fable review's findings.

@@ -9,7 +9,7 @@
   0027, which is in an open pull request; this checkout's `CLAUDE.md` and roadmap still
   say large, which is also Fable). The hardest decision is how one window carries the
   sidebar, the grid, search, the viewer and the details pane from 360 px to an
-  ultrawide monitor with stock libadwaita widgets. Run on: Fable 5.2
+  ultrawide monitor with stock libadwaita widgets. Run on: Fable 5.2 (both sessions)
 
 ## Goal
 
@@ -200,53 +200,29 @@ All from the owner, through the question tool. Each is written into
   M2 can make one and both M2 apps' collection screens have nothing to show. Renaming,
   moving, deleting, drag and drop and smart collections stay in M3.
 
-### Pivots to carry out (one decision record, written in step 7)
+### Pivots carried out
 
-- [ ] Add with Options: `interaction.md` "Adding files" and the upload list's needs
-  (files and folders gathered by the dialog); `gnome.md` "Adding media"; the
-  `gnome/add-menu` and `gnome/add-dialog` mockups.
-- [ ] New Collection in M2: `interaction.md` (the table of areas, "Collections and the
-  tag manager", the GNOME window's sidebar and add menu, what the shell needs from the
-  core: a command that makes a collection), the roadmap's M2 line and whichever M1
-  view-model slice gains the command (`vm-shell`), the `map/gnome` mockup if it marks
-  milestones.
-- [ ] No resume after a quit: `interaction.md` "The upload list" open point and Open
-  list, `docs/design/README.md` open-questions row (settling an open point, not a
-  pivot, but the same files).
-
-- [ ] Tile sizes: `interaction.md` "Grids" ("three steps"), `gnome/view-options`
-  mockup, and anything a search for "three steps" finds.
+One record, [decision 0029](../decisions/0029-gnome-design-changes-three-points.md),
+for the three pivots (tile sizes, Add with Options, New Collection in M2).
+`interaction.md`, `gnome.md`, the roadmap (`vm-shell`, `vm-upload-queue`, M2's GNOME
+line), the design index and its open questions, and the `map/gnome`, `m3-collections`
+and GNOME mockups are at the new state. A search for "three steps" finds nothing
+outside this file.
 
 ## State
 
-2026-12-08: the plan is approved and all five rounds are answered and recorded above
-(commit 27128c1). Steps 1 to 6 are done. Step 7 has not produced anything yet: no part
-of `docs/design/gnome-screens.md` exists, no pivot edit has been made, no decision
-record is written, and `docs/design/mockups/gnome/` still holds the 18 pictures from
-the interaction-model slice. `docs/design/mockups/options/` holds the pictures the
-owner answered from; `r5-share`, `r5-preferences` and `r5-start` there are close to
-final and can be moved into `gnome/` as `share`, `preferences` and `start-states`.
+2026-12-08: steps 1 to 7 are done. `docs/design/gnome-screens.md` is written; the 33
+GNOME mockups are final and `options/` is gone; the gallery is published to the
+owner's review page; `origin/main` (f732e1a) is merged in and the decision record is
+0029. Waiting on: the independent review (step 8), then the pivot sweep and the
+approval put to the owner (step 9).
 
-The verified facts (widgets, breakpoints, icon names, portal behaviour, HIG wording
-rules) are in two notes in the sessions' shared notes folder,
-`design-gnome-research-widgets.md` and `design-gnome-research-conventions.md`; the
-hand-over note `design-gnome.md` beside them lists the calls to make without asking
-and name at approval.
+The mockups that were redrawn or new came from a generator kept outside the
+repository; the `.html` files are the sources and are edited by hand from here.
 
 ## Next step
 
-Step 7, in this order:
-
-1. Draw the final GNOME mockups: redraw the 18 to the answers above (no Trash row in
-   M2; a plus on the Collections heading; four tile sizes in view options; the
-   suggestions popover sharing the entry's start edge and width; the mistake on the
-   line above the grid; the add menu with Add Files, Add Folder, Add with Options, New
-   Collection; Add with Options gathering files itself) and draw the new ones (narrow
-   window with the sidebar over the grid, the narrow search bar, a 3440 px window, the
-   tile menu, details as a bottom sheet, the header's progress button, the alert on
-   closing while files upload, New Collection, Preferences, the start states, the main
-   menu). Add a `copy` icon to `mock.js`. Delete `options/`, regenerate the gallery.
-2. Write `docs/design/gnome-screens.md`, citing each mockup.
-3. Carry out the pivots listed above with one decision record (next free number; 0027
-   is taken), then the pivot skill's sweep, shown to the owner.
-4. Publish the gallery to the owner's review page, then steps 8 and 9.
+Step 8: apply the review's findings. Step 9: show the owner the sweep table and ask
+for approval of the document, naming the points under "Decided without a separate
+question"; write the approval and its date here and into `docs/design/README.md`
+(the placeholder `APPROVAL-DATE`); then `finish-slice`.

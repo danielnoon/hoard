@@ -54,6 +54,7 @@ const ICONS = {
   battery: '<rect x="1.5" y="5" width="11" height="6" rx="1.5"/><path d="M14.5 7v2"/>',
   flash: '<path d="M9 1.5 4 9h3.5L7 14.5 12 7H8.5z"/>',
   subtitles: '<rect x="2" y="3.5" width="12" height="9" rx="1.5"/><path d="M4.5 8h3M9.5 8h2M4.5 10.2h2M8.5 10.2h3"/>',
+  'zoom-out': '<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14M5 7h4"/>',
   'zoom-in': '<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14M5 7h4M7 5v4"/>',
   share: '<circle cx="4" cy="8" r="1.7"/><circle cx="12" cy="4" r="1.7"/><circle cx="12" cy="12" r="1.7"/><path d="m5.5 7.2 5-2.5M5.5 8.8l5 2.5"/>',
   star: '<path d="m8 2 1.8 3.8 4.2.5-3.1 2.9.8 4.1L8 11.3l-3.7 2 .8-4.1L2 6.3l4.2-.5z"/>',

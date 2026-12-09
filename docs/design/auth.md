@@ -58,6 +58,9 @@ revoke any device.
   `accounts::devices::create`). Its `Debug` form never shows it.
 - Revoking a device deletes its row (owner's choice, 2026-12-08), so its token matches
   nothing and is refused like any wrong one.
+  An event stream the device holds open ends then too: open streams look again at
+  who holds them whenever a user or device changes, so a removed user's streams end and
+  the sensitive switches apply to the next notice (owner's choice, 2026-12-09).
 - `last_seen_at` is set by any request that authenticates as the device, a refused one
   included, when it is a minute old or more, so a request does not cost a write each
   time; "last seen" is to the minute. The write happens beside the request, not before

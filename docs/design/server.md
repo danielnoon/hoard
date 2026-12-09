@@ -607,6 +607,15 @@ the receiving device made from another's
 ([interaction.md](interaction.md#a-library-that-changes)). The stream resumes from the
 last event seen after a reconnect.
 
+- Resuming is from memory: the server keeps its last 1024 events, and an event's ID is
+  a random instance chosen at each start with a sequence number. A resume the server
+  cannot serve, after a restart or from too far back, is told to fetch again what it
+  shows (owner's choice, 2026-12-09).
+- A change notice names the items, the places they were in before the change or are in
+  after it, and the device that made it. A notice about an item that is sensitive both
+  before and after goes only to streams whose principal sees sensitive items (owner's
+  choice, 2026-12-09).
+
 ### Uploads
 
 Uploads use the tus resumable upload protocol. The server side is implemented in this

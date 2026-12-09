@@ -119,7 +119,7 @@ each in its own session; how many run at once is the owner's call.
 - [x] `tags` (medium; after `items-api`): the tag tree with aliases, tagging as add and
   remove operations, ancestors implied when querying, and rename, move and delete;
   merging is deferred (owner, 2026-12-09, issue #67).
-- [ ] `collections` (medium; after `items-api`): nestable regular collections in a
+- [x] `collections` (medium; after `items-api`): nestable regular collections in a
   manual order, and smart collections stored as a query and a sort (`search-execution`
   validates them and shows their matches).
 - [ ] `custom-fields` (medium; after `items-api`): typed fields an admin defines, their

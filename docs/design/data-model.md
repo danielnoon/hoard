@@ -106,7 +106,8 @@ whether it is and what it does with the merged tag's aliases and children
 - A regular collection's count, on its tile, is the items in it or in any collection
   beneath it, each once (owner's choice, 2026-12-09).
 - Deleting a collection deletes every collection beneath it. Their items stay in the
-  library and in any other collection (owner's choice, 2026-12-09).
+  library and in any other collection (owner's choice, 2026-12-09,
+  [decision 0039](../decisions/0039-deleting-a-collection-deletes-its-subtree.md)).
 - Renaming, moving, reordering and deleting collections are an editor's work, under a
   capability of their own ([auth.md](auth.md#users-and-roles)).
 - A collection's order among its siblings and an item's order in a collection are

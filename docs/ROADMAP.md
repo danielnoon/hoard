@@ -195,7 +195,7 @@ each in its own session; how many run at once is the owner's call.
   state, the whole's progress, cancel and retry. It keeps nothing on disk: an upload is
   not resumed after the app was quit
   ([interaction.md](design/interaction.md#the-upload-list-gnome-m2)).
-- [ ] `vm-libraries` (medium; after `core-api-client`, `pairing`): the paired libraries
+- [x] `vm-libraries` (medium; after `core-api-client`, `pairing`): the paired libraries
   and the active one; pairing, with a look at the code before it is used. The first
   view-model exported to Kotlin.
 - [ ] `vm-sharing` (medium; after `vm-libraries`, `sharing`): sharing the bundled

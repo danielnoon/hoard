@@ -22,8 +22,9 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Device> {
     })
 }
 
-/// How stale `last_seen_at` may be before a request updates it, in milliseconds. A
-/// request does not cost a write each time; "last seen" is to the minute.
+/// How old `last_seen_at` may get before a request updates it, in milliseconds: a
+/// minute or more. A request does not cost a write each time; "last seen" is to the
+/// minute.
 pub const SEEN_EVERY_MS: i64 = 60_000;
 
 /// Pairs a new device to a user. Returns it with its token, which is shown to the
@@ -319,5 +320,12 @@ mod tests {
         assert!(insert("NULL", 1).is_err(), "there is one local device");
         insert("zeroblob(32)", 0).unwrap();
         assert!(insert("zeroblob(32)", 0).is_err(), "one device per token");
+        for sql in [
+            "UPDATE devices SET local = 0, token_hash = randomblob(32) WHERE local = 1",
+            "UPDATE devices SET user_id = 2 WHERE local = 1",
+        ] {
+            let error = connection.execute(sql, []).unwrap_err();
+            assert!(error.to_string().contains("local device"), "{sql}: {error}");
+        }
     }
 }

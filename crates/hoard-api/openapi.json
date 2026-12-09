@@ -659,7 +659,7 @@
           },
           "name": {
             "type": "string",
-            "description": "Unique in the library, ignoring case."
+            "description": "Unique in the library, ignoring ASCII case."
           },
           "owner": {
             "type": "boolean",
@@ -683,7 +683,7 @@
               "string",
               "null"
             ],
-            "description": "A new name, unique in the library ignoring case."
+            "description": "A new name, unique in the library ignoring ASCII case."
           },
           "role": {
             "oneOf": [

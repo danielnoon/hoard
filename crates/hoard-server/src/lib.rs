@@ -89,7 +89,8 @@ impl Server {
         self.listener.path()
     }
 
-    /// What the server's handlers share, for tests that drive the router in process.
+    /// What the server's handlers share. For tests, which drive the router in process
+    /// and add users and devices directly; nothing else calls it.
     pub fn state(&self) -> AppState {
         AppState {
             database: self.database.clone(),

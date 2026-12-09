@@ -130,6 +130,45 @@ impl TestServer {
             .expect("pairing in a test works")
     }
 
+    /// When the database says a device was last seen.
+    pub async fn last_seen(&self, device: i64) -> Option<i64> {
+        self.state
+            .database
+            .read(move |connection| {
+                connection.query_row(
+                    "SELECT last_seen_at FROM devices WHERE id = ?1",
+                    [device],
+                    |row| row.get(0),
+                )
+            })
+            .await
+            .expect("the device is there")
+    }
+
+    /// Waits, up to five seconds, until the database says a device was last seen at
+    /// `at`: the boundary records it after answering.
+    pub async fn seen_at(&self, device: i64, at: i64) {
+        for _ in 0..500 {
+            if self.last_seen(device).await == Some(at) {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!(
+            "device {device} was last seen at {:?}, not {at}",
+            self.last_seen(device).await
+        );
+    }
+
+    /// Sets when a device was last seen, as if it had been then.
+    pub async fn backdate_seen(&self, device: i64, at: i64) {
+        self.state
+            .database
+            .write(move |tx| hoard_server::accounts::devices::seen(tx, device, at))
+            .await
+            .expect("the write works");
+    }
+
     /// A client that reaches the server as a network peer, with `token` as its bearer
     /// credential if given.
     pub fn network(&self, token: Option<&str>) -> Network {

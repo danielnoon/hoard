@@ -23,7 +23,8 @@ of capabilities; operations check capabilities, never role names. A capability i
 | `administer` | Manage users, invites and devices; server settings | | | yes |
 | `own_account` | See who they are; list and revoke their own devices; add a device for themselves; name this device and turn sensitive items on or off for it | yes | yes | yes |
 
-A user's name is unique in the library, ignoring ASCII case; a name of a user or a device
+A user's name is unique in the library, ignoring ASCII case (SQLite's `NOCASE`; "Élan"
+and "élan" are two names); a name of a user or a device
 is trimmed, not empty, at most 64 characters and without control characters. A user's
 id is never given to another, even after they are removed. A role change applies from
 the next request. Removing a user removes their devices with them.
@@ -37,7 +38,10 @@ principal with no user row: attribution and the sensitive switches then need no 
 case; [decision 0029](../decisions/0029-capabilities-declared-as-security-requirements.md)).
 The owner is always an admin and cannot be removed or demoted, and the local device
 cannot be revoked; the API answers `permanent`, and the schema refuses it too. The
-owner can be renamed and granted sensitive items like anyone.
+owner can be renamed and granted sensitive items like anyone. Any admin manages every
+user this way, the owner and other admins included: an admin may rename the owner,
+withdraw the owner's grant, and demote or remove another admin; only the owner's role
+and the owner's existence are fixed.
 
 ## Devices and tokens
 
@@ -54,8 +58,10 @@ revoke any device.
   `accounts::devices::create`). Its `Debug` form never shows it.
 - Revoking a device deletes its row (owner's choice, 2026-12-08), so its token matches
   nothing and is refused like any wrong one.
-- `last_seen_at` is set by a request when it is more than a minute old, so a request
-  does not cost a write each time; "last seen" is to the minute.
+- `last_seen_at` is set by any request that authenticates as the device, a refused one
+  included, when it is a minute old or more, so a request does not cost a write each
+  time; "last seen" is to the minute. The write happens beside the request, not before
+  it: the request does not wait for the writer, and a write that fails is logged.
 
 ## The boundary
 
@@ -77,7 +83,8 @@ at that moment.
   boundary reads the requirements from the same route list that builds the router and
   the document, so what is enforced is what is documented. An operation that declares
   neither, or names no capability this build knows, is refused for everyone with
-  `internal` and logged, and a unit test fails naming it.
+  `internal` and logged, and a unit test fails naming any such operation registered in
+  `api::routes()`.
 - A principal whose role lacks the capability gets 403 `forbidden`. Credentials are
   checked before the request's body is read.
 - A handler that needs to know who asks takes `auth::Principal` as an argument. A public

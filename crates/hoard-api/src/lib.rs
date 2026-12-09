@@ -81,7 +81,7 @@ pub enum Capability {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct User {
     pub id: i64,
-    /// Unique in the library, ignoring case.
+    /// Unique in the library, ignoring ASCII case.
     pub name: String,
     pub role: Role,
     /// Whether an admin has granted this user the right to see sensitive items. They see
@@ -130,7 +130,7 @@ pub struct Me {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UserChange {
-    /// A new name, unique in the library ignoring case.
+    /// A new name, unique in the library ignoring ASCII case.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// A new role. The owner's cannot change.

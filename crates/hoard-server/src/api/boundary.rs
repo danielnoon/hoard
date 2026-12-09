@@ -31,6 +31,18 @@ use crate::db::Database;
 /// The name of the security scheme operations name in their requirement.
 pub const SCHEME: &str = "device";
 
+/// The methods an OpenAPI path item names operations by.
+const OPERATION_METHODS: [Method; 8] = [
+    Method::GET,
+    Method::PUT,
+    Method::POST,
+    Method::DELETE,
+    Method::OPTIONS,
+    Method::HEAD,
+    Method::PATCH,
+    Method::TRACE,
+];
+
 /// What an operation requires of whoever asks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Requirement {
@@ -55,9 +67,14 @@ impl Requirements {
         let paths = document["paths"].as_object().cloned().unwrap_or_default();
         for (path, item) in paths {
             for (method, operation) in item.as_object().into_iter().flatten() {
-                let Ok(method) = Method::from_bytes(method.to_uppercase().as_bytes()) else {
+                // A path item also holds keys that are not methods, such as `parameters`.
+                let Some(method) = OPERATION_METHODS
+                    .iter()
+                    .find(|known| known.as_str().eq_ignore_ascii_case(method))
+                else {
                     continue;
                 };
+                let method = method.clone();
                 operations.insert((method, path.clone()), requirement(&operation["security"]));
             }
         }
@@ -200,6 +217,12 @@ async fn admit(boundary: &Boundary, asked: Asked) -> Result<Option<Principal>, A
                 })?
         }
     };
+    // A device that asked is seen, whether or not it may do what it asked.
+    let now = accounts::now();
+    if devices::due_to_be_seen(principal.device.last_seen_at, now) {
+        mark_seen(&boundary.database, principal.device.id, now);
+        principal.device.last_seen_at = Some(now);
+    }
     if !principal.can(capability) {
         return Err(ApiFailure::new(
             ErrorCode::Forbidden,
@@ -210,16 +233,21 @@ async fn admit(boundary: &Boundary, asked: Asked) -> Result<Option<Principal>, A
             ),
         ));
     }
-    let now = accounts::now();
-    if devices::due_to_be_seen(principal.device.last_seen_at, now) {
-        let device = principal.device.id;
-        boundary
-            .database
-            .write(move |tx| devices::seen(tx, device, now))
-            .await?;
-        principal.device.last_seen_at = Some(now);
-    }
     Ok(Some(principal))
+}
+
+/// Records that a device was seen, off the request's path: the request does not wait
+/// for the writer, and a write that fails is logged, not answered.
+fn mark_seen(database: &Database, device: i64, now: i64) {
+    let database = database.clone();
+    tokio::spawn(async move {
+        if let Err(error) = database
+            .write(move |tx| devices::seen(tx, device, now))
+            .await
+        {
+            tracing::warn!("could not record that device {device} was seen: {error}");
+        }
+    });
 }
 
 /// The token in an `Authorization: Bearer <token>` header, if there is one that reads as

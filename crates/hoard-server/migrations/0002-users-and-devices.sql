@@ -38,7 +38,8 @@ CREATE UNIQUE INDEX devices_one_local ON devices (local) WHERE local = 1;
 CREATE INDEX devices_by_user ON devices (user_id);
 
 -- The owner and the local device stay: the API refuses to remove them, and these refuse
--- any code that tries.
+-- a plain DELETE or UPDATE that tries. (INSERT OR REPLACE deletes without firing them;
+-- no query here uses it.)
 CREATE TRIGGER users_owner_is_not_removed BEFORE DELETE ON users WHEN OLD.owner = 1
 BEGIN
     SELECT RAISE(ABORT, 'the library''s owner cannot be removed');
@@ -53,6 +54,12 @@ END;
 CREATE TRIGGER devices_local_is_not_revoked BEFORE DELETE ON devices WHEN OLD.local = 1
 BEGIN
     SELECT RAISE(ABORT, 'the local device cannot be revoked');
+END;
+
+CREATE TRIGGER devices_local_stays_local BEFORE UPDATE OF local, user_id ON devices
+WHEN OLD.local = 1 AND (NEW.local = 0 OR NEW.user_id IS NOT OLD.user_id)
+BEGIN
+    SELECT RAISE(ABORT, 'the local device stays the owner''s local device');
 END;
 
 INSERT INTO users (name, role, owner, created_at)

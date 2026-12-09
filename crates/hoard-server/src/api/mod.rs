@@ -50,7 +50,7 @@ fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(document_base()).nest(PREFIX, api)
 }
 
-/// The router the server serves. Every route passes the [`boundary`]; a request no route
+/// The router the server serves. Every operation passes the [`boundary`]; a request no route
 /// takes gets the error shape too.
 pub fn router(state: AppState) -> Router {
     serve(routes(), state)

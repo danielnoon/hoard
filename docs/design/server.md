@@ -343,10 +343,10 @@ Every response whose status is not a success has a JSON body of one shape,
 | `not_found` | 404 | No route matches the path |
 | `method_not_allowed` | 405 | The path exists but not with this method; the `Allow` header lists the methods it takes |
 | `internal` | 500 | The server failed in a way the request could not have caused. A database error becomes this through `From<db::Error> for ApiFailure`, which logs the cause and keeps it out of the message. An operation that declares no requirement answers this to everyone ([auth.md](auth.md#the-boundary)) |
-| `unauthenticated` | 401 | A request from the network carries no device token, one that does not read as a token, or one no device holds. The response has `WWW-Authenticate: Bearer` |
+| `unauthenticated` | 401 | A request that did not come over the local socket carries no device token, one that does not read as a token, or one no device holds. The response has `WWW-Authenticate: Bearer` |
 | `forbidden` | 403 | The principal's role lacks the capability the operation requires |
-| `invalid_request` | 400 | The body or the path's parameters do not parse (`api::extract::Body` and `Params` turn axum's rejections into this), or a value is not valid, such as an empty name |
-| `name_taken` | 409 | Another user has the name, ignoring case |
+| `invalid_request` | 400 | The body or the path's parameters do not parse (`api::extract::Body` and `Params` turn axum's rejections into this, a body that is not JSON, has no JSON content type or is too large included), or a value is not valid, such as an empty name. A change's body refuses a field it does not know, so that an older server never ignores a change a newer client asked for |
+| `name_taken` | 409 | Another user has the name, ignoring ASCII case |
 | `permanent` | 409 | The change would remove or demote the library's owner, or revoke the local device |
 
 Requests no route takes get this shape too. What does not, yet:
@@ -472,7 +472,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `crates/hoard-server/migrations/` | The numbered migrations |
 | `hoard_server::local_endpoint` | The local socket, the [seam](#listening) |
 | `hoard_server::api` | The routes: one module per resource, each handler beside its OpenAPI annotation, all registered in `api::routes()`; `AppState`, what handlers share, holding the database; `ApiFailure`, the error a handler returns |
-| `hoard_server::api::boundary` | The middleware every route passes: makes the principal, checks the operation's declared capability ([auth.md](auth.md#the-boundary)) |
+| `hoard_server::api::boundary` | The middleware every operation passes (not the 404 and 405 fallbacks): makes the principal, checks the operation's declared capability ([auth.md](auth.md#the-boundary)) |
 | `hoard_server::api::extract` | `Body` and `Params`, which a handler takes in place of axum's `Json` and `Path` so that what does not parse is `invalid_request` |
 | `hoard_server::auth` | Roles and their capabilities, `Peer`, `Principal`, `Token` |
 | `hoard_server::accounts` | Users and devices in the database: `accounts::users`, `accounts::devices`, and their `accounts::Error` |

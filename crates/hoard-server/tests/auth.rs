@@ -214,6 +214,46 @@ async fn an_operation_needs_its_capability() {
 }
 
 #[tokio::test]
+async fn head_needs_what_get_does() {
+    let server = TestServer::start().await;
+    let vic = server.pair("Vic", Role::Viewer).await;
+    let ada = server.pair("Ada", Role::Admin).await;
+    // A response to HEAD has no body; the status and header say it.
+    let reply = server
+        .network(None)
+        .send(Method::HEAD, "/api/users", None)
+        .await;
+    assert_eq!(reply.status, 401);
+    assert_eq!(reply.header("www-authenticate"), Some("Bearer"));
+    assert_eq!(
+        server
+            .device(&vic)
+            .send(Method::HEAD, "/api/users", None)
+            .await
+            .status,
+        403
+    );
+    assert_eq!(
+        server
+            .device(&ada)
+            .send(Method::HEAD, "/api/users", None)
+            .await
+            .status,
+        200
+    );
+}
+
+#[tokio::test]
+async fn a_method_a_path_does_not_take_is_not_allowed_whoever_asks() {
+    let server = TestServer::start().await;
+    let reply = server
+        .network(None)
+        .send(Method::PUT, "/api/users", None)
+        .await;
+    assert_error(&reply, 405, "method_not_allowed");
+}
+
+#[tokio::test]
 async fn a_role_change_applies_to_the_next_request() {
     let server = TestServer::start().await;
     let sam = server.pair("Sam", Role::Viewer).await;
@@ -255,16 +295,39 @@ async fn a_request_marks_its_device_seen() {
     let server = TestServer::start().await;
     let sam = server.pair("Sam", Role::Viewer).await;
     assert_eq!(sam.device.last_seen_at, None);
+    let last_seen = || async {
+        server.device(&sam).get("/api/me").await.json()["device"]["last_seen_at"]
+            .as_i64()
+            .expect("seen")
+    };
     let before = now();
-    let seen = server.device(&sam).get("/api/me").await.json()["device"]["last_seen_at"]
-        .as_i64()
-        .expect("seen");
+    let seen = last_seen().await;
     assert!((before..=now()).contains(&seen), "{before} {seen}");
+    server.seen_at(sam.device.id, seen).await;
     // Within the minute, a second request does not write it again.
-    let again = server.device(&sam).get("/api/me").await.json()["device"]["last_seen_at"].clone();
-    assert_eq!(again, json!(seen));
+    assert_eq!(last_seen().await, seen);
+    // A minute later, it does.
+    let a_minute_ago = now() - hoard_server::accounts::devices::SEEN_EVERY_MS;
+    server.backdate_seen(sam.device.id, a_minute_ago).await;
+    let refreshed = last_seen().await;
+    assert!(refreshed > a_minute_ago, "{a_minute_ago} {refreshed}");
+    server.seen_at(sam.device.id, refreshed).await;
     let local = server.get("/api/me").await.json();
     assert!(local["device"]["last_seen_at"].is_i64(), "{local}");
+}
+
+#[tokio::test]
+async fn a_forbidden_request_still_marks_its_device_seen() {
+    let server = TestServer::start().await;
+    let vic = server.pair("Vic", Role::Viewer).await;
+    assert_eq!(server.device(&vic).get("/api/users").await.status, 403);
+    for _ in 0..500 {
+        if server.last_seen(vic.device.id).await.is_some() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("the device was never marked seen");
 }
 
 fn now() -> i64 {

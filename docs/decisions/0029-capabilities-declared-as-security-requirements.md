@@ -34,7 +34,8 @@ Owner's choices, 2026-12-08:
   capability, or `security(())` when anyone may call it with no credential. The
   boundary middleware reads the requirements from the same route list that builds the
   router and the document; an operation that declares neither, or a capability this
-  build does not know, is refused for everyone and fails a unit test. The document
+  build does not know, is refused for everyone and, when it is registered in
+  `api::routes()`, fails a unit test. The document
   shows every operation's capability to clients.
 - The local socket is a real user, the **owner** (an admin who cannot be removed or
   demoted), on a real device, the **local device**, which holds no token and cannot be

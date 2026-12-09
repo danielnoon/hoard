@@ -62,7 +62,7 @@ view-models and in both apps.
   collection starts in its own order; a smart collection in its saved sort; the Trash
   most recently trashed first. Tile size is stepped, each app choosing its own steps
   (GNOME has four), and belongs to the window or app, not to the place
-  ([decision 0029](../decisions/0029-gnome-design-changes-three-points.md)).
+  ([decision 0030](../decisions/0030-gnome-design-changes-three-points.md)).
 - **A search result is always flat**: no folder tiles, whatever the scope.
 
 ### Search
@@ -179,7 +179,7 @@ Coarse, except for making a collection: M2's shell leaves room for the rest, and
 design slice details it.
 
 **Making a collection** is in the GNOME app from M2, so that M2 has collections to
-show ([decision 0029](../decisions/0029-gnome-design-changes-three-points.md),
+show ([decision 0030](../decisions/0030-gnome-design-changes-three-points.md),
 [gnome/new-collection](mockups/gnome/new-collection.png)); its detail is in
 [gnome-screens.md](gnome-screens.md#making-a-collection).
 

@@ -8,7 +8,7 @@ a slice adds to it: [building on the server](#building-on-the-server).
 
 | Command | Does |
 |---|---|
-| `hoard-server serve --library <dir> [--socket <path>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, and serves it on the [local socket](#listening) until SIGTERM or SIGINT. Then it stops accepting connections, gives the requests in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), or a socket it cannot create, is an error on standard error and a non-zero exit |
+| `hoard-server serve --library <dir> [--socket <path>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, recovers the [jobs](#jobs) a crash cut off, opens its [blob store](#blob-store), and serves it on the [local socket](#listening) and works its jobs until SIGTERM or SIGINT. Then it stops accepting connections and taking jobs, gives the requests and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, or a socket it cannot create, is an error on standard error and a non-zero exit |
 | `hoard-server openapi` | Prints the API's [OpenAPI document](#openapi-document) |
 
 The log goes to standard error, one line per event, which the app that supervises the
@@ -27,13 +27,13 @@ its mode.
 - `server.sock`, the [local socket](#listening), while the server runs.
 - `hoard.db`, the [database](#database-access), with SQLite's `hoard.db-wal` and
   `hoard.db-shm` beside it while the server runs.
-- The blob store: originals, byte-exact, addressed by `b3:<hash>` (BLAKE3, with the
-  algorithm in the ID so another can be added).
+- `blobs/`, the [blob store](#blob-store): originals, byte-exact, addressed by
+  `b3:<hash>` (BLAKE3, with the algorithm in the ID so another can be added).
 - Derivatives: thumbnails and previews. Disposable; can be deleted and regenerated.
 - Partial uploads and temporary files.
 
-Blob storage sits behind a seam so another backend is possible later. Local disk is the
-only one built.
+Blob storage sits behind a [seam](#the-seam) so another backend is possible later. Local
+disk is the only one built.
 
 Moving a library to another machine goes through [export](#export), not by copying this
 directory.
@@ -56,6 +56,11 @@ code in `hoard_server::db`
   between 2 and 8. Readers are `query_only`, so a write there is an error. A read runs
   in a transaction, so it sees the database as of its first query, whatever a write
   does meanwhile.
+- `Database::inserts(table)` is woken after each write that inserted a row into `table`
+  has committed, never before and not for one that rolled back (an insert undone by a
+  savepoint in a write that commits still wakes it); a wake that finds nobody waiting
+  is kept for the next wait. It is SQLite's update hook on the writer
+  (rusqlite's `hooks` feature). The [jobs](#jobs) runner waits on `jobs`.
 - Both are async and run `f` on tokio's blocking threads. `f` returns its own error type,
   which converts from `rusqlite::Error`. A panic in `f` resumes in the caller. `f` never
   changes a connection's settings or ends its transaction; nothing enforces that.
@@ -104,17 +109,144 @@ Owner's choices, 2026-12-08, for every table:
   constraint, and so is every reference: a foreign key with its `ON DELETE` written out.
 - A table of many rows has a plural name (`jobs`); `library`, which has one, does not.
 
+## Blob store
+
+A blob is bytes, identified by the hash of exactly those bytes
+([data-model.md](data-model.md#duplicates)). Originals are stored byte-exact and hashed as
+received; nothing is converted, stripped or re-encoded. `hoard_server::blobs` holds the
+store; it needs the library's lock and no database.
+
+- A blob's ID is `b3:` and its BLAKE3 hash in 64 lowercase hex digits, `BlobId`. Text in
+  any other form (upper case, another length, another prefix) does not parse. The ID is
+  what the database, the API and the logs carry.
+- On disk a blob is `blobs/b3/<first two hex digits>/<64 hex digits>`, a read-only file
+  (mode 0400). The 256 folders are made when the store opens, so a write never creates
+  one; the folders it makes are mode 0700, and one that already exists keeps its mode,
+  as the library directory does. There is one file per hash.
+- `BlobStore::open(library)` makes the folders, makes them durable, and empties
+  `blobs/tmp/`, where writes are staged: whatever is there is a write that never
+  finished, which is safe to say because the library's lock is held. `Server::open`
+  opens the store after taking the lock and before the socket.
+- **Writing.** `BlobStore::writer()` gives a `BlobWriter`, which is a tokio `AsyncWrite`
+  that hashes what is written into a new file in `blobs/tmp/`. `finish()` flushes it,
+  makes it read-only and `fsync`s it; then, unless the blob is already stored, renames
+  it into place; then `fsync`s the blob's folder. It returns the `BlobId` and the size
+  once the blob would survive a power cut, and not before. Nothing is readable under the
+  ID until the move into place, and a writer dropped unfinished deletes its file. An
+  error from `finish` does not promise the blob is absent, since the last `fsync` can
+  fail after the move; writing the same bytes again is always safe. A `finish`
+  dropped before its flush deletes the file; after that the move into place completes
+  even if the future is dropped, so either way a whole blob or none is left.
+- **Two writers of one hash** need no lock. Each has its own staging file. A blob that
+  is already there is left untouched (the writer's file is deleted); two that both found
+  none rename identical bytes to the same name, and the later rename atomically replaces
+  the earlier, so the name is never without a whole file and a reader that had opened
+  the first keeps it. Either way one file remains and no staging file is left.
+- **Adopting.** `BlobStore::adopt(path)` hashes a file that is already in the library
+  directory (a finished upload, say) and moves it into the store with the same sequence,
+  without copying the bytes; the source is gone afterwards, whether or not the blob was
+  already stored. The file must be a regular file with one name (a symlink or a file
+  with another hard link is refused as invalid input, since the stored blob would
+  stay reachable through the other name) and must not change while this runs. A
+  failed adopt leaves the file with the mode it had, unless the blob was already
+  moved in before the error. If the move crosses
+  filesystems (a `blobs/` that is a mount of its own) the bytes are copied in and the
+  source removed.
+- **Reading.** `BlobStore::read(id)` gives `None` for an ID nothing is stored under, or a
+  `BlobReader` with the blob's `size()`. `range(start..end)` gives the bytes from
+  `start` up to, not including, `end` as an `AsyncRead` that knows its `len()`; the empty
+  range at any point up to the end is fine, and a range that ends after the blob or
+  starts after it ends is `Error::RangeNotSatisfiable`. The caller turns HTTP's
+  suffix and open-ended ranges into these (`media-serving`). The store does not hash
+  again on reading.
+- **Removing.** `BlobStore::remove(id)` deletes the file and says whether it was there.
+  A reader that had the blob open reads it to the end. The store never removes
+  anything by itself, and it does not know what refers to a blob.
+- Every operation is async and runs its file work on tokio's blocking threads, except
+  creating a writer's staging file and deleting it when the writer is dropped unfinished:
+  one system call each, on the calling thread, so that a dropped future cannot leave a
+  file no writer owns.
+
+### The seam
+
+`hoard_server::blobs` is the only code that knows a blob is a file on local disk, as
+`local_endpoint` is for the socket: its types hide paths, and a caller holds a `BlobId`,
+a `BlobWriter` or a `BlobReader`. When a second backend is wanted the module's operations
+become a trait with the local disk as its first implementation; until then a trait would
+only be a generic parameter on everything that uses the store (owner's choice,
+2026-12-08).
+
+### What the code around the store must hold to
+
+- **The file is stored before the row that names it commits.** An item's version row is
+  written after `finish` or `adopt` returns, in the transaction that creates the item. A
+  blob with no row is harmless leftover, which the reconcile job of `trash-purge` finds;
+  a row with no blob is a bug.
+- **Whether a blob may be removed is decided against the database**, by `trash-purge`,
+  which must hold to what ingest does at the same moment: a blob that an ingest has just
+  found "already stored" and is about to reference must not be removed under it.
+- **The `blobs` table is `item-model`'s**: the store is files only (owner's choice,
+  2026-12-08), so the table that names blobs arrives with the pages and versions that
+  refer to them, and carries the size the store returns.
+- The store lists nothing and verifies nothing: finding blobs no row refers to, and
+  hashing stored files against their names, belong to the reconcile job.
+
 ## Jobs
 
-Background work is a row in a jobs table in the same database, worked by async tasks.
-A job is enqueued in the same transaction as the change that needs it, so the two cannot
-disagree. Jobs have retries and report progress.
+Background work is a row in the `jobs` table in the same database, worked by async tasks
+in the server (`hoard_server::jobs`). A job is enqueued in the same transaction as the
+change that needs it, so the two cannot disagree. No whole-library work ever runs inside
+an HTTP request. New kinds of analysis are added as new job kinds.
 
-Job kinds: probe a file, extract embedded metadata, make derivatives, fetch a URL, apply
-an image edit, import, export, purge the Trash, reconcile the blob store.
+Job kinds to come, each with its slice: probe a file, extract embedded metadata, make
+derivatives, fetch a URL, apply an image edit, import, export, purge the Trash, reconcile
+the blob store. None is built yet; how a slice adds one:
+[adding a job kind](#adding-a-job-kind).
 
-No whole-library work ever runs inside an HTTP request. New kinds of analysis are added
-as new job kinds.
+- **Enqueuing.** `jobs::enqueue(tx, &job)` inserts the row in the caller's transaction.
+  A write that inserts into `jobs` wakes the runner once it commits, through SQLite's
+  update hook (`Database::inserts`); one that rolls back wakes nobody and leaves no job
+  (owner's choice, 2026-12-08, over waking on every commit or having callers wake it;
+  [decision 0029](../decisions/0029-jobs-woken-by-the-update-hook.md)).
+- **Order and concurrency.** Due jobs are taken oldest first. Each kind sets how many of
+  its jobs run at once (one by default); there is no cap across kinds (owner's choice,
+  2026-12-08). One scheduler task claims jobs, in one write that marks them running and
+  counts the attempt, and runs each in a task of its own.
+- **Finishing.** A job that succeeds is deleted. One that fails for good stays, as
+  `failed` with its last error and when it failed; nothing prunes failed jobs yet
+  (owner's choice, 2026-12-08). A job may run more than once (below), so a kind's
+  effects are the same when it runs again.
+- **Retries.** A job's failure is either worth retrying (a network error, a busy
+  database) or permanent (a file that is not an image); a panic is retryable. A
+  retryable failure waits the kind's first delay (10 s by default), twice that after the
+  next one and so on, up to an hour; a job has five attempts unless its kind says
+  otherwise. A permanent failure, or the last attempt's, fails it (owner's choice,
+  2026-12-08).
+- **Progress.** A job reports done-of-total through its context. Progress is published
+  to subscribers and not stored: a job that runs again starts over (owner's choice,
+  2026-12-08).
+- **Events.** `Jobs::subscribe` gives every event after it: started (with the attempt),
+  progress, succeeded, retrying (when, and the error), failed (the error), and requeued
+  by a stop, each with the job's ID and kind. An event for a change of state is
+  published once that state is written down. A subscriber more than 1024 events behind misses some and is told so.
+  IDs are never reused. `event-stream` carries these to clients.
+- **After a crash.** The library's lock admits one server, so a job still marked running
+  when the server opens a library was cut off by a crash. It is queued again and that
+  attempt counts, so a job that crashes the server is failed after its attempts instead
+  of crashing it at every start (owner's choice, 2026-12-08). Jobs of a kind the server
+  does not know are failed, at the start and as soon as one is enqueued.
+- **Stopping.** When the server is told to stop, the runner starts no more jobs and the
+  running ones are told; they have the same [deadline](#command-line) as requests in
+  progress. A job that can stop part-way gives up then; those still running at the
+  deadline are dropped, and the runner waits until they are before it writes them down.
+  Either way the job is queued again and the attempt does not count (owner's choice,
+  2026-12-08). Work a job hands to a blocking thread is not
+  interrupted by the drop, so a kind that blocks for long checks whether it is stopping
+  between steps.
+
+Not built yet: listing, retrying, dismissing or pruning failed jobs (issue #41);
+coalescing a job with an identical one already queued (`trash-purge`, the first to need
+it); priorities and a cap across kinds (issue #42).
 
 ## Derivatives
 
@@ -456,12 +588,14 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 |---|---|
 | `hoard-api` | Every request and response type, deriving `Serialize`, `Deserialize` and `ToSchema`; `API_VERSION`; `ApiError` and `ErrorCode`. Nothing server-only, since the core compiles it too |
 | `hoard-server`, `main.rs` | The command line only: parse, set up logging and signals, call the library |
-| `hoard_server::Server` (`lib.rs`) | Opening a library, its database and its socket (`Server::open`, async), then serving until a shutdown future completes (`Server::run`) |
+| `hoard_server::Server` (`lib.rs`) | Opening a library, its database (recovering its jobs), its blob store and its socket (`Server::open`, async), then serving and working jobs until a shutdown future completes (`Server::run`) |
 | `hoard_server::library` | The library directory and its lock; the `library` row |
+| `hoard_server::blobs` | The [blob store](#blob-store) and its [seam](#the-seam): `BlobId`, `BlobStore`, `BlobWriter`, `BlobReader` |
 | `hoard_server::db` | The [database](#database-access): `Database` with its writer and readers, `db::Error`, and `db::migrations` with the runner and the list |
 | `crates/hoard-server/migrations/` | The numbered migrations |
+| `hoard_server::jobs` | The [jobs](#jobs): the `Job` trait, `enqueue`, `kinds()` (every kind the server works) and the runner, `Jobs` |
 | `hoard_server::local_endpoint` | The local socket, the [seam](#listening) |
-| `hoard_server::api` | The routes: one module per resource, each handler beside its OpenAPI annotation, all registered in `api::routes()`; `AppState`, what handlers share, holding the database; `ApiFailure`, the error a handler returns |
+| `hoard_server::api` | The routes: one module per resource, each handler beside its OpenAPI annotation, all registered in `api::routes()`; `AppState`, what handlers share, holding the database and the blob store; `ApiFailure`, the error a handler returns |
 
 ### Adding an endpoint
 
@@ -528,3 +662,28 @@ state.database.write(move |tx| tags::add(tx, item, &tag)).await?;
    `db::migrations::migrate(&mut connection, MIGRATIONS)` for the queries alone, or a
    `TestServer` through the API. Tests of `Database` itself use `Database::open_with`
    with a migration list of their own.
+
+### Adding a job kind
+
+1. Make the job a type that derives `Serialize` and `Deserialize`, holding what the job
+   needs to find its work (an item's ID, not the item), and implement `jobs::Job` for
+   it: `KIND`, a name never changed once released, and `run`. Override `CONCURRENCY`,
+   `MAX_ATTEMPTS` or `FIRST_RETRY` when the defaults (1, 5, 10 s) do not suit it.
+2. In `run`, use the context's `database()`, report `progress(done, total)` when the job
+   is long, and return `Failure::retry` for what may pass, `Failure::permanent` for what
+   will not, and `Failure::stopped` when it gives up because `is_stopping()`. A
+   `db::Error` converts into a retryable failure. Make running it twice the same as
+   running it once.
+3. Register it in `jobs::kinds()`, one line: a kind that is not there is never run.
+4. Enqueue it in the transaction of the change that needs it:
+
+```rust
+state.database.write(move |tx| {
+    let item = items::create(tx, &upload)?;
+    jobs::enqueue(tx, &Probe { item })?;
+    Ok(item)
+}).await?;
+```
+
+5. Test the kind's `run` directly, and its enqueuing through the change that does it.
+   The runner's own behaviour is tested in `jobs::tests`, with scripted kinds.

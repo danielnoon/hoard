@@ -239,7 +239,7 @@ widgets allow. They are named to the owner at approval and go into the pull requ
 
 ### Pivots carried out
 
-One record, [decision 0029](../decisions/0029-gnome-design-changes-three-points.md),
+One record, [decision 0030](../decisions/0030-gnome-design-changes-three-points.md),
 for the three pivots (tile sizes, Add With Options, New Collection in M2).
 `interaction.md`, `gnome.md`, the roadmap (`vm-shell`, `vm-upload-queue`, M2's GNOME
 line), the design index and its open questions, and the `map/gnome`, `m3-collections`

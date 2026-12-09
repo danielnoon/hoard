@@ -800,7 +800,7 @@ upload list is in memory only.
 
 Pictures: [new-collection](mockups/gnome/new-collection.png). In M2 a collection can be
 made and filled; renaming, moving, deleting, reordering and smart collections are M3's
-([decision 0029](../decisions/0029-gnome-design-changes-three-points.md)).
+([decision 0030](../decisions/0030-gnome-design-changes-three-points.md)).
 
 - **From the sidebar's plus:** always a top-level collection.
 - **From the add menu, or Shift+Ctrl+N:** inside the regular collection being shown; at

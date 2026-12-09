@@ -2,7 +2,7 @@
 
 Which library fills which slot, and why. Versions were checked against crates.io,
 Maven and upstream repositories on **2026-12-06**, and those the Android build,
-`hoard-core`, the server skeleton and the database use on **2026-12-08**; re-check
+`hoard-core`, the server skeleton, the database and the blob store use on **2026-12-08**; re-check
 before adding each one, since this is a record of a decision and not a lock file.
 
 The project is MIT/Apache-2.0. A dependency under GPL or AGPL is not acceptable. LGPL is
@@ -17,15 +17,15 @@ before it is added.
 |---|---|---|---|
 | HTTP framework | axum, tower-http | 0.8.9, 0.7.1 | Built-in event streams and streaming bodies; tower-http serves files with range requests; largest ecosystem. axum is in `hoard-server` since `server-skeleton` (owner's choice, 2026-12-08), without default features: `http1`, `json`, `tokio`, and a slice adds the others it uses. Its router, matchit 0.8.4, is MIT AND BSD-3-Clause, which brought BSD-3-Clause onto the allow-list. tower-http is not added yet |
 | OpenAPI | utoipa, utoipa-axum | 6.0.0, 0.3.0 | Generated from the shared types; current with axum 0.8. In use since `server-skeleton` (owner's choice, 2026-12-08). `hoard-api` derives `ToSchema` unconditionally, so the core compiles utoipa too, which costs build time and nothing in the Android library; a feature for it was ruled out below |
-| Async runtime | tokio | 1.54.1 | The core's choice. In `hoard-server` with only the features it uses (owner's choice, 2026-12-08): `rt-multi-thread`, `net`, `signal`, `macros`, and `sync` and `time` for the deadline on stopping; a slice adds the ones it needs |
+| Async runtime | tokio | 1.54.1 | The core's choice. In `hoard-server` with only the features it uses (owner's choice, 2026-12-08): `rt-multi-thread`, `net`, `signal`, `macros`, and `sync` and `time` for the deadline on stopping, and `fs` and `io-util` for the blob store; a slice adds the ones it needs |
 | JSON | serde (derive), serde_json | 1.0.228, 1.0.157 | The standard pair; axum and utoipa build on them. serde is held at 1.0.228 because 1.0.229 is yanked (found by cargo-deny's advisories check, 2026-12-08) and 1.0.230 was hours old; owner's choice |
 | Command line | clap (derive) | 4.6.10 | Owner's choice, 2026-12-08: the parser xtask already uses, for `serve`, `openapi` and the commands to come |
 | Logging | tracing, tracing-subscriber (`fmt`, no default features) | 0.1.44, 0.3.23 | Owner's choice, 2026-12-08: spans for following a request or a job through async code later. To standard error |
 | Tests: HTTP client | hyper (`client`, `http1`), hyper-util, http-body-util; dev-dependencies | 1.13.1, 0.1.21, 0.1.5 | Owner's choice, 2026-12-08. Tests speak HTTP over the real socket; all three were already in the tree through axum. All MIT |
-| SQLite | rusqlite, with its default features and `bundled` | 0.43.0 (SQLite 3.54.1) | Owner's choice, 2026-12-08. Compiles SQLite in, with FTS5, JSON and STRICT tables, so neither its version nor its features depend on the host; direct control; queries are built at runtime, so compile-time-checked macros add little. rusqlite and libsqlite3-sys are MIT, SQLite itself public domain. In `hoard-server` since `database` |
+| SQLite | rusqlite, with its default features and `bundled` | 0.43.0 (SQLite 3.54.1) | Owner's choice, 2026-12-08. Compiles SQLite in, with FTS5, JSON and STRICT tables, so neither its version nor its features depend on the host; direct control; queries are built at runtime, so compile-time-checked macros add little. rusqlite and libsqlite3-sys are MIT, SQLite itself public domain. In `hoard-server` since `database`. The `hooks` feature, since `jobs`, wakes the job runner after a commit that enqueued a job; it is rusqlite's own code and adds no crate |
 | Database pool | Own: one writer, a fixed set of read-only readers, run on tokio's blocking threads | | Owner's choice, 2026-12-08 ([decision 0028](../decisions/0028-own-pool-and-migration-runner.md)): the pool crates each require one rusqlite version, and the writer-and-readers shape is narrower than theirs ([server.md](server.md#database-access)) |
 | Migrations | Own runner on `PRAGMA user_version` | | Owner's choice, 2026-12-08 ([decision 0028](../decisions/0028-own-pool-and-migration-runner.md)), over rusqlite_migration, named here on 2026-12-06 |
-| Jobs | Own table and workers | | Enqueue in the same transaction as the change; the one mature crate needs sqlx |
+| Jobs | Own table and runner, `hoard_server::jobs` | | Enqueue in the same transaction as the change; the one mature crate needs sqlx. Built in `jobs` ([server.md](server.md#jobs)); payloads are JSON through serde, already in the tree |
 | Still images | image, fast_image_resize, jxl-oxide | 0.25.10, 6.2.0, 0.12.6 | Mostly pure Rust, easy to build everywhere |
 | AVIF decode | dav1d through the image crate | | Needs the C library |
 | HEIC | libheif-rs, optional feature | 3.0.0 | LGPL C library, dynamically linked, off by default |
@@ -33,7 +33,7 @@ before it is added.
 | Video and audio | Spawn ffmpeg and ffprobe | | No licence entanglement; present in the GNOME 51 Flatpak runtime; distro package in a container |
 | Metadata | nom-exif, lofty; kamadak-exif as fallback | 3.8.0, 0.26.0, 0.6.2 | Pure Rust; covers images, MP4/MOV/MKV and audio tags |
 | Uploads | tus protocol, own implementation | | Owner's choice of an open standard. No Rust server or client crate is mature |
-| Hash | blake3 | 1.8.9 | Much faster than SHA-256 on large files; IDs carry the algorithm |
+| Hash | blake3, default features | 1.8.9 | Much faster than SHA-256 on large files; IDs carry the algorithm. In `hoard-server` since `blob-store` (owner's choice, 2026-12-08, over 1.8.8, its `pure` feature and SHA-256; 1.8.9 released 2026-12-01). Its SIMD code is built by `cc`, which rusqlite's build already needs; it brings arrayvec 0.7.9 and constant_time_eq 0.6.2. CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception, taken under Apache-2.0, so the licence list is unchanged |
 | Query parser | Hand-written, in `hoard-query` | | Small grammar; needs tolerant trees and expected-at-cursor sets. No runtime dependency ([search-and-viewing.md](search-and-viewing.md#grammar)) |
 
 ## Core

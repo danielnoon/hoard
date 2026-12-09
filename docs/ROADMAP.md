@@ -80,10 +80,10 @@ else changes in this list.
   It sets the patterns every later server slice follows. Takes issue #1.
 - [x] `database` (large; after `server-skeleton`): SQLite in WAL mode behind one writer
   and a pool of readers, with numbered migrations.
-- [ ] `jobs` (large; after `database`): a jobs table whose rows are enqueued in the
+- [x] `jobs` (large; after `database`): a jobs table whose rows are enqueued in the
   caller's transaction and worked by async tasks, with retries, progress and recovery
   after a crash.
-- [ ] `blob-store` (medium; after `database`): blobs are stored byte-exact under
+- [x] `blob-store` (medium; after `database`): blobs are stored byte-exact under
   `b3:<hash>` on local disk, behind a seam: written atomically, one per hash, read by
   range.
 - [ ] `auth-principals` (large; after `database`): users, roles as bundles of
@@ -158,7 +158,7 @@ else changes in this list.
 - [ ] `vm-shell` (medium; after `collections`, `core-events`): what is true of the
   whole library: its name, what the user's role can do, the Inbox's count, the
   top-level collections, and the connection's state; the command that makes a
-  collection ([decision 0029](decisions/0029-gnome-design-changes-three-points.md));
+  collection ([decision 0030](decisions/0030-gnome-design-changes-three-points.md));
   and the per-device store for what is kept between uses.
 - [ ] `vm-library` (large; after `vm-shell`, `core-query-editing`, `search-execution`,
   `media-serving`): a grid: its place, a search with its scope, the order, the
@@ -212,7 +212,7 @@ Each app is built to its approved design from M1. No GNOME slice starts before
   ([decision 0009](decisions/0009-flatpak-built-in-ci.md)); supervise the bundled
   server, browse the grid, search by text, view images, video and audio, add files,
   make a collection
-  ([decision 0029](decisions/0029-gnome-design-changes-three-points.md)), share with
+  ([decision 0030](decisions/0030-gnome-design-changes-three-points.md)), share with
   other devices and add one
   ([decision 0024](decisions/0024-gnome-m2-gains-search-and-sharing.md)). Built to
   [gnome-screens.md](design/gnome-screens.md).

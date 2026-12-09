@@ -150,6 +150,13 @@ adds no error from that point on, and between terms an `or` or `)` it leaves out
 add one. Turning "a tag" or "a value of `rating`" into suggestions needs the schema and
 the library, and is the core's.
 
+A tag is suggested when its name or an alias, or any word in it, starts with what is
+typed, ignoring case as names are compared: `pand` finds `panda` and `red_panda`, not
+`spandex`. A word starts at the beginning or after a character that is not a letter or
+digit. An exact name comes first, a name's start before a later word's, a name before
+an alias, then the tags with more items (owner's choice, 2026-12-09, with
+`core-query-editing`).
+
 ### Canonical text
 
 Text is canonical when terms are joined by one space, alternatives by ` or `, negation

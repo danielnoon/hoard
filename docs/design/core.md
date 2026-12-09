@@ -207,6 +207,11 @@ libraries, and the view-models that follow hang off it. The exported surface so 
   changes made by another device, and a changed role, are not announced yet: the shell
   reads them again at the next (re)connection or `reset`.
 
+- `query_editor(units)` is the query editor. Every position in a query text that
+  crosses the bindings (a cursor, a mistake's span, what a suggestion replaces) is in the
+  unit the app names when it gets one: UTF-8 bytes, UTF-16 code units or characters
+  (owner's choice, 2026-12-09, with `core-query-editing`).
+
 Every record and error a view-model exports is its own type, converted from `hoard-api`
 in Rust, and a role or kind this build does not know is `Other`.
 

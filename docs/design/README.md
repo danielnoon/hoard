@@ -18,6 +18,7 @@ Read only the area you are working on.
 | [strings.md](strings.md) | The strings catalog, the files generated from it, editing copy |
 | [gnome-screens.md](gnome-screens.md) | Any screen of the GNOME app: the widget of each part, the layout from 360 px to an ultrawide monitor, keys, states, icons and starting copy, for everything M2 builds |
 | [gnome.md](gnome.md) | The GNOME app: Flatpak packaging, the bundled server's lifetime, the grid, images and playback, what was measured on the owner's desktop |
+| [android-screens.md](android-screens.md) | Any screen of the Android app: the component of each part, the layout from a phone held upright to a wide window, touch, back and keys, states, icons and starting copy, for everything M2 builds |
 | [android.md](android.md) | The Android app: building the core into it, 16 KB pages, the HTTP trait in Kotlin, network permissions, what was observed on the owner's phone |
 | [dependencies.md](dependencies.md) | Which library fills which slot, why, and what was ruled out |
 | [tooling.md](tooling.md) | The build environment, what a development session runs into, `cargo xtask check`, CI, branch protection, how pull requests merge |
@@ -34,7 +35,8 @@ designed in design slices, whose output is a written interaction model with rend
 mockups of the key screens, approved by the owner
 ([decision 0016](../decisions/0016-app-design-before-app-code.md)). The model both apps
 share is [interaction.md](interaction.md), approved on 2026-12-08; the GNOME app's
-screens are [gnome-screens.md](gnome-screens.md), approved on 2026-12-08; the mockups' format
+screens are [gnome-screens.md](gnome-screens.md), approved on 2026-12-08, and the
+Android app's are [android-screens.md](android-screens.md), approved on 2026-12-09; the mockups' format
 is [decision 0023](../decisions/0023-mockups-are-html-rendered-to-png.md). A platform adapter
 that draws no screen is not held by that gate
 ([decision 0019](../decisions/0019-adapters-without-a-screen-are-not-gated.md)). The
@@ -45,12 +47,11 @@ view-model or app code with no approved design behind it stops and says so.
 ## Open questions
 
 Resolve each in the slice named, by asking the owner. Slices of M1 are named as the
-[roadmap](../ROADMAP.md#m1-server-and-core) names them. The first row is resolved by the
-design slices and by no other slice.
+[roadmap](../ROADMAP.md#m1-server-and-core) names them.
 
 | Question | Where it blocks |
 |---|---|
-| The Android app's M2 screens and flows at the level a slice builds from: widgets, exact layout, wide windows | `design-android`, and through it every M2 slice of the Android app ([interaction.md](interaction.md), [decision 0016](../decisions/0016-app-design-before-app-code.md)) |
+| What the Android screens leave to be found with the real components | The M2 slice that builds each screen ([android-screens.md](android-screens.md#left-to-the-slices-that-build-it)) |
 | What the GNOME screens leave to be found with the real widgets, and the grid measurements of issue #18 | The M2 slice that builds each screen ([gnome-screens.md](gnome-screens.md#left-to-the-slices-that-build-it)) |
 | What merging two tags does, and whether it is built (issue #67) | The M3 tag manager's design slice ([data-model.md](data-model.md#tags)) |
 | How a re-added file that matches a trashed item behaves; whether a match on an attachment counts; what the uploader sees when the match is a sensitive item | `ingest-commit` ([data-model.md](data-model.md#duplicates)) |

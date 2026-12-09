@@ -73,6 +73,7 @@ before it is added.
 | Binding runtime | JNA, as an AAR | 5.19.1 | UniFFI's generated Kotlin calls the Rust library through it. Dual-licensed; taken under Apache-2.0. Its `libjnidispatch.so` is 16 KB-aligned |
 | Coroutines | kotlinx-coroutines-android | 1.11.0 | The generated suspend functions need it, and Flows wrap the core's listeners. Declared by the app since `android-http-client` (owner's choice, 2026-12-08), rather than taken from Compose's dependencies |
 | UI | Jetpack Compose, through the Compose BOM; activity-compose | 2026.12.00; 1.13.0 | The BOM pins Compose 1.13.1, which needs `compileSdk` 37.1 or later |
+| Navigation | Navigation 3 (`androidx.navigation3`) | 1.2.2 | Owner's choice, 2026-12-09, in `design-android`, over Navigation Compose 2.10.2, which its release page puts in maintenance mode, and over no library. The back stack is a list the app owns; deep links for the pairing link, predictive back and shared elements between screens. Apache-2.0. Released 2026-11-18; 1.3.0-alpha06 was the pre-release |
 | Images | Coil 3 | 3.6.3 | Compose-native; auth headers; animated formats; zoom companion (Telephoto 0.19.0) |
 | Playback | AndroidX Media3 | 1.11.1 | Standard; background audio through a media session service |
 | QR scanning | CameraX, zxing-cpp | 1.7.0, 3.2.1 | Open source; no Play Services |

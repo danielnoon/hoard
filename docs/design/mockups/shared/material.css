@@ -142,3 +142,67 @@
 
 .pill-new { position: absolute; left: 50%; transform: translateX(-50%); z-index: 20; height: 40px; padding: 0 16px; border-radius: 99px; background: var(--primary, #6750a4); color: var(--on-primary, #fff); font-weight: 500; display: flex; align-items: center; gap: 8px; box-shadow: 0 2px 6px rgba(0,0,0,.3); }
 .pill-new i[data-i] { width: 18px; height: 18px; }
+
+/* A window wider than a phone held upright: a phone on its side, a tablet, a desktop window.
+   Give the width and height inline. */
+.phone.win { border-radius: 20px; }
+.phone.win .statusbar { height: 28px; padding: 4px 20px 0; font-size: 12px; }
+.phone.win .gesturebar { height: 16px; }
+
+/* NavigationRail */
+.nrail { width: 80px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 12px; padding-top: 12px; }
+.nrail > div { width: 80px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--on-surface-variant); }
+.nrail > div > b { width: 56px; height: 32px; border-radius: 16px; display: grid; place-items: center; }
+.nrail > div.on { color: var(--on-surface); }
+.nrail > div.on > b { background: var(--secondary-container); color: var(--on-secondary-container); }
+
+/* A pane beside the content in a wide window */
+.sidepane { flex: none; background: var(--surface-container); color: var(--on-surface); border-radius: 28px 0 0 28px; overflow: hidden; }
+
+/* The heading over one alternative in an options picture; not part of the screen */
+.opt { font: 700 15px/1.3 "Adwaita Sans", Inter, sans-serif; color: #222; margin: 0 0 4px 12px; }
+.opt small { font-weight: 400; color: #555; margin-left: 6px; }
+
+/* Android's own permission dialog, drawn so a flow can show where it comes up. Its
+   wording is the system's, not Hoard's. */
+.sysdialog { position: absolute; left: 28px; right: 28px; top: 50%; transform: translateY(-50%); z-index: 30; background: var(--surface-container-high); color: var(--on-surface); border-radius: 28px; padding: 24px 20px 16px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+.sysdialog > i[data-i] { width: 28px; height: 28px; color: var(--primary); }
+.sysdialog p { margin: 0 4px 8px; font-size: 18px; line-height: 24px; }
+.sysdialog .mbtn { width: 100%; height: 52px; border-radius: 8px; background: var(--secondary-container); color: var(--on-secondary-container); }
+.sysdialog .mbtn:first-of-type { border-radius: 20px 20px 8px 8px; } .sysdialog .mbtn:last-of-type { border-radius: 8px 8px 20px 20px; margin-top: -8px; }
+.mstatus .mbtn + .mbtn { margin-top: 0; }
+.field + .sup { font-size: 12px; line-height: 16px; padding: 4px 16px 0; color: var(--on-surface-variant); }
+.field.error + .sup { color: var(--error); }
+
+/* Badge with a count, on a navigation item */
+.nbadge { position: absolute; left: 30px; top: -2px; min-width: 16px; height: 16px; border-radius: 8px; padding: 0 4px; background: var(--error); color: #fff; font-size: 11px; line-height: 16px; font-weight: 500; text-align: center; }
+.navbar > div > b, .nrail > div > b { position: relative; }
+
+/* RadioButton */
+.mradio { width: 20px; height: 20px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--on-surface-variant); flex: none; margin: 2px; }
+.mradio.on { box-shadow: inset 0 0 0 2px var(--primary), inset 0 0 0 5px var(--surface-container), inset 0 0 0 10px var(--primary); }
+
+/* Connected ButtonGroup of ToggleButtons, one chosen */
+.bgroup { display: flex; gap: 2px; }
+.bgroup > span { flex: 1; height: 40px; display: grid; place-items: center; background: var(--surface-container-highest); border-radius: 8px; font-weight: 500; color: var(--on-surface-variant); }
+.bgroup > span:first-child { border-radius: 20px 8px 8px 20px; } .bgroup > span:last-child { border-radius: 8px 20px 20px 8px; }
+.bgroup > span.on { background: var(--secondary-container); color: var(--on-secondary-container); border-radius: 20px; }
+
+/* DropdownMenu */
+.mmenu { position: absolute; z-index: 25; min-width: 200px; background: var(--surface-container); border-radius: 16px; padding: 8px 0; box-shadow: 0 2px 10px rgba(0,0,0,.3); }
+.mmenu > div { height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 16px 0 12px; }
+.mmenu > div > i[data-i] { width: 20px; height: 20px; }
+.mmenu > div > i.none { visibility: hidden; }
+.mmenu hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 8px 0; }
+.mmenu h6 { margin: 6px 16px 2px; font-size: 12px; font-weight: 500; color: var(--on-surface-variant); }
+
+/* ExpandedDockedSearchBar: the bar grown into a panel that hangs under it */
+.sdock { position: absolute; z-index: 20; background: var(--surface-container-high); border-radius: 28px; box-shadow: 0 4px 14px rgba(0,0,0,.25); overflow: hidden; }
+.sdock .searchbar { margin: 0; background: none; }
+.sdock hr { border: 0; border-top: 1px solid var(--outline); margin: 0; opacity: .5; }
+
+/* AlertDialog */
+.mdialog { position: absolute; left: 36px; right: 36px; top: 50%; transform: translateY(-50%); z-index: 30; background: var(--surface-container-high); color: var(--on-surface); border-radius: 28px; padding: 24px; box-shadow: 0 6px 20px rgba(0,0,0,.3); }
+.mdialog h2 { margin: 0 0 16px; font-size: 24px; line-height: 32px; font-weight: 400; }
+.mdialog p { margin: 0 0 8px; color: var(--on-surface-variant); }
+.mdialog .acts { display: flex; justify-content: flex-end; gap: 8px; margin: 20px -8px -8px 0; }

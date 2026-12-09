@@ -19,9 +19,9 @@ step to take.
 
 ## Acceptance checks
 
-- [ ] `OPTIONS /api/uploads` (no credential) answers 204 with `Tus-Resumable: 1.0.0`,
+- [x] `OPTIONS /api/uploads` (no credential) answers 204 with `Tus-Resumable: 1.0.0`,
   `Tus-Version: 1.0.0` and `Tus-Extension: creation,termination,expiration`.
-- [ ] **Creation.** `POST /api/uploads` (`edit_items`) with `Upload-Length` and an
+- [x] **Creation.** `POST /api/uploads` (`edit_items`) with `Upload-Length` and an
   optional `Upload-Metadata` answers 201. The response carries a `Location` of
   `/api/uploads/<id>` and `Upload-Expires` 24 h on. The id is 32 random lowercase hex
   characters. It refuses:
@@ -29,36 +29,36 @@ step to take.
     `invalid_request`);
   - malformed metadata (400);
   - a length over the library disk's free space (413 `upload_too_large`).
-- [ ] **HEAD** `/api/uploads/<id>` answers `Upload-Offset`, `Upload-Length`,
+- [x] **HEAD** `/api/uploads/<id>` answers `Upload-Offset`, `Upload-Length`,
   `Upload-Metadata` as given, `Upload-Expires`, and `Cache-Control: no-store`.
-- [ ] **PATCH** `/api/uploads/<id>` with `Content-Type: application/offset+octet-stream`
+- [x] **PATCH** `/api/uploads/<id>` with `Content-Type: application/offset+octet-stream`
   and the current `Upload-Offset` appends the body and answers 204 with the new
   `Upload-Offset` and `Upload-Expires`. It refuses:
   - a wrong offset (409 `offset_mismatch`);
   - another content type (415 `unsupported_media_type`);
   - a body that would pass `Upload-Length` (400, with nothing past the length kept).
-- [ ] **Resume.** A PATCH whose connection drops part-way keeps the bytes that
+- [x] **Resume.** A PATCH whose connection drops part-way keeps the bytes that
   arrived. HEAD reports them, and a PATCH from that offset finishes the upload. The
   stored file is byte-for-byte the source, checked by its BLAKE3 hash.
-- [ ] **A second PATCH.** One that arrives while an earlier PATCH of the same upload is
+- [x] **A second PATCH.** One that arrives while an earlier PATCH of the same upload is
   still running stops the earlier one. It then proceeds from the offset it names: 409
   if that is no longer right, the bytes appended if it is. No byte is written twice or
   lost.
-- [ ] **Termination.** `DELETE /api/uploads/<id>` answers 204 and removes the file and
+- [x] **Termination.** `DELETE /api/uploads/<id>` answers 204 and removes the file and
   the row. HEAD, PATCH and DELETE on it then answer 404.
-- [ ] **Expiration.** An upload whose `expires_at` has passed answers 410
+- [x] **Expiration.** An upload whose `expires_at` has passed answers 410
   `upload_expired` to HEAD and PATCH. The sweep deletes its file and row; it runs when
   the server opens the library and every hour while it runs.
-- [ ] **Tus-Resumable.** Every response from the upload routes except OPTIONS carries
+- [x] **Tus-Resumable.** Every response from the upload routes except OPTIONS carries
   `Tus-Resumable: 1.0.0`, errors included. A request without `Tus-Resumable: 1.0.0`
   (except OPTIONS) is 412 `unsupported_version`, with `Tus-Version`.
-- [ ] **Ownership.** An upload belongs to the user who made it; another user's is 404.
+- [x] **Ownership.** An upload belongs to the user who made it; another user's is 404.
   Without a token the answer is 401, and for a viewer 403.
-- [ ] Partial uploads live in `uploads/` in the library directory, made mode 0700 when
+- [x] Partial uploads live in `uploads/` in the library directory, made mode 0700 when
   the library opens. A finished upload stays there until it expires;
   `ingest-commit` will take it with `BlobStore::adopt`.
-- [ ] `crates/hoard-api/openapi.json` is regenerated and `cargo xtask check` passes.
-- [ ] The design files say what is built: server.md (Uploads as built, the library
+- [x] `crates/hoard-api/openapi.json` is regenerated and `cargo xtask check` passes.
+- [x] The design files say what is built: server.md (Uploads as built, the library
   directory, the new error codes, "Where code goes"), auth.md (the rows in The API),
   dependencies.md (rustix).
 
@@ -173,11 +173,26 @@ The orchestrator's choices, which follow from the design or from tusd's practice
 
 ## State
 
-Approved by the owner, 2026-12-09. Built and passing `cargo xtask check`: rustix
-dependency, migration 0005, the store (`hoard_server::uploads`), the endpoints
-(`api::uploads`, `api::tus`), the five error codes, tests/uploads.rs, openapi.json and
-the design files. Awaiting the orchestrator's review.
+Approved by the owner, 2026-12-09. Built by the implementer (commit `2c987dd`).
+
+finish-slice, by the orchestrator:
+
+1. Acceptance checks: each shown by its named test in `tests/uploads.rs` (16 tests) and
+   the unit tests of `api::tus` and `uploads`. Not verified: the hourly sweep's timer
+   (the sweep itself is tested; no test waits an hour), a full disk during a PATCH, a
+   crash between a row and its file, and a real tus client.
+2. `cargo xtask check` passes.
+3. Scope: every changed file is accounted for by the plan.
+   - Departures accepted: the `Tus-Resumable` layer is outside the boundary, so 412 comes
+     before 401; `Requirements::of` looks up HEAD before GET; explicit operation ids on
+     the upload routes.
+   - Found by the orchestrator: the track's earlier slices left duplicate OpenAPI
+     operation ids (`state` for `/sharing` and `/codes/{id}`; `change` for `/sharing`
+     and `/users/{id}`). `main` has none.
+4. Documents: server.md, auth.md and dependencies.md match the code.
+5. Independent review (Opus): running.
 
 ## Next step
 
-The orchestrator reviews the diff with `finish-slice`.
+Sort the review's findings; send the defects back to the implementer together with the
+duplicate operation ids.

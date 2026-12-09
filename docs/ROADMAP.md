@@ -86,7 +86,7 @@ else changes in this list.
 - [x] `blob-store` (medium; after `database`): blobs are stored byte-exact under
   `b3:<hash>` on local disk, behind a seam: written atomically, one per hash, read by
   range.
-- [ ] `auth-principals` (large; after `database`): users, roles as bundles of
+- [x] `auth-principals` (large; after `database`): users, roles as bundles of
   capabilities, and devices with hashed tokens; every request becomes a principal at the
   boundary, the local socket is trusted as the owner, and each operation declares its
   capability in one place. Users are managed, devices listed and revoked, and the two

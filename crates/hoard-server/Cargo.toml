@@ -8,9 +8,10 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "matched-path", "tokio"] }
 blake3 = "1.8.9"
 clap.workspace = true
+getrandom = "0.4.4"
 hoard-api.workspace = true
 rusqlite = { version = "0.43.0", features = ["bundled", "hooks"] }
 serde.workspace = true
@@ -26,3 +27,4 @@ http-body-util = "0.1.5"
 hyper = { version = "1.13.1", features = ["client", "http1"] }
 hyper-util = { version = "0.1.21", features = ["tokio"] }
 tokio = { version = "1.54.1", features = ["io-util"] }
+tower = "0.5.3"

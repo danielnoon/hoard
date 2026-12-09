@@ -28,7 +28,11 @@ macro_rules! migration {
 
 /// Every migration, in order: the one at index `i` takes the database to version `i + 1`.
 /// A merged migration is never edited; a change is a new one at the end.
-pub const MIGRATIONS: &[Migration] = &[migration!("0001-library"), migration!("0002-jobs")];
+pub const MIGRATIONS: &[Migration] = &[
+    migration!("0001-library"),
+    migration!("0002-jobs"),
+    migration!("0003-users-and-devices"),
+];
 
 /// Applies every migration in `migrations` after the database's version, each in its own
 /// transaction together with its new version.

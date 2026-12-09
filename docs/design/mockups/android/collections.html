@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Android: collections, and inside one</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/material.css">
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="20">
+<div class="stage">
+<div class="mock" style="display:flex;gap:44px;padding:6px 10px;overflow:visible"><div class="phone" style="position:relative"><div class="statusbar"><span>9:41</span><span class="spacer"></span><i data-i="wifi"></i><i data-i="battery"></i></div><div class="searchbar"><span class="ibtn"><i data-i="search"></i></span><span class="q">Search</span><span class="avatar">D</span></div>
+  <div class="pbody" style="padding:4px 16px"><div class="grid" style="--cols:3;--gap:8px"><div class="tile folder" style="border-radius:12px"><i data-i="collection"></i><span>Reference</span><small>1,812 items</small></div><div class="tile folder" style="border-radius:12px"><i data-i="collection"></i><span>Wallpapers</span><small>340 items</small></div><div class="tile folder" style="border-radius:12px"><i data-i="collection"></i><span>Memes</span><small>2,204 items</small></div><div class="tile folder" style="border-radius:12px"><i data-i="collection"></i><span>Clips</span><small>96 items</small></div><div class="tile folder" style="border-radius:12px"><i data-i="smart"></i><span>Untagged videos</span><small>41 items</small></div><div class="tile folder" style="border-radius:12px"><i data-i="smart"></i><span>Added this month</span><small>128 items</small></div></div></div>
+  <div class="navbar"><div class=""><b><i data-i="library"></i></b>All</div><div class=""><b><i data-i="inbox"></i></b>Inbox</div><div class="on"><b><i data-i="collection"></i></b>Collections</div><div class=""><b><i data-i="tag"></i></b>Tags</div></div><div class="gesturebar"></div><b class="co" style="left:12px;top:150px">1</b></div><div class="phone" style="position:relative"><div class="statusbar"><span>9:41</span><span class="spacer"></span><i data-i="wifi"></i><i data-i="battery"></i></div>
+  <div class="appbar"><span class="ibtn"><i data-i="back"></i></span><span class="ttl">Anatomy<small>Reference</small></span><span class="ibtn"><i data-i="search"></i></span><span class="ibtn"><i data-i="sort"></i></span></div>
+  <div class="pbody"><div style="padding:0 16px 8px"><div class="grid" style="--cols:3;--gap:8px"><div class="tile folder" style="border-radius:12px"><i data-i="collection"></i><span>Hands</span><small>86 items</small></div><div class="tile folder" style="border-radius:12px"><i data-i="collection"></i><span>Faces</span><small>132 items</small></div><div class="tile folder" style="border-radius:12px"><i data-i="smart"></i><span>Unrated</span><small>41 items</small></div></div></div>
+    <div class="grid" style="--cols:4" data-tiles="24" data-seed="9"></div></div>
+  <div class="navbar"><div class=""><b><i data-i="library"></i></b>All</div><div class=""><b><i data-i="inbox"></i></b>Inbox</div><div class="on"><b><i data-i="collection"></i></b>Collections</div><div class=""><b><i data-i="tag"></i></b>Tags</div></div><div class="gesturebar"></div><b class="co" style="left:12px;top:96px">2</b><b class="co" style="left:300px;top:96px">3</b><b class="co" style="left:380px;top:250px">4</b><b class="co" style="left:380px;top:420px">5</b><div class="pill-new" style="top:140px"><i data-i="up"></i>New items</div><b class="co" style="left:280px;top:148px">6</b></div>
+</div>
+</div>
+<ol class="notes">
+  <li>Collections shows the top-level collections; Tags shows the top-level tags the same way.</li>
+  <li>Back goes up one level, as the system back gesture does. The bar names this place and the one above it.</li>
+  <li>Search here starts inside this place; sort and tile size are in the menu beside it.</li>
+  <li>What is inside comes first, as folder tiles.</li>
+  <li>Then the items directly in this collection.</li>
+  <li>When the library changes while this grid is scrolled down, nothing moves; this appears instead, and a tap reloads the place and goes to the top.</li>
+</ol>
+</body>
+</html>

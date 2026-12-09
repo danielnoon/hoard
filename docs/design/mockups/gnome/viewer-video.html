@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: playing a video</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="42">
+<div class="stage">
+<div class="mock win dark" style="width:1200px;height:760px;background:#111">
+  <div class="content" style="background:#111">
+    <div class="body" style="display:grid;place-items:center">
+      <div class="media" style="--h:205;width:1200px;height:675px"><i data-i="video"></i></div>
+      <div class="headerbar" style="position:absolute;left:0;right:0;top:0;background:linear-gradient(rgba(0,0,0,.7),rgba(0,0,0,0));height:64px;align-items:flex-start;padding-top:6px">
+        <span class="btn"><i data-i="left"></i></span>
+        <span class="title" style="padding-top:5px">Otter at the weir<small>13 of 1,204</small></span>
+        <span class="btn"><i data-i="sidebar-end"></i></span>
+        <span class="btn"><i data-i="more-v"></i></span>
+        <div class="winctl" style="padding-top:5px"><b><i data-i="close"></i></b></div>
+      </div>
+      <span class="btn osd circular" style="position:absolute;left:18px;top:50%;width:44px;height:44px"><i data-i="left"></i></span>
+      <span class="btn osd circular" style="position:absolute;right:18px;top:50%;width:44px;height:44px"><i data-i="right"></i></span>
+      <div class="osd-bar" style="position:absolute;left:50%;transform:translateX(-50%);bottom:18px;width:680px">
+        <span class="btn"><i data-i="pause"></i></span>
+        <span class="time">1:12</span>
+        <div class="scale"><b style="width:24%"></b></div>
+        <span class="time">4:53</span>
+        <span class="btn"><i data-i="volume"></i></span>
+        <span class="btn"><i data-i="subtitles"></i></span>
+        <span class="btn"><i data-i="settings"></i></span>
+        <span class="btn"><i data-i="fullscreen"></i></span>
+      </div>
+    </div>
+  </div>
+  <b class="co" style="left:262px;top:690px">1</b>
+  <b class="co" style="left:520px;top:690px">2</b>
+  <b class="co" style="left:800px;top:690px">3</b>
+  <b class="co" style="left:836px;top:690px">4</b>
+  <b class="co" style="left:590px;top:330px">5</b>
+</div>
+</div>
+<ol class="notes">
+  <li>Play and pause (Space). A video starts playing when it is opened.</li>
+  <li>Seek by dragging; Left and Right jump ten seconds, so previous and next item are Page Up and Page Down here, and the buttons at the sides.</li>
+  <li>Volume (Up, Down, M to mute).</li>
+  <li>Subtitles, shown when the item has subtitle attachments or tracks; then playback speed and audio track; then fullscreen (F or F11).</li>
+  <li>A click on the picture plays or pauses, a double-click toggles fullscreen. Controls, header and pointer hide after a few seconds of stillness while playing.</li>
+</ol>
+</body>
+</html>

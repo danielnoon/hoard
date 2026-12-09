@@ -23,7 +23,10 @@ cat -dog (rating:>=4 or type:video) added:>2026-01
 
 The parser is hand-written. For any input, including half-typed queries, it returns a
 tolerant syntax tree with source spans, precise error positions, and the set of things
-expected at the cursor. Autocomplete and the chips view are built on that.
+expected at the cursor. Autocomplete and the chips view are built on that. An error
+carries a typed reason, and an unfinished query (a quote not closed, a key with no value
+yet) is told apart from a wrong one, because an app waits for the first and marks the
+second ([interaction.md](interaction.md#search)).
 
 Sort keys and field names are validated against the schema before a query runs.
 
@@ -50,9 +53,20 @@ collection ([data-model.md](data-model.md#collections)).
 
 ## Browsing
 
-- The **All** view and every search result are flat grids.
-- Every other view is hierarchical: opening a collection or a tag shows its children as
-  folder tiles, followed by the items directly inside it.
+How a person moves through these views is in [interaction.md](interaction.md).
+
+- **All**, the **Inbox**, the **Trash** and every search result are flat grids. All
+  holds every item that is not in the Trash, the Inbox's items included.
+- A collection or a tag is hierarchical: opening one shows its children as folder
+  tiles, followed by the items directly inside it.
+- A search has a scope beside its query: the place it was started in and everything
+  beneath it, or the whole library.
+- A grid starts newest added first in All, the Inbox, tags and searches; in its own
+  order in a regular collection; in its saved sort in a smart collection; most
+  recently trashed first in the Trash. The order chosen is remembered per place on
+  each device.
+- A tile is a square. A picture is shown whole inside it as far as 2:1 either way; a
+  longer one is cut to 2:1 from its middle.
 - A grid's contents are fetched by position: the client asks for a range by offset and
   limit and learns the total count, so it can size the grid and load any range directly
   when the user jumps or drags the scrollbar
@@ -60,8 +74,9 @@ collection ([data-model.md](data-model.md#collections)).
   next in a viewer work across the whole result by position, loading ranges as needed.
 - Grids are virtualized and must stay smooth at the full library size.
 
-**Open:** whether the Inbox and the Trash are flat views, and how a hierarchical view's
-folder tiles sit among the positions and the total count of a grid fetched by position.
+**Open:** how a hierarchical view's folder tiles sit among the positions and the total
+count of a grid fetched by position. The interaction model shows them before the items
+and counts them apart.
 
 ## Selection and bulk operations
 

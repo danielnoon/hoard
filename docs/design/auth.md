@@ -106,6 +106,18 @@ Pairing codes are single-use, short-lived, and consumed atomically.
 - A client shows what a code carries before using it: the library's name, the user and
   the role, which it asks the server for. Reading a code does not consume it, and
   neither does a server that cannot be reached ([interaction.md](interaction.md#pairing)).
+- A code is 128 random bits written as 32 lowercase hex characters; the server keeps
+  only its BLAKE3 hash, as for tokens. Its link, which the QR code holds too, is
+  `hoard://pair?at=<base URL, percent-encoded>&code=<code>`, with the first address the
+  [network listener](server.md#listening) reports as `at`; a full URL leaves room for
+  an `https://` address later. Android opens an app from a link to a self-hosted server
+  only through a scheme of the app's own, and any installed app can claim such a
+  scheme; that is accepted because a code works once, for a short time, and its maker
+  learns which device used it (owner's choice, 2026-12-09).
+- An add-a-device code lasts 10 minutes and an invite 24 hours (owner's choice,
+  2026-12-09).
+- The command-line invite asks the running server over its local socket, as the owner,
+  and prints the link (owner's choice, 2026-12-09).
 
 ## Local trust and bootstrap
 

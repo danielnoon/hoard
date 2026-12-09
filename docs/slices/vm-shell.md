@@ -19,9 +19,9 @@ place and scroll position last shown per library in a per-device store.
 
 ## Acceptance checks
 
-- [ ] `cargo xtask check` passes, the Android step included (the new exports compile
+- [x] `cargo xtask check` passes, the Android step included (the new exports compile
   into the Kotlin bindings).
-- [ ] Core, against a real `hoard-server` (`tests/shell.rs`, through `tests/support`,
+- [x] Core, against a real `hoard-server` (`tests/shell.rs`, through `tests/support`,
   the bundled library over the local socket unless said otherwise):
   - watching gives, within a few seconds, a state with the library's name from the
     server's information, the user's name, the role `Admin`, every ability true, the
@@ -48,7 +48,7 @@ place and scroll position last shown per library in a per-device store.
   - stopping the server gives `Retrying`, and starting it again on the same socket
     gives `Connected` and the data read again;
   - the last listener to unwatch closes the event stream.
-- [ ] Core, the per-device store (unit tests on a scratch directory):
+- [x] Core, the per-device store (unit tests on a scratch directory):
   `keep_last_shown(place, position)` then a new `HoardCore` on the same directory gives
   the same `last_shown()` for that library, for each kind of `Place`; another library's
   is its own; `forget` removes the forgotten library's entry; a `kept.json` that does
@@ -196,6 +196,22 @@ mapping from capabilities; the core checking a collection's name before sending 
 Approved by the owner, 2026-12-09. Built: steps 1 to 5 (the store, the records, the
 model, `tests/shell.rs`, core.md). `cargo xtask check` passes, the Android step included.
 
+Orchestrator's check (finish-slice):
+
+1. Acceptance checks: shown by the orchestrator's own `cargo xtask check` run, every
+   step passed (strings, openapi, fmt, clippy, test, deny, android; slices skipped off
+   main): `tests/shell.rs` 10 passed, `kept::tests` 5 passed. For "Not verified": the
+   Inbox notices in the test are published by `Harness::add_item_announced`, standing
+   in for the upload that will make items (`ingest-commit`); a stream's closing is
+   counted at the core's client (`Counting`), not observed at the server; a device
+   revoked while its stream is open is not tested; no Kotlin test of the shell.
+2. Check command: passed (above).
+3. Scope: every changed file is the plan's; `tests/support` gains `pause`/`resume`,
+   `Counting` and `add_item_announced` for the tests.
+4. Documents: core.md compared; two edits to make with the review's fixes (a doubled
+   phrase in Listeners; a library with no token shows `Ended { DeviceRevoked }`).
+5. Review: running (Opus).
+
 ## Next step
 
-The orchestrator checks and reviews the slice.
+Sort the review's findings.

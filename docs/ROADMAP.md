@@ -183,7 +183,7 @@ each in its own session; how many run at once is the owner's call.
   client uploads in bounded chunks, resumes an interrupted upload and commits it. It is
   protocol code that holds nothing a screen shows; the queue around it is
   `vm-upload-queue`.
-- [ ] `vm-shell` (medium; after `collections`, `core-events`): what is true of the
+- [x] `vm-shell` (medium; after `collections`, `core-events`): what is true of the
   whole library: its name, what the user's role can do, the Inbox's count, the
   top-level collections, and the connection's state, a library that no longer accepts
   this device told from one that does not answer; the library's server version; the

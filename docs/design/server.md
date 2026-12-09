@@ -541,6 +541,17 @@ codebase against the specification. A finished upload is then committed into the
 library together with its instructions: tags, collections, and whether several uploads
 form one item.
 
+- The server speaks tus 1.0.0 with the **creation**, **termination** and
+  **expiration** extensions; not creation-with-upload, checksum or concatenation
+  (owner's choice, 2026-12-09). Several uploads become one item at the commit, not by
+  concatenation.
+- An unfinished upload is deleted 24 hours after its last bytes arrived (owner's
+  choice, 2026-12-09).
+- An upload states its length when it is made; deferred length is not offered. There
+  is no fixed cap: one longer than the free space on the library's disk at that moment
+  is refused with 413 (owner's choice, 2026-12-09; free space read with rustix's
+  `statvfs`).
+
 ## Ingest
 
 - Files arrive by upload from a client, or by URL.

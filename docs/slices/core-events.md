@@ -16,14 +16,14 @@ the events and the connection's state, and `hoard-dev events` shows them.
 
 ## Acceptance checks
 
-- [ ] `cargo xtask check` passes, the Android step included.
-- [ ] Parser unit tests: every test input is also fed split at every byte boundary and
+- [x] `cargo xtask check` passes, the Android step included.
+- [x] Parser unit tests: every test input is also fed split at every byte boundary and
   gives the same events; LF, CRLF and CR line ends; a leading BOM; comment lines (the
   keep-alive) give nothing; several `data:` lines join with `\n`; a field with no
   colon, and `data:x` with no space; `event:` and `retry:` lines ignored; an `id:`
   holding NUL ignored; a block with no `data` dispatches nothing but keeps its `id`;
   a final block not ended by a blank line is not dispatched.
-- [ ] Against scripted servers (`MemoryHttpClient` or `ScriptedServer` with
+- [x] Against scripted servers (`MemoryHttpClient` or `ScriptedServer` with
   `ReqwestHttpClient`, whichever the case needs), each shown by a test:
   - the stream's first request carries no `Last-Event-ID`; after the body ends, and
     after it is lost, the next request carries the ID of the last event received,
@@ -41,13 +41,13 @@ the events and the connection's state, and `hoard-dev events` shows them.
     missed, then live events;
   - dropping the `EventStream` releases the body: the server sees the connection close
     within two seconds, and the task ends.
-- [ ] Against a real `hoard-server` (`tests/events.rs`): a paired device's stream
+- [x] Against a real `hoard-server` (`tests/events.rs`): a paired device's stream
   receives `ItemsChanged` naming the item, its places and the device after
   `change_item`; revoking that device ends the stream with `Ended` carrying
   `Refused { code: Unauthenticated, .. }`.
-- [ ] `operations_cover_the_api.rs` passes with `events` moved from `NOT_HERE` to
+- [x] `operations_cover_the_api.rs` passes with `events` moved from `NOT_HERE` to
   `OPERATIONS`.
-- [ ] Observed by the orchestrator in the build container: `hoard-dev --server <at>
+- [x] Observed by the orchestrator in the build container: `hoard-dev --server <at>
   events` prints `Connected`, then one line per event while `item-change` runs from
   another shell, then `Retrying` when the server stops and `Connected` with the events
   resumed when it starts again on the same library.
@@ -170,9 +170,29 @@ By the owner, 2026-12-09, through the question tool, each the recommended option
 
 Approved by the owner, 2026-12-09. Built, 2026-12-09: parser, `ApiClient::events`,
 `hoard_core::events`, `Core::spawn`, `hoard-dev events`, the tests and the design files.
-`cargo xtask check` passes. Not yet observed: the `hoard-dev events` run against a
-restarted server (the orchestrator's check).
+
+finish-slice, 2026-12-09:
+1. Acceptance checks: all ticked. The orchestrator's `cargo xtask check` passed every
+   step, android included. The `hoard-dev events` run, in the build container over the
+   local socket of `hoard-server serve --local-only` on a scratch library with one item
+   inserted into its database by hand (nothing on main makes items yet): `connecting`,
+   `connected`; `items_changed` (places all, inbox; device 1) after `item-change
+   --inbox false`; the server stopped: `retrying` "the server ended the stream", then
+   twice "no connection" with waits of 966, 1754 and 4468 ms; restarted: `connected`,
+   `reset` (the last ID was the old start's), then `items_changed` (all, trash) after
+   `item-change --trashed true`.
+2. Check command: passed.
+3. Scope: every changed file is named by the plan. Departures accepted: tokio `sync`
+   unconditional (broadcast needs it); a fake platform client in the reconnect tests,
+   since `ScriptedServer` replays one script per path; the shared real-server start in
+   `tests/support`; a lagging subscriber is told of `Ended` before the held updates;
+   `SseEvent.id` is the last ID set, as the HTML standard has it.
+4. Documentation: core.md, server.md, dependencies.md match the code (one over-long
+   line in core.md rewrapped at close).
+5. Review: running (large model).
+
+Not verified: the 45-second idle limit over a real wait (tests inject the timeout).
 
 ## Next step
 
-The orchestrator checks and reviews the slice.
+Orchestrator: sort the review's findings, then close the slice.

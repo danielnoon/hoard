@@ -32,7 +32,8 @@ platform, and leaves rendering and navigation to each toolkit.
   How `hoard-api` types cross the bindings is settled by `vm-libraries`, the first slice
   that exports one (owner's choice, 2026-12-09). One method per operation of the
   OpenAPI document, except the tus uploads, which a later slice adds; the event stream
-  is `ApiClient::events`, read by `hoard_core::events`; a test fails when the document disagrees with `api::OPERATIONS` and `api::NOT_HERE`.
+  is `ApiClient::events`, read by `hoard_core::events`; a test fails when the document
+  disagrees with `api::OPERATIONS` and `api::NOT_HERE`.
   Every request has a 30-second limit and none is retried. A success is decoded as the
   operation's type; any other status is `ClientError::Refused` with the body's
   `ErrorCode` and message, or `unknown` and no message, the status kept, when the body

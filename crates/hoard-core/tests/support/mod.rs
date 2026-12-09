@@ -134,6 +134,32 @@ impl Harness {
         id
     }
 
+    /// Makes a finished upload of the owner's holding `bytes`, as the tus endpoints leave
+    /// one, and returns its ID.
+    pub async fn add_upload(&self, bytes: &[u8], metadata: &str) -> String {
+        use hoard_server::uploads::{UploadId, rows};
+        let id = UploadId::generate().unwrap();
+        self.state.uploads.create(&id).unwrap();
+        std::fs::write(self.state.uploads.path(&id), bytes).unwrap();
+        let (row_id, metadata, length) = (id.clone(), metadata.to_owned(), bytes.len() as i64);
+        self.state
+            .database
+            .write(move |tx| {
+                let owner = hoard_server::accounts::users::owner(tx)?;
+                rows::insert(
+                    tx,
+                    &row_id,
+                    owner.id,
+                    length,
+                    &metadata,
+                    hoard_server::accounts::now(),
+                )
+            })
+            .await
+            .expect("an upload row is made");
+        id.to_string()
+    }
+
     pub async fn stop(mut self) {
         self.stop.take().unwrap().send(()).unwrap();
         self.task.take().unwrap().await.unwrap().unwrap();

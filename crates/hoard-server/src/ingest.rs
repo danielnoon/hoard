@@ -338,10 +338,12 @@ fn apply(
             ..CollectionItemsChange::default()
         };
         // The item is out of the Trash by now, so triage does not come into it.
-        let done = collections::change_items(tx, *collection, &change, actor, false)
-            .map_err(|error| match error {
-                collections::Error::NotFound => Error::Invalid("no such collection".into()),
-                error => error.into(),
+        let done =
+            collections::change_items(tx, *collection, &change, actor, false).map_err(|error| {
+                match error {
+                    collections::Error::NotFound => Error::Invalid("no such collection".into()),
+                    error => error.into(),
+                }
             })?;
         changed |= !done.added.is_empty();
     }
@@ -368,7 +370,11 @@ mod tests {
             (Some("video/mp4"), None, Kind::Video),
             (Some("audio/flac"), Some("a.png"), Kind::Audio),
             // A type of another top level does not decide: the extension does.
-            (Some("application/octet-stream"), Some("a.WEBM"), Kind::Video),
+            (
+                Some("application/octet-stream"),
+                Some("a.WEBM"),
+                Kind::Video,
+            ),
             (Some("application/pdf"), Some("a.pdf"), Kind::Other),
             (None, Some("holiday.JPEG"), Kind::Image),
             (None, Some("a.tiff"), Kind::Image),
@@ -379,7 +385,11 @@ mod tests {
             (None, Some(".png"), Kind::Image),
             (None, None, Kind::Other),
         ] {
-            assert_eq!(kind_of(file_type, file_name), kind, "{file_type:?} {file_name:?}");
+            assert_eq!(
+                kind_of(file_type, file_name),
+                kind,
+                "{file_type:?} {file_name:?}"
+            );
         }
     }
 
@@ -455,7 +465,12 @@ mod tests {
     fn the_check_refuses_an_unknown_tag_and_an_unknown_or_smart_collection() {
         let connection = new_database();
         assert!(matches!(
-            check(&connection, &[TagChoice::Id(hoard_api::TagId(99))], &[], true),
+            check(
+                &connection,
+                &[TagChoice::Id(hoard_api::TagId(99))],
+                &[],
+                true
+            ),
             Err(Error::Tags(tags::Error::Invalid(_)))
         ));
         assert!(matches!(
@@ -499,6 +514,9 @@ mod tests {
         assert_eq!(chosen, first, "a visible trashed one before a hidden one");
         items::set_sensitive(&tx, first, true, SEES).unwrap();
         assert_eq!(matching(&tx, &blob, BLIND).unwrap(), Match::Hidden);
-        assert_eq!(matching(&tx, &BlobId::of(&[9]), BLIND).unwrap(), Match::None);
+        assert_eq!(
+            matching(&tx, &BlobId::of(&[9]), BLIND).unwrap(),
+            Match::None
+        );
     }
 }

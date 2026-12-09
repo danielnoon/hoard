@@ -168,8 +168,7 @@ where
 }
 
 fn base64(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] =
-        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut text = String::new();
     for chunk in bytes.chunks(3) {
         let n = chunk
@@ -271,16 +270,25 @@ async fn the_kind_comes_from_the_type_then_the_extension_then_other() {
     let server = TestServer::start().await;
     let owner = Client::owner(&server);
     for (metadata, kind) in [
-        (vec![("filetype", "video/mp4"), ("filename", "x.png")], "video"),
+        (
+            vec![("filetype", "video/mp4"), ("filename", "x.png")],
+            "video",
+        ),
         (vec![("filetype", "audio/flac")], "audio"),
         (vec![("filename", "clip.MKV")], "video"),
         (vec![("filename", "notes.txt")], "other"),
         (vec![], "other"),
     ] {
-        let upload = owner.upload(format!("{metadata:?}").as_bytes(), &metadata).await;
+        let upload = owner
+            .upload(format!("{metadata:?}").as_bytes(), &metadata)
+            .await;
         let reply = owner.commit(json!({"uploads": [upload]})).await;
         assert_eq!(reply.status, 201, "{reply:?}");
-        assert_eq!(owner.item(&id_of(&reply)).await["kind"], kind, "{metadata:?}");
+        assert_eq!(
+            owner.item(&id_of(&reply)).await["kind"],
+            kind,
+            "{metadata:?}"
+        );
     }
 }
 
@@ -566,11 +574,27 @@ async fn a_commit_is_refused_without_consuming_anything() {
     let upload = owner.upload(b"mine", &[]).await;
     let other = owner.upload(b"also mine", &[]).await;
 
-    error(&nobody.commit(json!({"uploads": [upload]})).await, 401, "unauthenticated");
-    error(&viewer.commit(json!({"uploads": [upload]})).await, 403, "forbidden");
+    error(
+        &nobody.commit(json!({"uploads": [upload]})).await,
+        401,
+        "unauthenticated",
+    );
+    error(
+        &viewer.commit(json!({"uploads": [upload]})).await,
+        403,
+        "forbidden",
+    );
     // Not the caller's, not an ID, not there.
-    error(&editor.commit(json!({"uploads": [upload]})).await, 404, "not_found");
-    error(&owner.commit(json!({"uploads": ["nope"]})).await, 404, "not_found");
+    error(
+        &editor.commit(json!({"uploads": [upload]})).await,
+        404,
+        "not_found",
+    );
+    error(
+        &owner.commit(json!({"uploads": ["nope"]})).await,
+        404,
+        "not_found",
+    );
     error(
         &owner.commit(json!({"uploads": ["0".repeat(32)]})).await,
         404,
@@ -578,12 +602,18 @@ async fn a_commit_is_refused_without_consuming_anything() {
     );
     // One bad upload among good ones takes none.
     error(
-        &owner.commit(json!({"uploads": [upload, "0".repeat(32)]})).await,
+        &owner
+            .commit(json!({"uploads": [upload, "0".repeat(32)]}))
+            .await,
         404,
         "not_found",
     );
     // An empty list, a repeat, a field it does not know.
-    error(&owner.commit(json!({"uploads": []})).await, 400, "invalid_request");
+    error(
+        &owner.commit(json!({"uploads": []})).await,
+        400,
+        "invalid_request",
+    );
     error(
         &owner.commit(json!({"uploads": [upload, upload]})).await,
         400,
@@ -623,9 +653,7 @@ async fn each_change_is_told_to_the_event_streams() {
     let owner = Client::owner(&server);
     let device = owner.get("/api/me").await.json()["device"]["id"].clone();
     let mut stream = server.events(None).await;
-    let changed = |id: &str, places: &[&str]| {
-        json!({"type": "items_changed", "items": [id], "places": places, "device": device})
-    };
+    let changed = |id: &str, places: &[&str]| json!({"type": "items_changed", "items": [id], "places": places, "device": device});
 
     let item = added(&owner, b"watched").await;
     assert_eq!(stream.data().await, changed(&item, &["all", "inbox"]));
@@ -653,9 +681,15 @@ async fn each_change_is_told_to_the_event_streams() {
         )
         .await;
     assert_eq!(trashed.status, 204);
-    assert_eq!(stream.data().await, changed(&item, &["all", "inbox", "trash"]));
+    assert_eq!(
+        stream.data().await,
+        changed(&item, &["all", "inbox", "trash"])
+    );
     let upload = owner.upload(b"watched", &[]).await;
     let reply = owner.commit(json!({"uploads": [upload]})).await;
     assert_eq!(outcome(&reply), "restored");
-    assert_eq!(stream.data().await, changed(&item, &["all", "inbox", "trash"]));
+    assert_eq!(
+        stream.data().await,
+        changed(&item, &["all", "inbox", "trash"])
+    );
 }

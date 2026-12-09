@@ -32,7 +32,6 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <a href="#map">The whole of v1</a>
 <a href="#gnome">GNOME</a>
 <a href="#android">Android</a>
-<a href="#options">Options put to the owner</a>
 </nav>
 <h2 id="map">The whole of v1</h2>
 <section><h3>Map: the GNOME app, every area of v1<small>map/gnome.html</small></h3>
@@ -336,221 +335,163 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <h2 id="android">Android</h2>
 <section class="phone"><h3>Android: pairing with a library<small>android/pairing.html</small></h3>
 <div class="pic"><img src="android/pairing.png" alt="Android: pairing with a library" loading="lazy"></div>
-<ol><li>First run, and "Pair with Another Library" later. The camera permission is asked for when this is tapped, not before.</li>
+<ol><li>First run. The camera is asked for when Scan a code is tapped, not before.</li>
   <li>For a link received as text. A pairing link tapped in another app opens Hoard and goes straight to checking it.</li>
-  <li>The scanner reads the code as soon as it is in view; there is no shutter button.</li>
-  <li>Close returns to the first screen. If the camera permission is refused, this screen says so and offers Paste a Link and the system settings.</li>
-  <li>What the code says, before anything is used up: the library's name and address, and who this phone will be. The app has asked the library for this, so if the address is on the local network, Android's own local-network prompt came up before this screen.</li>
-  <li>The name this phone will have in the library's device list, filled in with its model.</li>
-  <li>Pair uses the code. On success the app goes straight to the library.</li></ol>
+  <li>The scanner reads the code as soon as it is in view. Close returns to the first screen; the other button is the torch, present when the phone has one.</li>
+  <li>The library is asked what the code is for, without using it. When its address is on the local network and Hoard may not reach that yet, Android's prompt appears here (the next picture).</li>
+  <li>One field. Paste fills it from the clipboard, which Android announces with its own toast. Continue is available once the text is a pairing link; anything else says “This isn’t a Hoard pairing link” under the field.</li>
+  <li>What the code says: the library's name and address, and who this phone will be.</li>
+  <li>The name this phone will have among the library's devices, filled in with its model.</li>
+  <li>Pair uses the code, shows progress in the button, and opens the library at All.</li>
+  <li>An invite makes a new user with the name and role its maker chose, and pairs this phone as their first device.</li>
+  <li>From 600 dp wide the pairing screens keep their column and the rest of the window is empty.</li></ol>
+</section>
+<section class="phone"><h3>Android: the two permissions pairing can need<small>android/pairing-permissions.html</small></h3>
+<div class="pic"><img src="android/pairing-permissions.png" alt="Android: the two permissions pairing can need" loading="lazy"></div>
+<ol><li>When the address in the code is on the local network and Hoard does not hold Android's permission for it, Android's own prompt comes up over the scanner while the code is checked. Its wording is Android's (drawn from memory here). Someone who reaches the library over Tailscale never sees it.</li>
+  <li>Refused: the app says what is missing, in place of a timeout. Allow shows Android's prompt again.</li>
+  <li>After a second refusal Android no longer shows its prompt, so the button reads Open settings and opens Hoard's page in Android's settings. Returning with the permission granted carries on with the code.</li>
+  <li>The camera is asked for when Scan a code is tapped. Refused, the scanner says so; Allow camera asks again and reads Open settings once Android no longer asks. Paste a link instead is always there.</li></ol>
 </section>
 <section class="phone"><h3>Android: when pairing does not work<small>android/pairing-errors.html</small></h3>
 <div class="pic"><img src="android/pairing-errors.png" alt="Android: when pairing does not work" loading="lazy"></div>
-<ol><li>A code that was used, has expired, or is not a Hoard pairing code. Nothing was paired.</li>
-  <li>No answer from the address in the code, when the app asks the library what the code carries. The code is not used up by this, so Try Again can succeed.</li>
-  <li>The address is local and the local-network permission is missing: Android makes this look like a timeout, so the app checks the permission to tell the two apart.</li></ol>
+<ol><li>A code that was used, has expired (“It has expired. A code works for a short time.”) or is not Hoard's (“This isn’t a Hoard pairing code”). Nothing was paired.</li>
+  <li>No answer from the address in the code. The code is not used up, so Try again can succeed. When the address is local and the permission is missing, the page of the permissions picture is shown in place of this one.</li>
+  <li>The library speaks a newer version than this app, or an older one (“Home library needs updating”, “It runs an older version of Hoard than this app works with”).</li>
+  <li>An invite whose name someone took since it was made. The invite stays unused.</li>
+  <li>A device name the library refuses is said under the field, and the code stays unused. Pair is unavailable while the field is empty.</li>
+  <li>A code for a library this phone is already paired with: the page says that pairing again replaces the pairing it has.</li></ol>
 </section>
-<section class="phone"><h3>Android: the library, All<small>android/library.html</small></h3>
-<div class="pic"><img src="android/library.png" alt="Android: the library, All" loading="lazy"></div>
-<ol><li>Search, always at the top of the four top-level places. Tapping it opens the full-screen search.</li>
-  <li>You and this library: which library this is, switching to another, pairing with one more, settings.</li>
-  <li>A scroll handle appears while scrolling and can be dragged through the whole library; while dragged it shows where it is.</li>
-  <li>The places every library has, one tap apart. Each keeps where it was. Tapping the one you are in goes to its top level, and there scrolls to the top.</li>
-  <li>A tap opens the item. Pulling down at the top reloads the place. Pictures are shown whole inside their squares, as in the GNOME app.</li></ol>
+<section class="phone"><h3>Android: the library<small>android/library.html</small></h3>
+<div class="pic"><img src="android/library.png" alt="Android: the library" loading="lazy"></div>
+<ol><li>Search, at the top of All, Inbox, Collections and Tags. A tap opens search.</li>
+  <li>View options: the order and the tile size. Present on All and the Inbox, which have a grid of their own.</li>
+  <li>The account: your initial in the library being shown. It opens the account sheet.</li>
+  <li>The Inbox carries its count as a badge while it holds anything.</li>
+  <li>The four places. Each keeps where it was when another is chosen. Tapping the one already shown goes to its top level, and there scrolls to the top.</li>
+  <li>Scrolling down slides the search bar away; scrolling up at any point brings it back. The navigation bar stays.</li>
+  <li>The scroll handle appears while scrolling. Dragged, it shows where it is: the month for an order by date, the first letter for an order by title, nothing for the other orders.</li>
+  <li>From 600 dp wide, the phone on its side included, the navigation rail replaces the bar. The search bar is at most 720 dp wide, in the middle.</li>
+  <li>The same in a larger window.</li>
+  <li>The grid fills the width; tiles keep to the size chosen in view options and columns are added.</li></ol>
 </section>
 <section class="phone"><h3>Android: you and your libraries<small>android/account.html</small></h3>
 <div class="pic"><img src="android/account.png" alt="Android: you and your libraries" loading="lazy"></div>
-<ol><li>Who you are in the library being shown, and the name of this device there.</li>
-  <li>The libraries this phone is paired with; the one being shown is ticked. A tap switches, and the app opens that library where it was left.</li>
-  <li>Starts pairing, as on first run.</li>
-  <li>Settings: this device's name, forgetting a library, and from M4 showing sensitive items on this device (when an admin has allowed it), the Trash, devices and administration.</li></ol>
+<ol><li>Who you are in the library being shown, your role there, and what this phone is called there. A role the app does not know is left out.</li>
+  <li>The libraries this phone is paired with, each with its address; the one being shown is ticked. A tap switches: the sheet closes and that library opens where it was left.</li>
+  <li>Pair with another library.</li>
+  <li>Settings and About Hoard are screens of their own; back returns to where the sheet was opened.</li>
+  <li>The first pairing screen with a close button. The new library is shown as soon as it is paired.</li>
+  <li>From 600 dp wide the same list is a card under the avatar, with no dimming. A tap outside it, Escape or back closes it.</li></ol>
 </section>
-<section class="phone"><h3>Android: collections, and inside one<small>android/collections.html</small></h3>
-<div class="pic"><img src="android/collections.png" alt="Android: collections, and inside one" loading="lazy"></div>
-<ol><li>Collections shows the top-level collections; Tags shows the top-level tags the same way.</li>
-  <li>Back goes up one level, as the system back gesture does. The bar names this place and the one above it.</li>
-  <li>Search here starts inside this place; sort and tile size are in the menu beside it.</li>
-  <li>What is inside comes first, as folder tiles.</li>
-  <li>Then the items directly in this collection.</li>
-  <li>When the library changes while this grid is scrolled down, nothing moves; this appears instead, and a tap reloads the place and goes to the top.</li></ol>
+<section class="phone"><h3>Android: the four tile sizes<small>android/tile-sizes.html</small></h3>
+<div class="pic"><img src="android/tile-sizes.png" alt="Android: the four tile sizes" loading="lazy"></div>
+<ol><li>Each size is the most a tile's side may measure: the grid adds a column whenever tiles would grow past it. A phone held upright (412 dp) shows 5, 4, 3 or 2 across; the same phone on its side shows 9, 7, 5 or 4 beside the rail; a 1000 dp window 10, 8, 6 or 4.</li></ol>
 </section>
-<section class="phone"><h3>Android: search<small>android/search.html</small></h3>
-<div class="pic"><img src="android/search.png" alt="Android: search" loading="lazy"></div>
-<ol><li>The query, as text, in the same language as on the desktop. The search opens over the whole screen with the keyboard up; back closes it.</li>
-  <li>Scope, shown when the search was opened inside a place: that place and everything beneath it, or the whole library.</li>
-  <li>Suggestions for the word at the cursor: tags by name or alias, and field names where one fits. A tap completes the word. With nothing typed, this list is the recent searches.</li>
-  <li>Submitting shows the results as a flat grid under the query. Tapping the query edits it again; back or the clear button returns to where the search started.</li>
-  <li>Scope stays changeable on the results.</li>
-  <li>Sort order.</li>
-  <li>A mistake in the query is underlined, with its reason beneath. While a query is wrong, the last good result stays on screen.</li>
-  <li>A search that matches nothing (drawn here in the same phone to save space; the two do not appear together).</li></ol>
-</section>
-<section class="phone"><h3>Android: the grid when there is nothing, or trouble<small>android/grid-states.html</small></h3>
-<div class="pic"><img src="android/grid-states.png" alt="Android: the grid when there is nothing, or trouble" loading="lazy"></div>
-<ol><li>Loading: the grid takes its length from the item count as soon as that is known and shows empty tiles, which fill in as thumbnails arrive, the ones on screen first.</li>
-  <li>The connection dropped while browsing: what is already on screen stays, with a banner until the library answers again. The app keeps trying by itself.</li>
-  <li>Opening the app when the library cannot be reached. The round button in the search bar still leads to the other paired libraries.</li>
-  <li>An empty library. In M2 the phone cannot add files, so it says where they come from. An empty collection, tag or Inbox says so in its own words.</li></ol>
-</section>
-<section class="phone"><h3>Android: viewing an image, and its details<small>android/viewer-image.html</small></h3>
-<div class="pic"><img src="android/viewer-image.png" alt="Android: viewing an image, and its details" loading="lazy"></div>
-<ol><li>Back to the grid, scrolled to this item. The system back gesture and swiping the picture down do the same.</li>
-  <li>Details. Swiping up on the picture opens them too.</li>
-  <li>Swipe left or right for the next or previous item, through the whole result. Pinch or double-tap to zoom, drag to pan. One tap hides or shows the bars.</li>
-  <li>The picture runs edge to edge under the system bars.</li>
-  <li>Details are a sheet over the picture: title and description, tags, collections, fields, files. Dragging it down, or back, closes it. Swiping the picture sideways still changes item, and the sheet stays open.</li>
-  <li>A tap on a tag or a collection goes to that place. In M2 the sheet only shows; editing arrives with M4.</li></ol>
-</section>
-<section class="phone"><h3>Android: playing a video and a sound<small>android/viewer-media.html</small></h3>
-<div class="pic"><img src="android/viewer-media.png" alt="Android: playing a video and a sound" loading="lazy"></div>
-<ol><li>Play and pause. A video starts playing when it is opened. A tap on the picture shows or hides every control; they hide by themselves while playing.</li>
-  <li>Back and forward ten seconds; a double tap on the left or right half of the picture does the same.</li>
-  <li>Seek by dragging.</li>
-  <li>The menu holds subtitles (when the item has any), playback speed and audio track. Turning the phone turns the video; nothing is locked.</li>
-  <li>A sound shows its cover attachment when it has one, otherwise this placeholder, with its title and description.</li>
-  <li>The same controls. A sound keeps playing with the screen off or the app in the background, as long as its viewer is still the open screen, and stops when the viewer moves on or closes.</li></ol>
-</section>
-<section class="phone"><h3>Android: the viewer while loading, or when it cannot show an item<small>android/viewer-states.html</small></h3>
-<div class="pic"><img src="android/viewer-states.png" alt="Android: the viewer while loading, or when it cannot show an item" loading="lazy"></div>
-<ol><li>Opening: the grid's thumbnail grows into place at once and the full picture or first frame replaces it; a progress ring appears over it only after a second of waiting.</li>
-  <li>A file this phone cannot decode; the screen names the format. Swiping to the next item still works. A file of no first-class kind shows its icon, name and size here.</li>
-  <li>A file that failed to load, with one button to try again.</li></ol>
-</section>
-<h2 id="options">Options put to the owner</h2>
-<section class="phone"><h3>Round 1, Android: navigation in a wide window<small>options/r1-android-nav-wide.html</small></h3>
-<div class="pic"><img src="options/r1-android-nav-wide.png" alt="Round 1, Android: navigation in a wide window" loading="lazy"></div>
-<ol><li>A: All, Inbox, Collections and Tags move to a rail down the side once the window is 600 dp wide or more. The grid keeps the full height.</li>
-  <li>The search bar stays at the top of the content, at most 720 dp wide, with the account avatar in it as on the phone.</li>
-  <li>B: the same bar as on the phone, stretched. Nothing moves when the window widens, and the grid loses 64 dp of height at every size.</li></ol>
-</section>
-<section class="phone"><h3>Round 1, Android: the phone on its side<small>options/r1-android-nav-side.html</small></h3>
-<div class="pic"><img src="options/r1-android-nav-side.png" alt="Round 1, Android: the phone on its side" loading="lazy"></div>
-<ol><li>A: the rail takes width, which a phone on its side has plenty of. Two and a half rows of tiles show, seven across.</li>
-  <li>B: the bar takes 64 dp of the 412 dp the phone has on its side. With the search bar above it, two rows of smaller tiles show, eight across.</li></ol>
-</section>
-<section class="phone"><h3>Round 1, Android: tile sizes<small>options/r1-android-tiles.html</small></h3>
-<div class="pic"><img src="options/r1-android-tiles.png" alt="Round 1, Android: tile sizes" loading="lazy"></div>
-<ol><li>Each size is the most a tile's side may measure, as in the GNOME app: the grid adds a column whenever tiles would grow past it. A phone held upright (412 dp) shows 5, 4, 3 or 2 across; the same phone on its side shows 9, 7, 5 or 4 beside the rail; a 1000 dp window 10, 8, 6 or 4.</li></ol>
-</section>
-<section class="phone"><h3>Round 1, Android: details in a wide window<small>options/r1-android-details-wide.html</small></h3>
-<div class="pic"><img src="options/r1-android-details-wide.png" alt="Round 1, Android: details in a wide window" loading="lazy"></div>
-<ol><li>A: from 840 dp the details are a pane at the end, 360 dp wide, and stay open from item to item as on the desktop. Under 840 dp they are the sheet of the phone.</li>
-  <li>The picture is fitted into what is left, and swiping still changes item.</li>
-  <li>B: the phone's sheet, which Material keeps to 640 dp wide. It covers the lower part of the picture at every size.</li></ol>
-</section>
-<section class="phone"><h3>Round 2, Android: the local-network prompt<small>options/r2-android-localnet.html</small></h3>
-<div class="pic"><img src="options/r2-android-localnet.png" alt="Round 2, Android: the local-network prompt" loading="lazy"></div>
-<ol><li>A: when the scanned address is on the local network and Hoard does not hold the permission yet, Android's own prompt comes up over the scanner while the code is checked. One step; the wording of the prompt is Android's and cannot be changed (it is drawn here from memory, not read).</li>
-  <li>B: a screen of Hoard's own first says why the prompt is coming. One more tap for everyone on a local network, the first time.</li>
-  <li>Refused, in A or B: the app says what is missing. Allow shows Android's prompt again while Android still offers it; after a second refusal Android no longer does, and the button reads Open settings. Someone who reaches the library over Tailscale never sees any of this.</li></ol>
-</section>
-<section class="phone"><h3>Round 2, Android: pairing as it would be<small>options/r2-android-pairing.html</small></h3>
-<div class="pic"><img src="options/r2-android-pairing.png" alt="Round 2, Android: pairing as it would be" loading="lazy"></div>
-<ol><li>First run, and Pair with another library later. The camera is asked for when Scan a code is tapped, not before.</li>
-  <li>For a link received as text. A pairing link tapped in another app opens Hoard and goes straight to checking it.</li>
-  <li>The scanner reads the code as soon as it is in view. Close returns to the start; the other button is the torch.</li>
-  <li>Camera refused: the scanner says so. Allow camera asks again while Android still shows its prompt, and reads Open settings once it no longer does. Paste a link instead is always there.</li>
-  <li>A screen with one field. Paste fills it from the clipboard, which Android announces with its own toast. Continue is available once the text is a pairing link; anything else says “This isn’t a Hoard pairing link” under the field.</li>
-  <li>What the code says, asked of the library before anything is used up: the library’s name and address, and who this phone will be.</li>
-  <li>The name this phone will have among the library’s devices, filled in with its model. A name the library refuses is said under the field.</li>
-  <li>Pair uses the code, shows progress on the button, and opens the library at All.</li>
-  <li>An invite makes a new user with the name and role its maker chose, and pairs this phone as their first device.</li></ol>
-</section>
-<section class="phone"><h3>Round 2, Android: when getting in does not work<small>options/r2-android-trouble.html</small></h3>
-<div class="pic"><img src="options/r2-android-trouble.png" alt="Round 2, Android: when getting in does not work" loading="lazy"></div>
-<ol><li>A code that was used, has expired (“It has expired. A code works for a short time.”) or is not Hoard’s (“This isn’t a Hoard pairing code”). Nothing was paired.</li>
-  <li>No answer from the address in the code. The code is not used up, so Try again can succeed. When the address is local and the permission is missing, the screen of the local-network picture is shown in its place.</li>
-  <li>The library speaks a newer version than this app, or an older one (“Home library needs updating”, “It runs an older version of Hoard than this app works with”).</li>
-  <li>An invite whose name someone took since it was made. The invite stays unused.</li>
-  <li>Opening the app when the library no longer accepts this phone, because it was removed from the library’s devices. Pair again opens the scanner; Forget this library removes it from this phone. The avatar still leads to the other libraries.</li>
-  <li>Opening the app when the library does not answer, as in the interaction model. The app keeps trying by itself.</li></ol>
-</section>
-<section class="phone"><h3>Round 3, Android: the library and a place<small>options/r3-android-library.html</small></h3>
-<div class="pic"><img src="options/r3-android-library.png" alt="Round 3, Android: the library and a place" loading="lazy"></div>
-<ol><li>Search, at the top of All, Inbox, Collections and Tags. The bar slides away as the grid is scrolled down and returns as soon as it is scrolled up.</li>
-  <li>View options (order and tile size) sit in the search bar beside the avatar on All and the Inbox, which have a grid of their own.</li>
-  <li>The scroll handle appears while scrolling. Dragged, it shows where it is: the month for an order by date, the first letter for an order by title, and nothing for a random or a collection's own order.</li>
-  <li>The Inbox carries its count as a badge while it holds anything.</li>
-  <li>Collections and Tags show their top level as folder tiles, three across on a phone whatever the tile size, each with its name and how many items are in and beneath it.</li>
-  <li>Inside a place the bar names it, with its parent beneath. Back goes up one level.</li>
+<section class="phone"><h3>Android: collections and tags<small>android/collections.html</small></h3>
+<div class="pic"><img src="android/collections.png" alt="Android: collections and tags" loading="lazy"></div>
+<ol><li>Collections shows its top level as folder tiles, three across on a phone whatever the tile size, each with its name and how many items are in and beneath it. A smart collection has its own icon.</li>
+  <li>A tap opens one. There are no view options here: folder tiles have one order, by name.</li>
+  <li>Tags is the same, with the top-level tags.</li>
+  <li>Inside a place the bar names it, with its parent beneath. Back goes up one level. The bar slides away on scrolling down as the search bar does.</li>
   <li>Search here starts inside this place; view options are beside it.</li>
   <li>Folder tiles first, then the items directly here.</li>
   <li>New items: shown when another device changed this place while it is scrolled down. A tap reloads it and goes to the top.</li>
-  <li>From 600 dp the rail replaces the bar. Folder tiles and items add columns; nothing else moves.</li></ol>
+  <li>From 600 dp the rail replaces the bar. Folder tiles keep to 160 dp at most and items to the chosen tile size; both add columns.</li></ol>
 </section>
-<section class="phone"><h3>Round 3, Android: view options<small>options/r3-android-viewoptions.html</small></h3>
-<div class="pic"><img src="options/r3-android-viewoptions.png" alt="Round 3, Android: view options" loading="lazy"></div>
-<ol><li>A: the orders this place offers, one chosen. A regular collection adds Collection order and starts on it.</li>
-  <li>The direction, worded for the field: Newest first and Oldest first for a date, A to Z and Z to A for a title. Random has Shuffle again in its place; Collection order has nothing here.</li>
-  <li>Tile size: four steps, kept for the app on this phone and not per place. The grid behind changes at once and the sheet stays until it is swiped away.</li>
-  <li>B: the same choices as a menu hanging from the button. No scrim and nothing to swipe away, but fourteen rows that reach most of the way down a phone, and it closes at each choice.</li></ol>
+<section class="phone"><h3>Android: search<small>android/search.html</small></h3>
+<div class="pic"><img src="android/search.png" alt="Android: search" loading="lazy"></div>
+<ol><li>Tapping the search bar, or the search button inside a place, opens search over the whole screen with the keyboard up. Back closes it; the cross empties the field.</li>
+  <li>Scope chips, when search was opened inside a place: it starts inside that place.</li>
+  <li>Suggestions for the word being typed: tags, with how many items carry each, where it sits, and the other name that matched. A tap completes the word. Keys and values are suggested the same way.</li>
+  <li>With nothing typed, the last ten searches on this phone. A tap runs one again; Clear forgets them.</li>
+  <li>Submitting shows the results as a flat grid under the query. Tapping the query edits it again; back returns to where the search started. The navigation bar is not shown.</li>
+  <li>The scope can still be changed, and the count is under it.</li>
+  <li>The order of the results; a tap opens view options.</li>
+  <li>A mistake is underlined where it is, with its reason in place of the suggestions. The keyboard's search key does nothing until it is fixed. A query that is only unfinished is not marked.</li>
+  <li>No matches inside a place offers the same search everywhere. Everywhere with no matches says “Nothing in the library matches this search”.</li>
+  <li>Wide: the bar opens into a panel under itself, 720 dp wide at most, and the grid stays behind. Results appear in the same screen with the rail still shown.</li></ol>
 </section>
-<section class="phone"><h3>Round 3, Android: search<small>options/r3-android-search.html</small></h3>
-<div class="pic"><img src="options/r3-android-search.png" alt="Round 3, Android: search" loading="lazy"></div>
-<ol><li>Tapping the search bar, or the search button inside a place, opens search over the whole screen with the keyboard up. Back closes it.</li>
-  <li>Scope, shown when the search was opened inside a place: that place and everything beneath it, or everywhere.</li>
-  <li>Suggestions for the word at the cursor: tags by name or alias, and field names where one fits, with how many items carry a tag. A tap completes the word and keeps the keyboard up.</li>
-  <li>With nothing typed the list is the last ten searches on this phone. A tap runs one again; Clear forgets them all.</li>
-  <li>The keyboard's search key shows the results as a flat grid under the query. A tap on the query edits it again; the cross or back returns to where the search started. The navigation bar is not shown under results.</li>
-  <li>Scope stays changeable on the results, and the count sits under it.</li>
-  <li>The order in force; a tap opens view options.</li>
-  <li>A mistake is underlined as it is typed and its reason takes the place of the suggestions. The search key does nothing until it is fixed, and the last results stay as they were.</li>
-  <li>No matches in a place offers the whole library.</li>
-  <li>From 600 dp wide and 480 dp high, search opens as a panel hanging from the bar, the same list inside it. A phone on its side is too short for that and keeps the full screen.</li></ol>
+<section class="phone"><h3>Android: a grid while loading, empty or in trouble<small>android/grid-states.html</small></h3>
+<div class="pic"><img src="android/grid-states.png" alt="Android: a grid while loading, empty or in trouble" loading="lazy"></div>
+<ol><li>Loading: the grid takes its length from the item count as soon as that is known and shows empty tiles, which fill in as thumbnails arrive, the ones on screen first. A progress ring appears only when the count itself takes more than a second.</li>
+  <li>The connection dropped while browsing: what is on screen stays, under a banner until the library answers again. The app keeps trying by itself.</li>
+  <li>Opening the app when the library cannot be reached. The avatar still leads to the other paired libraries. When the address is local and Android's permission is missing, the page of the permissions picture is shown in place of this one.</li>
+  <li>Opening the app when the library no longer accepts this phone. Pair again opens the scanner; Forget this library removes it from this phone.</li>
+  <li>An empty library. In M2 the phone cannot add files, so it says where they come from.</li>
+  <li>An empty Inbox.</li>
+  <li>An empty collection. A smart one says “Nothing matches this collection’s search”; a tag nothing carries, “Nothing is tagged sketch yet”; no tags at all, “Tags appear here once items have them”; no collections, “Collections made on a computer appear here”.</li>
+  <li>A place that could not be loaded, with the reason in a sentence, and Try again when trying again can help.</li>
+  <li>Pulling down at the top reloads the place. When that fails the grid stays as it was and a message says so.</li></ol>
 </section>
-<section class="phone"><h3>Round 4, Android: a picture, its bars and its details<small>options/r4-android-viewer.html</small></h3>
-<div class="pic"><img src="options/r4-android-viewer.png" alt="Round 4, Android: a picture, its bars and its details" loading="lazy"></div>
+<section class="phone"><h3>Android: view options<small>android/view-options.html</small></h3>
+<div class="pic"><img src="android/view-options.png" alt="Android: view options" loading="lazy"></div>
+<ol><li>The orders this place offers, one chosen. Choosing one reloads the grid from its top; the sheet stays until it is swiped away or back is used.</li>
+  <li>The direction, worded for the field: Newest first and Oldest first for a date, A to Z and Z to A for a title, Highest first and Lowest first for a rating, Largest first and Smallest first for a size.</li>
+  <li>Tile size: four steps, kept for the app on this phone and not per place. The grid behind changes at once.</li>
+  <li>A regular collection adds Collection order and starts on it. It has no direction.</li>
+  <li>Random has Shuffle again in place of a direction.</li>
+  <li>From 600 dp wide the contents are a card under the view options button, with no dimming. A tap outside it, Escape or back closes it.</li></ol>
+</section>
+<section class="phone"><h3>Android: a picture in the viewer<small>android/viewer-image.html</small></h3>
+<div class="pic"><img src="android/viewer-image.png" alt="Android: a picture in the viewer" loading="lazy"></div>
 <ol><li>Back to the grid, scrolled to this item. The back gesture does the same, and so does swiping the picture down: it follows the finger and shrinks back into its tile.</li>
   <li>The title, or the file's name, and the position in the grid it was opened from.</li>
   <li>Details. Swiping up on the picture opens them too.</li>
   <li>The item's menu: Open in another app. A video or a sound adds its own choices above it.</li>
   <li>Swipe sideways for the next or previous item. The bars stay until a tap hides them.</li>
-  <li>A: a tap hides everything: the title bar and Android's status bar and gesture bar. Another tap, or a swipe in from an edge, brings them back.</li>
-  <li>B: a tap hides only Hoard's title bar. The clock, the battery and the gesture bar stay over the picture.</li>
-  <li>Pinch to zoom, from fitting the screen up to four times the picture's full size. A double tap goes to full size at that point (twice the fit for a small picture) and back. Zoomed in, a drag only pans: it does not change item, close the viewer or open the details. The next item starts fitted.</li>
-  <li>The details open half way, as a sheet that does not dim or block the picture: swiping it sideways still changes item and the sheet stays.</li>
-  <li>The picture is fitted into what is left above the sheet.</li>
-  <li>The same sections as on the desktop: title and description, tags, collections, fields, file. A section with nothing in it is left out. A chip goes to that tag or collection; back from there returns here.</li>
-  <li>Pulled up, the sheet stops under the status bar and scrolls. Dragging it down, back, or the details button closes it. Whether it is open is remembered from item to item and from one visit to the next.</li>
-  <li>On its side the picture has the full height, and swiping still changes item. A phone too narrow for the pane (under 840 dp on its side) opens the sheet straight to its full height.</li>
-  <li>The pane has no bar of its own: the details button in the title bar opens and closes it.</li></ol>
+  <li>A tap hides everything: the title bar and Android's status bar and gesture bar. Another tap, or a swipe in from an edge, brings them back.</li>
+  <li>Pinch to zoom, from fitting the screen up to four times the picture's full size. A double tap goes to full size at that point (twice the fit for a small picture) and back. Zoomed in, a drag only pans: it does not change item, close the viewer or open the details. The next item starts fitted.</li></ol>
 </section>
-<section class="phone"><h3>Round 4, Android: a video and a sound<small>options/r4-android-playing.html</small></h3>
-<div class="pic"><img src="options/r4-android-playing.png" alt="Round 4, Android: a video and a sound" loading="lazy"></div>
+<section class="phone"><h3>Android: an item&#x27;s details<small>android/viewer-details.html</small></h3>
+<div class="pic"><img src="android/viewer-details.png" alt="Android: an item&#x27;s details" loading="lazy"></div>
+<ol><li>The details open half way, as a sheet that does not dim or block the picture: swiping the picture sideways still changes item and the sheet stays.</li>
+  <li>The picture is fitted into what is left above the sheet.</li>
+  <li>The same sections as on the desktop: title and description, tags, collections, fields, file. A section with nothing in it is left out. A chip goes to that tag or collection; back from there returns here. Nothing here can be edited in M2.</li>
+  <li>Pulled up, the sheet stops under the status bar and scrolls. Dragging it down, back, or the details button closes it. Whether it is open is remembered from item to item and from one visit to the next.</li>
+  <li>From 840 dp wide the details are a pane at the end, 360 dp wide, and the picture is fitted beside it. A phone narrower than that on its side opens the sheet straight to its full height.</li>
+  <li>The pane has no bar of its own: the details button in the title bar opens and closes it.</li>
+  <li>With a mouse or a trackpad, previous and next buttons appear at the sides while the pointer moves, and hide with the bars. The left and right arrow keys do the same at any time.</li>
+  <li>The pane scrolls by itself. In a window it is closed in, the picture takes the whole width.</li></ol>
+</section>
+<section class="phone"><h3>Android: a video and a sound<small>android/viewer-media.html</small></h3>
+<div class="pic"><img src="android/viewer-media.png" alt="Android: a video and a sound" loading="lazy"></div>
 <ol><li>A video starts playing, with its sound, when its item is opened. Play and pause.</li>
   <li>Ten seconds back and forward. A double tap on the left or right half of the picture does the same.</li>
   <li>Seek by dragging. The times are what has played and the whole length.</li>
-  <li>A tap on the picture shows or hides the title bar and the controls together. While it plays they hide by themselves after three seconds; paused, they stay.</li>
-  <li>Swiping sideways, down and up works as on a picture. A video does not zoom in M2. The screen stays on while a video plays.</li>
+  <li>Turn: turns the video onto its side, or upright again, without turning the phone. It holds until it is pressed again or the viewer moves to another item. Absent on a sound, and in a window Android does not let an app turn.</li>
+  <li>A tap on the picture shows or hides the title bar and the controls together, and Android's bars with them. While it plays they hide by themselves after three seconds; paused, they stay. Swiping sideways, down and up works as on a picture. A video does not zoom in M2. The screen stays on while a video plays.</li>
   <li>The menu shows what is chosen now. Subtitles is there when the video has any, Audio track when it has more than one.</li>
   <li>Repeat: off in a new install and remembered. With it off, a video or a sound stops at its end and the play button starts it again.</li>
   <li>Open in another app, as on a picture. Volume is the phone's own buttons; there is no slider on screen.</li>
   <li>Choosing a row with an arrow shows its choices in the same menu. Speed is for this item only.</li>
   <li>A sound shows its cover when it has one, otherwise this placeholder, with its title and description. Its bar and controls do not hide.</li>
-  <li>The same controls and the same menu, without Subtitles.</li>
-  <li>A sound keeps playing with the screen off or Hoard in the background, as long as its viewer is still the open screen. Android then shows its media controls here and on the lock screen: the title, the library's name, the cover, play and pause, ten seconds back and forward, and the seek bar.</li>
+  <li>The same controls and the same menu, without Subtitles and without Turn.</li>
+  <li>A sound, and a video's sound, keep playing with the screen off or Hoard in the background, as long as the viewer is still the open screen. Android then shows its media controls here and on the lock screen: the title, the library's name, the cover or the video's thumbnail, play and pause, ten seconds back and forward, and the seek bar.</li>
   <li>A tap on it returns to the viewer. It goes when the viewer moves to another item or closes. Unplugging headphones pauses; a call pauses and playing resumes after it.</li>
-  <li>Turning the phone turns the video: nothing is locked either way, and Android's own turn button appears when its auto-rotate is off.</li>
+  <li>Turning the phone turns the video too: nothing is locked either way until Turn is used.</li>
   <li>The controls keep their places. The title bar and controls hide as upright.</li></ol>
 </section>
-<section class="phone"><h3>Round 5, Android: you and your libraries<small>options/r5-android-account.html</small></h3>
-<div class="pic"><img src="options/r5-android-account.png" alt="Round 5, Android: you and your libraries" loading="lazy"></div>
-<ol><li>Who you are in the library being shown, your role there, and what this phone is called there. A role the app does not know is left out.</li>
-  <li>The libraries this phone is paired with; the one being shown is ticked. A tap switches: the sheet closes and that library opens where it was left.</li>
-  <li>Pair with another library starts pairing as on first run, with a close button. The new library is shown as soon as it is paired.</li>
-  <li>Settings and About are screens of their own; back returns to where the sheet was opened.</li>
-  <li>Settings in M2 is the libraries, one group each: its address and who you are there. M4 adds what an admin needs and showing sensitive items.</li>
+<section class="phone"><h3>Android: the viewer while waiting, or when it cannot show an item<small>android/viewer-states.html</small></h3>
+<div class="pic"><img src="android/viewer-states.png" alt="Android: the viewer while waiting, or when it cannot show an item" loading="lazy"></div>
+<ol><li>Opening: the grid's thumbnail grows into place at once and the full picture or the first frame replaces it. A progress ring appears over it only after a second of waiting, and again whenever a playing video has to wait for the library.</li>
+  <li>A file this phone cannot decode: the page names the format. “Can’t show this image” and “Can’t play this sound” are the other two. Swiping to the next item still works, as in every state here.</li>
+  <li>A file of no kind Hoard shows: its name, its kind and size.</li>
+  <li>A file that failed to load, with the reason in a sentence and one button to try again.</li>
+  <li>An item deleted from another device while it was open. Next item, or Back to the grid when there is none.</li></ol>
+</section>
+<section class="phone"><h3>Android: Settings and About<small>android/settings.html</small></h3>
+<div class="pic"><img src="android/settings.png" alt="Android: Settings and About" loading="lazy"></div>
+<ol><li>Settings in M2 is the paired libraries, one group each: its address and who you are there. From 600 dp wide the screen is a column 600 dp wide in the middle.</li>
   <li>This phone's name in that library. A tap changes it.</li>
   <li>Forget this library, for each one, so a library that no longer answers can be forgotten without switching to it.</li>
-  <li>The name is saved to the library, so the library has to be reachable. A name another of your devices has is refused in place: “Another of your devices is called that”.</li>
-  <li>Forgetting unpairs this phone and tells the library when it can be reached. If it cannot, a message says the phone still appears in the library's device list until an admin removes it. Forgetting the library being shown switches to another; forgetting the last returns to the first pairing screen.</li>
+  <li>The name is saved to the library, so the library has to be reachable: Save shows progress, and a failure is said under the field (“Home library did not answer”). A name the library refuses is said there too.</li>
+  <li>Forgetting unpairs this phone and tells the library when it can be reached. Forgetting the library being shown switches to the next; forgetting the last one returns to the first pairing screen.</li>
+  <li>When the library could not be told, a message says the phone stays in its device list.</li>
   <li>The app's version.</li>
-  <li>The version of the library being shown, since pairing and loading can fail on a mismatch.</li>
-  <li>The website and the issue tracker open in the browser. Copy details copies both versions and the phone's model and Android version, for a report.</li>
-  <li>Hoard's licence, and the licences of what it is built with.</li>
-  <li>The first pairing screen with a close button in place of nothing. Pairing with a library already listed replaces that pairing, and the confirmation page says so.</li>
-  <li>A: one component at every width, as view options. It rises from the bottom, far from the avatar that opened it.</li>
-  <li>B: from 600 dp wide the same contents hang under the avatar, where the pointer already is. A second component for the same list.</li></ol>
+  <li>The version of the library being shown, when it answers.</li>
+  <li>Website and Report a problem open in the browser. Copy details copies both versions, the phone's model and its Android version, for a report.</li>
+  <li>Hoard's licence, and the licences of what it is built with.</li></ol>
 </section>
 </main>
 </body>

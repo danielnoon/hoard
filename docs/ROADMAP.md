@@ -64,12 +64,13 @@ else changes in this list.
 - [x] `design-interaction-model` (large): the interaction model both apps share is
   approved: every area of v1 and how the user moves between them, laid out coarsely;
   in detail, the flows M2 builds; and the format of the mockups and where they are kept.
-- [ ] `design-gnome` (large; after `design-interaction-model`): the basic GNOME app's
-  screens and flows are approved, with mockups, search and Share with Other Devices
-  among them ([decision 0024](decisions/0024-gnome-m2-gains-search-and-sharing.md)).
-  Takes issue #18 as input.
-- [ ] `design-android` (large; after `design-interaction-model`): the basic Android
-  app's screens and flows are approved, with mockups. Takes issue #14 as input.
+- [ ] `design-gnome` (extra large; after `design-interaction-model`): the basic GNOME
+  app's screens and flows are approved, with mockups, search and Share with Other
+  Devices among them
+  ([decision 0024](decisions/0024-gnome-m2-gains-search-and-sharing.md)). Takes issue
+  #18 as input.
+- [ ] `design-android` (extra large; after `design-interaction-model`): the basic
+  Android app's screens and flows are approved, with mockups. Takes issue #14 as input.
 
 ### Server
 

@@ -57,20 +57,23 @@ Size the model to the **hardest decision** in the work. Length and volume do not
 
 | Size | For |
 |---|---|
-| Large | Design sessions; pivots; slices whose difficulty is judgement or subtle correctness (data model, parser, auth, protocols, concurrency) |
+| Extra large | Design sessions; pivots |
+| Large | Slices whose difficulty is judgement or subtle correctness (data model, parser, auth, protocols, concurrency) |
 | Medium | Implementation that follows an approved plan and established patterns; research and summarising documentation |
 | Small | Mechanical work: renames, regenerating files, pruning; file search and exploration |
 
-As of 2026-12-08 the models are, smallest first: Haiku, Sonnet, Opus, Fable. Large is
-Fable. Medium is Opus for a slice's session and Sonnet for a subagent. Small is Haiku.
+As of 2026-12-08 the models are, smallest first: Haiku, Sonnet, Opus, Fable. Extra
+large is Fable. Large is Opus. Medium is Opus for a slice's session and Sonnet for a
+subagent. Small is Haiku.
 
 - **Slices:** the slice file's `Model` line names a size and the hardest decision that
   sets it, starting from the size the roadmap proposes. The owner approves it with the
   plan and chooses the model for the session that implements the slice. Each session
   that works on the slice adds the model it ran on to that line.
-- **Subagents:** size each by the table, through the subagent tool's model option. An
-  independent review runs on a model at least as large as the largest recorded on the
-  slice's `Model` line.
+- **Subagents:** size each by the table, through the subagent tool's model option.
+- **Reviews:** the independent review of a large or extra-large slice, or of a pivot's
+  pull request, runs on the extra-large model; of a medium or small slice, on the large
+  model. The slice's size sets it, whatever models its sessions ran on.
 - **Harder than sized for:** after two failed attempts at the same problem, put that one
   question, with the context it needs, to a subagent on a larger model and continue with
   its answer. When the answer is a design decision, it goes to the owner as the

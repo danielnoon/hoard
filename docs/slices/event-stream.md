@@ -236,14 +236,14 @@ Owner's answers, 2026-12-09, written into server.md and auth.md in this commit:
 
 ## State
 
-Approved by the owner, 2026-12-09. Built: the `hoard-api` event types with serde tests;
-the hub `hoard_server::events` with its unit tests; `accounts::devices::principal`;
-`items::State`, `items::state` and `State::places`; the endpoint `api/events.rs`; the
-PATCH notice; `accounts_changed` from the account endpoints; `Server` wiring (the hub in
-`AppState`, job forwarding, `stop` when stopping); the integration tests in
-`tests/events.rs`; `openapi.json` regenerated. `cargo xtask check` passes.
+Approved by the owner, 2026-12-09. Built and documented: the `hoard-api` event types
+with serde tests; the hub `hoard_server::events` with its unit tests;
+`accounts::devices::principal`; `items::State`, `items::state` and `State::places`; the
+endpoint `api/events.rs`; the PATCH notice; `accounts_changed` from the account
+endpoints; `Server` wiring; the integration tests in `tests/events.rs`; `openapi.json`;
+server.md, auth.md, interaction.md, core.md and dependencies.md. `cargo xtask check`
+passes.
 
 ## Next step
 
-Implementer: bring server.md, auth.md, interaction.md, core.md and dependencies.md to
-what was built, run the check, and report.
+Orchestrator: check and review the slice (`finish-slice`).

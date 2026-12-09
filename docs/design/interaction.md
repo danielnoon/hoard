@@ -656,7 +656,7 @@ The view-model slices on the [roadmap](../ROADMAP.md#core) are cut from this fil
 | `query-parser` | An error carries the span of text it is about and a typed reason, which each app puts into words from the strings catalog. An unfinished query (a quote not closed, a key with no value yet) is told apart from a wrong one |
 | `derivatives` | A grid thumbnail is the whole picture, cut to 2:1 from its middle when it is longer than that. The viewer enlarges it while the file loads |
 | `ingest-commit` | An add names a collection as well as tags; a tag it names that does not exist yet is made with the commit; a duplicate reports the existing item's id and applies the add's tags and collections to it |
-| `event-stream` | Change notices are enough to tell whether a given grid may have changed, to update an item on screen in place, and to tell a change this device made from another's |
+| `event-stream` | Change notices are enough to tell whether a given grid may have changed, to update an item on screen in place, and to tell a change this device made from another's: built as `items_changed` in [server.md](server.md#events), naming the items, the places they were in before or are in after, and the device that made the change |
 
 ## Findings that bear on this
 

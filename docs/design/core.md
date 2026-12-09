@@ -176,6 +176,8 @@ and cancellation on 2026-12-08
   `timeouts.idle` while it waits. Bytes that arrived while the core was not reading are
   returned at once. A quiet event stream therefore lives as long as the server's
   keep-alives arrive within `idle`; the slice that reads the stream picks the numbers.
+  The server sends a keep-alive comment after 15 seconds with nothing else to send
+  ([server.md](server.md#events)), so `idle` for the event stream is set above that.
 - Connecting is limited to 10 seconds on both platforms, inside the call's own limit.
   A connect that times out is `Timeout`.
 

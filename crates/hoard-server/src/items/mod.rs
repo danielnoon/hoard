@@ -5,7 +5,7 @@
 
 use std::fmt;
 
-use hoard_api::{AttachmentRole, ErrorCode, ItemId, Kind};
+use hoard_api::{AttachmentRole, ErrorCode, ItemId, Kind, Place};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 
 use crate::accounts::now;
@@ -476,10 +476,42 @@ pub fn restore(tx: &Transaction<'_>, id: ItemId, actor: Actor) -> Result<(), Err
     )
 }
 
-struct State {
-    inbox: bool,
-    sensitive: bool,
-    trashed_at: Option<i64>,
+/// What decides which places an item is in and who sees it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct State {
+    pub inbox: bool,
+    pub sensitive: bool,
+    /// When it went to the Trash; `None` if it is not there.
+    pub trashed_at: Option<i64>,
+}
+
+impl State {
+    /// The places an item in this state is in: All when it is not trashed, the Inbox too
+    /// when it is in it, the Trash when it is trashed.
+    pub fn places(&self) -> Vec<Place> {
+        match (self.trashed_at, self.inbox) {
+            (Some(_), _) => vec![Place::Trash],
+            (None, true) => vec![Place::All, Place::Inbox],
+            (None, false) => vec![Place::All],
+        }
+    }
+}
+
+/// The state of the item with `id`, if there is one the actor sees.
+pub fn state(connection: &Connection, id: ItemId, actor: Actor) -> rusqlite::Result<Option<State>> {
+    connection
+        .query_row(
+            "SELECT inbox, sensitive, trashed_at FROM items WHERE id = ?1 AND (?2 OR NOT sensitive)",
+            params![id.as_bytes().as_slice(), actor.sees_sensitive],
+            |row| {
+                Ok(State {
+                    inbox: row.get(0)?,
+                    sensitive: row.get(1)?,
+                    trashed_at: row.get(2)?,
+                })
+            },
+        )
+        .optional()
 }
 
 /// Sets one column (`assignment`, taking `value` as `?2`) and `changed_*`, if `differs`
@@ -492,25 +524,11 @@ fn change(
     assignment: &str,
     value: rusqlite::types::Value,
 ) -> Result<(), Error> {
-    let key = id.as_bytes().as_slice();
-    let state = tx
-        .query_row(
-            "SELECT inbox, sensitive, trashed_at FROM items WHERE id = ?1 AND (?2 OR NOT sensitive)",
-            params![key, actor.sees_sensitive],
-            |row| {
-                Ok(State {
-                    inbox: row.get(0)?,
-                    sensitive: row.get(1)?,
-                    trashed_at: row.get(2)?,
-                })
-            },
-        )
-        .optional()?
-        .ok_or(Error::NotFound)?;
+    let state = state(tx, id, actor)?.ok_or(Error::NotFound)?;
     if differs(&state) {
         tx.execute(
             &format!("UPDATE items SET {assignment}changed_at = ?3, changed_by = ?4 WHERE id = ?1"),
-            params![key, value, now(), actor.user],
+            params![id.as_bytes().as_slice(), value, now(), actor.user],
         )?;
     }
     Ok(())
@@ -780,6 +798,42 @@ mod tests {
         let item = find(&connection, id, SEEING).unwrap().unwrap();
         assert_eq!(item.trashed_at, None);
         assert!(item.changed_at > 5);
+    }
+
+    #[test]
+    fn an_items_state_says_which_places_it_is_in() {
+        let state = |inbox, trashed_at| State {
+            inbox,
+            sensitive: false,
+            trashed_at,
+        };
+        assert_eq!(state(false, None).places(), vec![Place::All]);
+        assert_eq!(state(true, None).places(), vec![Place::All, Place::Inbox]);
+        assert_eq!(state(true, Some(5)).places(), vec![Place::Trash]);
+        assert_eq!(state(false, Some(5)).places(), vec![Place::Trash]);
+    }
+
+    #[test]
+    fn an_items_state_is_read_through_the_sensitive_filter() {
+        let mut connection = new_database();
+        let id = made(&mut connection, &one_page());
+        assert_eq!(
+            state(&connection, id, OWNER).unwrap(),
+            Some(State {
+                inbox: true,
+                sensitive: false,
+                trashed_at: None,
+            })
+        );
+        let tx = connection.transaction().unwrap();
+        set_sensitive(&tx, id, true, OWNER).unwrap();
+        trash(&tx, id, SEEING).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(state(&connection, id, OWNER).unwrap(), None);
+        let seen = state(&connection, id, SEEING).unwrap().unwrap();
+        assert!(seen.sensitive && seen.trashed_at.is_some());
+        let none = ItemId::new_v7(1, [0; 10]);
+        assert_eq!(state(&connection, none, SEEING).unwrap(), None);
     }
 
     #[test]

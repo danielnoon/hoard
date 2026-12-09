@@ -1,0 +1,347 @@
+//! The event stream over HTTP: who may hold one, what it carries and to whom, resuming,
+//! and what ends it.
+
+mod support;
+
+use std::time::{Duration, Instant};
+
+use hoard_api::{ItemId, Place, Role};
+use hoard_server::events::{BUFFER, Events, ItemsChange};
+use hyper::Method;
+use serde_json::{Value, json};
+use support::{EventStream, ItemSpec, Paired, TestServer};
+
+/// Long enough for an event that is coming to have arrived.
+const SETTLE: Duration = Duration::from_millis(200);
+
+fn item_path(id: ItemId) -> String {
+    format!("/api/items/{id}")
+}
+
+/// A change to items as the stream carries it.
+fn changed(id: ItemId, places: &[&str], device: Option<i64>) -> Value {
+    json!({"type": "items_changed", "items": [id.to_string()], "places": places, "device": device})
+}
+
+/// Publishes a notice straight through the hub, as a later slice's change would.
+fn notice(server: &TestServer, id: ItemId, hidden: bool) {
+    server.hub().items_changed(ItemsChange {
+        items: vec![id],
+        places: vec![Place::All],
+        device: None,
+        hidden,
+    });
+}
+
+fn the_notice(id: ItemId) -> Value {
+    changed(id, &["all"], None)
+}
+
+/// Lets `paired` see sensitive items: the grant, then the opt-in on their device.
+async fn let_see_sensitive(server: &TestServer, paired: &Paired) {
+    let path = format!("/api/users/{}", paired.user.id);
+    let reply = server
+        .send(Method::PATCH, &path, json!({"sensitive_granted": true}))
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    show_sensitive(server, paired, true).await;
+}
+
+async fn show_sensitive(server: &TestServer, paired: &Paired, shows: bool) {
+    let reply = server
+        .device(paired)
+        .send(
+            Method::PATCH,
+            "/api/me/device",
+            Some(json!({"shows_sensitive": shows})),
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+}
+
+async fn patch(server: &TestServer, by: &Paired, id: ItemId, body: Value) {
+    let reply = server
+        .device(by)
+        .send(Method::PATCH, &item_path(id), Some(body))
+        .await;
+    assert_eq!(reply.status, 204, "{reply:?}");
+}
+
+#[tokio::test]
+async fn the_stream_needs_view_and_is_an_event_stream() {
+    let server = TestServer::start().await;
+    let owner = server.events(None).await;
+    assert_eq!(owner.status, 200);
+    assert_eq!(
+        owner.headers.get("content-type").unwrap(),
+        "text/event-stream"
+    );
+    let viewer = server.pair("Viewer", Role::Viewer).await;
+    let stream = server.device(&viewer).events(None).await;
+    assert_eq!(stream.status, 200);
+    let refused = server.network(None).get("/api/events").await;
+    assert_eq!(refused.status, 401, "{refused:?}");
+    assert_eq!(refused.json()["code"], "unauthenticated");
+}
+
+#[tokio::test]
+async fn a_change_reaches_every_stream_with_the_device_that_made_it() {
+    let server = TestServer::start().await;
+    let editor = server.pair("Editor", Role::Editor).await;
+    let viewer = server.pair("Viewer", Role::Viewer).await;
+    let id = server.add_item(ItemSpec::default()).await;
+    let mut owner = server.events(None).await;
+    let mut watching = server.device(&viewer).events(None).await;
+    let mut editing = server.device(&editor).events(None).await;
+
+    patch(&server, &editor, id, json!({"inbox": false})).await;
+    let expected = changed(id, &["all", "inbox"], Some(editor.device.id));
+    for stream in [&mut owner, &mut watching, &mut editing] {
+        assert_eq!(stream.data().await, expected);
+    }
+
+    // A change that changes nothing sends nothing: the next notice is the trash's.
+    patch(
+        &server,
+        &editor,
+        id,
+        json!({"inbox": false, "trashed": false}),
+    )
+    .await;
+    let reply = server
+        .send(Method::PATCH, &item_path(id), json!({"trashed": true}))
+        .await;
+    assert_eq!(reply.status, 204, "{reply:?}");
+    let local = server.get("/api/me").await.json()["device"]["id"].clone();
+    let expected = changed(id, &["all", "trash"], local.as_i64());
+    for stream in [&mut owner, &mut watching, &mut editing] {
+        assert_eq!(stream.data().await, expected);
+    }
+    // Restored and put back in the Inbox at once: from the Trash to All and the Inbox.
+    patch(
+        &server,
+        &editor,
+        id,
+        json!({"inbox": true, "trashed": false}),
+    )
+    .await;
+    assert_eq!(
+        owner.data().await,
+        changed(id, &["all", "inbox", "trash"], Some(editor.device.id))
+    );
+    owner.quiet_for(SETTLE).await;
+}
+
+#[tokio::test]
+async fn a_notice_about_a_sensitive_item_reaches_only_those_who_see_it_unless_it_was_marked() {
+    let server = TestServer::start().await;
+    let seeing = server.pair("Sees", Role::Editor).await;
+    let_see_sensitive(&server, &seeing).await;
+    let other = server.pair("Other", Role::Editor).await;
+    let hidden = server.add_item(ItemSpec::default().sensitive()).await;
+    let plain = server.add_item(ItemSpec::default()).await;
+    let mut sees = server.device(&seeing).events(None).await;
+    let mut does_not = server.device(&other).events(None).await;
+    let by = Some(seeing.device.id);
+
+    patch(&server, &seeing, hidden, json!({"inbox": false})).await;
+    patch(&server, &seeing, plain, json!({"inbox": false})).await;
+    assert_eq!(sees.data().await, changed(hidden, &["all", "inbox"], by));
+    assert_eq!(sees.data().await, changed(plain, &["all", "inbox"], by));
+    assert_eq!(does_not.data().await, changed(plain, &["all", "inbox"], by));
+
+    // Marked sensitive, and un-marked: everyone hears of it.
+    patch(&server, &seeing, plain, json!({"sensitive": true})).await;
+    patch(&server, &seeing, hidden, json!({"sensitive": false})).await;
+    for stream in [&mut sees, &mut does_not] {
+        assert_eq!(stream.data().await, changed(plain, &["all"], by));
+        assert_eq!(stream.data().await, changed(hidden, &["all"], by));
+    }
+    does_not.quiet_for(SETTLE).await;
+}
+
+#[tokio::test]
+async fn a_resume_gets_what_it_missed_and_may_see_then_live_events() {
+    let server = TestServer::start().await;
+    let viewer = server.pair("Viewer", Role::Viewer).await;
+    let ids: Vec<ItemId> = vec![
+        server.add_item(ItemSpec::titled("a")).await,
+        server.add_item(ItemSpec::titled("b")).await,
+        server.add_item(ItemSpec::titled("c")).await,
+    ];
+    let mut first = server.device(&viewer).events(None).await;
+    notice(&server, ids[0], false);
+    notice(&server, ids[1], true);
+    notice(&server, ids[2], false);
+    let seen = first.next().await.unwrap();
+    assert_eq!(seen.data, the_notice(ids[0]));
+    let third = first.next().await.unwrap();
+    assert_eq!(third.data, the_notice(ids[2]));
+    let (instance, sequence) = seen.id.rsplit_once('-').unwrap();
+    assert_eq!(
+        third.id,
+        format!("{instance}-{}", sequence.parse::<u64>().unwrap() + 2)
+    );
+    drop(first);
+
+    let mut resumed = server.device(&viewer).events(Some(&seen.id)).await;
+    assert_eq!(resumed.next().await.unwrap(), third);
+    notice(&server, ids[1], false);
+    let live = resumed.next().await.unwrap();
+    assert_eq!(live.data, the_notice(ids[1]));
+    resumed.quiet_for(SETTLE).await;
+
+    // Over the socket too.
+    let mut owner = server.events(Some(&third.id)).await;
+    assert_eq!(owner.next().await.unwrap(), live);
+    owner.quiet_for(SETTLE).await;
+}
+
+/// Reads a reset, then a live notice, and returns the reset's ID.
+async fn reset_then_live(server: &TestServer, stream: &mut EventStream, id: ItemId) -> String {
+    let reset = stream.next().await.unwrap();
+    assert_eq!(reset.data, json!({"type": "reset"}));
+    notice(server, id, false);
+    assert_eq!(stream.data().await, the_notice(id));
+    stream.quiet_for(SETTLE).await;
+    reset.id
+}
+
+#[tokio::test]
+async fn a_resume_that_cannot_be_served_gets_a_reset_first() {
+    let server = TestServer::start().await;
+    let id = server.add_item(ItemSpec::default()).await;
+    let mut first = server.events(None).await;
+    notice(&server, id, false);
+    let seen = first.next().await.unwrap();
+    let (instance, _) = seen.id.rsplit_once('-').unwrap();
+
+    let mut another_start = server.events(Some("0123456789abcdef-1")).await;
+    reset_then_live(&server, &mut another_start, id).await;
+    let mut nonsense = server.events(Some("yesterday")).await;
+    reset_then_live(&server, &mut nonsense, id).await;
+
+    for _ in 0..BUFFER {
+        notice(&server, id, false);
+    }
+    let mut too_old = server.events(Some(&seen.id)).await;
+    let reset = reset_then_live(&server, &mut too_old, id).await;
+    // A reset carries the ID of the latest event it covers, so resuming from it misses
+    // nothing after.
+    let latest = 3 + BUFFER;
+    assert_eq!(reset, format!("{instance}-{latest}"));
+    let mut again = server.events(Some(&reset)).await;
+    let replayed = again.next().await.unwrap();
+    assert_eq!(replayed.id, format!("{instance}-{}", latest + 1));
+    assert_eq!(replayed.data, the_notice(id));
+    again.quiet_for(SETTLE).await;
+}
+
+#[tokio::test]
+async fn revoking_the_device_or_removing_its_user_ends_the_stream() {
+    let server = TestServer::start().await;
+    let sam = server.pair("Sam", Role::Viewer).await;
+    let tablet = server.pair_another(&sam.user, "Tablet").await;
+    let laptop = server.pair_another(&sam.user, "Laptop").await;
+    let mut phone = server.device(&sam).events(None).await;
+    let mut on_tablet = server.device(&tablet).events(None).await;
+    let mut on_laptop = server.device(&laptop).events(None).await;
+    // Each stream is running, past its first look at who holds it.
+    let id = server.add_item(ItemSpec::default()).await;
+    notice(&server, id, false);
+    for stream in [&mut phone, &mut on_tablet, &mut on_laptop] {
+        assert_eq!(stream.data().await, the_notice(id));
+    }
+
+    let path = format!("/api/users/{}/devices/{}", sam.user.id, sam.device.id);
+    assert_eq!(server.request(Method::DELETE, &path).await.status, 204);
+    phone.ends().await;
+
+    let own = format!("/api/devices/{}", tablet.device.id);
+    let reply = server
+        .device(&tablet)
+        .send(Method::DELETE, &own, None)
+        .await;
+    assert_eq!(reply.status, 204, "{reply:?}");
+    on_tablet.ends().await;
+
+    // The laptop's stream was told of both, and goes on.
+    notice(&server, id, false);
+    assert_eq!(on_laptop.data().await, the_notice(id));
+
+    let user = format!("/api/users/{}", sam.user.id);
+    assert_eq!(server.request(Method::DELETE, &user).await.status, 204);
+    on_laptop.ends().await;
+}
+
+#[tokio::test]
+async fn the_sensitive_switches_apply_to_the_next_notice() {
+    let server = TestServer::start().await;
+    let sam = server.pair("Sam", Role::Viewer).await;
+    let hidden = server.add_item(ItemSpec::default().sensitive()).await;
+    let plain = server.add_item(ItemSpec::default()).await;
+    let mut stream = server.device(&sam).events(None).await;
+
+    notice(&server, hidden, true);
+    notice(&server, plain, false);
+    assert_eq!(stream.data().await, the_notice(plain));
+
+    let_see_sensitive(&server, &sam).await;
+    notice(&server, hidden, true);
+    assert_eq!(stream.data().await, the_notice(hidden));
+
+    // The admin withdraws the grant.
+    let path = format!("/api/users/{}", sam.user.id);
+    let reply = server
+        .send(Method::PATCH, &path, json!({"sensitive_granted": false}))
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    notice(&server, hidden, true);
+    notice(&server, plain, false);
+    assert_eq!(stream.data().await, the_notice(plain));
+
+    // Granted again, and turned off on the device.
+    let reply = server
+        .send(Method::PATCH, &path, json!({"sensitive_granted": true}))
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    notice(&server, hidden, true);
+    assert_eq!(stream.data().await, the_notice(hidden));
+    show_sensitive(&server, &sam, false).await;
+    notice(&server, hidden, true);
+    notice(&server, plain, false);
+    assert_eq!(stream.data().await, the_notice(plain));
+}
+
+#[tokio::test]
+async fn a_quiet_stream_carries_a_keep_alive_comment() {
+    let server = TestServer::with_events(Events::with_keep_alive(Duration::from_millis(100))).await;
+    let mut stream = server.events(None).await;
+    let started = Instant::now();
+    for _ in 0..2 {
+        let block = stream.next_block().await.unwrap();
+        assert!(
+            block.lines().all(|line| line.starts_with(':')),
+            "not a comment: {block:?}"
+        );
+    }
+    assert!(started.elapsed() >= Duration::from_millis(200));
+    assert_eq!(Events::new().keep_alive(), Duration::from_secs(15));
+}
+
+#[tokio::test]
+async fn stopping_ends_open_streams_at_once() {
+    let server = TestServer::start().await;
+    let mut stream = server.events(None).await;
+    let viewer = server.pair("Viewer", Role::Viewer).await;
+    let mut network = server.device(&viewer).events(None).await;
+    let started = Instant::now();
+    server.stop().await;
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "stopping took {:?}",
+        started.elapsed()
+    );
+    stream.ends().await;
+    network.ends().await;
+}

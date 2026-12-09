@@ -24,6 +24,7 @@ use std::time::Duration;
 use api::AppState;
 use blobs::BlobStore;
 use db::{Database, OpenError};
+use events::Events;
 use jobs::{Jobs, Runner};
 use library::{Identity, Library, LibraryError};
 use local_endpoint::{EndpointError, LocalListener};
@@ -49,6 +50,7 @@ pub struct Server {
     // answering or its connections still open.
     listener: LocalListener,
     blobs: BlobStore,
+    events: Events,
     jobs: Runner,
     database: Database,
     identity: Identity,
@@ -92,6 +94,7 @@ impl Server {
         Ok(Server {
             listener,
             blobs,
+            events: Events::new(),
             jobs,
             database,
             identity,
@@ -112,12 +115,18 @@ impl Server {
         self.listener.path()
     }
 
+    /// Replaces the server's event hub; for tests that want another keep-alive.
+    pub fn with_events(self, events: Events) -> Server {
+        Server { events, ..self }
+    }
+
     /// What the server's handlers share. For tests, which drive the router in process
     /// and add users and devices directly; nothing else calls it.
     pub fn state(&self) -> AppState {
         AppState {
             database: self.database.clone(),
             blobs: self.blobs.clone(),
+            events: self.events.clone(),
         }
     }
 
@@ -137,15 +146,18 @@ impl Server {
         let Server {
             listener,
             blobs,
+            events,
             jobs,
             database,
             identity: _,
             library,
         } = self;
         let jobs = jobs.start();
+        let forwarding = events.forward_jobs(jobs.subscribe());
         let router = api::router(AppState {
             database: database.clone(),
             blobs,
+            events: events.clone(),
         });
         let (stopping, stopped) = tokio::sync::watch::channel(false);
         let stopping = std::sync::Arc::new(stopping);
@@ -155,9 +167,12 @@ impl Server {
         )
         .with_graceful_shutdown({
             let stopping = stopping.clone();
+            let events = events.clone();
             async move {
                 shutdown.await;
                 stopping.send_replace(true);
+                // Open event streams end now, so they do not hold the drain.
+                events.stop();
             }
         });
         // The jobs stop alongside the requests, with the same deadline.
@@ -187,6 +202,7 @@ impl Server {
         };
         // Also when serving failed without being told to stop.
         stopping.send_replace(true);
+        events.stop();
         match jobs_stopped.await {
             Ok(Ok(())) => {}
             // They are queued again at the next start.
@@ -195,6 +211,7 @@ impl Server {
             }
             Err(error) => std::panic::resume_unwind(error.into_panic()),
         }
+        forwarding.abort();
         served?;
         // `serve`, and with it the socket, is gone by here. Requests dropped at the
         // deadline may still hold the router, and the database with it, so it is closed

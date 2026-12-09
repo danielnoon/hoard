@@ -218,7 +218,10 @@ impl Events {
             return None;
         }
         let sequence: u64 = sequence.parse().ok()?;
-        let oldest = ring.events.front().map_or(ring.latest + 1, |event| event.sequence);
+        let oldest = ring
+            .events
+            .front()
+            .map_or(ring.latest + 1, |event| event.sequence);
         if sequence > ring.latest || sequence + 1 < oldest {
             return None;
         }
@@ -248,7 +251,10 @@ impl Events {
 
     fn ring(&self) -> std::sync::MutexGuard<'_, Ring> {
         // Nothing panics while holding it, and a ring is whole between statements.
-        self.inner.ring.lock().unwrap_or_else(PoisonError::into_inner)
+        self.inner
+            .ring
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -608,7 +614,10 @@ mod tests {
     fn every_job_happening_is_carried() {
         use jobs::Happened;
         for (happened, carried) in [
-            (Happened::Started { attempt: 2 }, JobHappened::Started { attempt: 2 }),
+            (
+                Happened::Started { attempt: 2 },
+                JobHappened::Started { attempt: 2 },
+            ),
             (
                 Happened::Progress { done: 1, total: 2 },
                 JobHappened::Progress { done: 1, total: 2 },
@@ -644,7 +653,10 @@ mod tests {
         assert_eq!(item_of(live.next().await).1, change(1).items[0]);
         assert!(is_quiet(&mut live).await);
         let mut later = events.subscribe(None);
-        assert!(is_quiet(&mut later).await, "a change before subscribing is not news");
+        assert!(
+            is_quiet(&mut later).await,
+            "a change before subscribing is not news"
+        );
     }
 
     #[tokio::test]
@@ -661,7 +673,11 @@ mod tests {
             .unwrap();
         assert_eq!(ended, None);
         events.items_changed(change(1));
-        assert_eq!(behind.next().await, None, "nothing more is sent once stopped");
+        assert_eq!(
+            behind.next().await,
+            None,
+            "nothing more is sent once stopped"
+        );
         assert_eq!(events.subscribe(None).next().await, None);
         assert_eq!(events.subscribe(Some("nonsense")).next().await, None);
     }

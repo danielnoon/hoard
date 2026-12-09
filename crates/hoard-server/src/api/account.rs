@@ -55,6 +55,7 @@ pub async fn change_this_device(
         .database
         .write(move |tx| devices::change(tx, device, &change))
         .await?;
+    state.events.accounts_changed();
     Ok(Json(device))
 }
 
@@ -106,5 +107,6 @@ pub async fn revoke_my_device(
         .database
         .write(move |tx| devices::revoke(tx, user, id))
         .await?;
+    state.events.accounts_changed();
     Ok(StatusCode::NO_CONTENT)
 }

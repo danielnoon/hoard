@@ -236,12 +236,14 @@ Owner's answers, 2026-12-09, written into server.md and auth.md in this commit:
 
 ## State
 
-Approved by the owner, 2026-12-09. Built so far: the `hoard-api` event types
-(`ServerEvent`, `Place`, `JobHappened`) with serde tests; the hub `hoard_server::events`
-with its unit tests (futures-util added to `hoard-server`, not used yet).
+Approved by the owner, 2026-12-09. Built: the `hoard-api` event types with serde tests;
+the hub `hoard_server::events` with its unit tests; `accounts::devices::principal`;
+`items::State`, `items::state` and `State::places`; the endpoint `api/events.rs`; the
+PATCH notice; `accounts_changed` from the account endpoints; `Server` wiring (the hub in
+`AppState`, job forwarding, `stop` when stopping); the integration tests in
+`tests/events.rs`; `openapi.json` regenerated. `cargo xtask check` passes.
 
 ## Next step
 
-Implementer: `accounts::devices::principal`, `items::State` and its places, the endpoint
-`api/events.rs`, the PATCH notice, `accounts_changed` calls, `Server` wiring, then the
-integration tests in `tests/events.rs` and the documents.
+Implementer: bring server.md, auth.md, interaction.md, core.md and dependencies.md to
+what was built, run the check, and report.

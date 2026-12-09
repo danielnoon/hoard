@@ -8,6 +8,7 @@
 mod account;
 pub mod boundary;
 mod error;
+mod events;
 pub mod extract;
 mod items;
 mod server_info;
@@ -17,6 +18,7 @@ use std::sync::Arc;
 
 use crate::blobs::BlobStore;
 use crate::db::Database;
+use crate::events::Events;
 use axum::Router;
 use axum::http::{Method, Uri};
 use hoard_api::ErrorCode;
@@ -36,6 +38,8 @@ pub const PREFIX: &str = "/api";
 pub struct AppState {
     pub database: Database,
     pub blobs: BlobStore,
+    /// The event hub, which handlers that change something publish to.
+    pub events: Events,
 }
 
 /// Every endpoint, with its OpenAPI entry, under [`PREFIX`].
@@ -53,7 +57,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(items::trash))
         .routes(routes!(items::get, items::change))
         .routes(routes!(users::devices_of))
-        .routes(routes!(users::revoke_device));
+        .routes(routes!(users::revoke_device))
+        .routes(routes!(events::events));
     OpenApiRouter::with_openapi(document_base()).nest(PREFIX, api)
 }
 
@@ -189,6 +194,7 @@ mod tests {
             AppState {
                 database: database.clone(),
                 blobs: crate::blobs::BlobStore::open(scratch.path()).unwrap(),
+                events: Events::new(),
             },
         );
         for peer in [Peer::Local, Peer::Network] {

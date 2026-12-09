@@ -13,16 +13,21 @@
 //! may do pairs one with [`TestServer::pair`] and sends with [`TestServer::network`],
 //! which hands the request to the server's router in process as a network peer would
 //! (the TCP listener is `pairing`'s).
+//!
+//! An event stream is opened with [`TestServer::events`] or [`Network::events`] and read
+//! one event at a time with [`EventStream::next`].
 
 #![allow(dead_code)] // Each test file uses a different part of this module.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use axum::extract::ConnectInfo;
 use hoard_api::{Device, ItemId, Kind, Role, User};
 use hoard_server::accounts::{devices, users};
 use hoard_server::api::{self, AppState};
 use hoard_server::auth::Peer;
+use hoard_server::events::Events;
 use hoard_server::items::{self, Actor, NewItem, NewVersion};
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
@@ -54,13 +59,26 @@ pub struct TestServer {
 impl TestServer {
     /// Opens a fresh library and serves it. Returns once the socket accepts connections.
     pub async fn start() -> TestServer {
+        TestServer::start_with(None).await
+    }
+
+    /// The same, with `events` as the server's event hub, such as one with a short
+    /// keep-alive.
+    pub async fn with_events(events: Events) -> TestServer {
+        TestServer::start_with(Some(events)).await
+    }
+
+    async fn start_with(events: Option<Events>) -> TestServer {
         let scratch = Scratch::new();
-        let server = Server::open(&ServeOptions {
+        let mut server = Server::open(&ServeOptions {
             library: scratch.path().join("library"),
             socket: None,
         })
         .await
         .expect("the server starts on a fresh library");
+        if let Some(events) = events {
+            server = server.with_events(events);
+        }
         let socket = server.socket().to_owned();
         let state = server.state();
         let (stop, stopped) = oneshot::channel();
@@ -86,6 +104,30 @@ impl TestServer {
 
     pub async fn get(&self, path: &str) -> Reply {
         request(&self.socket, Method::GET, path, None).await
+    }
+
+    /// Opens the event stream over the socket, as the owner, sending `last` as
+    /// `Last-Event-ID` if given.
+    pub async fn events(&self, last: Option<&str>) -> EventStream {
+        let stream = UnixStream::connect(&self.socket).await.unwrap();
+        let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
+            .await
+            .unwrap();
+        tokio::spawn(connection);
+        let mut request = Request::get("/api/events").header(hyper::header::HOST, "localhost");
+        if let Some(last) = last {
+            request = request.header("last-event-id", last);
+        }
+        let response = sender
+            .send_request(request.body(Full::new(Bytes::new())).unwrap())
+            .await
+            .unwrap();
+        EventStream::new(response.map(axum::body::Body::new))
+    }
+
+    /// The server's event hub, the one its handlers publish to.
+    pub fn hub(&self) -> Events {
+        self.state.events.clone()
     }
 
     pub async fn request(&self, method: Method, path: &str) -> Reply {
@@ -403,7 +445,44 @@ impl Network {
         self.send(Method::GET, path, None).await
     }
 
+    /// Opens the event stream, sending `last` as `Last-Event-ID` if given.
+    pub async fn events(&self, last: Option<&str>) -> EventStream {
+        let mut request = self.request(Method::GET, "/api/events", None);
+        if let Some(last) = last {
+            request
+                .headers_mut()
+                .insert("last-event-id", last.parse().unwrap());
+        }
+        EventStream::new(
+            api::router(self.state.clone())
+                .oneshot(request)
+                .await
+                .unwrap(),
+        )
+    }
+
     pub async fn send(&self, method: Method, path: &str, body: Option<serde_json::Value>) -> Reply {
+        let request = self.request(method, path, body);
+        let response = api::router(self.state.clone())
+            .oneshot(request)
+            .await
+            .unwrap();
+        let status = response.status().as_u16();
+        let headers = response.headers().clone();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        Reply {
+            status,
+            headers,
+            body,
+        }
+    }
+
+    fn request(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<serde_json::Value>,
+    ) -> Request<axum::body::Body> {
         let mut request = Request::builder()
             .method(method)
             .uri(path)
@@ -422,17 +501,113 @@ impl Network {
         if let Some(peer) = self.peer {
             request.extensions_mut().insert(ConnectInfo(peer));
         }
-        let response = api::router(self.state.clone())
-            .oneshot(request)
-            .await
-            .unwrap();
+        request
+    }
+}
+
+/// How long a test waits for something an event stream should carry.
+const EVENT_WAIT: Duration = Duration::from_secs(5);
+
+/// An open event stream, read as it arrives.
+pub struct EventStream {
+    pub status: u16,
+    pub headers: hyper::HeaderMap,
+    body: axum::body::Body,
+    /// What arrived and is not yet a whole block.
+    buffer: String,
+}
+
+/// One server-sent event.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Event {
+    pub id: String,
+    pub data: serde_json::Value,
+}
+
+impl EventStream {
+    fn new(response: hyper::Response<axum::body::Body>) -> EventStream {
         let status = response.status().as_u16();
         let headers = response.headers().clone();
-        let body = response.into_body().collect().await.unwrap().to_bytes();
-        Reply {
+        EventStream {
             status,
             headers,
-            body,
+            body: response.into_body(),
+            buffer: String::new(),
+        }
+    }
+
+    /// The next block of lines, a keep-alive comment included; `None` once the stream
+    /// has ended. Panics if none arrives within five seconds.
+    pub async fn next_block(&mut self) -> Option<String> {
+        tokio::time::timeout(EVENT_WAIT, self.block())
+            .await
+            .expect("the event stream carried something within five seconds")
+    }
+
+    /// The next event, skipping keep-alives; `None` once the stream has ended. Panics if
+    /// none arrives within five seconds.
+    pub async fn next(&mut self) -> Option<Event> {
+        tokio::time::timeout(EVENT_WAIT, self.event())
+            .await
+            .expect("the event stream carried an event within five seconds")
+    }
+
+    /// The next event, which must be there; its `data`.
+    pub async fn data(&mut self) -> serde_json::Value {
+        self.next().await.expect("the stream is open").data
+    }
+
+    /// Panics if an event arrives, or the stream ends, within `wait`.
+    pub async fn quiet_for(&mut self, wait: Duration) {
+        if let Ok(event) = tokio::time::timeout(wait, self.event()).await {
+            panic!("the stream was not quiet: {event:?}");
+        }
+    }
+
+    /// Waits until the stream ends, which must be within five seconds and with no event
+    /// before.
+    pub async fn ends(&mut self) {
+        let event = self.next().await;
+        assert_eq!(event, None, "an event came instead of the end");
+    }
+
+    async fn event(&mut self) -> Option<Event> {
+        loop {
+            let block = self.block().await?;
+            let (mut id, mut data) = (None, String::new());
+            for line in block.lines() {
+                let (field, value) = line.split_once(':').unwrap_or((line, ""));
+                let value = value.strip_prefix(' ').unwrap_or(value);
+                match field {
+                    "" => {}
+                    "id" => id = Some(value.to_owned()),
+                    "data" => data.push_str(value),
+                    other => panic!("an event stream field this test does not expect: {other}"),
+                }
+            }
+            if let Some(id) = id {
+                return Some(Event {
+                    id,
+                    data: serde_json::from_str(&data)
+                        .unwrap_or_else(|error| panic!("{data:?} is not JSON: {error}")),
+                });
+            }
+            assert!(data.is_empty(), "an event with no id: {block:?}");
+        }
+    }
+
+    async fn block(&mut self) -> Option<String> {
+        loop {
+            if let Some(end) = self.buffer.find("\n\n") {
+                let block = self.buffer[..end].to_owned();
+                self.buffer.drain(..end + 2);
+                return Some(block);
+            }
+            let frame = self.body.frame().await?.expect("the stream reads");
+            if let Ok(data) = frame.into_data() {
+                self.buffer
+                    .push_str(std::str::from_utf8(&data).expect("the stream is UTF-8"));
+            }
         }
     }
 }

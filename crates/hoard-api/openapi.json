@@ -90,6 +90,59 @@
         ]
       }
     },
+    "/api/events": {
+      "get": {
+        "tags": [
+          "events"
+        ],
+        "summary": "The library's events as they happen: each a server-sent event whose `id` is\n`<instance>-<sequence>` and whose `data` is one `ServerEvent` as JSON. A comment line\ncomes every 15 seconds when nothing else does.",
+        "description": "A client that reconnects sends the last ID it saw as `Last-Event-ID`, and gets what\nit missed, then live events. When that cannot be served (the server restarted, or the\nID is too old) the first event is a `reset`: fetch again what is shown. A notice about\nitems sensitive before and after the change goes only to those who see sensitive\nitems. The stream ends when the device is revoked, its user removed, or the server\nstops.",
+        "operationId": "events",
+        "parameters": [
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "description": "The `id` of the last event received, to resume after it",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stream of events",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerEvent"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "view"
+            ]
+          }
+        ]
+      }
+    },
     "/api/items/{id}": {
       "get": {
         "tags": [
@@ -142,7 +195,7 @@
         "tags": [
           "items"
         ],
-        "summary": "Changes an item's state: puts it in the Inbox or takes it out, marks it sensitive or\nnot, moves it to the Trash or restores it. Every change given is made, or none.",
+        "summary": "Changes an item's state: puts it in the Inbox or takes it out, marks it sensitive or\nnot, moves it to the Trash or restores it. Every change given is made, or none. A\nchange that changes something is told to every event stream that may see the item.",
         "operationId": "change",
         "parameters": [
           {
@@ -1229,6 +1282,132 @@
         },
         "additionalProperties": false
       },
+      "JobHappened": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "An attempt began; the first is 1.",
+            "required": [
+              "attempt",
+              "state"
+            ],
+            "properties": {
+              "attempt": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "started"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The job has done `done` of `total`, in units of its kind's choosing.",
+            "required": [
+              "done",
+              "total",
+              "state"
+            ],
+            "properties": {
+              "done": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "progress"
+                ]
+              },
+              "total": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "It succeeded.",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "succeeded"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "It failed and will be tried again, not before `at`.",
+            "required": [
+              "at",
+              "error",
+              "state"
+            ],
+            "properties": {
+              "at": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "error": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "retrying"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "It failed for good.",
+            "required": [
+              "error",
+              "state"
+            ],
+            "properties": {
+              "error": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "failed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The server stopped while it ran; it is back in the queue.",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "requeued"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "What happened to a background job."
+      },
       "Kind": {
         "type": "string",
         "description": "What a file is, for showing it: the kind of a version.",
@@ -1302,6 +1481,15 @@
           }
         }
       },
+      "Place": {
+        "type": "string",
+        "description": "A place a change notice names: a grid that may have changed.",
+        "enum": [
+          "all",
+          "inbox",
+          "trash"
+        ]
+      },
       "Role": {
         "type": "string",
         "description": "A person's role: a bundle of [`Capability`]s. Operations check capabilities, never\nroles (docs/design/auth.md).",
@@ -1310,6 +1498,93 @@
           "editor",
           "admin"
         ]
+      },
+      "ServerEvent": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Items changed. A grid of one of `places` may have changed; an item on screen\namong `items` should be fetched again.",
+            "required": [
+              "items",
+              "places",
+              "type"
+            ],
+            "properties": {
+              "device": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The device that made the change, or null for the server's own work."
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ItemId"
+                }
+              },
+              "places": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Place"
+                },
+                "description": "The places the items were in before the change or are in after it."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "items_changed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Something happened to a background job.",
+            "required": [
+              "job",
+              "kind",
+              "happened",
+              "type"
+            ],
+            "properties": {
+              "happened": {
+                "$ref": "#/components/schemas/JobHappened"
+              },
+              "job": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "kind": {
+                "type": "string",
+                "description": "The job's kind."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "job"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Events were missed, or the stream could not resume from the `Last-Event-ID`\nsent: what is shown must be fetched again.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "reset"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Something the server tells a client over its event stream, `GET /api/events`: the\n`data` of one server-sent event. Each event's `id` is `<instance>-<sequence>`, which a\nclient that reconnects sends back as `Last-Event-ID`."
       },
       "ServerInfo": {
         "type": "object",

@@ -8,8 +8,9 @@ use hoard_api::{ApiError, Capability, GridQuery, GridRange, Item, ItemId, ItemSt
 use super::extract::{Body, Params, Query};
 use super::{ApiFailure, AppState};
 use crate::auth::Principal;
+use crate::events::ItemsChange;
 use crate::items::grid::{GridRequest, Place, grid};
-use crate::items::{self, Actor, Error};
+use crate::items::{self, Actor, Error, State as ItemState};
 
 /// A range of the place's grid, in the order asked for or the place's default.
 async fn range(
@@ -131,7 +132,8 @@ pub async fn get(
 }
 
 /// Changes an item's state: puts it in the Inbox or takes it out, marks it sensitive or
-/// not, moves it to the Trash or restores it. Every change given is made, or none.
+/// not, moves it to the Trash or restores it. Every change given is made, or none. A
+/// change that changes something is told to every event stream that may see the item.
 #[utoipa::path(
     patch,
     path = "/items/{id}",
@@ -151,13 +153,11 @@ pub async fn change(
     Body(change): Body<ItemStateChange>,
 ) -> Result<StatusCode, ApiFailure> {
     let actor = Actor::from(&principal);
-    state
+    let (before, after) = state
         .database
         .write(move |tx| {
             // An item the actor does not see is not found, even when no change is asked.
-            if items::find(tx, id, actor)?.is_none() {
-                return Err(Error::NotFound);
-            }
+            let before = items::state(tx, id, actor)?.ok_or(Error::NotFound)?;
             // Visibility is decided once, here: an item the caller marks sensitive stops
             // being visible to them, and the rest of their request still applies.
             let actor = Actor {
@@ -175,10 +175,30 @@ pub async fn change(
                 Some(false) => items::restore(tx, id, actor)?,
                 None => {}
             }
-            Ok::<_, Error>(())
+            let after = items::state(tx, id, actor)?.expect("the item was there at the start");
+            Ok::<_, Error>((before, after))
         })
         .await?;
+    if before != after {
+        state.events.items_changed(ItemsChange {
+            items: vec![id],
+            places: places_of(&before, &after),
+            device: Some(principal.device.id),
+            hidden: before.sensitive && after.sensitive,
+        });
+    }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The places an item was in before a change or is in after it, each once, in the order
+/// All, the Inbox, the Trash.
+fn places_of(before: &ItemState, after: &ItemState) -> Vec<hoard_api::Place> {
+    use hoard_api::Place::{All, Inbox, Trash};
+    let (before, after) = (before.places(), after.places());
+    [All, Inbox, Trash]
+        .into_iter()
+        .filter(|place| before.contains(place) || after.contains(place))
+        .collect()
 }
 
 impl From<items::Item> for Item {

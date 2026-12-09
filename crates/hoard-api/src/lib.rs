@@ -678,7 +678,10 @@ mod tests {
             "device": 3,
         });
         assert_eq!(serde_json::to_value(&changed).unwrap(), json);
-        assert_eq!(serde_json::from_value::<ServerEvent>(json).unwrap(), changed);
+        assert_eq!(
+            serde_json::from_value::<ServerEvent>(json).unwrap(),
+            changed
+        );
         let by_server = ServerEvent::ItemsChanged {
             items: vec![id],
             places: vec![Place::Trash],
@@ -723,9 +726,7 @@ mod tests {
             ),
             (JobHappened::Succeeded, json!({"state": "succeeded"})),
             (
-                JobHappened::Failed {
-                    error: "no".into(),
-                },
+                JobHappened::Failed { error: "no".into() },
                 json!({"state": "failed", "error": "no"}),
             ),
             (JobHappened::Requeued, json!({"state": "requeued"})),

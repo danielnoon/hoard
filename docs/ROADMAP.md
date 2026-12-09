@@ -66,7 +66,7 @@ else changes in this list.
   in detail, the flows M2 builds; and the format of the mockups and where they are kept.
 - [ ] `design-gnome` (large; after `design-interaction-model`): the basic GNOME app's
   screens and flows are approved, with mockups, search and Share with Other Devices
-  among them ([decision 0022](decisions/0022-gnome-m2-gains-search-and-sharing.md)).
+  among them ([decision 0024](decisions/0024-gnome-m2-gains-search-and-sharing.md)).
   Takes issue #18 as input.
 - [ ] `design-android` (large; after `design-interaction-model`): the basic Android
   app's screens and flows are approved, with mockups. Takes issue #14 as input.
@@ -208,7 +208,7 @@ Each app is built to its approved design from M1. No GNOME slice starts before
   ([decision 0009](decisions/0009-flatpak-built-in-ci.md)); supervise the bundled
   server, browse the grid, search by text, view images, video and audio, add files,
   share with other devices and add one
-  ([decision 0022](decisions/0022-gnome-m2-gains-search-and-sharing.md)).
+  ([decision 0024](decisions/0024-gnome-m2-gains-search-and-sharing.md)).
 - Android: pair with a server, browse, search, view.
 
 ## M3: GNOME complete

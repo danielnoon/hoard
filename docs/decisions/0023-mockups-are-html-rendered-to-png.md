@@ -1,4 +1,4 @@
-# 0021: Mockups are HTML and CSS, rendered to PNG beside their sources
+# 0023: Mockups are HTML and CSS, rendered to PNG beside their sources
 
 - Date: 2026-12-08
 - Status: Accepted

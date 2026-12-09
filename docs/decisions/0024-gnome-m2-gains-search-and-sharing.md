@@ -1,4 +1,4 @@
-# 0022: The GNOME app of M2 has text search and a small sharing dialog
+# 0024: The GNOME app of M2 has text search and a small sharing dialog
 
 - Date: 2026-12-08
 - Status: Accepted

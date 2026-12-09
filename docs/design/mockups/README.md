@@ -1,7 +1,7 @@
 # Mockups
 
 Pictures of Hoard's screens, drawn before the screens are built
-([decision 0021](../../decisions/0021-mockups-are-html-rendered-to-png.md)). The words
+([decision 0023](../../decisions/0023-mockups-are-html-rendered-to-png.md)). The words
 that go with them are in [interaction.md](../interaction.md) and in each app's design
 file.
 

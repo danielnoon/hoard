@@ -354,7 +354,7 @@ Inbox is for.
 ### Sharing, and adding a device
 
 Purpose: let the Android app of M2 pair with the desktop's library. Pulled forward from
-M3 ([decision 0022](../decisions/0022-gnome-m2-gains-search-and-sharing.md)).
+M3 ([decision 0024](../decisions/0024-gnome-m2-gains-search-and-sharing.md)).
 
 Share with Other Devices, from the main menu
 ([gnome/share](mockups/gnome/share.png)):

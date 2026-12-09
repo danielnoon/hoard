@@ -280,6 +280,23 @@ pub fn grid(
             .collect::<Result<Vec<_>, _>>()?
     };
 
+    Ok(GridRange {
+        total: u64::try_from(total).unwrap_or(0),
+        offset: request.offset,
+        order: request.order,
+        orders: place.orders().to_vec(),
+        until,
+        items: grid_items(connection, rows)?,
+    })
+}
+
+/// The grid's items for `rows` of an item's ID, title and sort value, in their order:
+/// each with its page count and its first page's default version's kind, file name and
+/// duration.
+pub(crate) fn grid_items(
+    connection: &Connection,
+    rows: Vec<(ItemId, Option<String>, i64)>,
+) -> rusqlite::Result<Vec<GridItem>> {
     let mut count = connection.prepare_cached("SELECT count(*) FROM pages WHERE item_id = ?1")?;
     let mut first = connection.prepare_cached(
         "SELECT versions.kind, versions.file_name, versions.duration_ms \
@@ -312,18 +329,10 @@ pub fn grid(
             sort_value,
         });
     }
-
-    Ok(GridRange {
-        total: u64::try_from(total).unwrap_or(0),
-        offset: request.offset,
-        order: request.order,
-        orders: place.orders().to_vec(),
-        until,
-        items,
-    })
+    Ok(items)
 }
 
-fn id_from(row: &Row<'_>, column: usize) -> rusqlite::Result<ItemId> {
+pub(crate) fn id_from(row: &Row<'_>, column: usize) -> rusqlite::Result<ItemId> {
     let bytes: Vec<u8> = row.get(column)?;
     <[u8; 16]>::try_from(bytes.as_slice())
         .map(ItemId::from_bytes)

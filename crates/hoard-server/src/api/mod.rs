@@ -14,6 +14,7 @@ mod events;
 pub mod extract;
 mod fields;
 mod items;
+mod search;
 mod server_info;
 mod sharing;
 mod tags;
@@ -105,6 +106,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(tags::list, tags::make))
         .routes(routes!(tags::get, tags::change, tags::remove))
         .routes(routes!(tags::items))
+        .routes(routes!(search::search))
         .routes(routes!(collections::list, collections::make))
         .routes(routes!(
             collections::get,

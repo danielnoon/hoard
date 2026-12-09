@@ -183,13 +183,20 @@ The orchestrator's, approved by the owner with this plan:
 ## State
 
 Approved by the owner, 2026-12-09, with the orchestrator's choices above as written.
-Step 1 done: `hoard-api` has `ErrorCode::InvalidQuery`, `ApiError::mistakes`,
-`QueryMistake`, `MistakeReason`, `SearchScope`, `SearchQuery` and
-`CollectionItemsQuery` (the smart collection's `utc_offset`); `ApiFailure::invalid_query`.
-Step 2 done: migration `0011-search` (`item_text` and its triggers), rusqlite's
-`functions` feature, `db::add_functions` registering `hoard_fold` on every connection
-(and on the tests' `new_database`). Step 4's `search::values` done, with unit tests.
+
+- Step 1 done: `hoard-api` has `ErrorCode::InvalidQuery`, `ApiError::mistakes`,
+  `QueryMistake`, `MistakeReason`, `SearchScope`, `SearchQuery` and
+  `CollectionItemsQuery` (the smart collection's `utc_offset`);
+  `ApiFailure::invalid_query`.
+- Step 2 done: migration `0011-search` (`item_text` and its triggers), rusqlite's
+  `functions` feature, `db::add_functions` registering `hoard_fold` on every connection
+  (and on the tests' `new_database`).
+- Steps 4 and 5 done: `search::{values, validate, compile}`, `search::search`,
+  `search::count`, `GET /api/search` in `api/search.rs`; `items::grid::grid_items` split
+  out for both grids. `tests/search.rs` passes; `TestServer::sql` and `sql_integer` were
+  added to the test support for what no endpoint sets.
 
 ## Next step
 
-Step 4: `search::validate`, `search::compile`, `search::search` and `search::count`.
+Step 6: smart collections (items from the query, counts, validating a stored query, `/`
+in names), with tests in `tests/collections.rs`.

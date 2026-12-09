@@ -6,6 +6,185 @@
     "version": "1"
   },
   "paths": {
+    "/api/codes/read": {
+      "post": {
+        "tags": [
+          "pairing"
+        ],
+        "summary": "What a code carries, without using it: the library's name, the user the device would\nbelong to and their role. No credential is needed, since the new device has none.",
+        "operationId": "read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What the code carries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeContents"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed; `not_found`, `code_used` or `code_expired` for a code that cannot be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/codes/use": {
+      "post": {
+        "tags": [
+          "pairing"
+        ],
+        "summary": "Uses a code once: makes the invited user, for an invite, and a device with its token,\nwhich is shown only in this answer. No credential is needed.",
+        "operationId": "use_code",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UseCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The new device and its token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairedDevice"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed, and the code is as it was; `not_found`, `code_used` or `code_expired` for a code that cannot be used, `name_taken` for an invite whose name another user has taken since",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/codes/{id}": {
+      "get": {
+        "tags": [
+          "pairing"
+        ],
+        "summary": "Where a code the asking user made stands: waiting, used (when, and by which device's\nname) or expired. Another user's code is not found.",
+        "operationId": "state",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The code",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The code's state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeState"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "own_account"
+            ]
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "pairing"
+        ],
+        "summary": "Withdraws an unused code the asking user made; read and use then find nothing. A code\nthat was used stays as the record of it, and answers `code_used`. Another user's code\nis not found.",
+        "operationId": "withdraw",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The code",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The code is withdrawn"
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "own_account"
+            ]
+          }
+        ]
+      }
+    },
     "/api/devices": {
       "get": {
         "tags": [
@@ -90,6 +269,54 @@
         ]
       }
     },
+    "/api/invites": {
+      "post": {
+        "tags": [
+          "pairing"
+        ],
+        "summary": "Makes an invite for a new user, valid for 24 hours. The code is shown only in this\nanswer. The network listener must be open, since the link carries its address.",
+        "operationId": "invite",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The invite",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeMade"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed; `name_taken` when another user has the name, `not_sharing` when the network listener is closed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "administer"
+            ]
+          }
+        ]
+      }
+    },
     "/api/me": {
       "get": {
         "tags": [
@@ -110,6 +337,44 @@
           },
           "default": {
             "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "own_account"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/me/codes": {
+      "post": {
+        "tags": [
+          "pairing"
+        ],
+        "summary": "Makes a code that adds a device to the asking user, valid for 10 minutes. The code is\nshown only in this answer. The network listener must be open.",
+        "operationId": "for_device",
+        "responses": {
+          "200": {
+            "description": "The add-a-device code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeMade"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed; `not_sharing` when the network listener is closed",
             "content": {
               "application/json": {
                 "schema": {
@@ -581,6 +846,142 @@
           "own_account"
         ]
       },
+      "CodeContents": {
+        "type": "object",
+        "description": "What a pairing code carries, which `POST /api/codes/read` returns without using the\ncode.",
+        "required": [
+          "kind",
+          "library_name",
+          "user_name",
+          "role",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Milliseconds since the Unix epoch, UTC."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CodeKind"
+          },
+          "library_name": {
+            "type": "string",
+            "description": "The library's name."
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role",
+            "description": "That user's role."
+          },
+          "user_name": {
+            "type": "string",
+            "description": "The user the device will belong to: the invitee's name for an invite, the maker's\nfor a device code."
+          }
+        }
+      },
+      "CodeKind": {
+        "type": "string",
+        "description": "What a pairing code is for.",
+        "enum": [
+          "invite",
+          "device"
+        ]
+      },
+      "CodeMade": {
+        "type": "object",
+        "description": "A pairing code just made, which `POST /api/invites` and `POST /api/me/codes` return.\nThis is the only time the code is shown.",
+        "required": [
+          "id",
+          "code",
+          "link",
+          "expires_at"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The code: 32 lowercase hex characters."
+          },
+          "expires_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Milliseconds since the Unix epoch, UTC."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The code's id, for asking its state or withdrawing it."
+          },
+          "link": {
+            "type": "string",
+            "description": "What a QR code holds and a person opens:\n`hoard://pair?at=<server's base URL, percent-encoded>&code=<code>`."
+          }
+        }
+      },
+      "CodeRequest": {
+        "type": "object",
+        "description": "What `POST /api/codes/read` and `POST /api/codes/use` take to name a code.",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The code: 32 hex characters."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CodeState": {
+        "type": "object",
+        "description": "What `GET /api/codes/{id}` returns to the code's maker.",
+        "required": [
+          "id",
+          "kind",
+          "expires_at",
+          "state"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Milliseconds since the Unix epoch, UTC."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CodeKind"
+          },
+          "state": {
+            "$ref": "#/components/schemas/CodeStatus"
+          },
+          "used_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it was used, if it was; milliseconds since the Unix epoch, UTC."
+          },
+          "used_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name the device that used it was given, if it was used."
+          }
+        }
+      },
+      "CodeStatus": {
+        "type": "string",
+        "description": "Where a pairing code stands.",
+        "enum": [
+          "waiting",
+          "used",
+          "expired"
+        ]
+      },
       "Device": {
         "type": "object",
         "description": "One client installation, belonging to a user.",
@@ -660,8 +1061,30 @@
           "invalid_request",
           "name_taken",
           "permanent",
-          "port_in_use"
+          "port_in_use",
+          "code_used",
+          "code_expired",
+          "not_sharing"
         ]
+      },
+      "InviteRequest": {
+        "type": "object",
+        "description": "What `POST /api/invites` asks for: an invite for a new user.",
+        "required": [
+          "name",
+          "role"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The new user's name, unique in the library ignoring ASCII case."
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role",
+            "description": "The new user's role."
+          }
+        },
+        "additionalProperties": false
       },
       "Me": {
         "type": "object",
@@ -686,6 +1109,32 @@
           "sees_sensitive": {
             "type": "boolean",
             "description": "Whether sensitive items are shown to this device: the user's grant and the\ndevice's opt-in are both on."
+          },
+          "user": {
+            "$ref": "#/components/schemas/User"
+          }
+        }
+      },
+      "PairedDevice": {
+        "type": "object",
+        "description": "What `POST /api/codes/use` returns: the new device and its token, shown once.",
+        "required": [
+          "token",
+          "user",
+          "device",
+          "library_name"
+        ],
+        "properties": {
+          "device": {
+            "$ref": "#/components/schemas/Device"
+          },
+          "library_name": {
+            "type": "string",
+            "description": "The library's name."
+          },
+          "token": {
+            "type": "string",
+            "description": "The device's bearer credential."
           },
           "user": {
             "$ref": "#/components/schemas/User"
@@ -757,6 +1206,25 @@
           "on": {
             "type": "boolean",
             "description": "Open the network listener, or close it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "UseCode": {
+        "type": "object",
+        "description": "What `POST /api/codes/use` asks for.",
+        "required": [
+          "code",
+          "device_name"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The code: 32 hex characters."
+          },
+          "device_name": {
+            "type": "string",
+            "description": "A name for the new device."
           }
         },
         "additionalProperties": false

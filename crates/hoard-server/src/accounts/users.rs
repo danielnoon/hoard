@@ -121,7 +121,11 @@ pub fn remove(tx: &Transaction<'_>, id: i64) -> Result<(), Error> {
 }
 
 /// Refuses `name` when a user other than `except` has it, ignoring case.
-pub(super) fn refuse_taken(tx: &Transaction<'_>, name: &str, except: Option<i64>) -> Result<(), Error> {
+pub(super) fn refuse_taken(
+    tx: &Transaction<'_>,
+    name: &str,
+    except: Option<i64>,
+) -> Result<(), Error> {
     let taken: bool = tx.query_row(
         "SELECT EXISTS (SELECT 1 FROM users WHERE name = ?1 AND id IS NOT ?2)",
         params![name, except],

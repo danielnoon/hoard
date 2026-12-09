@@ -64,7 +64,8 @@ async fn a_local_only_server_is_not_sharing() {
 
 #[tokio::test]
 async fn an_open_listener_reports_its_addresses_on_the_port_bound() {
-    let server = TestServer::sharing().await;
+    // Not `TestServer::sharing`, which fixes the addresses this test is about.
+    let server = TestServer::start_with(false, 0).await;
     let port = server.port();
     assert_ne!(port, 0);
     let reply = server.get("/api/sharing").await;

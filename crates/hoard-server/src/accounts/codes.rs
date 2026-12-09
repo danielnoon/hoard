@@ -194,11 +194,8 @@ pub fn use_code(
     require_usable(&found, now)?;
     let device_name = name(device_name)?;
     let user = match (&found.name, &found.role) {
-        (Some(name), Some(role)) => {
-            users::create(tx, name, users::role_from_column(role))?
-        }
-        _ => users::find(tx, found.made_by)?
-            .expect("a code's maker is there, by its foreign key"),
+        (Some(name), Some(role)) => users::create(tx, name, users::role_from_column(role))?,
+        _ => users::find(tx, found.made_by)?.expect("a code's maker is there, by its foreign key"),
     };
     let (device, token) = devices::create(tx, user.id, &device_name)?;
     // The row is changed only while it is unused, and exactly one row must change, so a
@@ -275,7 +272,10 @@ mod tests {
         assert_eq!((user.name.as_str(), user.role), ("Sam", Role::Editor));
         assert_eq!(device.name, "Phone");
         assert_eq!(device.user_id, user.id);
-        assert_eq!(devices::holder(&tx, &token).unwrap().unwrap().device, device);
+        assert_eq!(
+            devices::holder(&tx, &token).unwrap().unwrap().device,
+            device
+        );
 
         assert!(matches!(
             use_code(&tx, &code, "Tablet", NOW + 6),
@@ -356,7 +356,10 @@ mod tests {
         assert_eq!(users::list(&tx).unwrap().len(), 2, "owner and sam");
         assert_eq!(devices::list(&tx, admin).unwrap().len(), 1);
         for (id, code) in [(row.id, &code), (row2.id, &code2)] {
-            assert_eq!(state(&tx, admin, id, NOW).unwrap().state, CodeStatus::Waiting);
+            assert_eq!(
+                state(&tx, admin, id, NOW).unwrap().state,
+                CodeStatus::Waiting
+            );
             read(&tx, code, "L", NOW).unwrap();
         }
         use_code(&tx, &code2, "Phone", NOW).expect("the code still works");
@@ -407,10 +410,7 @@ mod tests {
             state(&tx, admin, row.id, NOW),
             Err(Error::NotFound)
         ));
-        assert!(matches!(
-            withdraw(&tx, admin, row.id),
-            Err(Error::NotFound)
-        ));
+        assert!(matches!(withdraw(&tx, admin, row.id), Err(Error::NotFound)));
         assert!(matches!(state(&tx, sam.id, 999, NOW), Err(Error::NotFound)));
         withdraw(&tx, sam.id, row.id).unwrap();
         assert!(matches!(read(&tx, &code, "L", NOW), Err(Error::NotFound)));

@@ -329,3 +329,113 @@ fn openapi_prints_the_document() {
     let expected = hoard_server::api::openapi().to_pretty_json().unwrap() + "\n";
     assert_eq!(printed, expected);
 }
+
+/// Runs `hoard-server invite` on `library` for a user called Sam.
+fn invite(library: &Path, extra: &[&str]) -> Output {
+    Command::new(BINARY)
+        .arg("invite")
+        .arg("--library")
+        .arg(library)
+        .args(["--name", "Sam", "--role", "editor"])
+        .args(extra)
+        .output()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn an_invite_from_the_command_line_pairs_a_device() {
+    let scratch = Scratch::new();
+    let library = scratch.path().join("library");
+    let socket = library.join("server.sock");
+    let port = free_port();
+    let mut child = serve(&[
+        "--library".as_ref(),
+        library.as_ref(),
+        "--port".as_ref(),
+        port.to_string().as_ref(),
+    ]);
+    wait_until_listening(&mut child, &socket);
+    wait_until_sharing(&mut child, port);
+
+    let output = invite(&library, &[]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let link = stdout.trim();
+    let rest = link.strip_prefix("hoard://pair?at=").expect(link);
+    let (at, code) = rest.split_once("&code=").expect(link);
+    assert_eq!(code.len(), 32, "{link}");
+    // The address is one of this machine's, on the port served; follow it as a device
+    // would, over loopback.
+    assert!(at.ends_with(&format!("%3A{port}")), "{link}");
+
+    let tcp = support::Tcp {
+        port,
+        authorization: None,
+    };
+    let read = tcp
+        .send(
+            hyper::Method::POST,
+            "/api/codes/read",
+            Some(serde_json::json!({"code": code})),
+        )
+        .await;
+    assert_eq!(read.status, 200, "{read:?}");
+    assert_eq!(read.json()["user_name"], "Sam");
+    assert_eq!(read.json()["role"], "editor");
+    let used = tcp
+        .send(
+            hyper::Method::POST,
+            "/api/codes/use",
+            Some(serde_json::json!({"code": code, "device_name": "Phone"})),
+        )
+        .await;
+    assert_eq!(used.status, 200, "{used:?}");
+    let token = used.json()["token"].as_str().unwrap().to_owned();
+    let me = support::Tcp {
+        port,
+        authorization: Some(format!("Bearer {token}")),
+    }
+    .get("/api/me")
+    .await;
+    assert_eq!(me.json()["user"]["name"], "Sam", "{me:?}");
+
+    // A name taken now is refused, with the API's message.
+    let output = invite(&library, &[]);
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("name"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(terminate(child).status.success());
+}
+
+#[test]
+fn an_invite_with_no_server_running_says_so() {
+    let scratch = Scratch::new();
+    let library = scratch.path().join("library");
+    std::fs::create_dir_all(&library).unwrap();
+    let output = invite(&library, &[]);
+    assert!(!output.status.success());
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert!(message.contains("No server is running"), "{message}");
+}
+
+#[tokio::test]
+async fn an_invite_to_a_local_only_server_says_sharing_is_off() {
+    let scratch = Scratch::new();
+    let library = scratch.path().join("library");
+    let socket = library.join("server.sock");
+    let mut child = serve(&["--library".as_ref(), library.as_ref(), LOCAL_ONLY.as_ref()]);
+    wait_until_listening(&mut child, &socket);
+    let output = invite(&library, &[]);
+    assert!(!output.status.success());
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert!(message.contains("sharing is off"), "{message}");
+    assert!(output.stdout.is_empty());
+    assert!(terminate(child).status.success());
+}

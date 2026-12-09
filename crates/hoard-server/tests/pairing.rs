@@ -64,13 +64,19 @@ async fn an_invite_pairs_a_new_user_end_to_end() {
     let made = invite(&server, "Sam", "editor").await;
     let code = made["code"].as_str().unwrap();
     assert_eq!(code.len(), 32);
-    assert!(code.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+    assert!(
+        code.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    );
     let at = format!("http://127.0.0.1:{}", server.port());
     let link = made["link"].as_str().unwrap();
     let rest = link.strip_prefix("hoard://pair?at=").expect(link);
     let (encoded_at, link_code) = rest.split_once("&code=").expect(link);
     assert_eq!(percent_decode(encoded_at), at);
-    assert!(!encoded_at.contains(':') && !encoded_at.contains('/'), "{link}");
+    assert!(
+        !encoded_at.contains(':') && !encoded_at.contains('/'),
+        "{link}"
+    );
     assert_eq!(link_code, code);
     let lifetime = made["expires_at"].as_i64().unwrap() - hoard_server::accounts::now();
     assert!((86_390_000..=86_400_000).contains(&lifetime), "{lifetime}");
@@ -136,8 +142,16 @@ async fn making_an_invite_is_an_admins_and_needs_the_listener_open() {
     // A name another user has, any case; an invalid name or role.
     for (body, status, code) in [
         (json!({"name": "sam", "role": "viewer"}), 409, "name_taken"),
-        (json!({"name": "  ", "role": "viewer"}), 400, "invalid_request"),
-        (json!({"name": "Zed", "role": "curator"}), 400, "invalid_request"),
+        (
+            json!({"name": "  ", "role": "viewer"}),
+            400,
+            "invalid_request",
+        ),
+        (
+            json!({"name": "Zed", "role": "curator"}),
+            400,
+            "invalid_request",
+        ),
         (json!({"name": "Zed"}), 400, "invalid_request"),
         (
             json!({"name": "Zed", "role": "viewer", "x": 1}),
@@ -146,7 +160,9 @@ async fn making_an_invite_is_an_admins_and_needs_the_listener_open() {
         ),
     ] {
         assert_error(
-            &server.send(Method::POST, "/api/invites", body.clone()).await,
+            &server
+                .send(Method::POST, "/api/invites", body.clone())
+                .await,
             status,
             code,
         );
@@ -200,21 +216,31 @@ async fn a_device_code_adds_a_device_to_the_asking_user() {
         .json();
     assert_eq!(paired["user"]["id"], sam.user.id);
     assert_eq!(paired["device"]["name"], "Tablet");
-    let devices = server.tcp(Some(&sam.token)).get("/api/devices").await.json();
+    let devices = server
+        .tcp(Some(&sam.token))
+        .get("/api/devices")
+        .await
+        .json();
     assert_eq!(devices.as_array().unwrap().len(), 2, "{devices}");
 
     // The owner asks over the socket.
-    let reply = server.send(Method::POST, "/api/me/codes", json!(null)).await;
+    let reply = server
+        .send(Method::POST, "/api/me/codes", json!(null))
+        .await;
     assert_eq!(reply.status, 200, "{reply:?}");
     let owner_code = reply.json();
-    let contents = read(&server, owner_code["code"].as_str().unwrap()).await.json();
+    let contents = read(&server, owner_code["code"].as_str().unwrap())
+        .await
+        .json();
     assert_eq!(contents["role"], "admin");
 
     server
         .send(Method::PUT, "/api/sharing", json!({"on": false}))
         .await;
     assert_error(
-        &server.send(Method::POST, "/api/me/codes", json!(null)).await,
+        &server
+            .send(Method::POST, "/api/me/codes", json!(null))
+            .await,
         409,
         "not_sharing",
     );
@@ -403,7 +429,10 @@ async fn withdrawing_a_code_makes_it_unknown() {
     let path = format!("/api/codes/{}", made["id"]);
     let ada = server.pair("Ada", Role::Admin).await;
     assert_error(
-        &server.tcp(Some(&ada.token)).send(Method::DELETE, &path, None).await,
+        &server
+            .tcp(Some(&ada.token))
+            .send(Method::DELETE, &path, None)
+            .await,
         404,
         "not_found",
     );

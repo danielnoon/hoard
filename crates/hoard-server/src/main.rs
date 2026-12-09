@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use hoard_api::Role;
+use hoard_server::library::SOCKET_FILE;
 use hoard_server::network::DEFAULT_PORT;
 use hoard_server::{ServeOptions, Server};
 use tokio::signal::unix::{SignalKind, signal};
@@ -36,8 +38,41 @@ enum Command {
         #[arg(long, value_name = "PORT", default_value_t = DEFAULT_PORT)]
         port: u16,
     },
+    /// Make an invite for a new user on a running server and print its link. The first
+    /// admin of a library is made this way
+    Invite {
+        /// The library directory the server is serving
+        #[arg(long, value_name = "DIR")]
+        library: PathBuf,
+        /// The server's local socket, if it is not `server.sock` in the library directory
+        #[arg(long, value_name = "PATH")]
+        socket: Option<PathBuf>,
+        /// The new user's name
+        #[arg(long)]
+        name: String,
+        /// The new user's role
+        #[arg(long, value_enum)]
+        role: RoleArg,
+    },
     /// Print the API's OpenAPI document; crates/hoard-api/openapi.json is this output
     Openapi,
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum RoleArg {
+    Viewer,
+    Editor,
+    Admin,
+}
+
+impl From<RoleArg> for Role {
+    fn from(role: RoleArg) -> Role {
+        match role {
+            RoleArg::Viewer => Role::Viewer,
+            RoleArg::Editor => Role::Editor,
+            RoleArg::Admin => Role::Admin,
+        }
+    }
 }
 
 fn main() -> ExitCode {
@@ -53,12 +88,54 @@ fn main() -> ExitCode {
             local_only,
             port,
         }),
+        Command::Invite {
+            library,
+            socket,
+            name,
+            role,
+        } => invite(
+            &library,
+            &socket.unwrap_or_else(|| library.join(SOCKET_FILE)),
+            &name,
+            role.into(),
+        ),
         Command::Openapi => {
             let document = hoard_server::api::openapi()
                 .to_pretty_json()
                 .expect("the OpenAPI document serializes");
             println!("{document}");
             ExitCode::SUCCESS
+        }
+    }
+}
+
+fn invite(library: &std::path::Path, socket: &std::path::Path, name: &str, role: Role) -> ExitCode {
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("could not start the async runtime: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match runtime.block_on(hoard_server::invite::make(socket, name, role)) {
+        Ok(made) => {
+            let hours = (made.expires_at - hoard_server::accounts::now()) / 3_600_000;
+            println!("{}", made.link);
+            eprintln!(
+                "Open this link in Hoard on the new device. It works once, for {hours} hours."
+            );
+            ExitCode::SUCCESS
+        }
+        Err(hoard_server::invite::InviteError::NotRunning) => {
+            eprintln!("No server is running on {}", library.display());
+            ExitCode::FAILURE
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
         }
     }
 }

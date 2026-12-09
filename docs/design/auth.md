@@ -118,6 +118,22 @@ Pairing codes are single-use, short-lived, and consumed atomically.
   2026-12-09).
 - The command-line invite asks the running server over its local socket, as the owner,
   and prints the link (owner's choice, 2026-12-09).
+- A code is made only while the network listener is open, since its link carries an
+  address: with it closed the answer is 409 `not_sharing`.
+- **Using a code is one write.** It finds the row by the code's hash, refuses one used
+  (410 `code_used`), past its time (410 `code_expired`, from the moment `expires_at` is
+  reached) or unknown or withdrawn (404 `not_found`), makes the user (for an invite) and
+  the device, and marks the code used with an `UPDATE` that changes the row only while it
+  is unused and must change exactly one. Any refusal rolls the whole write back, the
+  code included: an invite whose name another user took meanwhile is 409 `name_taken`
+  and stays unused, as does a use with an invalid device name (400). Of any number of
+  uses at once, one succeeds and the rest are `code_used`. The code is looked up by its
+  hash and sent in a request body, never in a path.
+- The device that used a code is recorded as text, so its maker still learns its name
+  after the device is revoked. The maker asks for a code's state (`waiting`, `used` or
+  `expired`) until the event stream can say so; only the maker can, and can withdraw an
+  unused code. Old code rows are not pruned yet.
+- Rate limits on the two public endpoints are issue #52; a code is 128 random bits.
 
 ## Local trust and bootstrap
 
@@ -166,7 +182,14 @@ epoch ([server.md](server.md#http-api)).
 | `GET /api/sharing` | `administer` | Whether the [network listener](#network) is open, and the addresses it can be reached at, Tailscale's first |
 | `PUT /api/sharing` | `administer` | Opens or closes the network listener (`{"on": true}`); `port_in_use` when another program has its port. Answered over the listener it closes too |
 
-Users are created by invite, which is `pairing`'s, as is adding a device.
+| `POST /api/invites` | `administer` | `{"name", "role"}`: makes an invite for a new user and answers `{id, code, link, expires_at}`, the only time the code is shown. `name_taken`, `not_sharing` |
+| `POST /api/me/codes` | `own_account` | Makes an add-a-device code for the asking user, in the same shape. `not_sharing` |
+| `POST /api/codes/read` | none | `{"code"}`: what the code carries (`kind`, `library_name`, `user_name`, `role`, `expires_at`), without using it. `not_found`, `code_used`, `code_expired` |
+| `POST /api/codes/use` | none | `{"code", "device_name"}`: uses the code once and answers `{token, user, device, library_name}`; the same refusals, and `name_taken` for an invite |
+| `GET /api/codes/{id}` | `own_account` | The state of a code the user made: kind, `expires_at`, `state`, and when it was used and by which device's name. Another user's code is `not_found` |
+| `DELETE /api/codes/{id}` | `own_account` | Withdraws an unused code the user made; a used one is `code_used` |
+
+`read` and `use` take no credential, since the new device has none.
 
 ## Network
 

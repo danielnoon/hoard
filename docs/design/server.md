@@ -9,6 +9,7 @@ a slice adds to it: [building on the server](#building-on-the-server).
 | Command | Does |
 |---|---|
 | `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, recovers the [jobs](#jobs) a crash cut off, opens its [blob store](#blob-store), and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT. With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, gives the requests and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port in use (the message names the port), is an error on standard error and a non-zero exit |
+| `hoard-server invite --library <dir> [--socket <path>] --name <name> --role <viewer\|editor\|admin>` | Asks the `serve` running on the library, over its local socket (`server.sock` in the library directory unless `--socket`), as the owner, to make an invite for a new user, and prints the link on standard output and when it can be used on standard error. With no server answering on the socket it says so and exits non-zero; with the network listener closed (`--local-only`) it says sharing is off; a name another user has, or any other refusal, is the API's message. It is a client of `POST /api/invites` (`hoard_server::invite`), not a second way into the database |
 | `hoard-server openapi` | Prints the API's [OpenAPI document](#openapi-document) |
 
 The log goes to standard error, one line per event, which the app that supervises the
@@ -488,6 +489,9 @@ Every response whose status is not a success has a JSON body of one shape,
 | `name_taken` | 409 | Another user has the name, ignoring ASCII case |
 | `permanent` | 409 | The change would remove or demote the library's owner, or revoke the local device |
 | `port_in_use` | 409 | The network listener cannot open because another program has its port. Any other refusal to open it is `internal`, and logged |
+| `not_sharing` | 409 | A pairing code was asked for while the network listener is closed, so its link would have no address |
+| `code_used` | 410 | The pairing code was used already; a used code cannot be withdrawn either |
+| `code_expired` | 410 | The pairing code is past its time |
 
 Requests no route takes get this shape too. What does not, yet:
 
@@ -656,8 +660,10 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::api::sharing` | `GET` and `PUT /api/sharing` |
 | `hoard_server::api::boundary` | The middleware every operation passes (not the 404 and 405 fallbacks): makes the principal, checks the operation's declared capability ([auth.md](auth.md#the-boundary)) |
 | `hoard_server::api::extract` | `Body` and `Params`, which a handler takes in place of axum's `Json` and `Path` so that what does not parse is `invalid_request` |
-| `hoard_server::auth` | Roles and their capabilities, `Peer`, `Principal`, `Token` |
-| `hoard_server::accounts` | Users and devices in the database: `accounts::users`, `accounts::devices`, and their `accounts::Error` |
+| `hoard_server::auth` | Roles and their capabilities, `Peer`, `Principal`, `Token`, `Code` |
+| `hoard_server::accounts` | Users, devices and pairing codes in the database: `accounts::users`, `accounts::devices`, `accounts::codes`, and their `accounts::Error` |
+| `hoard_server::api::codes` | The pairing endpoints; the link and its percent-encoding |
+| `hoard_server::invite` | The command-line invite's client: one request over the local socket with hyper |
 
 ### Adding an endpoint
 
@@ -705,7 +711,10 @@ connection from `127.0.0.1` to the network listener, as a paired device would, w
 that token or none; `port()` is the port the listener binds. `device(&paired)` or
 `network(token)` is a client that hands requests to the server's router in process as
 a network peer, which needs no listener open and lets a test say what the listener
-vouched for. A test of an operation covers its refusals: no
+vouched for. `TestServer::sharing` fixes the listener's reported address to
+`http://127.0.0.1:<port>` (`Sharing::fix_addresses`, for tests), so a test can follow a
+pairing link's `at` to the listener whatever routes the machine has; `backdate_code(id,
+expires_at)` moves a code's expiry, as `backdate_seen` does a device's last seen. A test of an operation covers its refusals: no
 token, and a role without the capability. Dropping a `TestServer` aborts its server without waiting; a test
 that needs the server's files closed calls `stop()`. Tests of the binary itself
 (`tests/binary.rs`) start `hoard-server serve`, wait until its socket accepts a connection, as the app will, and

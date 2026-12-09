@@ -245,7 +245,10 @@ mod tests {
         let code = Code::parse(&"ab".repeat(16)).unwrap();
         assert_eq!(
             link("http://100.64.0.1:4673", &code),
-            format!("hoard://pair?at=http%3A%2F%2F100.64.0.1%3A4673&code={}", "ab".repeat(16))
+            format!(
+                "hoard://pair?at=http%3A%2F%2F100.64.0.1%3A4673&code={}",
+                "ab".repeat(16)
+            )
         );
     }
 

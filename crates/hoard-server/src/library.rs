@@ -13,7 +13,8 @@ use std::path::{Path, PathBuf};
 /// The lock file's name inside the library directory.
 const LOCK_FILE: &str = "server.lock";
 /// The local socket's name inside the library directory, unless `--socket` moves it.
-const SOCKET_FILE: &str = "server.sock";
+/// The local socket's file name in a library directory.
+pub const SOCKET_FILE: &str = "server.sock";
 
 /// An open library directory. The library stays locked until this is dropped.
 #[derive(Debug)]

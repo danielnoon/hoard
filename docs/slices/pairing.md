@@ -195,8 +195,9 @@ The orchestrator's choices, which follow from the design:
 
 ## State
 
-Approved by the owner, 2026-12-09, with the implementer on Sonnet.
+Built by the implementer on 2026-12-09: every step of the plan and every acceptance
+check, with `cargo xtask check` passing. Awaiting the orchestrator's check and review.
 
 ## Next step
 
-An implementer on Sonnet starts at step 1 of the plan.
+The orchestrator checks the diff against the acceptance checks and reviews it.

@@ -339,7 +339,7 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
   <li>For a link received as text. A pairing link tapped in another app opens Hoard and goes straight to checking it.</li>
   <li>The scanner reads the code as soon as it is in view. Close returns to the first screen; the other button is the torch, present when the phone has one.</li>
   <li>The library is asked what the code is for, without using it. When its address is on the local network and Hoard may not reach that yet, Android's prompt appears here (the next picture).</li>
-  <li>One field. Paste fills it from the clipboard, which Android announces with its own toast. Continue is available once the text is a pairing link; anything else says “This isn’t a Hoard pairing link” under the field.</li>
+  <li>One field. Paste fills it from the clipboard, which Android announces with its own toast. Continue is available once the text is a pairing link; anything else says “This isn’t a Hoard pairing link” under the field, after Paste or the keyboard's Done key.</li>
   <li>What the code says: the library's name and address, and who this phone will be.</li>
   <li>The name this phone will have among the library's devices, filled in with its model.</li>
   <li>Pair uses the code, shows progress in the button, and opens the library at All.</li>
@@ -350,7 +350,7 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <div class="pic"><img src="android/pairing-permissions.png" alt="Android: the two permissions pairing can need" loading="lazy"></div>
 <ol><li>When the address in the code is on the local network and Hoard does not hold Android's permission for it, Android's own prompt comes up over the scanner while the code is checked. Its wording is Android's (drawn from memory here). Someone who reaches the library over Tailscale never sees it.</li>
   <li>Refused: the app says what is missing, in place of a timeout. Allow shows Android's prompt again.</li>
-  <li>After a second refusal Android no longer shows its prompt, so the button reads Open settings and opens Hoard's page in Android's settings. Returning with the permission granted carries on with the code.</li>
+  <li>Once Android no longer shows its prompt, which as a rule is after a second refusal, the button reads Open settings and opens Hoard's page in Android's settings. Returning with the permission granted carries on with the code.</li>
   <li>The camera is asked for when Scan a code is tapped. Refused, the scanner says so; Allow camera asks again and reads Open settings once Android no longer asks. Paste a link instead is always there.</li></ol>
 </section>
 <section class="phone"><h3>Android: when pairing does not work<small>android/pairing-errors.html</small></h3>
@@ -378,9 +378,9 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <section class="phone"><h3>Android: you and your libraries<small>android/account.html</small></h3>
 <div class="pic"><img src="android/account.png" alt="Android: you and your libraries" loading="lazy"></div>
 <ol><li>Who you are in the library being shown, your role there, and what this phone is called there. A role the app does not know is left out.</li>
-  <li>The libraries this phone is paired with, each with its address; the one being shown is ticked. A tap switches: the sheet closes and that library opens where it was left.</li>
+  <li>The libraries this phone is paired with, each with its address; the one being shown is ticked. A tap switches: the list closes and that library opens where it was left.</li>
   <li>Pair with another library.</li>
-  <li>Settings and About Hoard are screens of their own; back returns to where the sheet was opened.</li>
+  <li>Settings and About Hoard are screens of their own; back returns to where the list was opened.</li>
   <li>The first pairing screen with a close button. The new library is shown as soon as it is paired.</li>
   <li>From 600 dp wide the same list is a card under the avatar, with no dimming. A tap outside it, Escape or back closes it.</li></ol>
 </section>
@@ -390,7 +390,7 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 </section>
 <section class="phone"><h3>Android: collections and tags<small>android/collections.html</small></h3>
 <div class="pic"><img src="android/collections.png" alt="Android: collections and tags" loading="lazy"></div>
-<ol><li>Collections shows its top level as folder tiles, three across on a phone whatever the tile size, each with its name and how many items are in and beneath it. A smart collection has its own icon.</li>
+<ol><li>Collections shows its top level as folder tiles, three across on this phone whatever the tile size, each with its name and how many items are in and beneath it. A smart collection has its own icon.</li>
   <li>A tap opens one. There are no view options here: folder tiles have one order, by name.</li>
   <li>Tags is the same, with the top-level tags.</li>
   <li>Inside a place the bar names it, with its parent beneath. Back goes up one level. The bar slides away on scrolling down as the search bar does.</li>
@@ -403,7 +403,7 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <div class="pic"><img src="android/search.png" alt="Android: search" loading="lazy"></div>
 <ol><li>Tapping the search bar, or the search button inside a place, opens search over the whole screen with the keyboard up. Back closes it; the cross empties the field.</li>
   <li>Scope chips, when search was opened inside a place: it starts inside that place.</li>
-  <li>Suggestions for the word being typed: tags, with how many items carry each, where it sits, and the other name that matched. A tap completes the word. Keys and values are suggested the same way.</li>
+  <li>Suggestions for the word being typed: tags, with how many items carry each, where it sits, and the other name that matched. A tap completes the word. Field names are suggested the same way.</li>
   <li>With nothing typed, the last ten searches on this phone. A tap runs one again; Clear forgets them.</li>
   <li>Submitting shows the results as a flat grid under the query. Tapping the query edits it again; back returns to where the search started. The navigation bar is not shown.</li>
   <li>The scope can still be changed, and the count is under it.</li>

@@ -183,7 +183,8 @@ each in its own session; how many run at once is the owner's call.
 - [ ] `vm-shell` (medium; after `collections`, `core-events`): what is true of the
   whole library: its name, what the user's role can do, the Inbox's count, the
   top-level collections, and the connection's state, a library that no longer accepts
-  this device told from one that does not answer; the library's server version
+  this device told from one that does not answer; the library's server version; the
+  role in each paired library; a device name the library refuses on renaming
   ([android-screens.md](design/android-screens.md#what-this-adds-to-what-the-core-and-the-server-are-asked-for));
   the command that makes a
   collection ([decision 0031](decisions/0031-gnome-design-changes-three-points.md));
@@ -199,7 +200,7 @@ each in its own session; how many run at once is the owner's call.
   told from a wrong one, and suggestions complete the word at the cursor.
 - [ ] `vm-item` (medium; after `vm-library`, `tags`, `custom-fields`): the viewer and
   details: the current item of a grid, where its file loads from, its tags,
-  collections, fields and files.
+  collections, fields and files, and the name of a file's kind.
 - [ ] `vm-upload-queue` (medium; after `core-uploads`, `core-events`): the upload
   list: files and folders accepted with their collection and options, each file's
   state, the whole's progress, cancel and retry. It keeps nothing on disk: an upload is

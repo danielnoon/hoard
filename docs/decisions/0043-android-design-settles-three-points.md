@@ -26,7 +26,8 @@ recommended.
 The owner chose, on 2026-12-09:
 
 - Android's copy is in sentence case. The same sentence keeps the same words in both
-  apps and differs only in its capitals.
+  apps and differs in its capitals, and in the ellipsis GNOME puts on a label that
+  opens a dialog, which Material does not use.
 - A video's sound keeps playing with the screen off or the app in the background, on
   the same terms as a sound: while its viewer is the open screen, with Android's media
   controls, and no longer.
@@ -35,7 +36,7 @@ The owner chose, on 2026-12-09:
 
 ## Consequences
 
-- The strings catalog needs a way to hold one text in two capitalisations. It is open
+- The strings catalog needs a way to hold one text in two forms. It is open
   in [strings.md](../design/strings.md#open) and belongs to the first M2 slice that
   writes a label both apps share.
 - The media session and its service hold the player for a video as well as a sound,

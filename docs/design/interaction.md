@@ -712,8 +712,9 @@ found beyond these is in [gnome-screens.md](gnome-screens.md#findings-this-rests
   they cannot point at a self-hosted server. A custom scheme is what can open the app
   from a link.
 - `ACCESS_LOCAL_NETWORK` gates local addresses, the 100.64/10 range included by the
-  documentation; a refusal looks like a timeout
-  ([android.md](android.md#network)).
+  documentation as read on 2026-12-07; a refusal looks like a timeout
+  ([android.md](android.md#network)). The pages read on 2026-12-09 gave no list of
+  ranges ([android-screens.md](android-screens.md#findings-this-rests-on)).
 - Android 17 removes the opt-out from resizing on large screens. Edge-to-edge and
   predictive back are the norm for `targetSdk` 37.
 - Background playback needs a `MediaSessionService` since the background-audio

@@ -33,7 +33,8 @@ copy.
   Material's writing guidance: sentence case everywhere, headings and buttons
   included; no full stop at the end of a label or of a body that is one sentence; no
   ellipsis on a button or a menu item. Where the GNOME app says the same thing it uses
-  the same words with GNOME's capitals ("Open in Another App…", "Open in another app").
+  the same words with GNOME's capitals and, on a label that opens a dialog, GNOME's
+  ellipsis ("Open in Another App…", "Open in another app").
 - **Icons** are named as Material Symbols. [Icons](#icons) lists them.
 - Every button that shows only an icon has a content description, given with it as
   "says". It is also its tooltip where a pointer can hover.
@@ -59,9 +60,10 @@ device: a phone on its side is a window 600 dp or wider like any other.
 | Pairing, Settings, About | Fill the width | A column in the middle: 480 dp for pairing, 600 dp for Settings and About | The same |
 
 - The navigation is a `NavigationSuiteScaffold` with its layout type set by the app:
-  the bar under 600 dp, the rail from 600 dp. The scaffold's own choice keeps the bar
-  in a short window, which on a phone held on its side would take 64 dp of the 412 dp
-  it has (owner, 2026-12-09; [library](mockups/android/library.png) (8)).
+  `NavigationBar` (80 dp high) under 600 dp, `NavigationRail` (80 dp wide) from 600 dp.
+  The scaffold's own choice keeps a bar in a short window, which on a phone held on its
+  side would take 64 dp of the 412 dp it has, and its rail is the 96 dp one (owner,
+  2026-12-09; [library](mockups/android/library.png) (8)).
 - The rail and the bar hold the same four items in the same order. Nothing is added to
   the rail in M2.
 - The window can be any size Android allows, down to 220 dp either way in split
@@ -97,17 +99,14 @@ is on, so a back gesture shows what it returns to before it is let go.
 
 ### Keyboard and mouse
 
-A wide window often has them. M2 gives them what follows and no more; the tables of
-each screen say where.
+A wide window often has them. M2 gives them what follows, and what
+[the viewer's own table](#the-viewer-with-a-mouse) adds.
 
 - Tab and the arrow keys move focus through every control, in reading order, with
   Compose's focus ring. Enter or Space activates.
 - Escape does what back does.
 - A mouse wheel scrolls; a click is a tap; a right click and a long press do nothing
   in M2.
-- In the viewer: Left and Right step through items, Space plays and pauses, and
-  previous and next buttons appear while the pointer moves
-  ([The viewer with a mouse](#the-viewer-with-a-mouse)).
 
 ## Pairing
 
@@ -135,6 +134,10 @@ Bottom-aligned, so both buttons are under the thumb:
 Opened from the account list it also has a top bar with a close button (`close`, says
 "Close") ([account](mockups/android/account.png) (5)).
 
+On a device with no camera Scan a code is absent, the body's second sentence reads
+"Paste the link that came with an invite, or Copy link on a paired device", and the
+link is the filled button, "Pair with a link".
+
 ### Scanning
 
 ([pairing](mockups/android/pairing.png) (3, 4))
@@ -143,6 +146,8 @@ Opened from the account list it also has a top bar with a close button (`close`,
   scanner: the camera's picture over the whole screen (CameraX's `CameraXViewfinder`),
   dark, with a square frame 250 dp wide drawn over its middle and "Point the camera at
   the pairing code" beneath. Tap to focus and pinch to zoom are the viewfinder's own.
+  It fills the window at every width; it is the one pairing screen that does not keep
+  to the column.
 - Top bar over the picture: `close` (says "Close") at the start, back to where the
   scanner was opened; `flashlight_on` / `flashlight_off` (says "Torch") at the end,
   when the phone has a torch.
@@ -176,13 +181,17 @@ A screen with a top bar (back, "Pair with a link") and one `OutlinedTextField`:
 - The field has focus and the keyboard is up. Paste puts the clipboard's text in the
   field; Android shows its own notice that the clipboard was read. The app does not
   read the clipboard before Paste is tapped.
-- Continue is unavailable while the field is empty. The error shows when Continue, or
-  the keyboard's Done key, is used on text that is not a pairing link, and clears on
+- Continue is available once the text is a pairing link. Any other text shows the
+  error after Paste, or when the keyboard's Done key is used, and the error clears on
   the next edit.
+- While the code is checked Continue shows a progress ring in place of its label and
+  the field is read-only.
 - **A pairing link opened from another app** (`hoard://pair?…`,
   [decision 0036](../decisions/0036-pairing-links-use-the-apps-own-scheme.md)) skips this
   screen and goes straight to checking the code, whether the app was running or not.
-  While a library is shown, the confirmation is pushed over it and back returns.
+  The check shows as a progress ring and "Checking the code…" over the first pairing
+  screen when no library is paired, and over the library otherwise. While a library
+  is shown, the confirmation is pushed over it and back returns.
 
 ### The confirmation
 
@@ -204,6 +213,8 @@ Top bar: back, "Pair with this library?". Then:
 - A device name the library refuses is said under the field ("Home library can’t use
   that name. Try another.") and the code stays unused
   ([pairing-errors](mockups/android/pairing-errors.png) (5)).
+- A code of a kind this app does not know is treated as a library newer than the app:
+  "Update Hoard to pair".
 
 ### The local network
 
@@ -215,17 +226,19 @@ permission, and a refusal looks like a timeout ([android.md](android.md#network)
 - **When it is asked.** The app knows the address before it sends anything: it is in
   the code. When the address is local and the app does not hold
   `ACCESS_LOCAL_NETWORK`, it asks Android for it before the first request, so
-  Android's prompt appears over the scanner, or over Pair with a link, while the code
-  is checked (owner, 2026-12-09). There is no screen of Hoard's own before it. Granted,
+  Android's prompt appears over the scanner, over Pair with a link, or over whatever
+  a link from another app was opened on, while the code is checked (owner,
+  2026-12-09). There is no screen of Hoard's own before it. Granted,
   the check carries on by itself. Someone who reaches their library over Tailscale is
   never asked.
 - **Refused:** a page in place of the confirmation: `cloud_off`, "Hoard can’t reach
   your network", "Home library is on the local network, and Android lets Hoard reach it
   only with your permission" (with the address in place of the name when the name is
   not known yet), a filled button "Allow" and a text button "Scan another code". Allow
-  shows Android's prompt again. After a second refusal Android no longer shows it, so
-  the button reads "Open settings" and opens Hoard's page in Android's settings;
-  returning with the permission granted carries on with the same code.
+  shows Android's prompt again. Once Android no longer shows it (after a second
+  refusal, by the rule for every runtime permission), the button reads "Open settings"
+  and opens Hoard's page in Android's settings; returning with the permission granted
+  carries on with the same code.
 - **Later, not only in pairing.** Whenever a request to a local address times out, the
   app checks whether it holds the permission. If it does not, the page above is shown
   in place of "Can’t reach Home library" or "No answer from the library", with its
@@ -257,6 +270,9 @@ a title, a body and buttons. Nothing was paired in any of them.
   another link" and returns to that screen with the field as it was.
 - No answer does not use the code up, so Try again can succeed. Its body names the
   address because that is the one thing the person can check.
+- A scanned code or a pasted text that is not a pairing link never reaches these
+  pages: the scanner and the field say so in place. An address where something other
+  than Hoard answers is "Couldn’t pair", with its [reason](#reasons-in-words).
 
 ## The library
 
@@ -299,8 +315,9 @@ Pictures: [library](mockups/android/library.png),
   (`folder`, `filter_alt` for a smart collection, `sell` for a tag), the name on one
   line, ending in an ellipsis when it does not fit, and "86 items" beneath, counting
   what is in it and beneath it. Folder tiles are 160 dp at most with 8 dp between and
-  16 dp margins, by the [rule for columns](#tiles) below: three across on a phone
-  whatever the tile size, five on that phone on its side, six in a 1000 dp window.
+  16 dp margins, whatever the tile size: columns = ⌈(W − 32 + 8) / (160 + 8)⌉ for a
+  grid `W` wide, which is three across on a 412 dp phone, two at 360 dp, five on that
+  phone on its side and six in a 1000 dp window.
 - **Inside a place** (4 to 6) a `TopAppBar` replaces the search bar: back (says
   "Back"), the place's name with its parent's name beneath (nothing beneath at the
   first level), then `search` (says "Search in Anatomy") and `sort` (says "View
@@ -443,15 +460,20 @@ Pictures: [search](mockups/android/search.png).
 
 ### Typing
 
-- Tapping the search bar, or `search` inside a place, expands the bar into
-  `ExpandedFullScreenSearchBar` under 600 dp wide or under 480 dp high, and into
-  `ExpandedDockedSearchBar` otherwise (owner, 2026-12-09): a panel under the bar, as
-  wide as the bar, over the grid (10). The field has focus and the keyboard is up.
+- Tapping the search bar expands it into `ExpandedFullScreenSearchBar` under 600 dp
+  wide or under 480 dp high, and into `ExpandedDockedSearchBar` otherwise (owner,
+  2026-12-09): a panel under the bar, as wide as the bar, over the grid (10). The field
+  has focus and the keyboard is up.
+- Inside a collection or tag, `search` puts the search bar in the top bar's place,
+  and it expands from there in the same way. Closing search brings the top bar back.
 - The field: `arrow_back` (says "Back") closes search; `close` (says "Clear") empties
   the field, and is absent while it is empty. Placeholder "Search", or "Search in
-  Anatomy" when opened inside a place. The keyboard's action key is Search.
-- **Scope chips** (2), under the field, only when search was opened inside a place:
-  two `FilterChip`s, "In Anatomy", chosen, and "Everywhere".
+  Anatomy" when the search has a scope. The keyboard's action key is Search.
+- **Scope chips** (2), under the field, when search was opened in the Inbox or inside
+  a collection or tag: two `FilterChip`s, "In Anatomy" ("In Inbox"), chosen, and
+  "Everywhere". Opened in All, or at the top level of Collections or Tags, there are
+  none and the search is of the whole library
+  ([interaction.md](interaction.md#search)).
 - **Suggestions** (3) fill the rest: what completes the word at the cursor, at most
   eight `ListItem`s. A row has `sell` for a tag and no icon for a field, the
   completion with the typed part in bold, a dimmed second part (a tag's parent as "in
@@ -472,13 +494,14 @@ Pictures: [search](mockups/android/search.png).
 - Submitting shows the results screen (5 to 7): the search bar, collapsed, holding the
   query, with `arrow_back` (says "Back") and `close` (says "Clear search"), which both
   return to where the search started; the scope chips when the search began in a
-  place; at the end of that row an `AssistChip` with `sort` and the order in force
+  scoped place; at the end of that row an `AssistChip` with `sort` and the order in
+  force
   ("Newest first"), which opens [view options](#view-options); then "38 results" ("1
   result"), and the flat grid.
 - The navigation bar is not shown on a phone, since the keyboard and the results need
   the room; the rail stays in a wide window.
-- Tapping the query opens typing again with the query in the field. Changing the scope
-  reloads the results.
+- Tapping the query opens typing again with the query in the field; back from there
+  returns to the results as they were. Changing the scope reloads the results.
 - Results are a grid like any other: tile size, the scroll handle, reloading, New
   items and the states apply. A search is not added to the recent list until it is
   submitted, and the same text is listed once.
@@ -553,6 +576,9 @@ the media on a gradient, under the status bar:
   - A swipe from the very edge of the screen is Android's back gesture, as everywhere.
 - Moving to another item starts it fitted, stops what was playing and starts the new
   item if it is a video or a sound.
+- An animated image plays in a loop, with no controls, and is otherwise a picture.
+- An item of several pages shows its first page in M2, and its details list the rest
+  ([interaction.md](interaction.md#gnome-the-m2-flows)); the paged viewer is M4's.
 
 ### Video
 
@@ -608,9 +634,9 @@ video or a sound:
 | Repeat | A tick when on | Turns it on or off. Off in a new install, and remembered on this phone |
 | Open in another app | | [As for any item](#open-in-another-app) |
 
-- An item with an arrow shows its choices in the same menu, under a first row that
-  goes back (`arrow_back` and the item's name). The one in force has a tick. Choosing
-  closes the menu.
+- An item with an arrow (`chevron_right`) shows its choices in the same menu, under a
+  first row that goes back (`arrow_back` and the item's name). The one in force has a
+  tick. Choosing closes the menu.
 - With Repeat off a video or a sound stops at its end, on its last frame, and the play
   button reads "Play again".
 - The Subtitles list holds the tracks the video file carries and the item's subtitle
@@ -632,6 +658,8 @@ video or a sound:
 - Headphone and Bluetooth buttons play and pause. Unplugging headphones pauses.
   Another app taking the sound (a call, another player) pauses; after a call it
   resumes, after another player it does not.
+- Going from the details to a tag or collection, and Open in another app, pause what
+  is playing; returning to the viewer does not start it again by itself.
 - Removing the app from the recent apps stops the sound.
 - The player lives in a `MediaSessionService` declared for media playback, which is
   what Android 17 requires of sound in the background; it asks for no notification
@@ -662,7 +690,7 @@ The contents are one composable, scrolling as one:
 | (no heading) | The title, in the title style; the description under it. A part the item lacks is left out |
 | Tags | A wrapping row of `AssistChip`s: `sell` and the name. A long press, or a pointer resting on it, shows the tag's whole path |
 | Collections | The same, with `folder` or `filter_alt` and the path as "Reference › Anatomy" |
-| Fields | A `ListItem` for each field that has a value, the built-in ones included (Rating as stars, Source, Created, Added as "2 Dec 2026, Daniel"): the name at the start, the value at the end. A long press copies the value. A web address opens in the browser |
+| Fields | A `ListItem` for each field that has a value, the built-in ones included (Rating as five `star`s, filled up to the rating; Source, Created, Added as "2 Dec 2026, Daniel"): the name at the start, the value at the end. A long press copies the value. A web address opens in the browser |
 | File | The same: Kind ("Image, PNG"), Size ("2480 × 3508, 2.4 MB"), Length for a video or a sound. An item of several files adds a row for each kind it has: Pages, Versions, Attachments, with how many |
 
 - A chip goes to that tag or collection as a place, over the viewer; back from there
@@ -819,8 +847,9 @@ A screen with a top bar (back, "About Hoard"):
 ## Icons
 
 Material Symbols, outlined, as vector drawables in the app (the `material-icons-extended`
-library is no longer updated and is not used). Each is added by the slice that first
-draws it:
+library is no longer updated and is not used). The filled form is used for the chosen
+item of the navigation bar or rail and for a rating's stars. Each is added by the slice
+that first draws it:
 
 `arrow_back`, `arrow_upward`, `broken_image`, `bug_report`, `check`, `chevron_left`,
 `chevron_right`, `close`, `cloud_off`, `content_copy`, `content_paste`, `delete`,
@@ -828,7 +857,7 @@ draws it:
 `folder`, `forward_10`, `gif`, `history`, `image`, `inbox`, `info`, `link`,
 `more_vert`, `music_note`, `pause`, `person`, `photo_camera`, `photo_library`,
 `play_arrow`, `qr_code_scanner`, `refresh`, `replay`, `replay_10`, `screen_rotation`,
-`search`, `sell`, `settings`, `smartphone`, `sort`, `update`, `videocam`,
+`search`, `sell`, `settings`, `smartphone`, `sort`, `star`, `update`, `videocam`,
 `videocam_off`, `warning`.
 
 The mockups draw their own simple glyphs in these places, not the symbols themselves.
@@ -854,10 +883,10 @@ Beyond [interaction.md](interaction.md#what-each-screen-needs-from-the-core):
 
 | Of | What |
 |---|---|
-| `vm-shell` | The connection tells apart a library that does not answer from one that answers and refuses this device's token, so the app can say "This phone is no longer paired". The version of the library being shown, for About |
+| `vm-shell` | The connection tells apart a library that does not answer from one that answers and refuses this device's token, so the app can say "This phone is no longer paired". The version of the library being shown, for About. The user's role in each paired library, kept with its entry and refreshed when the library is shown, so Settings can say it of a library that is not being shown; until one is known the line is "You are Daniel". Renaming this device says when the library refused the name, apart from not answering |
 | `vm-library` | The recent searches it already keeps are the last ten submitted in each library, each with its scope, the same text listed once, with a command that forgets them |
-| `vm-item` | Whether an item is an animated image, for its badge; for a file the viewer cannot show, its kind's name ([the desktop asks the same](gnome-screens.md#what-this-adds-to-what-the-core-and-the-server-are-asked-for)) |
-| `vm-libraries` | Nothing new. Looking at a code gives its address, which the app compares with the paired libraries to say "already paired" |
+| `vm-item` | For a file the viewer cannot show, its kind's name ([the desktop asks the same](gnome-screens.md#what-this-adds-to-what-the-core-and-the-server-are-asked-for)) |
+| `vm-libraries` | Nothing new for pairing: looking at a code gives its address, which the app compares with the paired libraries to say "already paired". What Settings needs beyond it is `vm-shell`'s row, since this slice is built |
 | The strings catalog | A form for Android where its capitals differ from the desktop's ([strings.md](strings.md#open)) |
 | The Android app | Tile size, whether the details are open and Repeat belong to the app and are kept in Android's own preferences, which need no library. A slice that wants one for it asks, as for any dependency |
 | The release slice | Google Play asks for a declaration for `ACCESS_LOCAL_NETWORK` from apps that target Android 17 |
@@ -879,9 +908,9 @@ sees. A slice that finds the design cannot be built as written stops and says so
   and fit the media above itself is to be found. If not, the sheet is custom, made
   with `AnchoredDraggable`.
 - **The tile growing into the viewer.** Shared elements are stable, but no official
-  sample takes a `LazyVerticalGrid` tile into a pager, and Navigation 3 1.2 lists
-  faults with shared elements during a back gesture that it expects Compose 1.14 to
-  mend. If it cannot be made clean, the viewer fades in and out, and swiping down
+  sample takes a `LazyVerticalGrid` tile into a pager, and Navigation 3's notes for
+  1.3.0-alpha01 list faults with shared elements during a back gesture, mended in
+  alpha06 through Compose 1.14; whether 1.2 has them is to be seen. If it cannot be made clean, the viewer fades in and out, and swiping down
   fades the viewer away as it shrinks.
 - **Swiping down to close.** Telephoto's `FlickToDismiss` does this around a pager's
   page but is marked experimental in a library that is itself before 1.0. The slice
@@ -904,6 +933,16 @@ sees. A slice that finds the design cannot be built as written stops and says so
 - **The local-network prompt's wording** is Android's and was not read; the mockup's is
   from memory. Whether a request made after the permission is granted needs a new
   connection is to be seen.
+- **When Android stops showing a prompt.** The rule of two refusals is the general
+  one; Android's guide for the local network describes extra chances to ask and does
+  not state the rule for it. The app tells from what Android reports after a refusal
+  (`shouldShowRequestPermissionRationale`) whether another request would show
+  anything, for both permissions.
+- **The mistake's underline** in the search field is a span added by an
+  `OutputTransformation`; the API is there, and that it draws inside
+  `SearchBarDefaults.InputField` was not run.
+- **Open in another app** needs a `FileProvider` for the cached file and a view intent
+  that grants reading it; no app answering shows as `ActivityNotFoundException`.
 - **Folder tiles and items in one scroll,** which waits for the slice that adds
   children to the API, as on the desktop.
 - **The scroll handle** follows the sample in Now in Android. Its feel on a grid of
@@ -972,15 +1011,19 @@ source or the page says. What was observed on a phone is in
 
 - `ACCESS_LOCAL_NETWORK` is a runtime permission in the Nearby devices group, enforced
   for apps that target API 37. A blocked TCP connection "will typically result in a
-  timeout error". The reference excludes mobile data and VPNs from the local network;
-  it lists no address ranges and does not mention Tailscale.
-- After two refusals of a runtime permission Android no longer shows its prompt.
+  timeout error". The reference excludes mobile data and VPNs from the local network.
+  The pages read on this date list no address ranges and do not mention Tailscale,
+  where [decision 0013](../decisions/0013-local-network-permission-when-needed.md)
+  records a list that included 100.64.0.0/10 two days earlier; the pairing slice's
+  rule for a local address weighs both, and what the phone was seen to do.
+- After two refusals of a runtime permission Android no longer shows its prompt, as
+  a general rule.
   Android's guidance is not to send people to the system's settings to persuade them;
   this design does so only after the prompt can no longer be shown, from a button the
   person presses.
 - The camera is asked for at the moment of use. `Settings.ACTION_APPLICATION_DETAILS_SETTINGS`
-  opens the app's page. ML Kit's scanner needs Play Services, and Android has no
-  system scanner an app can call.
+  opens the app's page. ML Kit's scanner needs Play Services, and no scanner an app
+  can call was found in Android's reference. `Build.MODEL` needs no permission.
 - Reading the clipboard's contents shows Android's notice; reading only its
   description does not.
 
@@ -1009,7 +1052,9 @@ source or the page says. What was observed on a phone is in
 **Not confirmed**
 
 - The exact wording of Android's local-network prompt; from which date Play requires
-  its declaration.
+  its declaration; whether two refusals end the prompt for this permission as they do
+  for others.
+- That no phone maker's app answers a scanning intent.
 - What a media session shows without the notification permission.
 - A pager with 100,000 pages; Telephoto's behaviour at a zoomed edge inside a pager.
 - material.io's pages were read through a browser on that date, where

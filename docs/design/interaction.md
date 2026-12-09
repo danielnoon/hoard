@@ -235,7 +235,7 @@ from the narrowest window to the widest, its states and its copy are in
   a collection or tag is reached in the content, so the sidebar never becomes a tree.
   The row of the top-level place stays selected while the content goes deeper. A plus
   on the Collections heading makes a collection (9).
-- **Sidebar header:** the main menu (3): Share with Other Devices, Preferences,
+- **Sidebar header:** the main menu (3): Share With Other Devices, Preferences,
   Keyboard Shortcuts, About Hoard. M3 adds Manage Tags, Library Settings and Libraries
   to it.
 - **Content header:** the add button (4), the search entry, always visible in a
@@ -352,7 +352,7 @@ Inbox is for.
   files or folders, never both.
 - Every new item arrives in the Inbox. Added while a regular collection is shown, the
   items join that collection too.
-- **Add with Options** ([gnome/add-menu](mockups/gnome/add-menu.png) (4)) is the way to
+- **Add With Options** ([gnome/add-menu](mockups/gnome/add-menu.png) (4)) is the way to
   decide beforehand: one dialog ([gnome/add-dialog](mockups/gnome/add-dialog.png)) that
   opens first and gathers the files and folders itself (1), with tags (4) and
   collections (6) for all of them. A tag named there that does not exist yet is made
@@ -383,7 +383,7 @@ Inbox is for.
 Purpose: let the Android app of M2 pair with the desktop's library. Pulled forward from
 M3 ([decision 0024](../decisions/0024-gnome-m2-gains-search-and-sharing.md)).
 
-Share with Other Devices, from the main menu
+Share With Other Devices, from the main menu
 ([gnome/share](mockups/gnome/share.png)):
 
 - **Share on the Network**, off in a new library (1). On, the bundled server opens its
@@ -563,7 +563,7 @@ Given back:
   good result stays loaded while the query is not good.
 - Suggestions for a query text and cursor position: what to show, a second line (a
   tag's parent, how many items carry it), what it replaces, whether it matched an
-  alias. The same suggestions, tags only, serve the tag field of Add with Options.
+  alias. The same suggestions, tags only, serve the tag field of Add With Options.
 - "May have changed": set when the event stream says the result could differ through
   another device's doing. The app reloads at once when at the top, and shows the pill
   otherwise. A change this device made (an upload finishing) reloads the grid at once,
@@ -599,10 +599,10 @@ Selection is not here in M2. It is added in M3, with the
 ### The upload list (GNOME M2)
 
 - Accepts files, and folders read through to their files, in any mix, with: the
-  collection being shown if it is a regular one, and the options of Add with Options
+  collection being shown if it is a regular one, and the options of Add With Options
   (tags, some of which may not exist yet; collections; as one item from M3). A pasted
   picture has no name and is given one.
-- For Add with Options: the collections as a tree to choose from, loaded as it is
+- For Add With Options: the collections as a tree to choose from, loaded as it is
   opened.
 - Per file: name, size, and a state: waiting; uploading, with progress; being
   processed; added, with the item's id; already in the library, with the existing

@@ -55,7 +55,7 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <div class="pic"><img src="gnome/library.png" alt="GNOME: the library window, All" loading="lazy"></div>
 <ol><li>Places that every library has: All (everything not in the Trash), Inbox with its count, Tags. The Trash joins them in M3, with the action that fills it.</li>
   <li>The library's top-level collections. Regular and smart ones differ by icon. What is inside a collection is reached in the content area, not here.</li>
-  <li>Main menu: Share with Other Devices, Preferences, Keyboard Shortcuts, About Hoard.</li>
+  <li>Main menu: Share With Other Devices, Preferences, Keyboard Shortcuts, About Hoard.</li>
   <li>Add files: a click opens the file chooser and what is picked goes straight in. The arrow opens the add menu.</li>
   <li>Search, always visible at this width. Typing anywhere in the grid starts a search.</li>
   <li>View options: sort order and tile size. The app uses the stock icon <code>view-sort-descending-symbolic</code>.</li>
@@ -225,18 +225,18 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <section><h3>GNOME: the add button<small>gnome/add-menu.html</small></h3>
 <div class="pic"><img src="gnome/add-menu.png" alt="GNOME: the add button" loading="lazy"></div>
 <ol><li>A click on the plus opens the file chooser; what is picked starts uploading at once.</li>
-  <li>The arrow opens this menu. M3 adds Add from an Address to it.</li>
+  <li>The arrow opens this menu. M3 adds Add From an Address to it.</li>
   <li>Add Folder opens a chooser for folders: the system's chooser picks files or folders, never both. A folder is read through to the files inside it.</li>
-  <li>Add with Options opens a dialog that gathers the files and the tags and collections to give them.</li>
+  <li>Add With Options opens a dialog that gathers the files and the tags and collections to give them.</li>
   <li>New Collection makes a collection inside the one being shown, or at the top level from anywhere else.</li></ol>
 </section>
 <section><h3>GNOME: dropping files on the window<small>gnome/add-drop.html</small></h3>
 <div class="pic"><img src="gnome/add-drop.png" alt="GNOME: dropping files on the window" loading="lazy"></div>
-<ol><li>Dragging files or folders over any part of the window shows this; dropping adds them at once: they upload and arrive in the Inbox, and dropped while a regular collection is shown they join it too. Pasting files or a copied picture (Ctrl+V) does the same. Nothing asks first; tags and other choices are made afterwards, or beforehand with Add with Options. Folders are read through to the files inside them. The viewer takes a drop the same way.</li></ol>
+<ol><li>Dragging files or folders over any part of the window shows this; dropping adds them at once: they upload and arrive in the Inbox, and dropped while a regular collection is shown they join it too. Pasting files or a copied picture (Ctrl+V) does the same. Nothing asks first; tags and other choices are made afterwards, or beforehand with Add With Options. Folders are read through to the files inside them. The viewer takes a drop the same way.</li></ol>
 </section>
 <section><h3>GNOME: adding with options<small>gnome/add-dialog.html</small></h3>
 <div class="pic"><img src="gnome/add-dialog.png" alt="GNOME: adding with options" loading="lazy"></div>
-<ol><li>Add with Options opens this dialog, an <code>AdwDialog</code>. Files… and Folder… open the system's chooser; files and folders can also be dropped or pasted onto the dialog. Each adds to what is already gathered.</li>
+<ol><li>Add With Options opens this dialog, an <code>AdwDialog</code>. Files… and Folder… open the system's chooser; files and folders can also be dropped or pasted onto the dialog. Each adds to what is already gathered.</li>
   <li>Add is unavailable until there is something to add. Then Add (Ctrl+Return) starts the uploads and closes the dialog at once; nothing here waits for them. Cancel (Escape) adds nothing.</li>
   <li>What has been gathered: the first few as thumbnails, how many, how much. A click lists them on a second page of the dialog, each with a button that takes it out again.</li>
   <li>Tags for every file added, with the same completion as search.</li>
@@ -248,7 +248,7 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <div class="pic"><img src="gnome/add-progress.png" alt="GNOME: uploads in progress" loading="lazy"></div>
 <ol><li>While anything is being added, the foot of the sidebar shows one line of progress for the whole batch. It goes away when everything has finished without trouble.</li>
   <li>A click on it opens the list, one row per file, with Cancel All.</li>
-  <li>A file whose bytes the library already holds makes no new item; the collection it was dropped into, and anything chosen in Add with Options, is added to the existing one, and Show opens it.</li>
+  <li>A file whose bytes the library already holds makes no new item; the collection it was dropped into, and anything chosen in Add With Options, is added to the existing one, and Show opens it.</li>
   <li>A file that failed says why and can be tried again. Failures keep the line at the foot of the sidebar until they are looked at.</li>
   <li>New items appear in the Inbox, and in any place being shown that they belong to, as they are committed; a new item's tile is empty until its thumbnail has been made.</li>
   <li>A file that is waiting or uploading can be taken out by itself.</li></ol>
@@ -273,14 +273,14 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 </section>
 <section><h3>GNOME: the gathered files, a failure in a narrow window, and a stopped library in Preferences<small>gnome/add-more.html</small></h3>
 <div class="pic"><img src="gnome/add-more.png" alt="GNOME: the gathered files, a failure in a narrow window, and a stopped library in Preferences" loading="lazy"></div>
-<ol><li>A click on the row of gathered files in Add with Options shows them as a list on a second page of the dialog. Each can be taken out again; a folder is one row. Back returns to the options.</li>
+<ol><li>A click on the row of gathered files in Add With Options shows them as a list on a second page of the dialog. Each can be taken out again; a folder is one row. Back returns to the options.</li>
   <li>Under 700 px the upload button shows a warning mark in place of its ring while a failure has not been looked at. A click opens the list.</li>
   <li>Preferences when the bundled server has stopped and was not started again by itself: the status row offers Start Again.</li></ol>
 </section>
 <section><h3>GNOME: the two dialogs in a narrow window<small>gnome/narrow-dialogs.html</small></h3>
 <div class="pic"><img src="gnome/narrow-dialogs.png" alt="GNOME: the two dialogs in a narrow window" loading="lazy"></div>
-<ol><li>In a window at most 450 px wide, or 360 px high, an <code>AdwDialog</code> is a sheet from the bottom. Add with Options keeps its rows; the sheet scrolls if they do not fit.</li>
-  <li>Share with Other Devices as a sheet. The QR code keeps its size, since a phone has to read it; the sheet scrolls to the buttons under it when the window is short.</li></ol>
+<ol><li>In a window at most 450 px wide, or 360 px high, an <code>AdwDialog</code> is a sheet from the bottom. Add With Options keeps its rows; the sheet scrolls if they do not fit.</li>
+  <li>Share With Other Devices as a sheet. The QR code keeps its size, since a phone has to read it; the sheet scrolls to the buttons under it when the window is short.</li></ol>
 </section>
 <section><h3>GNOME: making a collection<small>gnome/new-collection.html</small></h3>
 <div class="pic"><img src="gnome/new-collection.png" alt="GNOME: making a collection" loading="lazy"></div>
@@ -290,8 +290,8 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
   <li>The app then shows the new collection. Files dropped or added here go into it.</li>
   <li>The sidebar lists top-level collections only, so it keeps the one the new collection is under selected. A collection made at the top level appears here, selected. Renaming, moving and deleting a collection arrive in M3.</li></ol>
 </section>
-<section><h3>GNOME: Share with Other Devices, and adding a device<small>gnome/share.html</small></h3>
-<div class="pic"><img src="gnome/share.png" alt="GNOME: Share with Other Devices, and adding a device" loading="lazy"></div>
+<section><h3>GNOME: Share With Other Devices, and adding a device<small>gnome/share.html</small></h3>
+<div class="pic"><img src="gnome/share.png" alt="GNOME: Share With Other Devices, and adding a device" loading="lazy"></div>
 <ol><li>From the main menu: an <code>AdwDialog</code>, 440 px wide, a bottom sheet in a narrow window. Off, the bundled server listens to nothing but this app.</li>
   <li>On: the server opens its network listener. Turning it off closes the listener at once, without asking; paired devices stay paired and work again when it is back on.</li>
   <li>Where the library can be reached, with a Copy button. One row for each address the <code>pairing</code> slice decides to offer.</li>
@@ -303,7 +303,7 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <section><h3>GNOME: the main menu, Keyboard Shortcuts and About<small>gnome/menus.html</small></h3>
 <div class="pic"><img src="gnome/menus.png" alt="GNOME: the main menu, Keyboard Shortcuts and About" loading="lazy"></div>
 <ol><li>The main menu, at the end of the sidebar's header (F10).</li>
-  <li>Share with Other Devices: its dialog opens the library to the network and adds a device.</li>
+  <li>Share With Other Devices: its dialog opens the library to the network and adds a device.</li>
   <li>The three every GNOME app ends its main menu with. There is no Quit: Ctrl+Q and the Background Apps list quit Hoard. M3 adds Manage Tags, Library Settings and Libraries above Preferences.</li>
   <li>Keyboard Shortcuts is the stock <code>AdwShortcutsDialog</code>, with its own search. Sections: Library, Search, Viewer, Video and Sound, General.</li>
   <li>About is the stock <code>AdwAboutDialog</code>. Troubleshooting carries the versions of the app and the bundled server and the server's last lines of output, to copy into a report.</li></ol>
@@ -314,13 +314,13 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
   <li>Start at Login starts Hoard without a window. It needs Run in Background and is unavailable without it.</li>
   <li>The bundled server's state: Starting, Running, or Stopped with a Start Again button.</li>
   <li>Where the library is kept, with a Copy button. It cannot be changed here.</li>
-  <li>Whether the library is shared and at which address; the row opens Share with Other Devices.</li>
+  <li>Whether the library is shared and at which address; the row opens Share With Other Devices.</li>
   <li>When the system refuses background running, both switches are off and unavailable and a note says where that is decided and what it means.</li></ol>
 </section>
 <section><h3>GNOME, M3 (coarse): filling and arranging collections<small>gnome/m3-collections.html</small></h3>
 <div class="pic"><img src="gnome/m3-collections.png" alt="GNOME, M3 (coarse): filling and arranging collections" loading="lazy"></div>
 <ol><li>The plus on the Collections heading makes a top-level collection. It is in the app from M2.</li>
-  <li>New Collection in the add button's menu, also from M2, makes one inside the collection being shown, or at the top level from anywhere else. M3 adds Add from an Address above it.</li>
+  <li>New Collection in the add button's menu, also from M2, makes one inside the collection being shown, or at the top level from anywhere else. M3 adds Add From an Address above it.</li>
   <li>Items dragged from a grid, one or the whole selection, are filed into the collection they are dropped on: a row here, or a folder tile in the content. They stay where they were as well.</li>
   <li>The row under the pointer shows it will take the drop. Files dragged in from outside the app and dropped on a collection are added to the library and filed there. A collection dragged onto another is nested in it; dragged between rows it is reordered.</li></ol>
 </section>

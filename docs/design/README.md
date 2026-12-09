@@ -34,7 +34,7 @@ designed in design slices, whose output is a written interaction model with rend
 mockups of the key screens, approved by the owner
 ([decision 0016](../decisions/0016-app-design-before-app-code.md)). The model both apps
 share is [interaction.md](interaction.md), approved on 2026-12-08; the GNOME app's
-screens are [gnome-screens.md](gnome-screens.md), approved on APPROVAL-DATE; the mockups' format
+screens are [gnome-screens.md](gnome-screens.md), approved on 2026-12-08; the mockups' format
 is [decision 0023](../decisions/0023-mockups-are-html-rendered-to-png.md). A platform adapter
 that draws no screen is not held by that gate
 ([decision 0019](../decisions/0019-adapters-without-a-screen-are-not-gated.md)). The

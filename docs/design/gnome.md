@@ -89,7 +89,7 @@ permission while the app runs, and starting windowless at login.
 ## Connecting
 
 - The app talks to its bundled server over a local socket and is trusted as owner.
-- "Share with Other Devices" opens the server to the network and shows the pairing QR
+- "Share With Other Devices" opens the server to the network and shows the pairing QR
   ([interaction.md](interaction.md#sharing-and-adding-a-device)).
 - The app can also pair with other servers; the bundled library is the first entry in
   its server list.
@@ -216,7 +216,7 @@ items.
 
 A file chooser and a folder chooser (the portal opens for one or the other, never
 both), dropping files or folders onto the window, and pasting from the clipboard. All
-start uploading at once. "Add with Options" opens a dialog first, which gathers the
+start uploading at once. "Add With Options" opens a dialog first, which gathers the
 files and folders itself and takes tags and collections up front, and from M3 "add as
 one item" ([interaction.md](interaction.md#adding-files),
 [gnome-screens.md](gnome-screens.md#adding)).

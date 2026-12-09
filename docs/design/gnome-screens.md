@@ -661,7 +661,7 @@ An `AdwSplitButton` ([add-menu](mockups/gnome/add-menu.png)).
 | Part | Does |
 |---|---|
 | The plus (1), Ctrl+O | Add Files: the system's file chooser (`GtkFileDialog`, several files, titled "Add Files", accept button "Add"), with no filter, opening at the folder last added from |
-| The arrow (2) | A menu: Add Files… (Ctrl+O); Add Folder… (3); Add with Options… (Shift+Ctrl+O) (4); under a separator, New Collection… (Shift+Ctrl+N) (5). M3 adds Add from an Address… above the separator |
+| The arrow (2) | A menu: Add Files… (Ctrl+O); Add Folder… (3); Add With Options… (Shift+Ctrl+O) (4); under a separator, New Collection… (Shift+Ctrl+N) (5). M3 adds Add From an Address… above the separator |
 | Add Folder… | The system's chooser for folders, several at once, titled "Add Folder". One chooser cannot offer files and folders together, which is why this is its own item |
 
 What is chosen starts uploading at once. A folder is read through to the files inside
@@ -678,7 +678,7 @@ makes nothing in the library.
 - **Paste:** Ctrl+V with focus anywhere but a text field adds the files on the
   clipboard, or a copied picture, which becomes a PNG named "Pasted Image" with the
   date and time. Text on the clipboard does nothing in M2.
-- An open dialog takes neither, except Add with Options, which gathers what is dropped
+- An open dialog takes neither, except Add With Options, which gathers what is dropped
   or pasted onto it.
 
 ### Where they go
@@ -687,13 +687,13 @@ Every new item arrives in the Inbox. Added while a regular collection is shown, 
 of the ways above, the items join that collection too. A smart collection, a tag, All
 and the Inbox add nothing of their own.
 
-### Add with Options
+### Add With Options
 
 An `AdwDialog`, 460 sp wide, a sheet from the bottom in a narrow window
 ([narrow-dialogs](mockups/gnome/narrow-dialogs.png) (1)). It opens first and gathers
 the files itself. The numbers below are [add-dialog](mockups/gnome/add-dialog.png)'s.
 
-- **Header:** "Cancel" at the start (Escape), the title "Add with Options", and a
+- **Header:** "Cancel" at the start (Escape), the title "Add With Options", and a
   suggested "Add" at the end (Ctrl+Enter), unavailable until something is gathered (2).
   Add starts the uploads and closes the dialog at once. Cancel with files gathered
   closes without asking: nothing was done yet.
@@ -819,7 +819,7 @@ made and filled; renaming, moving, deleting, reordering and smart collections ar
   tiles, and the sidebar keeps the top-level one it is under selected (5).
 - Both ways in are absent for a role that cannot make a collection.
 
-## Share with Other Devices
+## Share With Other Devices
 
 Pictures: [share](mockups/gnome/share.png). An `AdwDialog` from the main menu, 440 sp
 wide (1), a sheet from the bottom in a narrow window
@@ -863,7 +863,7 @@ end of the sidebar's header, F10:
 
 | Item | Opens |
 |---|---|
-| Share with Other Devices | [Its dialog](#share-with-other-devices) |
+| Share With Other Devices | [Its dialog](#share-with-other-devices) |
 | Preferences (Ctrl+comma) | [Preferences](#preferences) |
 | Keyboard Shortcuts (Ctrl+?) | [Keyboard Shortcuts](#keyboard-shortcuts-and-about) |
 | About Hoard | [About](#keyboard-shortcuts-and-about) |
@@ -896,7 +896,7 @@ one page, without search.
 - **Location** (4): where the library is kept, with a flat `edit-copy-symbolic`
   button, tooltip "Copy", toast "Location copied to clipboard". It cannot be changed
   here.
-- **Share with Other Devices** (5): a row that opens that dialog, with "Off" or the
+- **Share With Other Devices** (5): a row that opens that dialog, with "Off" or the
   address as its subtitle.
 
 M3 adds whether sensitive items are shown on this computer.
@@ -1029,9 +1029,8 @@ Interface Guidelines. Nothing was run; each is what the source or the page says.
   labels, sentence capitalisation for text that runs on; text does not end with a full
   stop unless it is more than one sentence; an ellipsis on a label that needs more
   input before it acts, and none on Preferences. Header capitalisation capitalises
-  words of four letters or more. "Share with Other Devices", "Add with Options" and
-  "Add from an Address" keep a small "with" and "from", as
-  [interaction.md](interaction.md) names them.
+  words of four letters or more, which is why "Share With Other Devices" and "Add With
+  Options" have a capital "With"; Loupe's "Open With…" is the same.
 - The HIG's buttons page: outside a header bar a button has an icon or a label, not
   both. Tooltips are short, in header capitalisation, and do not repeat a label.
 

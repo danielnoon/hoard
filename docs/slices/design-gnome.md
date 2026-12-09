@@ -23,7 +23,7 @@ each, and the owner has approved it.
   points to it.
 - [ ] It covers each part of the M2 app: the window and its sidebar; browsing a grid;
   search; the viewer for images, video and sound; details; adding files (chooser, drop,
-  paste, Add with Options, the upload list, the toast); Share with Other Devices and
+  paste, Add With Options, the upload list, the toast); Share With Other Devices and
   Add a Device; the main menu, Preferences, Keyboard Shortcuts and About; and what the
   app shows when it first starts, while the bundled server starts, and when it has
   stopped.
@@ -103,12 +103,12 @@ document as they come.
 4. **Round 3, the viewer and details.** Header and controls and how they fade; zoom;
    video and sound controls; fullscreen; the details pane's contents and its narrow
    form; the states.
-5. **Round 4, adding.** The add menu, the file chooser, Add with Options, drop and
+5. **Round 4, adding.** The add menu, the file chooser, Add With Options, drop and
    paste, the upload list, toasts; closing the window while files upload, in each of
    the background cases; whether a notification says a batch finished. This round asks
    the owner the open point `vm-upload-queue` holds (whether an interrupted upload
    resumes after the app was quit), because what closing says depends on it.
-6. **Round 5, everything else.** Share with Other Devices and Add a Device with its
+6. **Round 5, everything else.** Share With Other Devices and Add a Device with its
    failures; Preferences (background running, start at login, the server's status);
    the main menu; Keyboard Shortcuts; About; first start, the server starting, the
    server stopped.
@@ -172,7 +172,7 @@ All from the owner, through the question tool. Each is written into
     first and remembered.
 - **Round 4, adding** (2026-12-08; pictures `options/r4-*.png`):
   - The add menu: "A - and don't forget the add collection option too". Add Files, Add
-    Folder, Add with Options; the options dialog opens first and gathers files and
+    Folder, Add With Options; the options dialog opens first and gathers files and
     folders itself.
   - Progress in a narrow window: "A: a progress button in the header".
   - Files unfinished when Hoard quits: "Dropped; the app warns first". Nothing is kept
@@ -180,7 +180,7 @@ All from the owner, through the question tool. Each is written into
     point `vm-upload-queue` held (no resume after a quit, in M2).
   - A notification when a batch finishes: "Yes, when the window is not in front"; a
     failure gets one too.
-  - Typing an unknown name in the Tags field of Add with Options: "It makes the tag".
+  - Typing an unknown name in the Tags field of Add With Options: "It makes the tag".
 - **Round 5, the rest** (2026-12-08; pictures `options/r5-*.png`):
   - After a device uses the code: "Stays open with a new code"; a toast names the
     device. The rest of the sharing dialog as drawn.
@@ -189,7 +189,7 @@ All from the owner, through the question tool. Each is written into
   - A sign in the main window that the library is shared: "No; Background Apps says
     it" (the Background portal's status line; Preferences shows the address).
   - Quitting completely: "Ctrl+Q and Background Apps"; no Quit in the main menu.
-- **Pivot, Add with Options** (2026-12-08): "Confirm". Add with Options was the file
+- **Pivot, Add With Options** (2026-12-08): "Confirm". Add With Options was the file
   chooser and then a dialog; now its dialog opens first and gathers files and folders
   itself (Files…, Folder…, drop, paste), because the system's chooser cannot pick files
   and folders together.
@@ -230,7 +230,7 @@ widgets allow. They are named to the owner at approval and go into the pull requ
   does not step through items.
 - New Collection is a small `AdwDialog`, not an `AdwAlertDialog`, so that it can stay
   open for a refusal.
-- Turning sharing off, Cancel in Add with Options, and Cancel All do not ask first.
+- Turning sharing off, Cancel in Add With Options, and Cancel All do not ask first.
 - The details pane is 320 sp; zoom stops at 2,000%; the speeds include 0.75×.
 - Copy and Open in Another App fetch the original into the cache, with a toast that
   can cancel.
@@ -240,26 +240,36 @@ widgets allow. They are named to the owner at approval and go into the pull requ
 ### Pivots carried out
 
 One record, [decision 0029](../decisions/0029-gnome-design-changes-three-points.md),
-for the three pivots (tile sizes, Add with Options, New Collection in M2).
+for the three pivots (tile sizes, Add With Options, New Collection in M2).
 `interaction.md`, `gnome.md`, the roadmap (`vm-shell`, `vm-upload-queue`, M2's GNOME
 line), the design index and its open questions, and the `map/gnome`, `m3-collections`
 and GNOME mockups are at the new state. A search for "three steps" finds it only in
 decision 0029's context and in this file.
 
+## Approval
+
+2026-12-08, by the question tool, after the independent review's findings were applied
+(commit b84d12f):
+
+- "Do you approve docs/design/gnome-screens.md and its mockups as the design M2's GNOME
+  slices build from?", with the calls made without a separate question named. The
+  owner: **"Approved"** ("Approved as written, with my two answers above applied").
+- Labels: **"Rename to the HIG"**: "Share With Other Devices", "Add With Options",
+  "Add From an Address". Done in the design files, the roadmap and the mockups;
+  decision 0024 keeps its wording.
+- Pivot sweep: **"All keep, note on issue 18"**. Branches `slice/auth-principals`,
+  `slice/blob-store`, `slice/jobs`: keep (server work). Open pull requests: none. The
+  16 open issues: keep; issue 18 gains a comment that extra-large tiles join what it
+  measures. Open-questions table: the two rows this slice answered are rewritten.
+  Code on `main`: none implements the old wording.
+
 ## State
 
-2026-12-08: steps 1 to 8 are done. `docs/design/gnome-screens.md` is written; there are
-38 GNOME mockups and `options/` is gone; `origin/main` (f732e1a) is merged in and the
-decision record is 0029. The independent review (Fable) returned 29 findings; all are
-applied: the viewer's widget tree, the back swipe, the New Collection dialog, the
-narrow sheet, more states with five new mockups, copy brought to the HIG's rules,
-facts corrected against the research notes, and the unconfirmed ones moved to "Left to
-the slices that build it".
-
-Waiting on the owner: whether the labels with a small "with" are renamed to the HIG's
-capitalisation; the pivot sweep; approval of the document.
+2026-12-08: every step of the plan is done and the owner has approved. What is left is
+`finish-slice`.
 
 ## Next step
 
-Step 9: write the owner's approval and its date here and into
-`docs/design/README.md` (the placeholder `APPROVAL-DATE`); then `finish-slice`.
+`finish-slice`: take `origin/main` in, check the decision number, run
+`cargo xtask check --for-main`, tick the roadmap box, delete this file, open the pull
+request.

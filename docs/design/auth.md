@@ -72,7 +72,7 @@ thumbnails.
 - The server speaks plain HTTP and relies on the overlay for encryption. Clients accept
   HTTP or HTTPS. Putting HTTPS in front is supported, not required.
 - The bundled desktop server accepts only local connections until the user turns on
-  sharing in "Share with Other Devices", which opens the listener and reveals pairing
+  sharing in "Share With Other Devices", which opens the listener and reveals pairing
   ([interaction.md](interaction.md#sharing-and-adding-a-device)). Until then
   no TCP listener exists. The host's firewall is not relied on: on the owner's Bazzite
   the default zone admits high ports on every interface, the tailnet's included

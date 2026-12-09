@@ -3,7 +3,7 @@
 - Track: core-client, milestone M1
 - Design areas: [interaction.md](../design/interaction.md#libraries-and-pairing) (what the
   screen needs), [core.md](../design/core.md) (bindings, platform seams, listeners),
-  [auth.md](../design/auth.md#pairing), [android.md](android.md) only for how the
+  [auth.md](../design/auth.md#pairing), [android.md](../design/android.md) only for how the
   JVM test runs
 - Model: medium. The hardest decision left to the implementer is the shape of the first
   exported object and its async calls under UniFFI 0.33.0, which core.md's patterns and

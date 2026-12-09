@@ -30,7 +30,8 @@ macro_rules! migration {
 /// A merged migration is never edited; a change is a new one at the end.
 pub const MIGRATIONS: &[Migration] = &[
     migration!("0001-library"),
-    migration!("0002-users-and-devices"),
+    migration!("0002-jobs"),
+    migration!("0003-users-and-devices"),
 ];
 
 /// Applies every migration in `migrations` after the database's version, each in its own

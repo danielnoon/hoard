@@ -80,7 +80,7 @@ else changes in this list.
   It sets the patterns every later server slice follows. Takes issue #1.
 - [x] `database` (large; after `server-skeleton`): SQLite in WAL mode behind one writer
   and a pool of readers, with numbered migrations.
-- [ ] `jobs` (large; after `database`): a jobs table whose rows are enqueued in the
+- [x] `jobs` (large; after `database`): a jobs table whose rows are enqueued in the
   caller's transaction and worked by async tasks, with retries, progress and recovery
   after a crash.
 - [ ] `blob-store` (medium; after `database`): blobs are stored byte-exact under

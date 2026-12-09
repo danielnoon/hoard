@@ -1,4 +1,4 @@
-//! Users: people with a role. The owner, written by migration 0002, is the one the local
+//! Users: people with a role. The owner, written by migration 0003, is the one the local
 //! socket is trusted as; the others arrive by invite (`pairing`).
 
 use hoard_api::{Role, User, UserChange};

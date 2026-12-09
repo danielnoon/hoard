@@ -31,11 +31,11 @@ the next request. Removing a user removes their devices with them.
 
 ### The owner
 
-The library's **owner** is the user the local socket is trusted as. Migration 0002
+The library's **owner** is the user the local socket is trusted as. Migration 0003
 creates them, named "Owner" until renamed, with one device of theirs, the **local
 device** ("This computer"), which holds no token (owner's choice, 2026-12-08, over a
 principal with no user row: attribution and the sensitive switches then need no special
-case; [decision 0029](../decisions/0029-capabilities-declared-as-security-requirements.md)).
+case; [decision 0030](../decisions/0030-capabilities-declared-as-security-requirements.md)).
 The owner is always an admin and cannot be removed or demoted, and the local device
 cannot be revoked; the API answers `permanent`, and the schema refuses it too. The
 owner can be renamed and granted sensitive items like anyone. Any admin manages every
@@ -77,7 +77,7 @@ at that moment.
   for is treated as one from the network: it fails closed.
 - Each operation declares what it requires in one place, its `#[utoipa::path]`
   annotation, as its OpenAPI security requirement (owner's choice, 2026-12-08,
-  [decision 0029](../decisions/0029-capabilities-declared-as-security-requirements.md)):
+  [decision 0030](../decisions/0030-capabilities-declared-as-security-requirements.md)):
   `security(("device" = ["<capability>"]))`, exactly one capability, or `security(())`
   for an operation anyone may call with no credential, such as `server-info`. The
   boundary reads the requirements from the same route list that builds the router and

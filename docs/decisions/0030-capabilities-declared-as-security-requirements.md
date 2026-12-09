@@ -1,4 +1,4 @@
-# 0029: Each operation declares its capability as its OpenAPI security requirement
+# 0030: Each operation declares its capability as its OpenAPI security requirement
 
 - Date: 2026-12-08
 - Status: Accepted
@@ -39,7 +39,7 @@ Owner's choices, 2026-12-08:
   shows every operation's capability to clients.
 - The local socket is a real user, the **owner** (an admin who cannot be removed or
   demoted), on a real device, the **local device**, which holds no token and cannot be
-  revoked. Both are written by migration 0002.
+  revoked. Both are written by migration 0003.
 
 ## Consequences
 

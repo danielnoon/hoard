@@ -17,9 +17,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::api::ApiFailure;
 use crate::items::{self, Actor};
-
-/// The longest name or alias of a tag, in characters.
-pub const MAX_NAME_CHARS: usize = 128;
+use crate::names::{Invalid as InvalidName, fold, valid_name};
 
 /// The greatest `limit` of a range of tags.
 pub const MAX_LIMIT: u32 = 500;
@@ -38,6 +36,12 @@ pub enum Error {
     /// The change needs a capability the caller lacks.
     Forbidden(&'static str),
     Database(rusqlite::Error),
+}
+
+impl From<InvalidName> for Error {
+    fn from(invalid: InvalidName) -> Self {
+        Error::Invalid(invalid.0)
+    }
 }
 
 impl From<rusqlite::Error> for Error {
@@ -73,33 +77,6 @@ impl From<Error> for ApiFailure {
             Error::Database(error) => error.into(),
         }
     }
-}
-
-/// A name as the namespace compares it: trimmed, then in uppercase and back to lowercase.
-/// Lowercase alone applies the final-sigma rule, so "ΟΔΟΣ" and "οδοσ" would be two names;
-/// through uppercase they are one, and "ß" and "ss" are one, as Unicode case folding has it.
-pub fn fold(name: &str) -> String {
-    name.trim().to_uppercase().to_lowercase()
-}
-
-/// A name or alias as it is kept: trimmed, not empty, at most [`MAX_NAME_CHARS`]
-/// characters, without control characters.
-pub fn valid_name(text: &str) -> Result<String, Error> {
-    let name = text.trim();
-    if name.is_empty() {
-        return Err(Error::Invalid("a tag's name cannot be empty".into()));
-    }
-    if name.chars().count() > MAX_NAME_CHARS {
-        return Err(Error::Invalid(format!(
-            "a tag's name is at most {MAX_NAME_CHARS} characters"
-        )));
-    }
-    if name.chars().any(char::is_control) {
-        return Err(Error::Invalid(
-            "a tag's name cannot hold control characters".into(),
-        ));
-    }
-    Ok(name.to_owned())
 }
 
 /// The tag whose name or alias is `name`, ignoring case.
@@ -594,24 +571,6 @@ mod tests {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap()
-    }
-
-    #[test]
-    fn a_name_is_folded_by_unicode_lowercase_and_trimmed() {
-        assert_eq!(fold("  Élan "), "élan");
-        assert_eq!(fold("ΟΔΟΣ"), fold("οδος"));
-        assert_eq!(fold("οδος"), fold("οδοσ"));
-        assert_eq!(fold("Straße"), fold("STRASSE"));
-        assert_eq!(fold("ÉLAN"), fold("élan"));
-        assert_eq!(valid_name("  Cats ").unwrap(), "Cats");
-    }
-
-    #[test]
-    fn a_name_that_is_empty_too_long_or_has_control_characters_is_invalid() {
-        for bad in ["", "  ", "a\nb", "t\tt", &"x".repeat(MAX_NAME_CHARS + 1)] {
-            assert!(matches!(valid_name(bad), Err(Error::Invalid(_))), "{bad:?}");
-        }
-        assert!(valid_name(&"é".repeat(MAX_NAME_CHARS)).is_ok());
     }
 
     #[test]

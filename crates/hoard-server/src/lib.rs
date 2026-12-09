@@ -12,6 +12,7 @@ pub mod items;
 pub mod jobs;
 pub mod library;
 pub mod local_endpoint;
+pub mod names;
 pub mod network;
 pub mod tags;
 pub mod uploads;

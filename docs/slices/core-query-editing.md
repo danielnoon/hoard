@@ -20,9 +20,9 @@ alias from a new server lookup, and with field keys, in the text unit each app c
 
 ## Acceptance checks
 
-- [ ] `cargo xtask check` passes, the Android step included (the new exports compile
+- [x] `cargo xtask check` passes, the Android step included (the new exports compile
   into the Kotlin bindings), and `openapi.json` holds the new operation.
-- [ ] Server (`crates/hoard-server/tests/tags.rs`, beside the existing tag tests):
+- [x] Server (`crates/hoard-server/tests/tags.rs`, beside the existing tag tests):
   `GET /api/tags/suggestions?text=pand` answers `panda` and `red_panda` (a word inside
   the name) and not `expand` or `spandex`; `Pand` and `PAND` answer the same; an exact
   name comes first, a name that starts with the text before one with a later word that
@@ -33,7 +33,7 @@ alias from a new server lookup, and with field keys, in the text unit each app c
   anything else `invalid_request`; blank text answers an empty list; a text over 128
   characters is `invalid_request`; a viewer may ask (`view`), no token is
   `unauthenticated`; item counts follow the sensitive filter.
-- [ ] Core, unit tests (`hoard_core::query`):
+- [x] Core, unit tests (`hoard_core::query`):
   - `check` gives `Good` for `cat -dog (rating:>=4 or kind:video)`, `Incomplete` for
     `cat or`, `"red pa`, `(cat` and `rating:`, `Wrong` for `or cat`, `)`, `:x` and
     `k: v`, with each mistake's reason, span and `unfinished` as hoard-query gives
@@ -43,7 +43,7 @@ alias from a new server lookup, and with field keys, in the text unit each app c
     a character moves back to its start; a cursor past the end is the end;
   - the mistakes of a search's `invalid_query` (`hoard_api::QueryMistake`, byte spans)
     convert to the same `QueryCheck`, reason `Other` for one this build does not know.
-- [ ] Core, against a real `hoard-server` (`tests/query.rs`):
+- [x] Core, against a real `hoard-server` (`tests/query.rs`):
   - `suggest("cat pan", 7)` gives the tags `panda` and `red_panda` (shown name, the
     bold run, parent, item count, alias when one matched), each replacing `pan`, with
     the replacement quoted where the canonical text needs it (`"saber (fate)"`);
@@ -56,7 +56,7 @@ alias from a new server lookup, and with field keys, in the text unit each app c
   - a search for `nosuchtag` answers mistakes that `check_answer` turns into `Wrong`
     with `NoSuchTag` on that word's span;
   - with no active library, `suggest` is `QueryEditingError::NoLibrary`.
-- [ ] `hoard-dev tag-suggestions <text> [--limit N]` prints the answer.
+- [x] `hoard-dev tag-suggestions <text> [--limit N]` prints the answer.
 
 ## Out of scope
 
@@ -171,6 +171,25 @@ mistakes coming from the search `vm-library` runs.
 
 Approved by the owner, 2026-12-09. All four steps built; `cargo xtask check` passed. Awaiting the orchestrator's review.
 
+Orchestrator's check (finish-slice):
+
+1. Acceptance checks: the orchestrator's own `cargo xtask check` passed, every step
+   (slices skipped off main): `hoard-server` `tests/tags.rs` 25 passed (6 new),
+   `hoard-core` `tests/query.rs` 9 passed, `query::tests` 6 passed; `openapi.json` holds
+   `GET /api/tags/suggestions`. `hoard-dev tag-suggestions pand` run against a live
+   `hoard-server serve --local-only` on a scratch library with `panda`, `red_panda`
+   and `Spandex`: it printed `panda` (run 0..4) and `red_panda` (run 4..8), not
+   `Spandex`; `--limit 1` printed one; `--limit 99` was refused with `invalid_request`.
+   For "Not verified": no Kotlin or GUI use of the exports; the lookup's speed at the
+   full library size.
+2. Check command: passed (above).
+3. Scope: every changed file is the plan's. `hoard-core` now depends on `hoard-query`
+   (a path crate of the workspace, no external dependency).
+4. Documents: server.md, search-and-viewing.md and core.md compared with the code and
+   agree. The ranking puts a start of the name or alias before a later word's, then a
+   name before an alias, as search-and-viewing.md words the owner's choice.
+5. Review: running (Opus).
+
 ## Next step
 
-The orchestrator checks and reviews, then closes the slice.
+Sort the review's findings.

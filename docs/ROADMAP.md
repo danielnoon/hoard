@@ -83,7 +83,7 @@ else changes in this list.
 - [x] `jobs` (large; after `database`): a jobs table whose rows are enqueued in the
   caller's transaction and worked by async tasks, with retries, progress and recovery
   after a crash.
-- [ ] `blob-store` (medium; after `database`): blobs are stored byte-exact under
+- [x] `blob-store` (medium; after `database`): blobs are stored byte-exact under
   `b3:<hash>` on local disk, behind a seam: written atomically, one per hash, read by
   range.
 - [ ] `auth-principals` (large; after `database`): users, roles as bundles of

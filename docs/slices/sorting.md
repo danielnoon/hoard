@@ -121,7 +121,7 @@ The owner's, 2026-12-09, written into
 Earlier, for `search-execution`: the form `<key>:asc|desc`, `random:<seed>`,
 `collection`; missing values last; split off as this fifth slice.
 
-The orchestrator's, for the owner to approve with this plan:
+The orchestrator's, approved by the owner with this plan:
 
 - The Trash's sort is written `trashed:asc` and `trashed:desc`.
 - A random seed is a number from 0 to 4294967295.
@@ -135,8 +135,8 @@ The orchestrator's, for the owner to approve with this plan:
 
 ## State
 
-Planned 2026-12-09; the owner's answers are written into the design in this commit.
+Approved by the owner, 2026-12-09, with the orchestrator's choices above as written.
 
 ## Next step
 
-The owner approves the plan or asks for changes.
+The implementer starts at plan step 1.

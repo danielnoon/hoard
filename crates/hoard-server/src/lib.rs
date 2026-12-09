@@ -17,6 +17,7 @@ pub mod library;
 pub mod local_endpoint;
 pub mod names;
 pub mod network;
+pub mod probe;
 pub mod search;
 pub mod tags;
 pub mod uploads;
@@ -100,15 +101,16 @@ impl Server {
             .read(library::identity)
             .await
             .map_err(in_database)?;
-        let jobs = Jobs::recover(database.clone(), jobs::kinds())
-            .await
-            .map_err(in_database)?;
         // After the lock, which is what makes clearing the store's half-written files safe.
         let root = library.root().to_owned();
         let blobs = tokio::task::spawn_blocking(move || BlobStore::open(&root))
             .await
             .expect("opening the blob store does not panic")
             .map_err(StartError::Blobs)?;
+        let events = Events::new();
+        let jobs = Jobs::recover(database.clone(), jobs::kinds(), blobs.clone(), events.clone())
+            .await
+            .map_err(in_database)?;
         let uploads = Uploads::open(library.root()).map_err(StartError::Uploads)?;
         if let Err(error) = uploads.sweep(&database, accounts::now()).await {
             tracing::warn!("could not sweep the expired uploads: {error}");
@@ -126,7 +128,7 @@ impl Server {
             sharing,
             listener,
             blobs,
-            events: Events::new(),
+            events,
             uploads,
             jobs,
             database,
@@ -151,7 +153,11 @@ impl Server {
 
     /// Replaces the server's event hub; for tests that want another keep-alive.
     pub fn with_events(self, events: Events) -> Server {
-        Server { events, ..self }
+        Server {
+            jobs: self.jobs.with_events(events.clone()),
+            events,
+            ..self
+        }
     }
 
     /// Whether the network listener is open, and where it can be reached.

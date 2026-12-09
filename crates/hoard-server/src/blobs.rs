@@ -393,6 +393,15 @@ impl BlobStore {
         }
     }
 
+    /// The path of the stored file, for a program outside this process to read, or `None`
+    /// when nothing is stored under `id`. The caller only reads it: it never writes,
+    /// renames or removes it. A backend that is not the local disk would stage a
+    /// temporary copy here instead.
+    pub fn local_path(&self, id: &BlobId) -> Option<PathBuf> {
+        let path = self.inner.blob_path(id);
+        path.is_file().then_some(path)
+    }
+
     /// Removes a blob; whether it was there. A reader that had it open keeps reading it.
     pub async fn remove(&self, id: &BlobId) -> Result<bool, Error> {
         let inner = self.inner.clone();
@@ -954,6 +963,17 @@ mod tests {
         assert!(!store.remove(&id).await.unwrap());
         assert_eq!(stored_files(&scratch), Vec::<PathBuf>::new());
         assert!(!store.remove(&BlobId::of(b"never stored")).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_stored_blob_lends_its_path_and_one_not_stored_has_none() {
+        let (_scratch, store) = store();
+        let id = store_chunks(&store, b"lent out", 8).await.id;
+        let path = store.local_path(&id).expect("a stored blob has a path");
+        assert_eq!(std::fs::read(&path).unwrap(), b"lent out");
+        assert_eq!(store.local_path(&BlobId::of(b"never stored")), None);
+        store.remove(&id).await.unwrap();
+        assert_eq!(store.local_path(&id), None);
     }
 
     #[tokio::test]

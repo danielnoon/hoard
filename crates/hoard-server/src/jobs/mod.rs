@@ -22,7 +22,9 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::sync::{broadcast, watch};
 
+use crate::blobs::BlobStore;
 use crate::db::{self, Database};
+use crate::events::Events;
 
 pub use runner::{Jobs, Runner};
 
@@ -56,7 +58,7 @@ pub trait Job: Serialize + DeserializeOwned + Send + 'static {
 /// Every kind of job the server works, one line each. A kind that is not here is never
 /// run: its jobs are failed.
 pub fn kinds() -> Kinds {
-    Kinds::new()
+    Kinds::new().add::<crate::probe::Probe>()
 }
 
 /// Enqueues `job` in the caller's transaction. It becomes due when the transaction
@@ -104,6 +106,11 @@ impl Failure {
         }
     }
 
+    /// Whether the job is failed at once rather than tried again.
+    pub fn is_permanent(&self) -> bool {
+        self.reason == Reason::Permanent
+    }
+
     /// The job gave up because the server is stopping ([`Context::is_stopping`]). It
     /// goes back to the queue and the attempt does not count. Returned when the server is
     /// not stopping, it is a failure to retry.
@@ -135,6 +142,8 @@ pub struct Context {
     kind: &'static str,
     attempt: u32,
     database: Database,
+    blobs: BlobStore,
+    hub: Events,
     events: broadcast::Sender<Event>,
     /// When the runner must be done by, once it is stopping.
     stop: watch::Receiver<Option<Instant>>,
@@ -152,6 +161,17 @@ impl Context {
 
     pub fn database(&self) -> &Database {
         &self.database
+    }
+
+    /// The library's blob store.
+    pub fn blobs(&self) -> &BlobStore {
+        &self.blobs
+    }
+
+    /// The server's event hub, for a job that changes what clients show. Such a change is
+    /// published with `device: None`.
+    pub fn events(&self) -> &Events {
+        &self.hub
     }
 
     /// Publishes how far the job has got: `done` of `total`, in units of its kind's

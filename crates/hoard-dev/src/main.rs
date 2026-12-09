@@ -196,6 +196,10 @@ enum Command {
         tags: Vec<String>,
         #[arg(long = "collection")]
         collections: Vec<i64>,
+        /// The IANA name of this machine's time zone, in which the server reads a photo's
+        /// zoneless date.
+        #[arg(long)]
+        time_zone: Option<String>,
     },
     /// A range of the top-level collections, or of one collection's children.
     Collections {
@@ -588,12 +592,14 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
             uploads,
             tags,
             collections,
+            time_zone,
         } => value(
             &client
                 .commit(CommitRequest {
                     uploads,
                     tags: tags.into_iter().map(tag_choice).collect(),
                     collections: collections.into_iter().map(CollectionId).collect(),
+                    time_zone,
                 })
                 .await?,
         ),
@@ -838,6 +844,8 @@ mod tests {
             "7",
             "--collection",
             "3",
+            "--time-zone",
+            "Europe/Berlin",
         ])
         .unwrap();
         match cli.command {
@@ -845,12 +853,14 @@ mod tests {
                 uploads,
                 tags,
                 collections,
+                time_zone,
             } => assert_eq!(
-                (uploads, tags, collections),
+                (uploads, tags, collections, time_zone),
                 (
                     vec!["a1".into(), "b2".into()],
                     vec!["Cats".into(), "7".into()],
-                    vec![3]
+                    vec![3],
+                    Some("Europe/Berlin".into())
                 )
             ),
             _ => panic!("not a commit"),

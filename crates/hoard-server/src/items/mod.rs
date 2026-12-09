@@ -168,7 +168,7 @@ pub struct Attachment {
     pub media_type: Option<String>,
 }
 
-fn kind_column(kind: Kind) -> Result<&'static str, Error> {
+pub(crate) fn kind_column(kind: Kind) -> Result<&'static str, Error> {
     match kind {
         Kind::Image => Ok("image"),
         Kind::Animation => Ok("animation"),

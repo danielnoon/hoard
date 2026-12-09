@@ -61,6 +61,11 @@ jobs:
       - name: Install the toolchain pinned in rust-toolchain.toml
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # The probe tests make their media with ffmpeg, and the probe runs ffprobe.
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
       # The deny and android steps run in their own jobs below.
       - run: cargo xtask check --for-main --skip deny --skip android
 

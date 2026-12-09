@@ -14,7 +14,9 @@ use crate::api::ApiFailure;
 use crate::api::tus::decode_base64;
 use crate::blobs::BlobId;
 use crate::items::{self, Actor, NewItem, NewVersion, State};
+use crate::jobs;
 use crate::names::valid_name;
+use crate::probe::Probe;
 use crate::uploads::{UploadId, rows};
 use crate::{collections, tags};
 
@@ -228,6 +230,9 @@ pub struct Commit<'a> {
     pub collections: &'a [CollectionId],
     /// Whether the caller may make a tag for a name no tag has.
     pub may_create_tags: bool,
+    /// The IANA name of the zone the uploading client is in, already checked with
+    /// [`check_time_zone`]; the probe reads a photo's zoneless date in it.
+    pub time_zone: Option<&'a str>,
 }
 
 /// What a commit did, and what to tell the event streams.
@@ -296,7 +301,7 @@ pub fn commit(tx: &Transaction<'_>, commit: Commit<'_>, actor: Actor) -> Result<
                 actor.user,
             )?;
             apply(tx, item, &commit, actor)?;
-            enqueue_jobs(tx, item)?;
+            enqueue_jobs(tx, item, commit.time_zone)?;
             let after = items::state(tx, item, actor)?.expect("the item was just made");
             Done {
                 committed: Committed {
@@ -350,10 +355,28 @@ fn apply(
     Ok(changed)
 }
 
-/// Queues the background jobs of a new item. The job slices add their kinds here, each
-/// a line, in the write that makes the item; none exists yet.
-pub fn enqueue_jobs(_tx: &Transaction<'_>, _item: ItemId) -> Result<(), rusqlite::Error> {
+/// Queues the background jobs of a new item, each a line, in the write that makes the
+/// item: the probe, which reads its files. The job slices add their kinds here.
+pub fn enqueue_jobs(
+    tx: &Transaction<'_>,
+    item: ItemId,
+    time_zone: Option<&str>,
+) -> Result<(), rusqlite::Error> {
+    jobs::enqueue(
+        tx,
+        &Probe {
+            item,
+            time_zone: time_zone.map(str::to_owned),
+        },
+    )?;
     Ok(())
+}
+
+/// Whether `name` is a time zone the server knows, as the commit's `time_zone` must be.
+pub fn check_time_zone(name: &str) -> Result<(), Error> {
+    jiff::tz::TimeZone::get(name)
+        .map(drop)
+        .map_err(|_| Error::Invalid(format!("`{name}` is not a time zone name this server knows")))
 }
 
 #[cfg(test)]
@@ -434,7 +457,68 @@ mod tests {
             tags,
             collections: &[],
             may_create_tags: create,
+            time_zone: None,
         }
+    }
+
+    /// The `probe` jobs in the queue, as their payloads.
+    fn probes(connection: &Connection) -> Vec<serde_json::Value> {
+        connection
+            .prepare("SELECT payload FROM jobs WHERE kind = 'probe' ORDER BY id")
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .map(|payload| serde_json::from_str(&payload.unwrap()).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn a_commit_that_makes_an_item_enqueues_one_probe_and_no_other_commit_does() {
+        let mut connection = new_database();
+        let tx = connection.transaction().unwrap();
+        let mut made = request(vec![page(1)], &[], false);
+        made.time_zone = Some("Europe/Berlin");
+        let done = commit(&tx, made, SEES).unwrap();
+        assert_eq!(done.committed.outcome, CommitOutcome::Added);
+        let item = done.committed.item.unwrap();
+        tx.commit().unwrap();
+        let payloads = probes(&connection);
+        assert_eq!(payloads.len(), 1);
+        assert_eq!(payloads[0]["item"], serde_json::to_value(item).unwrap());
+        assert_eq!(payloads[0]["time_zone"], "Europe/Berlin");
+
+        // The same bytes again: existing, then restored, then hidden. None enqueues.
+        let tx = connection.transaction().unwrap();
+        let outcome = |tx: &Transaction<'_>, actor| {
+            commit(tx, request(vec![page(1)], &[], false), actor)
+                .unwrap()
+                .committed
+                .outcome
+        };
+        assert_eq!(outcome(&tx, SEES), CommitOutcome::Existing);
+        items::trash(&tx, item, SEES).unwrap();
+        assert_eq!(outcome(&tx, SEES), CommitOutcome::Restored);
+        items::set_sensitive(&tx, item, true, SEES).unwrap();
+        assert_eq!(outcome(&tx, BLIND), CommitOutcome::Hidden);
+        tx.commit().unwrap();
+        assert_eq!(probes(&connection).len(), 1);
+
+        // A commit that rolls back leaves no job.
+        let tx = connection.transaction().unwrap();
+        commit(&tx, request(vec![page(2)], &[], false), SEES).unwrap();
+        drop(tx);
+        assert_eq!(probes(&connection).len(), 1);
+    }
+
+    #[test]
+    fn a_time_zone_name_the_server_does_not_know_is_refused() {
+        check_time_zone("Europe/Berlin").unwrap();
+        check_time_zone("UTC").unwrap();
+        assert!(matches!(
+            check_time_zone("Mars/Olympus_Mons"),
+            Err(Error::Invalid(_))
+        ));
+        assert!(matches!(check_time_zone(""), Err(Error::Invalid(_))));
     }
 
     #[test]

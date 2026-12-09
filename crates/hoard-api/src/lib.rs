@@ -611,6 +611,11 @@ pub struct CommitRequest {
     /// Regular collections to put the item in, at the end of each.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub collections: Vec<CollectionId>,
+    /// The IANA name of the zone the client is in, such as `Europe/Berlin`. A photo's
+    /// date that carries no zone is read in it, as of the date itself. Without it, such a
+    /// date is read as UTC. A name the server does not know is `invalid_request`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_zone: Option<String>,
 }
 
 /// What a commit did.

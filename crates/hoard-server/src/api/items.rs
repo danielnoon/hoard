@@ -224,6 +224,10 @@ pub async fn commit(
         ));
     }
 
+    if let Some(name) = &request.time_zone {
+        ingest::check_time_zone(name)?;
+    }
+
     // Refused before anything is claimed: taking a claim stops a request that is writing
     // the upload, which a refusal must not do.
     verify(&state, user, &ids).await?;
@@ -373,10 +377,11 @@ async fn run(
     let written = state
         .write_and_publish(
             {
-                let (ids, tags, collections) = (
+                let (ids, tags, collections, time_zone) = (
                     ids.clone(),
                     request.tags.clone(),
                     request.collections.clone(),
+                    request.time_zone.clone(),
                 );
                 move |tx| {
                     ingest::commit(
@@ -387,6 +392,7 @@ async fn run(
                             tags: &tags,
                             collections: &collections,
                             may_create_tags: may_create,
+                            time_zone: time_zone.as_deref(),
                         },
                         actor,
                     )

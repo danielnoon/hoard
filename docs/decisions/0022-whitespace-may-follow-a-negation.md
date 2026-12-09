@@ -1,4 +1,4 @@
-# 0021: Whitespace may follow a negation
+# 0022: Whitespace may follow a negation
 
 - Date: 2026-12-08
 - Status: Accepted

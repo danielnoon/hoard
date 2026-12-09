@@ -48,7 +48,7 @@ Lexical rules (owner's choices, 2026-12-08):
 - Whitespace (any Unicode whitespace), `(`, `)` and `"` end a word. Everything else is a
   word character. A name containing one of them is quoted: `"saber_(fate)"`.
 - A `-` at the start of a word, or standing alone, is negation: `-cat` and `- cat` are
-  the same query ([decision 0021](../decisions/0021-whitespace-may-follow-a-negation.md)).
+  the same query ([decision 0022](../decisions/0022-whitespace-may-follow-a-negation.md)).
   Anywhere else it belongs to the word: `sci-fi`, `2026-01`, `rating:-1`.
 - **A word with a colon is always a field.** The first `:` splits key from value; later
   colons belong to the value (`source:https://a.b/c`). The parser knows no schema, so
@@ -71,7 +71,7 @@ An empty quoted tag, `""`, is not an error. The tree keeps it, and running the q
 drops it as if it were absent: an `or` with one side absent is the other side, the
 negation of an absent term is absent, and a query of absent terms matches everything.
 Validation may point it out but never refuses the query for it
-([decision 0022](../decisions/0022-an-empty-quoted-tag-is-dropped.md)). Whether an empty quoted value (`title:""`) means "has no title" is
+([decision 0025](../decisions/0025-an-empty-quoted-tag-is-dropped.md)). Whether an empty quoted value (`title:""`) means "has no title" is
 `search-execution`'s.
 
 ### Errors

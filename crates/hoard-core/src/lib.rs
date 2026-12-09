@@ -2,6 +2,8 @@
 
 uniffi::setup_scaffolding!();
 
+pub mod http;
+
 /// The core's version, as built. Exported so a platform app can show which core it
 /// loaded; for now it is also the whole bindings surface.
 #[uniffi::export]

@@ -1,4 +1,4 @@
-# 0022: An empty quoted tag is dropped, not refused
+# 0025: An empty quoted tag is dropped, not refused
 
 - Date: 2026-12-08
 - Status: Accepted

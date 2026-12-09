@@ -62,5 +62,6 @@ What this makes easy, what it makes hard, what must be watched.
 | [0018](0018-dependabot-keeps-pins-current.md) | Dependabot keeps the pinned versions current | Accepted |
 | [0019](0019-adapters-without-a-screen-are-not-gated.md) | A platform adapter that draws no screen is not held by the design gate | Accepted |
 | [0020](0020-dependabot-security-updates-on.md) | Dependabot security updates are on as well as version updates | Accepted |
-| [0021](0021-whitespace-may-follow-a-negation.md) | In a query, whitespace may follow a negation's `-` | Accepted |
-| [0022](0022-an-empty-quoted-tag-is-dropped.md) | An empty quoted tag is dropped from a query, not refused | Accepted |
+| [0021](0021-the-http-contract.md) | The HTTP trait's contract, and a suite any implementation can run | Accepted |
+| [0022](0022-whitespace-may-follow-a-negation.md) | In a query, whitespace may follow a negation's `-` | Accepted |
+| [0025](0025-an-empty-quoted-tag-is-dropped.md) | An empty quoted tag is dropped from a query, not refused | Accepted |

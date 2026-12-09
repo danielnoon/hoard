@@ -189,10 +189,35 @@ finish-slice, 2026-12-09:
    `SseEvent.id` is the last ID set, as the HTML standard has it.
 4. Documentation: core.md, server.md, dependencies.md match the code (one over-long
    line in core.md rewrapped at close).
-5. Review: running (large model).
+5. Review (large model) done. Defects, sent to the implementer:
+   - D1. The resume ID is taken before its event is received: `SseParser` sets
+     `last_id` when it reads an `id:` line, and `read()` copies it after every chunk, so
+     a connection lost between an `id:` line and its blank line resumes after an event
+     never delivered. Per the HTML standard, `id:` sets an ID buffer and the last event
+     ID becomes the buffer at each blank line (dispatch or not); `last_id()` reports
+     only that. Fix the test that asserts `Some("2")` for an undispatched block, and add
+     a stream test: a chunk ending mid-event, then a loss, resumes from the previous ID.
+   - D2. An empty `id:` must clear the resume ID, so the next reconnect sends no
+     `Last-Event-ID`; today `read()` copies only `Some`. Test it.
+   - D3. A `Subscription` never ends after its `EventStream` is dropped, the core stops
+     or the task panics: `Shared` owns the broadcast `Sender` and every subscription
+     holds `Arc<Shared>`. Make the sender live only as long as the stream's task, so
+     `next()` returns `None` once the stream is dropped or its task has ended (after
+     any `Ended` it sent). Test: subscribe, drop the stream, `next()` gives `None`
+     within a second (after the first update).
+   - D4. A subscriber that lags can keep a stale connection state: after `Reset` it
+     must also receive the latest connection state (`shared.latest()`), whatever it is,
+     before what is still held; `Ended` stays as now. Change the lag test to show it.
+   - D5. core.md, Listeners: say what a lagging subscriber receives (Reset, the latest
+     connection state, then the updates still held, or `Ended` and `None` if the stream
+     ended) and that `next()` gives `None` once the stream is dropped or its task ends.
+   - D6. Remove `Task::is_finished`; nothing uses it and the plan does not name it.
+   - D7. The lag test also shows an update sent after the `Reset` reaching the
+     subscriber ("then live events").
+   Hardening filed as an issue: see the close-out commit.
 
 Not verified: the 45-second idle limit over a real wait (tests inject the timeout).
 
 ## Next step
 
-Orchestrator: sort the review's findings, then close the slice.
+Implementer: fix D1 to D7 under step 5 above, run `cargo xtask check`, report.

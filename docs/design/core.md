@@ -346,9 +346,11 @@ aborts the task:
 ```rust
 #[uniffi::export]
 impl Core {
-    pub async fn fetch(&self, url: String) -> Result<Thing, HttpError> {
+    pub async fn fetch(&self, url: String) -> Result<Thing, ClientError> {
         let http = self.http.clone();
-        self.run(async move { /* the work, on the core's runtime */ }).await
+        // The work returns `Result<Thing, ClientError>`; a task that failed is
+        // `TaskFailed`, which `ClientError` carries as `Internal`.
+        self.run(async move { /* the work, on the core's runtime */ }).await?
     }
 }
 
@@ -356,7 +358,7 @@ impl Core {
     fn run<T: Send + 'static>(
         &self,
         work: impl Future<Output = T> + Send + 'static,
-    ) -> impl Future<Output = T> + Send + 'static {
+    ) -> impl Future<Output = Result<T, TaskFailed>> + Send + 'static {
         AbortOnDrop(self.runtime().spawn(work)) // a JoinHandle that aborts when dropped
     }
 }

@@ -138,31 +138,43 @@ fn link_of(made: &hoard_api::CodeMade) -> PairingLink {
     pairing::parse(&made.link).expect("the server's link parses")
 }
 
-#[tokio::test]
-async fn the_owner_over_the_socket_calls_every_operation() {
-    let harness = Harness::start().await;
-    let owner = harness.owner();
+/// Which way a client reaches the server.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Way {
+    /// The local socket: the owner, with no token, on the library's local device.
+    Socket,
+    /// TCP: a device the owner paired.
+    Tcp,
+}
+
+/// Calls every operation in `OPERATIONS` through `client`, which is the owner's however
+/// it connects, and asserts what the server returns. `use_code` is called through
+/// `pairing::pair`, which needs no peer. `revoke_my_device` is refused for the local
+/// device and ends a paired device's access, so it comes last.
+async fn calls_every_operation(harness: &Harness, client: &ApiClient, way: Way) {
+    let secrets = MemorySecretStore::new();
 
     // Server info and the version check.
-    let info = owner.server_info().await.unwrap();
+    let info = client.server_info().await.unwrap();
     assert_eq!(info.api_version, API_VERSION);
-    assert_eq!(owner.check_version().await.unwrap(), info);
+    assert_eq!(client.check_version().await.unwrap(), info);
 
     // Me.
-    let me = owner.me().await.unwrap();
-    assert!(me.user.owner && me.device.local);
+    let me = client.me().await.unwrap();
+    assert!(me.user.owner);
+    assert_eq!(me.device.local, way == Way::Socket);
     assert!(!me.capabilities.is_empty());
 
     // This device and the owner's devices.
-    let renamed = owner
+    let renamed = client
         .change_this_device(DeviceChange {
             name: Some("Desk".into()),
             ..DeviceChange::default()
         })
         .await
         .unwrap();
-    assert_eq!(renamed.name, "Desk");
-    let devices = owner.my_devices().await.unwrap();
+    assert_eq!((renamed.id, renamed.name.as_str()), (me.device.id, "Desk"));
+    let devices = client.my_devices().await.unwrap();
     assert!(
         devices
             .iter()
@@ -170,13 +182,13 @@ async fn the_owner_over_the_socket_calls_every_operation() {
     );
 
     // Sharing.
-    let sharing = owner.sharing().await.unwrap();
+    let sharing = client.sharing().await.unwrap();
     assert!(sharing.on);
     assert_eq!(sharing.addresses, vec![harness.base()]);
-    assert!(owner.change_sharing(true).await.unwrap().on);
+    assert!(client.change_sharing(true).await.unwrap().on);
 
     // An invite: made, read, its state, then withdrawn.
-    let made = owner
+    let made = client
         .invite(InviteRequest {
             name: "Ada".into(),
             role: Role::Viewer,
@@ -184,42 +196,44 @@ async fn the_owner_over_the_socket_calls_every_operation() {
         .await
         .unwrap();
     assert!(made.link.starts_with("hoard://pair?at="));
-    let read = owner.read_code(&made.code).await.unwrap();
+    let read = client.read_code(&made.code).await.unwrap();
     assert_eq!(
         (read.kind, read.user_name.as_str(), read.role),
         (CodeKind::Invite, "Ada", Role::Viewer)
     );
     assert_eq!(
-        owner.code_state(made.id).await.unwrap().state,
+        client.code_state(made.id).await.unwrap().state,
         CodeStatus::Waiting
     );
-    owner.withdraw_code(made.id).await.unwrap();
+    client.withdraw_code(made.id).await.unwrap();
     assert_eq!(
-        refusal(owner.code_state(made.id).await),
+        refusal(client.code_state(made.id).await),
+        (404, ErrorCode::NotFound)
+    );
+    assert_eq!(
+        refusal(client.withdraw_code(made.id).await),
         (404, ErrorCode::NotFound)
     );
 
-    // A second invite, used over the network through `pairing::pair`.
-    let made = owner
+    // A second invite, used over the network through `pairing::pair` (`use_code`).
+    let made = client
         .invite(InviteRequest {
             name: "Bea".into(),
             role: Role::Viewer,
         })
         .await
         .unwrap();
-    let secrets = MemorySecretStore::new();
-    let paired = pairing::pair(harness.tcp(), &secrets, &link_of(&made), "Phone".into())
+    let bea = pairing::pair(harness.tcp(), &secrets, &link_of(&made), "Phone".into())
         .await
         .unwrap();
-    assert_eq!(paired.user.name, "Bea");
+    assert_eq!(bea.user.name, "Bea");
     assert_eq!(
-        owner.code_state(made.id).await.unwrap().state,
+        client.code_state(made.id).await.unwrap().state,
         CodeStatus::Used
     );
-
     assert_eq!(
         refusal(
-            owner
+            client
                 .invite(InviteRequest {
                     name: "Bea".into(),
                     role: Role::Editor,
@@ -228,14 +242,18 @@ async fn the_owner_over_the_socket_calls_every_operation() {
         ),
         (409, ErrorCode::NameTaken)
     );
+    // A viewer's device is refused what an admin's is not.
+    assert_eq!(
+        refusal(bea.client.users().await),
+        (403, ErrorCode::Forbidden)
+    );
 
     // Users and their devices.
-    let users = owner.users().await.unwrap();
-    assert_eq!(users.len(), 2);
-    let bea = paired.user.id;
-    let changed = owner
+    let users = client.users().await.unwrap();
+    assert!(users.iter().any(|u| u.id == bea.user.id));
+    let changed = client
         .change_user(
-            bea,
+            bea.user.id,
             UserChange {
                 role: Some(Role::Editor),
                 ..UserChange::default()
@@ -243,21 +261,31 @@ async fn the_owner_over_the_socket_calls_every_operation() {
         )
         .await
         .unwrap();
-    assert_eq!((changed.id, changed.role), (bea, Role::Editor));
-    let theirs = owner.devices_of(bea).await.unwrap();
+    assert_eq!((changed.id, changed.role), (bea.user.id, Role::Editor));
+    let theirs = client.devices_of(bea.user.id).await.unwrap();
     assert_eq!(theirs.len(), 1);
-    owner.revoke_device(bea, theirs[0].id).await.unwrap();
-    assert!(owner.devices_of(bea).await.unwrap().is_empty());
-    owner.remove_user(bea).await.unwrap();
-    assert_eq!(owner.users().await.unwrap().len(), 1);
+    client
+        .revoke_device(bea.user.id, theirs[0].id)
+        .await
+        .unwrap();
+    assert!(client.devices_of(bea.user.id).await.unwrap().is_empty());
+    client.remove_user(bea.user.id).await.unwrap();
+    assert!(
+        !client
+            .users()
+            .await
+            .unwrap()
+            .iter()
+            .any(|u| u.id == bea.user.id)
+    );
     assert_eq!(
-        refusal(owner.remove_user(bea).await),
+        refusal(client.remove_user(bea.user.id).await),
         (404, ErrorCode::NotFound)
     );
 
     // Items and the grid.
     let id = harness.add_item().await;
-    let item = owner.item(id).await.unwrap();
+    let item = client.item(id).await.unwrap();
     assert_eq!((item.id, item.page_count, item.inbox), (id, 1, true));
     let query = GridQuery {
         offset: 0,
@@ -270,11 +298,11 @@ async fn the_owner_over_the_socket_calls_every_operation() {
         (GridPlace::Inbox, 1),
         (GridPlace::Trash, 0),
     ] {
-        let range = owner.grid(place, query.clone()).await.unwrap();
+        let range = client.grid(place, query.clone()).await.unwrap();
         assert_eq!((place, range.total), (place, count));
         assert_eq!(range.items.len() as u64, count);
     }
-    owner
+    client
         .change_item(
             id,
             ItemStateChange {
@@ -285,35 +313,54 @@ async fn the_owner_over_the_socket_calls_every_operation() {
         )
         .await
         .unwrap();
-    let item = owner.item(id).await.unwrap();
+    let item = client.item(id).await.unwrap();
     assert!(!item.inbox && item.trashed_at.is_some());
     assert_eq!(
-        owner.grid(GridPlace::Trash, query).await.unwrap().items[0].id,
+        client.grid(GridPlace::Trash, query).await.unwrap().items[0].id,
         id
     );
     assert_eq!(
-        refusal(owner.item(ItemId::new_v7(1, [7; 10])).await),
+        refusal(client.item(ItemId::new_v7(1, [7; 10])).await),
         (404, ErrorCode::NotFound)
     );
 
-    // A device code, over the socket.
-    let code = owner.device_code().await.unwrap();
+    // A device code.
+    let code = client.device_code().await.unwrap();
     assert_eq!(
-        owner.code_state(code.id).await.unwrap().kind,
+        client.code_state(code.id).await.unwrap().kind,
         CodeKind::Device
     );
 
+    // Revoking this device: the local one cannot be; a paired one loses its access.
+    match way {
+        Way::Socket => assert_eq!(
+            refusal(client.revoke_my_device(me.device.id).await),
+            (409, ErrorCode::Permanent)
+        ),
+        Way::Tcp => {
+            client.revoke_my_device(me.device.id).await.unwrap();
+            assert_eq!(
+                refusal(client.me().await),
+                (401, ErrorCode::Unauthenticated)
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_owner_over_the_socket_calls_every_operation() {
+    let harness = Harness::start().await;
+    calls_every_operation(&harness, &harness.owner(), Way::Socket).await;
     harness.stop().await;
 }
 
 #[tokio::test]
-async fn a_paired_device_over_tcp_does_what_its_role_allows() {
+async fn a_paired_device_over_tcp_calls_every_operation() {
     let harness = Harness::start().await;
-    let owner = harness.owner();
-    let item = harness.add_item().await;
     let secrets = MemorySecretStore::new();
 
     // The owner makes a code for a device of their own; this device pairs from its link.
+    let owner = harness.owner();
     let made = owner.device_code().await.unwrap();
     assert!(made.link.starts_with("hoard://pair?at="));
     let link = link_of(&made);
@@ -329,71 +376,8 @@ async fn a_paired_device_over_tcp_does_what_its_role_allows() {
         CodeStatus::Waiting
     );
 
-    // Pairing keeps the token, and `paired` reads it back.
-    let paired = pairing::pair(harness.tcp(), &secrets, &link, "Laptop".into())
-        .await
-        .unwrap();
-    assert_eq!(paired.device.name, "Laptop");
-    assert!(paired.user.owner);
-    let key = pairing::token_key(&harness.base());
-    let stored = secrets.get(key).unwrap().expect("a token was stored");
-    assert!(!stored.is_empty());
-    let client = ApiClient::paired(harness.tcp(), harness.base(), &secrets).unwrap();
-    let me = client.me().await.unwrap();
-    assert_eq!(me.device.id, paired.device.id);
-    assert!(!me.device.local);
-
-    // The same code again is spent.
-    assert_eq!(
-        refusal(pairing::pair(harness.tcp(), &secrets, &link, "Again".into()).await),
-        (410, ErrorCode::CodeUsed)
-    );
-
-    // What the device may read and do.
-    assert_eq!(client.item(item).await.unwrap().id, item);
-    assert_eq!(
-        client.sharing().await.unwrap().addresses,
-        vec![harness.base()]
-    );
-    let query = GridQuery {
-        offset: 0,
-        limit: 10,
-        order: None,
-        until: None,
-    };
-    assert_eq!(client.grid(GridPlace::All, query).await.unwrap().total, 1);
-    let renamed = client
-        .change_this_device(DeviceChange {
-            shows_sensitive: Some(true),
-            ..DeviceChange::default()
-        })
-        .await
-        .unwrap();
-    assert!(renamed.shows_sensitive);
-    assert_eq!(client.my_devices().await.unwrap().len(), 2);
-
-    // A viewer's device is refused what an admin's is not.
-    let invite = owner
-        .invite(InviteRequest {
-            name: "Cy".into(),
-            role: Role::Viewer,
-        })
-        .await
-        .unwrap();
-    let viewer = pairing::pair(
-        harness.tcp(),
-        &MemorySecretStore::new(),
-        &link_of(&invite),
-        "Tab".into(),
-    )
-    .await
-    .unwrap()
-    .client;
-    assert_eq!(refusal(viewer.users().await), (403, ErrorCode::Forbidden));
-
     // A link that nothing answers on is no connection, and the code stays usable.
-    let next = owner.device_code().await.unwrap();
-    let dead = pairing::parse(&next.link.replace(&format!("%3A{}", harness.port), "%3A1")).unwrap();
+    let dead = pairing::parse(&made.link.replace(&format!("%3A{}", harness.port), "%3A1")).unwrap();
     assert!(matches!(
         pairing::pair(harness.tcp(), &secrets, &dead, "X".into())
             .await
@@ -401,17 +385,34 @@ async fn a_paired_device_over_tcp_does_what_its_role_allows() {
         ClientError::Http(HttpError::Connect { .. })
     ));
     assert_eq!(
-        owner.code_state(next.id).await.unwrap().state,
+        owner.code_state(made.id).await.unwrap().state,
         CodeStatus::Waiting
     );
 
-    // Revoking the device ends its access.
-    client.revoke_my_device(paired.device.id).await.unwrap();
+    // Pairing keeps the token, and `paired` reads it back.
+    let paired = pairing::pair(harness.tcp(), &secrets, &link, "Laptop".into())
+        .await
+        .unwrap();
+    assert_eq!(paired.device.name, "Laptop");
+    assert!(paired.user.owner);
+    let key = pairing::token_key(&harness.base());
+    assert!(
+        !secrets
+            .get(key)
+            .unwrap()
+            .expect("a token was stored")
+            .is_empty()
+    );
+    let client = ApiClient::paired(harness.tcp(), harness.base(), &secrets).unwrap();
+    assert_eq!(client.me().await.unwrap().device.id, paired.device.id);
+
+    // The same code again is spent.
     assert_eq!(
-        refusal(client.me().await),
-        (401, ErrorCode::Unauthenticated)
+        refusal(pairing::pair(harness.tcp(), &secrets, &link, "Again".into()).await),
+        (410, ErrorCode::CodeUsed)
     );
 
+    calls_every_operation(&harness, &client, Way::Tcp).await;
     harness.stop().await;
 }
 

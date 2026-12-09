@@ -291,4 +291,4 @@ store path (every run used `--store`).
 
 ## Next step
 
-Implementer: fix D1 to D5 under step 5 above, run `cargo xtask check`, report.
+Orchestrator: D1 to D5 are fixed (2026-12-09) and `cargo xtask check` passes; re-check the diff of the fix commit and close the slice.

@@ -13,10 +13,10 @@ crate-type = ["lib", "cdylib"]
 
 [features]
 # The desktop's HTTP client. The Android library is built without it.
-reqwest = ["dep:reqwest"]
+reqwest = ["dep:reqwest", "tokio/macros", "tokio/net", "tokio/sync"]
 # The in-memory HTTP client, the scripted server and the HTTP contract suite, exported
 # through the bindings so a Kotlin test can run the suite (docs/design/core.md).
-http-testing = []
+http-testing = ["tokio/net", "tokio/io-util", "tokio/sync", "tokio/macros"]
 
 [dependencies]
 uniffi.workspace = true
@@ -27,7 +27,7 @@ serde_json.workspace = true
 serde_urlencoded = "0.7.1"
 # Plain HTTP/1.1 only, until a slice needs HTTPS (docs/design/core.md, Implementations).
 reqwest = { version = "0.13.5", default-features = false, optional = true }
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "sync", "net", "io-util", "macros"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "time"] }
 
 [dev-dependencies]
 # The crate's own tests run with both features on.

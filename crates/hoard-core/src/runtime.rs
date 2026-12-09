@@ -62,11 +62,13 @@ pub struct Core {
 
 impl Core {
     pub fn new() -> std::io::Result<Core> {
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .enable_time()
-            .enable_io()
-            .thread_name("hoard-core")
-            .build()?;
+        let mut builder = tokio::runtime::Builder::new_multi_thread();
+        builder.enable_time().thread_name("hoard-core");
+        // The desktop's reqwest client needs the I/O driver; the Android library has no
+        // client of its own in Rust and links no sockets.
+        #[cfg(feature = "reqwest")]
+        builder.enable_io();
+        let runtime = builder.build()?;
         Ok(Core {
             runtime: Some(runtime),
         })

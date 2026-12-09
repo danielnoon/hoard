@@ -49,22 +49,45 @@ pub fn parse(text: &str) -> Result<PairingLink, ClientError> {
         code: String,
     }
     let not_a_link = || ClientError::NotAPairingLink;
-    let query = text
-        .trim()
-        .strip_prefix("hoard://pair?")
-        .ok_or_else(not_a_link)?;
+    const PREFIX: &str = "hoard://pair?";
+    let text = text.trim();
+    let query = match text.get(..PREFIX.len()) {
+        Some(head) if head.eq_ignore_ascii_case(PREFIX) => &text[PREFIX.len()..],
+        _ => return Err(not_a_link()),
+    };
     let Query { at, code } = serde_urlencoded::from_str(query).map_err(|_| not_a_link())?;
-    let lowered = at.to_ascii_lowercase();
-    if !(lowered.starts_with("http://") || lowered.starts_with("https://")) {
-        return Err(not_a_link());
-    }
     if code.len() != 32 || !code.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(not_a_link());
     }
     Ok(PairingLink {
-        at: at.trim_end_matches('/').to_owned(),
+        at: normalize_at(&at).ok_or_else(not_a_link)?,
         code: code.to_ascii_lowercase(),
     })
+}
+
+/// An `http://` or `https://` URL with a host and no query or fragment, its trailing
+/// `/` removed and its scheme and authority (the host) in lower case, its path as is.
+fn normalize_at(at: &str) -> Option<String> {
+    if at.contains(['?', '#']) {
+        return None;
+    }
+    let (scheme, rest) = at.split_once("://")?;
+    let scheme = scheme.to_ascii_lowercase();
+    if scheme != "http" && scheme != "https" {
+        return None;
+    }
+    let rest = rest.trim_end_matches('/');
+    let (authority, path) = match rest.find('/') {
+        Some(slash) => rest.split_at(slash),
+        None => (rest, ""),
+    };
+    if authority.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "{scheme}://{}{path}",
+        authority.to_ascii_lowercase()
+    ))
 }
 
 /// The key under which the token for the server at `base` is kept.
@@ -160,6 +183,15 @@ mod tests {
     }
 
     #[test]
+    fn case_in_the_scheme_and_host_is_ignored_and_the_path_kept() {
+        let parsed = parse(&format!(
+            "HOARD://Pair?at=HTTP%3A%2F%2FMy-Host%3A4673%2FLib%2F&code={CODE}"
+        ))
+        .unwrap();
+        assert_eq!(parsed.at(), "http://my-host:4673/Lib");
+    }
+
+    #[test]
     fn what_is_not_a_link_is_refused() {
         let at = "http%3A%2F%2Fx";
         for text in [
@@ -173,6 +205,10 @@ mod tests {
             link(at, &"g".repeat(32)),
             link("ftp%3A%2F%2Fx", CODE),
             link("localhost", CODE),
+            link("http%3A%2F%2F", CODE),
+            link("http%3A%2F%2F%2F", CODE),
+            link("http%3A%2F%2Fx%3Fa%3Db", CODE),
+            link("http%3A%2F%2Fx%23f", CODE),
         ] {
             assert_eq!(parse(&text), Err(ClientError::NotAPairingLink), "{text}");
         }

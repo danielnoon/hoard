@@ -278,8 +278,12 @@ it); priorities and a cap across kinds (issue #42).
   ([dependencies.md](dependencies.md#facts-to-keep-in-mind)).
 - Video and audio are probed, and poster frames extracted, by spawning `ffprobe` and
   `ffmpeg`, which have to be installed beside the server. The GNOME runtime has them.
-- Embedded metadata (EXIF, XMP, audio tags) is read in-process and mapped onto built-in
-  fields.
+- Embedded metadata is mapped onto built-in fields by the `probe` job
+  (`probe-and-metadata`): a photo's EXIF in-process with kamadak-exif, everything else
+  from ffprobe's report. A photo's EXIF date without an offset is read in the uploading
+  client's time zone, which the commit names
+  ([decision 0045](../decisions/0045-a-zoneless-date-is-read-in-the-clients-zone.md)).
+  XMP is not read.
 
 **Open:** the format of short video previews.
 

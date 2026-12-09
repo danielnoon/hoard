@@ -86,3 +86,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0042](0042-one-sort-form-beside-the-query.md) | One sort form, beside the query, replaces the grids' order names | Accepted |
 | [0043](0043-android-design-settles-three-points.md) | Android writes in sentence case, a video's sound plays on out of sight, and the player has a turn button | Accepted |
 | [0044](0044-a-file-held-by-a-hidden-item-is-reported-held.md) | A file held by an item the uploader cannot see is reported as held; a trashed match is restored | Accepted |
+| [0045](0045-a-zoneless-date-is-read-in-the-clients-zone.md) | A photo's date without a zone is read in the uploading client's zone | Accepted |

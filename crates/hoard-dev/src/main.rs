@@ -9,9 +9,11 @@ use std::sync::Arc;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use hoard_api::{
-    DeviceChange, GridQuery, InviteRequest, ItemId, ItemStateChange, Order, Role, UserChange,
+    DeviceChange, GridQuery, InviteRequest, ItemId, ItemStateChange, Order, Role, ServerEvent,
+    UserChange,
 };
 use hoard_core::api::{ApiClient, ClientError, GridPlace};
+use hoard_core::events::{Connection, EventStream, Update};
 use hoard_core::http::{HttpClient, ReqwestHttpClient};
 use hoard_core::pairing;
 use hoard_core::runtime::Core;
@@ -113,6 +115,9 @@ enum Command {
     Item {
         id: ItemId,
     },
+    /// Prints the library's events and the connection's state, one JSON line each, until
+    /// interrupted; exits 1 if the server ends the stream.
+    Events,
     ItemChange {
         id: ItemId,
         #[arg(long)]
@@ -337,7 +342,52 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
                 )
                 .await,
         ),
-        Command::Look { .. } | Command::Pair { .. } => unreachable!("handled by `run`"),
+        Command::Look { .. } | Command::Pair { .. } | Command::Events => {
+            unreachable!("handled before `call`")
+        }
+    }
+}
+
+/// One update as the JSON line `events` prints.
+fn update_line(update: &Update) -> Value {
+    match update {
+        Update::Event(ServerEvent::Unknown) => json!({"type": "unknown"}),
+        Update::Event(event) => value(event).unwrap_or_else(|_| json!({"type": "unknown"})),
+        Update::Connection(Connection::Connecting) => json!({"connection": "connecting"}),
+        Update::Connection(Connection::Connected) => json!({"connection": "connected"}),
+        Update::Connection(Connection::Retrying {
+            error,
+            next_attempt_in,
+        }) => json!({
+            "connection": "retrying",
+            "error": error.to_string(),
+            "next_attempt_in_ms": next_attempt_in.as_millis() as u64,
+        }),
+        Update::Connection(Connection::Ended { error }) => {
+            json!({"connection": "ended", "error": error.to_string()})
+        }
+    }
+}
+
+/// Prints the stream's updates until it ends, which is a failure.
+fn events(core: &Core, client: ApiClient) -> Result<Value, String> {
+    let stream = EventStream::start(core, client);
+    let mut updates = stream.subscribe();
+    let ended = core
+        .block_on(async move {
+            while let Some(update) = updates.next().await {
+                println!("{}", update_line(&update));
+                if let Update::Connection(Connection::Ended { error }) = update {
+                    return Some(error);
+                }
+            }
+            None
+        })
+        .map_err(|e| ClientError::from(e).to_string())?;
+    drop(stream);
+    match ended {
+        Some(error) => Err(format!("the event stream ended: {error}")),
+        None => Err("the event stream ended".to_owned()),
     }
 }
 
@@ -375,6 +425,13 @@ fn execute(cli: Cli) -> Result<Value, String> {
         secrets: Arc::new(FileSecretStore::new(store)),
     };
     let core = Core::new().map_err(|e| format!("cannot start the runtime: {e}"))?;
+    if matches!(cli.command, Command::Events) {
+        let client = context.client().map_err(|failure| match failure {
+            Failure::Usage(message) => message,
+            Failure::Client(error) => error.to_string(),
+        })?;
+        return events(&core, client);
+    }
     let result = core
         .block_on(run(cli.command, context))
         .map_err(|e| ClientError::from(e).to_string())?;

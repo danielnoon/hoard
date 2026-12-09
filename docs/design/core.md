@@ -31,8 +31,8 @@ platform, and leaves rendering and navigation to each toolkit.
   client call them directly, and Kotlin reaches the server only through view-models.
   How `hoard-api` types cross the bindings is settled by `vm-libraries`, the first slice
   that exports one (owner's choice, 2026-12-09). One method per operation of the
-  OpenAPI document, except the tus uploads and the event stream, which later slices add;
-  a test fails when the document disagrees with `api::OPERATIONS` and `api::NOT_HERE`.
+  OpenAPI document, except the tus uploads, which a later slice adds; the event stream
+  is `ApiClient::events`, read by `hoard_core::events`; a test fails when the document disagrees with `api::OPERATIONS` and `api::NOT_HERE`.
   Every request has a 30-second limit and none is retried. A success is decoded as the
   operation's type; any other status is `ClientError::Refused` with the body's
   `ErrorCode` and message, or `unknown` and no message, the status kept, when the body
@@ -51,7 +51,8 @@ platform, and leaves rendering and navigation to each toolkit.
   Selection, the tag editor, and slideshow sequencing and timing are added in M3, each
   after its design slice ([decision 0016](../decisions/0016-app-design-before-app-code.md)).
 - The tus client the upload queue drives: bounded chunks, resuming.
-- Consumption of the server's event stream, turned into view-model updates.
+- Consumption of the server's event stream (`hoard_core::events`), turned into
+  view-model updates by the view-models.
 
 ## What stays out
 
@@ -389,15 +390,29 @@ impl Core {
 
 ### Listeners
 
-The event stream is consumed in Rust (owner's choice, 2026-12-09, with `core-events`):
-the core holds one stream per library, resumes it with `Last-Event-ID` after any drop,
-reconnects after 1 second, doubling to 30, each wait within ±20 %, and back to 1
-second once a stream opens; it stops only on a 4xx answer, such as 401 for a revoked
-device. Its subscribers, the view-models, receive the events and the connection's state
-(connecting, connected, retrying with the reason and the wait, ended), which is the
-shell's one connection fact ([interaction.md](interaction.md#the-shell)). What Kotlin
-receives is a view-model's state, through a listener of the shape below, first exported
-by `vm-libraries`.
+The event stream is consumed in Rust (owner's choice, 2026-12-09, with `core-events`),
+by `hoard_core::events`: `EventStream::start(&core, client)` holds one stream per
+library on the core's runtime, and dropping it closes the connection and stops the
+task. It parses the server-sent events (`events::parser::SseParser`, the HTML standard's
+rules for the `id` and `data` fields), resumes with `Last-Event-ID` after any drop, and
+reconnects after 1 second, doubling to 30, each wait within ±20 %, back to 1 second once
+a stream opens (`EventSettings`); it stops only on a 4xx answer, such as 401 for a
+revoked device. A stream that ends or is lost, a 5xx, a refused connection, an answer
+that is not `text/event-stream` and a body silent past the idle limit are all retried.
+An event whose `data` is not a `ServerEvent` is skipped; its `id` still counts for
+resuming.
+
+`EventStream::subscribe` gives a `Subscription`; its `next()` returns `Update`s: a
+`ServerEvent`, or a `Connection` state, which is the shell's one connection fact
+([interaction.md](interaction.md#the-shell)): `Connecting`, `Connected`, `Retrying`
+(with the error and the wait), `Ended` (with the error). The first update is the
+state when subscribing, and `next()` gives `None` once `Ended` was read. Updates travel
+on a broadcast channel of 256; a subscriber that falls behind receives
+`ServerEvent::Reset` in place of what it missed, and then the updates still held. The
+developer client shows them: `hoard-dev events`.
+
+What Kotlin receives is a view-model's state, through a listener of the shape below,
+first exported by `vm-libraries`; the shape is a sketch until then.
 
 ```rust
 #[uniffi::export(foreign)]
@@ -452,8 +467,10 @@ also be passed as a value, as `on_end` does.
 
 ### Not settled by the spike
 
-- **`on_end` carrying an error** ran only in the spike's Rust tests, and there only the
-  clean end. It belongs to `core-events`.
+Both belong to `vm-libraries`, the first view-model with a Kotlin listener:
+
+- **`on_end` carrying an error** to Kotlin: it ran only in the spike's Rust tests, and
+  there only the clean end. The Rust subscription's `Ended` carries a `ClientError`.
 - **A listener method that throws** in Kotlin, and what that does to the core's task.
 
 ## Strings

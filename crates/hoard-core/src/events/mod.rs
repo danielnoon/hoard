@@ -169,10 +169,10 @@ impl Subscription {
     }
 
     async fn receive(&mut self) -> Option<Update> {
-        if std::mem::take(&mut self.check_ended) {
-            if let ended @ Connection::Ended { .. } = self.shared.latest() {
-                return Some(Update::Connection(ended));
-            }
+        if std::mem::take(&mut self.check_ended)
+            && let ended @ Connection::Ended { .. } = self.shared.latest()
+        {
+            return Some(Update::Connection(ended));
         }
         match self.receiver.recv().await {
             Ok(update) => Some(update),
@@ -227,9 +227,7 @@ async fn read(body: &mut Body, last_id: &mut Option<String>, shared: &Shared) ->
                     }
                 }
                 if let Some(id) = parser.last_id() {
-                    if last_id.as_deref() != Some(id) {
-                        *last_id = Some(id.to_owned());
-                    }
+                    *last_id = Some(id.to_owned());
                 }
             }
             Ok(None) => {

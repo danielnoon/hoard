@@ -626,7 +626,8 @@ progress and "this changed" notices; the client refetches what it is showing. A 
 enough to tell whether a given grid may have changed, to update one item in place, and to
 tell a change the receiving device made from another's
 ([interaction.md](interaction.md#a-library-that-changes)). The stream resumes from the
-last event seen after a reconnect. Built by `event-stream`; reading it is `core-events`'.
+last event seen after a reconnect. Built by `event-stream`; the core reads it in
+`hoard_core::events` ([core.md](core.md#listeners)).
 
 - **Wire format.** The answer is `200` with `content-type: text/event-stream`. Each event
   is an `id:` line and a `data:` line, with no `event:` field; the data is one

@@ -168,8 +168,11 @@ By the owner, 2026-12-09, through the question tool, each the recommended option
 
 ## State
 
-Approved by the owner, 2026-12-09.
+Approved by the owner, 2026-12-09. Built, 2026-12-09: parser, `ApiClient::events`,
+`hoard_core::events`, `Core::spawn`, `hoard-dev events`, the tests and the design files.
+`cargo xtask check` passes. Not yet observed: the `hoard-dev events` run against a
+restarted server (the orchestrator's check).
 
 ## Next step
 
-Implement from step 1 of the plan.
+The orchestrator checks and reviews the slice.

@@ -136,7 +136,8 @@ each in its own session; how many run at once is the owner's call.
 - [ ] `ingest-commit` (medium; after `tus-uploads`, `item-model`, `jobs`, `tags`,
   `collections`): a finished upload is committed with its instructions (tags,
   collections, several uploads as one item) into an item in the Inbox: hashed,
-  duplicates resolved, ingest jobs enqueued.
+  duplicates resolved, and the place where ingest jobs are enqueued, which
+  `probe-and-metadata` and `derivatives` fill with their kinds.
 - [ ] `probe-and-metadata` (medium; after `ingest-commit`): jobs probe a file with
   `ffprobe` and map its embedded metadata onto built-in fields.
 - [ ] `derivatives` (medium; after `ingest-commit`): a job makes the AVIF thumbnails at

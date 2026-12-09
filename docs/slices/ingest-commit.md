@@ -178,8 +178,8 @@ The orchestrator's, for the owner to approve with this plan:
 
 ## State
 
-Planned, awaiting the owner's approval.
+Approved by the owner, 2026-12-09, with the orchestrator's choices above as written.
 
 ## Next step
 
-The owner approves the plan; then the implementer starts at plan step 1.
+The implementer starts at plan step 1.

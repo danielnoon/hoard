@@ -186,6 +186,11 @@ this commit:
   hyper-util and http-body-util into the binary's dependencies. All three are already
   in the tree through axum.
 
+- From the review (owner, 2026-12-09): an invite works only while its maker can still
+  `administer`. Reading or using one whose maker has lost the right answers `not_found`,
+  and the code stays unused, so it works again if the maker is made an admin again.
+  This closes a demoted admin keeping an invite to make themselves a new admin.
+
 The orchestrator's choices, which follow from the design:
 
 - The maker learns a code's state by asking (`GET /api/codes/{id}`), because there is
@@ -212,8 +217,33 @@ finish-slice, by the orchestrator:
 4. Documents: auth.md, server.md and dependencies.md match the code. The orchestrator
    rejoined the API table in auth.md and wrote decision record 0036 (the link's
    scheme).
-5. Independent review (Opus): running.
+5. Independent review (Opus):
+   - Two defects and one owner decision, sent back to the implementer (below).
+   - Not defects, to issues at close-out: the command-line client turns every connect
+     error into "No server is running" and has no timeout.
+   - A duplicated doc line on `library::SOCKET_FILE` is fixed with the defects.
 
 ## Next step
 
-Sort the review's findings: defects back to the implementer, the rest to issues.
+The implementer makes these changes, each test-first, then runs `cargo xtask check`
+and reports:
+
+1. **An invite whose maker can no longer administer.** In `accounts::codes`, `read`
+   and `use_code` treat an invite as `not_found` when its maker's role no longer has
+   `Capability::Administer` (`auth::capabilities`). Use it in the same write, so a code
+   refused this way stays unused. Device codes are unaffected. Tests: an admin makes an
+   invite and is demoted to viewer; read and use answer 404 `not_found`; no user is
+   made; the code's state is still `waiting`. Made admin again, the code works. Say so
+   in auth.md (Pairing).
+2. **"23 hours".** `main.rs` (the `invite` command) prints the hours left by integer
+   division of a span that is a few milliseconds under 24 h, so it often says 23.
+   Round to the nearest hour (or to the minute for spans under an hour); test the
+   function that words it.
+3. **`not_sharing` with the listener open.** When the listener is open but reports no
+   address (no route), `api::codes` answers `not_sharing` with a message saying the
+   listener is closed, and `hoard-server invite` advises starting without
+   `--local-only`. Make the API's message and the command line's say which case it is.
+   Check the listener's state for this, not the message text. Update server.md's
+   `not_sharing` row to name both cases. A unit test of the message choice is enough;
+   the no-route case cannot be made on this machine.
+4. `library.rs`: `SOCKET_FILE` has two doc lines that say the same thing; keep one.

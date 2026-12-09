@@ -207,10 +207,38 @@ libraries, and the view-models that follow hang off it. The exported surface so 
   changes made by another device, and a changed role, are not announced yet: the shell
   reads them again at the next (re)connection or `reset`.
 
-- `query_editor(units)` is the query editor. Every position in a query text that
-  crosses the bindings (a cursor, a mistake's span, what a suggestion replaces) is in the
-  unit the app names when it gets one: UTF-8 bytes, UTF-16 code units or characters
-  (owner's choice, 2026-12-09, with `core-query-editing`).
+- `query_editor(units)` is the `QueryEditor` (`hoard_core::query`). Every position in a
+  query text that crosses the bindings (a cursor, a mistake's span, what a suggestion
+  replaces, a bold run) is in the unit the app names when it gets one, `TextUnits`:
+  `Utf8` bytes, `Utf16` code units or `Chars` (owner's choice, 2026-12-09, with
+  `core-query-editing`). A position inside a character, or between the two units of a
+  UTF-16 pair, is moved back to its start; one past the end is the end. The editor has
+  no state: it reads the active library at each call, so it follows a switch. It checks
+  and suggests:
+  - `check(text)` is a `QueryCheck`: the `mistakes` (`Mistake`: a `TextSpan`, a
+    `MistakeKind`, `unfinished`) of `hoard_query::parse`, and a `state`: `Wrong` when any
+    mistake is not unfinished, else `Incomplete` when any is, else `Good`. `MistakeKind`
+    is the syntax's seven reasons and the library's, as `hoard_api::MistakeReason`, and
+    `Other` for a reason this build does not know. Syntax only: the library's mistakes
+    come with a search, and the Rust-only `check_answer(text, mistakes)` turns those of
+    an `invalid_query` (byte spans) into the same `QueryCheck`, for the view-model that
+    runs searches.
+  - `suggest(text, cursor, limit)` completes the word at the cursor, from
+    `hoard_query::expected_at`. Nothing is suggested when nothing is typed, or when neither
+    a tag nor a key may be typed there; a value is never suggested yet. Tags come first
+    (`GET /api/tags/suggestions`), then keys, `limit` in all: the built-in keys, the
+    keywords and the custom fields' keys (`GET /api/fields`, read with each suggestion
+    that may hold a key, the two requests made together) whose folded form starts with
+    what is typed. A `Suggestion` has `shown` (a tag's name, its alias when one matched,
+    or the key), `bold` (the run of `shown` that matched), `replacement`, `replaces` (the
+    word's whole token, else what was typed of it) and a `SuggestionKind`: `Tag { id,
+    name, parent, item_count, alias }` or `Field { key, name }`. A tag's replacement is
+    its name, never the alias, quoted and escaped when the language needs it or the
+    typed word was quoted; a key's is `key:`. Inside quotes only tags are suggested.
+  - `suggest_tags(text, limit)` is the tag lookup alone, for a field that takes one
+    tag's name (Add With Options): the replacement is the plain name and `replaces` the
+    whole text.
+  - Both `suggest`s fail with a `QueryEditingError`: `NoLibrary`, `NoAnswer`, `Failed`.
 
 Every record and error a view-model exports is its own type, converted from `hoard-api`
 in Rust, and a role or kind this build does not know is `Other`.

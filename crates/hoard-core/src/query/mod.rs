@@ -94,7 +94,7 @@ impl QueryEditor {
                     .active()
                     .and_then(|active| active.client)
                     .ok_or(QueryEditingError::NoLibrary)?;
-                let expected = expected_at(&text, units.to_byte(&text, cursor));
+                let expected = expected_at(&text, units.byte_at(&text, cursor));
                 let wants_tags = expected.set.contains(&Expectation::Tag);
                 let wants_keys = expected.set.contains(&Expectation::Key);
                 if expected.typed.is_empty() || limit == 0 || !(wants_tags || wants_keys) {

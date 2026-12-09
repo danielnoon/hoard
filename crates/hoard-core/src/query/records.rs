@@ -23,7 +23,7 @@ pub enum TextUnits {
 
 impl TextUnits {
     /// The units of `text[..byte]`. A `byte` inside a character counts up to its start.
-    pub(super) fn from_byte(self, text: &str, byte: usize) -> u32 {
+    pub(super) fn position_of(self, text: &str, byte: usize) -> u32 {
         let byte = floor_boundary(text, byte);
         let before = &text[..byte];
         let count = match self {
@@ -36,7 +36,7 @@ impl TextUnits {
 
     /// The byte offset of a position in `text`: the start of the character a position
     /// inside one (or inside a UTF-16 pair) falls in, and the end for one past the end.
-    pub(super) fn to_byte(self, text: &str, position: u32) -> usize {
+    pub(super) fn byte_at(self, text: &str, position: u32) -> usize {
         let position = position as usize;
         let mut seen = 0;
         for (at, c) in text.char_indices() {
@@ -55,8 +55,8 @@ impl TextUnits {
 
     pub(super) fn span(self, text: &str, span: Span) -> TextSpan {
         TextSpan {
-            start: self.from_byte(text, span.start),
-            end: self.from_byte(text, span.end),
+            start: self.position_of(text, span.start),
+            end: self.position_of(text, span.end),
         }
     }
 }

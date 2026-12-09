@@ -169,8 +169,8 @@ mistakes coming from the search `vm-library` runs.
 
 ## State
 
-Approved by the owner, 2026-12-09. Steps 1 to 3 done (server endpoint; client call and hoard-dev command; hoard_core::query and its tests).
+Approved by the owner, 2026-12-09. All four steps built; `cargo xtask check` passed. Awaiting the orchestrator's review.
 
 ## Next step
 
-Step 4: the documents (server.md, search-and-viewing.md, core.md); then run `cargo xtask check` to the end.
+The orchestrator checks and reviews, then closes the slice.

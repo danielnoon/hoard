@@ -112,13 +112,13 @@ fn a_position_inside_a_character_moves_back_to_its_start_and_one_past_the_end_is
         (TextUnits::Chars, 4, 7),
     ];
     for (units, position, byte) in cases {
-        assert_eq!(units.to_byte(text, position), byte, "{units:?} {position}");
+        assert_eq!(units.byte_at(text, position), byte, "{units:?} {position}");
     }
     // And back: a byte inside a character counts up to its start.
-    assert_eq!(TextUnits::Utf16.from_byte(text, 6), 3);
-    assert_eq!(TextUnits::Utf16.from_byte(text, 4), 1);
-    assert_eq!(TextUnits::Chars.from_byte(text, 7), 3);
-    assert_eq!(TextUnits::Utf8.from_byte(text, 99), 7);
+    assert_eq!(TextUnits::Utf16.position_of(text, 6), 3);
+    assert_eq!(TextUnits::Utf16.position_of(text, 4), 1);
+    assert_eq!(TextUnits::Chars.position_of(text, 7), 3);
+    assert_eq!(TextUnits::Utf8.position_of(text, 99), 7);
 }
 
 #[test]

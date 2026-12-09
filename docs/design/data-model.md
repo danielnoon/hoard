@@ -148,15 +148,40 @@ empty, and none is needed to add an item: not every library looks the same.
 or the file's. A custom field's key may not be one of them, nor a keyword of the query
 language (`is`, `in`, `text`).
 
-**Custom field types** (owner's choice, 2026-12-09): text; number, a decimal; date, a
-moment in milliseconds like every time in the API, which clients show in local time;
-URL; single choice, from choices the admin lists; yes/no. Any value may be empty. There
-are no fields of several values in v1.
+**Custom field types** (owner's choice, 2026-12-09): each value may be empty, and there
+are no fields of several values in v1. A field has a key, a name, a type and, for a single
+choice, its choices; keys and names are each unique among fields, compared as tag names
+are (Unicode case folding, uppercase then lowercase); a key is at most 64 characters, one
+the query language can write, and neither a built-in key nor a query keyword; a name is
+at most 128 characters. A value is:
 
-- A choice has an ID: renaming it changes what every item using it reads, and a choice
-  that items use cannot be removed until they are changed.
+| Type | A value | Stored in |
+|---|---|---|
+| text | a string; the empty string is no value | `text_value` |
+| number | a finite decimal, an integer included | `number_value` (a real) |
+| date | an integer of milliseconds since the Unix epoch, UTC, like every time in the API; clients show it in local time | `integer_value` |
+| URL | an absolute URL: a scheme (an ASCII letter, then letters, digits, `+`, `-` or `.`), a `:` and at least one more character, with no whitespace or control character, at most 2048 characters. Not checked beyond that | `text_value` |
+| single choice | one of the field's choices, named by its name (matched ignoring case) in the API | `choice_id` |
+| yes/no | a boolean | `integer_value`, 0 or 1 |
+
+- An item's values are rows of `item_fields`, one per field the item has a value for; no
+  row is an empty value. Exactly one value column is set, the one the type uses.
+- A choice has an ID, in the order the admin gave: renaming it changes what every item
+  using it reads, and a choice that items use cannot be removed until they are changed
+  (`ON DELETE RESTRICT`; the API refuses first, as `in_use`).
 - A field's type can change only while no item has a value for it; its name and key can
-  change at any time.
+  change at any time. Changing away from single choice drops its choices.
+- Deleting a field deletes every item's value for it, before the field, so that the
+  restriction on a choice meets no cascade.
+- **Editing.** An item's fields are edited by one operation on one field of one item,
+  each named by its key: `set` and `clear`. The editable built-in fields (`title`,
+  `description`, `artist`, `source`, `rating`, `date`) are set and cleared the same way,
+  title, description and artist by a string (the empty string clears), `source` by an
+  absolute URL, `rating` by an integer from 1 to 5, `date` by an integer of milliseconds.
+  A key no field has, a built-in key that is not editable, a key given twice, and a value
+  of the wrong type are refused, and the edit applies in full or not at all. An edit that
+  changes something sets the item's changed date and changed by; setting the value an
+  item has, or clearing one it lacks, changes nothing.
 
 ## State
 

@@ -289,8 +289,12 @@ definitions are not announced yet (#80).
 
 ## State
 
-Approved by the owner, 2026-12-09.
+Approved by the owner, 2026-12-09. Built: the keys and types in `hoard-api`, migration
+`0010-fields`, `hoard_server::fields` with unit tests, `api::fields` and
+`PATCH /api/items/{id}/fields`, `tests/fields.rs`, the regenerated OpenAPI document,
+data-model.md and server.md. README's open questions and search-and-viewing.md already
+agreed. `cargo xtask check` passes.
 
 ## Next step
 
-The implementer builds it, starting from "Keys".
+Review.

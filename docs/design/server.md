@@ -543,7 +543,8 @@ too slow in an app.
 `GET /api/items/{id}` (`view`) answers the item with its pages, their versions
 (`is_default` first), its attachments, its tags (ID and name, by lowercase name; not those
 they imply), the regular collections it is in (ID and name, by lowercase name), built-in
-fields and state; blobs are named
+fields, its custom field values (`fields`: key and value, only those the item has, by the
+field's lowercase name) and state; blobs are named
 `b3:` and 64 hex digits. `not_found` answers an ID that is no item, a sensitive item for
 a caller who does not see them, and a trashed one for a caller without `triage`.
 
@@ -553,8 +554,34 @@ none, answering 204. An unknown field or a body that does not parse is `invalid_
 an item the caller does not see is `not_found`, also for an empty body. Whether the
 caller sees the item is decided once, at the start; once it is found, every change in
 the body applies, so a caller who does not see sensitive items can mark one sensitive
-and trash it in one request, though they no longer see it afterwards. Edits to built-in
-fields are `custom-fields`', bulk changes over a selection M3's.
+and trash it in one request, though they no longer see it afterwards. Edits to fields,
+built-in ones included, are [`PATCH /api/items/{id}/fields`](#fields); bulk changes over a
+selection are M3's.
+
+### Fields
+
+Built by `fields`. Keys and names are unique among custom fields by `names::fold`; the
+rules of keys, types and values are in [data-model.md](data-model.md#fields).
+
+| Operation | Requires | Answers |
+|---|---|---|
+| `GET /api/fields` | `view` | Every custom field, by lowercase name: `id`, `key`, `name`, `type` (`text`, `number`, `date`, `url`, `choice`, `yes_no`) and `choices` (`id` and `name`, in order; empty unless a choice field), as a JSON array |
+| `POST /api/fields` | `define_fields` | 201 with the `Field` made from `key`, `name`, `type` and, for `choice`, `choices` (names, at least one). `invalid_request` for a key the query language cannot write, a built-in key or query keyword, one over 64 characters, an empty, over-long or control-character name, `choices` on another type or none on a choice, an unknown type; `name_taken` for a key or name another field has, or two choices the same ignoring case |
+| `PATCH /api/fields/{id}` | `define_fields` | Renames (`name`), changes the key (`key`) and the type (`type`), and adds (`add_choices`, names), renames (`rename_choices`, `id` and `name`) and removes (`remove_choices`, IDs) choices, all or none, applied in the order choices removed, renamed, added, then name, key, type; the `Field`. A type that differs while any item has a value for the field, and removing a choice an item uses, are `in_use`; a choice that is not the field's, choices added to a field that is not a choice after the change, and a change to a choice with no choice to hold are `invalid_request`; a key or name another field has is `name_taken` |
+| `DELETE /api/fields/{id}` | `define_fields` | 204; the field, its choices and every item's value for it are deleted |
+| `PATCH /api/items/{id}/fields` | `edit_items` | `clear` (keys) then `set` (`key` and `value`), all or none, answering 204; a key at most once in the request, ignoring case. A value is checked against the field's type: a string for text (the empty string clears), a number for a number, an integer of milliseconds for a date, an absolute URL for a URL, the name of one of the choices for a choice, a boolean for yes/no. The editable built-in keys are `title`, `description`, `artist` (strings; empty clears), `source` (a URL), `rating` (an integer 1 to 5) and `date` (an integer of milliseconds, the content date). An unknown key, a built-in key that cannot be edited, a key given twice and a value of the wrong type are `invalid_request`; an item the caller does not see (a trashed one without `triage`) is `not_found`, also for an empty body |
+
+- **Values.** Each custom value is a row of `item_fields` with one typed column
+  ([data-model.md](data-model.md#fields)); `fields::change_item` resolves each key by fold
+  (the built-in keys first, then `fields.key_folded`), checks the value against the
+  type, and writes only what differs. It answers whether anything changed; only then are
+  the item's changed date and changed by set and `items_changed` published, with the
+  device, the item's places and `hidden` as its sensitivity.
+- **Choices** are rows with IDs of their own, ordered by `position`; a swap of two names
+  in one change is written through a parked fold, as the folded names are unique within
+  a field.
+- Field definitions are not announced yet (issue #80). Searching, sorting and filtering
+  by a field, with the indexes that needs, are `search-execution`'s.
 
 ### Tags
 
@@ -689,7 +716,8 @@ Every response whose status is not a success has a JSON body of one shape,
 | `unauthenticated` | 401 | A request that did not come over the local socket carries no device token, one that does not read as a token, or one no device holds. The response has `WWW-Authenticate: Bearer` |
 | `forbidden` | 403 | The principal's role lacks the capability the operation requires |
 | `invalid_request` | 400 | The body, the path's parameters or the query string do not parse (`api::extract::Body`, `Params` and `Query` turn axum's rejections into this, a body that is not JSON, has no JSON content type or is too large included), or a value is not valid, such as an empty name. A change's body refuses a field it does not know, so that an older server never ignores a change a newer client asked for |
-| `name_taken` | 409 | Another user has the name, ignoring ASCII case, or another tag has the name or alias, or another collection in the same parent has the name, by Unicode case folding (uppercase, then lowercase) |
+| `name_taken` | 409 | Another user has the name, ignoring ASCII case, or another tag has the name or alias, or another collection in the same parent has the name, or another field has the key or name, or a field has another choice of the name, by Unicode case folding (uppercase, then lowercase) |
+| `in_use` | 409 | A field's type cannot change, or a choice cannot be removed, while items have values for the field or use the choice |
 | `permanent` | 409 | The change would remove or demote the library's owner, or revoke the local device |
 | `port_in_use` | 409 | The network listener cannot open because another program has its port. Any other refusal to open it is `internal`, and logged |
 | `not_sharing` | 409 | A pairing code was asked for while the network listener is closed, or open but with no address to report (no network route), so its link would have no address; the message says which |
@@ -811,13 +839,13 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   sensitive both before and after. `PATCH /api/items/{id}` does so now; items created
   (`ingest-commit`) and changes made by jobs (`probe-and-metadata`, `derivatives`, with
   `device: None`) are their slices'. `PATCH /api/items/{id}/tags` does so too, when it
-  changes the item's tags. The tag tree's own changes (a tag made, renamed, moved,
+  changes the item's tags, and `PATCH /api/items/{id}/fields` when it changes the item's fields, a built-in field's included. The tag tree's own changes (a tag made, renamed, moved,
   aliased or deleted) are not announced yet (issue #68), so a client shows them when it
   next fetches; and a client showing a tag's items reads every `items_changed` as maybe
   changing them, since the notice names the item's places and not its tags. `PATCH /api/collections/{id}/items` does
   so for the items it files, unfiles or moves ([Collections](#collections)); a collection's
-  own changes are not announced yet (issue #75). Notices about fields, users or devices
-  come with their slices, when a screen needs them.
+  own changes are not announced yet (issue #75). Notices about field definitions (issue #80), users or
+  devices come with their slices, when a screen needs them.
 - **The hub**, `hoard_server::events::Events`, numbers each event under the lock that
   appends it to the ring and sends it on a tokio broadcast channel of 1024, so the ring,
   the order streams see and the IDs agree; a stream subscribes and copies the ring's
@@ -1011,6 +1039,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::items` | Items in the database: `create`, `find` and `state` (through the sensitive filter, taking an `Actor`), the state operations `set_inbox`, `set_sensitive`, `trash` and `restore`, `State::places` (which places an item is in), and their `items::Error`. `items::grid` has the [grids](#grids): `Place`, `GridRequest` and `grid`. `api::items` has the handlers of both |
 | `hoard_server::names` | How a tag's or collection's name is checked (`valid_name`) and compared (`fold`), and `names::Invalid` |
 | `hoard_server::tags` | Tags in the database: `create`, `find`, `children`, `change` and `delete` of the tree, `change_item` and `of_item` for an item's tags, `resolve` for names, `carries_sql` for matching, and their `tags::Error`. `api::tags` has the handlers; `PATCH /api/items/{id}/tags` is in `api::items` |
+| `hoard_server::fields` | Custom fields in the database: `define`, `find`, `list`, `by_key`, `change` and `delete` of the definitions, `change_item` (the one edit of an item's fields, built-in ones included) and `of_item` for an item's custom values, `valid_key`, and their `fields::Error`. `api::fields` has the handlers; `PATCH /api/items/{id}/fields` is in `api::items` |
 | `hoard_server::collections` | Collections in the database: `create`, `find`, `children`, `change` and `delete` of the tree, `change_items` and `of_item` for a collection's items and an item's collections, `holds_sql` for matching, the order's helpers, and their `collections::Error`. `api::collections` has the handlers |
 | `hoard_server::accounts` | Users, devices and pairing codes in the database: `accounts::users`, `accounts::devices` (`principal` reads a device and its user by the device's ID), `accounts::codes`, and their `accounts::Error` |
 | `hoard_server::api::codes` | The pairing endpoints; the link and its percent-encoding |

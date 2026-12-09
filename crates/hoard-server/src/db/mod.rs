@@ -113,7 +113,9 @@ impl Database {
     }
 
     /// A notification woken after each write that inserted a row into `table` has
-    /// committed: never before the commit, and not for a write that rolled back. A wake
+    /// committed: never before the commit, and not for a write that rolled back. An
+    /// insert undone by rolling back to a savepoint still counts: a wake may find
+    /// nothing new, never the reverse. A wake
     /// that finds nothing waiting is kept for the next wait, so none is missed; several
     /// commits before a wait wake it once. Each call returns a subscription of its own.
     pub fn inserts(&self, table: &str) -> Arc<Notify> {

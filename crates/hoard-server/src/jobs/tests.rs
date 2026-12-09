@@ -30,6 +30,8 @@ enum Step {
     Hang,
     /// Gives up with `Failure::stopped` once the runner is stopping.
     StopWhenAsked,
+    /// Returns `Failure::stopped` at once.
+    StoppedAnyway,
 }
 
 /// One attempt that began.
@@ -149,6 +151,7 @@ async fn run_script(number: u64, label: String, context: Context) -> Result<(), 
             context.stopping().await;
             Err(Failure::stopped())
         }
+        Step::StoppedAnyway => Err(Failure::stopped()),
     };
     script.running.fetch_sub(1, Ordering::SeqCst);
     outcome
@@ -354,14 +357,16 @@ async fn a_retryable_failure_is_retried_after_doubling_delays() {
     let second = script.next_run().await;
     let third = script.next_run().await;
     assert_eq!((first.attempt, second.attempt, third.attempt), (1, 2, 3));
+    // Due times are whole milliseconds of the wall clock, so may come up to one early.
+    let slack = Duration::from_millis(1);
     let first_retry = Plain::FIRST_RETRY;
     assert!(
-        second.at - first.at >= first_retry,
+        second.at - first.at >= first_retry - slack,
         "{:?}",
         second.at - first.at
     );
     assert!(
-        third.at - second.at >= first_retry * 2,
+        third.at - second.at >= first_retry * 2 - slack,
         "{:?}",
         third.at - second.at
     );
@@ -617,6 +622,49 @@ async fn a_job_of_a_kind_no_one_registered_is_failed() {
             "{row:?}"
         );
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_of_a_kind_no_one_registered_is_failed_while_every_kind_is_busy() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let _jobs = Jobs::recover(database.clone(), Kinds::new().add::<Plain>())
+        .await
+        .unwrap()
+        .start();
+    let mut busy = Scripted::new([Step::Hang]);
+    enqueue(&database, busy.job::<Plain>("busy")).await;
+    busy.next_run().await;
+    let script = Scripted::new([]);
+    let id = enqueue(&database, script.job::<Unregistered>("unknown")).await;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let rows = rows(&database).await;
+        let row = rows.iter().find(|row| row.id == id).unwrap();
+        if row.state == "failed" {
+            break;
+        }
+        assert!(Instant::now() < deadline, "still {row:?}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_that_says_it_stopped_when_nothing_is_stopping_is_retried() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let jobs = start(&database).await;
+    let mut events = jobs.subscribe();
+    let mut script = Scripted::new([Step::StoppedAnyway, Step::Succeed]);
+    let id = enqueue(&database, script.job::<Plain>("confused")).await;
+    let seen = events_until(&mut events, id, succeeded).await;
+    assert!(
+        seen.iter()
+            .any(|happened| matches!(happened, Happened::Retrying { .. })),
+        "{seen:?}"
+    );
+    assert_eq!(script.next_run().await.attempt, 1);
+    assert_eq!(script.next_run().await.attempt, 2);
 }
 
 #[test]

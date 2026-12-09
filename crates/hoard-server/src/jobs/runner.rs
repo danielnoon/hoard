@@ -42,8 +42,8 @@ pub struct Jobs {
 impl Jobs {
     /// Finds what the last run left. The library's lock admits one server, so a job
     /// still marked running was cut off by a crash: it is queued again with that attempt
-    /// counted, or failed if it has none left. Queued jobs of kinds not in `kinds` are
-    /// failed.
+    /// counted, or failed if it has none left. Queued or running jobs of kinds not in
+    /// `kinds` are failed.
     pub async fn recover(database: Database, kinds: Kinds) -> Result<Runner, db::Error> {
         let kinds = Arc::new(kinds);
         let checked = database
@@ -101,6 +101,7 @@ impl Runner {
             stop: stopping,
             running: HashMap::new(),
             tasks: JoinSet::new(),
+            deadline_passed: watch::Sender::new(false),
         };
         Jobs {
             events,
@@ -121,6 +122,8 @@ struct Scheduler {
     running: HashMap<&'static str, usize>,
     /// One task per running job, which returns its kind.
     tasks: JoinSet<&'static str>,
+    /// Set when a stop's deadline has passed: the jobs still running are dropped.
+    deadline_passed: watch::Sender<bool>,
 }
 
 /// What woke the scheduler.
@@ -137,16 +140,12 @@ impl Scheduler {
             if let Some(deadline) = stop_at {
                 return self.drain(deadline).await;
             }
-            let next_due = if self.free().is_empty() {
-                // Nothing can start until a job finishes.
-                None
-            } else {
-                match self.claim().await {
-                    Ok(next_due) => next_due,
-                    Err(error) => {
-                        tracing::error!("the jobs could not be read: {error}");
-                        Some(now_ms() + AFTER_A_DATABASE_ERROR.as_millis() as i64)
-                    }
+            // Also when every kind is full, to fail new jobs of kinds no one registered.
+            let next_due = match self.claim().await {
+                Ok(next_due) => next_due,
+                Err(error) => {
+                    tracing::error!("the jobs could not be read: {error}");
+                    Some(now_ms() + AFTER_A_DATABASE_ERROR.as_millis() as i64)
                 }
             };
             let woken = tokio::select! {
@@ -189,8 +188,11 @@ impl Scheduler {
             .write(move |tx| claim(tx, &free, &names, checked, now_ms()))
             .await?;
         self.checked = claim.checked;
-        for claimed in claim.claimed {
-            self.start(claimed);
+        // Jobs claimed as the stop came are not started; draining queues them again.
+        if self.stop.borrow().is_none() {
+            for claimed in claim.claimed {
+                self.start(claimed);
+            }
         }
         Ok(claim.next_due)
     }
@@ -219,11 +221,27 @@ impl Scheduler {
         let database = self.database.clone();
         let events = self.events.clone();
         let stop = self.stop.clone();
+        let mut deadline_passed = self.deadline_passed.subscribe();
         self.tasks.spawn(async move {
             // A task of its own, so that a panic in the job is caught here.
-            let job = AbortOnDrop(tokio::spawn((kind.run)(claimed.payload, context)));
-            let outcome = match job.wait().await {
+            let mut job = AbortOnDrop(tokio::spawn((kind.run)(claimed.payload, context)));
+            let ended = tokio::select! {
+                ended = &mut job.0 => ended,
+                () = async {
+                    // An error means the scheduler is gone, which aborts this task.
+                    if deadline_passed.wait_for(|passed| *passed).await.is_err() {
+                        std::future::pending::<()>().await;
+                    }
+                } => {
+                    // Waits until the job has been dropped, so nothing it does lands
+                    // after its end is written down.
+                    job.0.abort();
+                    (&mut job.0).await
+                }
+            };
+            let outcome = match ended {
                 Ok(outcome) => outcome,
+                Err(error) if error.is_cancelled() => Err(Failure::stopped()),
                 Err(error) => Err(Failure::retry(panic_message(error))),
             };
             let stopping = stop.borrow().is_some();
@@ -253,8 +271,9 @@ impl Scheduler {
         }
     }
 
-    /// Waits for the running jobs until `deadline`, drops those still running then, and
-    /// queues every job cut off by the stop again with its attempt refunded.
+    /// Waits for the running jobs until `deadline`, then drops those still running,
+    /// which go back to the queue with the attempt refunded, as do jobs claimed as the
+    /// stop came.
     async fn drain(mut self, deadline: Instant) -> Result<(), db::Error> {
         let timeout = tokio::time::sleep_until(deadline.into());
         tokio::pin!(timeout);
@@ -265,14 +284,16 @@ impl Scheduler {
                     None => break,
                 },
                 () = &mut timeout => {
-                    self.tasks.abort_all();
-                    while self.tasks.join_next().await.is_some() {}
+                    // Each task drops its job, then writes down that it was requeued.
+                    self.deadline_passed.send_replace(true);
+                    while let Some(finished) = self.tasks.join_next().await {
+                        self.finished(finished);
+                    }
                     break;
                 }
             }
         }
-        // Writes run in the order asked, so the bookkeeping of a job that finished as it
-        // was aborted is written before this.
+        // Only a job whose end could not be written down is still marked running.
         let requeued = self
             .database
             .write(|tx| requeue_interrupted(tx, now_ms()))
@@ -356,12 +377,6 @@ async fn finish(
 
 /// A task that is aborted when this is dropped.
 struct AbortOnDrop<T>(JoinHandle<T>);
-
-impl<T> AbortOnDrop<T> {
-    async fn wait(mut self) -> Result<T, JoinError> {
-        (&mut self.0).await
-    }
-}
 
 impl<T> Drop for AbortOnDrop<T> {
     fn drop(&mut self) {

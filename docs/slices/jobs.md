@@ -109,12 +109,14 @@ Owner's choices, 2026-12-08, written into [server.md](../design/server.md#jobs):
 
 ## State
 
-Plan approved 2026-12-08. Built: insert wake-ups in `db` (rusqlite `hooks`), migration
-`0002-jobs`, `hoard_server::jobs` (trait, enqueue, runner, recovery, stop), wired into
-`Server`; docs in `server.md` and `dependencies.md`. Every runner test passes five runs in
-a row, and mutating the refund, the crash count, the concurrency limit or the insert
-wake-up each fails a test. `cargo xtask check` not yet run.
+Built and documented. `cargo xtask check` passed before the review. The independent
+review (Fable) found no high-severity defect; fixed from it: jobs of unregistered kinds
+were not failed while every kind was full (now checked on every wake, with a test); jobs
+claimed as a stop arrived were started (now left for the drain to requeue); jobs dropped
+at the deadline are now dropped through their own task and awaited, so their requeue and
+event are written by the job's task; a test of `Failure::stopped` outside a stop; 1 ms
+slack in the retry timing test; doc wording.
 
 ## Next step
 
-Run `cargo xtask check`, then the `finish-slice` skill.
+Rerun `cargo xtask check`, then close out (roadmap, delete this file, `--for-main`) and open the pull request.

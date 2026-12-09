@@ -57,8 +57,9 @@ code in `hoard_server::db`
   in a transaction, so it sees the database as of its first query, whatever a write
   does meanwhile.
 - `Database::inserts(table)` is woken after each write that inserted a row into `table`
-  has committed, never before and not for one that rolled back; a wake that finds
-  nobody waiting is kept for the next wait. It is SQLite's update hook on the writer
+  has committed, never before and not for one that rolled back (an insert undone by a
+  savepoint in a write that commits still wakes it); a wake that finds nobody waiting
+  is kept for the next wait. It is SQLite's update hook on the writer
   (rusqlite's `hooks` feature). The [jobs](#jobs) runner waits on `jobs`.
 - Both are async and run `f` on tokio's blocking threads. `f` returns its own error type,
   which converts from `rusqlite::Error`. A panic in `f` resumes in the caller. `f` never
@@ -144,19 +145,20 @@ the blob store. None is built yet; how a slice adds one:
   2026-12-08).
 - **Events.** `Jobs::subscribe` gives every event after it: started (with the attempt),
   progress, succeeded, retrying (when, and the error), failed (the error), and requeued
-  by a stop, each with the job's ID and kind. An event is published once its state is
-  written down. A subscriber more than 1024 events behind misses some and is told so.
+  by a stop, each with the job's ID and kind. An event for a change of state is
+  published once that state is written down. A subscriber more than 1024 events behind misses some and is told so.
   IDs are never reused. `event-stream` carries these to clients.
 - **After a crash.** The library's lock admits one server, so a job still marked running
   when the server opens a library was cut off by a crash. It is queued again and that
   attempt counts, so a job that crashes the server is failed after its attempts instead
   of crashing it at every start (owner's choice, 2026-12-08). Jobs of a kind the server
-  does not know are failed, at the start and whenever one is enqueued.
-- **Stopping.** When the server is told to stop, the runner takes no more jobs and the
+  does not know are failed, at the start and as soon as one is enqueued.
+- **Stopping.** When the server is told to stop, the runner starts no more jobs and the
   running ones are told; they have the same [deadline](#command-line) as requests in
   progress. A job that can stop part-way gives up then; those still running at the
-  deadline are dropped. Either way the job is queued again and the attempt does not
-  count (owner's choice, 2026-12-08). Work a job hands to a blocking thread is not
+  deadline are dropped, and the runner waits until they are before it writes them down.
+  Either way the job is queued again and the attempt does not count (owner's choice,
+  2026-12-08). Work a job hands to a blocking thread is not
   interrupted by the drop, so a kind that blocks for long checks whether it is stopping
   between steps.
 

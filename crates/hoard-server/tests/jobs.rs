@@ -1,4 +1,5 @@
-//! The server finds the jobs its last run left when it opens a library.
+//! The server recovers the jobs its last run left when it opens a library. What recovery
+//! does with each job is tested in `jobs::tests`; this shows `Server::open` runs it.
 
 mod support;
 
@@ -7,7 +8,7 @@ use hoard_server::{ServeOptions, Server};
 use support::Scratch;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn opening_a_library_recovers_the_jobs_a_crash_left_running() {
+async fn opening_a_library_recovers_its_jobs() {
     let scratch = Scratch::new();
     let library = scratch.path().join("library");
     std::fs::create_dir(&library).unwrap();

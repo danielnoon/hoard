@@ -21,5 +21,5 @@ CREATE TABLE jobs (
     CHECK ((state = 'failed') = (failed_at IS NOT NULL))
 ) STRICT;
 
--- The queued jobs in the order they are taken: due first, then oldest.
+-- Each kind's queued jobs in the order they are taken: due first, then oldest.
 CREATE INDEX jobs_queued ON jobs (kind, run_at, id) WHERE state = 'queued';

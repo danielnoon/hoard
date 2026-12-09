@@ -33,7 +33,8 @@ runner subscribes to `jobs`.
 - The writer carries an update hook for every write. The tables a write inserted into
   are noted and forgotten at the start of the next write, so a rollback wakes nobody.
 - The hook does not fire for `WITHOUT ROWID` tables, and an `INSERT OR REPLACE` that
-  replaces a row reports an insert. Neither matters for `jobs`; another table that
-  subscribes has to keep them in mind.
+  replaces a row reports an insert. An insert undone by rolling back to a savepoint, in
+  a write that then commits, still wakes subscribers, who find nothing new. None of
+  this matters for `jobs`; another table that subscribes has to keep it in mind.
 - `event-stream`, which also needs to hear of changes, can subscribe to the tables it
   cares about the same way.

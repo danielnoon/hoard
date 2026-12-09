@@ -435,7 +435,12 @@ several times slower.
   fetched by position: offset and limit in, that range of the grid's contents and the
   total count out
   ([decision 0014](../decisions/0014-grid-fetched-by-position.md)). Other lists
-  use cursor pagination.
+  use cursor pagination, except those bounded by the number of people (users,
+  devices), which are returned whole (owner's choice, 2026-12-08). The first unbounded
+  list sets the cursor's shape.
+- A time is an integer of milliseconds since the Unix epoch, UTC, as the database keeps
+  it, in a field named `*_at` (owner's choice, 2026-12-08, over RFC 3339 strings: no
+  parsing or time crate on either side).
 - Edits are operations (add this tag, remove that one), never whole-object replacement.
 - `GET /api/server-info` returns `{"api_version": 1, "server_version": "0.0.0"}`.
   `api_version` is `hoard_api::API_VERSION`, one integer raised only by a change that
@@ -469,13 +474,17 @@ Every response whose status is not a success has a JSON body of one shape,
 |---|---|---|
 | `not_found` | 404 | No route matches the path |
 | `method_not_allowed` | 405 | The path exists but not with this method; the `Allow` header lists the methods it takes |
-| `internal` | 500 | The server failed in a way the request could not have caused. A database error becomes this through `From<db::Error> for ApiFailure`, which logs the cause and keeps it out of the message |
+| `internal` | 500 | The server failed in a way the request could not have caused. A database error becomes this through `From<db::Error> for ApiFailure`, which logs the cause and keeps it out of the message. An operation that declares no requirement answers this to everyone ([auth.md](auth.md#the-boundary)) |
+| `unauthenticated` | 401 | A request that did not come over the local socket carries no device token, one that does not read as a token, or one no device holds. The response has `WWW-Authenticate: Bearer` |
+| `forbidden` | 403 | The principal's role lacks the capability the operation requires |
+| `invalid_request` | 400 | The body or the path's parameters do not parse (`api::extract::Body` and `Params` turn axum's rejections into this, a body that is not JSON, has no JSON content type or is too large included), or a value is not valid, such as an empty name. A change's body refuses a field it does not know, so that an older server never ignores a change a newer client asked for |
+| `name_taken` | 409 | Another user has the name, ignoring ASCII case |
+| `permanent` | 409 | The change would remove or demote the library's owner, or revoke the local device |
 
 Requests no route takes get this shape too. What does not, yet:
 
-- A request body or query that does not parse: no endpoint takes input. The first slice
-  whose endpoint does adds a code for it and turns axum's extractor rejections into this
-  shape.
+- A query string that does not parse: no endpoint takes one. The first slice whose
+  endpoint does adds an extractor beside `Body` and `Params`.
 - A request that is not valid HTTP: hyper answers 400 with an empty body before any
   route sees it.
 - A handler that panics: the connection closes with no response. The first handler
@@ -493,9 +502,10 @@ documented. It is not served over HTTP.
 ### Authorization
 
 Each request is authenticated once at the boundary into a principal (user, device,
-role). Every operation declares the capability it requires in one uniform place. Media
-bytes, thumbnails and metadata all pass through the same check, including the sensitive
-filter. Details in [auth.md](auth.md).
+role). Every operation declares the capability it requires in one uniform place, its
+`#[utoipa::path]` annotation, as its OpenAPI security requirement, which the document
+shows. Media bytes, thumbnails and metadata all pass through the same check, including
+the sensitive filter. Details in [auth.md](auth.md#the-boundary).
 
 ### Media
 
@@ -596,6 +606,10 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::jobs` | The [jobs](#jobs): the `Job` trait, `enqueue`, `kinds()` (every kind the server works) and the runner, `Jobs` |
 | `hoard_server::local_endpoint` | The local socket, the [seam](#listening) |
 | `hoard_server::api` | The routes: one module per resource, each handler beside its OpenAPI annotation, all registered in `api::routes()`; `AppState`, what handlers share, holding the database and the blob store; `ApiFailure`, the error a handler returns |
+| `hoard_server::api::boundary` | The middleware every operation passes (not the 404 and 405 fallbacks): makes the principal, checks the operation's declared capability ([auth.md](auth.md#the-boundary)) |
+| `hoard_server::api::extract` | `Body` and `Params`, which a handler takes in place of axum's `Json` and `Path` so that what does not parse is `invalid_request` |
+| `hoard_server::auth` | Roles and their capabilities, `Peer`, `Principal`, `Token` |
+| `hoard_server::accounts` | Users and devices in the database: `accounts::users`, `accounts::devices`, and their `accounts::Error` |
 
 ### Adding an endpoint
 
@@ -604,11 +618,17 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 2. Write the handler in a module of `hoard_server::api`, annotated with
    `#[utoipa::path(...)]`. Its path is written without `/api`. Its responses list every
    success it returns and `(status = "default", body = ApiError)`; a test fails for any
-   operation without that default.
+   operation without that default. It declares what it requires, as
+   `security(("device" = ["edit_items"]))` with the one capability it needs, or
+   `security(())` if anyone may call it with no credential. An operation without one is
+   refused for everyone, and a test fails naming it ([auth.md](auth.md#the-boundary)).
 3. Have it return `Result<Json<T>, ApiFailure>` when it can fail, and build the failure
    with `ApiFailure::new(code, message)`. A new code goes into `ErrorCode` and gets its
    status in `ApiFailure::status`, and into the table [above](#errors). A handler that
    needs the database takes `State<AppState>`; `?` on a `db::Error` answers `internal`.
+   One that needs to know who asks takes `auth::Principal`; whatever serves items
+   applies `Principal::sees_sensitive`. A body is taken as `extract::Body<T>` and path
+   parameters as `extract::Params<T>`, never axum's own.
 4. Register it in `api::routes()` with `routes!(...)`. Run `cargo xtask openapi` and
    commit the document with the change.
 5. Test it test-first in `crates/hoard-server/tests/`, over the real socket:
@@ -628,8 +648,12 @@ async fn server_info_reports_the_api_version() {
 
 `TestServer::start` opens a fresh scratch library (its database migrated), serves it inside the test's runtime
 and returns once the socket accepts connections; `get` and `request` send one request
-with an empty body over the socket with hyper's client. The first endpoint that takes a
-body extends them. Dropping a `TestServer` aborts its server without waiting; a test
+with an empty body over the socket with hyper's client, and `send` one with a JSON body.
+Over the socket a request is the owner's. `pair(name, role)` adds a user with a device
+and returns its token, and `device(&paired)` or `network(token)` is a client that hands
+requests to the server's router in process as a network peer, with that token or none,
+since the TCP listener is `pairing`'s. A test of an operation covers its refusals: no
+token, and a role without the capability. Dropping a `TestServer` aborts its server without waiting; a test
 that needs the server's files closed calls `stop()`. Tests of the binary itself
 (`tests/binary.rs`) start `hoard-server serve`, wait until its socket accepts a connection, as the app will, and
 stop it with SIGTERM. Unit tests that need a directory use the `Scratch` type in

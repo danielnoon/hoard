@@ -1,7 +1,9 @@
 //! The Hoard server. The binary in `main.rs` is a thin command line over this library,
 //! which the integration tests drive directly.
 
+pub mod accounts;
 pub mod api;
+pub mod auth;
 pub mod blobs;
 pub mod db;
 pub mod jobs;
@@ -108,6 +110,15 @@ impl Server {
         self.listener.path()
     }
 
+    /// What the server's handlers share. For tests, which drive the router in process
+    /// and add users and devices directly; nothing else calls it.
+    pub fn state(&self) -> AppState {
+        AppState {
+            database: self.database.clone(),
+            blobs: self.blobs.clone(),
+        }
+    }
+
     /// Answers requests and works jobs until `shutdown` completes, then gives the
     /// requests and jobs in progress up to [`DRAIN_DEADLINE`] to finish, removes the
     /// socket and releases the library.
@@ -136,7 +147,11 @@ impl Server {
         });
         let (stopping, stopped) = tokio::sync::watch::channel(false);
         let stopping = std::sync::Arc::new(stopping);
-        let serve = axum::serve(listener, router).with_graceful_shutdown({
+        let serve = axum::serve(
+            listener,
+            router.into_make_service_with_connect_info::<auth::Peer>(),
+        )
+        .with_graceful_shutdown({
             let stopping = stopping.clone();
             async move {
                 shutdown.await;

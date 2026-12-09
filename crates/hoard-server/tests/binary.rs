@@ -97,7 +97,7 @@ async fn serves_a_new_library_and_stops_cleanly_on_sigterm() {
     let mut child = serve(&["--library".as_ref(), library.as_ref()]);
     wait_until_listening(&mut child, &socket);
 
-    let reply = support::request(&socket, hyper::Method::GET, "/api/server-info").await;
+    let reply = support::request(&socket, hyper::Method::GET, "/api/server-info", None).await;
     assert_eq!(reply.status, 200);
     assert_eq!(reply.json()["api_version"], hoard_api::API_VERSION);
 
@@ -139,7 +139,7 @@ async fn a_killed_server_is_replaced_by_the_next_start() {
 
     let mut second = serve(&["--library".as_ref(), library.as_ref()]);
     wait_until_listening(&mut second, &socket);
-    let reply = support::request(&socket, hyper::Method::GET, "/api/server-info").await;
+    let reply = support::request(&socket, hyper::Method::GET, "/api/server-info", None).await;
     assert_eq!(reply.status, 200);
     let output = terminate(second);
     assert!(output.status.success());
@@ -199,7 +199,7 @@ async fn the_socket_goes_where_it_is_told() {
     ]);
     wait_until_listening(&mut child, &socket);
     assert!(!library.join("server.sock").exists());
-    let reply = support::request(&socket, hyper::Method::GET, "/api/server-info").await;
+    let reply = support::request(&socket, hyper::Method::GET, "/api/server-info", None).await;
     assert_eq!(reply.status, 200);
     assert!(terminate(child).status.success());
     assert!(!socket.exists());

@@ -104,6 +104,15 @@ impl axum::serve::Listener for LocalListener {
     }
 }
 
+/// Every connection to the local socket is the library's owner's (docs/design/auth.md).
+impl axum::extract::connect_info::Connected<axum::serve::IncomingStream<'_, LocalListener>>
+    for crate::auth::Peer
+{
+    fn connect_info(_: axum::serve::IncomingStream<'_, LocalListener>) -> Self {
+        crate::auth::Peer::Local
+    }
+}
+
 /// Removes a socket file at `path` that nothing answers on any more. Leaves a live
 /// socket or any other kind of file alone and says why.
 fn clear_stale(path: &Path) -> Result<(), EndpointError> {

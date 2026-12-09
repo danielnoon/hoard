@@ -2,20 +2,29 @@
 //!
 //! Every endpoint is a handler annotated with `#[utoipa::path]` in its own module and
 //! registered once in [`routes`], which is where both the router and the document come
-//! from, so the two cannot disagree. docs/design/server.md says how to add one.
+//! from, so the two cannot disagree. Each declares what it requires of whoever asks,
+//! which [`boundary`] enforces. docs/design/server.md says how to add one.
 
+mod account;
+pub mod boundary;
 mod error;
+pub mod extract;
 mod server_info;
+mod users;
+
+use std::sync::Arc;
 
 use crate::blobs::BlobStore;
 use crate::db::Database;
 use axum::Router;
 use axum::http::{Method, Uri};
 use hoard_api::ErrorCode;
-use utoipa::openapi::{InfoBuilder, OpenApi, OpenApiBuilder};
+use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
+use utoipa::openapi::{ComponentsBuilder, InfoBuilder, OpenApi, OpenApiBuilder};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
+use boundary::{Boundary, Requirements};
 pub use error::ApiFailure;
 
 /// Every path of the API starts with this.
@@ -30,15 +39,37 @@ pub struct AppState {
 
 /// Every endpoint, with its OpenAPI entry, under [`PREFIX`].
 fn routes() -> OpenApiRouter<AppState> {
-    let api = OpenApiRouter::new().routes(routes!(server_info::server_info));
+    let api = OpenApiRouter::new()
+        .routes(routes!(server_info::server_info))
+        .routes(routes!(account::me))
+        .routes(routes!(account::change_this_device))
+        .routes(routes!(account::my_devices))
+        .routes(routes!(account::revoke_my_device))
+        .routes(routes!(users::list))
+        .routes(routes!(users::change, users::remove))
+        .routes(routes!(users::devices_of))
+        .routes(routes!(users::revoke_device));
     OpenApiRouter::with_openapi(document_base()).nest(PREFIX, api)
 }
 
-/// The router the server serves. A request no route takes gets the error shape too.
+/// The router the server serves. Every operation passes the [`boundary`]; a request no route
+/// takes gets the error shape too.
 pub fn router(state: AppState) -> Router {
-    routes()
-        .split_for_parts()
-        .0
+    serve(routes(), state)
+}
+
+/// `routes` behind the boundary, with the fallbacks.
+fn serve(routes: OpenApiRouter<AppState>, state: AppState) -> Router {
+    let (router, document) = routes.split_for_parts();
+    let boundary = Boundary {
+        requirements: Arc::new(Requirements::from_document(&document)),
+        database: state.database.clone(),
+    };
+    router
+        .route_layer(axum::middleware::from_fn_with_state(
+            boundary,
+            boundary::authenticate,
+        ))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .with_state(state)
@@ -72,6 +103,24 @@ fn document_base() -> OpenApi {
                 ))
                 .build(),
         )
+        .components(Some(
+            ComponentsBuilder::new()
+                .security_scheme(
+                    boundary::SCHEME,
+                    SecurityScheme::Http(
+                        HttpBuilder::new()
+                            .scheme(HttpAuthScheme::Bearer)
+                            .description(Some(
+                                "A paired device's token. Each operation's requirement names \
+                                 the one capability it needs; an empty requirement means \
+                                 anyone may ask. A request over the local socket carries \
+                                 no token: it is the library's owner on the local device.",
+                            ))
+                            .build(),
+                    ),
+                )
+                .build(),
+        ))
         .build()
 }
 
@@ -113,6 +162,43 @@ mod tests {
             }
         }
         assert!(operations > 0);
+    }
+
+    /// A handler whose annotation leaves out its requirement.
+    #[utoipa::path(get, path = "/forgotten", responses((status = 200)))]
+    async fn forgotten() -> &'static str {
+        "served"
+    }
+
+    #[tokio::test]
+    async fn an_operation_that_declares_no_requirement_is_refused_for_everyone() {
+        use crate::auth::Peer;
+        use axum::extract::ConnectInfo;
+        use tower::ServiceExt;
+
+        let scratch = crate::scratch::Scratch::new();
+        let database = Database::open(&scratch.path().join("hoard.db")).unwrap();
+        let routes = OpenApiRouter::new().routes(routes!(forgotten));
+        let router = serve(
+            OpenApiRouter::new().nest(PREFIX, routes),
+            AppState {
+                database: database.clone(),
+                blobs: crate::blobs::BlobStore::open(scratch.path()).unwrap(),
+            },
+        );
+        for peer in [Peer::Local, Peer::Network] {
+            let mut request = axum::http::Request::get("/api/forgotten")
+                .body(axum::body::Body::empty())
+                .unwrap();
+            request.extensions_mut().insert(ConnectInfo(peer));
+            let response = router.clone().oneshot(request).await.unwrap();
+            assert_eq!(
+                response.status(),
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                "{peer:?}"
+            );
+        }
+        database.close().await;
     }
 
     #[test]

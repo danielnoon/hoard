@@ -6,11 +6,12 @@ use hoard_api::{API_VERSION, ApiError, ServerInfo};
 /// Which API version and server build this is.
 ///
 /// A client compares `api_version` with its own to tell the user whether the app or the
-/// server needs updating.
+/// server needs updating. Anyone may ask, before pairing too.
 #[utoipa::path(
     get,
     path = "/server-info",
     tag = "server",
+    security(()),
     responses(
         (status = 200, description = "The server's versions", body = ServerInfo),
         (status = "default", description = "The request failed", body = ApiError),

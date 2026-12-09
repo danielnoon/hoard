@@ -71,4 +71,5 @@ What this makes easy, what it makes hard, what must be watched.
 | [0027](0027-large-work-runs-on-opus.md) | Large slices run on Opus; Fable is for design, pivots and reviewing large work | Accepted |
 | [0028](0028-own-pool-and-migration-runner.md) | The database's pool and migration runner are Hoard's own code | Accepted |
 | [0029](0029-jobs-woken-by-the-update-hook.md) | The job runner is woken by commits that inserted a job | Accepted |
+| [0030](0030-capabilities-declared-as-security-requirements.md) | Each operation declares its capability as its OpenAPI security requirement; the local socket is the owner on the local device | Accepted |
 | [0031](0031-gnome-design-changes-three-points.md) | GNOME has four tile sizes, gathers files in Add With Options, and makes collections in M2 | Accepted |

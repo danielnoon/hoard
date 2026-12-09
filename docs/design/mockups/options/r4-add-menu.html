@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Round 4, the add menu, now that one chooser cannot pick both files and folders</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<script src="../shared/mock.js" defer></script>
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.ring { width: 16px; height: 16px; border-radius: 50%; background: conic-gradient(var(--accent-bg) 58%, var(--fill-hover) 0); -webkit-mask: radial-gradient(circle, transparent 4.5px, #000 5px); mask: radial-gradient(circle, transparent 4.5px, #000 5px); }
+</style>
+</head>
+<body data-order="10">
+<div class="stage">
+<div class="mock" style="display:flex;gap:26px;padding:6px;overflow:visible;align-items:flex-start">
+ <div class="panel"><p class="cap">A: three entries; Add with Options opens its dialog first</p>
+ <div class="win sm" style="width:620px;height:520px"><div class="content"><div class="headerbar"><span class="btn split active"><i data-i="plus"></i><i data-i="down" class="arrow"></i></span><div class="center"><div class="entry" style="width:300px"><i data-i="search"></i><span class="placeholder">Search</span></div></div><span class="btn"><i data-i="sort"></i></span><div class="winctl"><b><i data-i="close"></i></b></div></div>
+   <div class="body" style="padding:18px"><div class="grid" style="--cols:4" data-tiles="12" data-seed="5"></div>
+   <div class="popover" style="left:8px;top:4px;width:270px"><div class="menu-item hover">Add Files…<span class="accel">Ctrl+O</span></div><div class="menu-item">Add Folder…</div><div class="menu-sep"></div><div class="menu-item">Add with Options…<span class="accel">Shift+Ctrl+O</span></div></div></div>
+ </div></div></div>
+ <div class="panel"><p class="cap">A: the dialog gathers what to add, then the options</p>
+ <div class="win sm" style="width:620px;height:520px"><div class="content"><div class="headerbar"><span class="btn split active"><i data-i="plus"></i><i data-i="down" class="arrow"></i></span><div class="center"><div class="entry" style="width:300px"><i data-i="search"></i><span class="placeholder">Search</span></div></div><span class="btn"><i data-i="sort"></i></span><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="body" style="padding:18px"><div class="grid" style="--cols:4" data-tiles="12" data-seed="5"></div></div></div>
+  <div class="scrim"><div class="dialog" style="width:480px">
+    <div class="headerbar"><span class="btn text" style="font-weight:400">Cancel</span><span class="title">Add with Options</span><span class="btn suggested">Add</span></div>
+    <div class="dbody" style="gap:14px">
+      <div class="boxed"><div class="arow"><div class="grid" style="--cols:3;--gap:4px;width:104px" data-tiles="3" data-seed="8"></div><span class="t">12 files<small>148 MB</small></span><span class="btn raised text" style="height:30px;font-weight:400">Files…</span><span class="btn raised text" style="height:30px;font-weight:400">Folder…</span></div></div>
+      <div class="group"><h5>Tags</h5><div class="boxed" style="padding:9px"><div class="chips"><span class="chip"><i data-i="tag"></i>hands<i data-i="close"></i></span><span style="padding:3px 2px">ink</span></div></div></div>
+      <div class="group"><h5>Collections</h5><div class="boxed" style="padding:9px"><div class="chips"><span class="chip"><i data-i="collection"></i>Reference › Anatomy<i data-i="close"></i></span></div></div></div>
+    </div>
+  </div></div>
+ </div></div>
+ <div class="panel"><p class="cap">B: a chooser first, as approved; four entries</p>
+ <div class="win sm" style="width:400px;height:520px"><div class="content"><div class="headerbar"><span class="btn split active"><i data-i="plus"></i><i data-i="down" class="arrow"></i></span><div class="center"><div class="entry" style="width:200px"><i data-i="search"></i><span class="placeholder">Search</span></div></div><span class="btn"><i data-i="sort"></i></span><div class="winctl"><b><i data-i="close"></i></b></div></div>
+   <div class="body" style="padding:18px"><div class="grid" style="--cols:3" data-tiles="9" data-seed="5"></div>
+   <div class="popover" style="left:8px;top:4px;width:320px"><div class="menu-item hover">Add Files…<span class="accel">Ctrl+O</span></div><div class="menu-item">Add Folder…</div><div class="menu-sep"></div><div class="menu-item">Add Files with Options…<span class="accel">Shift+Ctrl+O</span></div><div class="menu-item">Add Folder with Options…</div></div></div>
+ </div></div></div>
+ <b class="co" style="left:290px;top:150px">1</b>
+ <b class="co" style="left:1180px;top:206px">2</b>
+ <b class="co" style="left:1630px;top:200px">3</b>
+</div>
+</div>
+<ol class="notes">
+  <li>A click on the plus still opens the file chooser and adds at once. The menu gains Add Folder, because the system's chooser picks files or folders, never both.</li>
+  <li>A: Add with Options opens its dialog straight away. Its first row says what will be added and has Files… and Folder… to choose them; files can also be dropped or pasted onto the dialog. Add stays unavailable until there is something to add. This changes the approved order (chooser, then dialog).</li>
+  <li>B: the approved order is kept: a chooser opens first, then the dialog. It takes two more menu entries, one for files and one for a folder, and a batch cannot mix the two.</li>
+</ol>
+</body>
+</html>

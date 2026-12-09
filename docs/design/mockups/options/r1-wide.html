@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Round 1, a 3440 px window: A, the grid fills it; B, the grid stops at a width</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<script src="../shared/mock.js" defer></script>
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; }
+</style>
+</head>
+<body data-order="4">
+<div class="stage">
+<div class="mock" style="display:flex;flex-direction:column;gap:22px;padding:6px;overflow:visible">
+ <div class="panel"><p class="cap">A: the grid fills the window (3440 × 1408, drawn at 36%; medium tiles, 16 across)</p>
+ <div style="width:1238px;height:507px"><div class="win" style="width:3440px;height:1408px;zoom:.36;border-radius:0;overflow:hidden">
+  <div class="sidebar" style="width:280px"><div class="headerbar"><span class="title">Hoard</span><span class="btn"><i data-i="menu"></i></span></div>
+    <div class="side-list"><div class="srow selected"><i data-i="library"></i><span class="label">All</span></div><div class="srow"><i data-i="inbox"></i><span class="label">Inbox</span><span class="pillcount">128</span></div><div class="srow"><i data-i="tag"></i><span class="label">Tags</span></div><h6>Collections</h6><div class="srow"><i data-i="collection"></i><span class="label">Reference</span></div><div class="srow"><i data-i="collection"></i><span class="label">Wallpapers</span></div><div class="srow"><i data-i="collection"></i><span class="label">Memes</span></div><div class="srow"><i data-i="collection"></i><span class="label">Clips</span></div><div class="srow"><i data-i="smart"></i><span class="label">Untagged videos</span></div></div></div>
+  <div class="content"><div class="headerbar"><span class="btn split"><i data-i="plus"></i><i data-i="down" class="arrow"></i></span><div class="center"><div class="entry" style="width:440px"><i data-i="search"></i><span class="placeholder">Search</span></div></div><span class="btn"><i data-i="sort"></i></span><div class="winctl"><b><i data-i="close"></i></b></div></div>
+   <div class="body" style="padding:18px"><div class="grid" style="--cols:16" data-tiles="112" data-seed="2"></div></div></div>
+ </div></div></div>
+ <div class="panel"><p class="cap">B: the grid stops at about 1,800 px and sits in the middle (8 across)</p>
+ <div style="width:1238px;height:507px"><div class="win" style="width:3440px;height:1408px;zoom:.36;border-radius:0;overflow:hidden">
+  <div class="sidebar" style="width:280px"><div class="headerbar"><span class="title">Hoard</span><span class="btn"><i data-i="menu"></i></span></div>
+    <div class="side-list"><div class="srow selected"><i data-i="library"></i><span class="label">All</span></div><div class="srow"><i data-i="inbox"></i><span class="label">Inbox</span><span class="pillcount">128</span></div><div class="srow"><i data-i="tag"></i><span class="label">Tags</span></div><h6>Collections</h6><div class="srow"><i data-i="collection"></i><span class="label">Reference</span></div><div class="srow"><i data-i="collection"></i><span class="label">Wallpapers</span></div><div class="srow"><i data-i="collection"></i><span class="label">Memes</span></div><div class="srow"><i data-i="collection"></i><span class="label">Clips</span></div><div class="srow"><i data-i="smart"></i><span class="label">Untagged videos</span></div></div></div>
+  <div class="content"><div class="headerbar"><span class="btn split"><i data-i="plus"></i><i data-i="down" class="arrow"></i></span><div class="center"><div class="entry" style="width:440px"><i data-i="search"></i><span class="placeholder">Search</span></div></div><span class="btn"><i data-i="sort"></i></span><div class="winctl"><b><i data-i="close"></i></b></div></div>
+   <div class="body" style="padding:18px"><div style="width:1800px;margin:0 auto"><div class="grid" style="--cols:8" data-tiles="56" data-seed="2"></div></div></div></div>
+ </div></div></div>
+</div>
+</div>
+<ol class="notes">
+  <li>A: tiles keep their size and the number of columns grows with the window, which is how the grid was measured (13 columns of large tiles on this monitor). More is on screen at once; a row is long to read across.</li>
+  <li>B: the HIG's advice for grids, a maximum width. Rows stay short; most of a wide monitor is empty margin, and the scrollbar is far from the tiles.</li>
+</ol>
+</body>
+</html>

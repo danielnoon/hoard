@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Round 1, search in a narrow window: A, the entry stays; B, a button opens a bar</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<script src="../shared/mock.js" defer></script>
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; }
+</style>
+</head>
+<body data-order="3">
+<div class="stage">
+<div class="mock" style="display:flex;gap:26px;padding:6px;overflow:visible;align-items:flex-start">
+ <div class="panel"><p class="cap">A: the entry stays in the header (400 px)</p>
+ <div class="win sm" style="width:400px;height:520px"><div class="content">
+   <div class="headerbar"><span class="btn"><i data-i="sidebar"></i></span><span class="btn split"><i data-i="plus"></i><i data-i="down" class="arrow"></i></span><div class="entry focus" style="flex:1"><i data-i="search"></i><span style="overflow:hidden;white-space:nowrap">cat -sketch</span><span class="grow"></span><i data-i="close"></i></div><span class="btn"><i data-i="sort"></i></span><div class="winctl"><b><i data-i="close"></i></b></div></div>
+   <div class="body" style="padding:4px 10px 10px">
+     <div style="display:flex;align-items:center;height:44px;gap:8px;white-space:nowrap"><div style="display:flex;padding:3px;background:var(--fill);border-radius:9px;font-weight:700;font-size:13.5px"><span style="padding:4px 12px;border-radius:7px;background:var(--card-bg);box-shadow:0 1px 3px rgba(0,0,0,.2)">Anatomy</span><span style="padding:4px 12px;color:var(--dim)">Everywhere</span></div><span style="flex:1"></span><span style="color:var(--dim)">38 results</span></div>
+     <div class="grid" style="--cols:3;--gap:8px" data-tiles="12" data-seed="6"></div></div>
+ </div></div></div>
+ <div class="panel"><p class="cap">B: a search button (400 px), not searching</p>
+ <div class="win sm" style="width:400px;height:520px"><div class="content">
+   <div class="headerbar"><span class="btn"><i data-i="sidebar"></i></span><span class="btn split"><i data-i="plus"></i><i data-i="down" class="arrow"></i></span><span class="title">Anatomy</span><span class="btn"><i data-i="search"></i></span><span class="btn"><i data-i="sort"></i></span><div class="winctl"><b><i data-i="close"></i></b></div></div>
+   <div class="body" style="padding:4px 10px 10px">
+     <div style="display:flex;align-items:center;height:40px;gap:8px"><div class="pathbar" style="margin-left:-7px"><span>Reference</span><i data-i="right"></i><span>Anatomy</span></div></div>
+     <div class="grid" style="--cols:3;--gap:8px" data-tiles="12" data-seed="9"></div></div>
+ </div></div></div>
+ <div class="panel"><p class="cap">B: searching, a bar under the header</p>
+ <div class="win sm" style="width:400px;height:520px"><div class="content">
+   <div class="headerbar"><span class="btn"><i data-i="sidebar"></i></span><span class="btn split"><i data-i="plus"></i><i data-i="down" class="arrow"></i></span><span class="title">Anatomy</span><span class="btn active"><i data-i="search"></i></span><span class="btn"><i data-i="sort"></i></span><div class="winctl"><b><i data-i="close"></i></b></div></div>
+   <div style="padding:6px 10px;background:var(--headerbar-bg);box-shadow:0 1px var(--border);display:flex;flex-direction:column;gap:6px;align-items:center;z-index:1"><div class="entry focus" style="width:100%"><i data-i="search"></i><span>cat -sketch</span><span class="grow"></span><i data-i="close"></i></div><div style="display:flex;padding:3px;background:var(--fill);border-radius:9px;font-weight:700;font-size:13.5px"><span style="padding:4px 12px;border-radius:7px;background:var(--card-bg);box-shadow:0 1px 3px rgba(0,0,0,.2)">Anatomy</span><span style="padding:4px 12px;color:var(--dim)">Everywhere</span></div></div>
+   <div class="body" style="padding:4px 10px 10px"><div style="display:flex;align-items:center;height:40px;gap:8px;white-space:nowrap"><b>38 results</b><span style="flex:1"></span><span style="color:var(--dim)">Newest first</span></div><div class="grid" style="--cols:3;--gap:8px" data-tiles="9" data-seed="6"></div></div>
+ </div></div></div>
+ <b class="co" style="left:250px;top:76px">1</b>
+ <b class="co" style="left:212px;top:100px">2</b>
+ <b class="co" style="left:740px;top:76px">3</b>
+ <b class="co" style="left:1180px;top:140px">4</b>
+</div>
+</div>
+<ol class="notes">
+  <li>A: one header at every width. The entry is always there, as in a wide window, and shrinks to what is left: about 150 px at 360.</li>
+  <li>A: below about 700 px the scope switch moves out of the header to the start of the line above the grid.</li>
+  <li>B: below about 500 px the entry gives way to a search button, and the header shows the place's name. Ctrl+F and typing still start a search.</li>
+  <li>B: searching opens a bar under the header with a full-width entry and the scope switch. A second layout of the search to build and keep working.</li>
+</ol>
+</body>
+</html>

@@ -123,18 +123,104 @@ document as they come.
 
 ## Decisions made here
 
-None yet.
+All from the owner, through the question tool. Each is written into
+`docs/design/gnome-screens.md` as the document is drafted.
+
+- **Plan and model size** (2026-12-08): "Approve (Recommended)". Extra large; this
+  session runs on Fable.
+- **Where the design lives** (2026-12-08): a new file, `docs/design/gnome-screens.md`;
+  `gnome.md` keeps the engineering.
+- **Wording and icons** (2026-12-08): the document fixes starting copy and icon names
+  and the mockups show them; strings enter the catalog with the slice that builds each
+  screen and may be polished there.
+
+- **Round 1, the window** (2026-12-08; pictures `options/r1-*.png`):
+  - Narrow, below about 700 px: "A: slides over the grid". The sidebar leaves; a header
+    button and F9 bring it over the grid (`AdwOverlaySplitView`), as Files does.
+  - Search in a narrow window: "B: a button opens a bar". Below about 500 px the entry
+    becomes a search button and the header shows the place's name; searching opens a
+    bar under the header with a full-width entry and the scope switch. Between 500 and
+    700 px the entry stays and the scope switch sits on the line above the grid.
+  - A very wide window: "A, with a fourth, larger tile size". The grid fills the
+    window; columns are added.
+  - Smallest window: 360 px; everything is designed down to it.
+- **Pivot, tile sizes** (2026-12-08): "Confirm; one record for this slice". Tile size
+  had three steps in both apps; now the number of steps is each app's own, and GNOME
+  has four (small, medium, large, extra large), because a 3440 px monitor wants fewer,
+  bigger tiles than three steps give. Android's steps are `design-android`'s. Further
+  changes to `interaction.md` in later rounds are confirmed the same way and go into
+  the same decision record; the sweep is done once, before approval.
+
+- **Round 2, the grid and search** (2026-12-08; pictures `options/r2-*.png`):
+  - Tile sizes: "As drawn, start at medium". Each size is the most a tile may measure:
+    128, 192, 256, 384 px; the grid adds a column whenever tiles would exceed it.
+  - A mistake in the query: "A: on the line above the grid". The count line gives way
+    to the reason while the query is wrong.
+  - A label beside the scrollbar while scrolling far: "Not in M2".
+  - A menu on a tile (Open, Details, Copy, Open in Another App): "yes please".
+  - The owner added: "the error dropdown example and the suggestions box in previous
+    mockups aren't quite aligned right. I assumed that it'd be fine because of anchors
+    in the framework but I just want to get assurance that will be fixed in the app
+    proper". The document states that the suggestions popover is anchored to the entry
+    and shares its start edge and width; the mockups are redrawn aligned.
+
+- **Round 3, the viewer** (2026-12-08; pictures `options/r3-*.png`):
+  - Colours on a light desktop: "A: all dark, details too". The viewer is always dark;
+    the library window follows the desktop. The app carries its own dark colours for
+    the details pane.
+  - Details in a narrow window: "A: a sheet from the bottom" (`AdwBottomSheet`).
+  - End of a video or sound: "Stops; Repeat is a switch" in the playback menu, off at
+    first and remembered.
+- **Round 4, adding** (2026-12-08; pictures `options/r4-*.png`):
+  - The add menu: "A - and don't forget the add collection option too". Add Files, Add
+    Folder, Add with Options; the options dialog opens first and gathers files and
+    folders itself.
+  - Progress in a narrow window: "A: a progress button in the header".
+  - Files unfinished when Hoard quits: "Dropped; the app warns first". Nothing is kept
+    on disk in M2; closing a window that would quit asks first. This answers the open
+    point `vm-upload-queue` held (no resume after a quit, in M2).
+  - A notification when a batch finishes: "Yes, when the window is not in front"; a
+    failure gets one too.
+  - Typing an unknown name in the Tags field of Add with Options: "It makes the tag".
+- **Pivot, Add with Options** (2026-12-08): "Confirm". Add with Options was the file
+  chooser and then a dialog; now its dialog opens first and gathers files and folders
+  itself (Files…, Folder…, drop, paste), because the system's chooser cannot pick files
+  and folders together.
+- **Pivot, New Collection** (2026-12-08): "Yes, making one moves to M2". Making a
+  collection was M3's; now New Collection (a name dialog, from the add menu and a plus
+  on the sidebar's Collections heading) is in GNOME's M2, because otherwise nothing in
+  M2 can make one and both M2 apps' collection screens have nothing to show. Renaming,
+  moving, deleting, drag and drop and smart collections stay in M3.
+
+### Pivots to carry out (one decision record, written in step 7)
+
+- [ ] Add with Options: `interaction.md` "Adding files" and the upload list's needs
+  (files and folders gathered by the dialog); `gnome.md` "Adding media"; the
+  `gnome/add-menu` and `gnome/add-dialog` mockups.
+- [ ] New Collection in M2: `interaction.md` (the table of areas, "Collections and the
+  tag manager", the GNOME window's sidebar and add menu, what the shell needs from the
+  core: a command that makes a collection), the roadmap's M2 line and whichever M1
+  view-model slice gains the command (`vm-shell`), the `map/gnome` mockup if it marks
+  milestones.
+- [ ] No resume after a quit: `interaction.md` "The upload list" open point and Open
+  list, `docs/design/README.md` open-questions row (settling an open point, not a
+  pivot, but the same files).
+
+- [ ] Tile sizes: `interaction.md` "Grids" ("three steps"), `gnome/view-options`
+  mockup, and anything a search for "three steps" finds.
 
 ## State
 
-2026-12-08: the slice file is written and waits for the owner's approval of the plan.
-Nothing else exists yet. Read so far: `interaction.md`, `gnome.md`, the mockups README
+2026-12-08: the plan is approved. Rounds 1 to 4 are answered. Both research notes are written
+(`design-gnome-research-widgets.md`, `design-gnome-research-conventions.md`). Research (step 1) and round 1 are in progress.
+Read so far: `interaction.md`, `gnome.md`, the mockups README
 and sources, decisions 0010, 0016, 0023 and 0024, issues #7, #8 and #18, and the
 research notes the interaction-model session left
 (`design-interaction-model-research-gnome-hig.md` in the sessions' shared notes folder).
 
 ## Next step
 
-Put the plan to the owner (goal, acceptance checks, out-of-scope list, steps, model
-size, and where the document lives). On approval, start step 1's research subagent and
-draw round 1's options.
+Read the research notes when the subagents finish (`design-gnome-research-widgets.md`
+and `design-gnome-research-conventions.md` in the sessions' shared notes folder), then
+put round 1 (the window) to the owner with the option mockups in
+`docs/design/mockups/options/`.

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Round 4, closing the window while files are still being added and Hoard may not run in the background</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<script src="../shared/mock.js" defer></script>
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.ring { width: 16px; height: 16px; border-radius: 50%; background: conic-gradient(var(--accent-bg) 58%, var(--fill-hover) 0); -webkit-mask: radial-gradient(circle, transparent 4.5px, #000 5px); mask: radial-gradient(circle, transparent 4.5px, #000 5px); }
+</style>
+</head>
+<body data-order="12">
+<div class="stage">
+<div class="mock" style="display:flex;gap:26px;padding:6px;overflow:visible;align-items:flex-start">
+ <div class="win sm" style="width:700px;height:460px"><div class="content"><div class="headerbar"><span class="btn split"><i data-i="plus"></i><i data-i="down" class="arrow"></i></span><div class="center"><div class="entry" style="width:300px"><i data-i="search"></i><span class="placeholder">Search</span></div></div><span class="btn"><i data-i="sort"></i></span><div class="winctl"><b><i data-i="close"></i></b></div></div>
+   <div class="body" style="padding:18px"><div class="grid" style="--cols:5" data-tiles="15" data-seed="7"></div></div></div>
+  <div class="scrim"><div class="dialog" style="width:380px;padding:28px 24px 20px;text-align:center;gap:10px">
+    <div style="font-weight:800;font-size:19px">Stop Adding Files?</div>
+    <div style="color:var(--fg)">5 of 12 files have not been added yet. Hoard is not allowed to run in the background, so closing it stops them.</div>
+    <div style="display:flex;gap:10px;margin-top:14px"><span class="btn raised text" style="flex:1;height:38px">Keep Open</span><span class="btn destructive" style="flex:1;height:38px">Stop and Close</span></div>
+  </div></div>
+ </div>
+ <b class="co" style="left:520px;top:150px">1</b>
+ <b class="co" style="left:520px;top:300px">2</b>
+</div>
+</div>
+<ol class="notes">
+  <li>Shown only when closing would quit the app (background running refused) while files are waiting or uploading. With background running allowed, closing just hides the window and the files carry on.</li>
+  <li>Keep Open is the default and what Escape does. Stop and Close quits; what the files that were not finished become is the question beside this picture.</li>
+</ol>
+</body>
+</html>

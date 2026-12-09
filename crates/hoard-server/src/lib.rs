@@ -2,6 +2,7 @@
 //! which the integration tests drive directly.
 
 pub mod api;
+pub mod db;
 pub mod library;
 pub mod local_endpoint;
 

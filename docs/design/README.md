@@ -54,7 +54,6 @@ design slices and by no other slice.
 | What the GNOME screens leave to be found with the real widgets, and the grid measurements of issue #18 | The M2 slice that builds each screen ([gnome-screens.md](gnome-screens.md#left-to-the-slices-that-build-it)) |
 | The form of a pairing link that Android can hand to the app, and how a code is read before it is used | `pairing` ([interaction.md](interaction.md#what-this-asks-of-other-slices), [auth.md](auth.md#pairing)) |
 | How folder tiles sit among a grid's positions and its total count; how a grid that is reloaded, or read after the library changed, keeps what is on screen in place | `items-api`, which sets the shape of a grid's response ([search-and-viewing.md](search-and-viewing.md#browsing), [interaction.md](interaction.md#what-this-asks-of-other-slices)) |
-| The page-and-version structure, to be confirmed; the exact built-in field list | `item-model` ([data-model.md](data-model.md#items-and-their-files), [fields](data-model.md#fields)) |
 | Custom field types | `custom-fields` ([data-model.md](data-model.md#fields)) |
 | What merging two tags does; whether tag operations are kept once applied | `tags` ([data-model.md](data-model.md#tags)) |
 | How a re-added file that matches a trashed item behaves; whether a match on an attachment counts; what the uploader sees when the match is a sensitive item | `ingest-commit` ([data-model.md](data-model.md#duplicates)) |

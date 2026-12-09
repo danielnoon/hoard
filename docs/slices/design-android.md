@@ -216,6 +216,23 @@ All from the owner, through the question tool.
     volume slider; Android's media controls for a sound; with a mouse, previous and next
     buttons at the sides, and the arrow keys, Space and Escape.
 
+- **Round 5, you and your libraries** (2026-12-09; picture
+  `options/r5-android-account.png`):
+  - The account list in a wide window: the owner asked "with compose's sheet and popup
+    component apis, would it be possible to just maintain the inner component and
+    render it in the appropriate container? I kinda like the popup bc it mirrors the
+    search dropdown". It is: one composable, in a `ModalBottomSheet` under 600 dp and in
+    a popup under the avatar from 600 dp. So: a card under the avatar from 600 dp.
+  - View options in a wide window, asked again because it sits beside the avatar: "A
+    card under its button too (Recommended)". From 600 dp view options hangs under its
+    button with the sheet's contents. This replaces round 3's "at most 640 dp wide in a
+    wide window"; under 600 dp both stay sheets.
+  - Settings: "A group for each library (Recommended)".
+  - The rest: "As drawn (Recommended)". The sheet's contents and switching; the dialogs
+    for the name and for forgetting; About with both versions, Website, Report a
+    problem, Copy details and the licences; Pair with another library as the first
+    pairing screen with a close button; a role changes nothing else in M2.
+
 ## State
 
 Approved by the owner, 2026-12-09.
@@ -247,5 +264,6 @@ Nothing of the document is written yet.
 
 ## Next step
 
-Round 5 (you and your libraries): the account sheet, switching, pairing with another
-library, Settings, About, and what a role does not see.
+Step 7: write `docs/design/android-screens.md`, draw the final mockups into
+`mockups/android/`, delete `mockups/options/`, regenerate the gallery and put it on the
+owner's review page.

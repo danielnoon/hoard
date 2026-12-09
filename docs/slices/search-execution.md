@@ -186,7 +186,10 @@ Approved by the owner, 2026-12-09, with the orchestrator's choices above as writ
 Step 1 done: `hoard-api` has `ErrorCode::InvalidQuery`, `ApiError::mistakes`,
 `QueryMistake`, `MistakeReason`, `SearchScope`, `SearchQuery` and
 `CollectionItemsQuery` (the smart collection's `utc_offset`); `ApiFailure::invalid_query`.
+Step 2 done: migration `0011-search` (`item_text` and its triggers), rusqlite's
+`functions` feature, `db::add_functions` registering `hoard_fold` on every connection
+(and on the tests' `new_database`). Step 4's `search::values` done, with unit tests.
 
 ## Next step
 
-Step 2: migration `0011-search.sql` and the fold function.
+Step 4: `search::validate`, `search::compile`, `search::search` and `search::count`.

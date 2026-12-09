@@ -1523,7 +1523,15 @@ mod tests {
                 scope
             );
         }
-        for bad in ["", "trash", "tag:", "tag:x", "collection:-", "tag:1:2", "All"] {
+        for bad in [
+            "",
+            "trash",
+            "tag:",
+            "tag:x",
+            "collection:-",
+            "tag:1:2",
+            "All",
+        ] {
             assert!(
                 serde_json::from_value::<SearchScope>(json!(bad)).is_err(),
                 "{bad}"

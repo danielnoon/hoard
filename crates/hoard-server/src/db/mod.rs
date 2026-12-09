@@ -288,7 +288,25 @@ fn configure(connection: &Connection, query_only: bool) -> Result<(), Error> {
     connection.pragma_update(None, "synchronous", "FULL")?;
     connection.pragma_update(None, "foreign_keys", true)?;
     connection.pragma_update(None, "query_only", query_only)?;
-    connection.busy_timeout(BUSY_TIMEOUT)
+    connection.busy_timeout(BUSY_TIMEOUT)?;
+    add_functions(connection)
+}
+
+/// Adds Hoard's SQL functions to a connection: `hoard_fold(text)`, which is
+/// [`crate::names::fold`], and null for null. A search's text contains compares the
+/// folded value with a folded needle.
+pub(crate) fn add_functions(connection: &Connection) -> Result<(), Error> {
+    use rusqlite::functions::FunctionFlags;
+    connection.create_scalar_function(
+        "hoard_fold",
+        1,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |context| {
+            Ok(context
+                .get::<Option<String>>(0)?
+                .map(|text| crate::names::fold(&text)))
+        },
+    )
 }
 
 /// A reader taken from the idle ones. Dropping it, after its read or during a panic in
@@ -483,6 +501,26 @@ mod tests {
         );
         for reader in on_every_reader(&database, settings).await {
             assert_eq!(reader, expected(true));
+        }
+    }
+
+    fn folded(connection: &Connection) -> Result<(String, Option<String>), Error> {
+        connection.query_row(
+            "SELECT hoard_fold('  ÉCOLE Straße '), hoard_fold(NULL)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn every_connection_folds_text_as_names_are_folded() {
+        let scratch = Scratch::new();
+        let database = open(&scratch);
+        let expected = (crate::names::fold("  ÉCOLE Straße "), None);
+        assert_eq!(expected.0, "école strasse");
+        assert_eq!(database.write(|tx| folded(tx)).await.unwrap(), expected);
+        for reader in on_every_reader(&database, folded).await {
+            assert_eq!(reader, expected);
         }
     }
 

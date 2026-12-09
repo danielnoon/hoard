@@ -112,6 +112,7 @@ pub(crate) fn new_database() -> rusqlite::Connection {
     connection
         .pragma_update(None, "foreign_keys", true)
         .unwrap();
+    crate::db::add_functions(&connection).unwrap();
     connection
 }
 

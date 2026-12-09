@@ -34,6 +34,10 @@ impl ApiFailure {
         match self.code {
             ErrorCode::NotFound => StatusCode::NOT_FOUND,
             ErrorCode::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
+            ErrorCode::Unauthenticated => StatusCode::UNAUTHORIZED,
+            ErrorCode::Forbidden => StatusCode::FORBIDDEN,
+            ErrorCode::InvalidRequest => StatusCode::BAD_REQUEST,
+            ErrorCode::NameTaken | ErrorCode::Permanent => StatusCode::CONFLICT,
             ErrorCode::Internal | ErrorCode::Unknown => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -55,7 +59,15 @@ impl IntoResponse for ApiFailure {
             code: self.code,
             message: self.message,
         };
-        (status, Json(body)).into_response()
+        let mut response = (status, Json(body)).into_response();
+        if status == StatusCode::UNAUTHORIZED {
+            // RFC 9110: a 401 names the scheme it takes.
+            response.headers_mut().insert(
+                axum::http::header::WWW_AUTHENTICATE,
+                axum::http::HeaderValue::from_static("Bearer"),
+            );
+        }
+        response
     }
 }
 
@@ -80,6 +92,27 @@ mod tests {
             body(response).await,
             serde_json::json!({"code": "not_found", "message": "gone"})
         );
+    }
+
+    #[tokio::test]
+    async fn each_new_code_has_its_status() {
+        for (code, status) in [
+            (ErrorCode::Unauthenticated, StatusCode::UNAUTHORIZED),
+            (ErrorCode::Forbidden, StatusCode::FORBIDDEN),
+            (ErrorCode::InvalidRequest, StatusCode::BAD_REQUEST),
+            (ErrorCode::NameTaken, StatusCode::CONFLICT),
+            (ErrorCode::Permanent, StatusCode::CONFLICT),
+        ] {
+            assert_eq!(ApiFailure::new(code, "").into_response().status(), status);
+        }
+    }
+
+    #[tokio::test]
+    async fn unauthenticated_names_the_bearer_scheme() {
+        let response = ApiFailure::new(ErrorCode::Unauthenticated, "who?").into_response();
+        assert_eq!(response.headers()["www-authenticate"], "Bearer");
+        let response = ApiFailure::new(ErrorCode::Forbidden, "no").into_response();
+        assert!(response.headers().get("www-authenticate").is_none());
     }
 
     #[tokio::test]

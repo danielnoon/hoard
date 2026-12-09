@@ -1,7 +1,9 @@
 //! The Hoard server. The binary in `main.rs` is a thin command line over this library,
 //! which the integration tests drive directly.
 
+pub mod accounts;
 pub mod api;
+pub mod auth;
 pub mod db;
 pub mod library;
 pub mod local_endpoint;

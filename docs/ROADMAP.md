@@ -146,7 +146,7 @@ each in its own session; how many run at once is the owner's call.
   schema, with the span and reason of a mistake, compiled to SQL with full-text search,
   its results fetched by position in the orders places already have; a smart collection
   shows its matches.
-- [ ] `sorting` (large; after `search-execution`): one sort form everywhere,
+- [x] `sorting` (large; after `search-execution`): one sort form everywhere,
   `<key>:asc`, `<key>:desc`, `random:<seed>` and `collection`, replacing the grids'
   order names; any field sorts, missing values last; a random order repeats from its
   seed; a smart collection's saved sort. Split from `search-execution` and kept in its

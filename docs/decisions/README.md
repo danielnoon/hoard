@@ -83,3 +83,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0039](0039-tag-names-fold-upper-then-lower.md) | Tag names are compared by Unicode case, folded upper then lower | Accepted |
 | [0040](0040-deleting-a-collection-deletes-its-subtree.md) | Deleting a collection deletes every collection beneath it; its items stay | Accepted |
 | [0041](0041-a-custom-date-is-a-moment.md) | A custom date field holds a moment; built-in fields have their keys | Accepted |
+| [0042](0042-one-sort-form-beside-the-query.md) | One sort form, beside the query, replaces the grids' order names | Accepted |

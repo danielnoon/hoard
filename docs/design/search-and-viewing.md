@@ -41,7 +41,7 @@ for a filter. That form, `hoard_api::Sort`, replaced the grids' order names ever
 colon are always the sort's own words, so a custom field keyed `random` or `trashed`
 cannot be sorted by (`collection:asc` is a field's sort).
 
-Sorting, the owner's choices of 2026-12-09:
+Sorting, the owner's choices of 2026-12-09 ([decision 0042](../decisions/0042-one-sort-form-beside-the-query.md)):
 
 - **Every place offers every sort**: every field, built-in or custom, and random, in
   All, the Inbox, a tag, a collection, the Trash and every search. A regular collection

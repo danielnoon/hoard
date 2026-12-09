@@ -469,6 +469,68 @@
         ]
       }
     },
+    "/api/items/{id}/tags": {
+      "patch": {
+        "tags": [
+          "items"
+        ],
+        "summary": "Adds tags to an item and removes tags from it, all or none: `add` first, then\n`remove`. A tag is named by ID or by a name or alias, ignoring case; a name no tag has\nmakes a tag at the root, which needs `create_tags_and_collections` as well. Adding a\ntag the item carries, or removing one it does not, changes nothing. A change that\nchanges the item's tags sets its changed date and is told to every event stream that\nmay see the item. Answers the item's tags.",
+        "operationId": "change_item_tags",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The item",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ItemId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemTagsChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The item's tags",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TagRef"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "edit_items"
+            ]
+          }
+        ]
+      }
+    },
     "/api/me": {
       "get": {
         "tags": [
@@ -951,6 +1013,369 @@
           {
             "device": [
               "administer"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/tags": {
+      "get": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "A range of the top-level tags, or with `parent` of that tag's children, ordered by\nlowercase name, each with its aliases and item count. The first range answers `until`,\nwhich every later range sends back: tags made after it are left out of the range and\nthe total, so positions hold still while the list is scrolled.",
+        "operationId": "list_tags",
+        "parameters": [
+          {
+            "name": "parent",
+            "in": "query",
+            "description": "The tag whose children to list; the top-level tags when left out.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TagId"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many tags to skip from the start of the order. Defaults to 0.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "How many tags to return, 1 to 500. Defaults to 100.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "description": "The `until` of an earlier range of the same list, which leaves out the tags made\nafter it. Leave it out on the first range and on a reload.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagRange"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "view"
+            ]
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Makes a tag at the root, or under a parent.",
+        "operationId": "make_tag",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTag"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The tag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tag"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "create_tags_and_collections"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/tags/{id}": {
+      "get": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "One tag with its aliases, parent, path from the root and item count.",
+        "operationId": "get_tag",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tag",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TagId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tag"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "view"
+            ]
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Deletes a tag: it is removed from every item and its children move to its parent, or\nto the root.",
+        "operationId": "delete_tag",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tag",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TagId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The tag is deleted"
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "manage_tags"
+            ]
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Renames a tag, moves it, and adds and removes its aliases, all or none. Aliases are\nremoved, then the name changes, then aliases are added, then the tag moves.",
+        "operationId": "change_tag",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tag",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TagId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The tag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tag"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "manage_tags"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/tags/{id}/items": {
+      "get": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "A range of the untrashed items carrying this tag itself, not the tags beneath it,\nnewest or oldest added first. See `/places/all/items` for the snapshot.",
+        "operationId": "list_tag_items",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tag",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TagId"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many items to skip from the start of the order. Defaults to 0.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "How many items to return, 1 to 500. Defaults to 100.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "description": "The order; the place's default (its first of `orders`) when left out.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Order"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "description": "The `until` of an earlier range of the same grid, which leaves out the items that\narrived in the place after it. Leave it out on the first range and on a reload.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GridRange"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "view"
             ]
           }
         ]
@@ -1926,6 +2351,7 @@
           "sensitive",
           "added_at",
           "changed_at",
+          "tags",
           "pages",
           "attachments"
         ],
@@ -2021,6 +2447,13 @@
               "null"
             ]
           },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagRef"
+            },
+            "description": "The tags the item carries itself, not those they imply, ordered by lowercase name."
+          },
           "title": {
             "type": [
               "string",
@@ -2066,6 +2499,27 @@
               "null"
             ],
             "description": "Move the item to the Trash, or restore it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ItemTagsChange": {
+        "type": "object",
+        "description": "What `PATCH /api/items/{id}/tags` changes: `add` is applied, then `remove`, and both\nor neither.",
+        "properties": {
+          "add": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagChoice"
+            },
+            "description": "Tags to add, by ID or by name or alias, ignoring case. A name no tag has makes a\ntag at the root, which also needs `create_tags_and_collections`."
+          },
+          "remove": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagId"
+            },
+            "description": "Tags to remove, by ID."
           }
         },
         "additionalProperties": false
@@ -2235,6 +2689,31 @@
             "$ref": "#/components/schemas/User"
           }
         }
+      },
+      "NewTag": {
+        "type": "object",
+        "description": "What `POST /api/tags` makes.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "At most 128 characters, no control characters; not any tag's name or alias."
+          },
+          "parent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TagId",
+                "description": "The tag to put it under; the root when left out."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "Order": {
         "type": "string",
@@ -2485,6 +2964,195 @@
           }
         },
         "additionalProperties": false
+      },
+      "Tag": {
+        "type": "object",
+        "description": "One tag.",
+        "required": [
+          "id",
+          "name",
+          "aliases",
+          "path",
+          "item_count"
+        ],
+        "properties": {
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Other names the tag answers to, ordered by lowercase."
+          },
+          "id": {
+            "$ref": "#/components/schemas/TagId"
+          },
+          "item_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many untrashed items the caller sees carry the tag or any tag beneath it,\neach counted once.",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TagId",
+                "description": "The tag it is under; null at the root."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagRef"
+            },
+            "description": "Its ancestors from the root, nearest last; empty at the root."
+          }
+        }
+      },
+      "TagChange": {
+        "type": "object",
+        "description": "What `PATCH /api/tags/{id}` changes. Each field present is one change, and all are\napplied or none: aliases are removed, then the name changes, then aliases are added,\nthen the tag moves.",
+        "properties": {
+          "add_aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Aliases to add; one the tag has already changes nothing."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The new name. One of the tag's own aliases makes that alias the name."
+          },
+          "parent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TagId",
+                "description": "Absent: the tag stays. Null: it moves to the root. An ID: it moves under that tag."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "remove_aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Aliases to remove; one the tag does not have changes nothing."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TagChoice": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/TagId"
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "description": "A tag named by its ID (a JSON number), or by a name or alias (a JSON string)."
+      },
+      "TagId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "A tag's ID. Never given again once the tag is gone."
+      },
+      "TagRange": {
+        "type": "object",
+        "description": "A range of a tag's children, or of the top-level tags, ordered by lowercase name.",
+        "required": [
+          "total",
+          "offset",
+          "tags"
+        ],
+        "properties": {
+          "offset": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The position of the first of `tags`.",
+            "minimum": 0
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagSummary"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many tags the list holds, as of `until`.",
+            "minimum": 0
+          },
+          "until": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The snapshot: the greatest tag ID in the list when it was first read, or the one\nthe request sent. Send it back with every later range of the same list. Null when\nthe list was empty."
+          }
+        }
+      },
+      "TagRef": {
+        "type": "object",
+        "description": "A tag as an item carries it, or a step of a tag's path.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/TagId"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "TagSummary": {
+        "type": "object",
+        "description": "One tag as a list of children shows it.",
+        "required": [
+          "id",
+          "name",
+          "aliases",
+          "item_count"
+        ],
+        "properties": {
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Other names the tag answers to, ordered by lowercase."
+          },
+          "id": {
+            "$ref": "#/components/schemas/TagId"
+          },
+          "item_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "As `Tag::item_count`.",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          }
+        }
       },
       "UseCode": {
         "type": "object",

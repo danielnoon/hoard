@@ -247,8 +247,8 @@ option:
 
 ## State
 
-Planned, awaiting the owner's approval.
+Approved by the owner, 2026-12-09.
 
 ## Next step
 
-The owner approves the plan; then dispatch the implementer (medium) with this file.
+Implement from step 1 of the plan.

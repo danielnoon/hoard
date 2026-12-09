@@ -107,7 +107,7 @@ each in its own session; how many run at once is the owner's call.
   boundary, the local socket is trusted as the owner, and each operation declares its
   capability in one place. Users are managed, devices listed and revoked, and the two
   switches for sensitive items (an admin's grant, a device's opt-in) are kept.
-- [ ] `item-model` (medium; after `auth-principals`, `blob-store`): items, pages,
+- [x] `item-model` (medium; after `auth-principals`, `blob-store`): items, pages,
   versions, attachments, built-in fields, attribution and state (Inbox, sensitive,
   Trash) are in the schema, with the operations on them and time-ordered IDs.
 - [ ] `items-api` (medium; after `item-model`): items are read and changed over HTTP: a

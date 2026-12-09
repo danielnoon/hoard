@@ -200,6 +200,7 @@ async fn watching_gives_the_library_the_user_the_inbox_and_the_collections() {
     let before = desktop.shell.state();
     assert_eq!(before.library.as_deref(), Some(BUNDLED_ID));
     assert_eq!(before.role, None);
+    assert_eq!(before.server_version, None);
     assert_eq!(before.connection, ShellConnection::Connecting);
 
     let recorder = Arc::new(Recorder::default());
@@ -207,6 +208,10 @@ async fn watching_gives_the_library_the_user_the_inbox_and_the_collections() {
     let state = recorder.until("everything read", SOON, connected).await;
     assert_eq!(state.name, owner.server_info().await.unwrap().library_name);
     assert_eq!(state.user_name, owner.me().await.unwrap().user.name);
+    assert_eq!(
+        state.server_version,
+        Some(owner.server_info().await.unwrap().server_version)
+    );
     assert_eq!(state.role, Some(LibraryRole::Admin));
     assert_eq!(
         state.abilities,
@@ -432,6 +437,7 @@ async fn switching_follows_the_library_and_closes_the_first_ones_stream() {
         })
         .await;
     assert_eq!(state.inbox_count, Some(3));
+    assert!(state.server_version.is_some());
     assert_eq!(state.name, library.name);
     assert_eq!(state.user_name, library.user_name);
     tokio::time::timeout(QUICKLY, async {
@@ -487,6 +493,7 @@ async fn forgetting_the_last_library_leaves_the_shell_with_none() {
             library: None,
             name: String::new(),
             user_name: String::new(),
+            server_version: None,
             role: None,
             abilities: Abilities {
                 add: false,
@@ -688,4 +695,122 @@ async fn the_place_last_shown_is_kept_per_library_across_cores_and_forgotten_wit
     assert_eq!(shell.last_shown(), None);
     bundled.stop().await;
     remote.stop().await;
+}
+
+#[tokio::test]
+async fn a_role_the_shell_reads_again_is_kept_in_the_entry_and_the_file() {
+    let mut harness = Harness::start().await;
+    let (editor, id) = paired(&harness, "Ada", Role::Viewer).await;
+    let recorder = Arc::new(Recorder::default());
+    editor.shell.watch(recorder.clone());
+    recorder.until("read", SOON, connected).await;
+    assert_eq!(
+        editor.core.state().libraries[0].role,
+        Some(LibraryRole::Viewer)
+    );
+
+    let owner = harness.owner();
+    let ada = owner
+        .users()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|u| u.name == "Ada")
+        .unwrap();
+    owner
+        .change_user(
+            ada.id,
+            hoard_api::UserChange {
+                role: Some(Role::Editor),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+    let libraries = Arc::new(LibrariesRecorder::default());
+    editor.core.watch_libraries(libraries.clone());
+    // The stream reconnects after the server returns, and the shell reads `me` again.
+    harness.pause().await;
+    harness.resume().await;
+    recorder
+        .until("the new role", Duration::from_secs(15), |s| {
+            s.role == Some(LibraryRole::Editor)
+        })
+        .await;
+    tokio::time::timeout(SOON, async {
+        while editor.core.state().libraries[0].role != Some(LibraryRole::Editor) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the entry kept the old role");
+    tokio::time::timeout(SOON, async {
+        while libraries.last().map(|s| s.libraries[0].role) != Some(Some(LibraryRole::Editor)) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the libraries' listener was not told");
+
+    let again = core_in(&editor.dir, &harness, &editor.secrets, None).await;
+    assert_eq!(again.state().libraries[0].id, id);
+    assert_eq!(again.state().libraries[0].role, Some(LibraryRole::Editor));
+    harness.stop().await;
+}
+
+#[derive(Default)]
+struct LibrariesRecorder {
+    states: Mutex<Vec<hoard_core::libraries::LibrariesState>>,
+}
+
+impl LibrariesRecorder {
+    fn last(&self) -> Option<hoard_core::libraries::LibrariesState> {
+        self.states.lock().unwrap().last().cloned()
+    }
+}
+
+impl hoard_core::libraries::LibrariesListener for LibrariesRecorder {
+    fn on_change(&self, state: hoard_core::libraries::LibrariesState) -> Result<(), ListenerError> {
+        self.states.lock().unwrap().push(state);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn the_version_is_unread_after_a_switch_until_the_new_librarys_is_read() {
+    let first = Harness::local_only(0).await;
+    let second = Harness::start().await;
+    let desktop = desktop(&first).await;
+    let recorder = Arc::new(Recorder::default());
+    let watch = desktop.shell.watch(recorder.clone());
+    recorder
+        .until("the bundled library", SOON, |s| {
+            connected(s) && s.server_version.is_some()
+        })
+        .await;
+    // Nothing watches while the library changes: the state starts over, unread.
+    desktop.shell.unwatch(watch);
+    let link = second.owner().device_code().await.unwrap().link;
+    let library = desktop.core.pair(link, "Phone".into()).await.unwrap();
+    tokio::time::timeout(SOON, async {
+        while desktop.shell.state().library.as_deref() != Some(library.id.as_str()) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the shell did not follow");
+    assert_eq!(desktop.shell.state().server_version, None);
+    desktop.shell.watch(recorder.clone());
+    let state = recorder
+        .until("the new library read", SOON, |s| {
+            connected(s) && s.library.as_deref() == Some(library.id.as_str())
+        })
+        .await;
+    assert_eq!(
+        state.server_version,
+        Some(second.owner().server_info().await.unwrap().server_version)
+    );
+    first.stop().await;
+    second.stop().await;
 }

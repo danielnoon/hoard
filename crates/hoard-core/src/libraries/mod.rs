@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use tokio::sync::{Notify, watch};
 
-use hoard_api::DeviceChange;
+use hoard_api::{DeviceChange, ErrorCode};
 
 use crate::api::ApiClient;
 use crate::api::ClientError;
@@ -80,6 +80,7 @@ impl State {
                     user_name: e.record.user_name.clone(),
                     device_name: e.record.device_name.clone(),
                     device_id: e.device_id,
+                    role: e.record.role.map(|r| r.stored().to_owned()),
                 })
                 .collect(),
         }
@@ -165,6 +166,25 @@ impl Shared {
             self.listeners
                 .notify(version, |listener| listener.on_change(view.clone()));
         }
+    }
+
+    /// Keeps `role`, as the shell read it, for the library `key` names, if it differs from
+    /// the one kept. An entry that is gone, or paired again as another device, is left
+    /// alone. A failure to save is ignored: the next read tries again.
+    pub(crate) fn note_role(&self, key: &(String, i64), role: LibraryRole) {
+        let _ = self.commit(|state| {
+            let entry = state
+                .entries
+                .iter_mut()
+                .find(|e| e.record.id == key.0 && e.device_id == key.1);
+            match entry {
+                Some(entry) if entry.record.role != Some(role) => {
+                    entry.record.role = Some(role);
+                    (true, ())
+                }
+                _ => (false, ()),
+            }
+        });
     }
 
     fn entry(&self, id: &str) -> Result<Entry, LibraryError> {
@@ -268,6 +288,7 @@ impl HoardCore {
                     user_name: me.user.name,
                     device_name: me.device.name,
                     bundled: true,
+                    role: Some(me.user.role.into()),
                 },
                 device_id: me.device.id,
             });
@@ -280,6 +301,7 @@ impl HoardCore {
                 user_name: library.user_name,
                 device_name: library.device_name,
                 bundled: false,
+                role: library.role.as_deref().map(LibraryRole::from_stored),
             },
             device_id: library.device_id,
         }));
@@ -381,6 +403,7 @@ impl HoardCore {
                         user_name: paired.user.name,
                         device_name: paired.device.name,
                         bundled: false,
+                        role: Some(paired.user.role.into()),
                     },
                     device_id: paired.device.id,
                 };
@@ -471,7 +494,14 @@ impl HoardCore {
                         name: Some(name),
                         shows_sensitive: None,
                     })
-                    .await?;
+                    .await
+                    .map_err(|error| match error {
+                        ClientError::Refused {
+                            code: ErrorCode::InvalidRequest | ErrorCode::NameTaken,
+                            ..
+                        } => LibraryError::NameRefused,
+                        other => other.into(),
+                    })?;
                 shared
                     .commit(
                         |state| match state.entries.iter_mut().find(|e| e.record.id == id) {

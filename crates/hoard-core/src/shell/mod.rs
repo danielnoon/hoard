@@ -19,7 +19,7 @@ use tokio::sync::{Notify, watch};
 use crate::api::{ApiClient, ClientError, GridPlace};
 use crate::events::{Connection, EventStream, Subscription, Update};
 use crate::kept::Kept;
-use crate::libraries::{Active, Shared};
+use crate::libraries::{Active, LibraryRole, Shared};
 use crate::listener::{ListenerError, Listeners};
 use crate::runtime::{Core, Task};
 
@@ -159,16 +159,21 @@ impl Inner {
 
     /// Reads what a (re)connection or `reset` may have missed. A fetch that fails keeps
     /// what was known.
-    async fn reload(&self, client: &ApiClient) {
+    async fn reload(&self, client: &ApiClient, key: &Key) {
         if let Ok(info) = client.server_info().await {
-            self.update(|view| view.name = info.library_name);
+            self.update(|view| {
+                view.name = info.library_name;
+                view.server_version = Some(info.server_version);
+            });
         }
         if let Ok(me) = client.me().await {
+            let role = LibraryRole::from(me.user.role);
             self.update(|view| {
                 view.user_name = me.user.name;
-                view.role = Some(me.user.role.into());
+                view.role = Some(role);
                 view.abilities = Abilities::of(&me.capabilities);
             });
+            self.shared.note_role(key, role);
         }
         self.read_inbox(client).await;
         let changes = self.collection_changes();
@@ -242,7 +247,7 @@ async fn ready(updates: &mut Subscription) -> Option<Option<Update>> {
 /// Holds `client`'s event stream and keeps the state read, until dropped. Every update
 /// that is ready is taken before anything is read, so that a burst of notices costs one
 /// read in flight and one after it.
-async fn session(inner: Arc<Inner>, client: ApiClient) {
+async fn session(inner: Arc<Inner>, client: ApiClient, key: Key) {
     let stream = EventStream::start(&inner.core, client.clone());
     let mut updates = stream.subscribe();
     let mut todo = Todo::default();
@@ -271,7 +276,7 @@ async fn session(inner: Arc<Inner>, client: ApiClient) {
                 // Nothing more is waiting, and something is to be read.
                 if todo.reload {
                     todo = Todo::default();
-                    inner.reload(&client).await;
+                    inner.reload(&client, &key).await;
                 } else {
                     todo.inbox = false;
                     inner.read_inbox(&client).await;
@@ -306,15 +311,15 @@ async fn follow(
         let key = active.as_ref().map(|a| (a.id.clone(), a.device_id));
         if library.as_ref() != Some(&key) {
             inner.start_over(active.as_ref());
-            library = Some(key);
+            library = Some(key.clone());
         }
         let client = active.and_then(|a| a.client).filter(|_| watched);
         let woke = {
             let mut changed = pin!(active_changes.changed());
             let mut toggled = pin!(watching.changed());
             let mut running = pin!(async {
-                match client {
-                    Some(client) => session(inner.clone(), client).await,
+                match client.zip(key.clone()) {
+                    Some((client, key)) => session(inner.clone(), client, key).await,
                     None => std::future::pending().await,
                 }
             });

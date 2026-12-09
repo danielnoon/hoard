@@ -19,6 +19,10 @@ pub struct StoredLibrary {
     pub user_name: String,
     pub device_name: String,
     pub device_id: i64,
+    /// The user's role there as last read, by its lowercase name; a file written before
+    /// roles were kept has none.
+    #[serde(default)]
+    pub role: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,6 +89,7 @@ mod tests {
                 user_name: "ann".into(),
                 device_name: "Phone".into(),
                 device_id: 7,
+                role: Some("viewer".into()),
             }],
         }
     }

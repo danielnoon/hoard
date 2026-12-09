@@ -87,8 +87,8 @@ through the shell's reads of the active library; `invalid_request` on renaming r
 
 ## State
 
-Approved by the owner, 2026-12-09.
+Approved by the owner, 2026-12-09. Built: steps 1 to 5; `cargo xtask check` passes.
 
 ## Next step
 
-The implementer builds the plan from step 1.
+The orchestrator checks and reviews the diff.

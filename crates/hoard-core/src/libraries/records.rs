@@ -22,6 +22,8 @@ pub struct LibraryEntry {
     pub device_name: String,
     /// The desktop's own library, reached over the local socket; it needs no pairing.
     pub bundled: bool,
+    /// The user's role there, as last read; `None` for a library kept before roles were.
+    pub role: Option<LibraryRole>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -38,6 +40,28 @@ pub enum LibraryRole {
     Admin,
     /// A role this build does not know.
     Other,
+}
+
+impl LibraryRole {
+    /// The name the libraries file keeps.
+    pub(super) fn stored(self) -> &'static str {
+        match self {
+            LibraryRole::Viewer => "viewer",
+            LibraryRole::Editor => "editor",
+            LibraryRole::Admin => "admin",
+            LibraryRole::Other => "other",
+        }
+    }
+
+    /// The role a kept name stands for; a name this build does not know is `Other`.
+    pub(super) fn from_stored(name: &str) -> LibraryRole {
+        match name {
+            "viewer" => LibraryRole::Viewer,
+            "editor" => LibraryRole::Editor,
+            "admin" => LibraryRole::Admin,
+            _ => LibraryRole::Other,
+        }
+    }
 }
 
 impl From<Role> for LibraryRole {
@@ -183,6 +207,8 @@ pub enum LibraryError {
     NotFound,
     /// The bundled library is not paired, so there is nothing to forget.
     CannotForget,
+    /// The library refused the name given to this device.
+    NameRefused,
     NoAnswer {
         detail: String,
     },
@@ -196,6 +222,7 @@ impl fmt::Display for LibraryError {
         match self {
             LibraryError::NotFound => write!(f, "no such library"),
             LibraryError::CannotForget => write!(f, "the bundled library cannot be forgotten"),
+            LibraryError::NameRefused => write!(f, "the library refused the name"),
             LibraryError::NoAnswer { detail } => write!(f, "no answer: {detail}"),
             LibraryError::Failed { detail } => write!(f, "failed: {detail}"),
         }

@@ -20,6 +20,8 @@ pub struct ShellState {
     /// The server's library name; the entry's name until it is read.
     pub name: String,
     pub user_name: String,
+    /// The server's version; `None` until read.
+    pub server_version: Option<String>,
     /// `None` until read.
     pub role: Option<LibraryRole>,
     /// All false until the user is read.
@@ -47,6 +49,7 @@ impl ShellState {
             library,
             name,
             user_name,
+            server_version: None,
             role: None,
             abilities: Abilities::none(),
             inbox_count: None,

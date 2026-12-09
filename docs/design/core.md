@@ -92,7 +92,9 @@ platform, and leaves rendering and navigation to each toolkit.
   libraries) is a directory the platform supplies
   ([interaction.md](interaction.md#a-grid)). The paired libraries are
   `libraries.json` in it: a version, the active library's id and, per library, its base
-  URL, its name, the user's and the device's names and the device's id. It is written
+  URL, its name, the user's and the device's names, the device's id and the user's role
+  there (as last read; a file written before roles were kept has none, and its version
+  stays 1). It is written
   to a temporary file and renamed over the old one; a file that does not parse is
   moved aside to `libraries.json.damaged` and the device starts with no libraries. A file
   of another version is moved aside the same way, so nothing is lost.
@@ -131,11 +133,15 @@ libraries, and the view-models that follow hang off it. The exported surface so 
 `core_version()`, which the app shows to prove the path end to end, and `HoardCore`:
 
 - `state()` is a `LibrariesState`: `libraries` (`LibraryEntry`: `id`, `name`, `address`,
-  `user_name`, `device_name`, `bundled`) and the `active` id. A paired library's `id`
+  `user_name`, `device_name`, `bundled`, `role`: the user's role there, `None` for a
+  library kept before roles were) and the `active` id. A paired library's `id`
   is its base URL; the bundled one's is `"bundled"`, it is listed first, read from the
   server's information and `me` when the core is made, never stored and never
   forgotten (`LibraryError::CannotForget`). With no active library stored, the bundled
-  one, or the first, is active.
+  one, or the first, is active. The role is set at pairing from the code's user, for the
+  bundled library when the core is made, and refreshed whenever the shell reads `me` for
+  the active library (a change is saved and announced to the listeners); a library
+  never shown since pairing keeps the role it was paired with.
 - `watch_libraries(listener)` and `unwatch_libraries(id)`; the listener is told the
   current state at once, then each change, as below.
 - `look(link)` gives a `CodeLook` (library name, address, user's name, role, kind,
@@ -145,7 +151,9 @@ libraries, and the view-models that follow hang off it. The exported surface so 
   and text that is no link), `NoAnswer`, `UpdateApp`, `UpdateServer`, `NameTaken`,
   `InvalidDeviceName`, `Failed`.
 - `switch(id)`, `rename_this_device(id, name)` and `forget(id)`; they fail with a
-  `LibraryError`. `forget` revokes the device when the library can be reached (a 401
+  `LibraryError`: `NotFound`, `CannotForget`, `NameRefused` (renaming a device: the
+  library answered `invalid_request` or `name_taken`; the core checks nothing before
+  sending), `NoAnswer`, `Failed`. `forget` revokes the device when the library can be reached (a 401
   counts, the device being gone already) and returns whether it did; it forgets either
   way. Any other refusal forgets nothing.
 - `sharing()` is the `SharingModel` of the bundled library, the same one each time, or
@@ -169,7 +177,8 @@ libraries, and the view-models that follow hang off it. The exported surface so 
 - `shell()` is the `ShellModel`: one for the core's life, following the active library,
   so an app keeps one listener across a switch (owner's choice, 2026-12-09, with
   `vm-shell`). Its `state()` is a `ShellState`: `library` (the active library's `id`, or
-  none), `name` (the server's library name, the entry's until read), `user_name`, `role`
+  none), `name` (the server's library name, the entry's until read), `user_name`,
+  `server_version` (the server's, `None` until read, and again after a switch), `role`
   (`None` until read), `abilities`, `inbox_count` and `collections` (the top-level ones,
   in their manual order: `ShellCollection` with `id`, `name` and `kind`, regular, smart
   or `Other`; each `None` until read) and `connection`. `Abilities` are four booleans,

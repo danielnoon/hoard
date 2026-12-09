@@ -60,12 +60,12 @@ each in its own session; how many run at once is the owner's call.
 | `ingest` | `ingest-commit`, `probe-and-metadata`, `derivatives` | `organising`, `pairing-and-uploads` |
 | `serving-and-purge` | `media-serving`, `trash-purge` | `ingest` |
 | `core-uploads` | `core-uploads`, `vm-upload-queue` | `core-client`, `ingest` |
-| `shell-and-query` | `vm-shell`, `core-query-editing` | `organising`, `core-client` |
+| `shell-and-query` | `vm-shell`, `core-query-editing`, `vm-shell-android` | `organising`, `core-client`, `design-android` |
 | `view-models` | `vm-library`, `vm-item` | `shell-and-query`, `serving-and-purge` |
 
 - The table follows from the "after" on each slice's line. When a track merged only in
   part, those lines decide what may start.
-- `shell-and-query` was split from `view-models` so that its two slices, which do not
+- `shell-and-query` was split from `view-models` so that its slices, which do not
   need `media-serving`, run before `serving-and-purge` merges (owner, 2026-12-09).
 
 - The slices ticked below ran before tracks, each as its own pull request.
@@ -186,12 +186,16 @@ each in its own session; how many run at once is the owner's call.
 - [x] `vm-shell` (medium; after `collections`, `core-events`): what is true of the
   whole library: its name, what the user's role can do, the Inbox's count, the
   top-level collections, and the connection's state, a library that no longer accepts
-  this device told from one that does not answer; the library's server version; the
-  role in each paired library; a device name the library refuses on renaming
-  ([android-screens.md](design/android-screens.md#what-this-adds-to-what-the-core-and-the-server-are-asked-for));
-  the command that makes a
+  this device told from one that does not answer; the command that makes a
   collection ([decision 0031](decisions/0031-gnome-design-changes-three-points.md));
   and the per-device store for what is kept between uses.
+- [ ] `vm-shell-android` (medium; after `vm-shell`, `design-android`): what the
+  Android design adds to the shell and the paired libraries: the library's server
+  version; the user's role in each paired library, kept with its entry; a device name
+  the library refuses on renaming, told from no answer
+  ([android-screens.md](design/android-screens.md#what-this-adds-to-what-the-core-and-the-server-are-asked-for)).
+  Split from `vm-shell`, which `design-android` widened while it was built, and kept in
+  its track as a third slice (owner, 2026-12-09).
 - [ ] `vm-library` (medium; after `vm-shell`, `core-query-editing`, `sorting`,
   `media-serving`): a grid: its place, a search with its scope, the order, the
   children, ranges loaded with the visible ones first, the last good result kept while

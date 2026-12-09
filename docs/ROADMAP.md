@@ -138,7 +138,7 @@ each in its own session; how many run at once is the owner's call.
   collections, several uploads as one item) into an item in the Inbox: hashed,
   duplicates resolved, and the place where ingest jobs are enqueued, which
   `probe-and-metadata` and `derivatives` fill with their kinds.
-- [ ] `probe-and-metadata` (medium; after `ingest-commit`): jobs probe a file with
+- [x] `probe-and-metadata` (medium; after `ingest-commit`): jobs probe a file with
   `ffprobe` and map its embedded metadata onto built-in fields.
 - [ ] `derivatives` (medium; after `ingest-commit`): a job makes the AVIF thumbnails at
   256 and 512 px, from a poster frame for video, and the format of short video previews

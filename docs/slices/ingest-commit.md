@@ -21,53 +21,53 @@ the file, as [data-model.md](../design/data-model.md#duplicates) says.
 
 Each shown by a test in `crates/hoard-server/tests/ingest.rs` unless it says otherwise.
 
-- [ ] A commit of one finished upload answers 201 `{"outcome": "added", "item": <id>}`;
+- [x] A commit of one finished upload answers 201 `{"outcome": "added", "item": <id>}`;
       `GET /api/items/{id}` shows one page with one version whose blob is the BLAKE3 of
       the bytes, with its size, file name and media type from the upload's metadata, the
       item in the Inbox, added by the caller. The upload is gone afterwards (`HEAD` is
       404) and its file is no longer in `uploads/`.
-- [ ] Several uploads in one commit make one item whose pages are those uploads in the
+- [x] Several uploads in one commit make one item whose pages are those uploads in the
       order given, even when a page's bytes already back another item.
-- [ ] Kind: `filetype` `image/*`, `video/*`, `audio/*` give image, video, audio; with no
+- [x] Kind: `filetype` `image/*`, `video/*`, `audio/*` give image, video, audio; with no
       `filetype`, the `filename` extension decides from the table in the plan; neither
       gives `other`. A unit test of the mapping and one commit test per source.
-- [ ] Tags by ID and by name are applied; a name no tag has makes a root tag with the
+- [x] Tags by ID and by name are applied; a name no tag has makes a root tag with the
       commit; a name that would make a tag, from a caller without
       `create_tags_and_collections`, is 403 and nothing is committed (the upload is still
       there). Shown with a role that has `edit_items` and not the other, made in the test
       the way `tests/tags.rs` already shows that refusal, or by a unit test of the
       commit function if no role can.
-- [ ] Collections by ID are applied, the item put at the end of each; an unknown
+- [x] Collections by ID are applied, the item put at the end of each; an unknown
       collection or a smart one is `invalid_request` and nothing is committed.
-- [ ] A single upload whose bytes already back a page's version of an item the caller
+- [x] A single upload whose bytes already back a page's version of an item the caller
       sees answers 200 `{"outcome": "existing", "item": <that id>}`, makes no item, and
       applies the commit's tags and collections to that item. The upload is consumed.
-- [ ] The same when that item is in the Trash, answering `"outcome": "restored"`: the
+- [x] The same when that item is in the Trash, answering `"outcome": "restored"`: the
       item is out of the Trash afterwards, with the tags and collections.
-- [ ] Bytes that back only an attachment are no match: a new item is made.
-- [ ] Bytes held only by a sensitive item the caller does not see answer 200
+- [x] Bytes that back only an attachment are no match: a new item is made.
+- [x] Bytes held only by a sensitive item the caller does not see answer 200
       `{"outcome": "hidden", "item": null}`, and the hidden item is unchanged (its tags,
       collections, changed date). The upload is consumed.
-- [ ] Where several items hold the bytes, a visible item not in the Trash is chosen
+- [x] Where several items hold the bytes, a visible item not in the Trash is chosen
       before a trashed one, and the oldest (lowest ID) among equals; a hidden one only
       when no other holds it.
-- [ ] Two commits of identical bytes at the same time (two uploads, two concurrent
+- [x] Two commits of identical bytes at the same time (two uploads, two concurrent
       requests) make one item: one answers `added`, the other `existing` with its ID.
-- [ ] Refusals: no token 401; a viewer 403; an upload ID that is not the caller's, does
+- [x] Refusals: no token 401; a viewer 403; an upload ID that is not the caller's, does
       not parse or does not exist 404 `not_found`; an expired one 410 `upload_expired`;
       one whose offset is short of its length 409 `upload_incomplete` (a new
       `ErrorCode`); an empty `uploads` list, or one upload named twice, `invalid_request`.
       None of them consumes an upload.
-- [ ] Each change publishes one `items_changed` with the caller's device: `added` with
+- [x] Each change publishes one `items_changed` with the caller's device: `added` with
       the new item and places `all` and `inbox`; `existing` and `restored` only when the
       item changed, with its places before and after; `hidden` publishes nothing. Tests
       on the event stream, as `tests/events.rs` reads it.
-- [ ] `hoard_server::ingest::enqueue_jobs` is called in the write that makes an item,
+- [x] `hoard_server::ingest::enqueue_jobs` is called in the write that makes an item,
       and enqueues nothing yet (shown by reading the code: no job kind exists for it).
-- [ ] The core has `commit(CommitRequest) -> Committed` beside its other item calls, and
+- [x] The core has `commit(CommitRequest) -> Committed` beside its other item calls, and
       `hoard-dev commit <upload-id>... [--tag <name>]... [--collection <id>]...` prints
       the outcome; the core's test of the call passes.
-- [ ] `openapi.json` regenerated; the design files named above describe the endpoint;
+- [x] `openapi.json` regenerated; the design files named above describe the endpoint;
       `cargo xtask check` passes.
 
 ## Out of scope
@@ -183,6 +183,22 @@ Built and `cargo xtask check` passes: API types, `hoard_server::ingest`, `POST /
 `tests/ingest.rs`, the core's `commit` and `hoard-dev commit`, the design files,
 `openapi.json`. Awaiting the orchestrator's review.
 
+finish-slice (orchestrator, 2026-12-09):
+1. Acceptance checks: every one shown by its test in the orchestrator's `cargo xtask check`
+   run (13 in `tests/ingest.rs`, 5 unit tests in `ingest.rs`, the core's
+   `uploads_are_committed_into_an_item_and_found_again`); `enqueue_jobs` read in the code.
+   For "Not verified": the 403 for a new tag name is shown by unit tests only (no role
+   has `edit_items` without `create_tags_and_collections`); `hoard-dev commit` has a parse
+   test only; a write failing after the adopt, and an adopt failing part-way, have no test.
+2. `cargo xtask check` passes (exit 0, every step passed, android included).
+3. Scope: every changed file is in the plan. Departures accepted: claims taken in ID order
+   (avoids two commits deadlocking), rows forgotten after a part-way adopt failure,
+   `commit` takes `CommitRequest` by value, small visibility changes in `tags`,
+   `collections`, `api::uploads`, a shared `tag_choice` helper in `hoard-dev`.
+4. Documentation: server.md, auth.md, core.md, data-model.md, interaction.md compared and
+   matching; decision 0044 written for the owner's choice against the recommendation.
+5. Review: running (Opus).
+
 ## Next step
 
-The orchestrator checks and reviews the diff, then closes the slice.
+The orchestrator sorts the review's findings (finish-slice step 5), then closes the slice.

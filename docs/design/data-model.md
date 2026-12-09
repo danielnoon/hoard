@@ -48,7 +48,8 @@ already back a page or version of an existing item, no new item is made: the tag
 collections chosen for the upload are added to the existing item, and the uploader is
 shown that item.
 
-Owner's choices, 2026-12-09, with `ingest-commit`:
+Owner's choices, 2026-12-09, with `ingest-commit`
+([decision 0044](../decisions/0044-a-file-held-by-a-hidden-item-is-reported-held.md)):
 
 - **Only a page's version counts.** Bytes that back only an attachment (a cover,
   subtitles) are no match: the file becomes an item of its own.

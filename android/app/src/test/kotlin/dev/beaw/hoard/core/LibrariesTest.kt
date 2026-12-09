@@ -70,10 +70,18 @@ class LibrariesTest {
     }
 
     private class Throwing : LibrariesListener {
-        var calls = 0
+        @Volatile var calls = 0
         override fun onChange(state: LibrariesState) {
             calls++
             throw IllegalStateException("a listener that throws")
+        }
+    }
+
+    private fun waitUntil(timeoutMillis: Long = 10_000, condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + timeoutMillis
+        while (!condition()) {
+            check(System.currentTimeMillis() < deadline) { "timed out waiting for the listener" }
+            Thread.sleep(10)
         }
     }
 
@@ -104,10 +112,10 @@ class LibrariesTest {
         assertEquals(entry.id, core.state().active)
 
         // A second change reaches the listener that still works, not the one that threw.
+        // The core tells listeners from its own thread, so wait for it.
         core.pair(link, "Phone")
+        waitUntil { recording.states.lastOrNull() == core.state() && recording.states.size >= 2 }
         assertEquals(1, throwing.calls)
-        assertEquals(2, recording.states.size)
-        assertEquals(core.state(), recording.states.last())
         Unit
     }
 }

@@ -85,7 +85,8 @@ platform, and leaves rendering and navigation to each toolkit.
   `libraries.json` in it: a version, the active library's id and, per library, its base
   URL, its name, the user's and the device's names and the device's id. It is written
   to a temporary file and renamed over the old one; a file that does not parse is
-  moved aside to `libraries.json.damaged` and the device starts with no libraries.
+  moved aside to `libraries.json.damaged` and the device starts with no libraries. A file
+  of another version is moved aside the same way, so nothing is lost.
 - **State updates** go to the UI through listener callbacks. Kotlin wraps them as Flows;
   the GTK app receives them over channels on the main loop.
 
@@ -117,8 +118,8 @@ libraries, and the view-models that follow hang off it. The exported surface so 
   server's information and `me` when the core is made, never stored and never
   forgotten (`LibraryError::CannotForget`). With no active library stored, the bundled
   one, or the first, is active.
-- `watch_libraries(listener)` and `unwatch_libraries(id)`; the listener is told the new
-  state after each change, once, with no lock held.
+- `watch_libraries(listener)` and `unwatch_libraries(id)`; the listener is told the
+  current state at once, then each change, as below.
 - `look(link)` gives a `CodeLook` (library name, address, user's name, role, kind,
   expiry) and uses nothing up; `pair(link, device_name)` uses the code, keeps the token
   under `pairing::token_key` and makes the library active; both fail with a
@@ -461,9 +462,13 @@ pub trait LibrariesListener: Send + Sync {
 
 `hoard_core::listener` holds `ListenerError` (`Failed { detail }`, converted from
 `UnexpectedUniFFICallbackError`) and `Listeners<L>`, which a view-model keeps: `add`,
-`remove` and `notify`, which calls each listener with no lock held and drops any that
-returned an error. A listener is called on the core thread that ran the change, or on
-the caller's thread for a synchronous command such as `switch`. The event stream's
+`remove` and `notify(version, ..)`, which calls each listener not yet told that
+version, with no lock held, and drops any that returned an error. A view-model counts
+its changes and wakes one notifier task on the core's runtime, started when the core
+is made. The task reads the latest state and calls the listeners: always on a core
+thread, one call at a time, in order. The core coalesces: a listener may miss an
+intermediate state, but never sees an older one after a newer. A listener just added
+is told the current state through the same task. The event stream's
 listener below is still a sketch, for `vm-shell`.
 
 ```rust

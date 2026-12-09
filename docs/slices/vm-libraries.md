@@ -227,8 +227,19 @@ finish-slice, 2026-12-09:
      line.
    Hardening and the other missing tests, filed as an issue: see the close-out commit.
 
-Not verified: anything on a phone; the tests were written after the code.
+Review fixes D1 to D9, 2026-12-09, implementer: done. D1/D7: one notifier task on the
+core's runtime reads the latest state and calls the listeners (`Listeners::notify(version, ..)`);
+the notifier is woken by every commit and every `watch_libraries`. D2: `switch` checks
+the entry inside the commit. D3 to D5: a commit lock; `pair` keeps its token itself
+(through a capturing store given to `pairing::pair`) and restores the old one when the
+save fails; `forget` removes the entry, saves, then the token, and only for the same
+device id. D6: the bundled read failing is always `NoAnswer`. D8, D9: documents.
+Tests: `tests/libraries.rs` (five new) and `LibrariesTest` waiting for the listener.
+The D2 test is probabilistic (it races `switch` against `forget`); the interleaving
+cannot be driven through the HTTP client.
+
+Not verified: anything on a phone; the original tests were written after the code.
 
 ## Next step
 
-Implementer: fix D1 to D9 under step 5 above, run `cargo xtask check` (the Kotlin test must run, not be up to date), report.
+Orchestrator: re-check the fixes, close the slice.

@@ -36,7 +36,8 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for ListenerError {
 
 struct Held<L: ?Sized> {
     next_id: u64,
-    listeners: Vec<(u64, Arc<L>)>,
+    /// Each with the version of the state it was last told.
+    listeners: Vec<(u64, u64, Arc<L>)>,
 }
 
 /// The listeners of one view-model.
@@ -61,7 +62,7 @@ impl<L: ?Sized> Listeners<L> {
         let mut held = self.held.lock().expect("listeners lock");
         let id = held.next_id;
         held.next_id += 1;
-        held.listeners.push((id, listener));
+        held.listeners.push((id, 0, listener));
         id
     }
 
@@ -70,25 +71,36 @@ impl<L: ?Sized> Listeners<L> {
             .lock()
             .expect("listeners lock")
             .listeners
-            .retain(|(held, _)| *held != id);
+            .retain(|(held, _, _)| *held != id);
     }
 
-    /// Calls `call` on each listener, and removes any that returned an error. The
+    /// Calls `call` on each listener not yet told `version` (versions start at 1, and a
+    /// new listener has been told none), and removes any that returned an error. The
     /// listeners are called with no lock held, so one may add or remove listeners.
-    pub fn notify(&self, call: impl Fn(&L) -> Result<(), ListenerError>) {
-        let listeners: Vec<(u64, Arc<L>)> =
-            self.held.lock().expect("listeners lock").listeners.clone();
-        let failed: Vec<u64> = listeners
+    pub fn notify(&self, version: u64, call: impl Fn(&L) -> Result<(), ListenerError>) {
+        let due: Vec<(u64, Arc<L>)> = self
+            .held
+            .lock()
+            .expect("listeners lock")
+            .listeners
             .iter()
-            .filter(|(_, listener)| call(listener).is_err())
-            .map(|(id, _)| *id)
+            .filter(|(_, told, _)| *told < version)
+            .map(|(id, _, listener)| (*id, listener.clone()))
             .collect();
-        if !failed.is_empty() {
-            self.held
-                .lock()
-                .expect("listeners lock")
-                .listeners
-                .retain(|(id, _)| !failed.contains(id));
+        let mut done = Vec::new();
+        let mut failed = Vec::new();
+        for (id, listener) in &due {
+            match call(listener) {
+                Ok(()) => done.push(*id),
+                Err(_) => failed.push(*id),
+            }
+        }
+        let mut held = self.held.lock().expect("listeners lock");
+        held.listeners.retain(|(id, _, _)| !failed.contains(id));
+        for (id, told, _) in &mut held.listeners {
+            if done.contains(id) {
+                *told = version;
+            }
         }
     }
 }
@@ -125,13 +137,15 @@ mod tests {
         let good = Arc::new(Counter(AtomicUsize::new(0), false));
         listeners.add(bad.clone());
         let good_id = listeners.add(good.clone());
-        for _ in 0..3 {
-            listeners.notify(|l| l.tick());
+        for version in [1, 2, 3, 3] {
+            listeners.notify(version, |l| l.tick());
         }
+        // The bad one was dropped after its first call; the good one was told each
+        // version once.
         assert_eq!(bad.0.load(Ordering::SeqCst), 1);
         assert_eq!(good.0.load(Ordering::SeqCst), 3);
         listeners.remove(good_id);
-        listeners.notify(|l| l.tick());
+        listeners.notify(4, |l| l.tick());
         assert_eq!(good.0.load(Ordering::SeqCst), 3);
     }
 }

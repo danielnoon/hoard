@@ -5,6 +5,8 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use tokio::sync::Notify;
+
 use hoard_api::DeviceChange;
 
 use crate::api::ApiClient;
@@ -12,7 +14,7 @@ use crate::api::ClientError;
 use crate::http::{HttpClient, HttpError};
 use crate::listener::{ListenerError, Listeners};
 use crate::pairing;
-use crate::runtime::Core;
+use crate::runtime::{Core, Task};
 use crate::secrets::SecretStore;
 
 mod records;
@@ -26,8 +28,10 @@ use store::{Store, Stored, StoredLibrary};
 /// The `id` of the desktop's bundled library.
 pub const BUNDLED_ID: &str = "bundled";
 
-/// Told of every change to the libraries. Called on a core thread, or on the caller's
-/// for a synchronous command, and never with a lock of the view-model held.
+/// Told the libraries' state when it is first watched and after each change. Called on
+/// a core thread, one call at a time, never with a lock of the view-model held, and in
+/// order: a state may be skipped when changes come quickly, but an older one never
+/// follows a newer.
 #[uniffi::export(foreign)]
 pub trait LibrariesListener: Send + Sync {
     fn on_change(&self, state: LibrariesState) -> Result<(), ListenerError>;
@@ -43,6 +47,8 @@ struct Entry {
 struct State {
     entries: Vec<Entry>,
     active: Option<String>,
+    /// Counts the changes, from 1.
+    version: u64,
 }
 
 impl State {
@@ -82,26 +88,49 @@ struct Shared {
     bundled: Option<Arc<dyn HttpClient>>,
     store: Store,
     state: Mutex<State>,
+    /// Held, never across an await or a listener call, by each step that changes the
+    /// secret store and the state together, so that a token and its entry agree.
+    commit_lock: Mutex<()>,
     listeners: Listeners<dyn LibrariesListener>,
+    /// Wakes the notifier: the state changed, or a listener was added.
+    wake: Notify,
 }
 
 impl Shared {
-    /// Applies `change` to a copy of the state, writes the store, and only then keeps
-    /// the copy and tells the listeners once. A failed write changes nothing.
-    fn commit<R>(&self, change: impl FnOnce(&mut State) -> R) -> Result<R, String> {
-        let (result, view) = {
+    /// Applies `change` to a copy of the state. It returns whether it changed anything
+    /// and a result. A change is saved to the store first, then kept and announced to the
+    /// listeners; a failed save changes nothing.
+    fn commit<R>(&self, change: impl FnOnce(&mut State) -> (bool, R)) -> Result<R, String> {
+        let result = {
             let mut state = self.state.lock().expect("libraries lock");
             let mut next = state.clone();
-            let result = change(&mut next);
+            let (changed, result) = change(&mut next);
+            if !changed {
+                return Ok(result);
+            }
+            next.version += 1;
             self.store
                 .save(&next.stored())
                 .map_err(|error| format!("the libraries could not be saved: {error}"))?;
-            let view = next.view();
             *state = next;
-            (result, view)
+            result
         };
-        self.listeners.notify(|l| l.on_change(view.clone()));
+        self.wake.notify_one();
         Ok(result)
+    }
+
+    /// Tells the listeners the latest state, one call at a time, for as long as the
+    /// core lives.
+    async fn announce(self: Arc<Self>) {
+        loop {
+            self.wake.notified().await;
+            let (version, view) = {
+                let state = self.state.lock().expect("libraries lock");
+                (state.version, state.view())
+            };
+            self.listeners
+                .notify(version, |listener| listener.on_change(view.clone()));
+        }
     }
 
     fn entry(&self, id: &str) -> Result<Entry, LibraryError> {
@@ -129,6 +158,8 @@ fn saving(detail: String) -> LibraryError {
 /// store, holding the paired libraries.
 #[derive(uniffi::Object)]
 pub struct HoardCore {
+    // Stops the notifier when the core is dropped, before the runtime goes.
+    _announcer: Task,
     core: Core,
     shared: Arc<Shared>,
 }
@@ -161,7 +192,9 @@ impl HoardCore {
                     let me = client.me().await?;
                     Ok::<_, ClientError>((info, me))
                 })?
-                .map_err(LibraryError::from)?;
+                .map_err(|error| LibraryError::NoAnswer {
+                    detail: error.to_string(),
+                })?;
             entries.push(Entry {
                 record: LibraryEntry {
                     id: BUNDLED_ID.to_owned(),
@@ -190,16 +223,25 @@ impl HoardCore {
             .filter(|id| entries.iter().any(|e| &e.record.id == id))
             .or_else(|| entries.first().map(|e| e.record.id.clone()));
 
-        Ok(Arc::new(HoardCore {
-            core,
-            shared: Arc::new(Shared {
-                http,
-                secrets,
-                bundled,
-                store,
-                state: Mutex::new(State { entries, active }),
-                listeners: Listeners::default(),
+        let shared = Arc::new(Shared {
+            http,
+            secrets,
+            bundled,
+            store,
+            state: Mutex::new(State {
+                entries,
+                active,
+                version: 1,
             }),
+            commit_lock: Mutex::new(()),
+            listeners: Listeners::default(),
+            wake: Notify::new(),
+        });
+        let announcer = core.spawn(shared.clone().announce());
+        Ok(Arc::new(HoardCore {
+            _announcer: announcer,
+            core,
+            shared,
         }))
     }
 
@@ -207,9 +249,11 @@ impl HoardCore {
         self.shared.state.lock().expect("libraries lock").view()
     }
 
-    /// Calls `listener` with the new state after each change. The id stops it.
+    /// Calls `listener` with the current state, then with each change. The id stops it.
     pub fn watch_libraries(&self, listener: Arc<dyn LibrariesListener>) -> u64 {
-        self.shared.listeners.add(listener)
+        let id = self.shared.listeners.add(listener);
+        self.shared.wake.notify_one();
+        id
     }
 
     pub fn unwatch_libraries(&self, id: u64) {
@@ -240,10 +284,20 @@ impl HoardCore {
         self.core
             .run(async move {
                 let link = pairing::parse(&link).map_err(PairingError::from)?;
-                let paired =
-                    pairing::pair(shared.http.clone(), &*shared.secrets, &link, device_name)
-                        .await
-                        .map_err(PairingError::from)?;
+                // The token is kept below, with the entry, not by `pairing::pair`.
+                let capture = CapturedToken::default();
+                let paired = pairing::pair(shared.http.clone(), &capture, &link, device_name)
+                    .await
+                    .map_err(PairingError::from)?;
+                let (key, token) =
+                    capture
+                        .0
+                        .lock()
+                        .expect("capture lock")
+                        .take()
+                        .ok_or_else(|| PairingError::Failed {
+                            detail: "no token was kept".to_owned(),
+                        })?;
                 let entry = Entry {
                     record: LibraryEntry {
                         id: link.at().to_owned(),
@@ -256,41 +310,56 @@ impl HoardCore {
                     device_id: paired.device.id,
                 };
                 let record = entry.record.clone();
+
+                let _together = shared.commit_lock.lock().expect("commit lock");
+                let failed = |detail: String| PairingError::Failed { detail };
+                let before = shared
+                    .secrets
+                    .get(key.clone())
+                    .map_err(|error| failed(error.to_string()))?;
                 shared
-                    .commit(move |state| {
-                        match state
-                            .entries
-                            .iter_mut()
-                            .find(|e| e.record.id == entry.record.id)
-                        {
-                            Some(listed) => *listed = entry,
-                            None => state.entries.push(entry),
-                        }
-                        state.active = Some(record.id.clone());
-                        record
-                    })
-                    .map_err(|detail| PairingError::Failed { detail })
+                    .secrets
+                    .set(key.clone(), token)
+                    .map_err(|error| failed(error.to_string()))?;
+                let committed = shared.commit(move |state| {
+                    match state
+                        .entries
+                        .iter_mut()
+                        .find(|e| e.record.id == entry.record.id)
+                    {
+                        Some(listed) => *listed = entry,
+                        None => state.entries.push(entry),
+                    }
+                    state.active = Some(record.id.clone());
+                    (true, record)
+                });
+                match committed {
+                    Ok(record) => Ok(record),
+                    Err(detail) => {
+                        // The token and the entry must name the same device.
+                        let _ = match before {
+                            Some(before) => shared.secrets.set(key, before),
+                            None => shared.secrets.remove(key),
+                        };
+                        Err(failed(detail))
+                    }
+                }
             })
             .await?
     }
 
     /// Makes another library the active one.
     pub fn switch(&self, id: String) -> Result<(), LibraryError> {
-        self.shared.entry(&id)?;
-        if self
-            .shared
-            .state
-            .lock()
-            .expect("libraries lock")
-            .active
-            .as_ref()
-            == Some(&id)
-        {
-            return Ok(());
-        }
         self.shared
-            .commit(|state| state.active = Some(id))
-            .map_err(saving)
+            .commit(|state| {
+                if state.entry(&id).is_none() {
+                    return (false, Err(LibraryError::NotFound));
+                }
+                let changed = state.active.as_ref() != Some(&id);
+                state.active = Some(id);
+                (changed, Ok(()))
+            })
+            .map_err(saving)?
     }
 
     /// Renames this device in the library, which keeps the name too.
@@ -311,18 +380,16 @@ impl HoardCore {
                     })
                     .await?;
                 shared
-                    .commit(|state| {
-                        state
-                            .entries
-                            .iter_mut()
-                            .find(|e| e.record.id == id)
-                            .map(|listed| {
+                    .commit(
+                        |state| match state.entries.iter_mut().find(|e| e.record.id == id) {
+                            Some(listed) => {
                                 listed.record.device_name = device.name;
-                                listed.record.clone()
-                            })
-                    })
+                                (true, Ok(listed.record.clone()))
+                            }
+                            None => (false, Err(LibraryError::NotFound)),
+                        },
+                    )
                     .map_err(saving)?
-                    .ok_or(LibraryError::NotFound)
             })
             .await?
     }
@@ -353,23 +420,55 @@ impl HoardCore {
                         Err(error) => return Err(error.into()),
                     },
                 };
-                shared
-                    .secrets
-                    .remove(pairing::token_key(&id))
-                    .map_err(|error| LibraryError::Failed {
-                        detail: error.to_string(),
-                    })?;
-                shared
+
+                let _together = shared.commit_lock.lock().expect("commit lock");
+                // The entry first, then its token. A library paired again while the
+                // revoke waited belongs to another device now: leave it as it is.
+                let removed = shared
                     .commit(|state| {
-                        state.entries.retain(|e| e.record.id != id);
-                        if state.active.as_deref() == Some(&id) {
-                            state.active = state.entries.first().map(|e| e.record.id.clone());
+                        let same = state
+                            .entry(&id)
+                            .is_some_and(|e| e.device_id == entry.device_id);
+                        if same {
+                            state.entries.retain(|e| e.record.id != id);
+                            if state.active.as_deref() == Some(&id) {
+                                state.active = state.entries.first().map(|e| e.record.id.clone());
+                            }
                         }
+                        (same, same)
                     })
                     .map_err(saving)?;
+                if removed {
+                    shared
+                        .secrets
+                        .remove(pairing::token_key(&id))
+                        .map_err(|error| LibraryError::Failed {
+                            detail: error.to_string(),
+                        })?;
+                }
                 Ok(revoked)
             })
             .await?
+    }
+}
+
+/// A [`SecretStore`] that keeps nothing but the one secret set, for `pairing::pair`,
+/// which stores a token; the core stores it itself, with the entry.
+#[derive(Default)]
+struct CapturedToken(Mutex<Option<(String, String)>>);
+
+impl SecretStore for CapturedToken {
+    fn get(&self, _: String) -> Result<Option<String>, crate::secrets::SecretStoreError> {
+        Ok(None)
+    }
+
+    fn set(&self, key: String, secret: String) -> Result<(), crate::secrets::SecretStoreError> {
+        *self.0.lock().expect("capture lock") = Some((key, secret));
+        Ok(())
+    }
+
+    fn remove(&self, _: String) -> Result<(), crate::secrets::SecretStoreError> {
+        Ok(())
     }
 }
 

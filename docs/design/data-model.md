@@ -55,19 +55,28 @@ sensitive item they cannot see.
 ## Tags
 
 - A tag has a name, an optional parent, and any number of **aliases**. Names and aliases
-  share one namespace, compared without regard to case.
+  share one namespace, compared without regard to case: by Unicode lowercase, so
+  "Élan" and "élan" are one name (owner's choice, 2026-12-09). Names are not normalized
+  otherwise (issue #69).
 - Single parent only. The structure is a forest.
 - A tag implies its ancestors. This is computed when querying, never copied onto items,
   so moving a tag takes effect everywhere at once.
 - Tags are entities that items reference. Renaming a tag touches one row.
-- Tagging is recorded as add and remove operations on (item, tag) pairs, with who and
-  when. Two people editing the same item never overwrite each other's tags.
+- Tagging is add and remove operations on (item, tag) pairs. Two people editing the same
+  item never overwrite each other's tags. The operations are not kept once applied
+  (owner's choice, 2026-12-09; there is [no change log](#attribution)): the library holds
+  the pairs an item carries, each with who added it and when, and a remove deletes the
+  pair.
 - Using a name that does not exist creates the tag at the root.
+- Deleting a tag removes it from every item and moves its children to its parent, or
+  to the root (owner's choice, 2026-12-09).
+- A tag as a place shows the items carrying that tag itself, after its child tags. Its
+  count, on its tile and in the tag manager, is what a search for it finds: the items
+  carrying it or any tag beneath it (owner's choice, 2026-12-09).
 
-**Open:** what merging two tags does with the merged tag's aliases and children
-([auth.md](auth.md#users-and-roles) makes merging an admin's operation), and whether the
-add and remove operations are kept once applied, given that there is
-[no change log](#attribution).
+**Open:** merging two tags is not built now (owner, 2026-12-09, issue #67); M3's design
+slice decides whether it is and what it does with the merged tag's aliases and children
+([auth.md](auth.md#users-and-roles) makes merging an admin's operation).
 
 ## Collections
 

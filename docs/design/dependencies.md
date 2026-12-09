@@ -176,6 +176,9 @@ the hygiene pass checks against upstream:
   brings `target-lexicon`, under `Apache-2.0 WITH LLVM-exception`, allowed too.
   `unicode-ident`, reached through clap's derive macros, is under Unicode-3.0, the
   fifth licence on the list. BSD-3-Clause, for axum's router `matchit`, is the sixth
+  (2026-12-08). Zlib, for `foldhash`, which rusqlite's default `cache` feature brings
+  through hashlink and hashbrown, is the seventh: the owner chose to allow it and keep
+  rusqlite's prepared-statement cache, over turning rusqlite's default features off
   (2026-12-08).
 - rusqlite's `bundled` feature compiles SQLite's C source, so a C compiler is needed
   wherever the server is built; the dev container, CI's runner and the Flatpak SDK have

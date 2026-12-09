@@ -32,36 +32,64 @@ pub const MIGRATIONS: &[Migration] = &[migration!("0001-library")];
 
 /// Applies every migration in `migrations` after the database's version, each in its own
 /// transaction together with its new version.
+///
+/// Foreign keys are not enforced while a migration runs, so that rebuilding a table does
+/// not cascade into the tables that refer to it; `PRAGMA foreign_key_check` after each
+/// one fails it instead. Enforcement is left as it was found.
 pub fn migrate(
     connection: &mut Connection,
     migrations: &[Migration],
 ) -> Result<(), MigrationError> {
     let found = version(connection)?;
-    let applied = usize::try_from(found)
-        .ok()
-        .filter(|&applied| applied <= migrations.len())
-        .ok_or(MigrationError::TooNew {
-            found,
-            known: migrations.len(),
-        })?;
-    for (index, migration) in migrations.iter().enumerate().skip(applied) {
-        let failed = |source| MigrationError::Failed {
-            migration: migration.name,
-            source,
-        };
-        let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        tx.execute_batch(migration.sql).map_err(failed)?;
-        if let Some(table) = foreign_key_violation(&tx)? {
-            return Err(MigrationError::ForeignKeys {
-                migration: migration.name,
-                table,
+    let applied = match usize::try_from(found) {
+        Ok(applied) if applied <= migrations.len() => applied,
+        Ok(_) => {
+            return Err(MigrationError::TooNew {
+                found,
+                known: migrations.len(),
             });
         }
-        tx.pragma_update(None, "user_version", (index + 1) as i64)
-            .map_err(failed)?;
-        tx.commit().map_err(failed)?;
+        Err(_) => return Err(MigrationError::Unknown { found }),
+    };
+    if applied == migrations.len() {
+        return Ok(());
     }
-    Ok(())
+    // The pragma has no effect inside a transaction, so it is set around them.
+    let enforced: bool = connection.pragma_query_value(None, "foreign_keys", |row| row.get(0))?;
+    connection.pragma_update(None, "foreign_keys", false)?;
+    let result = migrations
+        .iter()
+        .enumerate()
+        .skip(applied)
+        .try_for_each(|(index, migration)| apply(connection, migration, index + 1));
+    let restored = connection.pragma_update(None, "foreign_keys", enforced);
+    result?;
+    Ok(restored?)
+}
+
+/// Applies one migration and sets the database's version to `version`, or nothing.
+fn apply(
+    connection: &mut Connection,
+    migration: &Migration,
+    version: usize,
+) -> Result<(), MigrationError> {
+    let failed = |source| MigrationError::Failed {
+        migration: migration.name,
+        source,
+    };
+    let tx = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(failed)?;
+    tx.execute_batch(migration.sql).map_err(failed)?;
+    if let Some(table) = foreign_key_violation(&tx).map_err(failed)? {
+        return Err(MigrationError::ForeignKeys {
+            migration: migration.name,
+            table,
+        });
+    }
+    tx.pragma_update(None, "user_version", version as i64)
+        .map_err(failed)?;
+    tx.commit().map_err(failed)
 }
 
 /// The first table with a row whose foreign key points at nothing, if any.
@@ -81,6 +109,8 @@ pub fn version(connection: &Connection) -> rusqlite::Result<i64> {
 pub enum MigrationError {
     /// The database's version is one this server does not know: a newer Hoard wrote it.
     TooNew { found: i64, known: usize },
+    /// The database's version is negative, which no Hoard writes.
+    Unknown { found: i64 },
     /// A migration's SQL failed. The database is at the version before it.
     Failed {
         migration: &'static str,
@@ -104,6 +134,10 @@ impl fmt::Display for MigrationError {
                 "the database is at schema version {found} and this server knows versions \
                  up to {known}: it was written by a newer Hoard"
             ),
+            MigrationError::Unknown { found } => write!(
+                f,
+                "the database is at schema version {found}, which no Hoard writes"
+            ),
             MigrationError::Failed { migration, source } => {
                 write!(f, "migration {migration} failed: {source}")
             }
@@ -122,7 +156,9 @@ impl std::error::Error for MigrationError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             MigrationError::Failed { source, .. } | MigrationError::Sqlite(source) => Some(source),
-            MigrationError::TooNew { .. } | MigrationError::ForeignKeys { .. } => None,
+            MigrationError::TooNew { .. }
+            | MigrationError::Unknown { .. }
+            | MigrationError::ForeignKeys { .. } => None,
         }
     }
 }
@@ -216,26 +252,63 @@ mod tests {
         assert_eq!(tables(&connection), ["a"]);
     }
 
+    const PARENT_AND_CHILD: Migration = Migration {
+        name: "0001-parent",
+        sql: "CREATE TABLE parent (id INTEGER PRIMARY KEY) STRICT;
+              CREATE TABLE child (
+                  parent INTEGER NOT NULL REFERENCES parent (id) ON DELETE CASCADE
+              ) STRICT;
+              INSERT INTO parent VALUES (1);
+              INSERT INTO child VALUES (1);",
+    };
+
+    /// A connection as the server's writer is: foreign keys enforced.
+    fn enforcing() -> Connection {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .pragma_update(None, "foreign_keys", true)
+            .unwrap();
+        connection
+    }
+
+    fn enforced(connection: &Connection) -> bool {
+        connection
+            .pragma_query_value(None, "foreign_keys", |row| row.get(0))
+            .unwrap()
+    }
+
+    fn children(connection: &Connection) -> i64 {
+        connection
+            .query_row("SELECT count(*) FROM child", [], |row| row.get(0))
+            .unwrap()
+    }
+
+    /// Changing a table's constraints means rebuilding it. With foreign keys enforced,
+    /// dropping the old table would delete its children through `ON DELETE CASCADE`,
+    /// and no check afterwards could see it.
+    #[test]
+    fn a_table_rebuild_keeps_the_rows_that_refer_to_it() {
+        let mut connection = enforcing();
+        let rebuild = Migration {
+            name: "0002-rebuild-parent",
+            sql: "CREATE TABLE parent_new (id INTEGER PRIMARY KEY CHECK (id > 0)) STRICT;
+                  INSERT INTO parent_new SELECT id FROM parent;
+                  DROP TABLE parent;
+                  ALTER TABLE parent_new RENAME TO parent;",
+        };
+        migrate(&mut connection, &[PARENT_AND_CHILD, rebuild]).unwrap();
+        assert_eq!(children(&connection), 1);
+        assert!(enforced(&connection), "foreign keys were left off");
+    }
+
     #[test]
     fn a_migration_that_breaks_a_foreign_key_fails() {
-        let mut connection = Connection::open_in_memory().unwrap();
-        // With enforcement off, as during a table rebuild, nothing stops the bad row;
-        // the runner's check does.
-        connection
-            .pragma_update(None, "foreign_keys", false)
-            .unwrap();
-        let parent = Migration {
-            name: "0001-parent",
-            sql: "CREATE TABLE parent (id INTEGER PRIMARY KEY) STRICT;
-                  CREATE TABLE child (
-                      parent INTEGER NOT NULL REFERENCES parent (id) ON DELETE CASCADE
-                  ) STRICT;",
-        };
+        let mut connection = enforcing();
         let orphan = Migration {
             name: "0002-orphan",
             sql: "INSERT INTO child VALUES (7);",
         };
-        let error = migrate(&mut connection, &[parent, orphan]).unwrap_err();
+        let error = migrate(&mut connection, &[PARENT_AND_CHILD, orphan]).unwrap_err();
         assert!(
             matches!(
                 &error,
@@ -243,11 +316,22 @@ mod tests {
             ),
             "{error:?}"
         );
+        assert!(error.to_string().contains("0002-orphan"), "{error}");
         assert_eq!(version(&connection).unwrap(), 1);
-        let rows: i64 = connection
-            .query_row("SELECT count(*) FROM child", [], |row| row.get(0))
-            .unwrap();
-        assert_eq!(rows, 0);
+        assert_eq!(children(&connection), 1);
+        assert!(enforced(&connection), "foreign keys were left off");
+    }
+
+    #[test]
+    fn a_negative_version_is_not_mistaken_for_a_newer_hoard() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        connection.pragma_update(None, "user_version", -3).unwrap();
+        let error = migrate(&mut connection, &[CREATE_A]).unwrap_err();
+        assert!(
+            matches!(error, MigrationError::Unknown { found: -3 }),
+            "{error:?}"
+        );
+        assert!(!error.to_string().contains("newer"), "{error}");
     }
 
     #[test]

@@ -4,8 +4,7 @@
 - Design areas: [server.md](../design/server.md) (Library directory, Database access,
   Building on the server), [dependencies.md](../design/dependencies.md)
 - Model: large, set by the pool's concurrency and transaction semantics, which every
-  later server slice builds on. Run on: Opus 5.5 (large is Opus under decision 0027, in
-  an open pull request on 2026-12-08)
+  later server slice builds on. Run on: Opus 5.5
 
 ## Goal
 
@@ -61,7 +60,7 @@ Each is a test in `cargo xtask check` unless it says otherwise.
    and ruled-out entries; `server.md`'s Library directory, Database access and a new
    "Adding to the schema" part of Building on the server.
 2. Add `rusqlite` 0.43.0 with `bundled` to `hoard-server`; `cargo deny` passes.
-3. `db::migrations`, test-first: `Migration { number, name, sql }`, the runner over
+3. `db::migrations`, test-first: `Migration { name, sql }`, the runner over
    `PRAGMA user_version`, and `MIGRATIONS` built with `include_str!` from
    `crates/hoard-server/migrations/NNNN-slug.sql`. Tests with test-only lists, plus the
    numbering and STRICT tests over the real list.

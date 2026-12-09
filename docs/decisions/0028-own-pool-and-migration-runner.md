@@ -17,7 +17,7 @@ again on 2026-12-08.
   pending migration in one transaction, brings the `log` crate and offers down
   migrations, which Hoard would not use. What Hoard needs of a runner is small: read
   `PRAGMA user_version`, apply each pending migration in a transaction with the bump,
-  refuse a database newer than the binary, check foreign keys.
+  refuse a database newer than the binary, check foreign keys after each.
 - The pool Hoard needs is narrower than a general pool: one writer whose closure gets an
   immediate transaction, and a fixed set of `query_only` readers, all run on tokio's
   blocking threads. deadpool-sqlite would be two pools, one of them sized 1, with the
@@ -35,7 +35,7 @@ code, branch or issue used the earlier choice.
 ## Consequences
 
 - Upgrading rusqlite waits for no other crate.
-- About 200 lines of concurrency and migration code are Hoard's to test and keep: a
-  panic in a closure, a dropped caller, and a failed commit are its cases, not a
-  library's.
+- A few hundred lines of concurrency and migration code are Hoard's to test and keep: a
+  panic in a closure, a dropped caller, a failed commit, closing while work is in
+  progress, and a table rebuild under foreign keys are its cases, not a library's.
 - A migration that needs Rust as well as SQL needs the runner extended; none does yet.

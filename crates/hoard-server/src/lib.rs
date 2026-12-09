@@ -128,9 +128,10 @@ impl Server {
                 deadline.as_secs_f32()
             ),
         }
-        // `serve`, and with it the socket and the router's handle on the database, is gone
-        // by here. Requests dropped at the deadline may still hold theirs until they end.
-        drop(database);
+        // `serve`, and with it the socket, is gone by here. Requests dropped at the
+        // deadline may still hold the router, and the database with it, so it is closed
+        // for every handle before the lock goes.
+        database.close().await;
         drop(library);
         Ok(())
     }

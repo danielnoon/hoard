@@ -222,8 +222,9 @@ mod tests {
                 .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)),
             "{identity:?}"
         );
+        // SQLite's clock is read as a fraction of a second and rounded to a millisecond.
         assert!(
-            (before..=after).contains(&identity.created_at),
+            (before - 1..=after + 1).contains(&identity.created_at),
             "{before} <= {} <= {after}",
             identity.created_at
         );

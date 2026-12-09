@@ -53,14 +53,19 @@ code in `hoard_server::db`
   commits it when `f` returns `Ok` and rolls it back when `f` returns `Err`. Writes run
   one at a time, in the order they asked.
 - `Database::read(f)` runs `f` on one of the readers, as many as the machine has cores
-  between 2 and 8. Readers are `query_only`, so a write there is an error. A read sees
-  the database as of its first query, whatever a write does meanwhile.
+  between 2 and 8. Readers are `query_only`, so a write there is an error. A read runs
+  in a transaction, so it sees the database as of its first query, whatever a write
+  does meanwhile.
 - Both are async and run `f` on tokio's blocking threads. `f` returns its own error type,
-  which converts from `rusqlite::Error`. A panic in `f` resumes in the caller. A write
-  that has started finishes even if its caller is dropped, so a cancelled request cannot
-  leave half a change.
-- The server opens the database after taking the library's lock and closes every
-  connection before releasing it.
+  which converts from `rusqlite::Error`. A panic in `f` resumes in the caller. `f` never
+  changes a connection's settings or ends its transaction; nothing enforces that.
+- A read or write that has started finishes even if its caller is dropped, so a
+  cancelled request cannot leave half a change. An abandoned read keeps its reader until
+  it ends, so a query that can run long has to be bounded by the slice that writes it.
+- The server opens the database after taking the library's lock. When it stops,
+  `Database::close` waits for the reads and the write in progress and closes every
+  connection, for every handle, before the lock is released; a request dropped at the
+  drain deadline that asks for the database afterwards gets an error.
 - The library's identity is the one row of the `library` table: a random 128-bit ID as
   32 lowercase hex characters, and when the library was created. Migration 0001 writes
   it (owner's choice, 2026-12-08, over starting with no table). What reports it beyond
@@ -73,12 +78,17 @@ named `NNNN-slug.sql`, listed in order in `db::migrations::MIGRATIONS`. The data
 `PRAGMA user_version` is the number of the last one applied.
 
 - At start the server applies every migration after that number, each in its own
-  transaction together with the new `user_version`, and checks foreign keys after each.
-  A migration that fails leaves the database at the one before and stops the server
-  with the migration's name.
+  transaction together with the new `user_version`. A migration that fails leaves the
+  database at the one before and stops the server with the migration's name.
+- Foreign keys are not enforced while migrations run, so that rebuilding a table (the
+  only way to change its constraints) does not cascade into the tables that refer to
+  it; `PRAGMA foreign_key_check` after each migration fails one that left a broken
+  reference. Enforcement is back on before the server serves.
+- The database is put in WAL mode after migrating, so a database the server refuses is
+  left as it was.
 - A database whose version is higher than the server knows was written by a newer
-  Hoard; the server refuses it and does not start. There are no down migrations: a
-  database never goes back to an older version.
+  Hoard, and a negative one by none; the server refuses either and does not start. There
+  are no down migrations: a database never goes back to an older version.
 - A merged migration is never edited; a change is a new migration.
 
 ### Schema conventions
@@ -498,7 +508,10 @@ stop it with SIGTERM. Unit tests that need a directory use the `Scratch` type in
    [conventions](#schema-conventions). A test fails when a file is missing from the
    list, a number is skipped or taken twice, or a table is not `STRICT`. Two slices that
    add a migration in parallel both take the same number; the second to merge renumbers
-   its own after taking `main` in.
+   its own after taking `main` in. To change a table's constraints, rebuild it: create
+   the new table, copy the rows, drop the old one and rename the new one, as SQLite's
+   documentation for `ALTER TABLE` describes; the runner keeps the rows that refer to
+   it.
 2. Write the queries as functions in the module of their area, taking
    `&rusqlite::Connection` to read and `&rusqlite::Transaction` to write, as
    `library::identity` does. Something that has to change with a write, such as a job

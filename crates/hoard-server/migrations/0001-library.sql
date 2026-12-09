@@ -8,4 +8,4 @@ CREATE TABLE library (
 ) STRICT;
 
 INSERT INTO library (only, id, created_at)
-VALUES (1, lower(hex(randomblob(16))), CAST(unixepoch('subsec') * 1000 AS INTEGER));
+VALUES (1, lower(hex(randomblob(16))), CAST(round(unixepoch('subsec') * 1000) AS INTEGER));

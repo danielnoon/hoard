@@ -10,12 +10,14 @@ pub mod boundary;
 mod error;
 pub mod extract;
 mod server_info;
+mod sharing;
 mod users;
 
 use std::sync::Arc;
 
 use crate::blobs::BlobStore;
 use crate::db::Database;
+use crate::network::Sharing;
 use axum::Router;
 use axum::http::{Method, Uri};
 use hoard_api::ErrorCode;
@@ -35,6 +37,10 @@ pub const PREFIX: &str = "/api";
 pub struct AppState {
     pub database: Database,
     pub blobs: BlobStore,
+    /// The network listener.
+    pub sharing: Sharing,
+    /// The library's name, read when the server opened it.
+    pub library_name: Arc<str>,
 }
 
 /// Every endpoint, with its OpenAPI entry, under [`PREFIX`].
@@ -48,7 +54,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(users::list))
         .routes(routes!(users::change, users::remove))
         .routes(routes!(users::devices_of))
-        .routes(routes!(users::revoke_device));
+        .routes(routes!(users::revoke_device))
+        .routes(routes!(sharing::state, sharing::change));
     OpenApiRouter::with_openapi(document_base()).nest(PREFIX, api)
 }
 
@@ -184,6 +191,8 @@ mod tests {
             AppState {
                 database: database.clone(),
                 blobs: crate::blobs::BlobStore::open(scratch.path()).unwrap(),
+                sharing: Sharing::new(0),
+                library_name: "Test".into(),
             },
         );
         for peer in [Peer::Local, Peer::Network] {

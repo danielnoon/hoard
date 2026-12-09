@@ -21,6 +21,28 @@ pub struct ServerInfo {
     /// The server's own version, for display and bug reports. Clients do not compare
     /// it.
     pub server_version: String,
+    /// The library's name, for a person to recognise it by: the server's host name
+    /// until the library can be renamed.
+    pub library_name: String,
+}
+
+/// What `GET` and `PUT /api/sharing` return: whether the server's network listener is
+/// open, and where it can be reached.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Sharing {
+    /// Whether the network listener is open.
+    pub on: bool,
+    /// The base URLs the listener can be reached at, such as
+    /// `http://100.101.102.103:4673`, a Tailscale address first. Empty when it is off.
+    pub addresses: Vec<String>,
+}
+
+/// What `PUT /api/sharing` asks for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SharingChange {
+    /// Open the network listener, or close it.
+    pub on: bool,
 }
 
 /// A person's role: a bundle of [`Capability`]s. Operations check capabilities, never
@@ -189,6 +211,8 @@ pub enum ErrorCode {
     /// The change would remove or demote the library's owner, or revoke the local
     /// device, neither of which can be.
     Permanent,
+    /// The network listener's port is taken by another program.
+    PortInUse,
     /// A code this build does not know; a newer server sent it. Never sent by a server,
     /// and left out of the OpenAPI document.
     #[serde(other, skip_serializing)]
@@ -205,11 +229,28 @@ mod tests {
         let info = ServerInfo {
             api_version: 1,
             server_version: "0.1.0".to_owned(),
+            library_name: "lounge".to_owned(),
         };
         assert_eq!(
             serde_json::to_value(&info).unwrap(),
-            json!({"api_version": 1, "server_version": "0.1.0"})
+            json!({"api_version": 1, "server_version": "0.1.0", "library_name": "lounge"})
         );
+    }
+
+    #[test]
+    fn sharing_wire_forms() {
+        let sharing = Sharing {
+            on: true,
+            addresses: vec!["http://100.101.102.103:4673".to_owned()],
+        };
+        assert_eq!(
+            serde_json::to_value(&sharing).unwrap(),
+            json!({"on": true, "addresses": ["http://100.101.102.103:4673"]})
+        );
+        let change: SharingChange = serde_json::from_value(json!({"on": false})).unwrap();
+        assert_eq!(change, SharingChange { on: false });
+        assert!(serde_json::from_value::<SharingChange>(json!({"on": true, "port": 1})).is_err());
+        assert!(serde_json::from_value::<SharingChange>(json!({})).is_err());
     }
 
     #[test]
@@ -235,6 +276,7 @@ mod tests {
             ErrorCode::InvalidRequest,
             ErrorCode::NameTaken,
             ErrorCode::Permanent,
+            ErrorCode::PortInUse,
         ] {
             let text = serde_json::to_string(&code).unwrap();
             assert_eq!(serde_json::from_str::<ErrorCode>(&text).unwrap(), code);

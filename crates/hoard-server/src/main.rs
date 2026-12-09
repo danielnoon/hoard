@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use hoard_server::network::DEFAULT_PORT;
 use hoard_server::{ServeOptions, Server};
 use tokio::signal::unix::{SignalKind, signal};
 
@@ -17,7 +18,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Serve a library over its local socket until stopped with SIGTERM or SIGINT
+    /// Serve a library over its local socket and the network until stopped with SIGTERM
+    /// or SIGINT
     Serve {
         /// The library directory. Created, readable only by this user, if missing
         #[arg(long, value_name = "DIR")]
@@ -26,6 +28,13 @@ enum Command {
         /// directory
         #[arg(long, value_name = "PATH")]
         socket: Option<PathBuf>,
+        /// Start with the network listener closed, serving the local socket only. An
+        /// admin can open it through the API
+        #[arg(long)]
+        local_only: bool,
+        /// The network listener's port, on every IPv4 interface
+        #[arg(long, value_name = "PORT", default_value_t = DEFAULT_PORT)]
+        port: u16,
     },
     /// Print the API's OpenAPI document; crates/hoard-api/openapi.json is this output
     Openapi,
@@ -33,7 +42,17 @@ enum Command {
 
 fn main() -> ExitCode {
     match Cli::parse().command {
-        Command::Serve { library, socket } => serve(ServeOptions { library, socket }),
+        Command::Serve {
+            library,
+            socket,
+            local_only,
+            port,
+        } => serve(ServeOptions {
+            library,
+            socket,
+            local_only,
+            port,
+        }),
         Command::Openapi => {
             let document = hoard_server::api::openapi()
                 .to_pretty_json()
@@ -81,10 +100,18 @@ fn serve(options: ServeOptions) -> ExitCode {
                 return ExitCode::FAILURE;
             }
         };
+        let sharing = server.sharing();
+        let network = match (sharing.on, sharing.addresses.is_empty()) {
+            (false, _) => "off".to_owned(),
+            // Open, with no route to report an address for.
+            (true, true) => "on".to_owned(),
+            (true, false) => sharing.addresses.join(" "),
+        };
         tracing::info!(
             library = %server.library().display(),
             library_id = %server.identity().id,
             socket = %server.socket().display(),
+            network = %network,
             version = env!("CARGO_PKG_VERSION"),
             "listening"
         );

@@ -98,6 +98,24 @@ pub fn identity(connection: &rusqlite::Connection) -> rusqlite::Result<Identity>
     })
 }
 
+/// The library's name when nothing better is known.
+pub const FALLBACK_NAME: &str = "Hoard";
+
+/// The library's name: the host's name, until Library Settings can change it
+/// (docs/design/interaction.md).
+pub fn name() -> String {
+    name_from(fs::read_to_string("/proc/sys/kernel/hostname"))
+}
+
+/// The name from the host name file's contents, or [`FALLBACK_NAME`] if it could not be
+/// read or is blank.
+fn name_from(read: io::Result<String>) -> String {
+    match read {
+        Ok(text) if !text.trim().is_empty() => text.trim().to_owned(),
+        _ => FALLBACK_NAME.to_owned(),
+    }
+}
+
 /// Why a library could not be opened.
 #[derive(Debug)]
 pub enum LibraryError {
@@ -242,6 +260,21 @@ mod tests {
             )
             .unwrap_err();
         assert!(error.to_string().contains("CHECK"), "{error}");
+    }
+
+    #[test]
+    fn the_name_is_the_host_name_trimmed() {
+        assert_eq!(name_from(Ok("lounge\n".to_owned())), "lounge");
+    }
+
+    #[test]
+    fn a_blank_or_unreadable_host_name_gives_the_fallback_name() {
+        assert_eq!(name_from(Ok(String::new())), FALLBACK_NAME);
+        assert_eq!(name_from(Ok(" \n".to_owned())), FALLBACK_NAME);
+        assert_eq!(
+            name_from(Err(io::Error::from(io::ErrorKind::NotFound))),
+            FALLBACK_NAME
+        );
     }
 
     #[test]

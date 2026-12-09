@@ -18,6 +18,8 @@ async fn a_stalled_request_does_not_hold_shutdown_past_the_deadline() {
     let server = Server::open(&ServeOptions {
         library: library.clone(),
         socket: None,
+        local_only: true,
+        port: 0,
     })
     .await
     .unwrap();
@@ -60,6 +62,8 @@ async fn the_database_is_closed_before_the_library_is_released() {
     let server = Server::open(&ServeOptions {
         library: library.clone(),
         socket: None,
+        local_only: true,
+        port: 0,
     })
     .await
     .unwrap();
@@ -72,4 +76,68 @@ async fn the_database_is_closed_before_the_library_is_released() {
     stop.send(()).unwrap();
     task.await.unwrap().unwrap();
     assert!(!wal.exists(), "a connection outlived the server");
+}
+
+#[tokio::test]
+async fn an_idle_network_connection_does_not_hold_shutdown() {
+    let scratch = Scratch::new();
+    let library = scratch.path().join("library");
+    let server = Server::open(&ServeOptions {
+        library: library.clone(),
+        socket: None,
+        local_only: false,
+        port: 0,
+    })
+    .await
+    .unwrap();
+    let port = server.state().sharing.port();
+    let (stop, stopped) = oneshot::channel::<()>();
+    let deadline = Duration::from_secs(3);
+    let task = tokio::spawn(server.run_draining_for(
+        async {
+            let _ = stopped.await;
+        },
+        deadline,
+    ));
+
+    // One request answered, and the connection kept open for the next, idle.
+    let stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
+    let (mut sender, connection) =
+        hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(stream))
+            .await
+            .unwrap();
+    let connection = tokio::spawn(connection);
+    let request = hyper::Request::get("/api/server-info")
+        .header(hyper::header::HOST, "localhost")
+        .body(http_body_util::Empty::<hyper::body::Bytes>::new())
+        .unwrap();
+    let response = sender.send_request(request).await.unwrap();
+    assert_eq!(response.status(), 200);
+    http_body_util::BodyExt::collect(response.into_body())
+        .await
+        .unwrap();
+
+    let started = std::time::Instant::now();
+    stop.send(()).unwrap();
+    tokio::time::timeout(deadline, task)
+        .await
+        .expect("the server stopped within the deadline")
+        .unwrap()
+        .unwrap();
+    assert!(
+        started.elapsed() < deadline,
+        "an idle connection was waited on"
+    );
+    // The server closed the idle connection rather than leaving it to the deadline.
+    tokio::time::timeout(Duration::from_secs(1), connection)
+        .await
+        .expect("the connection was closed")
+        .unwrap()
+        .unwrap();
+    drop(sender);
+    std::net::TcpListener::bind((std::net::Ipv4Addr::UNSPECIFIED, port))
+        .expect("the port is free again");
+    Library::open(&library).expect("the library was released");
 }

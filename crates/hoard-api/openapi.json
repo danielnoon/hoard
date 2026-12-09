@@ -181,7 +181,7 @@
         "tags": [
           "server"
         ],
-        "summary": "Which API version and server build this is.",
+        "summary": "Which API version and server build this is, and the library's name.",
         "description": "A client compares `api_version` with its own to tell the user whether the app or the\nserver needs updating. Anyone may ask, before pairing too.",
         "operationId": "server_info",
         "responses": {
@@ -208,6 +208,90 @@
         },
         "security": [
           {}
+        ]
+      }
+    },
+    "/api/sharing": {
+      "get": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Whether the network listener is open, and the addresses it can be reached at,\nTailscale's first.",
+        "operationId": "state",
+        "responses": {
+          "200": {
+            "description": "The network listener",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sharing"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "administer"
+            ]
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Opens or closes the network listener. Asking for the state it is in changes nothing.\nClosing it answers over a connection to it too; the connections it had finish, and\nnew ones are refused.",
+        "operationId": "change",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharingChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The network listener as it is now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sharing"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed; `port_in_use` when another program has the port",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "administer"
+            ]
+          }
         ]
       }
     },
@@ -575,7 +659,8 @@
           "forbidden",
           "invalid_request",
           "name_taken",
-          "permanent"
+          "permanent",
+          "port_in_use"
         ]
       },
       "Me": {
@@ -621,7 +706,8 @@
         "description": "What `GET /api/server-info` returns: which API and which build a server speaks.",
         "required": [
           "api_version",
-          "server_version"
+          "server_version",
+          "library_name"
         ],
         "properties": {
           "api_version": {
@@ -630,11 +716,50 @@
             "description": "The server's [`API_VERSION`].",
             "minimum": 0
           },
+          "library_name": {
+            "type": "string",
+            "description": "The library's name, for a person to recognise it by: the server's host name\nuntil the library can be renamed."
+          },
           "server_version": {
             "type": "string",
             "description": "The server's own version, for display and bug reports. Clients do not compare\nit."
           }
         }
+      },
+      "Sharing": {
+        "type": "object",
+        "description": "What `GET` and `PUT /api/sharing` return: whether the server's network listener is\nopen, and where it can be reached.",
+        "required": [
+          "on",
+          "addresses"
+        ],
+        "properties": {
+          "addresses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The base URLs the listener can be reached at, such as\n`http://100.101.102.103:4673`, a Tailscale address first. Empty when it is off."
+          },
+          "on": {
+            "type": "boolean",
+            "description": "Whether the network listener is open."
+          }
+        }
+      },
+      "SharingChange": {
+        "type": "object",
+        "description": "What `PUT /api/sharing` asks for.",
+        "required": [
+          "on"
+        ],
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "Open the network listener, or close it."
+          }
+        },
+        "additionalProperties": false
       },
       "User": {
         "type": "object",

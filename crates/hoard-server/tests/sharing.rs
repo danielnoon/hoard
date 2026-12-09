@@ -1,0 +1,227 @@
+//! The network listener: served over TCP, opened and closed by an admin through the
+//! API, and reporting where it can be reached (docs/design/server.md).
+
+mod support;
+
+use std::net::Ipv4Addr;
+
+use hoard_api::Role;
+use hyper::Method;
+use serde_json::{Value, json};
+use support::{Reply, TestServer};
+
+fn assert_error(reply: &Reply, status: u16, code: &str) {
+    assert_eq!(reply.status, status, "{reply:?}");
+    assert_eq!(reply.json()["code"], code, "{reply:?}");
+}
+
+fn off() -> Value {
+    json!({"on": false, "addresses": []})
+}
+
+/// Whether a new TCP connection to `port` on loopback is accepted.
+async fn accepts(port: u16) -> bool {
+    tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .is_ok()
+}
+
+#[tokio::test]
+async fn a_tcp_connection_from_loopback_is_a_network_peer() {
+    let server = TestServer::sharing().await;
+    let reply = server.tcp(None).get("/api/me").await;
+    assert_error(&reply, 401, "unauthenticated");
+    assert_eq!(reply.header("www-authenticate"), Some("Bearer"));
+
+    let sam = server.pair("Sam", Role::Editor).await;
+    let reply = server.tcp(Some(&sam.token)).get("/api/me").await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    assert_eq!(reply.json()["device"]["id"], sam.device.id);
+    assert_eq!(reply.json()["user"]["id"], sam.user.id);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn server_info_gives_the_library_name_over_tcp_and_the_socket() {
+    let server = TestServer::sharing().await;
+    let name = hoard_server::library::name();
+    let reply = server.tcp(None).get("/api/server-info").await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    assert_eq!(reply.json()["library_name"], name);
+    let reply = server.get("/api/server-info").await;
+    assert_eq!(reply.json()["library_name"], name);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_local_only_server_is_not_sharing() {
+    let server = TestServer::start().await;
+    let reply = server.get("/api/sharing").await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    assert_eq!(reply.json(), off());
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn an_open_listener_reports_its_addresses_on_the_port_bound() {
+    let server = TestServer::sharing().await;
+    let port = server.port();
+    assert_ne!(port, 0);
+    let reply = server.get("/api/sharing").await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    let sharing = reply.json();
+    assert_eq!(sharing["on"], true);
+    for address in sharing["addresses"].as_array().unwrap() {
+        let address = address.as_str().unwrap();
+        let ip = address
+            .strip_prefix("http://")
+            .and_then(|rest| rest.strip_suffix(&format!(":{port}")))
+            .unwrap_or_else(|| panic!("{address} is not http://<ip>:{port}"));
+        let ip: Ipv4Addr = ip.parse().unwrap();
+        assert!(!ip.is_loopback() && !ip.is_unspecified(), "{address}");
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn put_opens_and_closes_the_listener() {
+    let server = TestServer::start().await;
+    let on = server
+        .send(Method::PUT, "/api/sharing", json!({"on": true}))
+        .await;
+    assert_eq!(on.status, 200, "{on:?}");
+    assert_eq!(on.json()["on"], true);
+    let port = server.port();
+    assert_ne!(port, 0);
+    assert_eq!(server.tcp(None).get("/api/server-info").await.status, 200);
+
+    // Already on: nothing changes.
+    let again = server
+        .send(Method::PUT, "/api/sharing", json!({"on": true}))
+        .await;
+    assert_eq!(again.status, 200, "{again:?}");
+    assert_eq!(again.json(), on.json());
+    assert_eq!(server.port(), port);
+
+    let reply = server
+        .send(Method::PUT, "/api/sharing", json!({"on": false}))
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    assert_eq!(reply.json(), off());
+    assert!(!accepts(port).await, "the listener is still open");
+    assert_eq!(server.get("/api/sharing").await.json(), off());
+
+    // Already off: nothing changes.
+    let reply = server
+        .send(Method::PUT, "/api/sharing", json!({"on": false}))
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    assert_eq!(reply.json(), off());
+
+    let reply = server
+        .send(Method::PUT, "/api/sharing", json!({"on": true}))
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    assert_eq!(server.port(), port, "on again binds the same port");
+    assert_eq!(server.tcp(None).get("/api/server-info").await.status, 200);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_port_in_use_is_refused_and_sharing_stays_off() {
+    let taken = std::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
+    let port = taken.local_addr().unwrap().port();
+    let server = TestServer::start_with(true, port).await;
+    let reply = server
+        .send(Method::PUT, "/api/sharing", json!({"on": true}))
+        .await;
+    assert_error(&reply, 409, "port_in_use");
+    assert!(
+        reply.json()["message"]
+            .as_str()
+            .unwrap()
+            .contains(&port.to_string()),
+        "{reply:?}"
+    );
+    assert_eq!(server.get("/api/sharing").await.json(), off());
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn closing_over_tcp_is_answered_on_that_connection() {
+    let server = TestServer::sharing().await;
+    let port = server.port();
+    let ada = server.pair("Ada", Role::Admin).await;
+    // Well inside the drain deadline: closing does not wait on its own connection.
+    let reply = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        server
+            .tcp(Some(&ada.token))
+            .send(Method::PUT, "/api/sharing", Some(json!({"on": false}))),
+    )
+    .await
+    .expect("the answer came before the drain deadline");
+    assert_eq!(reply.status, 200, "{reply:?}");
+    assert_eq!(reply.json(), off());
+    assert!(!accepts(port).await, "the listener is still open");
+
+    let reply = server
+        .send(Method::PUT, "/api/sharing", json!({"on": true}))
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    let reply = server.tcp(Some(&ada.token)).get("/api/sharing").await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    assert_eq!(reply.json()["on"], true);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn sharing_is_an_admins() {
+    let server = TestServer::sharing().await;
+    let sam = server.pair("Sam", Role::Editor).await;
+    let ada = server.pair("Ada", Role::Admin).await;
+    let off = Some(json!({"on": false}));
+
+    assert_error(
+        &server.tcp(None).get("/api/sharing").await,
+        401,
+        "unauthenticated",
+    );
+    assert_error(
+        &server
+            .tcp(None)
+            .send(Method::PUT, "/api/sharing", off.clone())
+            .await,
+        401,
+        "unauthenticated",
+    );
+    assert_error(
+        &server.tcp(Some(&sam.token)).get("/api/sharing").await,
+        403,
+        "forbidden",
+    );
+    assert_error(
+        &server
+            .tcp(Some(&sam.token))
+            .send(Method::PUT, "/api/sharing", off.clone())
+            .await,
+        403,
+        "forbidden",
+    );
+    assert_error(
+        &server
+            .tcp(Some(&ada.token))
+            .send(
+                Method::PUT,
+                "/api/sharing",
+                Some(json!({"on": false, "port": 80})),
+            )
+            .await,
+        400,
+        "invalid_request",
+    );
+    let reply = server.tcp(Some(&ada.token)).get("/api/sharing").await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    assert_eq!(reply.json()["on"], true, "a refused request changed it");
+    server.stop().await;
+}

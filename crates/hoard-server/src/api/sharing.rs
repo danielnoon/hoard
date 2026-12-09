@@ -1,0 +1,50 @@
+//! `GET` and `PUT /api/sharing`: the network listener, opened and closed by an admin.
+
+use axum::Json;
+use axum::extract::State;
+use hoard_api::{ApiError, Sharing, SharingChange};
+
+use super::extract::Body;
+use super::{ApiFailure, AppState};
+
+/// Whether the network listener is open, and the addresses it can be reached at,
+/// Tailscale's first.
+#[utoipa::path(
+    get,
+    path = "/sharing",
+    tag = "server",
+    security(("device" = ["administer"])),
+    responses(
+        (status = 200, description = "The network listener", body = Sharing),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn state(State(state): State<AppState>) -> Json<Sharing> {
+    Json(state.sharing.state())
+}
+
+/// Opens or closes the network listener. Asking for the state it is in changes nothing.
+/// Closing it answers over a connection to it too; the connections it had finish, and
+/// new ones are refused.
+#[utoipa::path(
+    put,
+    path = "/sharing",
+    tag = "server",
+    security(("device" = ["administer"])),
+    request_body = SharingChange,
+    responses(
+        (status = 200, description = "The network listener as it is now", body = Sharing),
+        (status = "default", description = "The request failed; `port_in_use` when another program has the port", body = ApiError),
+    ),
+)]
+pub async fn change(
+    State(state): State<AppState>,
+    Body(change): Body<SharingChange>,
+) -> Result<Json<Sharing>, ApiFailure> {
+    let sharing = if change.on {
+        state.sharing.open().await?
+    } else {
+        state.sharing.close().await
+    };
+    Ok(Json(sharing))
+}

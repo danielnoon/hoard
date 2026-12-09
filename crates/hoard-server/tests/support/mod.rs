@@ -1,5 +1,6 @@
-//! What the integration tests share: a server on a scratch library, and a client that
-//! speaks HTTP to it over its socket, as the desktop app will.
+//! What the integration tests share: a server on a scratch library, and clients that
+//! speak HTTP to it over its socket, as the desktop app will, and over TCP, as a paired
+//! device will.
 //!
 //! An endpoint's test starts a [`TestServer`] and sends it requests:
 //!
@@ -11,8 +12,9 @@
 //!
 //! Requests over the socket are the library's owner's. A test of what another device
 //! may do pairs one with [`TestServer::pair`] and sends with [`TestServer::network`],
-//! which hands the request to the server's router in process as a network peer would
-//! (the TCP listener is `pairing`'s).
+//! which hands the request to the server's router in process as a network peer would,
+//! or, on a server started with [`TestServer::sharing`], over TCP with
+//! [`TestServer::tcp`].
 
 #![allow(dead_code)] // Each test file uses a different part of this module.
 
@@ -27,7 +29,8 @@ use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
 use hyper::{Method, Request};
 use hyper_util::rt::TokioIo;
-use tokio::net::UnixStream;
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::net::{TcpStream, UnixStream};
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tower::ServiceExt;
@@ -50,12 +53,25 @@ pub struct TestServer {
 }
 
 impl TestServer {
-    /// Opens a fresh library and serves it. Returns once the socket accepts connections.
+    /// Opens a fresh library and serves it on its socket only. Returns once the socket
+    /// accepts connections.
     pub async fn start() -> TestServer {
+        TestServer::start_with(true, 0).await
+    }
+
+    /// The same, with the network listener open on a free port.
+    pub async fn sharing() -> TestServer {
+        TestServer::start_with(false, 0).await
+    }
+
+    /// The same, as `serve` with `--local-only` if `local_only`, and `--port port`.
+    pub async fn start_with(local_only: bool, port: u16) -> TestServer {
         let scratch = Scratch::new();
         let server = Server::open(&ServeOptions {
             library: scratch.path().join("library"),
             socket: None,
+            local_only,
+            port,
         })
         .await
         .expect("the server starts on a fresh library");
@@ -184,6 +200,20 @@ impl TestServer {
         self.network(Some(&paired.token))
     }
 
+    /// The port the network listener binds: once it has been opened, the one it bound.
+    pub fn port(&self) -> u16 {
+        self.state.sharing.port()
+    }
+
+    /// A client that connects to the network listener over TCP from `127.0.0.1`, with
+    /// `token` as its bearer credential if given. Each request is a new connection.
+    pub fn tcp(&self, token: Option<&str>) -> Tcp {
+        Tcp {
+            port: self.port(),
+            authorization: token.map(|token| format!("Bearer {token}")),
+        }
+    }
+
     /// Stops the server as a shutdown signal would, and waits for it to finish.
     pub async fn stop(mut self) {
         self.stop.take().unwrap().send(()).unwrap();
@@ -281,6 +311,26 @@ impl Network {
     }
 }
 
+/// Sends requests to the network listener over TCP, a new connection each.
+pub struct Tcp {
+    pub port: u16,
+    /// The whole `Authorization` header, if any.
+    pub authorization: Option<String>,
+}
+
+impl Tcp {
+    pub async fn get(&self, path: &str) -> Reply {
+        self.send(Method::GET, path, None).await
+    }
+
+    pub async fn send(&self, method: Method, path: &str, body: Option<serde_json::Value>) -> Reply {
+        let stream = TcpStream::connect(("127.0.0.1", self.port))
+            .await
+            .unwrap_or_else(|error| panic!("could not connect to port {}: {error}", self.port));
+        exchange(stream, method, path, self.authorization.as_deref(), body).await
+    }
+}
+
 /// Sends one request over the Unix socket at `socket`, with `body` as JSON if given.
 pub async fn request(
     socket: &Path,
@@ -291,6 +341,18 @@ pub async fn request(
     let stream = UnixStream::connect(socket)
         .await
         .unwrap_or_else(|error| panic!("could not connect to {}: {error}", socket.display()));
+    exchange(stream, method, path, None, body).await
+}
+
+/// Sends one request over `stream`, with `authorization` as the whole header and `body`
+/// as JSON if given.
+pub async fn exchange(
+    stream: impl AsyncRead + AsyncWrite + Send + Unpin + 'static,
+    method: Method,
+    path: &str,
+    authorization: Option<&str>,
+    body: Option<serde_json::Value>,
+) -> Reply {
     let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
         .await
         .unwrap();
@@ -299,6 +361,9 @@ pub async fn request(
         .method(method)
         .uri(path)
         .header(hyper::header::HOST, "localhost");
+    if let Some(authorization) = authorization {
+        request = request.header(hyper::header::AUTHORIZATION, authorization);
+    }
     if body.is_some() {
         request = request.header(hyper::header::CONTENT_TYPE, "application/json");
     }

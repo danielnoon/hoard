@@ -11,6 +11,8 @@ fn options(library: std::path::PathBuf) -> ServeOptions {
     ServeOptions {
         library,
         socket: None,
+        local_only: true,
+        port: 0,
     }
 }
 
@@ -62,6 +64,8 @@ async fn the_store_is_open_before_the_socket_is() {
     let error = Server::open(&ServeOptions {
         library: library.clone(),
         socket: Some(scratch.path().join("no-such-folder").join("s.sock")),
+        local_only: true,
+        port: 0,
     })
     .await
     .unwrap_err();

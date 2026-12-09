@@ -41,7 +41,13 @@ impl ApiFailure {
             | ErrorCode::Permanent
             | ErrorCode::PortInUse
             | ErrorCode::NotSharing => StatusCode::CONFLICT,
-            ErrorCode::CodeUsed | ErrorCode::CodeExpired => StatusCode::GONE,
+            ErrorCode::OffsetMismatch => StatusCode::CONFLICT,
+            ErrorCode::CodeUsed | ErrorCode::CodeExpired | ErrorCode::UploadExpired => {
+                StatusCode::GONE
+            }
+            ErrorCode::UploadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+            ErrorCode::UnsupportedMediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            ErrorCode::UnsupportedVersion => StatusCode::PRECONDITION_FAILED,
             ErrorCode::Internal | ErrorCode::Unknown => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -127,6 +133,17 @@ mod tests {
             (ErrorCode::NotSharing, StatusCode::CONFLICT),
             (ErrorCode::CodeUsed, StatusCode::GONE),
             (ErrorCode::CodeExpired, StatusCode::GONE),
+            (ErrorCode::OffsetMismatch, StatusCode::CONFLICT),
+            (ErrorCode::UploadExpired, StatusCode::GONE),
+            (ErrorCode::UploadTooLarge, StatusCode::PAYLOAD_TOO_LARGE),
+            (
+                ErrorCode::UnsupportedMediaType,
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            ),
+            (
+                ErrorCode::UnsupportedVersion,
+                StatusCode::PRECONDITION_FAILED,
+            ),
         ] {
             assert_eq!(ApiFailure::new(code, "").into_response().status(), status);
         }

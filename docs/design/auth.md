@@ -191,8 +191,15 @@ epoch ([server.md](server.md#http-api)).
 | `POST /api/codes/use` | none | `{"code", "device_name"}`: uses the code once and answers `{token, user, device, library_name}`; the same refusals, and `name_taken` for an invite |
 | `GET /api/codes/{id}` | `own_account` | The state of a code the user made: kind, `expires_at`, `state`, and when it was used and by which device's name. Another user's code is `not_found` |
 | `DELETE /api/codes/{id}` | `own_account` | Withdraws an unused code the user made; a used one is `code_used` |
+| `OPTIONS /api/uploads` | none | The tus version and extensions the server speaks: 204 with `Tus-Resumable`, `Tus-Version`, `Tus-Extension` |
+| `POST /api/uploads` | `edit_items` | tus creation: `Upload-Length`, optional `Upload-Metadata`; 201 with `Location` and `Upload-Expires`. `upload_too_large` |
+| `HEAD /api/uploads/{id}` | `edit_items` | The upload's `Upload-Offset`, `Upload-Length`, `Upload-Metadata`, `Upload-Expires`. Another user's is `not_found`; `upload_expired` |
+| `PATCH /api/uploads/{id}` | `edit_items` | Appends the body at `Upload-Offset`; 204. `offset_mismatch`, `unsupported_media_type`, `upload_expired` |
+| `DELETE /api/uploads/{id}` | `edit_items` | tus termination: removes the upload and its bytes; 204 |
 
-`read` and `use` take no credential, since the new device has none.
+`read` and `use` take no credential, since the new device has none; nor does `OPTIONS
+/api/uploads`. Every request under `/api/uploads` but OPTIONS carries `Tus-Resumable:
+1.0.0` ([server.md](server.md#uploads)).
 
 ## Network
 

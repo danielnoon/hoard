@@ -12,6 +12,8 @@ mod error;
 pub mod extract;
 mod server_info;
 mod sharing;
+pub mod tus;
+mod uploads;
 mod users;
 
 use std::sync::Arc;
@@ -19,6 +21,7 @@ use std::sync::Arc;
 use crate::blobs::BlobStore;
 use crate::db::Database;
 use crate::network::Sharing;
+use crate::uploads::Uploads;
 use axum::Router;
 use axum::http::{Method, Uri};
 use hoard_api::ErrorCode;
@@ -38,6 +41,8 @@ pub const PREFIX: &str = "/api";
 pub struct AppState {
     pub database: Database,
     pub blobs: BlobStore,
+    /// The uploads in progress.
+    pub uploads: Uploads,
     /// The network listener.
     pub sharing: Sharing,
     /// The library's name, read when the server opened it.
@@ -61,7 +66,9 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(codes::for_device))
         .routes(routes!(codes::read))
         .routes(routes!(codes::use_code))
-        .routes(routes!(codes::state, codes::withdraw));
+        .routes(routes!(codes::state, codes::withdraw))
+        .routes(routes!(uploads::options, uploads::create))
+        .routes(routes!(uploads::head, uploads::patch, uploads::remove));
     OpenApiRouter::with_openapi(document_base()).nest(PREFIX, api)
 }
 
@@ -85,6 +92,7 @@ fn serve(routes: OpenApiRouter<AppState>, state: AppState) -> Router {
         ))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
+        .layer(axum::middleware::from_fn(uploads::tus_resumable))
         .with_state(state)
 }
 
@@ -197,6 +205,7 @@ mod tests {
             AppState {
                 database: database.clone(),
                 blobs: crate::blobs::BlobStore::open(scratch.path()).unwrap(),
+                uploads: Uploads::open(scratch.path()).unwrap(),
                 sharing: Sharing::new(0),
                 library_name: "Test".into(),
             },

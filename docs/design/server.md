@@ -8,7 +8,7 @@ a slice adds to it: [building on the server](#building-on-the-server).
 
 | Command | Does |
 |---|---|
-| `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, recovers the [jobs](#jobs) a crash cut off, opens its [blob store](#blob-store), and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT. With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, gives the requests and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port in use (the message names the port), is an error on standard error and a non-zero exit |
+| `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, recovers the [jobs](#jobs) a crash cut off, opens its [blob store](#blob-store) and its [uploads](#uploads), sweeping the expired, and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT. With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, gives the requests and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port in use (the message names the port), is an error on standard error and a non-zero exit |
 | `hoard-server invite --library <dir> [--socket <path>] --name <name> --role <viewer\|editor\|admin>` | Asks the `serve` running on the library, over its local socket (`server.sock` in the library directory unless `--socket`), as the owner, to make an invite for a new user, and prints the link on standard output and when it can be used on standard error. With no server answering on the socket it says so and exits non-zero; with the network listener closed (`--local-only`), or open but with no address to report, it prints the API's message saying which; a name another user has, or any other refusal, is the API's message. It is a client of `POST /api/invites` (`hoard_server::invite`), not a second way into the database |
 | `hoard-server openapi` | Prints the API's [OpenAPI document](#openapi-document) |
 
@@ -33,7 +33,10 @@ its mode.
 - `blobs/`, the [blob store](#blob-store): originals, byte-exact, addressed by
   `b3:<hash>` (BLAKE3, with the algorithm in the ID so another can be added).
 - Derivatives: thumbnails and previews. Disposable; can be deleted and regenerated.
-- Partial uploads and temporary files.
+- `uploads/`, mode 0700, made when the library opens: one file per [upload](#uploads),
+  named by its ID, holding the bytes that have arrived. A finished upload stays until it
+  expires; the commit adopts its file into the blob store.
+- Temporary files.
 
 Blob storage sits behind a [seam](#the-seam) so another backend is possible later. Local
 disk is the only one built.
@@ -492,6 +495,11 @@ Every response whose status is not a success has a JSON body of one shape,
 | `not_sharing` | 409 | A pairing code was asked for while the network listener is closed, or open but with no address to report (no network route), so its link would have no address; the message says which |
 | `code_used` | 410 | The pairing code was used already; a used code cannot be withdrawn either |
 | `code_expired` | 410 | The pairing code is past its time |
+| `offset_mismatch` | 409 | A PATCH's `Upload-Offset` is not where the upload is; the message says where it is |
+| `upload_expired` | 410 | The upload is past its time and is being deleted |
+| `upload_too_large` | 413 | The upload's length is more than the free space on the library's disk |
+| `unsupported_media_type` | 415 | A PATCH's `Content-Type` is not `application/offset+octet-stream` |
+| `unsupported_version` | 412 | A request to the upload routes does not carry `Tus-Resumable: 1.0.0`; the response has `Tus-Version` |
 
 Requests no route takes get this shape too. What does not, yet:
 
@@ -551,6 +559,47 @@ form one item.
   is no fixed cap: one longer than the free space on the library's disk at that moment
   is refused with 413 (owner's choice, 2026-12-09; free space read with rustix's
   `statvfs`).
+
+As built (`tus-uploads`), in `hoard_server::uploads` (the store) and `api::uploads`
+(the protocol), in [auth.md](auth.md#the-api)'s rows:
+
+- An upload is a row in `uploads` (a 32-character lowercase hex ID, its user, its
+  length, the `Upload-Metadata` header exactly as received, its times) and a file of
+  the same name in `uploads/`. It belongs to the user who made it; another user's is
+  `not_found`, as is an ID that is not 32 lowercase hex characters. Every operation
+  but `OPTIONS` needs `edit_items`; `OPTIONS /api/uploads` needs no credential.
+- **The offset is the file's length**, written and synced (`sync_data`) at the end of
+  each PATCH, so a crash cannot make the row and the file disagree. It is not a column.
+- **A PATCH** is read as a stream and written chunk by chunk on tokio's blocking
+  threads, with no size limit on the route. A body that stops part-way, as when the
+  connection drops, keeps what arrived. A body past `Upload-Length` keeps what fits and
+  is answered 400 `invalid_request`. The request's work runs in a task of its own, so a
+  dropped connection cannot cut the write, the sync or the expiry update short.
+- **One PATCH at a time per upload.** A newer PATCH tells the one running to stop, waits
+  for it to end, reads the offset afresh and compares it with its `Upload-Offset`: 409
+  `offset_mismatch` if they differ, otherwise it appends. The stopped PATCH answers 204
+  with the offset it reached.
+- **Expiry.** A new upload expires 24 hours on; each PATCH that brings bytes moves it
+  to 24 hours after them. `Upload-Expires` is in the HTTP date format. HEAD and PATCH
+  on an expired upload answer 410; the sweep deletes the rows past their time, their
+  files, and any file in `uploads/` that no row names (an upload whose row was never
+  written, or whose user was removed). It runs as one database write, so an upload
+  being made is never taken for one without a row. `Server::open` runs it once and
+  `Server::run` every hour until it stops.
+- **Creation** reads the free space with `rustix::fs::statvfs` on `uploads/`
+  (`f_bavail * f_frsize`) and refuses a larger length with 413. It refuses a missing
+  or non-numeric `Upload-Length`, `Upload-Defer-Length`, and an `Upload-Metadata` that
+  is not comma-separated `key base64value` pairs with unique, non-empty, visible-ASCII
+  keys (a key may have no value) with 400. The response is 201 with `Location:
+  /api/uploads/<id>` and `Upload-Expires`.
+- **`Tus-Resumable`.** A layer outside the boundary and the fallbacks puts
+  `Tus-Resumable: 1.0.0` on every response under `/api/uploads`, errors and the
+  boundary's refusals included, except OPTIONS's, which sets its own, and refuses a
+  request without it, OPTIONS excepted, with 412 before it reaches the boundary.
+- A finished upload's bytes are at `Uploads::path`, for the commit's
+  `BlobStore::adopt`.
+- The protocol's small parts (header numbers, the metadata check, base64 for that
+  check, the date) are in `api::tus`, with no dependency.
 
 ## Ingest
 
@@ -667,8 +716,10 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::jobs` | The [jobs](#jobs): the `Job` trait, `enqueue`, `kinds()` (every kind the server works) and the runner, `Jobs` |
 | `hoard_server::local_endpoint` | The local socket, the [seam](#listening) |
 | `hoard_server::network` | The network listener, its [seam](#listening): `Sharing`, which opens and closes it, `OpenError`, `DEFAULT_PORT`, and the addresses it reports |
-| `hoard_server::api` | The routes: one module per resource, each handler beside its OpenAPI annotation, all registered in `api::routes()`; `AppState`, what handlers share, holding the database, the blob store, the network listener's `Sharing` and the library's name; `ApiFailure`, the error a handler returns |
+| `hoard_server::api` | The routes: one module per resource, each handler beside its OpenAPI annotation, all registered in `api::routes()`; `AppState`, what handlers share, holding the database, the blob store, the uploads, the network listener's `Sharing` and the library's name; `ApiFailure`, the error a handler returns |
 | `hoard_server::api::sharing` | `GET` and `PUT /api/sharing` |
+| `hoard_server::uploads` | The [upload](#uploads) store: `Uploads` (the files in `uploads/`, `claim`, `append`, `sweep`; `AppState` holds one), `UploadId`, and `uploads::rows`, the queries on the `uploads` table |
+| `hoard_server::api::uploads`, `api::tus` | The upload endpoints and the layer that puts `Tus-Resumable` on their responses; the protocol's header parsing, base64 and date |
 | `hoard_server::api::boundary` | The middleware every operation passes (not the 404 and 405 fallbacks): makes the principal, checks the operation's declared capability ([auth.md](auth.md#the-boundary)) |
 | `hoard_server::api::extract` | `Body` and `Params`, which a handler takes in place of axum's `Json` and `Path` so that what does not parse is `invalid_request` |
 | `hoard_server::auth` | Roles and their capabilities, `Peer`, `Principal`, `Token`, `Code` |
@@ -710,6 +761,10 @@ async fn server_info_reports_the_api_version() {
     assert_eq!(reply.json()["api_version"], hoard_api::API_VERSION);
 }
 ```
+
+A test of uploads (`tests/uploads.rs`) builds its requests with hyper's client, whose
+body can be sent in pieces and cut off; `backdate_upload(id, expires_at)` moves an
+upload's expiry, `sweep()` runs the sweep and `upload_file(id)` is where its bytes are.
 
 `TestServer::start` opens a fresh scratch library (its database migrated), serves it inside the test's runtime
 on its socket only and returns once the socket accepts connections; `TestServer::sharing`

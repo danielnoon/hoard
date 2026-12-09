@@ -208,6 +208,31 @@ impl TestServer {
             .expect("the write works");
     }
 
+    /// Sets when an upload expires, as if its last bytes had come then.
+    pub async fn backdate_upload(&self, id: &str, expires_at: i64) {
+        let id = hoard_server::uploads::UploadId::parse(id).expect("an upload's id");
+        self.state
+            .database
+            .write(move |tx| hoard_server::uploads::rows::set_expiry(tx, &id, expires_at))
+            .await
+            .expect("the write works");
+    }
+
+    /// Runs the sweep of expired uploads, as the server does every hour.
+    pub async fn sweep(&self) {
+        self.state
+            .uploads
+            .sweep(&self.state.database, hoard_server::accounts::now())
+            .await
+            .expect("the sweep works");
+    }
+
+    /// Where an upload's bytes are.
+    pub fn upload_file(&self, id: &str) -> PathBuf {
+        let id = hoard_server::uploads::UploadId::parse(id).expect("an upload's id");
+        self.state.uploads.path(&id)
+    }
+
     /// A client that reaches the server as a network peer, with `token` as its bearer
     /// credential if given.
     pub fn network(&self, token: Option<&str>) -> Network {

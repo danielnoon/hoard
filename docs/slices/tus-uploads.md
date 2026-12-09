@@ -173,8 +173,11 @@ The orchestrator's choices, which follow from the design or from tusd's practice
 
 ## State
 
-Approved by the owner, 2026-12-09.
+Approved by the owner, 2026-12-09. Built and passing `cargo xtask check`: rustix
+dependency, migration 0005, the store (`hoard_server::uploads`), the endpoints
+(`api::uploads`, `api::tus`), the five error codes, tests/uploads.rs, openapi.json and
+the design files. Awaiting the orchestrator's review.
 
 ## Next step
 
-An implementer on Sonnet starts at step 1 of the plan.
+The orchestrator reviews the diff with `finish-slice`.

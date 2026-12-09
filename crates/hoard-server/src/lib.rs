@@ -11,6 +11,7 @@ pub mod jobs;
 pub mod library;
 pub mod local_endpoint;
 pub mod network;
+pub mod uploads;
 
 #[cfg(test)]
 mod scratch;
@@ -29,6 +30,7 @@ use jobs::{Jobs, Runner};
 use library::{Identity, Library, LibraryError};
 use local_endpoint::{EndpointError, LocalListener};
 use network::Sharing;
+use uploads::Uploads;
 
 /// What `hoard-server serve` is told.
 #[derive(Clone, Debug)]
@@ -47,6 +49,9 @@ pub struct ServeOptions {
 /// finish. Any still open after it are dropped.
 pub const DRAIN_DEADLINE: Duration = Duration::from_secs(10);
 
+/// How often the expired uploads are swept while the server runs.
+pub const SWEEP_EVERY: Duration = Duration::from_secs(60 * 60);
+
 /// A server that holds its library and is listening, but not yet answering.
 #[derive(Debug)]
 pub struct Server {
@@ -56,6 +61,7 @@ pub struct Server {
     sharing: Sharing,
     listener: LocalListener,
     blobs: BlobStore,
+    uploads: Uploads,
     jobs: Runner,
     database: Database,
     identity: Identity,
@@ -93,6 +99,10 @@ impl Server {
             .await
             .expect("opening the blob store does not panic")
             .map_err(StartError::Blobs)?;
+        let uploads = Uploads::open(library.root()).map_err(StartError::Uploads)?;
+        if let Err(error) = uploads.sweep(&database, accounts::now()).await {
+            tracing::warn!("could not sweep the expired uploads: {error}");
+        }
         let socket = match &options.socket {
             Some(socket) => socket.clone(),
             None => library.default_socket(),
@@ -106,6 +116,7 @@ impl Server {
             sharing,
             listener,
             blobs,
+            uploads,
             jobs,
             database,
             identity,
@@ -138,6 +149,7 @@ impl Server {
         AppState {
             database: self.database.clone(),
             blobs: self.blobs.clone(),
+            uploads: self.uploads.clone(),
             sharing: self.sharing.clone(),
             library_name: self.library_name.clone(),
         }
@@ -161,6 +173,7 @@ impl Server {
             sharing,
             listener,
             blobs,
+            uploads,
             jobs,
             database,
             identity: _,
@@ -171,6 +184,7 @@ impl Server {
         let router = api::router(AppState {
             database: database.clone(),
             blobs,
+            uploads: uploads.clone(),
             sharing: sharing.clone(),
             library_name,
         });
@@ -204,6 +218,25 @@ impl Server {
                 sharing.stop().await
             }
         });
+        // The expired uploads are swept every hour, until the server stops.
+        let sweeping = tokio::spawn({
+            let (uploads, database) = (uploads, database.clone());
+            let mut stopped = stopped.clone();
+            async move {
+                let mut hourly = tokio::time::interval(SWEEP_EVERY);
+                // The first tick is at once, and the sweep at open has just run.
+                hourly.tick().await;
+                loop {
+                    tokio::select! {
+                        _ = hourly.tick() => {}
+                        _ = stopped.wait_for(|stopping| *stopping) => break,
+                    }
+                    if let Err(error) = uploads.sweep(&database, accounts::now()).await {
+                        tracing::warn!("could not sweep the expired uploads: {error}");
+                    }
+                }
+            }
+        });
         let gave_up = {
             let mut stopped = stopped;
             async move {
@@ -231,6 +264,9 @@ impl Server {
             }
             Err(error) => std::panic::resume_unwind(error.into_panic()),
         }
+        if let Err(error) = sweeping.await {
+            std::panic::resume_unwind(error.into_panic());
+        }
         if let Err(error) = network_stopped.await {
             std::panic::resume_unwind(error.into_panic());
         }
@@ -251,6 +287,7 @@ pub enum StartError {
     Library(LibraryError),
     Database(OpenError),
     Blobs(blobs::OpenError),
+    Uploads(io::Error),
     Endpoint(EndpointError),
     Network(network::OpenError),
 }
@@ -261,6 +298,9 @@ impl fmt::Display for StartError {
             StartError::Library(error) => error.fmt(f),
             StartError::Database(error) => error.fmt(f),
             StartError::Blobs(error) => error.fmt(f),
+            StartError::Uploads(error) => {
+                write!(f, "could not open the uploads directory: {error}")
+            }
             StartError::Endpoint(error) => error.fmt(f),
             StartError::Network(error) => error.fmt(f),
         }
@@ -273,6 +313,7 @@ impl std::error::Error for StartError {
             StartError::Library(error) => error.source(),
             StartError::Database(error) => error.source(),
             StartError::Blobs(error) => error.source(),
+            StartError::Uploads(error) => Some(error),
             StartError::Endpoint(error) => error.source(),
             StartError::Network(error) => error.source(),
         }

@@ -560,6 +560,281 @@
         ]
       }
     },
+    "/api/uploads": {
+      "post": {
+        "tags": [
+          "uploads"
+        ],
+        "summary": "Starts an upload of `Upload-Length` bytes, with `Upload-Metadata` kept as sent. It\nexpires 24 hours later, until bytes arrive. A length over the library disk's free\nspace is `upload_too_large`.",
+        "operationId": "create_upload",
+        "parameters": [
+          {
+            "name": "Tus-Resumable",
+            "in": "header",
+            "description": "Must be `1.0.0`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Upload-Length",
+            "in": "header",
+            "description": "The upload's length in bytes",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "Upload-Metadata",
+            "in": "header",
+            "description": "Comma-separated `key base64(value)` pairs, kept as sent",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The upload is made; `Location` is its path and `Upload-Expires` when it is deleted if nothing arrives"
+          },
+          "default": {
+            "description": "The request failed; `upload_too_large` when the length exceeds the free space, `unsupported_version` without `Tus-Resumable: 1.0.0`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "edit_items"
+            ]
+          }
+        ]
+      },
+      "options": {
+        "tags": [
+          "uploads"
+        ],
+        "summary": "What the server speaks, for a client to find out before it starts. Needs no credential.",
+        "operationId": "upload_options",
+        "responses": {
+          "204": {
+            "description": "The tus version and extensions the server speaks, in `Tus-Resumable`, `Tus-Version` and `Tus-Extension`"
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/uploads/{id}": {
+      "delete": {
+        "tags": [
+          "uploads"
+        ],
+        "summary": "Deletes the upload and its bytes. Another user's is `not_found`.",
+        "operationId": "terminate_upload",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The upload",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Tus-Resumable",
+            "in": "header",
+            "description": "Must be `1.0.0`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The upload is deleted"
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "edit_items"
+            ]
+          }
+        ]
+      },
+      "head": {
+        "tags": [
+          "uploads"
+        ],
+        "summary": "How much of an upload has arrived: `Upload-Offset`, with its `Upload-Length`,\n`Upload-Metadata` as given and `Upload-Expires`. Another user's upload is `not_found`;\none past its time is `upload_expired`.",
+        "operationId": "upload_state",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The upload",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Tus-Resumable",
+            "in": "header",
+            "description": "Must be `1.0.0`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The upload's state, in `Upload-Offset`, `Upload-Length`, `Upload-Metadata` and `Upload-Expires`"
+          },
+          "default": {
+            "description": "The request failed; `upload_expired` when it is past its time",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "edit_items"
+            ]
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "uploads"
+        ],
+        "summary": "Appends the body to the upload at `Upload-Offset`, which must be where the upload is.\nA body that stops part-way, as when the connection drops, keeps what arrived. A newer\nrequest for the same upload stops this one, then goes on from where it had got to. A\nbody past `Upload-Length` is refused, and nothing past the length is kept. Each\nrequest that brings bytes moves the upload's expiry to 24 hours on.",
+        "operationId": "upload_bytes",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The upload",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Tus-Resumable",
+            "in": "header",
+            "description": "Must be `1.0.0`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Upload-Offset",
+            "in": "header",
+            "description": "The upload's current offset",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "Content-Type",
+            "in": "header",
+            "description": "Must be `application/offset+octet-stream`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The bytes, with no size limit",
+          "content": {
+            "application/offset+octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The bytes are kept; `Upload-Offset` is the new offset and `Upload-Expires` the new expiry"
+          },
+          "default": {
+            "description": "The request failed; `offset_mismatch`, `unsupported_media_type`, `upload_expired`, and `invalid_request` for a body past the length",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "edit_items"
+            ]
+          }
+        ]
+      }
+    },
     "/api/users": {
       "get": {
         "tags": [
@@ -1064,7 +1339,12 @@
           "port_in_use",
           "code_used",
           "code_expired",
-          "not_sharing"
+          "not_sharing",
+          "offset_mismatch",
+          "upload_expired",
+          "upload_too_large",
+          "unsupported_media_type",
+          "unsupported_version"
         ]
       },
       "InviteRequest": {

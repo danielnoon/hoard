@@ -331,6 +331,16 @@ pub enum ErrorCode {
     CodeExpired,
     /// The network listener is closed, so a pairing link would have no address to carry.
     NotSharing,
+    /// An upload's offset is not the one the request names.
+    OffsetMismatch,
+    /// The upload is past its time and is being deleted.
+    UploadExpired,
+    /// The upload is longer than the free space on the library's disk.
+    UploadTooLarge,
+    /// The request's content type is not the one the operation takes.
+    UnsupportedMediaType,
+    /// The request does not name a tus version the server speaks.
+    UnsupportedVersion,
     /// A code this build does not know; a newer server sent it. Never sent by a server,
     /// and left out of the OpenAPI document.
     #[serde(other, skip_serializing)]

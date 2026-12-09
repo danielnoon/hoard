@@ -343,8 +343,8 @@ announced yet (#75).
 
 ## State
 
-Planned.
+Approved by the owner, 2026-12-09.
 
 ## Next step
 
-The owner approves the plan; then the implementer builds it from "Shared names".
+The implementer builds it, starting from "Shared names".

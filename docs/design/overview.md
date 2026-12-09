@@ -102,7 +102,11 @@ Use these words, with these meanings, in code, API, UI and documents.
 | **Trash** | Where deleted items wait until an admin empties it. |
 | **Sensitive** | A flag on an item that hides it unless the user is allowed and has opted in on that device. |
 | **User** | A person, with a role. |
-| **Device** | One paired client installation belonging to a user, holding its own token. |
+| **Role** | Viewer, editor or admin: a bundle of capabilities. |
+| **Capability** | Something an operation requires of whoever asks, such as `view` or `administer`. Operations check capabilities, never roles. |
+| **Owner** | The user the server's own computer is trusted as, over the local socket. Always an admin; cannot be removed. |
+| **Device** | One client installation belonging to a user. A paired device holds its own token; the **local device**, the owner's on the server's own computer, holds none. |
+| **Principal** | Who a request is from: a user on one of their devices, decided once per request. |
 | **Invite** | A single-use code that creates a user and pairs their first device. |
 | **Derivative** | Anything generated from a blob: thumbnails, previews, extracted metadata. Always disposable. |
 | **Job** | A unit of background work on the server. |

@@ -2,7 +2,7 @@
 
 Which library fills which slot, and why. Versions were checked against crates.io,
 Maven and upstream repositories on **2026-12-06**, and those the Android build,
-`hoard-core`, the server skeleton and the database use on **2026-12-08**; re-check
+`hoard-core`, the server skeleton, the database and auth use on **2026-12-08**; re-check
 before adding each one, since this is a record of a decision and not a lock file.
 
 The project is MIT/Apache-2.0. A dependency under GPL or AGPL is not acceptable. LGPL is
@@ -15,13 +15,14 @@ before it is added.
 
 | Slot | Choice | Version seen | Why |
 |---|---|---|---|
-| HTTP framework | axum, tower-http | 0.8.9, 0.7.1 | Built-in event streams and streaming bodies; tower-http serves files with range requests; largest ecosystem. axum is in `hoard-server` since `server-skeleton` (owner's choice, 2026-12-08), without default features: `http1`, `json`, `tokio`, and a slice adds the others it uses. Its router, matchit 0.8.4, is MIT AND BSD-3-Clause, which brought BSD-3-Clause onto the allow-list. tower-http is not added yet |
+| HTTP framework | axum, tower-http | 0.8.9, 0.7.1 | Built-in event streams and streaming bodies; tower-http serves files with range requests; largest ecosystem. axum is in `hoard-server` since `server-skeleton` (owner's choice, 2026-12-08), without default features: `http1`, `json`, `tokio`, and a slice adds the others it uses: `matched-path` since `auth-principals`, for the boundary to know which operation a request is for. Its router, matchit 0.8.4, is MIT AND BSD-3-Clause, which brought BSD-3-Clause onto the allow-list. tower-http is not added yet |
 | OpenAPI | utoipa, utoipa-axum | 6.0.0, 0.3.0 | Generated from the shared types; current with axum 0.8. In use since `server-skeleton` (owner's choice, 2026-12-08). `hoard-api` derives `ToSchema` unconditionally, so the core compiles utoipa too, which costs build time and nothing in the Android library; a feature for it was ruled out below |
 | Async runtime | tokio | 1.54.1 | The core's choice. In `hoard-server` with only the features it uses (owner's choice, 2026-12-08): `rt-multi-thread`, `net`, `signal`, `macros`, and `sync` and `time` for the deadline on stopping; a slice adds the ones it needs |
 | JSON | serde (derive), serde_json | 1.0.228, 1.0.157 | The standard pair; axum and utoipa build on them. serde is held at 1.0.228 because 1.0.229 is yanked (found by cargo-deny's advisories check, 2026-12-08) and 1.0.230 was hours old; owner's choice |
 | Command line | clap (derive) | 4.6.10 | Owner's choice, 2026-12-08: the parser xtask already uses, for `serve`, `openapi` and the commands to come |
 | Logging | tracing, tracing-subscriber (`fmt`, no default features) | 0.1.44, 0.3.23 | Owner's choice, 2026-12-08: spans for following a request or a job through async code later. To standard error |
 | Tests: HTTP client | hyper (`client`, `http1`), hyper-util, http-body-util; dev-dependencies | 1.13.1, 0.1.21, 0.1.5 | Owner's choice, 2026-12-08. Tests speak HTTP over the real socket; all three were already in the tree through axum. All MIT |
+| Tests: in-process requests | tower, a dev-dependency | 0.5.3 | Since `auth-principals` (2026-12-08): tests hand requests from a network peer to the router with `ServiceExt::oneshot`, until `pairing` adds the TCP listener. Already in the tree through axum, with the same features. MIT |
 | SQLite | rusqlite, with its default features and `bundled` | 0.43.0 (SQLite 3.54.1) | Owner's choice, 2026-12-08. Compiles SQLite in, with FTS5, JSON and STRICT tables, so neither its version nor its features depend on the host; direct control; queries are built at runtime, so compile-time-checked macros add little. rusqlite and libsqlite3-sys are MIT, SQLite itself public domain. In `hoard-server` since `database` |
 | Database pool | Own: one writer, a fixed set of read-only readers, run on tokio's blocking threads | | Owner's choice, 2026-12-08 ([decision 0028](../decisions/0028-own-pool-and-migration-runner.md)): the pool crates each require one rusqlite version, and the writer-and-readers shape is narrower than theirs ([server.md](server.md#database-access)) |
 | Migrations | Own runner on `PRAGMA user_version` | | Owner's choice, 2026-12-08 ([decision 0028](../decisions/0028-own-pool-and-migration-runner.md)), over rusqlite_migration, named here on 2026-12-06 |
@@ -33,7 +34,8 @@ before it is added.
 | Video and audio | Spawn ffmpeg and ffprobe | | No licence entanglement; present in the GNOME 51 Flatpak runtime; distro package in a container |
 | Metadata | nom-exif, lofty; kamadak-exif as fallback | 3.8.0, 0.26.0, 0.6.2 | Pure Rust; covers images, MP4/MOV/MKV and audio tags |
 | Uploads | tus protocol, own implementation | | Owner's choice of an open standard. No Rust server or client crate is mature |
-| Hash | blake3 | 1.8.9 | Much faster than SHA-256 on large files; IDs carry the algorithm |
+| Hash | blake3 | 1.8.9 | Much faster than SHA-256 on large files; IDs carry the algorithm. In `hoard-server` since `auth-principals` (owner's choice, 2026-12-08, over sha2 0.11.3), first to hash device tokens: one hash crate for tokens and blobs. CC0-1.0 OR Apache-2.0, taken under Apache-2.0; released 2026-12-01 |
+| Randomness | getrandom | 0.4.4 | Owner's choice, 2026-12-08, for device tokens: reads the operating system's generator and nothing more, over rand 0.10.4 (more than tokens need) and SQLite's `randomblob()` (no cryptographic promise). Already in `Cargo.lock` through proptest and tempfile. MIT OR Apache-2.0; released 2026-12-07 |
 | Query parser | Hand-written, in `hoard-query` | | Small grammar; needs tolerant trees and expected-at-cursor sets. No runtime dependency ([search-and-viewing.md](search-and-viewing.md#grammar)) |
 
 ## Core

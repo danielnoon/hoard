@@ -123,8 +123,13 @@ Owner's answers, 2026-12-08, to be written into the design files in step 9:
 
 ## State
 
-Slice file written; plan awaiting the owner's approval.
+Steps 1 to 9 done and committed: migration 0002, `auth`, `accounts`, `api::boundary`,
+`api::extract`, the nine endpoints, the harness, the design files and decision 0029.
+Unit and integration tests pass (`tests/auth.rs`, 30 tests). Additions found on the way:
+axum's `matched-path` feature (the boundary looks requirements up by matched path),
+serde as a direct dependency (the `Body` and `Params` extractors), triggers that keep the
+owner and the local device in the schema itself.
 
 ## Next step
 
-On approval: step 1, then the migration test-first.
+Run `cargo xtask check`, then the `finish-slice` skill.

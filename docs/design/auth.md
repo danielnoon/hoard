@@ -5,23 +5,39 @@ There are no passwords and, in v1, no sign-in screen.
 
 ## Users and roles
 
-A user is a person with one of three roles. Roles are bundles of capabilities;
-operations check capabilities, never role names.
+A user is a person with one of three roles: viewer, editor or admin. Roles are bundles
+of capabilities; operations check capabilities, never role names. A capability is
+`hoard_api::Capability`; the bundles are `hoard_server::auth::capabilities`.
 
-| Capability | Viewer | Editor | Admin |
-|---|---|---|---|
-| Browse, search, view, play slideshows | yes | yes | yes |
-| Add items; tag; file into collections; edit fields | | yes | yes |
-| Create tags and collections | | yes | yes |
-| Mark triaged; mark sensitive; move to Trash; restore | | yes | yes |
-| Combine and split items; rotate and crop | | yes | yes |
-| Rename, move, merge or delete tags | | | yes |
-| Define custom fields | | | yes |
-| Empty the Trash | | | yes |
-| Export and import | | | yes |
-| Manage users, invites and devices; server settings | | | yes |
+| Capability | Covers | Viewer | Editor | Admin |
+|---|---|---|---|---|
+| `view` | Browse, search, view, play slideshows | yes | yes | yes |
+| `edit_items` | Add items; tag; file into collections; edit fields | | yes | yes |
+| `create_tags_and_collections` | Create tags and collections | | yes | yes |
+| `triage` | Mark triaged; mark sensitive; move to Trash; restore, and so see the Trash | | yes | yes |
+| `reshape` | Combine and split items; rotate and crop | | yes | yes |
+| `manage_tags` | Rename, move, merge or delete tags | | | yes |
+| `define_fields` | Define custom fields | | | yes |
+| `empty_trash` | Empty the Trash | | | yes |
+| `export_import` | Export and import | | | yes |
+| `administer` | Manage users, invites and devices; server settings | | | yes |
+| `own_account` | See who they are; list and revoke their own devices; add a device for themselves; name this device and turn sensitive items on or off for it | yes | yes | yes |
 
-Every user can list and revoke their own devices and add a device for themselves.
+A user's name is unique in the library, ignoring ASCII case; a name of a user or a device
+is trimmed, not empty, at most 64 characters and without control characters. A user's
+id is never given to another, even after they are removed. A role change applies from
+the next request. Removing a user removes their devices with them.
+
+### The owner
+
+The library's **owner** is the user the local socket is trusted as. Migration 0002
+creates them, named "Owner" until renamed, with one device of theirs, the **local
+device** ("This computer"), which holds no token (owner's choice, 2026-12-08, over a
+principal with no user row: attribution and the sensitive switches then need no special
+case; [decision 0029](../decisions/0029-capabilities-declared-as-security-requirements.md)).
+The owner is always an admin and cannot be removed or demoted, and the local device
+cannot be revoked; the API answers `permanent`, and the schema refuses it too. The
+owner can be renamed and granted sensitive items like anyone.
 
 ## Devices and tokens
 
@@ -29,6 +45,45 @@ A **device** is one paired client installation. It belongs to a user and holds a
 token, stored hashed on the server and sent as a bearer credential. Tokens do not expire;
 they are revoked. The server records when each device was last seen. Admins can list and
 revoke any device.
+
+- A token is 32 bytes from the operating system's random-number generator (getrandom),
+  written as 64 lowercase hex characters, and sent as `Authorization: Bearer <token>`.
+  The server keeps only its BLAKE3 hash, in a unique column, and looks the device up by
+  it; a token is as long as its hash and random, so a fast hash is enough. A token is
+  shown once, to the device it is issued to (`pairing` issues them through
+  `accounts::devices::create`). Its `Debug` form never shows it.
+- Revoking a device deletes its row (owner's choice, 2026-12-08), so its token matches
+  nothing and is refused like any wrong one.
+- `last_seen_at` is set by a request when it is more than a minute old, so a request
+  does not cost a write each time; "last seen" is to the minute.
+
+## The boundary
+
+Every request becomes a **principal** at the boundary, the middleware in
+`hoard_server::api::boundary`: the user and the device asking, as the database has them
+at that moment.
+
+- A connection to the local socket is the owner on the local device. The listener says
+  so (`auth::Peer::Local`); a header changes nothing.
+- Any other connection needs a device's token. With none, one that does not read as a
+  token, or one no device holds (a revoked device's included), the answer is 401
+  `unauthenticated` with `WWW-Authenticate: Bearer`. A connection no listener vouched
+  for is treated as one from the network: it fails closed.
+- Each operation declares what it requires in one place, its `#[utoipa::path]`
+  annotation, as its OpenAPI security requirement (owner's choice, 2026-12-08,
+  [decision 0029](../decisions/0029-capabilities-declared-as-security-requirements.md)):
+  `security(("device" = ["<capability>"]))`, exactly one capability, or `security(())`
+  for an operation anyone may call with no credential, such as `server-info`. The
+  boundary reads the requirements from the same route list that builds the router and
+  the document, so what is enforced is what is documented. An operation that declares
+  neither, or names no capability this build knows, is refused for everyone with
+  `internal` and logged, and a unit test fails naming it.
+- A principal whose role lacks the capability gets 403 `forbidden`. Credentials are
+  checked before the request's body is read.
+- A handler that needs to know who asks takes `auth::Principal` as an argument. A public
+  operation has none.
+
+How a slice adds an endpoint: [server.md](server.md#adding-an-endpoint).
 
 ## Pairing
 
@@ -46,7 +101,8 @@ Pairing codes are single-use, short-lived, and consumed atomically.
 ## Local trust and bootstrap
 
 - The desktop app on the server's own machine connects over a local socket and is
-  trusted as the library's owner (an admin) without pairing.
+  trusted as the library's [owner](#the-owner) (an admin) on the local device, without
+  pairing.
   The trust rests on the operating system: the socket is created readable and writable
   by the server's own user only, before it accepts a connection
   ([server.md](server.md#listening)), so only that user's processes can connect.
@@ -59,11 +115,35 @@ Pairing codes are single-use, short-lived, and consumed atomically.
 
 Two switches, both must be on:
 
-1. An admin grants a user the right to see sensitive items.
-2. That user turns them on for a particular device. Off by default.
+1. An admin grants a user the right to see sensitive items (`sensitive_granted`, through
+   `PATCH /api/users/{id}`).
+2. That user turns them on for a particular device (`shows_sensitive`, through
+   `PATCH /api/me/device`, from that device). Off by default, the owner's local device
+   included.
 
-The filter is applied by the server to every response, including media bytes and
-thumbnails.
+`Principal::sees_sensitive` is both together, and `GET /api/me` reports it. The filter
+is applied by the server to every response, including media bytes and thumbnails; the
+slices that serve items (`item-model`, `items-api`, `derivatives`) apply it.
+
+## The API
+
+Lists of users and devices are returned whole, not paginated: they are bounded by the
+number of people (owner's choice, 2026-12-08). Times are integer milliseconds since the
+epoch ([server.md](server.md#http-api)).
+
+| Operation | Requires | Does |
+|---|---|---|
+| `GET /api/me` | `own_account` | The user, this device, the role's capabilities and `sees_sensitive`, so that a client leaves out what the user may not do |
+| `PATCH /api/me/device` | `own_account` | Renames this device; turns sensitive items on or off for it |
+| `GET /api/devices` | `own_account` | The user's own devices, the local one first |
+| `DELETE /api/devices/{id}` | `own_account` | Revokes one of the user's own devices, this one included; another user's is `not_found` |
+| `GET /api/users` | `administer` | Every user, the owner first |
+| `PATCH /api/users/{id}` | `administer` | Renames a user, changes their role, grants or withdraws sensitive items; all or nothing |
+| `DELETE /api/users/{id}` | `administer` | Removes a user and their devices |
+| `GET /api/users/{id}/devices` | `administer` | A user's devices |
+| `DELETE /api/users/{id}/devices/{device}` | `administer` | Revokes any user's device |
+
+Users are created by invite, which is `pairing`'s, as is adding a device.
 
 ## Network
 

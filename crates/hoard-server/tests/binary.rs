@@ -10,18 +10,50 @@ use support::{Scratch, TestServer};
 
 const BINARY: &str = env!("CARGO_BIN_EXE_hoard-server");
 
-fn serve(args: &[&std::ffi::OsStr]) -> Child {
-    Command::new(BINARY)
-        .arg("serve")
-        .args(args)
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap()
+/// A running `hoard-server serve`, killed if a test ends without stopping it.
+struct Running(Option<Child>);
+
+impl Running {
+    fn child(&mut self) -> &mut Child {
+        self.0.as_mut().unwrap()
+    }
+
+    /// Sends `signal` (as `kill` names it) and waits for the server to exit.
+    fn stop_with(mut self, signal: &str) -> Output {
+        let child = self.0.take().unwrap();
+        let status = Command::new("kill")
+            .args([&format!("-{signal}"), &child.id().to_string()])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        child.wait_with_output().unwrap()
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        if let Some(child) = &mut self.0 {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+fn serve(args: &[&std::ffi::OsStr]) -> Running {
+    Running(Some(
+        Command::new(BINARY)
+            .arg("serve")
+            .args(args)
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    ))
 }
 
 /// Waits until the socket at `socket` accepts connections, as the app will.
-fn wait_until_listening(child: &mut Child, socket: &Path) {
+fn wait_until_listening(running: &mut Running, socket: &Path) {
+    let child = running.child();
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         if std::os::unix::net::UnixStream::connect(socket).is_ok() {
@@ -38,13 +70,8 @@ fn wait_until_listening(child: &mut Child, socket: &Path) {
     }
 }
 
-fn terminate(child: Child) -> Output {
-    let status = Command::new("kill")
-        .args(["-TERM", &child.id().to_string()])
-        .status()
-        .unwrap();
-    assert!(status.success());
-    child.wait_with_output().unwrap()
+fn terminate(running: Running) -> Output {
+    running.stop_with("TERM")
 }
 
 #[tokio::test]
@@ -64,6 +91,36 @@ async fn serves_a_new_library_and_stops_cleanly_on_sigterm() {
     assert!(output.status.success(), "{}: {log}", output.status);
     assert!(!socket.exists(), "the socket outlived the server");
     assert!(log.contains(&socket.display().to_string()), "{log}");
+}
+
+#[tokio::test]
+async fn sigint_stops_it_cleanly_too() {
+    let scratch = Scratch::new();
+    let library = scratch.path().join("library");
+    let socket = library.join("server.sock");
+    let mut child = serve(&["--library".as_ref(), library.as_ref()]);
+    wait_until_listening(&mut child, &socket);
+    let output = child.stop_with("INT");
+    assert!(output.status.success(), "{}", output.status);
+    assert!(!socket.exists());
+}
+
+#[tokio::test]
+async fn a_killed_server_is_replaced_by_the_next_start() {
+    let scratch = Scratch::new();
+    let library = scratch.path().join("library");
+    let socket = library.join("server.sock");
+    let mut first = serve(&["--library".as_ref(), library.as_ref()]);
+    wait_until_listening(&mut first, &socket);
+    let output = first.stop_with("KILL");
+    assert!(!output.status.success());
+    assert!(socket.exists(), "a killed server leaves its socket behind");
+
+    let mut second = serve(&["--library".as_ref(), library.as_ref()]);
+    wait_until_listening(&mut second, &socket);
+    let reply = support::request(&socket, hyper::Method::GET, "/api/server-info").await;
+    assert_eq!(reply.status, 200);
+    assert!(terminate(second).status.success());
 }
 
 #[tokio::test]

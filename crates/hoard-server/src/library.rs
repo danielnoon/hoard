@@ -6,7 +6,7 @@
 use std::fmt;
 use std::fs::{self, DirBuilder, File, TryLockError};
 use std::io;
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 /// The lock file's name inside the library directory.
@@ -44,6 +44,8 @@ impl Library {
             .create(true)
             .truncate(false)
             .write(true)
+            // Anyone who could open the file could hold its lock and keep the server out.
+            .mode(0o600)
             .open(&lock_path)
             .map_err(|source| LibraryError::Open {
                 path: lock_path.clone(),
@@ -134,6 +136,15 @@ mod tests {
         fs::set_permissions(scratch.path(), fs::Permissions::from_mode(0o750)).unwrap();
         Library::open(scratch.path()).unwrap();
         assert_eq!(mode(scratch.path()), 0o750);
+    }
+
+    #[test]
+    fn the_lock_file_is_for_this_user_only() {
+        // Anyone who can open the lock file can hold its lock and keep the server out.
+        let scratch = Scratch::new();
+        fs::set_permissions(scratch.path(), fs::Permissions::from_mode(0o755)).unwrap();
+        Library::open(scratch.path()).unwrap();
+        assert_eq!(mode(&scratch.path().join("server.lock")), 0o600);
     }
 
     #[test]

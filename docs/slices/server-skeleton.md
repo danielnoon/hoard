@@ -109,7 +109,7 @@ All by the owner through the question tool, 2026-12-08.
 | The local channel is a Unix socket behind a seam; Windows would implement the same module as a named pipe. Not `interprocess`, not loopback TCP with a token | server.md, auth.md |
 | The socket is `<library>/server.sock`, mode 0600, with `--socket <path>` to override | server.md |
 | Windows support for the server is filed as an issue with no milestone, and server.md names the seam | issue, server.md |
-| axum 0.8.9 (features `http1`, `json`, `tokio`, `query`); BSD-3-Clause joins the allow-list for its router, matchit | dependencies.md, deny.toml |
+| axum 0.8.9 (features `http1`, `json`, `tokio`; `query`, also proposed, waits for the first endpoint that reads a query); BSD-3-Clause joins the allow-list for its router, matchit | dependencies.md, deny.toml |
 | utoipa 6.0.0 and utoipa-axum 0.3.0; `hoard-api` derives `ToSchema` unconditionally, no feature | dependencies.md, server.md |
 | tokio 1.54.1 in the server with narrow features (`rt-multi-thread`, `net`, `signal`, `macros`); later slices add what they use | dependencies.md |
 | clap (derive) for the server's command line | dependencies.md |

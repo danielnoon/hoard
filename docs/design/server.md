@@ -8,7 +8,7 @@ a slice adds to it: [building on the server](#building-on-the-server).
 
 | Command | Does |
 |---|---|
-| `hoard-server serve --library <dir> [--socket <path>]` | Opens the library, creating the directory if it is missing, and serves it on the [local socket](#listening) until SIGTERM or SIGINT. Then it finishes the requests in progress, removes the socket and exits with status 0. A library already in use, or a socket it cannot create, is an error on standard error and a non-zero exit |
+| `hoard-server serve --library <dir> [--socket <path>]` | Opens the library, creating the directory if it is missing, and serves it on the [local socket](#listening) until SIGTERM or SIGINT. Then it stops accepting connections, gives the requests in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, removes the socket, releases the library and exits with status 0. A library already in use, or a socket it cannot create, is an error on standard error and a non-zero exit |
 | `hoard-server openapi` | Prints the API's [OpenAPI document](#openapi-document) |
 
 The log goes to standard error, one line per event, which the app that supervises the
@@ -241,7 +241,7 @@ several times slower.
   ([decision 0014](../decisions/0014-grid-fetched-by-position.md)). Other lists
   use cursor pagination.
 - Edits are operations (add this tag, remove that one), never whole-object replacement.
-- `GET /api/server-info` returns `{"api_version": 1, "server_version": "0.1.0"}`.
+- `GET /api/server-info` returns `{"api_version": 1, "server_version": "0.0.0"}`.
   `api_version` is `hoard_api::API_VERSION`, one integer raised only by a change that
   breaks existing clients; an addition does not raise it. A client built for version N
   that meets a server reporting more than N says to update the app, and one reporting
@@ -275,9 +275,17 @@ Every response whose status is not a success has a JSON body of one shape,
 | `method_not_allowed` | 405 | The path exists but not with this method; the `Allow` header lists the methods it takes |
 | `internal` | 500 | The server failed in a way the request could not have caused |
 
-Requests no route takes get this shape too. A request body or query that does not parse
-does not yet: no endpoint takes input. The first slice whose endpoint does adds a code
-for it and turns axum's extractor rejections into this shape.
+Requests no route takes get this shape too. What does not, yet:
+
+- A request body or query that does not parse: no endpoint takes input. The first slice
+  whose endpoint does adds a code for it and turns axum's extractor rejections into this
+  shape.
+- A request that is not valid HTTP: hyper answers 400 with an empty body before any
+  route sees it.
+- A handler that panics: the connection closes with no response. Nothing produces
+  `internal` yet. The first handler that can fail inside the server adds the conversion
+  into `ApiFailure` with code `internal`, logging the cause, and a layer that turns a
+  panic into the same response (tower-http's, when a slice adds tower-http).
 
 ### OpenAPI document
 
@@ -332,8 +340,10 @@ form one item.
   server's user only (mode 0600) before it accepts a connection, which is what lets the
   server trust whoever connects as the library's owner ([auth.md](auth.md)). A socket
   file left by a server that was killed is replaced at the next start; a socket something
-  still answers on, or a file that is not a socket, is left alone and is an error. A Unix
-  socket path is at most 107 bytes; a longer one fails and names `--socket`.
+  still answers on, or a file that is not a socket, is left alone and is an error. That
+  replacement is safe because the library's lock is held; a `--socket` path outside the
+  library has no lock of its own, so two servers must never be given the same one. A
+  Unix socket path is at most 107 bytes; a longer one fails and names `--socket`.
 - The local socket sits behind a seam: `hoard-server`'s `local_endpoint` module is the
   only code that knows it is a Unix socket. Windows support for the server may be wanted
   later (issue #33); there that module would be a named pipe, named from the library's
@@ -415,7 +425,9 @@ async fn server_info_reports_the_api_version() {
 
 `TestServer::start` opens a fresh scratch library, serves it inside the test's runtime
 and returns once the socket accepts connections; `get` and `request` send one request
-over the socket with hyper's client. Tests of the binary itself (`tests/binary.rs`) start
+with an empty body over the socket with hyper's client. The first endpoint that takes a
+body extends them. Dropping a `TestServer` aborts its server without waiting; a test
+that needs the server's files closed calls `stop()`. Tests of the binary itself (`tests/binary.rs`) start
 `hoard-server serve`, wait until its socket accepts a connection, as the app will, and
 stop it with SIGTERM. Unit tests that need a directory use the `Scratch` type in
 `src/scratch.rs`, which keeps paths short enough for a socket.

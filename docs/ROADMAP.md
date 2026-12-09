@@ -64,7 +64,7 @@ else changes in this list.
 - [x] `design-interaction-model` (large): the interaction model both apps share is
   approved: every area of v1 and how the user moves between them, laid out coarsely;
   in detail, the flows M2 builds; and the format of the mockups and where they are kept.
-- [ ] `design-gnome` (extra large; after `design-interaction-model`): the basic GNOME
+- [x] `design-gnome` (extra large; after `design-interaction-model`): the basic GNOME
   app's screens and flows are approved, with mockups, search and Share with Other
   Devices among them
   ([decision 0024](decisions/0024-gnome-m2-gains-search-and-sharing.md)). Takes issue
@@ -157,8 +157,9 @@ else changes in this list.
   `vm-upload-queue`.
 - [ ] `vm-shell` (medium; after `collections`, `core-events`): what is true of the
   whole library: its name, what the user's role can do, the Inbox's count, the
-  top-level collections, and the connection's state; and the per-device store for what
-  is kept between uses.
+  top-level collections, and the connection's state; the command that makes a
+  collection ([decision 0031](decisions/0031-gnome-design-changes-three-points.md));
+  and the per-device store for what is kept between uses.
 - [ ] `vm-library` (large; after `vm-shell`, `core-query-editing`, `search-execution`,
   `media-serving`): a grid: its place, a search with its scope, the order, the
   children, ranges loaded with the visible ones first, the last good result kept while
@@ -172,7 +173,9 @@ else changes in this list.
   collections, fields and files.
 - [ ] `vm-upload-queue` (medium; after `core-uploads`, `core-events`): the upload
   list: files and folders accepted with their collection and options, each file's
-  state, the whole's progress, cancel and retry.
+  state, the whole's progress, cancel and retry. It keeps nothing on disk: an upload is
+  not resumed after the app was quit
+  ([interaction.md](design/interaction.md#the-upload-list-gnome-m2)).
 - [ ] `vm-libraries` (medium; after `core-api-client`, `pairing`): the paired libraries
   and the active one; pairing, with a look at the code before it is used; sharing the
   bundled library and making an add-a-device code.
@@ -208,8 +211,11 @@ Each app is built to its approved design from M1. No GNOME slice starts before
 - GNOME: the Flatpak and its CI build
   ([decision 0009](decisions/0009-flatpak-built-in-ci.md)); supervise the bundled
   server, browse the grid, search by text, view images, video and audio, add files,
-  share with other devices and add one
-  ([decision 0024](decisions/0024-gnome-m2-gains-search-and-sharing.md)).
+  make a collection
+  ([decision 0031](decisions/0031-gnome-design-changes-three-points.md)), share with
+  other devices and add one
+  ([decision 0024](decisions/0024-gnome-m2-gains-search-and-sharing.md)). Built to
+  [gnome-screens.md](design/gnome-screens.md).
 - Android: pair with a server, browse, search, view.
 
 ## M3: GNOME complete

@@ -5,6 +5,9 @@ GNOME Human Interface Guidelines. Application ID `dev.beaw.Hoard`.
 Its text comes from the `strings` module, generated from the strings catalog
 ([strings.md](strings.md)).
 
+This file is the engineering. What a person sees, screen by screen, is in
+[gnome-screens.md](gnome-screens.md).
+
 ## Packaging
 
 One Flatpak contains the app and the `hoard-server` binary. Nothing is installed on the
@@ -18,13 +21,25 @@ The user never manages the server.
 
 - Opening the app makes sure the server is running.
 - When background running is allowed, closing the window hides the app. The app process
-  stays alive without a window and supervises the server as its child.
+  stays alive without a window and supervises the server as its child. Allowed means
+  both that the system grants it ([below](#background-permission)) and that the app's
+  own Run in Background preference is on, as it is in a new install
+  ([gnome-screens.md](gnome-screens.md#preferences)). With the preference off the app
+  behaves as if the system had refused: closing the window stops the server and quits.
 - While windowless, the app appears in GNOME's Background Apps list. Its close button
   activates the app's `quit` action, so the app must export one; it stops the server
   cleanly and exits. Without that action the Shell falls back to killing the instance.
 - Reopening the app reattaches to the running instance.
-- An optional setting starts the app windowless at login.
+- An optional setting starts the app windowless at login. It needs Run in Background:
+  turning Run in Background off turns it off too, and the app asks the portal again
+  with `autostart` off so that no entry is left behind.
 - Server status is also shown in the app's preferences.
+- While windowless, the app sets one line of status through the Background portal
+  (`SetStatus`), which Background Apps shows under its name
+  ([gnome-screens.md](gnome-screens.md#background-and-quitting)).
+- If the server exits unexpectedly the app starts it again, up to three times in a
+  row, before it says the library stopped
+  ([gnome-screens.md](gnome-screens.md#starting)).
 
 The server must remain a child of the process Flatpak launched. A detached server would
 keep running but be invisible to Background Apps and unstoppable from it. See
@@ -74,7 +89,7 @@ permission while the app runs, and starting windowless at login.
 ## Connecting
 
 - The app talks to its bundled server over a local socket and is trusted as owner.
-- "Share with Other Devices" opens the server to the network and shows the pairing QR
+- "Share With Other Devices" opens the server to the network and shows the pairing QR
   ([interaction.md](interaction.md#sharing-and-adding-a-device)).
 - The app can also pair with other servers; the bundled library is the first entry in
   its server list.
@@ -115,9 +130,11 @@ when scrolling fast, and HiDPI was not measured
   asks the model for items. Not `GtkMultiSelection`, which fetches and keeps every
   item whose selection changes
   ([decision 0015](../decisions/0015-grid-own-selection-model.md)). Rubber-band
-  selection is on.
-- **Columns.** `max-columns` is kept at what fits: the grid's width divided by the
-  tile width, recomputed on resize. GTK keeps `max-columns × 32` tile widgets alive
+  selection is on. That is M3's grid. M2 has no selection, and its grid gets a model
+  that selects nothing ([gnome-screens.md](gnome-screens.md#pointer)).
+- **Columns.** `max-columns` is kept at what fits, recomputed on resize: the fewest
+  columns that keep a tile at or under the chosen size
+  ([gnome-screens.md](gnome-screens.md#tiles)). GTK keeps `max-columns × 32` tile widgets alive
   however many fit on screen (`GTK_GRID_VIEW_MAX_VISIBLE_ROWS` is 30, plus a row above
   and below; `gtkgridview.c`, GTK 4.24.1). With the default of 7 a wide window gets 7
   stretched columns; a generous value wastes widgets: at 64, 2,050 widgets instead of
@@ -134,7 +151,7 @@ when scrolling fast, and HiDPI was not measured
   or 6 are on screen. Served in no particular order, the visible tiles filled in
   0.5–1.9 s while all bound tiles took 1.9 s.
 - **Texture size.** 256 px textures for grid tiles; 512 px only where tiles are drawn
-  larger than 256 device pixels (large tiles, or HiDPI). Decoded textures are kept only
+  larger than 256 device pixels (extra large tiles, or HiDPI). Decoded textures are kept only
   near the view, with the cache bounded by bytes rather than count.
 
 Tooltips on tiles added no frames over budget.
@@ -197,10 +214,16 @@ items.
 
 ## Adding media
 
-File chooser, dropping files or folders onto the window, and pasting from the clipboard.
-All three start uploading at once. "Add with Options" opens a dialog first, for tags and
-collections up front and "add as one item"
-([interaction.md](interaction.md#adding-files)).
+A file chooser and a folder chooser (the portal opens for one or the other, never
+both), dropping files or folders onto the window, and pasting from the clipboard. All
+start uploading at once. "Add With Options" opens a dialog first, which gathers the
+files and folders itself and takes tags and collections up front, and from M3 "add as
+one item" ([interaction.md](interaction.md#adding-files),
+[gnome-screens.md](gnome-screens.md#adding)).
+
+Nothing unfinished is kept when the app quits; no upload is resumed afterwards. Files
+that arrive by a drop or a paste are readable through the file-transfer portal only
+for the session, so they could not be resumed in any case.
 
 ## Scope
 

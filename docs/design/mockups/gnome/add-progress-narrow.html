@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: uploads in progress, in a narrow window</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.over { position: absolute; left: 0; top: 0; bottom: 0; width: 260px; z-index: 10; box-shadow: 0 0 0 1px var(--border), 6px 0 22px rgba(0,0,0,.25); border-radius: 15px 0 0 15px; }
+.ring { width: 16px; height: 16px; border-radius: 50%; background: conic-gradient(var(--accent-bg) 58%, var(--fill-hover) 0); -webkit-mask: radial-gradient(circle, transparent 4.5px, #000 5px); mask: radial-gradient(circle, transparent 4.5px, #000 5px); }
+.arow.s { min-height: 40px; padding: 6px 12px; }
+.tip { position: absolute; z-index: 31; background: rgba(0,0,0,.8); color: #fff; font-size: 13px; border-radius: 8px; padding: 5px 10px; white-space: nowrap; }
+.seg { display: flex; padding: 3px; background: var(--fill); border-radius: 9px; font-weight: 700; font-size: 13.5px; white-space: nowrap; }
+.seg span { padding: 4px 12px; border-radius: 7px; color: var(--dim); }
+.seg span.on { background: var(--card-bg); color: var(--fg); box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+.win.dark .seg span.on { background: rgba(255,255,255,.16); }
+.line { display: flex; align-items: center; height: 44px; gap: 8px; white-space: nowrap; }
+.dim { color: var(--dim); }
+.note { background: #2e2e32; color: #fff; border-radius: 14px; padding: 12px 14px; width: 380px; font: 14px/1.35 "Adwaita Sans", Inter, sans-serif; box-shadow: 0 6px 22px rgba(0,0,0,.35); }
+.keys { display: grid; grid-template-columns: 1fr auto; gap: 9px 16px; padding: 12px; }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="53">
+<div class="stage">
+<div class="mock" style="display:flex;flex-direction:row;gap:26px;padding:6px;overflow:visible;align-items:flex-start"><div class="panel"><p class="cap">520 px wide: the sidebar is hidden, so its line is too</p><div class="win sm" style="width:520px;height:480px"><div class="content"><div class="headerbar"><span class="btn"><i data-i="sidebar"></i></span><span class="btn split"><i data-i="plus"></i><i class="arrow" data-i="down"></i></span><span class="btn active"><span class="ring"></span></span><div class="entry" style="flex:1;max-width:440px;margin:0 auto"><i data-i="search"></i><span class="placeholder">Search</span></div><span class="btn"><i data-i="sort"></i></span><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="body" style="padding:14px 18px"><div class="grid" style="--cols:3;--gap:12px" data-tiles="6" data-seed="7" data-loading="0-1"></div><div class="popover" style="left:20px;top:4px;width:400px;padding:10px"><div style="display:flex;align-items:center;padding:2px 4px 8px"><b style="flex:1">Adding 12 Files</b><span class="btn raised text" style="height:30px;font-weight:400">Cancel All</span></div><div class="boxed"><div class="arow" style="min-height:44px;padding:6px 10px"><div class="tile" style="width:30px;border-radius:6px;flex:none"><div class="ph" style="--h:327;width:100%;height:100%"></div></div><span class="t" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">hands-ref-07.png<small>Added</small></span><i data-i="check" style="color:var(--accent)"></i></div><div class="arow" style="min-height:44px;padding:6px 10px"><div class="tile" style="width:30px;border-radius:6px;flex:none"><div class="ph" style="--h:168;width:100%;height:100%"></div></div><span class="t" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">timelapse-inking.mp4<small>86 of 131 MB</small></span><div class="spinner small"></div><span class="btn" style="height:28px;min-width:28px;padding:0"><i data-i="close" style="width:12px;height:12px"></i></span></div><div class="arow" style="min-height:44px;padding:6px 10px"><div class="tile" style="width:30px;border-radius:6px;flex:none"><div class="ph" style="--h:322;width:100%;height:100%"></div></div><span class="t" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">hands-ref-11.png<small>Waiting</small></span><span class="btn" style="height:28px;min-width:28px;padding:0"><i data-i="close" style="width:12px;height:12px"></i></span></div></div></div></div></div></div></div><b class="co" style="left:146px;top:20px">1</b><b class="co" style="left:300px;top:100px">2</b></div>
+</div>
+<ol class="notes">
+  <li>While the sidebar is hidden and files are being added, a button with a small progress ring appears beside the add button. It leaves when the sidebar's line would, and stays, marked, while a failure has not been looked at.</li>
+  <li>A click opens the same list the sidebar's line opens.</li>
+</ol>
+</body>
+</html>

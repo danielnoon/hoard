@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: the two dialogs in a narrow window</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.line { display: flex; align-items: center; height: 44px; gap: 8px; white-space: nowrap; }
+.dim { color: var(--dim); }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--window-bg); border-radius: 15px 15px 0 0; box-shadow: 0 0 0 1px var(--border), 0 -6px 22px rgba(0,0,0,.25); display: flex; flex-direction: column; }
+.sheet::before { content: ""; position: absolute; left: 50%; top: 6px; width: 36px; height: 4px; margin-left: -18px; border-radius: 99px; background: var(--fill-hover); }
+.shade { position: absolute; inset: 0; background: rgba(0,0,0,.32); }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="57">
+<div class="stage">
+<div class="mock" style="display:flex;gap:30px;padding:6px;overflow:visible;align-items:flex-start"><div class="panel"><p class="cap">Add With Options, 360 px wide</p><div class="win sm" style="width:360px;height:680px"><div class="content"><div class="headerbar"><span class="btn"><i data-i="sidebar"></i></span><span class="btn split"><i data-i="plus"></i><i data-i="down" class="arrow"></i></span><span class="title">All</span><span class="btn"><i data-i="search"></i></span><span class="btn"><i data-i="sort"></i></span><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="body" style="padding:12px"><div class="grid" style="--cols:2;--gap:12px" data-tiles="6" data-seed="2"></div></div></div><div class="shade"></div><div class="sheet" style="height:470px"><div class="headerbar" style="background:none;margin-top:8px"><span class="btn text" style="font-weight:400">Cancel</span><span class="title">Add With Options</span><span class="btn suggested">Add</span></div><div class="dbody" style="padding:6px 16px 16px;display:flex;flex-direction:column;gap:14px"><div class="boxed"><div class="arow" style="min-height:60px"><span class="t">12 files<small>148 MB</small></span><span class="btn raised text" style="height:30px;font-weight:400">Files…</span><span class="btn raised text" style="height:30px;font-weight:400">Folder…</span></div></div><div class="group"><h5>Tags</h5><div class="boxed" style="padding:9px;min-height:44px"><div class="chips"><span class="chip"><i data-i="tag"></i>hands<i data-i="close"></i></span></div></div></div><div class="group"><h5>Collections</h5><div class="boxed" style="padding:9px;min-height:44px"><div class="chips"><span class="chip"><i data-i="collection"></i>Reference › Anatomy<i data-i="close"></i></span><span class="chip" style="padding:0 7px"><i data-i="plus"></i></span></div></div></div><div class="dim" style="font-size:12.5px;text-align:center">New items arrive in the Inbox</div></div></div></div></div><div class="panel"><p class="cap">Share With Other Devices, 360 px wide</p><div class="win sm" style="width:360px;height:680px"><div class="content"><div class="headerbar"><span class="btn"><i data-i="sidebar"></i></span><span class="btn split"><i data-i="plus"></i><i data-i="down" class="arrow"></i></span><span class="title">All</span><span class="btn"><i data-i="search"></i></span><span class="btn"><i data-i="sort"></i></span><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="body" style="padding:12px"><div class="grid" style="--cols:2;--gap:12px" data-tiles="6" data-seed="2"></div></div></div><div class="shade"></div><div class="sheet" style="height:610px"><div class="headerbar" style="background:none;margin-top:8px"><span class="btn" style="visibility:hidden"></span><span class="title">Share With Other Devices</span><span class="btn"><i data-i="close"></i></span></div><div class="dbody" style="padding:6px 16px 16px;display:flex;flex-direction:column;gap:14px;overflow:hidden"><div class="boxed"><div class="arow"><span class="t">Share on the Network<small>Other devices can reach this library while Hoard is running</small></span><span class="switch on"></span></div><div class="arow prop"><span class="t"><small>Address</small><b>100.101.12.7:4673</b></span><span class="btn"><i data-i="copy"></i></span></div></div><div class="group"><h5>Add a Device</h5><p>Scan this with Hoard on the device. It becomes one of your devices.</p><div class="boxed" style="padding:14px;display:flex;flex-direction:column;align-items:center;gap:10px"><div style="width:190px;height:190px;background:#fff;border-radius:10px;display:grid;place-items:center"><i data-i="qr" style="width:166px;height:166px;color:#000"></i></div><span class="dim" style="font-size:13px">Works once, for the next 10 minutes</span><div style="display:flex;gap:8px"><span class="btn raised text" style="height:30px;font-weight:400">Copy Link</span><span class="btn raised text" style="height:30px;font-weight:400">New Code</span></div></div></div></div></div></div></div><b class="co" style="left:150px;top:226px">1</b><b class="co" style="left:420px;top:110px">2</b></div>
+</div>
+<ol class="notes">
+  <li>In a window at most 450 px wide, or 360 px high, an <code>AdwDialog</code> is a sheet from the bottom. Add With Options keeps its rows, without the thumbnails of what was gathered; the sheet scrolls if they do not fit.</li>
+  <li>Share With Other Devices as a sheet. The QR code keeps its size, since a phone has to read it; the sheet scrolls to the buttons under it when the window is short.</li>
+</ol>
+</body>
+</html>

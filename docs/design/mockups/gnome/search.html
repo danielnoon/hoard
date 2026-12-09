@@ -5,59 +5,35 @@
 <title>GNOME: search results</title>
 <link rel="stylesheet" href="../shared/mock.css">
 <link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.over { position: absolute; left: 0; top: 0; bottom: 0; width: 260px; z-index: 10; box-shadow: 0 0 0 1px var(--border), 6px 0 22px rgba(0,0,0,.25); border-radius: 15px 0 0 15px; }
+.ring { width: 16px; height: 16px; border-radius: 50%; background: conic-gradient(var(--accent-bg) 58%, var(--fill-hover) 0); -webkit-mask: radial-gradient(circle, transparent 4.5px, #000 5px); mask: radial-gradient(circle, transparent 4.5px, #000 5px); }
+.arow.s { min-height: 40px; padding: 6px 12px; }
+.tip { position: absolute; z-index: 31; background: rgba(0,0,0,.8); color: #fff; font-size: 13px; border-radius: 8px; padding: 5px 10px; white-space: nowrap; }
+.seg { display: flex; padding: 3px; background: var(--fill); border-radius: 9px; font-weight: 700; font-size: 13.5px; white-space: nowrap; }
+.seg span { padding: 4px 12px; border-radius: 7px; color: var(--dim); }
+.seg span.on { background: var(--card-bg); color: var(--fg); box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+.win.dark .seg span.on { background: rgba(255,255,255,.16); }
+.line { display: flex; align-items: center; height: 44px; gap: 8px; white-space: nowrap; }
+.dim { color: var(--dim); }
+.note { background: #2e2e32; color: #fff; border-radius: 14px; padding: 12px 14px; width: 380px; font: 14px/1.35 "Adwaita Sans", Inter, sans-serif; box-shadow: 0 6px 22px rgba(0,0,0,.35); }
+.keys { display: grid; grid-template-columns: 1fr auto; gap: 9px 16px; padding: 12px; }
+</style>
 <script src="../shared/mock.js" defer></script>
 </head>
 <body data-order="30">
 <div class="stage">
-<div class="mock win" style="width:1200px;height:760px">
-  <div class="sidebar">
-    <div class="headerbar">
-      <span class="title">Hoard</span>
-      <span class="btn"><i data-i="menu"></i></span>
-    </div>
-    <div class="side-list">
-      <div class="srow"><i data-i="library"></i><span class="label">All</span></div>
-      <div class="srow"><i data-i="inbox"></i><span class="label">Inbox</span><span class="pillcount">128</span></div>
-      <div class="srow"><i data-i="tag"></i><span class="label">Tags</span></div>
-      <div class="srow"><i data-i="trash"></i><span class="label">Trash</span></div>
-      <h6>Collections</h6>
-      <div class="srow selected"><i data-i="collection"></i><span class="label">Reference</span></div>
-      <div class="srow"><i data-i="collection"></i><span class="label">Wallpapers</span></div>
-      <div class="srow"><i data-i="collection"></i><span class="label">Memes</span></div>
-      <div class="srow"><i data-i="collection"></i><span class="label">Clips</span></div>
-      <div class="srow"><i data-i="smart"></i><span class="label">Untagged videos</span></div>
-      <div class="srow"><i data-i="smart"></i><span class="label">Added this month</span></div>
-    </div>
-  </div>
-
-  <div class="content">
-    <div class="headerbar">
-      <span class="btn split"><i data-i="plus"></i><i data-i="down" class="arrow"></i></span>
-      <div class="center" style="gap:6px"><div class="entry" style="width:440px"><i data-i="search"></i><span>cat -sketch rating:&gt;=4</span><span class="grow"></span><i data-i="close"></i></div><div style="display:flex;background:var(--fill);border-radius:9px;padding:3px;gap:2px;font-weight:700;font-size:13.5px"><span style="padding:4px 10px;border-radius:7px;background:var(--card-bg);box-shadow:0 1px 2px rgba(0,0,0,.18)">Anatomy</span><span style="padding:4px 10px;color:var(--dim)">Everywhere</span></div></div>
-      <span class="btn"><i data-i="sort"></i></span>
-      <div class="winctl"><b><i data-i="close"></i></b></div>
-    </div>
-
-    <div class="body" style="padding:6px 18px 18px">
-      <div style="display:flex;align-items:center;height:44px;gap:8px">
-        <span style="font-weight:700">38 results</span><span style="color:var(--dim)">in Reference › Anatomy</span>
-        <span style="flex:1"></span>
-        <span style="color:var(--dim)">Newest first</span>
-      </div>
-      <div class="grid" style="--cols:6" data-tiles="24" data-seed="6"></div>
-    </div>
-  </div>
-  <b class="co" style="left:520px;top:36px">1</b>
-  <b class="co" style="left:880px;top:36px">2</b>
-  <b class="co" style="left:560px;top:92px">3</b>
-  <b class="co" style="left:1115px;top:36px">4</b>
-</div>
+<div class="mock win" style="width:1200px;height:760px"><div class="sidebar"><div class="headerbar"><span class="title">Hoard</span><span class="btn"><i data-i="menu"></i></span></div><div class="side-list"><div class="srow"><i data-i="library"></i><span class="label">All</span></div><div class="srow"><i data-i="inbox"></i><span class="label">Inbox</span><span class="pillcount">128</span></div><div class="srow"><i data-i="tag"></i><span class="label">Tags</span></div><h6>Collections<span class="spacer"></span><i data-i="plus" style="width:14px;height:14px;margin-right:-6px"></i></h6><div class="srow selected"><i data-i="collection"></i><span class="label">Reference</span></div><div class="srow"><i data-i="collection"></i><span class="label">Wallpapers</span></div><div class="srow"><i data-i="collection"></i><span class="label">Memes</span></div><div class="srow"><i data-i="collection"></i><span class="label">Clips</span></div><div class="srow"><i data-i="smart"></i><span class="label">Untagged videos</span></div><div class="srow"><i data-i="smart"></i><span class="label">Added this month</span></div></div></div><div class="content"><div class="headerbar"><span class="btn split"><i data-i="plus"></i><i class="arrow" data-i="down"></i></span><div class="center" style="gap:6px"><div class="entry" style="width:440px"><i data-i="search"></i><span>cat -sketch rating:&gt;=4</span><span class="grow"></span><i data-i="close"></i></div><div class="seg"><span class="on">Anatomy</span><span class="">Everywhere</span></div></div><span class="btn"><i data-i="sort"></i></span><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="body" style="padding:6px 18px 18px"><div class="line"><b>38 results</b><span class="dim">in Reference › Anatomy</span><span style="flex:1"></span><span class="dim">Newest first</span></div><div class="grid" style="--cols:5;--gap:12px" data-tiles="15" data-seed="6"></div></div></div><b class="co" style="left:470px;top:36px">1</b><b class="co" style="left:968px;top:36px">2</b><b class="co" style="left:620px;top:230px">3</b><b class="co" style="left:400px;top:92px">4</b><b class="co" style="left:1150px;top:92px">5</b></div>
 </div>
 <ol class="notes">
   <li>The query, as text. It stays here while its results are shown and can be edited at any time. Escape or the clear button ends the search and returns to the place it started from.</li>
-  <li>Scope, shown when the search started inside a place: that place and everything beneath it, or the whole library (Ctrl+F and Ctrl+Shift+F).</li>
+  <li>Scope, shown when the search started inside a place: that place and everything beneath it, or the whole library (Ctrl+F and Shift+Ctrl+F).</li>
   <li>A search result is always a flat grid: no folder tiles.</li>
-  <li>Sort order, chosen in the view options, outside the query; the line above the grid says which is in force.</li>
+  <li>The line above the grid takes the path bar's place: how many results, and where they were looked for.</li>
+  <li>The order in force. It is chosen in the view options, outside the query.</li>
 </ol>
 </body>
 </html>

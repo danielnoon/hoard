@@ -16,6 +16,7 @@ Read only the area you are working on.
 | [auth.md](auth.md) | Users, devices, pairing, roles, network exposure |
 | [core.md](core.md) | The shared Rust core, bindings, platform seams |
 | [strings.md](strings.md) | The strings catalog, the files generated from it, editing copy |
+| [gnome-screens.md](gnome-screens.md) | Any screen of the GNOME app: the widget of each part, the layout from 360 px to an ultrawide monitor, keys, states, icons and starting copy, for everything M2 builds |
 | [gnome.md](gnome.md) | The GNOME app: Flatpak packaging, the bundled server's lifetime, the grid, images and playback, what was measured on the owner's desktop |
 | [android.md](android.md) | The Android app: building the core into it, 16 KB pages, the HTTP trait in Kotlin, network permissions, what was observed on the owner's phone |
 | [dependencies.md](dependencies.md) | Which library fills which slot, why, and what was ruled out |
@@ -32,7 +33,8 @@ confirmed; sections marked **Open** have no answer yet.
 designed in design slices, whose output is a written interaction model with rendered
 mockups of the key screens, approved by the owner
 ([decision 0016](../decisions/0016-app-design-before-app-code.md)). The model both apps
-share is [interaction.md](interaction.md), approved on 2026-12-08; the mockups' format
+share is [interaction.md](interaction.md), approved on 2026-12-08; the GNOME app's
+screens are [gnome-screens.md](gnome-screens.md), approved on 2026-12-08; the mockups' format
 is [decision 0023](../decisions/0023-mockups-are-html-rendered-to-png.md). A platform adapter
 that draws no screen is not held by that gate
 ([decision 0019](../decisions/0019-adapters-without-a-screen-are-not-gated.md)). The
@@ -48,8 +50,8 @@ design slices and by no other slice.
 
 | Question | Where it blocks |
 |---|---|
-| Each app's M2 screens and flows at the level a slice builds from: widgets, exact layout, narrow GNOME windows and wide Android ones | `design-gnome` and `design-android`, and through them every M2 slice of each app ([interaction.md](interaction.md), [decision 0016](../decisions/0016-app-design-before-app-code.md)) |
-| Whether an upload interrupted by quitting the app resumes when it is next opened | `vm-upload-queue` ([interaction.md](interaction.md#the-upload-list-gnome-m2)) |
+| The Android app's M2 screens and flows at the level a slice builds from: widgets, exact layout, wide windows | `design-android`, and through it every M2 slice of the Android app ([interaction.md](interaction.md), [decision 0016](../decisions/0016-app-design-before-app-code.md)) |
+| What the GNOME screens leave to be found with the real widgets, and the grid measurements of issue #18 | The M2 slice that builds each screen ([gnome-screens.md](gnome-screens.md#left-to-the-slices-that-build-it)) |
 | The form of a pairing link that Android can hand to the app, and how a code is read before it is used | `pairing` ([interaction.md](interaction.md#what-this-asks-of-other-slices), [auth.md](auth.md#pairing)) |
 | How folder tiles sit among a grid's positions and its total count; how a grid that is reloaded, or read after the library changed, keeps what is on screen in place | `items-api`, which sets the shape of a grid's response ([search-and-viewing.md](search-and-viewing.md#browsing), [interaction.md](interaction.md#what-this-asks-of-other-slices)) |
 | The page-and-version structure, to be confirmed; the exact built-in field list | `item-model` ([data-model.md](data-model.md#items-and-their-files), [fields](data-model.md#fields)) |

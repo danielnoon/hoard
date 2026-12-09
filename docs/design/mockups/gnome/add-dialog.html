@@ -5,69 +5,37 @@
 <title>GNOME: adding with options</title>
 <link rel="stylesheet" href="../shared/mock.css">
 <link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.over { position: absolute; left: 0; top: 0; bottom: 0; width: 260px; z-index: 10; box-shadow: 0 0 0 1px var(--border), 6px 0 22px rgba(0,0,0,.25); border-radius: 15px 0 0 15px; }
+.ring { width: 16px; height: 16px; border-radius: 50%; background: conic-gradient(var(--accent-bg) 58%, var(--fill-hover) 0); -webkit-mask: radial-gradient(circle, transparent 4.5px, #000 5px); mask: radial-gradient(circle, transparent 4.5px, #000 5px); }
+.arow.s { min-height: 40px; padding: 6px 12px; }
+.tip { position: absolute; z-index: 31; background: rgba(0,0,0,.8); color: #fff; font-size: 13px; border-radius: 8px; padding: 5px 10px; white-space: nowrap; }
+.seg { display: flex; padding: 3px; background: var(--fill); border-radius: 9px; font-weight: 700; font-size: 13.5px; white-space: nowrap; }
+.seg span { padding: 4px 12px; border-radius: 7px; color: var(--dim); }
+.seg span.on { background: var(--card-bg); color: var(--fg); box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+.win.dark .seg span.on { background: rgba(255,255,255,.16); }
+.line { display: flex; align-items: center; height: 44px; gap: 8px; white-space: nowrap; }
+.dim { color: var(--dim); }
+.note { background: #2e2e32; color: #fff; border-radius: 14px; padding: 12px 14px; width: 380px; font: 14px/1.35 "Adwaita Sans", Inter, sans-serif; box-shadow: 0 6px 22px rgba(0,0,0,.35); }
+.keys { display: grid; grid-template-columns: 1fr auto; gap: 9px 16px; padding: 12px; }
+</style>
 <script src="../shared/mock.js" defer></script>
 </head>
 <body data-order="51">
 <div class="stage">
-<div class="mock win" style="width:1200px;height:760px">
-  <div class="sidebar">
-    <div class="headerbar">
-      <span class="title">Hoard</span>
-      <span class="btn"><i data-i="menu"></i></span>
-    </div>
-    <div class="side-list">
-      <div class="srow"><i data-i="library"></i><span class="label">All</span></div>
-      <div class="srow"><i data-i="inbox"></i><span class="label">Inbox</span><span class="pillcount">128</span></div>
-      <div class="srow"><i data-i="tag"></i><span class="label">Tags</span></div>
-      <div class="srow"><i data-i="trash"></i><span class="label">Trash</span></div>
-      <h6>Collections</h6>
-      <div class="srow selected"><i data-i="collection"></i><span class="label">Reference</span></div>
-      <div class="srow"><i data-i="collection"></i><span class="label">Wallpapers</span></div>
-      <div class="srow"><i data-i="collection"></i><span class="label">Memes</span></div>
-      <div class="srow"><i data-i="collection"></i><span class="label">Clips</span></div>
-      <div class="srow"><i data-i="smart"></i><span class="label">Untagged videos</span></div>
-      <div class="srow"><i data-i="smart"></i><span class="label">Added this month</span></div>
-    </div>
-  </div>
-
-  <div class="content">
-    <div class="headerbar">
-      <span class="btn split"><i data-i="plus"></i><i data-i="down" class="arrow"></i></span>
-      <div class="center" style="gap:6px"><div class="entry" style="width:440px"><i data-i="search"></i><span class="placeholder">Search</span></div></div>
-      <span class="btn"><i data-i="sort"></i></span>
-      <div class="winctl"><b><i data-i="close"></i></b></div>
-    </div>
-<div class="body" style="padding:18px"><div class="grid" style="--cols:6" data-tiles="30" data-seed="2"></div></div></div>
-  <div class="scrim"><div class="dialog" style="width:500px">
-    <div class="headerbar"><span class="btn text" style="font-weight:400">Cancel</span><span class="title">Add 12 Files</span><span class="btn suggested">Add</span></div>
-    <div class="dbody">
-      <div style="display:flex;align-items:center;gap:8px">
-        <div class="grid" style="--cols:5;--gap:6px;width:250px" data-tiles="5" data-seed="8"></div>
-        <span style="color:var(--dim);margin-left:8px">and 7 more<br>148 MB</span>
-      </div>
-      <div class="group"><h5>Tags</h5>
-        <div class="boxed" style="padding:9px"><div class="chips"><span class="chip"><i data-i="tag"></i>hands<i data-i="close"></i></span><span class="chip"><i data-i="tag"></i>sketch<i data-i="close"></i></span><span style="padding:3px 2px">ink</span><span class="entry" style="background:none;padding:0;height:26px"><span class="caret" style="margin-left:-6px"></span></span></div></div>
-      </div>
-      <div class="group"><h5>Collections</h5>
-        <div class="boxed" style="padding:9px"><div class="chips"><span class="chip"><i data-i="collection"></i>Reference › Anatomy<i data-i="close"></i></span></div></div>
-      </div>
-      <div class="boxed"><div class="arow"><span class="t">Add as One Item<small>The files become the pages of a single item, in this order</small></span><span class="switch"></span></div></div>
-      <div style="color:var(--dim);font-size:12.5px;text-align:center;margin-top:-6px">New items arrive in the Inbox.</div>
-    </div>
-  </div></div>
-  <b class="co" style="left:330px;top:150px">1</b>
-  <b class="co" style="left:828px;top:150px">2</b>
-  <b class="co" style="left:828px;top:312px">3</b>
-  <b class="co" style="left:828px;top:404px">4</b>
-  <b class="co" style="left:828px;top:482px">5</b>
-</div>
+<div class="mock" style="display:flex;flex-direction:row;gap:26px;padding:6px;overflow:visible;align-items:flex-start"><div class="panel"><p class="cap">As it opens</p><div class="win sm" style="width:460px;flex-direction:column"><div class="headerbar"><span class="btn text" style="font-weight:400">Cancel</span><span class="title">Add With Options</span><span class="btn suggested" disabled>Add</span></div><div class="dbody" style="padding:6px 20px 20px;display:flex;flex-direction:column;gap:16px"><div class="boxed"><div class="arow" style="min-height:64px"><i data-i="upload" style="width:28px;height:28px;opacity:.5"></i><span class="t">No Files Chosen<small>Choose them, or drop or paste them here</small></span><span class="btn raised text" style="height:30px;font-weight:400">Files…</span><span class="btn raised text" style="height:30px;font-weight:400">Folder…</span></div></div><div class="group"><h5>Tags</h5><div class="boxed" style="padding:9px;min-height:44px"><div class="chips"><span class="dim" style="padding:3px 2px">Add tags</span></div></div></div><div class="group"><h5>Collections</h5><div class="boxed" style="padding:9px;min-height:44px"><div class="chips"><span class="chip"><i data-i="collection"></i>Reference › Anatomy<i data-i="close"></i></span><span class="chip" style="padding:0 7px"><i data-i="plus"></i></span></div></div></div><div class="dim" style="font-size:12.5px;text-align:center;margin-top:-4px">New items arrive in the Inbox</div></div></div></div><div class="panel"><p class="cap">Files chosen, a tag being typed</p><div class="win sm" style="width:460px;flex-direction:column"><div class="headerbar"><span class="btn text" style="font-weight:400">Cancel</span><span class="title">Add With Options</span><span class="btn suggested">Add</span></div><div class="dbody" style="padding:6px 20px 20px;display:flex;flex-direction:column;gap:16px"><div class="boxed"><div class="arow" style="min-height:64px"><div class="grid" style="--cols:3;--gap:4px;width:112px;flex:none" data-tiles="3" data-seed="8"></div><span class="t">12 files<small>148 MB</small></span><span class="btn raised text" style="height:30px;font-weight:400">Files…</span><span class="btn raised text" style="height:30px;font-weight:400">Folder…</span></div></div><div class="group" style="position:relative"><h5>Tags</h5><div class="boxed" style="padding:9px;min-height:44px"><div class="chips"><span class="chip"><i data-i="tag"></i>hands<i data-i="close"></i></span><span class="chip"><i data-i="tag"></i>ink wash<i data-i="plus"></i><i data-i="close"></i></span><span style="padding:3px 2px">gestur</span><span class="entry" style="background:none;padding:0;height:26px"><span class="caret" style="margin-left:-6px"></span></span></div></div><div style="position:absolute;left:0;right:0;top:76px"><div class="popover" style="left:0;top:0;width:100%"><div class="menu-item hover"><i data-i="tag"></i><span><b>gestur</b>e drawing</span><span class="accel">64</span></div><div class="menu-sep"></div><div class="menu-item"><i data-i="plus"></i><span>New tag “gestur”</span></div></div></div></div><div class="group"><h5>Collections</h5><div class="boxed" style="padding:9px;min-height:44px"><div class="chips"><span class="chip"><i data-i="collection"></i>Reference › Anatomy<i data-i="close"></i></span><span class="chip" style="padding:0 7px"><i data-i="plus"></i></span></div></div></div><div class="dim" style="font-size:12.5px;text-align:center;margin-top:-4px">New items arrive in the Inbox</div></div></div></div><div class="panel"><p class="cap">The plus in Collections</p><div class="win" style="background:none;box-shadow:none"><div class="popover" style="position:static;width:300px"><div class="entry" style="margin-bottom:6px"><i data-i="search"></i><span class="placeholder">Search collections</span></div><div class="menu-item"><i data-i="down" style="width:12px;height:12px;opacity:.6"></i><i data-i="collection"></i>Reference</div><div class="menu-item hover" style="padding-left:38px"><i data-i="right" style="width:12px;height:12px;opacity:.6"></i><i data-i="collection"></i>Anatomy<span style="margin-left:auto"><i data-i="check"></i></span></div><div class="menu-item" style="padding-left:60px"><i data-i="collection"></i>Animals</div><div class="menu-item"><i data-i="right" style="width:12px;height:12px;opacity:.6"></i><i data-i="collection"></i>Wallpapers</div><div class="menu-item" style="padding-left:32px"><i data-i="collection"></i>Memes</div><div class="menu-item" style="padding-left:32px"><i data-i="collection"></i>Clips</div></div></div></div><b class="co" style="left:340px;top:94px">1</b><b class="co" style="left:372px;top:44px">2</b><b class="co" style="left:506px;top:92px">3</b><b class="co" style="left:900px;top:200px">4</b><b class="co" style="left:880px;top:316px">5</b><b class="co" style="left:900px;top:420px">6</b><b class="co" style="left:1230px;top:100px">7</b></div>
 </div>
 <ol class="notes">
-  <li>Reached only on request: the add button's arrow, Add with Options, then the file chooser. Cancel (Escape) adds nothing.</li>
-  <li>Add (Enter) starts the uploads and closes the dialog at once; nothing here waits for them.</li>
-  <li>Tags for every file added, with the same completion as search. A name that does not exist yet is created.</li>
-  <li>Collections to file them into. When the dialog is opened inside a regular collection, that collection is already here.</li>
-  <li>Arrives in M3, with the viewer that can page through such an item. Shown only for more than one file. Off, each file becomes its own item.</li>
+  <li>Add With Options opens this dialog, an <code>AdwDialog</code>. Files… and Folder… open the system's chooser; files and folders can also be dropped or pasted onto the dialog. Each adds to what is already gathered.</li>
+  <li>Add is unavailable until there is something to add. Then Add (Ctrl+Return) starts the uploads and closes the dialog at once; nothing here waits for them. Cancel (Escape) adds nothing.</li>
+  <li>What has been gathered: the first few as thumbnails, how many, how much. A click lists them on a second page of the dialog, each with a button that takes it out again.</li>
+  <li>Tags for every file added, with the same completion as search.</li>
+  <li>A name no tag has yet is offered as a new tag; Enter takes it. Its chip carries a plus until Add makes the tag, so cancelling makes nothing.</li>
+  <li>Collections to file the items into. Opened while a regular collection is shown, that collection is already here.</li>
+  <li>The plus opens the collection tree, loaded as it is opened, with a field that narrows it by name. Smart collections are not listed: nothing can be filed into one.</li>
 </ol>
 </body>
 </html>

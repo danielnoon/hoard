@@ -53,35 +53,85 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <h2 id="gnome">GNOME</h2>
 <section><h3>GNOME: the library window, All<small>gnome/library.html</small></h3>
 <div class="pic"><img src="gnome/library.png" alt="GNOME: the library window, All" loading="lazy"></div>
-<ol><li>Places that every library has: All (everything not in the Trash), Inbox (with its count), Tags, Trash. The Trash arrives in M3, with the action that fills it.</li>
+<ol><li>Places that every library has: All (everything not in the Trash), Inbox with its count, Tags. The Trash joins them in M3, with the action that fills it.</li>
   <li>The library's top-level collections. Regular and smart ones differ by icon. What is inside a collection is reached in the content area, not here.</li>
-  <li>Main menu: Share with Other Devices, Preferences, Keyboard Shortcuts, About Hoard.</li>
-  <li>Add files: a click opens the file chooser and what is picked goes straight in. The arrow opens a short menu with Add with Options.</li>
-  <li>Search, always visible. Typing anywhere in the grid starts a search.</li>
+  <li>Main menu: Share With Other Devices, Preferences, Keyboard Shortcuts, About Hoard.</li>
+  <li>Add files: a click opens the file chooser and what is picked goes straight in. The arrow opens the add menu.</li>
+  <li>Search, always visible at this width. Typing anywhere in the grid starts a search.</li>
   <li>View options: sort order and tile size. The app uses the stock icon <code>view-sort-descending-symbolic</code>.</li>
   <li>A picture is shown whole inside its square, as far as twice as wide as it is tall or the other way round; a longer one is cut to that from its middle. A badge on a tile says what is not a still image: a video's or a sound's length, a page count, an animation.</li>
-  <li>A click opens the item. The gaps between tiles are wide enough to start a rubber band in.</li></ol>
+  <li>A click opens the item. Medium tiles, at most 192 px: five across in the default window. The gaps are 12 px, wide enough to start M3's rubber band in.</li>
+  <li>A plus on the Collections heading makes a top-level collection.</li></ol>
+</section>
+<section><h3>GNOME: a narrow window<small>gnome/narrow.html</small></h3>
+<div class="pic"><img src="gnome/narrow.png" alt="GNOME: a narrow window" loading="lazy"></div>
+<ol><li>Below about 700 px the sidebar leaves and a button at the start of the header bar brings it back (also F9). The place shown stays where it was.</li>
+  <li>Shown, the sidebar lies over the grid, as in Files. Choosing a place, a click on the grid or Escape puts it away. The main menu is still in its header.</li>
+  <li>Below about 500 px the header shows the place's name in place of the search entry.</li>
+  <li>A search button takes the entry's place. Ctrl+F and typing in the grid still start a search.</li>
+  <li>Tiles keep to their size: three medium tiles across at 620 px, two at 360 px.</li></ol>
+</section>
+<section><h3>GNOME: a maximised window on a 3440 px monitor<small>gnome/wide.html</small></h3>
+<div class="pic"><img src="gnome/wide.png" alt="GNOME: a maximised window on a 3440 px monitor" loading="lazy"></div>
+<ol><li>The grid fills the window. Tiles keep their size and columns are added: sixteen medium tiles across here; twelve large or eight extra large would fit.</li>
+  <li>The sidebar stops growing at 280 px.</li>
+  <li>The search entry stays 440 px wide, in the middle of the header.</li></ol>
+</section>
+<section><h3>GNOME: the four tile sizes, in a 1600 px window<small>gnome/tile-sizes.html</small></h3>
+<div class="pic"><img src="gnome/tile-sizes.png" alt="GNOME: the four tile sizes, in a 1600 px window" loading="lazy"></div>
+<ol><li>Each size is the most a tile may measure. The grid fits as few columns as keep tiles at or under it, so tiles grow with the window until they reach their size; then a column is added and they are a little smaller again. Tiles never stretch past their size.</li>
+  <li>Small, medium and large tiles are drawn from the 256 px thumbnail. Extra large tiles are drawn from the 512 px one, which the grid spike measured as costing frames in a very fast scroll.</li></ol>
+</section>
+<section><h3>GNOME: starting, the first start, and a server that is not running<small>gnome/start-states.html</small></h3>
+<div class="pic"><img src="gnome/start-states.png" alt="GNOME: starting, the first start, and a server that is not running" loading="lazy"></div>
+<ol><li>The window opens at once with its sidebar and header. If the bundled server needs more than a second, the content says so; the add button and search wait, unavailable.</li>
+  <li>An empty library says how files get in. There is no welcome screen and nothing to set up. The sidebar keeps its Collections heading and plus with no collection under it.</li>
+  <li>The server could not be started: the reason in a sentence, Try Again, and Copy Details, which copies the server's last lines of output for a bug report.</li>
+  <li>The server stopped while the app ran. The app starts it again by itself up to three times; after that this page stays until Start Again. Over a grid already on screen, a banner says the same and the grid stays.</li></ol>
 </section>
 <section><h3>GNOME: inside a collection<small>gnome/collection.html</small></h3>
 <div class="pic"><img src="gnome/collection.png" alt="GNOME: inside a collection" loading="lazy"></div>
 <ol><li>The sidebar keeps the top-level collection selected while the content goes deeper.</li>
-  <li>The path to this place. Each part is a button; the parent is one click or Alt+Up away. Back and forward (Alt+Left, Alt+Right) walk the places visited.</li>
+  <li>The path to this place. Each part is a button; the parent is one click or Alt+Up away. Back and forward (Alt+Left, Alt+Right, the mouse's side buttons) walk the places visited.</li>
   <li>What is inside comes first, as folder tiles: child collections, regular or smart. Tags work the same way: a tag opens to its child tags, then the items that carry it.</li>
   <li>Then the items directly in this collection, in its own order.</li>
-  <li>When the library changes while this grid is scrolled down, nothing moves; this appears instead, and a click reloads the place and goes to the top. Scrolled to the top, new items simply appear.</li></ol>
+  <li>When the library changes while this grid is scrolled down, nothing moves; this appears instead, and a click reloads the place and goes to the top. Scrolled to the top, new items simply appear.</li>
+  <li>How much is here: child collections and the items directly in this one.</li></ol>
+</section>
+<section><h3>GNOME: a tile&#x27;s focus, tooltip and menu<small>gnome/tile-menu.html</small></h3>
+<div class="pic"><img src="gnome/tile-menu.png" alt="GNOME: a tile&#x27;s focus, tooltip and menu" loading="lazy"></div>
+<ol><li>Keyboard focus is a ring around the tile. Arrow keys, Home, End, Page Up and Page Down move it; Return opens. A pointer never shows it: there is no hover highlight to mistake for a selection.</li>
+  <li>The menu on a tile: right-click, Shift+F10 or the Menu key; a long press on a touch screen. Open, Details (opens the item with the details pane shown), Copy, Open in Another App. A folder tile's menu has Open alone. M3 adds its actions here.</li>
+  <li>Resting the pointer on a tile shows its title, or its file name when it has none; on a folder tile, its name.</li></ol>
 </section>
 <section><h3>GNOME: search results<small>gnome/search.html</small></h3>
 <div class="pic"><img src="gnome/search.png" alt="GNOME: search results" loading="lazy"></div>
 <ol><li>The query, as text. It stays here while its results are shown and can be edited at any time. Escape or the clear button ends the search and returns to the place it started from.</li>
-  <li>Scope, shown when the search started inside a place: that place and everything beneath it, or the whole library (Ctrl+F and Ctrl+Shift+F).</li>
+  <li>Scope, shown when the search started inside a place: that place and everything beneath it, or the whole library (Ctrl+F and Shift+Ctrl+F).</li>
   <li>A search result is always a flat grid: no folder tiles.</li>
-  <li>Sort order, chosen in the view options, outside the query; the line above the grid says which is in force.</li></ol>
+  <li>The line above the grid takes the path bar's place: how many results, and where they were looked for.</li>
+  <li>The order in force. It is chosen in the view options, outside the query.</li></ol>
 </section>
 <section><h3>GNOME: typing a search<small>gnome/search-typing.html</small></h3>
 <div class="pic"><img src="gnome/search-typing.png" alt="GNOME: typing a search" loading="lazy"></div>
 <ol><li>Ctrl+F, or simply typing while the grid has focus, puts the cursor here.</li>
-  <li>Suggestions for the word at the cursor: tags by name or alias, and field names where one fits. Up and Down choose, Tab completes.</li>
-  <li>The grid follows the query as it is typed, after a short pause, and keeps the last result while the query is incomplete or wrong. A mistake is underlined in the entry with its reason beneath; nothing pops up.</li></ol>
+  <li>Suggestions for the word at the cursor: tags by name or alias, and field names where one fits. Up and Down choose, Tab completes, Escape puts the list away.</li>
+  <li>The grid follows the query as it is typed, after a short pause, and keeps the last result while the query is incomplete or wrong.</li>
+  <li>The list hangs from the entry: it starts at the entry's start edge and is exactly as wide, at every window size, because it is anchored to the entry and not placed by the window.</li></ol>
+</section>
+<section><h3>GNOME: a mistake in the query<small>gnome/search-mistake.html</small></h3>
+<div class="pic"><img src="gnome/search-mistake.png" alt="GNOME: a mistake in the query" loading="lazy"></div>
+<ol><li>The wrong part is underlined in the entry.</li>
+  <li>The line above the grid gives the reason in place of the count, for as long as the query is wrong. Nothing pops up and nothing covers the grid.</li>
+  <li>The last good result stays, dimmed. An unfinished query (a quote not closed, a key with no value yet) is waited for the same way, without the line: it is not a mistake yet.</li></ol>
+</section>
+<section><h3>GNOME: search in a narrow window<small>gnome/search-narrow.html</small></h3>
+<div class="pic"><img src="gnome/search-narrow.png" alt="GNOME: search in a narrow window" loading="lazy"></div>
+<ol><li>Between about 500 and 700 px the entry stays in the header and the scope switch moves to the start of the line above the grid.</li>
+  <li>Below about 500 px the header's search button, Ctrl+F or typing opens a search bar (<code>GtkSearchBar</code>) under the header. The button stays pressed while the bar is open.</li>
+  <li>The bar holds the same entry at the full width of the window.</li>
+  <li>The scope switch sits under the entry, when the search started inside a place. Escape or the search button ends the search and closes the bar.</li>
+  <li>Suggestions hang from the entry here too, as wide as the entry.</li></ol>
 </section>
 <section><h3>GNOME: the grid when there is nothing, or trouble<small>gnome/grid-states.html</small></h3>
 <div class="pic"><img src="gnome/grid-states.png" alt="GNOME: the grid when there is nothing, or trouble" loading="lazy"></div>
@@ -89,14 +139,31 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
   <li>Loading a place: the grid takes its size from the item count as soon as that is known, and shows empty tiles. A spinner appears only if the count itself takes more than a second.</li>
   <li>Tiles fill in as thumbnails arrive, the ones on screen first. Scrolling or jumping anywhere shows empty tiles at once and fills them the same way.</li>
   <li>A search with no matches. Inside a place, it offers the whole library.</li>
-  <li>An empty collection, tag, Inbox or Trash says so in its own words.</li>
-  <li>The bundled server stopped and could not be restarted by itself. For a library on another machine this reads "Can't Reach" with Try Again. If the connection drops while a grid is shown, the grid stays, with a banner across its top until it is back.</li></ol>
+  <li>An empty collection says how files get into it. The Inbox, a tag and a smart collection have words of their own, in the second picture.</li>
+  <li>The bundled server stopped and could not be restarted by itself. For a library on another machine this reads "Can't Reach" with Try Again. Copy Details copies the server's last lines of output for a report. If it stops while a grid is shown, the grid stays, with a banner across its top.</li></ol>
+</section>
+<section><h3>GNOME: more of the grid&#x27;s states<small>gnome/grid-states-more.html</small></h3>
+<div class="pic"><img src="gnome/grid-states-more.png" alt="GNOME: more of the grid&#x27;s states" loading="lazy"></div>
+<ol><li>Counting the items of a place is taking more than a second. Until the count is known there is nothing to size a grid from, so a spinner stands alone.</li>
+  <li>The bundled server stopped while a grid was shown. The grid stays, a banner says what is happening, and the app starts the server again by itself. After the third failure the banner gains a Start Again button.</li>
+  <li>A place that could not be loaded, with the reason. Try Again is there when trying again can help.</li>
+  <li>An empty Inbox.</li>
+  <li>A smart collection whose search matches nothing.</li>
+  <li>A tag that no item carries.</li>
+  <li>The top level of Tags in a library with no tags.</li>
+  <li>An empty library for a role that cannot add: no add button, and no invitation to add.</li></ol>
 </section>
 <section><h3>GNOME: view options<small>gnome/view-options.html</small></h3>
 <div class="pic"><img src="gnome/view-options.png" alt="GNOME: view options" loading="lazy"></div>
-<ol><li>Sort field. The list is the sortable fields; these are examples until the item model fixes them. A regular collection adds "Collection order" and starts on it.</li>
-  <li>Direction, worded for the field chosen. Random has "Shuffle again" here.</li>
-  <li>Tile size, three steps (Ctrl+Plus, Ctrl+Minus). The choice of sort belongs to the place; tile size belongs to the window.</li></ol>
+<ol><li>Sort field. The list is what this place can be sorted by; these are examples until the item model fixes them. A regular collection adds Collection Order and starts on it.</li>
+  <li>Direction, worded for the field chosen. Random has Shuffle Again here.</li>
+  <li>Tile size, four steps: small, medium, large, extra large (Ctrl+Plus, Ctrl+Minus). The sort belongs to the place; tile size belongs to the app, on this computer.</li></ol>
+</section>
+<section><h3>GNOME: a long path, and view options for two orders<small>gnome/path-and-order.html</small></h3>
+<div class="pic"><img src="gnome/path-and-order.png" alt="GNOME: a long path, and view options for two orders" loading="lazy"></div>
+<ol><li>When the path is wider than its room, its first parts fold into one button that opens them as a menu. The place shown and its parent always stay.</li>
+  <li>A regular collection can be shown in its own order, and starts on it. That order has no direction, so the direction items are absent.</li>
+  <li>Random has Shuffle Again where the direction would be.</li></ol>
 </section>
 <section><h3>GNOME: viewing an image<small>gnome/viewer-image.html</small></h3>
 <div class="pic"><img src="gnome/viewer-image.png" alt="GNOME: viewing an image" loading="lazy"></div>
@@ -104,8 +171,8 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
   <li>The item's title, or its file name when it has none, and its position in the place or search it was opened from.</li>
   <li>Details: a side pane with the item's fields, tags and files (F9).</li>
   <li>Item menu. In M2 it holds little: Copy, Open the original in another app, Fullscreen.</li>
-  <li>Previous and next, through the whole result (Left and Right arrows). The controls and the header fade away while the pointer rests and return when it moves.</li>
-  <li>Fullscreen (F11) and zoom. Ctrl+scroll or pinch zooms at the pointer, dragging pans, double-click switches between fit and full size.</li></ol>
+  <li>Previous and next, through the whole grid the item was opened from (Page Up and Page Down, and on a picture also Left and Right). The controls and the header fade away after three seconds of stillness and return when the pointer moves.</li>
+  <li>Zoom out, the zoom level, zoom in, and fullscreen (F11). A click on the level fits the picture to the window again. Ctrl+scroll or pinch zooms at the pointer, dragging pans, a double-click switches between fit and full size.</li></ol>
 </section>
 <section><h3>GNOME: the viewer with details open<small>gnome/viewer-details.html</small></h3>
 <div class="pic"><img src="gnome/viewer-details.png" alt="GNOME: the viewer with details open" loading="lazy"></div>
@@ -131,46 +198,129 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <section><h3>GNOME: the viewer while loading, or when it cannot show an item<small>gnome/viewer-states.html</small></h3>
 <div class="pic"><img src="gnome/viewer-states.png" alt="GNOME: the viewer while loading, or when it cannot show an item" loading="lazy"></div>
 <ol><li>Opening: the grid's thumbnail is shown at once, enlarged, and the full picture or the first video frame replaces it. A spinner appears over it only after a second of waiting.</li>
-  <li>A file this computer cannot decode. The viewer says which format, and offers the original to another app. Previous and next still work. A file of no first-class kind shows its icon, name and size here the same way.</li>
-  <li>A file that failed to load. An item that was deleted elsewhere while open says so and offers the next one.</li></ol>
+  <li>A file this computer cannot decode. The viewer says which format, and offers the original to another app. Previous and next still work. </li>
+  <li>A file that failed to load. </li></ol>
+</section>
+<section><h3>GNOME: more of the viewer&#x27;s states, and two of its popovers<small>gnome/viewer-more.html</small></h3>
+<div class="pic"><img src="gnome/viewer-more.png" alt="GNOME: more of the viewer&#x27;s states, and two of its popovers" loading="lazy"></div>
+<ol><li>A file of no kind the viewer shows: its icon, its name, its kind and size, and the way to another app. Previous and next still work.</li>
+  <li>An item deleted from another device while it was open. The button goes to the next item, or back to the grid when there is none.</li>
+  <li>Volume: a popover with a mute toggle and a slider. Up, Down and M do the same from the keyboard. This frame and the next are cut from a wide window, where the bar holds every control.</li>
+  <li>Subtitles, when the item has any: Off, then each track by its language or name.</li></ol>
+</section>
+<section><h3>GNOME: the viewer in a narrow window<small>gnome/viewer-narrow.html</small></h3>
+<div class="pic"><img src="gnome/viewer-narrow.png" alt="GNOME: the viewer in a narrow window" loading="lazy"></div>
+<ol><li>Below about 700 px the details are a sheet over the lower part of the viewer (<code>AdwBottomSheet</code>), with the same contents as the side pane. It is dragged down, or closed with F9, Escape or the details button.</li>
+  <li>The picture shrinks into what is left above the sheet, so both stay in view. Previous and next still work with the sheet open.</li>
+  <li>Below about 500 px the control bar spans the window and keeps play, the seek bar and fullscreen.</li>
+  <li>Volume and subtitles move into the playback menu at this width. Up, Down and M still change the volume.</li></ol>
+</section>
+<section><h3>GNOME: the viewer&#x27;s two menus<small>gnome/viewer-menus.html</small></h3>
+<div class="pic"><img src="gnome/viewer-menus.png" alt="GNOME: the viewer&#x27;s two menus" loading="lazy"></div>
+<ol><li>Speed, for this item only: the next item plays at normal speed.</li>
+  <li>Audio Track, shown when the file has more than one. In a narrow window Subtitles and Volume are sections of this menu too.</li>
+  <li>Repeat, off at first and remembered. Off, a video or a sound stops at its end, on its last frame; on, it starts again.</li>
+  <li>The item menu in M2: Copy (the picture itself for an image, the file for anything else), Open in Another App, Fullscreen. M3 adds its actions here.</li></ol>
 </section>
 <section><h3>GNOME: the add button<small>gnome/add-menu.html</small></h3>
 <div class="pic"><img src="gnome/add-menu.png" alt="GNOME: the add button" loading="lazy"></div>
 <ol><li>A click on the plus opens the file chooser; what is picked starts uploading at once.</li>
-  <li>The arrow opens this menu. M3 adds Add from an Address and New Collection to it.</li>
-  <li>Add with Options opens the file chooser and then one dialog for tags, collections and several files as one item.</li></ol>
+  <li>The arrow opens this menu. M3 adds Add From an Address to it.</li>
+  <li>Add Folder opens a chooser for folders: the system's chooser picks files or folders, never both. A folder is read through to the files inside it.</li>
+  <li>Add With Options opens a dialog that gathers the files and the tags and collections to give them.</li>
+  <li>New Collection makes a collection inside the one being shown, or at the top level from anywhere else.</li></ol>
 </section>
 <section><h3>GNOME: dropping files on the window<small>gnome/add-drop.html</small></h3>
 <div class="pic"><img src="gnome/add-drop.png" alt="GNOME: dropping files on the window" loading="lazy"></div>
-<ol><li>Dragging files or folders over any part of the window shows this; dropping adds them at once: they upload and arrive in the Inbox, and dropped while inside a regular collection they join it too. Pasting files or a copied picture (Ctrl+V) does the same. Nothing asks first; tags and other choices are made afterwards, or beforehand with Add with Options. Folders are read through to the files inside them.</li></ol>
+<ol><li>Dragging files or folders over any part of the window shows this; dropping adds them at once: they upload and arrive in the Inbox, and dropped while a regular collection is shown they join it too. Pasting files or a copied picture (Ctrl+V) does the same. Nothing asks first; tags and other choices are made afterwards, or beforehand with Add With Options. Folders are read through to the files inside them. The viewer takes a drop the same way.</li></ol>
 </section>
 <section><h3>GNOME: adding with options<small>gnome/add-dialog.html</small></h3>
 <div class="pic"><img src="gnome/add-dialog.png" alt="GNOME: adding with options" loading="lazy"></div>
-<ol><li>Reached only on request: the add button's arrow, Add with Options, then the file chooser. Cancel (Escape) adds nothing.</li>
-  <li>Add (Enter) starts the uploads and closes the dialog at once; nothing here waits for them.</li>
-  <li>Tags for every file added, with the same completion as search. A name that does not exist yet is created.</li>
-  <li>Collections to file them into. When the dialog is opened inside a regular collection, that collection is already here.</li>
-  <li>Arrives in M3, with the viewer that can page through such an item. Shown only for more than one file. Off, each file becomes its own item.</li></ol>
+<ol><li>Add With Options opens this dialog, an <code>AdwDialog</code>. Files… and Folder… open the system's chooser; files and folders can also be dropped or pasted onto the dialog. Each adds to what is already gathered.</li>
+  <li>Add is unavailable until there is something to add. Then Add (Ctrl+Return) starts the uploads and closes the dialog at once; nothing here waits for them. Cancel (Escape) adds nothing.</li>
+  <li>What has been gathered: the first few as thumbnails, how many, how much. A click lists them on a second page of the dialog, each with a button that takes it out again.</li>
+  <li>Tags for every file added, with the same completion as search.</li>
+  <li>A name no tag has yet is offered as a new tag; Enter takes it. Its chip carries a plus until Add makes the tag, so cancelling makes nothing.</li>
+  <li>Collections to file the items into. Opened while a regular collection is shown, that collection is already here.</li>
+  <li>The plus opens the collection tree, loaded as it is opened, with a field that narrows it by name. Smart collections are not listed: nothing can be filed into one.</li></ol>
 </section>
 <section><h3>GNOME: uploads in progress<small>gnome/add-progress.html</small></h3>
 <div class="pic"><img src="gnome/add-progress.png" alt="GNOME: uploads in progress" loading="lazy"></div>
 <ol><li>While anything is being added, the foot of the sidebar shows one line of progress for the whole batch. It goes away when everything has finished without trouble.</li>
   <li>A click on it opens the list, one row per file, with Cancel All.</li>
-  <li>A file whose bytes the library already holds makes no new item; the collection it was dropped into, and anything chosen in Add with Options, is added to the existing one, and Show opens it.</li>
+  <li>A file whose bytes the library already holds makes no new item; the collection it was dropped into, and anything chosen in Add With Options, is added to the existing one, and Show opens it.</li>
   <li>A file that failed says why and can be tried again. Failures keep the line at the foot of the sidebar until they are looked at.</li>
-  <li>New items appear in the Inbox, and in any place being shown that they belong to, as they are committed; a new item's tile is empty until its thumbnail has been made. When a batch finishes, a toast says "12 items added" with a Show button that opens the Inbox.</li></ol>
+  <li>New items appear in the Inbox, and in any place being shown that they belong to, as they are committed; a new item's tile is empty until its thumbnail has been made.</li>
+  <li>A file that is waiting or uploading can be taken out by itself.</li></ol>
 </section>
-<section><h3>GNOME: sharing, and adding a device<small>gnome/share.html</small></h3>
-<div class="pic"><img src="gnome/share.png" alt="GNOME: sharing, and adding a device" loading="lazy"></div>
-<ol><li>From the main menu. Off, as a new library starts: the bundled server listens to nothing but this app.</li>
-  <li>On: the server opens its network listener and the row says where. Turning it off closes the listener; paired devices stay paired and work again when it is back on.</li>
-  <li>A code for one new device of the same user, replaced after it is used or when it runs out. The phone shows who and what it is pairing with before it is spent.</li>
-  <li>Copy Link gives the same code as a link, for a device that cannot scan. New Code throws this one away.</li></ol>
+<section><h3>GNOME: uploads in progress, in a narrow window<small>gnome/add-progress-narrow.html</small></h3>
+<div class="pic"><img src="gnome/add-progress-narrow.png" alt="GNOME: uploads in progress, in a narrow window" loading="lazy"></div>
+<ol><li>While the sidebar is hidden and files are being added, a button with a small progress ring appears beside the add button. It leaves when the sidebar's line would, and stays, marked, while a failure has not been looked at.</li>
+  <li>A click opens the same list the sidebar's line opens.</li></ol>
 </section>
-<section><h3>GNOME, M3 (coarse): making a collection and filling it<small>gnome/m3-collections.html</small></h3>
-<div class="pic"><img src="gnome/m3-collections.png" alt="GNOME, M3 (coarse): making a collection and filling it" loading="lazy"></div>
-<ol><li>A plus on the Collections heading makes a top-level collection.</li>
-  <li>New Collection in the add button's menu makes one inside the collection being shown, or at the top level from anywhere else. Either way a small dialog asks for the name, and the app then shows the new, empty collection.</li>
+<section><h3>GNOME: when a batch has finished<small>gnome/add-finished.html</small></h3>
+<div class="pic"><img src="gnome/add-finished.png" alt="GNOME: when a batch has finished" loading="lazy"></div>
+<ol><li>When a batch finishes, a toast says how many items were added. Show opens the Inbox. Files that were already in the library are not counted.</li>
+  <li>A failure keeps a line at the foot of the sidebar, in place of the progress, until its list has been opened.</li>
+  <li>With the window closed, hidden or behind another, the desktop is told instead, once per batch. Show brings the window up at the Inbox.</li>
+  <li>A batch with failures says so first. Show Details brings the window up with the list open.</li></ol>
+</section>
+<section><h3>GNOME: closing while files are still being added<small>gnome/add-close.html</small></h3>
+<div class="pic"><img src="gnome/add-close.png" alt="GNOME: closing while files are still being added" loading="lazy"></div>
+<ol><li>Shown only when closing would quit Hoard while files are waiting or uploading: Run in Background is off or refused, or it was Ctrl+Q or Background Apps' close button with the window open. With Hoard staying in the background, closing just hides the window and the files carry on.</li>
+  <li>Keep Open is the default and what Escape does.</li>
+  <li>Stop and Close quits. Files already added stay; the rest are dropped, and nothing is kept to resume them.</li></ol>
+</section>
+<section><h3>GNOME: the gathered files, a failure in a narrow window, and a stopped library in Preferences<small>gnome/add-more.html</small></h3>
+<div class="pic"><img src="gnome/add-more.png" alt="GNOME: the gathered files, a failure in a narrow window, and a stopped library in Preferences" loading="lazy"></div>
+<ol><li>A click on the row of gathered files in Add With Options shows them as a list on a second page of the dialog. Each can be taken out again; a folder is one row. Back returns to the options.</li>
+  <li>Under 700 px the upload button shows a warning mark in place of its ring while a failure has not been looked at. A click opens the list.</li>
+  <li>Preferences when the bundled server has stopped and was not started again by itself: the status row offers Start Again.</li></ol>
+</section>
+<section><h3>GNOME: the two dialogs in a narrow window<small>gnome/narrow-dialogs.html</small></h3>
+<div class="pic"><img src="gnome/narrow-dialogs.png" alt="GNOME: the two dialogs in a narrow window" loading="lazy"></div>
+<ol><li>In a window at most 450 px wide, or 360 px high, an <code>AdwDialog</code> is a sheet from the bottom. Add With Options keeps its rows, without the thumbnails of what was gathered; the sheet scrolls if they do not fit.</li>
+  <li>Share With Other Devices as a sheet. The QR code keeps its size, since a phone has to read it; the sheet scrolls to the buttons under it when the window is short.</li></ol>
+</section>
+<section><h3>GNOME: making a collection<small>gnome/new-collection.html</small></h3>
+<div class="pic"><img src="gnome/new-collection.png" alt="GNOME: making a collection" loading="lazy"></div>
+<ol><li>A small dialog laid out as an alert. Under the heading, where the collection will be: inside the collection being shown when it came from the add menu there; “At the top level” from anywhere else and always from the sidebar's plus.</li>
+  <li>The name. Focus starts here.</li>
+  <li>Create (Enter) is unavailable while the name is empty. If the library refuses the name, the reason appears under the field and the dialog stays. Cancel or Escape makes nothing.</li>
+  <li>The app then shows the new collection. Files dropped or added here go into it.</li>
+  <li>The sidebar lists top-level collections only, so it keeps the one the new collection is under selected. A collection made at the top level appears here, selected. Renaming, moving and deleting a collection arrive in M3.</li></ol>
+</section>
+<section><h3>GNOME: Share With Other Devices, and adding a device<small>gnome/share.html</small></h3>
+<div class="pic"><img src="gnome/share.png" alt="GNOME: Share With Other Devices, and adding a device" loading="lazy"></div>
+<ol><li>From the main menu: an <code>AdwDialog</code>, 440 px wide, a bottom sheet in a narrow window. Off, the bundled server listens to nothing but this app.</li>
+  <li>On: the server opens its network listener. Turning it off closes the listener at once, without asking; paired devices stay paired and work again when it is back on.</li>
+  <li>Where the library can be reached, with a Copy button. One row for each address the <code>pairing</code> slice decides to offer.</li>
+  <li>A code for one new device of the same user, as a QR code 190 px across. The phone shows who and what it is pairing with before the code is spent.</li>
+  <li>How long the code lasts, counted down by the minute. Copy Link gives the same code as a link, with a toast, “Link copied to clipboard”. New Code throws this one away. A code that runs out is replaced by itself.</li>
+  <li>When a device has used the code, a toast in the dialog names it and a new code takes the old one's place, so several devices can be added one after another. The list of devices is M3's.</li>
+  <li>If the listener cannot be opened the switch goes back to off and a row under it says why, until the switch is tried again or the dialog is closed.</li></ol>
+</section>
+<section><h3>GNOME: the main menu, Keyboard Shortcuts and About<small>gnome/menus.html</small></h3>
+<div class="pic"><img src="gnome/menus.png" alt="GNOME: the main menu, Keyboard Shortcuts and About" loading="lazy"></div>
+<ol><li>The main menu, at the end of the sidebar's header (F10).</li>
+  <li>Share With Other Devices: its dialog opens the library to the network and adds a device.</li>
+  <li>The three every GNOME app ends its main menu with. There is no Quit: Ctrl+Q and the Background Apps list quit Hoard. M3 adds Manage Tags, Library Settings and Libraries above Preferences.</li>
+  <li>Keyboard Shortcuts is the stock <code>AdwShortcutsDialog</code>, with its own search. Sections: Library, Search, Viewer, Video and Sound, General.</li>
+  <li>About is the stock <code>AdwAboutDialog</code>. Troubleshooting carries the versions of the app and the bundled server and the server's last lines of output, to copy into a report.</li></ol>
+</section>
+<section><h3>GNOME: Preferences<small>gnome/preferences.html</small></h3>
+<div class="pic"><img src="gnome/preferences.png" alt="GNOME: Preferences" loading="lazy"></div>
+<ol><li>Run in Background, on at first. On: closing the window hides Hoard, the library stays reachable and files go on being added. Off: closing the window quits Hoard and stops the library.</li>
+  <li>Start at Login starts Hoard without a window. It needs Run in Background and is unavailable without it.</li>
+  <li>The bundled server's state: Starting, Running, or Stopped with a Start Again button.</li>
+  <li>Where the library is kept, with a Copy button. It cannot be changed here.</li>
+  <li>Whether the library is shared and at which address; the row opens Share With Other Devices.</li>
+  <li>When the system refuses background running, both switches are off and unavailable and a note says where that is decided and what it means.</li></ol>
+</section>
+<section><h3>GNOME, M3 (coarse): filling and arranging collections<small>gnome/m3-collections.html</small></h3>
+<div class="pic"><img src="gnome/m3-collections.png" alt="GNOME, M3 (coarse): filling and arranging collections" loading="lazy"></div>
+<ol><li>The plus on the Collections heading makes a top-level collection. It is in the app from M2.</li>
+  <li>New Collection in the add button's menu, also from M2, makes one inside the collection being shown, or at the top level from anywhere else. M3 adds Add From an Address above it.</li>
   <li>Items dragged from a grid, one or the whole selection, are filed into the collection they are dropped on: a row here, or a folder tile in the content. They stay where they were as well.</li>
   <li>The row under the pointer shows it will take the drop. Files dragged in from outside the app and dropped on a collection are added to the library and filed there. A collection dragged onto another is nested in it; dragged between rows it is reordered.</li></ol>
 </section>

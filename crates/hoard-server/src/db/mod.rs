@@ -275,7 +275,7 @@ fn lock<T>(mutex: &SyncMutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 /// The error a read or write gets once the database is closed.
-fn closed() -> Error {
+pub(crate) fn closed() -> Error {
     Error::SqliteFailure(
         rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_MISUSE),
         Some("the database is closed".into()),

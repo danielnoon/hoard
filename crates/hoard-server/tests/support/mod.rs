@@ -15,21 +15,27 @@
 //! which hands the request to the server's router in process as a network peer would,
 //! or, on a server started with [`TestServer::sharing`], over TCP with
 //! [`TestServer::tcp`].
+//!
+//! An event stream is opened with [`TestServer::events`] or [`Network::events`] and read
+//! one event at a time with [`EventStream::next`].
 
 #![allow(dead_code)] // Each test file uses a different part of this module.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use axum::extract::ConnectInfo;
-use hoard_api::{Device, Role, User};
+use hoard_api::{Device, ItemId, Kind, Role, User};
 use hoard_server::accounts::{devices, users};
 use hoard_server::api::{self, AppState};
 use hoard_server::auth::Peer;
+use hoard_server::events::Events;
+use hoard_server::items::{self, Actor, NewItem, NewVersion};
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
 use hyper::{Method, Request};
 use hyper_util::rt::TokioIo;
-use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpStream, UnixStream};
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
@@ -56,7 +62,7 @@ impl TestServer {
     /// Opens a fresh library and serves it on its socket only. Returns once the socket
     /// accepts connections.
     pub async fn start() -> TestServer {
-        TestServer::start_with(true, 0).await
+        TestServer::open(true, 0, None).await
     }
 
     /// The same, with the network listener open on a free port.
@@ -72,10 +78,20 @@ impl TestServer {
         server
     }
 
+    /// The same, with `events` as the server's event hub, such as one with a short
+    /// keep-alive.
+    pub async fn with_events(events: Events) -> TestServer {
+        TestServer::open(true, 0, Some(events)).await
+    }
+
     /// The same, as `serve` with `--local-only` if `local_only`, and `--port port`.
     pub async fn start_with(local_only: bool, port: u16) -> TestServer {
+        TestServer::open(local_only, port, None).await
+    }
+
+    async fn open(local_only: bool, port: u16, events: Option<Events>) -> TestServer {
         let scratch = Scratch::new();
-        let server = Server::open(&ServeOptions {
+        let mut server = Server::open(&ServeOptions {
             library: scratch.path().join("library"),
             socket: None,
             local_only,
@@ -83,6 +99,9 @@ impl TestServer {
         })
         .await
         .expect("the server starts on a fresh library");
+        if let Some(events) = events {
+            server = server.with_events(events);
+        }
         let socket = server.socket().to_owned();
         let state = server.state();
         let (stop, stopped) = oneshot::channel();
@@ -110,6 +129,59 @@ impl TestServer {
         request(&self.socket, Method::GET, path, None).await
     }
 
+    /// Opens the event stream over the socket, as the owner, sending `last` as
+    /// `Last-Event-ID` if given.
+    pub async fn events(&self, last: Option<&str>) -> EventStream {
+        let stream = UnixStream::connect(&self.socket).await.unwrap();
+        let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
+            .await
+            .unwrap();
+        tokio::spawn(connection);
+        let mut request = Request::get("/api/events").header(hyper::header::HOST, "localhost");
+        if let Some(last) = last {
+            request = request.header("last-event-id", last);
+        }
+        let response = sender
+            .send_request(request.body(Full::new(Bytes::new())).unwrap())
+            .await
+            .unwrap();
+        EventStream::new(response.map(axum::body::Body::new))
+    }
+
+    /// Turns sensitive items on or off for a device in the database alone, telling no
+    /// event stream, as a write whose announcement has not come yet.
+    pub async fn shows_sensitive_unannounced(&self, device: i64, shows: bool) {
+        self.state
+            .database
+            .write(move |tx| {
+                devices::change(
+                    tx,
+                    device,
+                    &hoard_api::DeviceChange {
+                        shows_sensitive: Some(shows),
+                        ..hoard_api::DeviceChange::default()
+                    },
+                )
+            })
+            .await
+            .expect("the write works");
+    }
+
+    /// Revokes a device in the database alone, telling no event stream.
+    pub async fn revoke_unannounced(&self, paired: &Paired) {
+        let (user, device) = (paired.user.id, paired.device.id);
+        self.state
+            .database
+            .write(move |tx| devices::revoke(tx, user, device))
+            .await
+            .expect("the write works");
+    }
+
+    /// The server's event hub, the one its handlers publish to.
+    pub fn hub(&self) -> Events {
+        self.state.events.clone()
+    }
+
     pub async fn request(&self, method: Method, path: &str) -> Reply {
         request(&self.socket, method, path, None).await
     }
@@ -117,6 +189,94 @@ impl TestServer {
     /// Sends `body` as JSON over the socket.
     pub async fn send(&self, method: Method, path: &str, body: serde_json::Value) -> Reply {
         request(&self.socket, method, path, Some(body)).await
+    }
+
+    /// Adds an item as the owner would: its pages' bytes through the blob store, then the
+    /// item, then the state `spec` asks for through the item operations.
+    pub async fn add_item(&self, spec: ItemSpec) -> ItemId {
+        static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let mut pages = Vec::new();
+        for _ in 0..spec.pages.max(1) {
+            let mut writer = self.state.blobs.writer().await.expect("a blob is written");
+            let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            writer
+                .write_all(format!("test blob {n}").as_bytes())
+                .await
+                .unwrap();
+            pages.push(NewVersion {
+                blob: writer.finish().await.expect("a blob is stored"),
+                file_name: spec.file_name.clone(),
+                media_type: None,
+                kind: spec.kind,
+            });
+        }
+        self.state
+            .database
+            .write(move |tx| {
+                let owner = hoard_server::accounts::users::owner(tx)?;
+                let actor = Actor {
+                    user: owner.id,
+                    sees_sensitive: true,
+                };
+                let id = items::create(
+                    tx,
+                    &NewItem {
+                        pages,
+                        attachments: vec![],
+                    },
+                    owner.id,
+                )
+                .expect("an item is created");
+                tx.execute(
+                    "UPDATE items SET title = ?2, added_at = coalesce(?3, added_at) WHERE id = ?1",
+                    rusqlite::params![id.as_bytes().as_slice(), spec.title, spec.added_at],
+                )?;
+                if !spec.inbox {
+                    items::set_inbox(tx, id, false, actor).unwrap();
+                }
+                if spec.sensitive {
+                    items::set_sensitive(tx, id, true, actor).unwrap();
+                }
+                if let Some(at) = spec.trashed_at {
+                    items::trash(tx, id, actor).unwrap();
+                    tx.execute(
+                        "UPDATE items SET trashed_at = ?2 WHERE id = ?1",
+                        rusqlite::params![id.as_bytes().as_slice(), at],
+                    )?;
+                }
+                Ok::<_, rusqlite::Error>(id)
+            })
+            .await
+            .expect("an item is added")
+    }
+
+    /// Sets when an item was added, so that orders and snapshots can be tested without
+    /// waiting.
+    pub async fn set_added_at(&self, id: ItemId, at: i64) {
+        self.state
+            .database
+            .write(move |tx| {
+                tx.execute(
+                    "UPDATE items SET added_at = ?2 WHERE id = ?1",
+                    rusqlite::params![id.as_bytes().as_slice(), at],
+                )
+            })
+            .await
+            .expect("the write works");
+    }
+
+    /// Moves an item to the Trash at `at`.
+    pub async fn trash_item_at(&self, id: ItemId, at: i64) {
+        self.state
+            .database
+            .write(move |tx| {
+                tx.execute(
+                    "UPDATE items SET trashed_at = ?2 WHERE id = ?1",
+                    rusqlite::params![id.as_bytes().as_slice(), at],
+                )
+            })
+            .await
+            .expect("the write works");
     }
 
     /// Adds a user with one paired device, as an invite would.
@@ -277,6 +437,72 @@ impl Drop for TestServer {
     }
 }
 
+/// An item for [`TestServer::add_item`]: in the Inbox, not sensitive and not trashed
+/// unless it says so.
+#[derive(Clone, Debug)]
+pub struct ItemSpec {
+    pub title: Option<String>,
+    pub file_name: Option<String>,
+    pub kind: Kind,
+    pub pages: usize,
+    pub added_at: Option<i64>,
+    pub inbox: bool,
+    pub sensitive: bool,
+    pub trashed_at: Option<i64>,
+}
+
+impl Default for ItemSpec {
+    fn default() -> Self {
+        ItemSpec {
+            title: None,
+            file_name: Some("file.png".into()),
+            kind: Kind::Image,
+            pages: 1,
+            added_at: None,
+            inbox: true,
+            sensitive: false,
+            trashed_at: None,
+        }
+    }
+}
+
+impl ItemSpec {
+    pub fn titled(title: &str) -> ItemSpec {
+        ItemSpec {
+            title: Some(title.into()),
+            ..ItemSpec::default()
+        }
+    }
+
+    pub fn added_at(self, at: i64) -> ItemSpec {
+        ItemSpec {
+            added_at: Some(at),
+            ..self
+        }
+    }
+
+    pub fn sensitive(self) -> ItemSpec {
+        ItemSpec {
+            sensitive: true,
+            ..self
+        }
+    }
+
+    pub fn triaged(self) -> ItemSpec {
+        ItemSpec {
+            inbox: false,
+            ..self
+        }
+    }
+
+    pub fn trashed_at(self, at: i64) -> ItemSpec {
+        ItemSpec {
+            trashed_at: Some(at),
+            ..self
+        }
+    }
+}
+
 /// A response, read whole.
 #[derive(Debug)]
 pub struct Reply {
@@ -325,7 +551,44 @@ impl Network {
         self.send(Method::GET, path, None).await
     }
 
+    /// Opens the event stream, sending `last` as `Last-Event-ID` if given.
+    pub async fn events(&self, last: Option<&str>) -> EventStream {
+        let mut request = self.request(Method::GET, "/api/events", None);
+        if let Some(last) = last {
+            request
+                .headers_mut()
+                .insert("last-event-id", last.parse().unwrap());
+        }
+        EventStream::new(
+            api::router(self.state.clone())
+                .oneshot(request)
+                .await
+                .unwrap(),
+        )
+    }
+
     pub async fn send(&self, method: Method, path: &str, body: Option<serde_json::Value>) -> Reply {
+        let request = self.request(method, path, body);
+        let response = api::router(self.state.clone())
+            .oneshot(request)
+            .await
+            .unwrap();
+        let status = response.status().as_u16();
+        let headers = response.headers().clone();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        Reply {
+            status,
+            headers,
+            body,
+        }
+    }
+
+    fn request(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<serde_json::Value>,
+    ) -> Request<axum::body::Body> {
         let mut request = Request::builder()
             .method(method)
             .uri(path)
@@ -344,17 +607,113 @@ impl Network {
         if let Some(peer) = self.peer {
             request.extensions_mut().insert(ConnectInfo(peer));
         }
-        let response = api::router(self.state.clone())
-            .oneshot(request)
-            .await
-            .unwrap();
+        request
+    }
+}
+
+/// How long a test waits for something an event stream should carry.
+const EVENT_WAIT: Duration = Duration::from_secs(5);
+
+/// An open event stream, read as it arrives.
+pub struct EventStream {
+    pub status: u16,
+    pub headers: hyper::HeaderMap,
+    body: axum::body::Body,
+    /// What arrived and is not yet a whole block.
+    buffer: String,
+}
+
+/// One server-sent event.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Event {
+    pub id: String,
+    pub data: serde_json::Value,
+}
+
+impl EventStream {
+    fn new(response: hyper::Response<axum::body::Body>) -> EventStream {
         let status = response.status().as_u16();
         let headers = response.headers().clone();
-        let body = response.into_body().collect().await.unwrap().to_bytes();
-        Reply {
+        EventStream {
             status,
             headers,
-            body,
+            body: response.into_body(),
+            buffer: String::new(),
+        }
+    }
+
+    /// The next block of lines, a keep-alive comment included; `None` once the stream
+    /// has ended. Panics if none arrives within five seconds.
+    pub async fn next_block(&mut self) -> Option<String> {
+        tokio::time::timeout(EVENT_WAIT, self.block())
+            .await
+            .expect("the event stream carried something within five seconds")
+    }
+
+    /// The next event, skipping keep-alives; `None` once the stream has ended. Panics if
+    /// none arrives within five seconds.
+    pub async fn next(&mut self) -> Option<Event> {
+        tokio::time::timeout(EVENT_WAIT, self.event())
+            .await
+            .expect("the event stream carried an event within five seconds")
+    }
+
+    /// The next event, which must be there; its `data`.
+    pub async fn data(&mut self) -> serde_json::Value {
+        self.next().await.expect("the stream is open").data
+    }
+
+    /// Panics if an event arrives, or the stream ends, within `wait`.
+    pub async fn quiet_for(&mut self, wait: Duration) {
+        if let Ok(event) = tokio::time::timeout(wait, self.event()).await {
+            panic!("the stream was not quiet: {event:?}");
+        }
+    }
+
+    /// Waits until the stream ends, which must be within five seconds and with no event
+    /// before.
+    pub async fn ends(&mut self) {
+        let event = self.next().await;
+        assert_eq!(event, None, "an event came instead of the end");
+    }
+
+    async fn event(&mut self) -> Option<Event> {
+        loop {
+            let block = self.block().await?;
+            let (mut id, mut data) = (None, String::new());
+            for line in block.lines() {
+                let (field, value) = line.split_once(':').unwrap_or((line, ""));
+                let value = value.strip_prefix(' ').unwrap_or(value);
+                match field {
+                    "" => {}
+                    "id" => id = Some(value.to_owned()),
+                    "data" => data.push_str(value),
+                    other => panic!("an event stream field this test does not expect: {other}"),
+                }
+            }
+            if let Some(id) = id {
+                return Some(Event {
+                    id,
+                    data: serde_json::from_str(&data)
+                        .unwrap_or_else(|error| panic!("{data:?} is not JSON: {error}")),
+                });
+            }
+            assert!(data.is_empty(), "an event with no id: {block:?}");
+        }
+    }
+
+    async fn block(&mut self) -> Option<String> {
+        loop {
+            if let Some(end) = self.buffer.find("\n\n") {
+                let block = self.buffer[..end].to_owned();
+                self.buffer.drain(..end + 2);
+                return Some(block);
+            }
+            let frame = self.body.frame().await?.expect("the stream reads");
+            if let Ok(data) = frame.into_data() {
+                self.buffer
+                    .push_str(std::str::from_utf8(&data).expect("the stream is UTF-8"));
+            }
         }
     }
 }

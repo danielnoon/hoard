@@ -107,10 +107,10 @@ each in its own session; how many run at once is the owner's call.
   boundary, the local socket is trusted as the owner, and each operation declares its
   capability in one place. Users are managed, devices listed and revoked, and the two
   switches for sensitive items (an admin's grant, a device's opt-in) are kept.
-- [ ] `item-model` (medium; after `auth-principals`, `blob-store`): items, pages,
+- [x] `item-model` (medium; after `auth-principals`, `blob-store`): items, pages,
   versions, attachments, built-in fields, attribution and state (Inbox, sensitive,
   Trash) are in the schema, with the operations on them and time-ordered IDs.
-- [ ] `items-api` (medium; after `item-model`): items are read and changed over HTTP: a
+- [x] `items-api` (medium; after `item-model`): items are read and changed over HTTP: a
   grid fetched by position with its total, the state operations (triage, sensitive,
   Trash and restore), and the sensitive filter on every response. Takes issue #19.
 - [ ] `media-serving` (medium; after `items-api`, `derivatives`): originals and
@@ -123,7 +123,7 @@ each in its own session; how many run at once is the owner's call.
   manual order, and smart collections stored as a query and a sort (`search-execution`
   validates them and shows their matches).
 - [ ] `custom-fields` (medium; after `items-api`): typed fields an admin defines, their
-  values on items, and field edits as operations.
+  values on items, and field edits as operations, the built-in fields' included.
 - [ ] `trash-purge` (large; after `items-api`, `jobs`, `derivatives`): emptying the
   Trash purges its items and removes the blobs nothing references and their derivatives,
   as a job that is safe beside an ingest of the same bytes; another job reconciles the
@@ -152,7 +152,7 @@ each in its own session; how many run at once is the owner's call.
 - [x] `pairing` (medium; after `sharing`): invites and add-a-device codes, single use and
   consumed atomically, and readable before they are used; the invite from the command
   line.
-- [ ] `event-stream` (large; after `jobs`, `items-api`): each client holds one
+- [x] `event-stream` (large; after `jobs`, `items-api`): each client holds one
   server-sent event stream of job progress and change notices, resumable from the last
   event seen.
 

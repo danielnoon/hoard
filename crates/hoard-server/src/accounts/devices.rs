@@ -67,25 +67,30 @@ pub fn list(connection: &Connection, user_id: i64) -> rusqlite::Result<Vec<Devic
 
 /// Who asks over the local socket: the owner, on the local device.
 pub fn local(connection: &Connection) -> rusqlite::Result<Principal> {
-    let device = connection.query_row(
-        &format!("SELECT {COLUMNS} FROM devices WHERE local = 1"),
-        [],
-        from_row,
-    )?;
-    let user = users::owner(connection)?;
-    Ok(Principal { user, device })
+    let id = connection.query_row("SELECT id FROM devices WHERE local = 1", [], |row| {
+        row.get(0)
+    })?;
+    Ok(principal(connection, id)?.expect("the local device was just found"))
 }
 
 /// Who holds `token`, if any device does.
 pub fn holder(connection: &Connection, token: &Token) -> rusqlite::Result<Option<Principal>> {
-    let Some(device) = connection
+    let Some(id) = connection
         .query_row(
-            &format!("SELECT {COLUMNS} FROM devices WHERE token_hash = ?1"),
+            "SELECT id FROM devices WHERE token_hash = ?1",
             [token.hash()],
-            from_row,
+            |row| row.get(0),
         )
         .optional()?
     else {
+        return Ok(None);
+    };
+    principal(connection, id)
+}
+
+/// The device with `device_id` and its user, if the device is still there.
+pub fn principal(connection: &Connection, device_id: i64) -> rusqlite::Result<Option<Principal>> {
+    let Some(device) = find(connection, device_id)? else {
         return Ok(None);
     };
     let user: User = users::find(connection, device.user_id)?
@@ -206,6 +211,25 @@ mod tests {
             )
             .unwrap();
         assert!(!anywhere);
+    }
+
+    #[test]
+    fn a_principal_is_read_by_its_devices_id_until_the_device_is_gone() {
+        let mut connection = new_database();
+        let tx = connection.transaction().unwrap();
+        let sam = users::create(&tx, "Sam", Role::Viewer).unwrap();
+        let (phone, token) = create(&tx, sam.id, "Phone").unwrap();
+        assert_eq!(
+            principal(&tx, phone.id).unwrap(),
+            holder(&tx, &token).unwrap()
+        );
+        let local = local(&tx).unwrap();
+        assert_eq!(principal(&tx, local.device.id).unwrap(), Some(local));
+        revoke(&tx, sam.id, phone.id).unwrap();
+        assert_eq!(principal(&tx, phone.id).unwrap(), None);
+        let (tablet, _) = create(&tx, sam.id, "Tablet").unwrap();
+        users::remove(&tx, sam.id).unwrap();
+        assert_eq!(principal(&tx, tablet.id).unwrap(), None);
     }
 
     #[test]

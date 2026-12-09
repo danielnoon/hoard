@@ -269,6 +269,59 @@
         ]
       }
     },
+    "/api/events": {
+      "get": {
+        "tags": [
+          "events"
+        ],
+        "summary": "The library's events as they happen: each a server-sent event whose `id` is\n`<instance>-<sequence>` and whose `data` is one `ServerEvent` as JSON. A comment line\ncomes every 15 seconds when nothing else does.",
+        "description": "A client that reconnects sends the last ID it saw as `Last-Event-ID`, and gets what\nit missed, then live events. When that cannot be served (the server restarted, or the\nID is too old) the first event is a `reset`: fetch again what is shown. A notice about\nitems sensitive before and after the change goes only to those who see sensitive\nitems. The stream ends when the device is revoked, its user removed, or the server\nstops.",
+        "operationId": "events",
+        "parameters": [
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "description": "The `id` of the last event received, to resume after it",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stream of events",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerEvent"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "view"
+            ]
+          }
+        ]
+      }
+    },
     "/api/invites": {
       "post": {
         "tags": [
@@ -312,6 +365,105 @@
           {
             "device": [
               "administer"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/items/{id}": {
+      "get": {
+        "tags": [
+          "items"
+        ],
+        "summary": "One item with its pages, versions, attachments, fields and state. An item that is\nsensitive, for a caller who does not see sensitive items, or trashed, for one who may\nnot triage, is not found.",
+        "operationId": "get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The item",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ItemId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "view"
+            ]
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "items"
+        ],
+        "summary": "Changes an item's state: puts it in the Inbox or takes it out, marks it sensitive or\nnot, moves it to the Trash or restores it. Every change given is made, or none. A\nchange that changes something is told to every event stream that may see the item.",
+        "operationId": "change_item",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The item",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ItemId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemStateChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The item is changed"
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "triage"
             ]
           }
         ]
@@ -436,6 +588,250 @@
           {
             "device": [
               "own_account"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/places/all/items": {
+      "get": {
+        "tags": [
+          "items"
+        ],
+        "summary": "A range of every item that is not in the Trash. Items arrive in the Inbox, so this is\nthe library as it is browsed.",
+        "description": "The first range of a grid answers `until`, which every later range sends back: the\nitems that arrived in the place after it are left out of the range and the total, so\npositions hold still while the grid is scrolled. Items that leave the place still\nshift the positions after them.",
+        "operationId": "all",
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many items to skip from the start of the order. Defaults to 0.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "How many items to return, 1 to 500. Defaults to 100.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "description": "The order; the place's default (its first of `orders`) when left out.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Order"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "description": "The `until` of an earlier range of the same grid, which leaves out the items that\narrived in the place after it. Leave it out on the first range and on a reload.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GridRange"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "view"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/places/inbox/items": {
+      "get": {
+        "tags": [
+          "items"
+        ],
+        "summary": "A range of the Inbox: every untrashed item not yet triaged. See `/places/all/items`\nfor the snapshot.",
+        "operationId": "inbox",
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many items to skip from the start of the order. Defaults to 0.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "How many items to return, 1 to 500. Defaults to 100.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "description": "The order; the place's default (its first of `orders`) when left out.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Order"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "description": "The `until` of an earlier range of the same grid, which leaves out the items that\narrived in the place after it. Leave it out on the first range and on a reload.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GridRange"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "view"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/places/trash/items": {
+      "get": {
+        "tags": [
+          "items"
+        ],
+        "summary": "A range of the Trash: every trashed item, ordered by when it was trashed. See\n`/places/all/items` for the snapshot.",
+        "operationId": "trash",
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many items to skip from the start of the order. Defaults to 0.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "How many items to return, 1 to 500. Defaults to 100.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "description": "The order; the place's default (its first of `orders`) when left out.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Order"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "description": "The `until` of an earlier range of the same grid, which leaves out the items that\narrived in the place after it. Leave it out on the first range and on a reload.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GridRange"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "triage"
             ]
           }
         ]
@@ -1104,6 +1500,58 @@
           }
         }
       },
+      "Attachment": {
+        "type": "object",
+        "description": "A file that goes with an item as a whole.",
+        "required": [
+          "id",
+          "role",
+          "blob",
+          "size"
+        ],
+        "properties": {
+          "blob": {
+            "type": "string",
+            "description": "The stored bytes, as `b3:` and 64 lowercase hex digits."
+          },
+          "file_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "media_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "$ref": "#/components/schemas/AttachmentRole"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In bytes.",
+            "minimum": 0
+          }
+        }
+      },
+      "AttachmentRole": {
+        "type": "string",
+        "description": "What an attachment is for.",
+        "enum": [
+          "subtitles",
+          "cover",
+          "lyrics",
+          "notes",
+          "other"
+        ]
+      },
       "Capability": {
         "type": "string",
         "description": "What an operation requires of whoever asks. Every operation of the API declares one\n(or none, when it is public), and the OpenAPI document lists it as the operation's\nsecurity requirement.",
@@ -1347,6 +1795,107 @@
           "unsupported_version"
         ]
       },
+      "GridItem": {
+        "type": "object",
+        "description": "One item as a grid shows it.",
+        "required": [
+          "id",
+          "kind",
+          "page_count",
+          "sort_value"
+        ],
+        "properties": {
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The duration of the default version of the first page.",
+            "minimum": 0
+          },
+          "file_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The file name of the default version of the first page."
+          },
+          "id": {
+            "$ref": "#/components/schemas/ItemId"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Kind",
+            "description": "The kind of the default version of the item's first page."
+          },
+          "page_count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "sort_value": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The value the grid is sorted by: when the item was added, or in the Trash when it\nwas trashed. Milliseconds since the Unix epoch, UTC."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "GridRange": {
+        "type": "object",
+        "description": "A range of a place's grid.",
+        "required": [
+          "total",
+          "offset",
+          "order",
+          "orders",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GridItem"
+            }
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The position of the first of `items`.",
+            "minimum": 0
+          },
+          "order": {
+            "$ref": "#/components/schemas/Order",
+            "description": "The order the items are in."
+          },
+          "orders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Order"
+            },
+            "description": "The orders this place offers, its default first."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many items the place holds, as of `until`.",
+            "minimum": 0
+          },
+          "until": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The snapshot: the newest sort value in the place when the grid was first read, or\nthe one the request sent. Send it back with every later range of the same grid;\na reload leaves it out. Null when the place was empty."
+          }
+        }
+      },
       "InviteRequest": {
         "type": "object",
         "description": "What `POST /api/invites` asks for: an invite for a new user.",
@@ -1365,6 +1914,298 @@
           }
         },
         "additionalProperties": false
+      },
+      "Item": {
+        "type": "object",
+        "description": "One item, with everything known about it.",
+        "required": [
+          "id",
+          "kind",
+          "page_count",
+          "inbox",
+          "sensitive",
+          "added_at",
+          "changed_at",
+          "pages",
+          "attachments"
+        ],
+        "properties": {
+          "added_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Milliseconds since the Unix epoch, UTC."
+          },
+          "added_by": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The user who added it; null once that user is removed."
+          },
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Attachment"
+            }
+          },
+          "changed_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Milliseconds since the Unix epoch, UTC."
+          },
+          "changed_by": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "content_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When the content was made, milliseconds since the Unix epoch, UTC."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/ItemId"
+          },
+          "inbox": {
+            "type": "boolean",
+            "description": "Whether the item is in the Inbox."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Kind",
+            "description": "The kind of the default version of the first page."
+          },
+          "page_count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "pages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Page"
+            }
+          },
+          "rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1 to 5.",
+            "minimum": 0
+          },
+          "sensitive": {
+            "type": "boolean"
+          },
+          "source_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "trashed_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When the item went to the Trash; null if it is not there."
+          }
+        }
+      },
+      "ItemId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "An item's ID: a version-7 UUID, time-ordered to the millisecond. Written as the\nlowercase hyphenated UUID."
+      },
+      "ItemStateChange": {
+        "type": "object",
+        "description": "What `PATCH /api/items/{id}` changes. Each field present is one change, and all are\napplied or none; the others stay as they are.",
+        "properties": {
+          "inbox": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Put the item in the Inbox, or take it out."
+          },
+          "sensitive": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Mark the item sensitive or not."
+          },
+          "trashed": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Move the item to the Trash, or restore it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "JobHappened": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "An attempt began; the first is 1.",
+            "required": [
+              "attempt",
+              "state"
+            ],
+            "properties": {
+              "attempt": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "started"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The job has done `done` of `total`, in units of its kind's choosing.",
+            "required": [
+              "done",
+              "total",
+              "state"
+            ],
+            "properties": {
+              "done": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "progress"
+                ]
+              },
+              "total": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "It succeeded.",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "succeeded"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "It failed and will be tried again, not before `at`.",
+            "required": [
+              "at",
+              "error",
+              "state"
+            ],
+            "properties": {
+              "at": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "error": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "retrying"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "It failed for good.",
+            "required": [
+              "error",
+              "state"
+            ],
+            "properties": {
+              "error": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "failed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The server stopped while it ran; it is back in the queue.",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "requeued"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "What happened to a background job."
+      },
+      "Kind": {
+        "type": "string",
+        "description": "What a file is, for showing it: the kind of a version.",
+        "enum": [
+          "image",
+          "animation",
+          "video",
+          "audio",
+          "other"
+        ]
       },
       "Me": {
         "type": "object",
@@ -1395,6 +2236,39 @@
           }
         }
       },
+      "Order": {
+        "type": "string",
+        "description": "How a grid is ordered.",
+        "enum": [
+          "added_newest",
+          "added_oldest",
+          "trashed_newest",
+          "trashed_oldest"
+        ]
+      },
+      "Page": {
+        "type": "object",
+        "description": "One page of an item.",
+        "required": [
+          "position",
+          "versions"
+        ],
+        "properties": {
+          "position": {
+            "type": "integer",
+            "format": "int32",
+            "description": "From 0.",
+            "minimum": 0
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Version"
+            },
+            "description": "The default first, then the others."
+          }
+        }
+      },
       "PairedDevice": {
         "type": "object",
         "description": "What `POST /api/codes/use` returns: the new device and its token, shown once.",
@@ -1421,6 +2295,15 @@
           }
         }
       },
+      "Place": {
+        "type": "string",
+        "description": "A place a change notice names: a grid that may have changed.",
+        "enum": [
+          "all",
+          "inbox",
+          "trash"
+        ]
+      },
       "Role": {
         "type": "string",
         "description": "A person's role: a bundle of [`Capability`]s. Operations check capabilities, never\nroles (docs/design/auth.md).",
@@ -1429,6 +2312,93 @@
           "editor",
           "admin"
         ]
+      },
+      "ServerEvent": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Items changed. A grid of one of `places` may have changed; an item on screen\namong `items` should be fetched again.",
+            "required": [
+              "items",
+              "places",
+              "type"
+            ],
+            "properties": {
+              "device": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The device that made the change, or null for the server's own work."
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ItemId"
+                }
+              },
+              "places": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Place"
+                },
+                "description": "The places the items were in before the change or are in after it."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "items_changed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Something happened to a background job.",
+            "required": [
+              "job",
+              "kind",
+              "happened",
+              "type"
+            ],
+            "properties": {
+              "happened": {
+                "$ref": "#/components/schemas/JobHappened"
+              },
+              "job": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "kind": {
+                "type": "string",
+                "description": "The job's kind."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "job"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Events were missed, or the stream could not resume from the `Last-Event-ID`\nsent: what is shown must be fetched again. Its `id` is the latest event's, which\nthe stream may have carried already, so a client does not drop an event for an\nID it has seen.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "reset"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Something the server tells a client over its event stream, `GET /api/events`: the\n`data` of one server-sent event. Each event's `id` is `<instance>-<sequence>`, which a\nclient that reconnects sends back as `Last-Event-ID`."
       },
       "ServerInfo": {
         "type": "object",
@@ -1578,6 +2548,75 @@
           }
         },
         "additionalProperties": false
+      },
+      "Version": {
+        "type": "object",
+        "description": "One file of a page.",
+        "required": [
+          "id",
+          "blob",
+          "size",
+          "is_default",
+          "kind"
+        ],
+        "properties": {
+          "blob": {
+            "type": "string",
+            "description": "The stored bytes, as `b3:` and 64 lowercase hex digits."
+          },
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "file_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "is_default": {
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Kind"
+          },
+          "media_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In bytes.",
+            "minimum": 0
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          }
+        }
       }
     },
     "securitySchemes": {

@@ -6,7 +6,9 @@ pub mod api;
 pub mod auth;
 pub mod blobs;
 pub mod db;
+pub mod events;
 pub mod invite;
+pub mod items;
 pub mod jobs;
 pub mod library;
 pub mod local_endpoint;
@@ -26,6 +28,7 @@ use std::time::Duration;
 use api::AppState;
 use blobs::BlobStore;
 use db::{Database, OpenError};
+use events::Events;
 use jobs::{Jobs, Runner};
 use library::{Identity, Library, LibraryError};
 use local_endpoint::{EndpointError, LocalListener};
@@ -61,6 +64,7 @@ pub struct Server {
     sharing: Sharing,
     listener: LocalListener,
     blobs: BlobStore,
+    events: Events,
     uploads: Uploads,
     jobs: Runner,
     database: Database,
@@ -116,6 +120,7 @@ impl Server {
             sharing,
             listener,
             blobs,
+            events: Events::new(),
             uploads,
             jobs,
             database,
@@ -138,6 +143,11 @@ impl Server {
         self.listener.path()
     }
 
+    /// Replaces the server's event hub; for tests that want another keep-alive.
+    pub fn with_events(self, events: Events) -> Server {
+        Server { events, ..self }
+    }
+
     /// Whether the network listener is open, and where it can be reached.
     pub fn sharing(&self) -> hoard_api::Sharing {
         self.sharing.state()
@@ -149,6 +159,7 @@ impl Server {
         AppState {
             database: self.database.clone(),
             blobs: self.blobs.clone(),
+            events: self.events.clone(),
             uploads: self.uploads.clone(),
             sharing: self.sharing.clone(),
             library_name: self.library_name.clone(),
@@ -173,6 +184,7 @@ impl Server {
             sharing,
             listener,
             blobs,
+            events,
             uploads,
             jobs,
             database,
@@ -181,9 +193,11 @@ impl Server {
             library,
         } = self;
         let jobs = jobs.start();
+        let forwarding = events.forward_jobs(jobs.subscribe());
         let router = api::router(AppState {
             database: database.clone(),
             blobs,
+            events: events.clone(),
             uploads: uploads.clone(),
             sharing: sharing.clone(),
             library_name,
@@ -197,9 +211,12 @@ impl Server {
         )
         .with_graceful_shutdown({
             let stopping = stopping.clone();
+            let events = events.clone();
             async move {
                 shutdown.await;
                 stopping.send_replace(true);
+                // Open event streams end now, so they do not hold the drain.
+                events.stop();
             }
         });
         // The jobs stop alongside the requests, with the same deadline.
@@ -256,6 +273,7 @@ impl Server {
         };
         // Also when serving failed without being told to stop.
         stopping.send_replace(true);
+        events.stop();
         match jobs_stopped.await {
             Ok(Ok(())) => {}
             // They are queued again at the next start.
@@ -264,6 +282,7 @@ impl Server {
             }
             Err(error) => std::panic::resume_unwind(error.into_panic()),
         }
+        forwarding.abort();
         if let Err(error) = sweeping.await {
             std::panic::resume_unwind(error.into_panic());
         }

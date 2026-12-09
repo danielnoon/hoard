@@ -194,9 +194,13 @@ How a person moves through these views is in [interaction.md](interaction.md).
   next in a viewer work across the whole result by position, loading ranges as needed.
 - Grids are virtualized and must stay smooth at the full library size.
 
-**Open:** how a hierarchical view's folder tiles sit among the positions and the total
-count of a grid fetched by position. The interaction model shows them before the items
-and counts them apart.
+A place's children (folder tiles) are fetched by position on their own and counted apart
+from its items, so the items' positions and total never include folder tiles; the
+interaction model already shows them before the items and counts them apart. Whether a
+grid keeps its place when items arrive is settled by its snapshot
+([server.md](server.md#grids)); a client that reloads sends none and starts from the
+library as it is. `items-api` built the grids of items; the children come with `tags`
+and `collections`.
 
 ## Selection and bulk operations
 

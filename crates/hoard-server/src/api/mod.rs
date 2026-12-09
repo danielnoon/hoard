@@ -9,7 +9,9 @@ mod account;
 pub mod boundary;
 mod codes;
 mod error;
+mod events;
 pub mod extract;
+mod items;
 mod server_info;
 mod sharing;
 pub mod tus;
@@ -20,6 +22,7 @@ use std::sync::Arc;
 
 use crate::blobs::BlobStore;
 use crate::db::Database;
+use crate::events::Events;
 use crate::network::Sharing;
 use crate::uploads::Uploads;
 use axum::Router;
@@ -47,6 +50,35 @@ pub struct AppState {
     pub sharing: Sharing,
     /// The library's name, read when the server opened it.
     pub library_name: Arc<str>,
+    /// The event hub, which handlers that change something publish to.
+    pub events: Events,
+}
+
+impl AppState {
+    /// Runs `write`, then, if it committed, `publish` with what it returned, in a task of
+    /// their own: a request dropped meanwhile (its client gone, or the drain's deadline
+    /// passed) still has its committed change announced. A handler whose change is told
+    /// to event streams writes with this.
+    pub async fn write_and_publish<T, E, F, P>(&self, write: F, publish: P) -> Result<T, E>
+    where
+        F: FnOnce(&rusqlite::Transaction) -> Result<T, E> + Send + 'static,
+        T: Send + 'static,
+        E: From<crate::db::Error> + Send + 'static,
+        P: FnOnce(&Events, &T) + Send + 'static,
+    {
+        let (database, events) = (self.database.clone(), self.events.clone());
+        let task = tokio::spawn(async move {
+            let value = database.write(write).await?;
+            publish(&events, &value);
+            Ok(value)
+        });
+        match task.await {
+            Ok(result) => result,
+            Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+            // Only a runtime that is shutting down cancels the task.
+            Err(_) => Err(crate::db::closed().into()),
+        }
+    }
 }
 
 /// Every endpoint, with its OpenAPI entry, under [`PREFIX`].
@@ -59,6 +91,10 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(account::revoke_my_device))
         .routes(routes!(users::list))
         .routes(routes!(users::change, users::remove))
+        .routes(routes!(items::all))
+        .routes(routes!(items::inbox))
+        .routes(routes!(items::trash))
+        .routes(routes!(items::get, items::change))
         .routes(routes!(users::devices_of))
         .routes(routes!(users::revoke_device))
         .routes(routes!(sharing::state, sharing::change))
@@ -68,7 +104,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(codes::use_code))
         .routes(routes!(codes::state, codes::withdraw))
         .routes(routes!(uploads::options, uploads::create))
-        .routes(routes!(uploads::head, uploads::patch, uploads::remove));
+        .routes(routes!(uploads::head, uploads::patch, uploads::remove))
+        .routes(routes!(events::events));
     OpenApiRouter::with_openapi(document_base()).nest(PREFIX, api)
 }
 
@@ -223,6 +260,7 @@ mod tests {
                 uploads: Uploads::open(scratch.path()).unwrap(),
                 sharing: Sharing::new(0),
                 library_name: "Test".into(),
+                events: Events::new(),
             },
         );
         for peer in [Peer::Local, Peer::Network] {
@@ -237,6 +275,42 @@ mod tests {
                 "{peer:?}"
             );
         }
+        database.close().await;
+    }
+
+    #[tokio::test]
+    async fn a_write_that_commits_is_published_even_if_its_request_is_dropped() {
+        let scratch = crate::scratch::Scratch::new();
+        let database = Database::open(&scratch.path().join("hoard.db")).unwrap();
+        let state = AppState {
+            database: database.clone(),
+            blobs: crate::blobs::BlobStore::open(scratch.path()).unwrap(),
+            events: Events::new(),
+            uploads: Uploads::open(scratch.path()).unwrap(),
+            sharing: Sharing::new(0),
+            library_name: "Test".into(),
+        };
+        let mut subscription = state.events.subscribe(None);
+        let (started, has_started) = std::sync::mpsc::channel();
+        let mut request = Box::pin(state.write_and_publish(
+            move |_| {
+                started.send(()).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                Ok::<_, crate::db::Error>(())
+            },
+            |events, ()| events.accounts_changed(),
+        ));
+        let has_started = tokio::task::spawn_blocking(move || has_started.recv().unwrap());
+        tokio::select! {
+            _ = &mut request => panic!("the write finished before it could be dropped"),
+            started = has_started => started.unwrap(),
+        }
+        // The client goes away while the write runs.
+        drop(request);
+        let next = tokio::time::timeout(std::time::Duration::from_secs(5), subscription.next())
+            .await
+            .expect("the committed write was published");
+        assert_eq!(next, Some(crate::events::Next::AccountsChanged));
         database.close().await;
     }
 

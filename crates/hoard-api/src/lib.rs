@@ -3,8 +3,11 @@
 //! Every type here derives `ToSchema`, from which the server builds the OpenAPI document
 //! checked in beside this file as `openapi.json` (docs/design/server.md).
 
+use std::fmt;
+use std::str::FromStr;
+
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 
 /// The version of the API this crate describes.
 ///
@@ -60,6 +63,237 @@ pub enum Role {
     /// and refused in a request.
     #[serde(other, skip_serializing)]
     Unknown,
+}
+
+/// An item's ID: a version-7 UUID, time-ordered to the millisecond. Written as the
+/// lowercase hyphenated UUID.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, ToSchema,
+)]
+#[serde(transparent)]
+pub struct ItemId(pub uuid::Uuid);
+
+impl ItemId {
+    /// A new ID for an item made at `unix_ms`, with `random` as its random bits (only
+    /// the 74 the layout has room for are used).
+    pub fn new_v7(unix_ms: u64, random: [u8; 10]) -> ItemId {
+        ItemId(uuid::Builder::from_unix_timestamp_millis(unix_ms, &random).into_uuid())
+    }
+
+    /// The ID's 16 bytes, which sort in time order.
+    pub fn as_bytes(&self) -> &[u8; 16] {
+        self.0.as_bytes()
+    }
+
+    pub fn from_bytes(bytes: [u8; 16]) -> ItemId {
+        ItemId(uuid::Uuid::from_bytes(bytes))
+    }
+}
+
+impl fmt::Display for ItemId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.hyphenated().fmt(f)
+    }
+}
+
+impl FromStr for ItemId {
+    type Err = uuid::Error;
+
+    fn from_str(text: &str) -> Result<ItemId, uuid::Error> {
+        text.parse().map(ItemId)
+    }
+}
+
+/// What a file is, for showing it: the kind of a version.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Image,
+    Animation,
+    Video,
+    Audio,
+    /// Any other file.
+    Other,
+    /// A kind this build does not know; a newer server sent it. Never sent by a server.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// What an attachment is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AttachmentRole {
+    Subtitles,
+    Cover,
+    Lyrics,
+    Notes,
+    Other,
+    /// A role this build does not know; a newer server sent it. Never sent by a server.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// How a grid is ordered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Order {
+    /// The most recently added first.
+    AddedNewest,
+    /// The earliest added first.
+    AddedOldest,
+    /// The most recently trashed first. Only the Trash offers it.
+    TrashedNewest,
+    /// The earliest trashed first. Only the Trash offers it.
+    TrashedOldest,
+    /// An order this build does not know; a newer server sent it. Never sent by a
+    /// server, and refused in a request.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+fn default_limit() -> u32 {
+    100
+}
+
+/// What a request for a range of a grid asks for, in the query string.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema, IntoParams)]
+#[serde(deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub struct GridQuery {
+    /// How many items to skip from the start of the order. Defaults to 0.
+    #[serde(default)]
+    pub offset: u32,
+    /// How many items to return, 1 to 500. Defaults to 100.
+    #[serde(default = "default_limit")]
+    pub limit: u32,
+    /// The order; the place's default (its first of `orders`) when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<Order>,
+    /// The `until` of an earlier range of the same grid, which leaves out the items that
+    /// arrived in the place after it. Leave it out on the first range and on a reload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<i64>,
+}
+
+/// A range of a place's grid.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct GridRange {
+    /// How many items the place holds, as of `until`.
+    pub total: u64,
+    /// The position of the first of `items`.
+    pub offset: u32,
+    /// The order the items are in.
+    pub order: Order,
+    /// The orders this place offers, its default first.
+    pub orders: Vec<Order>,
+    /// The snapshot: the newest sort value in the place when the grid was first read, or
+    /// the one the request sent. Send it back with every later range of the same grid;
+    /// a reload leaves it out. Null when the place was empty.
+    pub until: Option<i64>,
+    pub items: Vec<GridItem>,
+}
+
+/// One item as a grid shows it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct GridItem {
+    pub id: ItemId,
+    /// The kind of the default version of the item's first page.
+    pub kind: Kind,
+    pub title: Option<String>,
+    /// The file name of the default version of the first page.
+    pub file_name: Option<String>,
+    /// The duration of the default version of the first page.
+    pub duration_ms: Option<u64>,
+    pub page_count: u32,
+    /// The value the grid is sorted by: when the item was added, or in the Trash when it
+    /// was trashed. Milliseconds since the Unix epoch, UTC.
+    pub sort_value: i64,
+}
+
+/// One item, with everything known about it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Item {
+    pub id: ItemId,
+    /// The kind of the default version of the first page.
+    pub kind: Kind,
+    pub page_count: u32,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub artist: Option<String>,
+    pub source_url: Option<String>,
+    /// 1 to 5.
+    pub rating: Option<u8>,
+    /// When the content was made, milliseconds since the Unix epoch, UTC.
+    pub content_at: Option<i64>,
+    /// Whether the item is in the Inbox.
+    pub inbox: bool,
+    pub sensitive: bool,
+    /// When the item went to the Trash; null if it is not there.
+    pub trashed_at: Option<i64>,
+    /// Milliseconds since the Unix epoch, UTC.
+    pub added_at: i64,
+    /// The user who added it; null once that user is removed.
+    pub added_by: Option<i64>,
+    /// Milliseconds since the Unix epoch, UTC.
+    pub changed_at: i64,
+    pub changed_by: Option<i64>,
+    pub pages: Vec<Page>,
+    pub attachments: Vec<Attachment>,
+}
+
+/// One page of an item.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Page {
+    /// From 0.
+    pub position: u32,
+    /// The default first, then the others.
+    pub versions: Vec<Version>,
+}
+
+/// One file of a page.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Version {
+    pub id: i64,
+    /// The stored bytes, as `b3:` and 64 lowercase hex digits.
+    pub blob: String,
+    /// In bytes.
+    pub size: u64,
+    pub is_default: bool,
+    pub file_name: Option<String>,
+    pub media_type: Option<String>,
+    pub kind: Kind,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub duration_ms: Option<u64>,
+}
+
+/// A file that goes with an item as a whole.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Attachment {
+    pub id: i64,
+    pub role: AttachmentRole,
+    /// The stored bytes, as `b3:` and 64 lowercase hex digits.
+    pub blob: String,
+    /// In bytes.
+    pub size: u64,
+    pub file_name: Option<String>,
+    pub media_type: Option<String>,
+}
+
+/// What `PATCH /api/items/{id}` changes. Each field present is one change, and all are
+/// applied or none; the others stay as they are.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ItemStateChange {
+    /// Put the item in the Inbox, or take it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inbox: Option<bool>,
+    /// Mark the item sensitive or not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sensitive: Option<bool>,
+    /// Move the item to the Trash, or restore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trashed: Option<bool>,
 }
 
 /// What an operation requires of whoever asks. Every operation of the API declares one
@@ -297,6 +531,75 @@ pub struct ApiError {
     pub message: String,
 }
 
+/// Something the server tells a client over its event stream, `GET /api/events`: the
+/// `data` of one server-sent event. Each event's `id` is `<instance>-<sequence>`, which a
+/// client that reconnects sends back as `Last-Event-ID`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ServerEvent {
+    /// Items changed. A grid of one of `places` may have changed; an item on screen
+    /// among `items` should be fetched again.
+    ItemsChanged {
+        items: Vec<ItemId>,
+        /// The places the items were in before the change or are in after it.
+        places: Vec<Place>,
+        /// The device that made the change, or null for the server's own work.
+        device: Option<i64>,
+    },
+    /// Something happened to a background job.
+    Job {
+        job: i64,
+        /// The job's kind.
+        kind: String,
+        happened: JobHappened,
+    },
+    /// Events were missed, or the stream could not resume from the `Last-Event-ID`
+    /// sent: what is shown must be fetched again. Its `id` is the latest event's, which
+    /// the stream may have carried already, so a client does not drop an event for an
+    /// ID it has seen.
+    Reset,
+    /// An event this build does not know; a newer server sent it. Never sent by a
+    /// server.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// A place a change notice names: a grid that may have changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Place {
+    /// Every item not in the Trash.
+    All,
+    /// Every untrashed item not yet triaged.
+    Inbox,
+    /// Every trashed item.
+    Trash,
+    /// A place this build does not know; a newer server sent it. Never sent by a server.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// What happened to a background job.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum JobHappened {
+    /// An attempt began; the first is 1.
+    Started { attempt: u32 },
+    /// The job has done `done` of `total`, in units of its kind's choosing.
+    Progress { done: u64, total: u64 },
+    /// It succeeded.
+    Succeeded,
+    /// It failed and will be tried again, not before `at`.
+    Retrying { at: i64, error: String },
+    /// It failed for good.
+    Failed { error: String },
+    /// The server stopped while it ran; it is back in the queue.
+    Requeued,
+    /// A state this build does not know; a newer server sent it. Never sent by a server.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
 /// The stable, machine-readable reason a request failed.
 ///
 /// A code is never renamed or reused. A new one may be added without raising
@@ -350,7 +653,7 @@ pub enum ErrorCode {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     #[test]
     fn server_info_wire_form() {
@@ -456,6 +759,185 @@ mod tests {
     #[test]
     fn unknown_is_not_a_code_servers_send() {
         assert!(serde_json::to_string(&ErrorCode::Unknown).is_err());
+    }
+
+    #[test]
+    fn an_item_id_is_a_version_7_uuid_written_hyphenated() {
+        let id = ItemId::new_v7(0x0123_4567_89ab, [0xff; 10]);
+        assert_eq!(id.0.get_version_num(), 7);
+        let text = id.to_string();
+        assert!(text.starts_with("01234567-89ab-7"), "{text}");
+        assert_eq!(serde_json::to_value(id).unwrap(), json!(text));
+        let back: ItemId = serde_json::from_value(json!(text)).unwrap();
+        assert_eq!(back, id);
+        assert_eq!(text.parse::<ItemId>().unwrap(), id);
+        assert_eq!(ItemId::from_bytes(*id.as_bytes()), id);
+        assert!(serde_json::from_value::<ItemId>(json!("nope")).is_err());
+    }
+
+    #[test]
+    fn item_ids_of_later_milliseconds_sort_later() {
+        let early = ItemId::new_v7(1_000, [0xff; 10]);
+        let late = ItemId::new_v7(1_001, [0; 10]);
+        assert!(early < late);
+        assert!(early.as_bytes() < late.as_bytes());
+    }
+
+    #[test]
+    fn kind_and_attachment_role_wire_forms() {
+        assert_eq!(
+            serde_json::to_value(Kind::Animation).unwrap(),
+            json!("animation")
+        );
+        assert_eq!(
+            serde_json::to_value(AttachmentRole::Subtitles).unwrap(),
+            json!("subtitles")
+        );
+        let kind: Kind = serde_json::from_value(json!("hologram")).unwrap();
+        assert_eq!(kind, Kind::Unknown);
+        let role: AttachmentRole = serde_json::from_value(json!("poster")).unwrap();
+        assert_eq!(role, AttachmentRole::Unknown);
+        assert!(serde_json::to_string(&Kind::Unknown).is_err());
+        assert!(serde_json::to_string(&AttachmentRole::Unknown).is_err());
+    }
+
+    #[test]
+    fn a_grid_query_has_defaults_and_refuses_what_it_does_not_know() {
+        let query: GridQuery = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(
+            query,
+            GridQuery {
+                offset: 0,
+                limit: 100,
+                order: None,
+                until: None
+            }
+        );
+        let query: GridQuery =
+            serde_json::from_value(json!({"order": "trashed_oldest", "until": 5})).unwrap();
+        assert_eq!(
+            (query.order, query.until),
+            (Some(Order::TrashedOldest), Some(5))
+        );
+        assert!(serde_json::from_value::<GridQuery>(json!({"sort": "x"})).is_err());
+        let order: Order = serde_json::from_value(json!("random")).unwrap();
+        assert_eq!(order, Order::Unknown);
+        assert!(serde_json::to_string(&Order::Unknown).is_err());
+    }
+
+    #[test]
+    fn an_item_state_change_refuses_what_it_does_not_know() {
+        let change: ItemStateChange = serde_json::from_value(json!({"trashed": true})).unwrap();
+        assert_eq!(
+            change,
+            ItemStateChange {
+                trashed: Some(true),
+                ..ItemStateChange::default()
+            }
+        );
+        assert!(serde_json::from_value::<ItemStateChange>(json!({"title": "x"})).is_err());
+    }
+
+    #[test]
+    fn server_event_wire_forms() {
+        let id = ItemId::new_v7(1_000, [0; 10]);
+        let changed = ServerEvent::ItemsChanged {
+            items: vec![id],
+            places: vec![Place::All, Place::Inbox],
+            device: Some(3),
+        };
+        let json = json!({
+            "type": "items_changed",
+            "items": [id.to_string()],
+            "places": ["all", "inbox"],
+            "device": 3,
+        });
+        assert_eq!(serde_json::to_value(&changed).unwrap(), json);
+        assert_eq!(
+            serde_json::from_value::<ServerEvent>(json).unwrap(),
+            changed
+        );
+        let by_server = ServerEvent::ItemsChanged {
+            items: vec![id],
+            places: vec![Place::Trash],
+            device: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&by_server).unwrap()["device"],
+            Value::Null
+        );
+        assert_eq!(
+            serde_json::to_value(ServerEvent::Reset).unwrap(),
+            json!({"type": "reset"})
+        );
+        let job = ServerEvent::Job {
+            job: 7,
+            kind: "probe".into(),
+            happened: JobHappened::Retrying {
+                at: 12,
+                error: "busy".into(),
+            },
+        };
+        let json = json!({
+            "type": "job",
+            "job": 7,
+            "kind": "probe",
+            "happened": {"state": "retrying", "at": 12, "error": "busy"},
+        });
+        assert_eq!(serde_json::to_value(&job).unwrap(), json);
+        assert_eq!(serde_json::from_value::<ServerEvent>(json).unwrap(), job);
+    }
+
+    #[test]
+    fn every_job_happening_has_its_state() {
+        for (happened, json) in [
+            (
+                JobHappened::Started { attempt: 2 },
+                json!({"state": "started", "attempt": 2}),
+            ),
+            (
+                JobHappened::Progress { done: 3, total: 9 },
+                json!({"state": "progress", "done": 3, "total": 9}),
+            ),
+            (JobHappened::Succeeded, json!({"state": "succeeded"})),
+            (
+                JobHappened::Failed { error: "no".into() },
+                json!({"state": "failed", "error": "no"}),
+            ),
+            (JobHappened::Requeued, json!({"state": "requeued"})),
+        ] {
+            assert_eq!(serde_json::to_value(&happened).unwrap(), json);
+            assert_eq!(
+                serde_json::from_value::<JobHappened>(json).unwrap(),
+                happened
+            );
+        }
+    }
+
+    #[test]
+    fn what_a_newer_server_sends_reads_as_unknown_and_unknown_is_never_sent() {
+        let event: ServerEvent =
+            serde_json::from_value(json!({"type": "tags_changed", "tags": [1]})).unwrap();
+        assert_eq!(event, ServerEvent::Unknown);
+        let happened: JobHappened =
+            serde_json::from_value(json!({"state": "paused", "until": 5})).unwrap();
+        assert_eq!(happened, JobHappened::Unknown);
+        let place: Place = serde_json::from_value(json!("shelf")).unwrap();
+        assert_eq!(place, Place::Unknown);
+        let job: ServerEvent = serde_json::from_value(json!({
+            "type": "job", "job": 1, "kind": "x", "happened": {"state": "paused"},
+        }))
+        .unwrap();
+        assert!(matches!(
+            job,
+            ServerEvent::Job {
+                happened: JobHappened::Unknown,
+                ..
+            }
+        ));
+        assert!(serde_json::to_string(&ServerEvent::Unknown).is_err());
+        assert!(serde_json::to_string(&JobHappened::Unknown).is_err());
+        assert!(serde_json::to_string(&Place::Unknown).is_err());
     }
 
     #[test]

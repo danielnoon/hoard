@@ -8,7 +8,7 @@ a slice adds to it: [building on the server](#building-on-the-server).
 
 | Command | Does |
 |---|---|
-| `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, recovers the [jobs](#jobs) a crash cut off, opens its [blob store](#blob-store) and its [uploads](#uploads), sweeping the expired, and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT. With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, gives the requests and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port in use (the message names the port), is an error on standard error and a non-zero exit |
+| `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, recovers the [jobs](#jobs) a crash cut off, opens its [blob store](#blob-store) and its [uploads](#uploads), sweeping the expired, and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT. With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, ends every open [event stream](#events), gives the requests and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port in use (the message names the port), is an error on standard error and a non-zero exit |
 | `hoard-server invite --library <dir> [--socket <path>] --name <name> --role <viewer\|editor\|admin>` | Asks the `serve` running on the library, over its local socket (`server.sock` in the library directory unless `--socket`), as the owner, to make an invite for a new user, and prints the link on standard output and when it can be used on standard error. With no server answering on the socket it says so and exits non-zero; with the network listener closed (`--local-only`), or open but with no address to report, it prints the API's message saying which; a name another user has, or any other refusal, is the API's message. It is a client of `POST /api/invites` (`hoard_server::invite`), not a second way into the database |
 | `hoard-server openapi` | Prints the API's [OpenAPI document](#openapi-document) |
 
@@ -191,9 +191,11 @@ only be a generic parameter on everything that uses the store (owner's choice,
 - **Whether a blob may be removed is decided against the database**, by `trash-purge`,
   which must hold to what ingest does at the same moment: a blob that an ingest has just
   found "already stored" and is about to reference must not be removed under it.
-- **The `blobs` table is `item-model`'s**: the store is files only (owner's choice,
-  2026-12-08), so the table that names blobs arrives with the pages and versions that
-  refer to them, and carries the size the store returns.
+- **The `blobs` table exists** (migration 0006): the store is files only (owner's choice,
+  2026-12-08), so the table that names blobs is the database's, not the store's. A row is
+  an ID and the size the store returned; `items::create` writes it, once per blob, for
+  each version or attachment that refers to it. A row a version or attachment still
+  refers to cannot be deleted, so purging cannot leave one dangling.
 - The store lists nothing and verifies nothing: finding blobs no row refers to, and
   hashing stored files against their names, belong to the reconcile job.
 
@@ -235,7 +237,8 @@ the blob store. None is built yet; how a slice adds one:
   progress, succeeded, retrying (when, and the error), failed (the error), and requeued
   by a stop, each with the job's ID and kind. An event for a change of state is
   published once that state is written down. A subscriber more than 1024 events behind misses some and is told so.
-  IDs are never reused. `event-stream` carries these to clients.
+  IDs are never reused. The [event stream](#events) carries these to clients as `job`
+  events.
 - **After a crash.** The library's lock admits one server, so a job still marked running
   when the server opens a library was cut off by a crash. It is queued again and that
   attempt counts, so a job that crashes the server is failed after its attempts instead
@@ -444,6 +447,8 @@ several times slower.
   use cursor pagination, except those bounded by the number of people (users,
   devices), which are returned whole (owner's choice, 2026-12-08). The first unbounded
   list sets the cursor's shape.
+- Grids of items, the snapshot and the item operations are under [Grids](#grids) and
+  [Items](#items).
 - A time is an integer of milliseconds since the Unix epoch, UTC, as the database keeps
   it, in a field named `*_at` (owner's choice, 2026-12-08, over RFC 3339 strings: no
   parsing or time crate on either side).
@@ -460,6 +465,89 @@ several times slower.
   blank, read when the server opens the library. Library Settings (M3) will let it be
   changed.
 - Unversioned paths until a consumer needs a second version.
+
+### Grids
+
+Built by `items-api`. `GET /api/places/all/items`, `/api/places/inbox/items` and
+`/api/places/trash/items` answer a range of the place:
+
+| Query | |
+|---|---|
+| `offset` | Items to skip, default 0 |
+| `limit` | 1 to 500, default 100 |
+| `order` | `added_newest` or `added_oldest` in All and the Inbox; `trashed_newest` or `trashed_oldest` in the Trash. The place's default, the first of those, when left out. Other orders come with `search-execution` (owner's choice, 2026-12-09) |
+| `until` | The snapshot of an earlier range of the same grid |
+
+The answer is `total`, `offset`, `order`, `orders` (the place's, default first), `until`
+and `items`, each with its ID, kind, title, the file name and duration of its first
+page's default version, its page count and `sort_value`, the value it is ordered by
+(`added_at`, or `trashed_at` in the Trash). A thumbnail's address joins them with
+`media-serving`, an addition.
+
+- **The places.** All holds every item not in the Trash, the Inbox's included; the Inbox
+  every untrashed item in it; the Trash every trashed item. All and the Inbox need
+  `view`, the Trash `triage`. Ties in the sort value are broken by the item's ID in the
+  same direction, so an order is total.
+- **The snapshot** (owner's choice, 2026-12-09). The first range, which sends no
+  `until`, answers the newest sort value in the place, read in the same transaction as
+  the range; every later range of the grid sends it back, and the range and the total
+  leave out whatever has a greater sort value: items added after it, or in the Trash
+  trashed after it. A reload sends none and sees the place as it is; an empty place
+  answers `until: null`. It holds still the items added after it (and in the Trash,
+  trashed after it), since the bound is `sort value <= until`. It does not hold still what changes
+  place otherwise: an item that leaves shifts the positions after it (trashed, moved out
+  of the Inbox, marked sensitive for a caller who does not see them), and one that comes
+  in with a sort value no greater than `until` shifts them too: a restore from the Trash
+  (its added date is old), an item put back in the Inbox, an item un-marked sensitive for
+  such a caller, and in the Trash two items trashed in one millisecond. Either way the
+  client's grid may have changed, which the [event stream](#events) says; a reload starts
+  again.
+- **The sensitive filter** is applied to the range, to the total and to the snapshot, so
+  neither a count nor an `until` betrays an item the caller does not see.
+- **Indexes.** Migration `0007-grid-indexes` has one partial index per place, on its sort
+  value, the ID and `sensitive`: the range, the count and the snapshot are served by an
+  index with or without the filter, with no sort in a temporary B-tree and no read of the
+  rows skipped over to reach an offset. A unit test checks the plan of every query.
+- **Orders** come as `Order` in `hoard-api`; one a place does not offer, a `limit` of 0 or over 500 and a query string that does not parse
+  are `invalid_request`. An offset past the end answers no items and the total.
+
+#### Measured at 1M items
+
+Positional fetching has no budget (owner's choice, 2026-12-09, issue #19); this records
+what it costs. `crates/hoard-server/tests/grid_at_scale.rs` (ignored; run by hand in
+release mode) fills a library with 1,000,000 items (one page and one version each, 5 %
+sensitive, 2 % trashed, 30 % in the Inbox, blobs as rows) and times `items::grid` with
+its count for All as a caller who does not see sensitive items (930,000 items), 200 items
+in `added_newest`, five runs each. Measured on 2026-12-09 on the owner's desktop (AMD
+Ryzen 5 5600X, Bazzite), SQLite 3.54.1 bundled by rusqlite, release build:
+
+| Range of 200 | Median of five |
+|---|---|
+| offset 0 | 54 ms |
+| offset 500,000 | 77 ms |
+| the last full range (offset 929,800) | 95 ms |
+
+The count reads every entry of the place's index, which is most of the time at offset 0
+(not measured apart); the rest grows with the offset, as OFFSET does, by about 0.05 ms
+per 1,000 items skipped. A faster way
+to a position than OFFSET, or a count kept apart, is for an issue if these numbers prove
+too slow in an app.
+
+### Items
+
+`GET /api/items/{id}` (`view`) answers the item with its pages, their versions
+(`is_default` first), its attachments, built-in fields and state; blobs are named
+`b3:` and 64 hex digits. `not_found` answers an ID that is no item, a sensitive item for
+a caller who does not see them, and a trashed one for a caller without `triage`.
+
+`PATCH /api/items/{id}` (`triage`) takes `inbox`, `sensitive` and `trashed`, each a
+boolean and each optional, and applies those given in that order in one write: all or
+none, answering 204. An unknown field or a body that does not parse is `invalid_request`;
+an item the caller does not see is `not_found`, also for an empty body. Whether the
+caller sees the item is decided once, at the start; once it is found, every change in
+the body applies, so a caller who does not see sensitive items can mark one sensitive
+and trash it in one request, though they no longer see it afterwards. Edits to built-in
+fields are `custom-fields`', bulk changes over a selection M3's.
 
 ### Errors
 
@@ -488,7 +576,7 @@ Every response whose status is not a success has a JSON body of one shape,
 | `internal` | 500 | The server failed in a way the request could not have caused. A database error becomes this through `From<db::Error> for ApiFailure`, which logs the cause and keeps it out of the message. An operation that declares no requirement answers this to everyone ([auth.md](auth.md#the-boundary)) |
 | `unauthenticated` | 401 | A request that did not come over the local socket carries no device token, one that does not read as a token, or one no device holds. The response has `WWW-Authenticate: Bearer` |
 | `forbidden` | 403 | The principal's role lacks the capability the operation requires |
-| `invalid_request` | 400 | The body or the path's parameters do not parse (`api::extract::Body` and `Params` turn axum's rejections into this, a body that is not JSON, has no JSON content type or is too large included), or a value is not valid, such as an empty name. A change's body refuses a field it does not know, so that an older server never ignores a change a newer client asked for |
+| `invalid_request` | 400 | The body, the path's parameters or the query string do not parse (`api::extract::Body`, `Params` and `Query` turn axum's rejections into this, a body that is not JSON, has no JSON content type or is too large included), or a value is not valid, such as an empty name. A change's body refuses a field it does not know, so that an older server never ignores a change a newer client asked for |
 | `name_taken` | 409 | Another user has the name, ignoring ASCII case |
 | `permanent` | 409 | The change would remove or demote the library's owner, or revoke the local device |
 | `port_in_use` | 409 | The network listener cannot open because another program has its port. Any other refusal to open it is `internal`, and logged |
@@ -503,8 +591,6 @@ Every response whose status is not a success has a JSON body of one shape,
 
 Requests no route takes get this shape too. What does not, yet:
 
-- A query string that does not parse: no endpoint takes one. The first slice whose
-  endpoint does adds an extractor beside `Body` and `Params`.
 - A request that is not valid HTTP: hyper answers 400 with an empty body before any
   route sees it.
 - A handler that panics: the connection closes with no response. The first handler
@@ -535,12 +621,83 @@ core.
 
 ### Events
 
-Each client holds one server-sent event stream. It carries job progress and "this
-changed" notices; the client refetches what it is showing. A notice is enough to tell
-whether a given grid may have changed, to update one item in place, and to tell a change
-the receiving device made from another's
+Each client holds one server-sent event stream, `GET /api/events` (`view`). It carries job
+progress and "this changed" notices; the client refetches what it is showing. A notice is
+enough to tell whether a given grid may have changed, to update one item in place, and to
+tell a change the receiving device made from another's
 ([interaction.md](interaction.md#a-library-that-changes)). The stream resumes from the
-last event seen after a reconnect.
+last event seen after a reconnect. Built by `event-stream`; reading it is `core-events`'.
+
+- **Wire format.** The answer is `200` with `content-type: text/event-stream`. Each event
+  is an `id:` line and a `data:` line, with no `event:` field; the data is one
+  `hoard_api::ServerEvent` as JSON, tagged by `type`:
+
+  | `type` | Carries |
+  |---|---|
+  | `items_changed` | `items`, the IDs; `places`, the places (`all`, `inbox`, `trash`) they were in before the change or are in after it; `device`, the ID of the device that made it, or null for the server's own work |
+  | `job` | `job`, its ID; `kind`; `happened`, tagged by `state`: `started` (`attempt`), `progress` (`done`, `total`), `succeeded`, `retrying` (`at`, `error`), `failed` (`error`), `requeued` ([jobs](#jobs)) |
+  | `reset` | Nothing: events were missed, so what is shown is fetched again |
+
+  A client reads a `type`, a `state` or a place it does not know as `unknown`, which no
+  server sends, so a server may add them without raising the API version.
+- **IDs and resuming** (owner's choice, 2026-12-09). An event's ID is
+  `<instance>-<sequence>`: the instance is 16 hex digits chosen at random at each start,
+  the sequence counts every event of that start from 1. The server keeps its last 1024
+  events (`events::BUFFER`) in memory. A reconnect sends the last ID it saw as
+  `Last-Event-ID` and gets the events after it that it may see, then live ones, none
+  missing or doubled. One from another start (a restart included), one older than the
+  1024, one ahead of the server or one that does not parse gets `reset` first, then live
+  events. A stream with no `Last-Event-ID` starts with live events.
+- **Falling behind.** A stream more than 1024 events behind (a client that does not read)
+  gets `reset` and goes on with the events after it.
+- **A reset's ID** is the latest event's when it was sent, so it is also that event's ID,
+  which the stream may have carried already: a client does not drop an event for an ID
+  it has seen. The events up to it are what the client's refetch covers, so a stream
+  resumed from it misses nothing after.
+- **Order.** A notice is published after its write commits, so two changes committed one
+  after the other may be announced in the other order. A client does not take the order
+  of notices for the order of commits; what it fetches after a notice is as of then.
+- **Who gets what** (owner's choice, 2026-12-09). Every stream gets every event, except
+  that a notice about items sensitive both before and after the change goes only to
+  streams whose principal sees sensitive items. A notice about an item marked or
+  un-marked sensitive goes to every stream, so a grid that loses or gains it hears of it.
+  Job events go to every stream.
+- **Who holds a stream** is read again at its start and whenever a user or device changes
+  (`Events::accounts_changed`, published by the account and user endpoints once their
+  write commits), before the next event is sent: a revoked device's stream, or a removed
+  user's, ends, and the sensitive switches apply to the next notice
+  ([auth.md](auth.md#devices-and-tokens)). A stream that sees sensitive items also reads
+  it again before each notice for sensitive items, which it sends only if it still sees
+  them and ends if its device is gone: the switch turned off, or the device revoked, may
+  have committed before the hub is told.
+- **Keep-alive.** A stream with nothing to send for 15 seconds (`events::KEEP_ALIVE`)
+  carries an SSE comment line, so the client can tell a quiet stream from a dead one
+  ([core.md](core.md#the-contract)).
+- **What ends a stream:** its device revoked or its user removed, the database failing
+  when the stream reads who holds it, and the server stopping: open streams end the
+  moment it is told to stop, so they do not hold the [drain](#command-line), and a stream
+  opened after that ends at once. A stream whose client has stopped reading learns this
+  only when hyper next polls it, which a full connection does not do, so such a stream
+  can hold a stop up to `DRAIN_DEADLINE`, as any stalled request does (issue #59).
+- **Publishing a change.** A handler that changes items writes with
+  `state.write_and_publish(write, publish)`, which runs the write and then, once it has
+  committed, `publish` with what the write returned, both in a task of their own, so a
+  request dropped meanwhile (its client gone, or the drain's deadline passed) still has
+  its change announced. Its `publish` calls
+  `events.items_changed(ItemsChange { items, places, device, hidden })`, only when
+  something changed. The account and user endpoints publish `accounts_changed` the same
+  way. `places` is the union of
+  `items::State::places` before and after, which says All when not trashed, the Inbox when
+  not trashed and in it, the Trash when trashed; `hidden` is whether the items were
+  sensitive both before and after. `PATCH /api/items/{id}` does so now; items created
+  (`ingest-commit`) and changes made by jobs (`probe-and-metadata`, `derivatives`, with
+  `device: None`) are their slices'. Notices about tags, collections, fields, users or
+  devices come with their slices, when a screen needs them.
+- **The hub**, `hoard_server::events::Events`, numbers each event under the lock that
+  appends it to the ring and sends it on a tokio broadcast channel of 1024, so the ring,
+  the order streams see and the IDs agree; a stream subscribes and copies the ring's
+  events after its last under the same lock. `Server::run` forwards the jobs' events to
+  it; job events the forwarder falls behind on are dropped and logged.
 
 ### Uploads
 
@@ -716,16 +873,18 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::db` | The [database](#database-access): `Database` with its writer and readers, `db::Error`, and `db::migrations` with the runner and the list |
 | `crates/hoard-server/migrations/` | The numbered migrations |
 | `hoard_server::jobs` | The [jobs](#jobs): the `Job` trait, `enqueue`, `kinds()` (every kind the server works) and the runner, `Jobs` |
+| `hoard_server::events` | The [event hub](#events), `Events`: publishing, the ring, subscriptions, the keep-alive interval. `api::events` serves it as `GET /api/events` |
 | `hoard_server::local_endpoint` | The local socket, the [seam](#listening) |
 | `hoard_server::network` | The network listener, its [seam](#listening): `Sharing`, which opens and closes it, `OpenError`, `DEFAULT_PORT`, and the addresses it reports |
-| `hoard_server::api` | The routes: one module per resource, each handler beside its OpenAPI annotation, all registered in `api::routes()`; `AppState`, what handlers share, holding the database, the blob store, the uploads, the network listener's `Sharing` and the library's name; `ApiFailure`, the error a handler returns |
+| `hoard_server::api` | The routes: one module per resource, each handler beside its OpenAPI annotation, all registered in `api::routes()`; `AppState`, what handlers share, holding the database, the blob store, the uploads, the network listener's `Sharing`, the library's name and the event hub, with `write_and_publish` for a write whose change is announced; `ApiFailure`, the error a handler returns |
 | `hoard_server::api::sharing` | `GET` and `PUT /api/sharing` |
 | `hoard_server::uploads` | The [upload](#uploads) store: `Uploads` (the files in `uploads/`, `claim`, `append`, `sweep`; `AppState` holds one), `UploadId`, and `uploads::rows`, the queries on the `uploads` table |
 | `hoard_server::api::uploads`, `api::tus` | The upload endpoints and the layer that puts `Tus-Resumable` on their responses; the protocol's header parsing, base64 and date |
 | `hoard_server::api::boundary` | The middleware every operation passes (not the 404 and 405 fallbacks): makes the principal, checks the operation's declared capability ([auth.md](auth.md#the-boundary)) |
-| `hoard_server::api::extract` | `Body` and `Params`, which a handler takes in place of axum's `Json` and `Path` so that what does not parse is `invalid_request` |
+| `hoard_server::api::extract` | `Body`, `Params` and `Query`, which a handler takes in place of axum's `Json`, `Path` and `Query` so that what does not parse is `invalid_request` |
 | `hoard_server::auth` | Roles and their capabilities, `Peer`, `Principal`, `Token`, `Code` |
-| `hoard_server::accounts` | Users, devices and pairing codes in the database: `accounts::users`, `accounts::devices`, `accounts::codes`, and their `accounts::Error` |
+| `hoard_server::items` | Items in the database: `create`, `find` and `state` (through the sensitive filter, taking an `Actor`), the state operations `set_inbox`, `set_sensitive`, `trash` and `restore`, `State::places` (which places an item is in), and their `items::Error`. `items::grid` has the [grids](#grids): `Place`, `GridRequest` and `grid`. `api::items` has the handlers of both |
+| `hoard_server::accounts` | Users, devices and pairing codes in the database: `accounts::users`, `accounts::devices` (`principal` reads a device and its user by the device's ID), `accounts::codes`, and their `accounts::Error` |
 | `hoard_server::api::codes` | The pairing endpoints; the link and its percent-encoding |
 | `hoard_server::invite` | The command-line invite's client: one request over the local socket with hyper |
 

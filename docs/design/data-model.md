@@ -25,13 +25,14 @@ Item
 - An alternate version is another rendition of the same page: a higher resolution, an
   edit, another format. Rotate and crop create one and make it the default.
 - The item's **kind** comes from the default version of its first page.
-- Items have a server-assigned, time-ordered ID. Identity never depends on content,
-  because an item's files can change.
+- Items have a server-assigned, time-ordered ID: a version-7 UUID, whose first 48
+  bits are the millisecond the item was made and the rest random, so items made in one
+  millisecond have no order between them (owner's choice, 2026-12-09,
+  [decision 0037](../decisions/0037-item-ids-are-uuidv7.md)). Identity never depends on
+  content, because an item's files can change.
 
-**Proposed:** pages holding versions, as drawn above. The owner confirmed the three roles
-a file can have and that pages are not items; the structure that expresses them is
-confirmed when the item model is built
-([decision 0006](../decisions/0006-multi-file-items.md)).
+The structure drawn above, pages holding versions, is the one the owner confirmed on
+2026-12-09 ([decision 0006](../decisions/0006-multi-file-items.md)).
 
 ### Adding and reshaping
 
@@ -90,9 +91,13 @@ is not empty, does not start with `-`, and holds no whitespace, `(`, `)`, `"` or
 `hoard_query::is_valid_key` is that rule, and defining a field refuses any other key
 ([search-and-viewing.md](search-and-viewing.md#canonical-text)).
 
-**Proposed built-in fields:** title, description, source URL, rating, content date
-(extracted from the file or set by hand), added date, added by, changed date, changed
-by, kind, media type, size, width, height, duration, page count.
+**Built-in fields** (owner's choice, 2026-12-09): title, description, artist (one text
+value), source URL, rating (1 to 5), content date (extracted from the file or set by
+hand), added date, added by, changed date, changed by, kind, media type, size, width,
+height, duration, page count. Media type, width, height and duration belong to each
+version, and an item's are those of the default version of its first page; size is
+the blob's; page count is counted. Every field a person or the file supplies may be
+empty, and none is needed to add an item: not every library looks the same.
 
 **Proposed custom field types:** text, number, date, URL, single choice, yes/no.
 
@@ -100,19 +105,27 @@ by, kind, media type, size, width, height, duration, page count.
 
 System state is always a real field. It is never expressed as a tag.
 
+Each of the three is a column of the item, independent of the others: a trashed item
+keeps its Inbox and sensitive state, and the Trash's column is the time it went there
+(null for an item that is not in it). Changing any of them sets the item's changed date
+and changed by, and asking for the state an item is already in changes nothing, those
+included.
+
 - **Inbox**: new items start in the Inbox and leave it when someone marks them triaged,
   one at a time or in bulk. "Has no tags" is a separate, searchable condition.
 - **Sensitive**: hidden from everyone who has not been granted and opted in. See
   [auth.md](auth.md#sensitive-items).
-- **Trash**: deleting moves an item to the Trash. Trashed items are hidden everywhere
+- **Trash**: deleting moves an item to the Trash, which records when, for the Trash's
+  order. Trashed items are hidden everywhere
   else and can be restored. Nothing is purged until an admin empties the Trash; only then
   are blobs with no remaining references removed, by a background job.
 
 ## Attribution
 
-Each item records who added it and when, and who last changed it and when. There is no
-change log. Undo is a short-lived client-side action that reverses the last operation,
-including a bulk one.
+Each item records who added it and when, and who last changed it and when. When a user
+is removed, the items they added or last changed keep the times and name nobody
+(owner's choice, 2026-12-09). There is no change log. Undo is a short-lived client-side
+action that reverses the last operation, including a bulk one.
 
 ## Users and devices
 

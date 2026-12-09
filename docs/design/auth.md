@@ -58,6 +58,16 @@ revoke any device.
   `accounts::devices::create`). Its `Debug` form never shows it.
 - Revoking a device deletes its row (owner's choice, 2026-12-08), so its token matches
   nothing and is refused like any wrong one.
+  An event stream the device holds open ends then too: an open stream reads who holds it
+  again, by its device's ID (`accounts::devices::principal`), when it starts and whenever
+  a user or device changes, before it sends its next event. The endpoints that change or
+  remove a user, revoke a device or change the asking device say so
+  (`Events::accounts_changed`) once their write commits, even if the request is dropped
+  meanwhile. A revoked device's stream and a removed user's streams end, and a change to
+  the grant or the device's switch applies to the next notice (owner's choice,
+  2026-12-09). A stream that sees sensitive items also reads its principal again before
+  each notice for sensitive items, so one that reaches it before the hub is told of a
+  change is decided on the database as it is ([server.md](server.md#events)).
 - `last_seen_at` is set by any request that authenticates as the device, a refused one
   included, when it is a minute old or more, so a request does not cost a write each
   time; "last seen" is to the minute. The write happens beside the request, not before

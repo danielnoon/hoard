@@ -991,8 +991,9 @@ A slice that finds the design cannot be built as written stops and says so.
   The documentation does not say; the code suggests it can. If it cannot, the viewer
   is a second child of a stack and the back gestures are bound by hand.
 - Whether Escape can be handled by the viewer first with `pop-on-escape` left on.
-- How folder tiles and items share one scroll, which waits for how `items-api` places
-  children among a grid's positions ([README](README.md#open-questions)).
+- How folder tiles and items share one scroll, which waits for the slice that adds
+  children to the API: they are fetched by position apart from the items and counted
+  apart ([search-and-viewing.md](search-and-viewing.md#browsing)).
 - How the error underline renders on a `GtkEntry`, and whether `GtkSearchEntry` could
   have carried it after all.
 - Folders through the sandbox: whether a folder that was dropped or pasted, or chosen

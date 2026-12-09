@@ -1,0 +1,684 @@
+//! The event hub: what the server tells clients over their event streams
+//! (docs/design/server.md, "Events").
+//!
+//! Every event gets the next number of one sequence, under the lock that appends it to the
+//! ring of the last [`BUFFER`] events and sends it to the open streams, so the ring's
+//! order, the order streams see and the IDs agree. A stream that resumes is given what the
+//! ring holds after the event it saw last, copied under the same lock it subscribes
+//! under, so nothing is lost or doubled between the two.
+
+use std::collections::VecDeque;
+use std::fmt;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use hoard_api::{ItemId, JobHappened, Place, ServerEvent};
+use tokio::sync::broadcast::{self, error::RecvError};
+use tokio::sync::watch;
+use tokio::task::JoinHandle;
+
+use crate::jobs;
+
+/// How many events the hub keeps for streams that resume, and how far a stream may fall
+/// behind before it misses some.
+pub const BUFFER: usize = 1024;
+
+/// How long a stream stays quiet before it carries a comment, so that the client and
+/// anything between can tell a quiet stream from a dead one.
+pub const KEEP_ALIVE: Duration = Duration::from_secs(15);
+
+/// The hub. Clones share it.
+#[derive(Clone, Debug)]
+pub struct Events {
+    inner: Arc<Inner>,
+}
+
+#[derive(Debug)]
+struct Inner {
+    /// Chosen at each start, so that an ID from another start is told apart.
+    instance: String,
+    keep_alive: Duration,
+    ring: Mutex<Ring>,
+    sender: broadcast::Sender<Published>,
+    /// Marked changed whenever a user or device changes.
+    accounts: watch::Sender<()>,
+    stopping: watch::Sender<bool>,
+}
+
+#[derive(Debug, Default)]
+struct Ring {
+    /// The sequence of the latest event, 0 before the first.
+    latest: u64,
+    events: VecDeque<Published>,
+}
+
+/// An event as the hub publishes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Published {
+    sequence: u64,
+    /// `<instance>-<sequence>`, the SSE `id`.
+    pub id: String,
+    pub event: ServerEvent,
+    /// Whether only those who see sensitive items may be sent it.
+    pub hidden: bool,
+}
+
+/// A change to items, for [`Events::items_changed`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ItemsChange {
+    pub items: Vec<ItemId>,
+    /// The places the items were in before the change or are in after it.
+    pub places: Vec<Place>,
+    /// The device that made the change; `None` for the server's own work.
+    pub device: Option<i64>,
+    /// Whether the items were sensitive before the change and after it; a notice about
+    /// items sensitive both before and after goes only to those who see them.
+    pub hidden: bool,
+}
+
+/// What a stream is to do next.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Next {
+    /// Send this, if whoever holds the stream may see it.
+    Event(Published),
+    /// A user or device changed: look again at who holds the stream.
+    AccountsChanged,
+}
+
+impl Events {
+    /// A hub with a fresh instance and the [`KEEP_ALIVE`] interval.
+    pub fn new() -> Events {
+        Events::with_keep_alive(KEEP_ALIVE)
+    }
+
+    /// A hub whose streams carry a keep-alive at `interval`; for tests.
+    pub fn with_keep_alive(interval: Duration) -> Events {
+        let (sender, _) = broadcast::channel(BUFFER);
+        Events {
+            inner: Arc::new(Inner {
+                instance: instance(),
+                keep_alive: interval,
+                ring: Mutex::default(),
+                sender,
+                accounts: watch::Sender::new(()),
+                stopping: watch::Sender::new(false),
+            }),
+        }
+    }
+
+    /// How long a stream may be quiet before it carries a keep-alive.
+    pub fn keep_alive(&self) -> Duration {
+        self.inner.keep_alive
+    }
+
+    /// Publishes a change to items. Called after the write that made it has committed.
+    pub fn items_changed(&self, change: ItemsChange) {
+        let ItemsChange {
+            items,
+            places,
+            device,
+            hidden,
+        } = change;
+        self.publish(
+            ServerEvent::ItemsChanged {
+                items,
+                places,
+                device,
+            },
+            hidden,
+        );
+    }
+
+    /// Forwards job events until the sender closes. Job events this falls behind on are
+    /// dropped and logged.
+    pub fn forward_jobs(&self, mut jobs: broadcast::Receiver<jobs::Event>) -> JoinHandle<()> {
+        let events = self.clone();
+        tokio::spawn(async move {
+            loop {
+                match jobs.recv().await {
+                    Ok(event) => events.publish(
+                        ServerEvent::Job {
+                            job: event.id,
+                            kind: event.kind.to_owned(),
+                            happened: event.happened.into(),
+                        },
+                        false,
+                    ),
+                    Err(RecvError::Lagged(missed)) => {
+                        tracing::warn!("{missed} job events were not passed on to event streams")
+                    }
+                    Err(RecvError::Closed) => break,
+                }
+            }
+        })
+    }
+
+    /// Tells open streams to look again at who holds them.
+    pub fn accounts_changed(&self) {
+        self.inner.accounts.send_replace(());
+    }
+
+    /// Ends every open stream, and every one opened afterwards.
+    pub fn stop(&self) {
+        self.inner.stopping.send_replace(true);
+    }
+
+    /// A stream that saw `last` last: what it should get first, then live events. With
+    /// no `last` it starts with live events; with one from another instance, older than
+    /// the ring holds, or that does not parse, it starts with [`ServerEvent::Reset`].
+    pub fn subscribe(&self, last: Option<&str>) -> Subscription {
+        let ring = self.ring();
+        // Under the lock that publishing holds, so the replay ends where live events
+        // begin.
+        let receiver = self.inner.sender.subscribe();
+        let mut skip_through = 0;
+        let pending = match last.map(|last| self.after(&ring, last)) {
+            None => VecDeque::new(),
+            Some(Some(replay)) => replay,
+            Some(None) => {
+                skip_through = ring.latest;
+                VecDeque::from([self.reset(ring.latest)])
+            }
+        };
+        drop(ring);
+        Subscription {
+            events: self.clone(),
+            pending,
+            receiver,
+            skip_through,
+            accounts: self.inner.accounts.subscribe(),
+            stopping: self.inner.stopping.subscribe(),
+        }
+    }
+
+    /// Numbers `event`, keeps it in the ring and sends it to open streams, all under the
+    /// ring's lock.
+    fn publish(&self, event: ServerEvent, hidden: bool) {
+        let mut ring = self.ring();
+        ring.latest += 1;
+        let published = Published {
+            sequence: ring.latest,
+            id: self.id(ring.latest),
+            event,
+            hidden,
+        };
+        if ring.events.len() == BUFFER {
+            ring.events.pop_front();
+        }
+        ring.events.push_back(published.clone());
+        // An error means no stream is open.
+        let _ = self.inner.sender.send(published);
+    }
+
+    /// What the ring holds after `last`, or `None` when that cannot be told: an ID of
+    /// another instance, one the ring has dropped or not reached, or not an ID.
+    fn after(&self, ring: &Ring, last: &str) -> Option<VecDeque<Published>> {
+        let (instance, sequence) = last.rsplit_once('-')?;
+        if instance != self.inner.instance || !sequence.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let sequence: u64 = sequence.parse().ok()?;
+        let oldest = ring
+            .events
+            .front()
+            .map_or(ring.latest + 1, |event| event.sequence);
+        if sequence > ring.latest || sequence + 1 < oldest {
+            return None;
+        }
+        Some(
+            ring.events
+                .iter()
+                .filter(|event| event.sequence > sequence)
+                .cloned()
+                .collect(),
+        )
+    }
+
+    /// A reset, under the ID of the latest event it covers, so that a stream resumed from
+    /// it misses nothing after.
+    fn reset(&self, latest: u64) -> Published {
+        Published {
+            sequence: latest,
+            id: self.id(latest),
+            event: ServerEvent::Reset,
+            hidden: false,
+        }
+    }
+
+    fn id(&self, sequence: u64) -> String {
+        format!("{}-{sequence}", self.inner.instance)
+    }
+
+    fn ring(&self) -> std::sync::MutexGuard<'_, Ring> {
+        // Nothing panics while holding it, and a ring is whole between statements.
+        self.inner
+            .ring
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// 8 random bytes as 16 hex digits. Should the operating system give none, the time
+/// stands in: an instance needs to differ from the last start's, not to be secret.
+fn instance() -> String {
+    let mut bytes = [0u8; 8];
+    if getrandom::fill(&mut bytes).is_err() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        bytes = (nanos as u64).to_be_bytes();
+    }
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+impl From<jobs::Happened> for JobHappened {
+    fn from(happened: jobs::Happened) -> Self {
+        use jobs::Happened;
+        match happened {
+            Happened::Started { attempt } => JobHappened::Started { attempt },
+            Happened::Progress { done, total } => JobHappened::Progress { done, total },
+            Happened::Succeeded => JobHappened::Succeeded,
+            Happened::Retrying { at, error } => JobHappened::Retrying { at, error },
+            Happened::Failed { error } => JobHappened::Failed { error },
+            Happened::Requeued => JobHappened::Requeued,
+        }
+    }
+}
+
+impl Default for Events {
+    fn default() -> Self {
+        Events::new()
+    }
+}
+
+/// One stream's view of the hub.
+pub struct Subscription {
+    events: Events,
+    /// Sent before anything live: a replay, or a reset.
+    pending: VecDeque<Published>,
+    receiver: broadcast::Receiver<Published>,
+    /// Live events up to this sequence are covered by a reset already sent.
+    skip_through: u64,
+    accounts: watch::Receiver<()>,
+    stopping: watch::Receiver<bool>,
+}
+
+impl fmt::Debug for Subscription {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Subscription")
+            .field("pending", &self.pending.len())
+            .field("skip_through", &self.skip_through)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Subscription {
+    /// What the stream is to do next; `None` once the hub is stopped.
+    ///
+    /// Stopping comes first, then a change to accounts, so that it applies to the events
+    /// already waiting; then the replay or reset, then live events. A stream more than
+    /// [`BUFFER`] events behind is given a reset and goes on with the events after it.
+    pub async fn next(&mut self) -> Option<Next> {
+        loop {
+            if *self.stopping.borrow() {
+                return None;
+            }
+            if self.accounts.has_changed().unwrap_or(false) {
+                self.accounts.borrow_and_update();
+                return Some(Next::AccountsChanged);
+            }
+            if let Some(published) = self.pending.pop_front() {
+                return Some(Next::Event(published));
+            }
+            tokio::select! {
+                biased;
+                _ = self.stopping.wait_for(|stopping| *stopping) => return None,
+                changed = self.accounts.changed() => {
+                    // The hub holds the sender, so this does not fail while it lives.
+                    changed.ok()?;
+                    self.accounts.mark_changed();
+                }
+                received = self.receiver.recv() => match received {
+                    Ok(published) if published.sequence <= self.skip_through => {}
+                    Ok(published) => return Some(Next::Event(published)),
+                    Err(RecvError::Lagged(_)) => {
+                        let latest = self.events.ring().latest;
+                        self.skip_through = latest;
+                        self.pending.push_back(self.events.reset(latest));
+                    }
+                    Err(RecvError::Closed) => return None,
+                },
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn change(n: u8) -> ItemsChange {
+        ItemsChange {
+            items: vec![ItemId::new_v7(u64::from(n), [n; 10])],
+            places: vec![Place::All],
+            device: Some(i64::from(n)),
+            hidden: false,
+        }
+    }
+
+    fn item_of(next: Option<Next>) -> (String, ItemId) {
+        match next {
+            Some(Next::Event(Published {
+                id,
+                event: ServerEvent::ItemsChanged { items, .. },
+                ..
+            })) => (id, items[0]),
+            other => panic!("not a change to items: {other:?}"),
+        }
+    }
+
+    fn reset_of(next: Option<Next>) -> String {
+        match next {
+            Some(Next::Event(Published {
+                id,
+                event: ServerEvent::Reset,
+                hidden: false,
+                ..
+            })) => id,
+            other => panic!("not a reset: {other:?}"),
+        }
+    }
+
+    /// Whether the subscription has nothing to give at once.
+    async fn is_quiet(subscription: &mut Subscription) -> bool {
+        tokio::time::timeout(Duration::from_millis(50), subscription.next())
+            .await
+            .is_err()
+    }
+
+    #[tokio::test]
+    async fn events_are_numbered_in_order_under_the_instance() {
+        let events = Events::new();
+        let mut live = events.subscribe(None);
+        events.items_changed(change(1));
+        events.items_changed(change(2));
+        let (first, item) = item_of(live.next().await);
+        assert_eq!(item, change(1).items[0]);
+        let (second, _) = item_of(live.next().await);
+        let (instance, sequence) = first.rsplit_once('-').unwrap();
+        assert_eq!(instance.len(), 16);
+        assert!(instance.bytes().all(|b| b.is_ascii_hexdigit()));
+        assert_eq!(sequence, "1");
+        assert_eq!(second, format!("{instance}-2"));
+        assert_ne!(Events::new().inner.instance, events.inner.instance);
+        assert!(is_quiet(&mut live).await);
+    }
+
+    #[tokio::test]
+    async fn a_change_carries_what_it_was_given() {
+        let events = Events::new();
+        let mut live = events.subscribe(None);
+        let hidden = ItemsChange {
+            places: vec![Place::Inbox, Place::Trash],
+            device: None,
+            hidden: true,
+            ..change(4)
+        };
+        events.items_changed(hidden.clone());
+        let Some(Next::Event(published)) = live.next().await else {
+            panic!("no event");
+        };
+        assert!(published.hidden);
+        assert_eq!(
+            published.event,
+            ServerEvent::ItemsChanged {
+                items: hidden.items,
+                places: vec![Place::Inbox, Place::Trash],
+                device: None,
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn a_stream_without_a_last_event_starts_with_live_events() {
+        let events = Events::new();
+        events.items_changed(change(1));
+        let mut live = events.subscribe(None);
+        assert!(is_quiet(&mut live).await);
+        events.items_changed(change(2));
+        assert_eq!(item_of(live.next().await).1, change(2).items[0]);
+    }
+
+    #[tokio::test]
+    async fn a_resume_gets_what_came_after_its_last_event_then_live_ones() {
+        let events = Events::new();
+        let mut first = events.subscribe(None);
+        for n in 1..=3 {
+            events.items_changed(change(n));
+        }
+        let (one, _) = item_of(first.next().await);
+        let mut resumed = events.subscribe(Some(&one));
+        events.items_changed(change(4));
+        for n in 2..=4 {
+            assert_eq!(item_of(resumed.next().await).1, change(n).items[0]);
+        }
+        assert!(is_quiet(&mut resumed).await);
+        // From the latest event, nothing to replay.
+        let (_, _) = item_of(first.next().await);
+        let (_, _) = item_of(first.next().await);
+        let (four, _) = item_of(first.next().await);
+        let mut caught_up = events.subscribe(Some(&four));
+        assert!(is_quiet(&mut caught_up).await);
+    }
+
+    #[tokio::test]
+    async fn a_resume_from_another_start_a_bad_id_or_the_future_gets_a_reset_first() {
+        let events = Events::new();
+        events.items_changed(change(1));
+        events.items_changed(change(2));
+        let instance = events.inner.instance.clone();
+        for (round, last) in [
+            "0123456789abcdef-1".to_owned(),
+            "nonsense".to_owned(),
+            String::new(),
+            format!("{instance}-x"),
+            format!("{instance}--1"),
+            format!("{instance}-99"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut subscription = events.subscribe(Some(&last));
+            let latest = 2 + round;
+            assert_eq!(
+                reset_of(subscription.next().await),
+                format!("{instance}-{latest}"),
+                "{last}"
+            );
+            assert!(is_quiet(&mut subscription).await, "{last}");
+            events.items_changed(change(9));
+            assert_eq!(item_of(subscription.next().await).1, change(9).items[0]);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_resume_from_before_the_ring_gets_a_reset_and_one_inside_it_a_replay() {
+        let events = Events::new();
+        let instance = events.inner.instance.clone();
+        for n in 0..BUFFER + 2 {
+            events.items_changed(change((n % 200) as u8));
+        }
+        let latest = BUFFER + 2;
+        let mut old = events.subscribe(Some(&format!("{instance}-1")));
+        assert_eq!(reset_of(old.next().await), format!("{instance}-{latest}"));
+        assert!(is_quiet(&mut old).await);
+        // The ring holds 3 to 1026, so a stream that saw 2 misses nothing.
+        let mut oldest = events.subscribe(Some(&format!("{instance}-2")));
+        for sequence in 3..=latest {
+            let (id, _) = item_of(oldest.next().await);
+            assert_eq!(id, format!("{instance}-{sequence}"));
+        }
+        assert!(is_quiet(&mut oldest).await);
+    }
+
+    #[tokio::test]
+    async fn a_resume_before_the_first_event_is_served() {
+        let events = Events::new();
+        let instance = events.inner.instance.clone();
+        let mut subscription = events.subscribe(Some(&format!("{instance}-0")));
+        assert!(is_quiet(&mut subscription).await);
+        events.items_changed(change(1));
+        let mut from_zero = events.subscribe(Some(&format!("{instance}-0")));
+        assert_eq!(item_of(from_zero.next().await).1, change(1).items[0]);
+    }
+
+    #[tokio::test]
+    async fn a_stream_that_falls_too_far_behind_gets_a_reset_and_goes_on_live() {
+        let events = Events::new();
+        let instance = events.inner.instance.clone();
+        let mut keeping_up = events.subscribe(None);
+        let mut behind = events.subscribe(None);
+        for n in 0..BUFFER {
+            events.items_changed(change((n % 200) as u8));
+        }
+        // Exactly the buffer behind still misses nothing.
+        for sequence in 1..=BUFFER {
+            let (id, _) = item_of(keeping_up.next().await);
+            assert_eq!(id, format!("{instance}-{sequence}"));
+        }
+        events.items_changed(change(1));
+        assert_eq!(
+            reset_of(behind.next().await),
+            format!("{instance}-{}", BUFFER + 1)
+        );
+        // What it missed is covered by the reset; it goes on with what comes after.
+        assert!(is_quiet(&mut behind).await);
+        events.items_changed(change(2));
+        let (id, item) = item_of(behind.next().await);
+        assert_eq!(id, format!("{instance}-{}", BUFFER + 2));
+        assert_eq!(item, change(2).items[0]);
+    }
+
+    #[tokio::test]
+    async fn job_events_are_forwarded_until_their_sender_closes() {
+        let events = Events::new();
+        let mut live = events.subscribe(None);
+        let (sender, receiver) = broadcast::channel(16);
+        let forwarder = events.forward_jobs(receiver);
+        sender
+            .send(jobs::Event {
+                id: 5,
+                kind: "probe",
+                happened: jobs::Happened::Started { attempt: 1 },
+            })
+            .unwrap();
+        sender
+            .send(jobs::Event {
+                id: 5,
+                kind: "probe",
+                happened: jobs::Happened::Retrying {
+                    at: 10,
+                    error: "busy".into(),
+                },
+            })
+            .unwrap();
+        for happened in [
+            JobHappened::Started { attempt: 1 },
+            JobHappened::Retrying {
+                at: 10,
+                error: "busy".into(),
+            },
+        ] {
+            let Some(Next::Event(published)) = live.next().await else {
+                panic!("no event");
+            };
+            assert!(!published.hidden);
+            assert_eq!(
+                published.event,
+                ServerEvent::Job {
+                    job: 5,
+                    kind: "probe".into(),
+                    happened,
+                }
+            );
+        }
+        drop(sender);
+        tokio::time::timeout(Duration::from_secs(5), forwarder)
+            .await
+            .expect("the forwarder ends with its sender")
+            .unwrap();
+    }
+
+    #[test]
+    fn every_job_happening_is_carried() {
+        use jobs::Happened;
+        for (happened, carried) in [
+            (
+                Happened::Started { attempt: 2 },
+                JobHappened::Started { attempt: 2 },
+            ),
+            (
+                Happened::Progress { done: 1, total: 2 },
+                JobHappened::Progress { done: 1, total: 2 },
+            ),
+            (Happened::Succeeded, JobHappened::Succeeded),
+            (
+                Happened::Retrying {
+                    at: 3,
+                    error: "e".into(),
+                },
+                JobHappened::Retrying {
+                    at: 3,
+                    error: "e".into(),
+                },
+            ),
+            (
+                Happened::Failed { error: "f".into() },
+                JobHappened::Failed { error: "f".into() },
+            ),
+            (Happened::Requeued, JobHappened::Requeued),
+        ] {
+            assert_eq!(JobHappened::from(happened), carried);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_change_to_accounts_comes_before_events_already_waiting() {
+        let events = Events::new();
+        let mut live = events.subscribe(None);
+        events.items_changed(change(1));
+        events.accounts_changed();
+        assert_eq!(live.next().await, Some(Next::AccountsChanged));
+        assert_eq!(item_of(live.next().await).1, change(1).items[0]);
+        assert!(is_quiet(&mut live).await);
+        let mut later = events.subscribe(None);
+        assert!(
+            is_quiet(&mut later).await,
+            "a change before subscribing is not news"
+        );
+    }
+
+    #[tokio::test]
+    async fn stopping_ends_open_subscriptions_and_later_ones() {
+        let events = Events::new();
+        let mut waiting = events.subscribe(None);
+        let waiting = tokio::spawn(async move { waiting.next().await });
+        let mut behind = events.subscribe(None);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        events.stop();
+        let ended = tokio::time::timeout(Duration::from_secs(5), waiting)
+            .await
+            .expect("a waiting stream ends at once")
+            .unwrap();
+        assert_eq!(ended, None);
+        events.items_changed(change(1));
+        assert_eq!(
+            behind.next().await,
+            None,
+            "nothing more is sent once stopped"
+        );
+        assert_eq!(events.subscribe(None).next().await, None);
+        assert_eq!(events.subscribe(Some("nonsense")).next().await, None);
+    }
+}

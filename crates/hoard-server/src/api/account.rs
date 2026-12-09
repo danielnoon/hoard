@@ -52,8 +52,10 @@ pub async fn change_this_device(
 ) -> Result<Json<Device>, ApiFailure> {
     let device = principal.device.id;
     let device = state
-        .database
-        .write(move |tx| devices::change(tx, device, &change))
+        .write_and_publish(
+            move |tx| devices::change(tx, device, &change),
+            |events, _| events.accounts_changed(),
+        )
         .await?;
     Ok(Json(device))
 }
@@ -103,8 +105,10 @@ pub async fn revoke_my_device(
 ) -> Result<StatusCode, ApiFailure> {
     let user = principal.user.id;
     state
-        .database
-        .write(move |tx| devices::revoke(tx, user, id))
+        .write_and_publish(
+            move |tx| devices::revoke(tx, user, id),
+            |events, _| events.accounts_changed(),
+        )
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }

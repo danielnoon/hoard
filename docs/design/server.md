@@ -475,19 +475,22 @@ Built by `items-api`. `GET /api/places/all/items`, `/api/places/inbox/items` and
 |---|---|
 | `offset` | Items to skip, default 0 |
 | `limit` | 1 to 500, default 100 |
-| `order` | `added_newest` or `added_oldest` in All and the Inbox; `trashed_newest` or `trashed_oldest` in the Trash. The place's default, the first of those, when left out. Other orders come with `search-execution` (owner's choice, 2026-12-09) |
+| `order` | `added_newest` or `added_oldest` in All and the Inbox; `trashed_newest` or `trashed_oldest` in the Trash; `collection`, a collection's own order, as well as those two in a collection. The place's default, the first of those, when left out. Other orders come with `search-execution` (owner's choice, 2026-12-09) |
 | `until` | The snapshot of an earlier range of the same grid |
 
 The answer is `total`, `offset`, `order`, `orders` (the place's, default first), `until`
 and `items`, each with its ID, kind, title, the file name and duration of its first
 page's default version, its page count and `sort_value`, the value it is ordered by
-(`added_at`, or `trashed_at` in the Trash). A thumbnail's address joins them with
+(`added_at`, or `trashed_at` in the Trash, or the item's position in a collection in its
+own order). A thumbnail's address joins them with
 `media-serving`, an addition.
 
 - **The places.** All holds every item not in the Trash, the Inbox's included; the Inbox
   every untrashed item in it; the Trash every trashed item; a tag's place
-  (`items::grid::Place::Tag`, [Tags](#tags)) every untrashed item carrying that tag itself.
-  All, the Inbox and a tag's place need `view`, the Trash `triage`. Ties in the sort value are broken by the item's ID in the
+  (`items::grid::Place::Tag`, [Tags](#tags)) every untrashed item carrying that tag itself; a collection's place
+  (`items::grid::Place::Collection`, [Collections](#collections)) every untrashed item in
+  that regular collection itself.
+  All, the Inbox, a tag's place and a collection's need `view`, the Trash `triage`. Ties in the sort value are broken by the item's ID in the
   same direction, so an order is total.
 - **The snapshot** (owner's choice, 2026-12-09). The first range, which sends no
   `until`, answers the newest sort value in the place, read in the same transaction as
@@ -539,7 +542,8 @@ too slow in an app.
 
 `GET /api/items/{id}` (`view`) answers the item with its pages, their versions
 (`is_default` first), its attachments, its tags (ID and name, by lowercase name; not those
-they imply), built-in fields and state; blobs are named
+they imply), the regular collections it is in (ID and name, by lowercase name), built-in
+fields and state; blobs are named
 `b3:` and 64 hex digits. `not_found` answers an ID that is no item, a sensitive item for
 a caller who does not see them, and a trashed one for a caller without `triage`.
 
@@ -596,6 +600,62 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
   compared before and after; only then are the item's changed date and changed by set
   and `items_changed` published, with the device.
 
+### Collections
+
+Built by `collections`. A collection's name is unique among its siblings, compared as tag
+names are (`names::fold`; at most 128 characters); a smart collection has no children
+([data-model.md](data-model.md#collections)).
+
+| Operation | Requires | Answers |
+|---|---|---|
+| `GET /api/collections` | `view` | A range of the top-level collections, or with `?parent={id}` of that collection's children, in their manual order, by `offset` and `limit` (1 to 500, default 100): `total`, `offset`, `until` and the `collections`, each with its kind and item count. `not_found` for a parent that is no collection; a smart one has no children, so an empty range |
+| `POST /api/collections` | `create_tags_and_collections` | 201 with the `Collection` made at the end of those at the top level, or in `parent`; with `smart` (`query`, and `sort`, default when left out) a smart one. `name_taken` for a name a sibling has; `invalid_request` for an empty, over-long or control-character name, a parent that is no collection or is smart, and a body that does not parse |
+| `GET /api/collections/{id}` | `view` | The `Collection`: name, kind, parent, path from the top level (ancestors, nearest last), item count (null for a smart one), and a smart one's query and sort |
+| `PATCH /api/collections/{id}` | `arrange_collections` | Renames (`name`), moves (`parent`: an ID, or null for the top level), reorders (`before`: a sibling's ID, or null for the end) and changes a smart one's `query` and `sort` (null: the default), all or none; the `Collection`. A moved collection goes to the end of its new siblings unless `before` is given; the same parent, or none given, leaves it where it is. A parent that is the collection itself, beneath it, smart or no collection, a `before` that is not a sibling after the move (itself included), and a `query` or `sort` for a regular collection are `invalid_request`; a name a sibling has, in the parent it ends up in, is `name_taken` |
+| `DELETE /api/collections/{id}` | `arrange_collections` | 204; the collection and every collection beneath it are deleted, with their pairs; the items stay, and so do their changed dates |
+| `GET /api/collections/{id}/items` | `view` | A grid of the untrashed items in that regular collection itself, not the collections beneath it, as `GridRange`, in `collection` (default), `added_newest` or `added_oldest`; the snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such collection; `invalid_request` for a smart one, whose items come from its query (`search-execution`) |
+| `PATCH /api/collections/{id}/items` | `edit_items` | 204. `remove`, then `add` (at the end, in the order given), then `move` (`items`, in the order given, before the item `before`, or at the end when it is null), all or none. Adding an item that is there and removing one that is not change nothing; IDs repeated count once; an item the caller does not see (a trashed one without `triage`), or that is no item, is `invalid_request`, as is an item to move or a `before` that is not in the collection, a `before` that is among the items moved, and a smart collection. `not_found` for no such collection |
+
+- **The order.** Positions are integers with gaps (`collections::GAP`, 1024), kept in
+  `collections.position`, among the siblings, and `collection_items.position`, among a
+  collection's items, never on `items`: an item has a position in each collection it is
+  in. A collection made, moved or filed at the end takes the greatest position plus the
+  gap. Rows moved before another take positions evenly between it and the row before it;
+  when the space is too small (or the rows moved are more than the gap has room for), the
+  whole scope is renumbered with the gap, in its new order, in the same write. Ties
+  (which only a corrupt order has) are broken by the ID, in the same direction. A move
+  that leaves the order as it is writes nothing and is not announced.
+- **Item counts** (`item_count`) are the number of distinct untrashed items the caller
+  sees that are in the collection or any collection beneath it (a recursive query over
+  `collections.parent_id`); null for a smart collection until `search-execution`. As for
+  tags, each is a query of its own and its time at the full library size is not measured.
+- **Children's snapshot.** `until` is the greatest collection ID among the children when
+  the list was first read; a later range sends it back and collections with a greater ID
+  are left out of the range and the total. IDs are never given again (`AUTOINCREMENT`).
+  A collection deleted or moved away shifts the positions after it, a collection moved
+  in under the parent with an ID at or below `until` appears in the range, and a
+  reorder moves it, as they do for tags.
+- **A collection's items** are `items::grid::Place::Collection`. In its own order the
+  queries read the collection's pairs in `collection_items` by `collection_items_in_order`
+  (collection, position), joined to `items` by ID, and the sort value and the snapshot
+  are the item's position in the collection: items filed (or moved to the end) after the
+  first range are left out of the range and the total; one moved before another gets a
+  lower position and so appears and shifts the positions after it. In `added_newest` and
+  `added_oldest` the condition is the tag's: the collection's pairs read by key, sorted by
+  the item's `added_at`, which takes a temporary B-tree (accepted with the slice's plan).
+  Unit tests check the plans.
+- **Filing.** `change_items` checks every item named (it is one the caller sees, a
+  trashed one only with `triage`), applies the three parts in one write, and answers which
+  items were added, removed and moved. Adding and removing set the item's changed date
+  and changed by; moving does not. It publishes `items_changed` for the items added,
+  removed or moved, with the device and the union of their places; when some are
+  sensitive and some are not, two notices, the sensitive ones' `hidden`. A request that
+  changes nothing sets and publishes nothing. A collection's own changes (made, renamed,
+  moved, reordered, deleted) are not announced yet (issue #75), so a client shows them
+  when it next fetches.
+- **Matching.** `collections::holds_sql` gives the condition that an item is in a
+  collection or any collection beneath it, which `search-execution` compiles a scope to.
+
 ### Errors
 
 Every response whose status is not a success has a JSON body of one shape,
@@ -624,7 +684,7 @@ Every response whose status is not a success has a JSON body of one shape,
 | `unauthenticated` | 401 | A request that did not come over the local socket carries no device token, one that does not read as a token, or one no device holds. The response has `WWW-Authenticate: Bearer` |
 | `forbidden` | 403 | The principal's role lacks the capability the operation requires |
 | `invalid_request` | 400 | The body, the path's parameters or the query string do not parse (`api::extract::Body`, `Params` and `Query` turn axum's rejections into this, a body that is not JSON, has no JSON content type or is too large included), or a value is not valid, such as an empty name. A change's body refuses a field it does not know, so that an older server never ignores a change a newer client asked for |
-| `name_taken` | 409 | Another user has the name, ignoring ASCII case, or another tag has the name or alias, by Unicode case folding (uppercase, then lowercase) |
+| `name_taken` | 409 | Another user has the name, ignoring ASCII case, or another tag has the name or alias, or another collection in the same parent has the name, by Unicode case folding (uppercase, then lowercase) |
 | `permanent` | 409 | The change would remove or demote the library's owner, or revoke the local device |
 | `port_in_use` | 409 | The network listener cannot open because another program has its port. Any other refusal to open it is `internal`, and logged |
 | `not_sharing` | 409 | A pairing code was asked for while the network listener is closed, or open but with no address to report (no network route), so its link would have no address; the message says which |
@@ -749,8 +809,10 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   changes the item's tags. The tag tree's own changes (a tag made, renamed, moved,
   aliased or deleted) are not announced yet (issue #68), so a client shows them when it
   next fetches; and a client showing a tag's items reads every `items_changed` as maybe
-  changing them, since the notice names the item's places and not its tags. Notices about
-  collections, fields, users or devices come with their slices, when a screen needs them.
+  changing them, since the notice names the item's places and not its tags. `PATCH /api/collections/{id}/items` does
+  so for the items it files, unfiles or moves ([Collections](#collections)); a collection's
+  own changes are not announced yet (issue #75). Notices about fields, users or devices
+  come with their slices, when a screen needs them.
 - **The hub**, `hoard_server::events::Events`, numbers each event under the lock that
   appends it to the ring and sends it on a tokio broadcast channel of 1024, so the ring,
   the order streams see and the IDs agree; a stream subscribes and copies the ring's
@@ -942,7 +1004,9 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::api::extract` | `Body`, `Params` and `Query`, which a handler takes in place of axum's `Json`, `Path` and `Query` so that what does not parse is `invalid_request` |
 | `hoard_server::auth` | Roles and their capabilities, `Peer`, `Principal`, `Token`, `Code` |
 | `hoard_server::items` | Items in the database: `create`, `find` and `state` (through the sensitive filter, taking an `Actor`), the state operations `set_inbox`, `set_sensitive`, `trash` and `restore`, `State::places` (which places an item is in), and their `items::Error`. `items::grid` has the [grids](#grids): `Place`, `GridRequest` and `grid`. `api::items` has the handlers of both |
-| `hoard_server::tags` | Tags in the database: `create`, `find`, `children`, `change` and `delete` of the tree, `change_item` and `of_item` for an item's tags, `fold`, `valid_name` and `resolve` for names, `carries_sql` for matching, and their `tags::Error`. `api::tags` has the handlers; `PATCH /api/items/{id}/tags` is in `api::items` |
+| `hoard_server::names` | How a tag's or collection's name is checked (`valid_name`) and compared (`fold`), and `names::Invalid` |
+| `hoard_server::tags` | Tags in the database: `create`, `find`, `children`, `change` and `delete` of the tree, `change_item` and `of_item` for an item's tags, `resolve` for names, `carries_sql` for matching, and their `tags::Error`. `api::tags` has the handlers; `PATCH /api/items/{id}/tags` is in `api::items` |
+| `hoard_server::collections` | Collections in the database: `create`, `find`, `children`, `change` and `delete` of the tree, `change_items` and `of_item` for a collection's items and an item's collections, `holds_sql` for matching, the order's helpers, and their `collections::Error`. `api::collections` has the handlers |
 | `hoard_server::accounts` | Users, devices and pairing codes in the database: `accounts::users`, `accounts::devices` (`principal` reads a device and its user by the device's ID), `accounts::codes`, and their `accounts::Error` |
 | `hoard_server::api::codes` | The pairing endpoints; the link and its percent-encoding |
 | `hoard_server::invite` | The command-line invite's client: one request over the local socket with hyper |

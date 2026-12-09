@@ -343,8 +343,11 @@ announced yet (#75).
 
 ## State
 
-Approved by the owner, 2026-12-09.
+Approved by the owner, 2026-12-09. Built: `names`, migration 0009, `collections`, the
+API types, `Place::Collection` and the `collection` order, the handlers, the integration
+and unit tests, the regenerated OpenAPI document and the design files. `cargo xtask check`
+passes.
 
 ## Next step
 
-The implementer builds it, starting from "Shared names".
+The orchestrator checks and reviews the slice, then closes it.

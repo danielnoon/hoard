@@ -29,6 +29,13 @@ Tagging an item needs `edit_items`; a name that makes a new tag needs
 (403) with nothing applied ([server.md](server.md#tags)). Today every role with
 `edit_items` also has the other.
 
+Filing items into a collection, taking them out and reordering them need `edit_items`;
+making a collection needs `create_tags_and_collections`; renaming, moving, reordering and
+deleting collections, and changing a smart collection's query, need `arrange_collections`,
+which editors and admins have ([server.md](server.md#collections)). Reading collections
+and a collection's items needs `view`, and the sensitive filter applies to a collection's
+items and counts as it does everywhere ([sensitive items](#sensitive-items)).
+
 A user's name is unique in the library, ignoring ASCII case (SQLite's `NOCASE`; "Élan"
 and "élan" are two names); a name of a user or a device
 is trimmed, not empty, at most 64 characters and without control characters. A user's

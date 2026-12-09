@@ -109,6 +109,13 @@ whether it is and what it does with the merged tag's aliases and children
   library and in any other collection (owner's choice, 2026-12-09).
 - Renaming, moving, reordering and deleting collections are an editor's work, under a
   capability of their own ([auth.md](auth.md#users-and-roles)).
+- A collection's order among its siblings and an item's order in a collection are
+  positions with gaps, kept in tables of their own (`collections.position`,
+  `collection_items.position`), not on items: an item has a position in each collection it
+  is in. A regular collection keeps who filed each item and when
+  (`collection_items.added_by`, `added_at`). A smart collection's query and sort are
+  stored as the text given, unchecked, until `search-execution` defines and runs them;
+  its kind is fixed when it is made ([server.md](server.md#collections)).
 - Saving a search offers both: "Smart Collection" keeps it live, "Regular Collection"
   copies the current results.
 - A collection can remember slideshow settings.

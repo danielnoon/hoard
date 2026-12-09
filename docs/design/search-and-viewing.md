@@ -203,8 +203,14 @@ library as it is. `items-api` built the grids of items. `tags` built a tag's chi
 (`GET /api/tags?parent=`, with the snapshot of the greatest tag ID) and its items
 (`GET /api/tags/{id}/items`, the items carrying that tag itself); a tag's tile counts
 everything a search for the tag finds, the items carrying it or any tag beneath it, each
-once and as the caller sees them ([server.md](server.md#tags)). A collection's children
-come with `collections`.
+once and as the caller sees them ([server.md](server.md#tags)). `collections` built a
+collection's children (`GET /api/collections?parent=`, in the collection's manual order,
+with the snapshot of the greatest collection ID) and its items (`GET
+/api/collections/{id}/items`, the items in that regular collection itself, in its own
+order by default); a regular collection's tile counts the items in it and in every
+collection beneath it, each once and as the caller sees them, and a smart collection's
+tile has no count until `search-execution`, which also gives it its items
+([server.md](server.md#collections)).
 
 ## Selection and bulk operations
 

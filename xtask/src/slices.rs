@@ -1,6 +1,6 @@
 //! The rule that `docs/slices/` holds no files on `main`.
 //!
-//! A slice file lives only on its slice branch and is deleted before the slice merges.
+//! A slice file lives only on its track's branch and is deleted when the slice is closed.
 
 use std::io;
 use std::path::{Path, PathBuf};

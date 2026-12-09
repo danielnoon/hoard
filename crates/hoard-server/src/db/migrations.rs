@@ -352,7 +352,7 @@ mod tests {
         assert!(tables(&connection).is_empty());
     }
 
-    /// Two slices that each add the next migration in parallel both take the same
+    /// Two tracks that each add the next migration in parallel both take the same
     /// number, in files of different names that git merges without a conflict. This
     /// fails until the second to merge renumbers its own.
     #[test]

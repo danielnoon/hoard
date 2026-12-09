@@ -13,26 +13,36 @@ session needs is written into one of these before the session ends.
 | What to work on next | `docs/ROADMAP.md` |
 | The intended design of an area, before touching it | `docs/design/README.md`, then only that area's file |
 | Why a design is the way it is | `docs/decisions/` |
-| The slice in progress on this branch | `docs/slices/<slug>.md` |
+| The slice in progress on this track's branch | `docs/slices/<slug>.md` |
 | Domain vocabulary | The glossary in `docs/design/overview.md`; use its words in code, API and UI |
 
 Design documents describe the present. History goes in decision records. The backlog is
 GitHub issues.
 
-## Slices
+## Tracks and slices
 
-All work happens in a **slice**: one branch (`slice/<slug>`), one worktree, one session,
-one pull request, small enough to fit one context comfortably.
+All work happens in a **slice**: one plan, one implementation, one review, small enough
+to fit one context comfortably. Slices run in **tracks**: one branch (`track/<slug>`),
+one worktree, one session and one pull request, holding the slices the roadmap groups
+under it, four at most, in order.
 
-- Beginning work on anything: use the `start-slice` skill.
-- Work is complete and ready to merge: use the `finish-slice` skill.
-- Something unplanned comes up mid-slice: use the `detour` skill.
+The track's session is its **orchestrator**. It plans each slice with the owner, hands
+the slice to an **implementer** subagent that writes its code and tests, checks and
+reviews what comes back, and opens the track's pull request. A design slice, a pivot
+and a hygiene pass have no implementer: the session does that work itself.
+
+A slice builds the smallest thing that makes its roadmap line true. Hardening and
+extras the plan does not name become GitHub issues.
+
+- Beginning or resuming a track: use the `run-track` skill. It uses `start-slice` to
+  plan each slice and `finish-slice` to check and close each one.
+- Something unplanned comes up mid-track: use the `detour` skill.
 - A decision or the direction changes: use the `pivot` skill, before writing more code.
 - A milestone's last slice merged, or the owner asks for cleanup: use the `hygiene` skill.
 
-A new slice gets a fresh session. When a session outgrows its slice or has been
-compacted more than once, write the current state and next step into the slice file and
-hand off to a fresh session.
+A new track gets a fresh session. When an orchestrator has been compacted more than
+once, it hands off to a fresh session: the slice files, the roadmap's ticks and the
+commits on the track's branch hold the state.
 
 Design discussion happens in its own session and ends in a document, not in code.
 
@@ -46,10 +56,12 @@ Design discussion happens in its own session and ends in a document, not in code
 
 ## Subagents
 
-Use a subagent for wide read-only exploration, for research, and for an independent
-review of a diff (give it the diff and the slice file, never your conclusion). Do small
-lookups and context-dependent work yourself. Size each one by the Models section below.
-A finding a later session will need is written into a document with its date.
+Use a subagent to implement a slice from its slice file, for wide read-only exploration,
+for research, and for an independent review of a diff (give it the diff and the slice
+file, never your conclusion). Do small lookups and context-dependent work yourself. Size
+each one by the Models section below. A subagent's report says where to look; check what
+it claims before repeating it. A finding a later session will need is written into a
+document with its date.
 
 ## Models
 
@@ -58,28 +70,31 @@ Size the model to the **hardest decision** in the work. Length and volume do not
 | Size | For |
 |---|---|
 | Extra large | Design sessions; pivots |
-| Large | Slices whose difficulty is judgement or subtle correctness (data model, parser, auth, protocols, concurrency) |
+| Large | Planning and judging a track's slices; implementing a slice whose code is subtle even from a complete plan (concurrency, protocol state, security checks) |
 | Medium | Implementation that follows an approved plan and established patterns; research and summarising documentation |
 | Small | Mechanical work: renames, regenerating files, pruning; file search and exploration |
 
 As of 2026-12-08 the models are, smallest first: Haiku, Sonnet, Opus, Fable. Extra
-large is Fable. Large is Opus. Medium is Opus for a slice's session and Sonnet for a
-subagent. Small is Haiku.
+large is Fable. Large is Opus. Medium is Sonnet. Small is Haiku.
 
-- **Slices:** the slice file's `Model` line names a size and the hardest decision that
-  sets it, starting from the size the roadmap proposes. The owner approves it with the
-  plan and chooses the model for the session that implements the slice. Each session
-  that works on the slice adds the model it ran on to that line.
-- **Subagents:** size each by the table, through the subagent tool's model option.
-- **Reviews:** the independent review of a large or extra-large slice, or of a pivot's
-  pull request, runs on the extra-large model; of a medium or small slice, on the large
-  model. The slice's size sets it, whatever models its sessions ran on.
-- **Harder than sized for:** after two failed attempts at the same problem, put that one
-  question, with the context it needs, to a subagent on a larger model and continue with
-  its answer. When the answer is a design decision, it goes to the owner as the
-  recommended option, and the `pivot` skill applies if it changes a design file. When no
-  larger model can be reached, or the session is already on the largest, record the
-  state in the slice file and ask the owner how to proceed.
+- **Orchestrator:** a track's session runs on the large model. A track of design
+  slices, and a pivot, run on the extra-large model.
+- **Implementer:** medium, unless the roadmap marks the slice large. The slice file's
+  `Model` line names the size and the decision that sets it, and the owner approves it
+  with the plan.
+- **Reviewer:** one size above the implementer: the large model for a medium slice, the
+  extra-large model for a large one. A design slice and a pivot's pull request are
+  reviewed on the extra-large model, a hygiene pass on the large model.
+- **Other subagents:** size each by the table, through the subagent tool's model option.
+- **Harder than sized for:** an implementer returns the one question it cannot get
+  past; the orchestrator, a size above it, answers, and the implementer continues on
+  its own model with the answer. When the orchestrator's answer has failed twice at the
+  same problem, put that one question, with the context it needs, to a subagent on a
+  larger model and continue with its answer. When the answer is a design
+  decision, it goes to the owner as the recommended option, and the `pivot` skill
+  applies if it changes a design file. When no larger model can be reached, or the
+  session is already on the largest, record the state in the slice file and ask the
+  owner how to proceed.
 
 ## Working with the owner
 
@@ -95,5 +110,5 @@ subagent. Small is Haiku.
 ## Overrides for installed skills
 
 Planning and brainstorming skills that want to save a spec or plan file write it into
-the slice file instead. Slice files are deleted when the slice merges; git history keeps
-them.
+the slice file instead. Slice files are deleted when the slice is closed; git history
+keeps them.

@@ -35,15 +35,16 @@ Done when a search for the old decision's vocabulary finds it only in decision r
 
 ## 4. Land the documents alone
 
-Open a pull request containing only the documentation changes. It merges before any
-code that depends on the new decision is written.
+Open a pull request, from a branch of its own cut from `main`, containing only the
+documentation changes. It merges before any code that depends on the new decision is
+written.
 
 ## 5. Sweep everything in flight
 
 List every item below and give each a verdict: **keep**, **rebase**, **redo** or
 **drop**, with a one-line reason.
 
-- every `slice/*` branch and its slice file;
+- every branch other than `main`, and the slice files on it;
 - every open pull request;
 - every open GitHub issue;
 - every entry in the open-questions table in `docs/design/README.md`;
@@ -57,4 +58,4 @@ Done when every listed item has a verdict that has been carried out.
 
 ## 6. Resume
 
-Continue with the `start-slice` skill, in a fresh session if this one is long.
+Continue with the `run-track` skill, in a fresh session if this one is long.

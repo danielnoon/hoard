@@ -664,7 +664,7 @@ stop it with SIGTERM. Unit tests that need a directory use the `Scratch` type in
 1. Add the next migration: `crates/hoard-server/migrations/NNNN-slug.sql`, one number
    past the last, and its line in `db::migrations::MIGRATIONS`. Follow the
    [conventions](#schema-conventions). A test fails when a file is missing from the
-   list, a number is skipped or taken twice, or a table is not `STRICT`. Two slices that
+   list, a number is skipped or taken twice, or a table is not `STRICT`. Two tracks that
    add a migration in parallel both take the same number; the second to merge renumbers
    its own after taking `main` in. To change a table's constraints, rebuild it: create
    the new table, copy the rows, drop the old one and rename the new one, as SQLite's

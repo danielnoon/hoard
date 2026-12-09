@@ -140,9 +140,23 @@ file as they come and into the document when it is drafted.
 
 ## Decisions made here
 
+All from the owner, through the question tool.
+
+- **Plan and model size** (2026-12-09): "Approve (Recommended)". Five rounds;
+  extra large; this session runs on Fable.
+- **Where the design lives** (2026-12-09): "New android-screens.md (Recommended)". A
+  new `docs/design/android-screens.md`; `android.md` keeps the engineering and points
+  to it.
+- **Wide windows** (2026-12-09): "Rules for all, mockups where it changes
+  (Recommended)". Every screen has a written rule for each width and for a phone on
+  its side; mockups are drawn for the screens whose layout changes when wide; the
+  phone held upright is drawn in full.
+
 ## State
 
-Planned, 2026-12-09. Not yet approved. Nothing of the design is written.
+Approved by the owner, 2026-12-09.
+
+Nothing of the design is written yet.
 
 The reading for the track is done: `interaction.md`, `gnome-screens.md`, `android.md`,
 `mockups/README.md`, decisions 0013, 0016, 0023 and 0036, issue #14, and the
@@ -152,7 +166,6 @@ The mockup renderer is set up in this container
 
 ## Next step
 
-Put the plan to the owner for approval, with two questions that shape it: where the
-design lives (proposed: a new `docs/design/android-screens.md`, `android.md` keeping
-the engineering) and how far wide windows are taken (proposed: rules for every screen
-at every width, and mockups of the screens whose layout changes). Then step 1.
+Step 1: dispatch the research subagents; their notes go to the sessions' shared notes
+folder as `design-android-research-components.md` and
+`design-android-research-platform.md`. Then round 1.

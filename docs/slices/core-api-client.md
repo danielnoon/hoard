@@ -17,36 +17,36 @@ developer command-line client, `hoard-dev`, drives all of it.
 
 ## Acceptance checks
 
-- [ ] `cargo xtask check` passes, the Android step included (the exported
+- [x] `cargo xtask check` passes, the Android step included (the exported
   `SecretStore` trait generates Kotlin and the contract suite still passes).
-- [ ] `crates/hoard-core/tests/api_client.rs` runs a real `hoard-server` (a
+- [x] `crates/hoard-core/tests/api_client.rs` runs a real `hoard-server` (a
   dev-dependency) on a scratch library and calls each operation in
   `hoard_core::api::OPERATIONS` through `ApiClient`: over the local socket as the owner,
   and over TCP as a device paired through `pairing::pair`. Each call's success is
   asserted on what the server returns, and at least one refusal per call family
   (`not_found`, `forbidden`, `code_used`, `name_taken`) arrives as
   `ClientError::Refused` with its `ErrorCode`.
-- [ ] A test reads `crates/hoard-api/openapi.json` and fails if it lists an
+- [x] A test reads `crates/hoard-api/openapi.json` and fails if it lists an
   `operationId` that is neither in `hoard_core::api::OPERATIONS` nor in
   `hoard_core::api::NOT_HERE` (the tus and event-stream operations, each with the slice
   that owns it), or if either list names one the document lacks.
-- [ ] Pairing: a link from `POST /api/me/codes` parses; `pairing::look` twice leaves the
+- [x] Pairing: a link from `POST /api/me/codes` parses; `pairing::look` twice leaves the
   code usable; `pairing::pair` stores the token under `pairing::token_key(base)` in the
   `SecretStore` and `ApiClient::paired` then reads it back and `me` succeeds; a second
   `pair` with the same code is `Refused` with `CodeUsed`; a link whose `at` nothing
   answers on is `ClientError::Http(HttpError::Connect { .. })` and the code stays
   usable; text that is not a pairing link is `NotAPairingLink`.
-- [ ] `ApiClient::check_version` returns `ServerTooNew` for a scripted server reporting
+- [x] `ApiClient::check_version` returns `ServerTooNew` for a scripted server reporting
   `API_VERSION + 1` and `ServerTooOld` for one reporting `API_VERSION - 1`
   (`MemoryHttpClient`), and the server's `ServerInfo` for an equal one.
-- [ ] A task that panics inside `Core::run` gives `ClientError::Internal` carrying the
+- [x] A task that panics inside `Core::run` gives `ClientError::Internal` carrying the
   panic's message, awaited both from a tokio runtime and from a plain thread with no
   runtime; dropping the future returned by `Core::run` aborts the task (a test observes
   that the task's side effect never happens).
-- [ ] No `Debug` form shows a token or a code: `ApiClient`, `DeviceToken`,
+- [x] No `Debug` form shows a token or a code: `ApiClient`, `DeviceToken`,
   `PairingLink` and `hoard-dev`'s file store are formatted in a unit test and the secret
   is absent.
-- [ ] Observed by the orchestrator, run in the build container against
+- [x] Observed by the orchestrator, run in the build container against
   `hoard-server serve` on a scratch library: `hoard-dev --socket <sock> info`,
   `sharing on`, `device-code`, then `hoard-dev --server <at> pair '<link>' --name dev`,
   `--server <at> me` and `items all`; the store file is mode 0600.
@@ -247,8 +247,29 @@ option:
 
 ## State
 
-Approved by the owner, 2026-12-09. Built, steps 1 to 9; `cargo xtask check` passes, the Android step included (2026-12-09). Waiting on the orchestrator's review and the observation in the last acceptance check.
+Approved by the owner, 2026-12-09. Built, steps 1 to 9; `cargo xtask check` passes, the Android step included (2026-12-09).
+
+finish-slice, 2026-12-09:
+1. Acceptance checks: all ticked. The orchestrator's `cargo xtask check` passed every
+   step (strings, openapi, fmt, clippy, test, deny, android; slices skipped off main).
+   The `hoard-dev` run was made in the build container against `hoard-server serve
+   --local-only` on a scratch library: `info`, `sharing on`, `device-code` over the
+   socket; `look`, `pair --name dev`, `--server <at> me`, `items all` over TCP at the
+   Tailscale address the link carried; a second `pair` printed `refused with 410
+   (CodeUsed)` and exited 1; `tokens.json` was `-rw-------`.
+2. Check command: passed.
+3. Scope: every changed file is named by the plan. Departures the implementer reported,
+   accepted: `change_item` returns `()` (the server answers 204); `OPERATIONS` holds the
+   real operationIds; `ApiClient::anonymous` (crate-private) for pairing; `json_body`
+   returns a `Result`; the runtime also enables IO (reqwest needs it); `hoard-dev` is
+   Unix-only.
+4. Documentation: core.md and dependencies.md match the code. No decision record: the
+   owner's four choices were the recommended options, uncontested.
+5. Review: running (large model).
+
+Not verified: the Android app on a phone with tokio now linked; `hoard-dev`'s default
+store path (every run used `--store`).
 
 ## Next step
 
-Orchestrator: check and review the diff, run the last acceptance check, close the slice.
+Orchestrator: sort the review's findings, then close the slice.

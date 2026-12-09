@@ -128,7 +128,7 @@ each in its own session; how many run at once is the owner's call.
   Trash purges its items and removes the blobs nothing references and their derivatives,
   as a job that is safe beside an ingest of the same bytes; another job reconciles the
   blob store with the database.
-- [ ] `tus-uploads` (medium; after `auth-principals`): the server side of the tus
+- [x] `tus-uploads` (medium; after `auth-principals`): the server side of the tus
   protocol, to the specification, with partial uploads kept in the library directory.
 - [ ] `ingest-commit` (medium; after `tus-uploads`, `item-model`, `jobs`, `tags`,
   `collections`): a finished upload is committed with its instructions (tags,

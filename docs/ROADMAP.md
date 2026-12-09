@@ -61,7 +61,7 @@ else changes in this list.
 
 ### Design slices
 
-- [ ] `design-interaction-model` (large): the interaction model both apps share is
+- [x] `design-interaction-model` (large): the interaction model both apps share is
   approved: every area of v1 and how the user moves between them, laid out coarsely;
   in detail, the flows M2 builds; and the format of the mockups and where they are kept.
 - [ ] `design-gnome` (large; after `design-interaction-model`): the basic GNOME app's

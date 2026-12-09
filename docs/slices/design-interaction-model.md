@@ -126,6 +126,12 @@ drafted.
   the roadmap; M2 grows by one GNOME slice, and `design-gnome` settles the detail.
 - **Android pairing keeps its confirmation step.** The server's `pairing` slice must
   let a code be read without consuming it.
+- **Notes on the draft** (owner, 2026-12-08): the view-options icon must read as
+  sorting, not filtering (`view-sort-descending-symbolic`, or two opposed vertical
+  arrows); plan for adding items to a collection by drag and drop, and say where New
+  Collection lives and what that flow is; add a dedicated tag manager screen from the
+  main menu "where admins can add, delete, and arrange tags with no content". All
+  three are in `interaction.md` (the last two coarsely, as M3) with two sketches.
 
 ## State
 

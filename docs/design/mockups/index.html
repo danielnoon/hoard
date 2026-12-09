@@ -58,7 +58,7 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
   <li>Main menu: Share with Other Devices, Preferences, Keyboard Shortcuts, About Hoard.</li>
   <li>Add files: a click opens the file chooser and what is picked goes straight in. The arrow opens a short menu with Add with Options.</li>
   <li>Search, always visible. Typing anywhere in the grid starts a search.</li>
-  <li>View options: sort order and tile size.</li>
+  <li>View options: sort order and tile size. The app uses the stock icon <code>view-sort-descending-symbolic</code>.</li>
   <li>A picture is shown whole inside its square, as far as twice as wide as it is tall or the other way round; a longer one is cut to that from its middle. A badge on a tile says what is not a still image: a video's or a sound's length, a page count, an animation.</li>
   <li>A click opens the item. The gaps between tiles are wide enough to start a rubber band in.</li></ol>
 </section>
@@ -137,7 +137,7 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <section><h3>GNOME: the add button<small>gnome/add-menu.html</small></h3>
 <div class="pic"><img src="gnome/add-menu.png" alt="GNOME: the add button" loading="lazy"></div>
 <ol><li>A click on the plus opens the file chooser; what is picked starts uploading at once.</li>
-  <li>The arrow opens this menu. M3 adds its own ways of adding here (by address), and New Collection.</li>
+  <li>The arrow opens this menu. M3 adds Add from an Address and New Collection to it.</li>
   <li>Add with Options opens the file chooser and then one dialog for tags, collections and several files as one item.</li></ol>
 </section>
 <section><h3>GNOME: dropping files on the window<small>gnome/add-drop.html</small></h3>
@@ -166,6 +166,21 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
   <li>On: the server opens its network listener and the row says where. Turning it off closes the listener; paired devices stay paired and work again when it is back on.</li>
   <li>A code for one new device of the same user, replaced after it is used or when it runs out. The phone shows who and what it is pairing with before it is spent.</li>
   <li>Copy Link gives the same code as a link, for a device that cannot scan. New Code throws this one away.</li></ol>
+</section>
+<section><h3>GNOME, M3 (coarse): making a collection and filling it<small>gnome/m3-collections.html</small></h3>
+<div class="pic"><img src="gnome/m3-collections.png" alt="GNOME, M3 (coarse): making a collection and filling it" loading="lazy"></div>
+<ol><li>A plus on the Collections heading makes a top-level collection.</li>
+  <li>New Collection in the add button's menu makes one inside the collection being shown, or at the top level from anywhere else. Either way a small dialog asks for the name, and the app then shows the new, empty collection.</li>
+  <li>Items dragged from a grid, one or the whole selection, are filed into the collection they are dropped on: a row here, or a folder tile in the content. They stay where they were as well.</li>
+  <li>The row under the pointer shows it will take the drop. Files dragged in from outside the app and dropped on a collection are added to the library and filed there. A collection dragged onto another is nested in it; dragged between rows it is reordered.</li></ol>
+</section>
+<section><h3>GNOME, M3 (coarse): the tag manager<small>gnome/m3-tags.html</small></h3>
+<div class="pic"><img src="gnome/m3-tags.png" alt="GNOME, M3 (coarse): the tag manager" loading="lazy"></div>
+<ol><li>Manage Tags, from the main menu. It shows the tag tree and nothing else: no items. Shown to those who can create tags.</li>
+  <li>A new tag, at the top level or under the tag selected. Search narrows the tree by name or alias.</li>
+  <li>A tag, its other names, and how many items carry it. A tag nobody uses is seen here and nowhere else.</li>
+  <li>For an admin: Rename, Add Another Name, Merge Into, Delete. Show Items goes to the tag as a place.</li>
+  <li>For an admin: a tag dragged onto another moves under it, with everything beneath it.</li></ol>
 </section>
 <h2 id="android">Android</h2>
 <section class="phone"><h3>Android: pairing with a library<small>android/pairing.html</small></h3>

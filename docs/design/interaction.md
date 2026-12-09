@@ -162,12 +162,57 @@ M2 is detailed below; the rest is the starting point of M3's and M4's design sli
 | Reshaping | Combining items into one, splitting one, attaching a file, adding a version | From a selection and from details: M3 | M4 |
 | Triage | Emptying the Inbox | M3 | M4 |
 | Trash | Restoring; emptying (admin) | M3 | M4 |
-| Arranging | Creating, nesting, ordering collections; editing a smart collection; renaming, aliasing, moving and merging tags | In the place being arranged: M3 | M4 |
+| Collections | Creating, nesting and ordering collections; filing items into them; editing a smart collection | New Collection, and drag and drop: M3 ([below](#collections-and-the-tag-manager-m3-coarse)) | M4 |
+| Tag manager | Adding, renaming, aliasing, moving, merging and deleting tags, with no items in the way | A screen from the main menu: M3 ([below](#collections-and-the-tag-manager-m3-coarse)) | From the account sheet: M4 |
 | Slideshow | Playing a collection, a search or a selection | M3 | M4 |
 | Sharing | Opening the library to the network; adding a device | A switch and a code: M2. Invites: M3 | Add a Device: M4 |
 | Libraries | Pairing with more than one library and switching | M3 | The account sheet: M2 |
 | Library settings | Users and roles, invites, devices, who may see sensitive items, custom fields, export, import, wtag import | M3 | What an admin needs away from the desk: M4 |
 | App settings | This device: background running and start at login (GNOME); the device's name and forgetting a library (Android); showing sensitive items here | Preferences: M2 (sensitive M3) | Settings: M2 (sensitive M4) |
+
+### Collections and the tag manager (M3, coarse)
+
+Asked for by the owner on 2026-12-08, so that M2's shell leaves room for them. M3's
+design slice details both.
+
+**Making a collection** ([gnome/m3-collections](mockups/gnome/m3-collections.png)):
+
+- A plus on the sidebar's Collections heading makes a top-level collection (1).
+- **New Collection** in the add button's menu makes one inside the collection being
+  shown, or at the top level from anywhere else (2). The add button is where everything
+  new begins: files, and from M3 an address and a collection.
+- Either way a small dialog asks for the name, and the app then shows the new, empty
+  collection, whose empty state invites a drop.
+- A smart collection is made by saving a search.
+
+**Filling and arranging by drag and drop:**
+
+- Items dragged from a grid, one or the whole selection, are filed into the collection
+  they are dropped on: a sidebar row, or a folder tile in the content (3, 4). They are
+  added there and stay wherever else they were.
+- Files dragged in from outside the app and dropped on a collection are added to the
+  library and filed there. M2's whole-window drop target gives way to this in M3: a
+  collection under the pointer takes the drop, and anywhere else adds to the place
+  being shown.
+- A collection dragged onto another is nested in it; dragged between rows or tiles it
+  is reordered. Items dragged within a regular collection shown in its own order are
+  reordered.
+- Everything a drag can do has another way: the selection's actions, and a menu on a
+  collection (Rename, Move To, Delete).
+
+**The tag manager** ([gnome/m3-tags](mockups/gnome/m3-tags.png)): Manage Tags, in the
+main menu, shows the tag tree and no items (1).
+
+- Each row is a tag with its other names and how many items carry it (3). A tag nobody
+  uses is found here and nowhere else. Search narrows the tree by name or alias (2).
+- A new tag is added at the top level or under the tag selected (2).
+- An admin can rename, add another name, merge into another tag and delete, from a
+  row's menu (4), and move a tag with everything beneath it by dragging it onto another
+  (5). Show Items goes to the tag as a place.
+- It follows the roles in [auth.md](auth.md): creating a tag is an editor's; renaming,
+  moving, merging and deleting are an admin's. Someone who can do none of it does not
+  see the menu item.
+- The Tags place stays what it is in M2: a way to browse items by tag.
 
 ## GNOME: the M2 flows
 
@@ -181,9 +226,11 @@ it. It follows the GNOME Human Interface Guidelines.
   a collection or tag is reached in the content, so the sidebar never becomes a tree.
   The row of the top-level place stays selected while the content goes deeper.
 - **Sidebar header:** the main menu (3): Share with Other Devices, Preferences,
-  Keyboard Shortcuts, About Hoard.
+  Keyboard Shortcuts, About Hoard. M3 adds Manage Tags, Library Settings and Libraries
+  to it.
 - **Content header:** the add button (4), the search entry, always visible (5), and
-  view options (6).
+  view options (6), under the stock sort icon (`view-sort-descending-symbolic`), not
+  one that reads as a filter.
 - **Foot of the sidebar:** the progress of uploads, only while there are any.
 
 ### Browsing a grid

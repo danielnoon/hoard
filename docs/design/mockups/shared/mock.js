@@ -27,7 +27,7 @@ const ICONS = {
   'more-v': '<g fill="currentColor" stroke="none"><circle cx="8" cy="3" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="8" cy="13" r="1.3"/></g>',
   close: '<path d="m4 4 8 8M12 4l-8 8"/>',
   check: '<path d="m3 8.5 3.5 3.5L13 4.5"/>',
-  sort: '<path d="M2 4h12M4 8h8M6 12h4"/>',
+  sort: '<path d="M4 3v10M1.8 10.6 4 13l2.2-2.4M8.5 4h6M8.5 8h4.5M8.5 12h3"/>',
   upload: '<path d="M8 11V3M4.5 6.5 8 3l3.5 3.5M3 13h10"/>',
   qr: '<rect x="2" y="2" width="5" height="5"/><rect x="9" y="2" width="5" height="5"/><rect x="2" y="9" width="5" height="5"/><path d="M9.5 9.5h2v2h-2zM13 13h1M13.5 9.5v1M9.5 13.5h1"/>',
   camera: '<path d="M2 5h3l1-1.5h4L11 5h3v8H2z"/><circle cx="8" cy="9" r="2.5"/>',

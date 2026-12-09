@@ -6,11 +6,12 @@
   Building on the server), [interaction.md](../design/interaction.md#pairing) (Pairing,
   Sharing and adding a device, What this asks of other slices),
   [dependencies.md](../design/dependencies.md)
-- Model: large (Opus). The hardest decision left to the implementer is the security
-  of the public code endpoints. A code must be consumed exactly once, in the same write
-  that makes the user and the device. A refused use (a name taken since, an expired
-  code) must leave the code as it was. Reading a code must give nothing away to a
-  wrong one.
+- Model: medium (Sonnet), the owner's choice at approval over the large size proposed.
+  The hardest decision left to the implementer is the security of the public code
+  endpoints. A code must be consumed exactly once, in the same write that makes the
+  user and the device. A refused use (a name taken since, an expired code) must leave
+  the code as it was. Reading a code must give nothing away to a wrong one. A question
+  it cannot settle comes back to the orchestrator.
 
 ## Goal
 
@@ -194,8 +195,8 @@ The orchestrator's choices, which follow from the design:
 
 ## State
 
-Planned; waiting for the owner's approval.
+Approved by the owner, 2026-12-09, with the implementer on Sonnet.
 
 ## Next step
 
-The owner approves the plan; then an implementer on Opus starts at step 1.
+An implementer on Sonnet starts at step 1 of the plan.

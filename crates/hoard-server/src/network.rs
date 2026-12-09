@@ -50,6 +50,8 @@ struct Inner {
     open_port: Mutex<Option<u16>>,
     /// The port to bind: the one given, or the one bound once port 0 has been opened.
     port: AtomicU16,
+    /// Addresses a test fixed, reported in place of the ones found.
+    fixed_addresses: Mutex<Option<Vec<String>>>,
 }
 
 #[derive(Debug)]
@@ -97,6 +99,7 @@ impl Sharing {
                 }),
                 open_port: Mutex::new(None),
                 port: AtomicU16::new(port),
+                fixed_addresses: Mutex::new(None),
             }),
         }
     }
@@ -107,13 +110,26 @@ impl Sharing {
         self.inner.port.load(Ordering::Relaxed)
     }
 
+    /// For tests, as `Server::state` is: reports `addresses` while the listener is open,
+    /// in place of the ones the machine's routes give, which differ from machine to
+    /// machine.
+    pub fn fix_addresses(&self, addresses: Vec<String>) {
+        *self.inner.fixed_addresses.lock().expect("never poisoned") = Some(addresses);
+    }
+
     /// Whether the listener is open, and where it can be reached.
     pub fn state(&self) -> hoard_api::Sharing {
         let open_port = *self.inner.open_port.lock().expect("never poisoned");
         match open_port {
             Some(port) => hoard_api::Sharing {
                 on: true,
-                addresses: addresses(port),
+                addresses: self
+                    .inner
+                    .fixed_addresses
+                    .lock()
+                    .expect("never poisoned")
+                    .clone()
+                    .unwrap_or_else(|| addresses(port)),
             },
             None => hoard_api::Sharing {
                 on: false,

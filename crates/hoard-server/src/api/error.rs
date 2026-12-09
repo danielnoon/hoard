@@ -37,9 +37,11 @@ impl ApiFailure {
             ErrorCode::Unauthenticated => StatusCode::UNAUTHORIZED,
             ErrorCode::Forbidden => StatusCode::FORBIDDEN,
             ErrorCode::InvalidRequest => StatusCode::BAD_REQUEST,
-            ErrorCode::NameTaken | ErrorCode::Permanent | ErrorCode::PortInUse => {
-                StatusCode::CONFLICT
-            }
+            ErrorCode::NameTaken
+            | ErrorCode::Permanent
+            | ErrorCode::PortInUse
+            | ErrorCode::NotSharing => StatusCode::CONFLICT,
+            ErrorCode::CodeUsed | ErrorCode::CodeExpired => StatusCode::GONE,
             ErrorCode::Internal | ErrorCode::Unknown => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -122,6 +124,9 @@ mod tests {
             (ErrorCode::NameTaken, StatusCode::CONFLICT),
             (ErrorCode::Permanent, StatusCode::CONFLICT),
             (ErrorCode::PortInUse, StatusCode::CONFLICT),
+            (ErrorCode::NotSharing, StatusCode::CONFLICT),
+            (ErrorCode::CodeUsed, StatusCode::GONE),
+            (ErrorCode::CodeExpired, StatusCode::GONE),
         ] {
             assert_eq!(ApiFailure::new(code, "").into_response().status(), status);
         }

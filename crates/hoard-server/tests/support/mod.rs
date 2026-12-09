@@ -60,8 +60,16 @@ impl TestServer {
     }
 
     /// The same, with the network listener open on a free port.
+    ///
+    /// Its address is fixed to `http://127.0.0.1:<port>`, so that a test can follow a
+    /// pairing link's `at` to the listener whatever routes the machine has.
     pub async fn sharing() -> TestServer {
-        TestServer::start_with(false, 0).await
+        let server = TestServer::start_with(false, 0).await;
+        server
+            .state
+            .sharing
+            .fix_addresses(vec![format!("http://127.0.0.1:{}", server.port())]);
+        server
     }
 
     /// The same, as `serve` with `--local-only` if `local_only`, and `--port port`.
@@ -181,6 +189,21 @@ impl TestServer {
         self.state
             .database
             .write(move |tx| hoard_server::accounts::devices::seen(tx, device, at))
+            .await
+            .expect("the write works");
+    }
+
+    /// Sets when a pairing code expires, as if it had been made then.
+    pub async fn backdate_code(&self, id: i64, expires_at: i64) {
+        self.state
+            .database
+            .write(move |tx| {
+                tx.execute(
+                    "UPDATE pairing_codes SET expires_at = ?1 WHERE id = ?2",
+                    rusqlite::params![expires_at, id],
+                )?;
+                Ok::<_, hoard_server::accounts::Error>(())
+            })
             .await
             .expect("the write works");
     }

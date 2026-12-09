@@ -175,6 +175,118 @@ pub struct DeviceChange {
     pub shows_sensitive: Option<bool>,
 }
 
+/// What `POST /api/invites` asks for: an invite for a new user.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InviteRequest {
+    /// The new user's name, unique in the library ignoring ASCII case.
+    pub name: String,
+    /// The new user's role.
+    pub role: Role,
+}
+
+/// A pairing code just made, which `POST /api/invites` and `POST /api/me/codes` return.
+/// This is the only time the code is shown.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct CodeMade {
+    /// The code's id, for asking its state or withdrawing it.
+    pub id: i64,
+    /// The code: 32 lowercase hex characters.
+    pub code: String,
+    /// What a QR code holds and a person opens:
+    /// `hoard://pair?at=<server's base URL, percent-encoded>&code=<code>`.
+    pub link: String,
+    /// Milliseconds since the Unix epoch, UTC.
+    pub expires_at: i64,
+}
+
+/// What `POST /api/codes/read` and `POST /api/codes/use` take to name a code.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CodeRequest {
+    /// The code: 32 hex characters.
+    pub code: String,
+}
+
+/// What a pairing code is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CodeKind {
+    /// Makes a new user and pairs the device to them.
+    Invite,
+    /// Pairs the device to the user who made the code.
+    Device,
+    /// A kind this build does not know; a newer server sent it. Never sent by a server.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// What a pairing code carries, which `POST /api/codes/read` returns without using the
+/// code.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct CodeContents {
+    pub kind: CodeKind,
+    /// The library's name.
+    pub library_name: String,
+    /// The user the device will belong to: the invitee's name for an invite, the maker's
+    /// for a device code.
+    pub user_name: String,
+    /// That user's role.
+    pub role: Role,
+    /// Milliseconds since the Unix epoch, UTC.
+    pub expires_at: i64,
+}
+
+/// What `POST /api/codes/use` asks for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UseCode {
+    /// The code: 32 hex characters.
+    pub code: String,
+    /// A name for the new device.
+    pub device_name: String,
+}
+
+/// What `POST /api/codes/use` returns: the new device and its token, shown once.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct PairedDevice {
+    /// The device's bearer credential.
+    pub token: String,
+    pub user: User,
+    pub device: Device,
+    /// The library's name.
+    pub library_name: String,
+}
+
+/// Where a pairing code stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CodeStatus {
+    /// Not used and not expired.
+    Waiting,
+    /// Used by a device.
+    Used,
+    /// Not used in time.
+    Expired,
+    /// A state this build does not know; a newer server sent it. Never sent by a server.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// What `GET /api/codes/{id}` returns to the code's maker.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct CodeState {
+    pub id: i64,
+    pub kind: CodeKind,
+    /// Milliseconds since the Unix epoch, UTC.
+    pub expires_at: i64,
+    pub state: CodeStatus,
+    /// When it was used, if it was; milliseconds since the Unix epoch, UTC.
+    pub used_at: Option<i64>,
+    /// The name the device that used it was given, if it was used.
+    pub used_by: Option<String>,
+}
+
 /// The body of every response whose status is not a success.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct ApiError {
@@ -213,6 +325,12 @@ pub enum ErrorCode {
     Permanent,
     /// The network listener's port is taken by another program.
     PortInUse,
+    /// The pairing code was used already.
+    CodeUsed,
+    /// The pairing code is past its time.
+    CodeExpired,
+    /// The network listener is closed, so a pairing link would have no address to carry.
+    NotSharing,
     /// A code this build does not know; a newer server sent it. Never sent by a server,
     /// and left out of the OpenAPI document.
     #[serde(other, skip_serializing)]
@@ -277,6 +395,9 @@ mod tests {
             ErrorCode::NameTaken,
             ErrorCode::Permanent,
             ErrorCode::PortInUse,
+            ErrorCode::CodeUsed,
+            ErrorCode::CodeExpired,
+            ErrorCode::NotSharing,
         ] {
             let text = serde_json::to_string(&code).unwrap();
             assert_eq!(serde_json::from_str::<ErrorCode>(&text).unwrap(), code);
@@ -325,5 +446,34 @@ mod tests {
     #[test]
     fn unknown_is_not_a_code_servers_send() {
         assert!(serde_json::to_string(&ErrorCode::Unknown).is_err());
+    }
+
+    #[test]
+    fn pairing_wire_forms() {
+        let made = CodeMade {
+            id: 1,
+            code: "0".repeat(32),
+            link: "hoard://pair?at=x&code=y".into(),
+            expires_at: 5,
+        };
+        let value = serde_json::to_value(&made).unwrap();
+        assert_eq!(serde_json::from_value::<CodeMade>(value).unwrap(), made);
+        assert_eq!(
+            serde_json::to_value(CodeKind::Invite).unwrap(),
+            json!("invite")
+        );
+        assert_eq!(
+            serde_json::to_value(CodeStatus::Waiting).unwrap(),
+            json!("waiting")
+        );
+        assert!(
+            serde_json::from_value::<InviteRequest>(json!({"name": "a", "role": "viewer", "x": 1}))
+                .is_err()
+        );
+        assert!(
+            serde_json::from_value::<UseCode>(json!({"code": "a", "device_name": "b", "x": 1}))
+                .is_err()
+        );
+        assert!(serde_json::from_value::<CodeRequest>(json!({"code": "a", "x": 1})).is_err());
     }
 }

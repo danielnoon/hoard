@@ -7,6 +7,7 @@
 
 mod account;
 pub mod boundary;
+mod codes;
 mod error;
 pub mod extract;
 mod server_info;
@@ -55,7 +56,12 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(users::change, users::remove))
         .routes(routes!(users::devices_of))
         .routes(routes!(users::revoke_device))
-        .routes(routes!(sharing::state, sharing::change));
+        .routes(routes!(sharing::state, sharing::change))
+        .routes(routes!(codes::invite))
+        .routes(routes!(codes::for_device))
+        .routes(routes!(codes::read))
+        .routes(routes!(codes::use_code))
+        .routes(routes!(codes::state, codes::withdraw));
     OpenApiRouter::with_openapi(document_base()).nest(PREFIX, api)
 }
 

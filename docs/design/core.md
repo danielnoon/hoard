@@ -245,8 +245,12 @@ and cancellation on 2026-12-08
   and any other host is a name that does not resolve. It passes every case, and the
   core's own tests use it. It is a model, not a network: a script's waits elapse only
   while it is being read, and a script that runs out without finishing ends its body.
-- The Android library is built without either feature, so it links neither reqwest nor
-  tokio until the core's runtime arrives.
+- **`OkHttpHttpClient`**, in the Android app, is Android's. How it meets the contract,
+  and what OkHttp needed beyond its settings, is in
+  [android.md](android.md#the-http-trait-in-kotlin).
+- The Android library the app ships is built without either feature, so it links
+  neither reqwest nor tokio until the core's runtime arrives. Only the app's
+  `httpTesting` build type, never shipped, enables `http-testing`.
 - The core reads a body through its own wrapper, `Body`. Dropping the wrapper calls
   `release`, because dropping the last Rust reference to a Kotlin object frees its
   handle and tells the object nothing. The wrapper also releases after the end, after
@@ -276,7 +280,8 @@ shipped app never enables.
   - The server is one address, so a client that retries over another route is not
     caught.
   - `compressed_response_arrives_decoded` exercises decoding only in a client that asks
-    for compression. Neither Rust client does, so OkHttp is the first to run it;
+    for compression. Neither Rust client does; OkHttp does, and it was shown to bite
+    there ([android.md](android.md#the-http-trait-in-kotlin)).
     `unrequested_encoding_is_passed_through` runs for all.
   - Every case that cancels or releases keeps the body alive until the server has seen
     the connection close: dropping a Kotlin object tells it nothing.
@@ -297,19 +302,20 @@ shipped app never enables.
   `http_contract_cases()`. The crate enables both features for its own tests through a
   dev-dependency on itself. `tests/http_contract_breakers.rs` shows that the suite
   fails clients that each break one rule, for that reason.
-- **From Kotlin**, the `android-http-client` slice builds `hoard-core` with
-  `--features http-testing`, generates the bindings from that build, and from a Kotlin
-  test calls `runHttpContractCase(name, client)` with its OkHttp client for each name
-  in `httpContractCases()`, failing on an `HttpContractFailure`. Each call crosses the
-  real binding layer, so cancelling is exercised as it happens in the app: the Rust
-  case drops the call and UniFFI cancels the Kotlin coroutine. The server is in the
-  same process, so the test can run on a phone or on the host's JVM; which one is that
-  slice's choice. On a phone the test app needs the `INTERNET` permission and plain
-  HTTP to `127.0.0.1` allowed, as the app's network security configuration already
-  does globally ([dependencies.md](dependencies.md#facts-to-keep-in-mind)). Timing
-  margins (two seconds for a connection to close, half a second for `release`) were
-  set for a loaded CI runner and a binding crossing; a JVM's first call may need them. Generating Kotlin from a host build with the feature was checked
-  here (2026-12-08); running it from Kotlin was not.
+- **From Kotlin**, the app's `httpTesting` build type builds `hoard-core` with
+  `--features http-testing` and generates its bindings from that build, and a JUnit
+  test calls `runHttpContractCase(name, client)` with the OkHttp client for each name in
+  `httpContractCases()`, failing on an `HttpContractFailure`
+  ([android.md](android.md#the-contract-suite-from-kotlin)). Each call crosses the real
+  binding layer, so cancelling is exercised as it happens in the app: the Rust case
+  drops the call and UniFFI cancels the Kotlin coroutine. It runs on the host's JVM in
+  every check and CI run, and ran once on the owner's phone; every case passed in both,
+  with the timing margins (two seconds for a connection to close, half a second for
+  `release`) unchanged (2026-12-08).
+- `run_http_contract_case` is awaited by an executor that is not tokio's, and makes its
+  case's timer inside the task it spawns: made outside a runtime, a tokio timer panics.
+  The first run from Kotlin found that; `tests/http_contract_outside_tokio.rs` awaits
+  it from a plain thread.
 
 ### Async functions and the runtime
 
@@ -407,11 +413,6 @@ also be passed as a value, as `on_end` does.
 
 ### Not settled by the spike
 
-- **The HTTP contract on the phone.** The spike set a 5-second connect timeout and
-  otherwise ran OkHttp's defaults, and on the phone every stream was ended by
-  cancelling it. [The contract](#the-contract) now settles time limits, redirects,
-  retries and how a stream ends; the OkHttp implementation is shown against it by the
-  `android-http-client` slice, cancelling during a body read included.
 - **`on_end` carrying an error** ran only in the spike's Rust tests, and there only the
   clean end. It belongs to `core-events`.
 - **A listener method that throws** in Kotlin, and what that does to the core's task.

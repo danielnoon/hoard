@@ -32,6 +32,9 @@ fn block_on<F: Future>(future: F) -> F::Output {
 #[test]
 fn a_case_runs_when_awaited_outside_tokio() {
     let client = Arc::new(MemoryHttpClient::new());
-    let result = block_on(run_http_contract_case("status_is_a_response".to_owned(), client));
+    let result = block_on(run_http_contract_case(
+        "status_is_a_response".to_owned(),
+        client,
+    ));
     assert_eq!(result, Ok(()));
 }

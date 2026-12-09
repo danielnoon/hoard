@@ -17,24 +17,24 @@ and CI run, and once on the owner's phone.
 
 ## Acceptance checks
 
-- [ ] `android/app` has an OkHttp implementation of `HttpClient` and `ResponseBody`
+- [x] `android/app` has an OkHttp implementation of `HttpClient` and `ResponseBody`
       (`dev.beaw.hoard.http`), with its exception mapping in one function.
-- [ ] A third build type, `httpTesting`, builds the core with `--features http-testing`
+- [x] A third build type, `httpTesting`, builds the core with `--features http-testing`
       and generates its bindings from that build; `debug` and `release` do not (the
       debug APK's bindings have no `httpContractCases`).
-- [ ] A JUnit 4 test runs `runHttpContractCase` for every name in `httpContractCases()`
+- [x] A JUnit 4 test runs `runHttpContractCase` for every name in `httpContractCases()`
       against the OkHttp client, and fails on any `HttpContractFailure` or on a case
       list that is empty: `./gradlew testHttpTestingUnitTest` passes on the host's JVM
       with all cases run (count in the Gradle report).
-- [ ] `cargo xtask android` runs that test as well as building and checking the debug
+- [x] `cargo xtask android` runs that test as well as building and checking the debug
       APK, so `cargo xtask check` and CI's `android` job run it.
-- [ ] `compressed_response_arrives_decoded` runs and passes against OkHttp's own gzip.
-- [ ] The same test class passes as an instrumented test
+- [x] `compressed_response_arrives_decoded` runs and passes against OkHttp's own gzip.
+- [x] The same test class passes as an instrumented test
       (`connectedHttpTestingAndroidTest`) on the owner's Pixel, run once and recorded in
       android.md with date and device.
-- [ ] Repeated JVM runs (at least five in a row) pass, so the timing margins hold from
+- [x] Repeated JVM runs (at least five in a row) pass, so the timing margins hold from
       Kotlin; any margin that had to change is recorded in core.md with why.
-- [ ] android.md's "The HTTP trait in Kotlin" describes what was built and observed, not
+- [x] android.md's "The HTTP trait in Kotlin" describes what was built and observed, not
       advice; dependencies.md records OkHttp, coroutines, JUnit 4, AndroidX Test and the
       JNA jar as used; tooling.md's `android` step says it runs the contract test.
 - [ ] `cargo xtask check --for-main` passes.
@@ -71,7 +71,8 @@ and CI run, and once on the owner's phone.
 
 ## Decisions made here
 
-2026-12-08, owner's choices (written into the design files in step 7):
+2026-12-08, owner's choices, written into android.md, core.md, tooling.md and
+dependencies.md:
 
 - The suite runs as a host JVM test in every check and CI run, and once on the owner's
   phone as an instrumented test.
@@ -80,11 +81,20 @@ and CI run, and once on the owner's phone.
   jar for the JVM test only.
 - The testing build enters Gradle as a third build type, `httpTesting`.
 - The JVM contract test is part of `cargo xtask android`, not a step of its own.
+- The `INTERNET` permission OkHttp's artifact brings stays, documented.
+- The client ignores the system proxy, as the desktop's does.
 
 ## State
 
-Slice file written; plan awaiting the owner's approval.
+- All 37 cases pass on the JVM (five runs in a row, ~13.4 s each) and on the owner's
+  Pixel 11 Pro, Android 17 (16.2 s), 2026-12-08.
+- Detour, in the way and small: `run_http_contract_case` panicked when awaited outside
+  tokio (as from Kotlin); fixed, with `tests/http_contract_outside_tokio.rs`.
+- OkHttp resent a 503 with `Retry-After: 0` regardless of settings; a pair of
+  interceptors hides the header from its follow-up step.
+- The gzip case was shown to bite by stripping `content-encoding` for one run.
+- Documents updated. Remaining: `cargo xtask check --for-main`, `finish-slice`.
 
 ## Next step
 
-Once approved: step 1 and 2, the Gradle wiring, then the red test.
+Run `cargo xtask check`, then the `finish-slice` skill.

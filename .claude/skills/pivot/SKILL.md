@@ -14,6 +14,10 @@ Park the current slice if one is in progress (the `detour` skill describes parki
 Write the change as one sentence: "X was the decision; Y is the decision now, because
 Z." Confirm that sentence with the owner.
 
+A pivot is extra-large work (the Models section of `CLAUDE.md`). When this session runs
+on a smaller model, say so with the sentence and let the owner choose between continuing
+here and a session on the extra-large model.
+
 ## 2. Record it
 
 Write a decision record for the new decision (`docs/decisions/README.md` has the rules).

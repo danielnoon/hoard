@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: the viewer with details open</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="41">
+<div class="stage">
+<div class="mock win dark" style="width:1200px;height:760px;background:#111">
+  <div class="content" style="background:#111">
+    <div class="body" style="display:grid;place-items:center">
+      <div class="media" style="--h:28;width:640px;height:640px"><i data-i="image"></i></div>
+      <div class="headerbar" style="position:absolute;left:0;right:0;top:0;background:linear-gradient(rgba(0,0,0,.7),rgba(0,0,0,0));height:64px;align-items:flex-start;padding-top:6px">
+        <span class="btn"><i data-i="left"></i></span>
+        <span class="title" style="padding-top:5px">Red panda, study 3<small>12 of 1,204</small></span>
+        <span class="btn active"><i data-i="sidebar-end"></i></span>
+        <span class="btn"><i data-i="more-v"></i></span>
+        
+      </div>
+      <span class="btn osd circular" style="position:absolute;left:18px;top:50%;width:44px;height:44px"><i data-i="left"></i></span>
+      <span class="btn osd circular" style="position:absolute;right:18px;top:50%;width:44px;height:44px"><i data-i="right"></i></span>
+    </div>
+  </div>
+  <div class="pane" style="width:320px;background:#2a2a2e">
+    <div class="headerbar"><span class="title">Details</span><div class="winctl"><b><i data-i="close"></i></b></div></div>
+    <div style="padding:4px 14px 14px;display:flex;flex-direction:column;gap:16px;overflow:hidden">
+      <div><div style="font-weight:800;font-size:17px">Red panda, study 3</div><div style="color:var(--dim);margin-top:2px">Gesture study from the zoo trip, ink and wash.</div></div>
+      <div class="group"><h5>Tags</h5><div class="chips"><span class="chip"><i data-i="tag"></i>red panda</span><span class="chip"><i data-i="tag"></i>sketch</span><span class="chip"><i data-i="tag"></i>ink</span><span class="chip"><i data-i="tag"></i>artist: self</span></div></div>
+      <div class="group"><h5>Collections</h5><div class="chips"><span class="chip"><i data-i="collection"></i>Reference › Anatomy</span></div></div>
+      <div class="group"><h5>Fields</h5><div class="boxed"><div class="arow" style="min-height:40px;padding:6px 12px"><span class="t">Rating</span><span class="v">★★★★☆</span></div><div class="arow" style="min-height:40px;padding:6px 12px"><span class="t">Source</span><span class="v">example.org/…</span></div><div class="arow" style="min-height:40px;padding:6px 12px"><span class="t">Created</span><span class="v">14 Mar 2026</span></div><div class="arow" style="min-height:40px;padding:6px 12px"><span class="t">Added</span><span class="v">2 Dec 2026, Daniel</span></div></div></div>
+      <div class="group"><h5>File</h5><div class="boxed"><div class="arow" style="min-height:40px;padding:6px 12px"><span class="t">Kind</span><span class="v">Image, PNG</span></div><div class="arow" style="min-height:40px;padding:6px 12px"><span class="t">Size</span><span class="v">2480 × 3508, 2.4 MB</span></div><div class="arow" style="min-height:40px;padding:6px 12px"><span class="t">Versions</span><span class="v">2</span></div></div></div>
+    </div>
+  </div>
+  <b class="co" style="left:800px;top:42px">1</b>
+  <b class="co" style="left:1150px;top:126px">2</b>
+  <b class="co" style="left:1150px;top:208px">3</b>
+  <b class="co" style="left:1150px;top:560px">4</b>
+  <b class="co" style="left:820px;top:340px">5</b>
+</div>
+</div>
+<ol class="notes">
+  <li>F9 or this button opens and closes the pane. It stays as it was left, from item to item and from one session to the next.</li>
+  <li>Title and description.</li>
+  <li>Tags and collections. A click on one goes to that place. In M2 the pane only shows; from M3 it is where tags and fields are edited, and each edit saves itself.</li>
+  <li>Fields and the item's files: pages, versions and attachments when there is more than one.</li>
+  <li>Previous and next keep the pane open, so going through a run of items never closes it.</li>
+</ol>
+</body>
+</html>

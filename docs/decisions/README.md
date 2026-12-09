@@ -63,4 +63,6 @@ What this makes easy, what it makes hard, what must be watched.
 | [0019](0019-adapters-without-a-screen-are-not-gated.md) | A platform adapter that draws no screen is not held by the design gate | Accepted |
 | [0020](0020-dependabot-security-updates-on.md) | Dependabot security updates are on as well as version updates | Accepted |
 | [0021](0021-the-http-contract.md) | The HTTP trait's contract, and a suite any implementation can run | Accepted |
+| [0023](0023-mockups-are-html-rendered-to-png.md) | Mockups are HTML and CSS, rendered to PNG beside their sources | Accepted |
+| [0024](0024-gnome-m2-gains-search-and-sharing.md) | The GNOME app of M2 has text search and a small sharing dialog | Accepted |
 | [0026](0026-advisories-read-in-the-hygiene-pass.md) | Advisories are read in the hygiene pass, not checked on every pull request | Accepted |

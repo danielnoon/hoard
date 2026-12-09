@@ -74,7 +74,8 @@ permission while the app runs, and starting windowless at login.
 ## Connecting
 
 - The app talks to its bundled server over a local socket and is trusted as owner.
-- "Share with other devices" opens the server to the network and shows the pairing QR.
+- "Share with Other Devices" opens the server to the network and shows the pairing QR
+  ([interaction.md](interaction.md#sharing-and-adding-a-device)).
 - The app can also pair with other servers; the bundled library is the first entry in
   its server list.
 
@@ -138,12 +139,15 @@ when scrolling fast, and HiDPI was not measured
 
 Tooltips on tiles added no frames over budget.
 
-**Open:** who owns the selection (the core's library view-model lists one, and Android
-needs the same state), how a selection is named to the server for a bulk operation
-(after "select all" over 1M items almost no selected positions are loaded), and how
-the grid and a selection held as positions follow a result that changes while it is
-shown (the event stream says only that it changed). To be settled before selection and
-bulk operations are built (M3).
+What a person sees when the result changes while a grid is shown is in
+[interaction.md](interaction.md#a-library-that-changes); how positions stay put is
+`items-api`'s to design.
+
+**Open:** who owns the selection (Android needs the same state), how a selection is
+named to the server for a bulk operation (after "select all" over 1M items almost no
+selected positions are loaded), and how a selection held as positions follows a result
+that changes while it is shown (the event stream says only that it changed). To be
+settled before selection and bulk operations are built (M3).
 
 ### Grid: measured on the owner's desktop
 
@@ -194,7 +198,9 @@ items.
 ## Adding media
 
 File chooser, dropping files or folders onto the window, and pasting from the clipboard.
-The add dialog allows tags and collections up front and "add as one item".
+All three start uploading at once. "Add with Options" opens a dialog first, for tags and
+collections up front and "add as one item"
+([interaction.md](interaction.md#adding-files)).
 
 ## Scope
 

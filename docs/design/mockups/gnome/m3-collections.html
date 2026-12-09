@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME, M3 (coarse): making a collection and filling it</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="70">
+<div class="stage">
+<div class="mock win" style="width:1200px;height:600px">
+  <div class="sidebar">
+    <div class="headerbar">
+      <span class="title">Hoard</span>
+      <span class="btn"><i data-i="menu"></i></span>
+    </div>
+    <div class="side-list">
+      <div class="srow"><i data-i="library"></i><span class="label">All</span></div>
+      <div class="srow"><i data-i="inbox"></i><span class="label">Inbox</span><span class="pillcount">128</span></div>
+      <div class="srow"><i data-i="tag"></i><span class="label">Tags</span></div>
+      <div class="srow"><i data-i="trash"></i><span class="label">Trash</span></div>
+      <h6 style="display:flex;align-items:center;padding-right:10px">Collections<span style="flex:1"></span><i data-i="plus" style="width:14px;height:14px"></i></h6>
+      <div class="srow selected"><i data-i="collection"></i><span class="label">Reference</span></div>
+      <div class="srow" style="box-shadow:inset 0 0 0 2px var(--accent-bg);background:color-mix(in srgb,var(--accent-bg) 16%,transparent)"><i data-i="collection"></i><span class="label">Wallpapers</span></div>
+      <div class="srow"><i data-i="collection"></i><span class="label">Memes</span></div>
+      <div class="srow"><i data-i="collection"></i><span class="label">Clips</span></div>
+      <div class="srow"><i data-i="smart"></i><span class="label">Untagged videos</span></div>
+      <div class="srow"><i data-i="smart"></i><span class="label">Added this month</span></div>
+    </div>
+  </div>
+
+  <div class="content">
+    <div class="headerbar">
+      <span class="btn split"><i data-i="plus"></i><i data-i="down" class="arrow"></i></span>
+      <div class="center" style="gap:6px"><div class="entry" style="width:440px"><i data-i="search"></i><span class="placeholder">Search</span></div></div>
+      <span class="btn"><i data-i="sort"></i></span>
+      <div class="winctl"><b><i data-i="close"></i></b></div>
+    </div>
+
+    <div class="body" style="padding:18px;position:relative">
+      <div class="popover" style="left:8px;top:4px;width:290px">
+        <div class="menu-item">Add Files…<span class="accel">Ctrl+O</span></div>
+        <div class="menu-item">Add with Options…<span class="accel">Shift+Ctrl+O</span></div>
+        <div class="menu-item">Add from an Address…</div>
+        <div class="menu-sep"></div>
+        <div class="menu-item hover">New Collection…<span class="accel">Shift+Ctrl+N</span></div>
+      </div>
+      <div class="grid" style="--cols:6" data-tiles="18" data-seed="9"></div>
+    </div>
+  </div>
+  <div style="position:absolute;left:583px;top:218px;width:141px;height:141px;border-radius:9px;outline:3px solid var(--accent-bg);outline-offset:-3px;z-index:5"></div>
+  <div style="position:absolute;left:736px;top:218px;width:141px;height:141px;border-radius:9px;outline:3px solid var(--accent-bg);outline-offset:-3px;z-index:5"></div>
+  <div style="position:absolute;left:142px;top:302px;width:72px;height:72px;border-radius:9px;background:hsl(300 26% 62%);box-shadow:7px 7px 0 hsl(180 26% 60%),0 4px 14px rgba(0,0,0,.4);z-index:45"><span style="position:absolute;right:-16px;top:-10px;background:var(--accent-bg);color:#fff;font-weight:800;border-radius:99px;padding:1px 8px">2</span></div>
+  <b class="co" style="left:236px;top:205px">1</b>
+  <b class="co" style="left:556px;top:173px">2</b>
+  <b class="co" style="left:236px;top:361px">3</b>
+  <b class="co" style="left:236px;top:262px">4</b>
+</div>
+</div>
+<ol class="notes">
+  <li>A plus on the Collections heading makes a top-level collection.</li>
+  <li>New Collection in the add button's menu makes one inside the collection being shown, or at the top level from anywhere else. Either way a small dialog asks for the name, and the app then shows the new, empty collection.</li>
+  <li>Items dragged from a grid, one or the whole selection, are filed into the collection they are dropped on: a row here, or a folder tile in the content. They stay where they were as well.</li>
+  <li>The row under the pointer shows it will take the drop. Files dragged in from outside the app and dropped on a collection are added to the library and filed there. A collection dragged onto another is nested in it; dragged between rows it is reordered.</li>
+</ol>
+</body>
+</html>

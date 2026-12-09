@@ -1,0 +1,690 @@
+# Interaction model
+
+How a person moves through Hoard: the areas of both apps, the ways between them, and
+what each screen is for. The two apps share one model and differ in how their toolkit
+expresses it. The core's view-models are cut from the
+[last part of this file](#what-each-screen-needs-from-the-core).
+
+- Every area of v1 is here coarsely. The flows M2 builds are here in detail.
+- `design-gnome` and `design-android` take each app's M2 screens from this file to the
+  level a slice builds from: the widgets, the exact layout, narrow and wide windows.
+- M3 and M4 begin with design slices that detail what is coarse here.
+
+Mockups are in [`mockups/`](mockups/README.md). A reference such as
+[gnome/library](mockups/gnome/library.png) (4) means callout 4 on that picture; the
+legend of every picture is in its `.html` source and in the gallery,
+[`mockups/index.html`](mockups/index.html). A mockup shows what is on a screen and where.
+It does not fix spacing, wording or icons: those are the app design slices' to settle.
+
+## The shared model
+
+### Words
+
+| Word | Meaning |
+|---|---|
+| **Place** | Somewhere in a library that has a grid of its own: All, the Inbox, the Trash, a collection, a tag. |
+| **Search** | A query run in a **scope**: one place and everything beneath it, or the whole library. |
+| **Grid** | The items of one place or one search, as tiles, in one order. |
+| **Viewer** | One item filling the window or screen, reached from a grid and stepping through that grid's items. |
+| **Details** | What is known about an item: title, description, tags, collections, fields, files. |
+
+Place, scope, grid, viewer and details are in the
+[glossary](overview.md#glossary) and are used with these meanings in the core's
+view-models and in both apps.
+
+### Places
+
+- **All** holds every item that is not in the Trash, the Inbox's items included. A new
+  file is therefore never out of sight.
+- **Inbox** holds the items nobody has triaged. **Trash** holds what was deleted. Both
+  are flat grids.
+- A **collection** or a **tag** is hierarchical: its grid begins with a folder tile for
+  each child, then the items directly in it. Opening a folder tile goes one level
+  deeper. A smart collection has no children and its grid is its query's result.
+- The top level of collections and the top level of tags are lists of folder tiles with
+  no items of their own. They are not places: a search started there looks everywhere.
+- The number on a folder tile counts what is in it and beneath it.
+- The Inbox is a place from M2, to browse. Marking as triaged arrives in M3. The Trash
+  place arrives in M3, with the action that fills it.
+
+### Grids
+
+- **A tile is a square, and every tile in a grid is the same size**, because a grid is
+  sized from its item count and fetched by position
+  ([decision 0014](../decisions/0014-grid-fetched-by-position.md)). A picture is shown
+  whole inside its square as far as 2:1 either way; a longer one is cut to 2:1 from its
+  middle. The square behind it is faintly tinted so the grid stays even.
+- A badge on a tile says what is not a still image: a video's or a sound's length, a
+  page count, an animation ([gnome/library](mockups/gnome/library.png) (7)).
+- **Order** is chosen outside the query text, per place, and remembered per place on
+  that device. All, the Inbox, tags and searches start newest added first. A regular
+  collection starts in its own order; a smart collection in its saved sort; the Trash
+  most recently trashed first. Tile size has three steps and belongs to the window or
+  app, not to the place.
+- **A search result is always flat**: no folder tiles, whatever the scope.
+
+### Search
+
+- The query is text, in the language of
+  [search-and-viewing.md](search-and-viewing.md#query-language), and stays visible and
+  editable while its results are shown.
+- A search started inside a place is scoped to that place and everything beneath it. A
+  two-way switch widens it to the whole library and back. Started in All, or at the
+  top level of collections or tags, there is no switch. The scope is state beside the
+  query, not text inside it.
+- The grid follows the query as it is typed (GNOME) or when it is submitted (Android).
+  While a query is incomplete or wrong, the last good result stays on screen, and the
+  mistake is marked in the entry with its reason beneath. Nothing pops up. An unfinished
+  query (a quote not closed, a key with no value yet) is waited for, not complained
+  about.
+- Suggestions complete the word at the cursor: tags by name or alias, and field names
+  where one fits.
+- Leaving a search returns to the place it started from, as it was.
+- Saving a search as a smart collection (M3) writes the scope into the saved query, so
+  a smart collection needs no scope of its own.
+
+### Viewer and details
+
+- Opening a tile shows that item in the viewer. Previous and next step through the
+  whole grid it came from, by position, across kinds.
+- Leaving the viewer returns to the grid, scrolled to the item last shown.
+- The grid's thumbnail is shown at once, enlarged, and the file replaces it when it has
+  loaded. Something that says "waiting" appears only after a second of waiting.
+- A video or a sound plays in the viewer and nowhere else: no mini-player, no queue. It
+  starts when its item is opened and stops when the viewer moves to another item or
+  closes.
+- There is one details surface for the life of both apps. In M2 it shows. From M3
+  (Android: M4) it is also where tags and fields are edited, each edit saving itself.
+  It stays open from item to item, which is what
+  [tagging](search-and-viewing.md#tagging-ergonomics) asks for.
+- A tag or a collection named in the details is a way to that place. Going back from
+  there returns to the item it was followed from.
+- Both apps reopen where they were left: the same library, place and scroll position.
+
+### A library that changes
+
+A grid can be open while another device adds files or an upload finishes.
+
+- Changes to what is already on screen (a thumbnail arriving, a title) appear in place.
+- When the grid's contents or order may have changed and the grid is scrolled to its
+  top, it reloads quietly.
+- Scrolled down, or with the viewer open, nothing moves. A "New Items" pill appears
+  over the grid; using it reloads the place and goes to the top
+  ([gnome/collection](mockups/gnome/collection.png) (5),
+  [android/collections](mockups/android/collections.png) (6)).
+- What the user did themselves shows at once, without the pill, and what is on screen
+  keeps its place.
+- An item that disappears while it is open in the viewer says so and offers the next.
+
+### Waiting, nothing, and trouble
+
+The same rules in both apps; the pictures are
+[gnome/grid-states](mockups/gnome/grid-states.png),
+[android/grid-states](mockups/android/grid-states.png),
+[gnome/viewer-states](mockups/gnome/viewer-states.png) and
+[android/viewer-states](mockups/android/viewer-states.png).
+
+- **Loading a grid:** as soon as the count is known the grid has its full size and
+  shows empty tiles, which fill as thumbnails arrive, the ones on screen first. Jumping
+  anywhere shows empty tiles at once. A spinner appears only when the count itself
+  takes more than a second.
+- **Nothing to show** is said in the words of the case: an empty library (with how
+  items get in), an empty place, a search with no matches (inside a place, with a
+  button that widens it to everywhere).
+- **The library cannot be reached:** with nothing on screen yet, a full page says so
+  with one button to try again. With a grid already shown, the grid stays and a banner
+  sits across its top until the connection is back; the app keeps trying by itself.
+- **A file the device cannot show** says which format and offers the original to
+  another app. A file that failed to load offers one retry. Previous and next keep
+  working in every such state.
+
+### What a role cannot do is not shown
+
+A control a user's role does not allow is absent, not greyed. The Trash place, adding,
+and every administrative area appear only for those who can use them
+([auth.md](auth.md)).
+
+## Every area of v1
+
+The maps: [map/gnome](mockups/map/gnome.png), [map/android](mockups/map/android.png).
+M2 is detailed below; the rest is the starting point of M3's and M4's design slices.
+
+| Area | What it is for | GNOME | Android |
+|---|---|---|---|
+| Getting in | Reaching a library | The bundled library needs nothing. M2 | Pairing: scan or link, confirm. M2 |
+| Places | Moving between All, Inbox, Tags, collections, Trash | Sidebar; deeper levels in the content under a path bar. M2 (Trash M3) | Navigation bar; back goes up. M2 (Trash, from the account sheet: M4) |
+| Grid | Looking through a place | M2 | M2 |
+| Search | Finding by query | Text, scope, suggestions: M2. Chips builder, saving: M3 | Text, scope, suggestions: M2. Chips, saving: M4 |
+| Viewer | Looking at or playing one item | Image, video, sound: M2. Pages, versions, attachments, rotate and crop: M3 | Image, video, sound: M2. The rest: M4 |
+| Details | Reading and editing what an item carries | Read: M2. Edit: M3 | Read: M2. Edit: M4 |
+| Adding | Getting files into the library | Chooser, drop, paste, options, the upload list: M2. By address, several files as one item: M3 | Share to Hoard, pick files, by address, the upload list: M4 |
+| Selection | Acting on many items | A mode with an action bar: M3 | Long press starts it: M4 |
+| Reshaping | Combining items into one, splitting one, attaching a file, adding a version | From a selection and from details: M3 | M4 |
+| Triage | Emptying the Inbox | M3 | M4 |
+| Trash | Restoring; emptying (admin) | M3 | M4 |
+| Collections | Creating, nesting and ordering collections; filing items into them; editing a smart collection | New Collection, and drag and drop: M3 ([below](#collections-and-the-tag-manager-m3-coarse)) | M4 |
+| Tag manager | Adding, renaming, aliasing, moving, merging and deleting tags, with no items in the way | A screen from the main menu: M3 ([below](#collections-and-the-tag-manager-m3-coarse)) | From the account sheet: M4 |
+| Slideshow | Playing a collection, a search or a selection | M3 | M4 |
+| Sharing | Opening the library to the network; adding a device | A switch and a code: M2. Invites: M3 | Add a Device: M4 |
+| Libraries | Pairing with more than one library and switching | M3 | The account sheet: M2 |
+| Library settings | Users and roles, invites, devices, who may see sensitive items, custom fields, export, import, wtag import | M3 | What an admin needs away from the desk: M4 |
+| App settings | This device: background running and start at login (GNOME); the device's name and forgetting a library (Android); showing sensitive items here | Preferences: M2 (sensitive M3) | Settings: M2 (sensitive M4) |
+
+### Collections and the tag manager (M3, coarse)
+
+Asked for by the owner on 2026-12-08, so that M2's shell leaves room for them. M3's
+design slice details both.
+
+**Making a collection** ([gnome/m3-collections](mockups/gnome/m3-collections.png)):
+
+- A plus on the sidebar's Collections heading makes a top-level collection (1).
+- **New Collection** in the add button's menu makes one inside the collection being
+  shown, or at the top level from anywhere else (2). The add button is where everything
+  new begins: files, and from M3 an address and a collection.
+- Either way a small dialog asks for the name, and the app then shows the new, empty
+  collection, whose empty state invites a drop.
+- A smart collection is made by saving a search.
+
+**Filling and arranging by drag and drop:**
+
+- Items dragged from a grid, one or the whole selection, are filed into the collection
+  they are dropped on: a sidebar row, or a folder tile in the content (3, 4). They are
+  added there and stay wherever else they were.
+- Files dragged in from outside the app and dropped on a collection are added to the
+  library and filed there. M2's whole-window drop target gives way to this in M3: a
+  collection under the pointer takes the drop, and anywhere else adds to the place
+  being shown.
+- A collection dragged onto another is nested in it; dragged between rows or tiles it
+  is reordered. Items dragged within a regular collection shown in its own order are
+  reordered.
+- Everything a drag can do has another way: the selection's actions, and a menu on a
+  collection (Rename, Move To, Delete).
+
+**The tag manager** ([gnome/m3-tags](mockups/gnome/m3-tags.png)): Manage Tags, in the
+main menu, shows the tag tree and no items (1).
+
+- Each row is a tag with its other names and how many items carry it (3). A tag nobody
+  uses is found here and nowhere else. Search narrows the tree by name or alias (2).
+- A new tag is added at the top level or under the tag selected (2).
+- An admin can rename, add another name, merge into another tag and delete, from a
+  row's menu (4), and move a tag with everything beneath it by dragging it onto another
+  (5). Show Items goes to the tag as a place.
+- It follows the roles in [auth.md](auth.md): creating a tag is an editor's; renaming,
+  moving, merging and deleting are an admin's. Someone who can do none of it does not
+  see the menu item.
+- The Tags place stays what it is in M2: a way to browse items by tag.
+
+## GNOME: the M2 flows
+
+One window ([gnome/library](mockups/gnome/library.png)). Nothing but dialogs opens over
+it. It follows the GNOME Human Interface Guidelines.
+
+### The window
+
+- **Sidebar:** All, Inbox with its count, Tags, then the library's top-level
+  collections, regular and smart told apart by icon (1, 2). It is flat: what is inside
+  a collection or tag is reached in the content, so the sidebar never becomes a tree.
+  The row of the top-level place stays selected while the content goes deeper.
+- **Sidebar header:** the main menu (3): Share with Other Devices, Preferences,
+  Keyboard Shortcuts, About Hoard. M3 adds Manage Tags, Library Settings and Libraries
+  to it.
+- **Content header:** the add button (4), the search entry, always visible (5), and
+  view options (6), under the stock sort icon (`view-sort-descending-symbolic`), not
+  one that reads as a filter.
+- **Foot of the sidebar:** the progress of uploads, only while there are any.
+
+### Browsing a grid
+
+Purpose: look through a place and open something.
+
+- Choosing a sidebar row shows that place. In a collection or tag, a **path bar** names
+  the way from the top-level place, each part a button
+  ([gnome/collection](mockups/gnome/collection.png) (2)); folder tiles come first (3),
+  then items (4), with a count of each at the end of the path bar's row.
+- Back and forward walk the places and searches visited, each restored at its scroll
+  position. The viewer is not one of them: going back from the viewer closes it.
+- **A click opens the item.** Selecting is a mode that M3 adds (Ctrl+click, Shift+click,
+  a rubber band); the gaps between tiles are wide enough to start a rubber band in. M2
+  has nothing to do with a selection and draws none.
+- View options ([gnome/view-options](mockups/gnome/view-options.png)): the sort field,
+  its direction, tile size.
+
+| Do this | With |
+|---|---|
+| Open the focused item or folder | Enter, or a click |
+| Move focus | Arrow keys, Home, End, Page Up, Page Down |
+| Up to the parent place | Alt+Up, or the path bar |
+| Back, forward | Alt+Left, Alt+Right, the mouse's back and forward buttons |
+| Search | Ctrl+F, or simply typing |
+| Reload | F5 or Ctrl+R |
+| Larger, smaller tiles | Ctrl+Plus, Ctrl+Minus |
+| Add files; with options | Ctrl+O; Shift+Ctrl+O |
+| Paste files or a picture | Ctrl+V, with focus anywhere but a text field |
+| Main menu; shortcuts; preferences | F10; Ctrl+?; Ctrl+comma |
+
+States: [gnome/grid-states](mockups/gnome/grid-states.png). The one that is GNOME's
+own is the bundled server having stopped and not come back by itself: "The Library
+Stopped", with Start Again (6).
+
+### Search
+
+Purpose: narrow to what a query matches, from wherever one is.
+
+- Ctrl+F or typing in the grid puts the cursor in the entry
+  ([gnome/search-typing](mockups/gnome/search-typing.png) (1)). Suggestions appear
+  beneath it; Up and Down choose, Tab completes, Enter searches without completing and
+  puts focus in the grid (2). Tab moves focus as usual when no suggestions are shown.
+- The grid follows the query after a short pause in typing (3).
+- Inside a place, the scope switch sits beside the entry
+  ([gnome/search](mockups/gnome/search.png) (2)): the place's name, or Everywhere.
+  Ctrl+F searches in the place, Shift+Ctrl+F everywhere.
+- A line above the grid gives the count, the scope and the order in force (4).
+- Escape, or the entry's clear button, ends the search and returns to the place. A
+  search is an entry in back and forward like a place.
+- A search with no matches offers Search Everywhere when it was scoped
+  ([gnome/grid-states](mockups/gnome/grid-states.png) (4)).
+
+### Viewing
+
+Purpose: see one item properly, and go through its neighbours.
+
+The viewer replaces the grid and the sidebar in the same window
+([gnome/viewer-image](mockups/gnome/viewer-image.png)). Its header has back (1), the
+title or file name and the position in the grid (2), details (3) and the item menu (4):
+Copy, Open the original in another app, Fullscreen.
+
+| Do this | With |
+|---|---|
+| Back to the grid | Escape (first leaves fullscreen), the back button, Alt+Left |
+| Previous, next | Page Up, Page Down, the buttons at the sides; also Left, Right wherever there is no seek bar |
+| First, last | Home, End |
+| Details | F9 |
+| Fullscreen | F11; on a video also F and a double-click |
+| Zoom a picture | Ctrl+scroll or pinch at the pointer; Ctrl+Plus, Ctrl+Minus; Ctrl+0 fits; a double-click switches between fit and full size; dragging pans |
+| Play, pause | Space, a click on the picture |
+| Seek | Left, Right: ten seconds; dragging the bar |
+| Volume | Up, Down; M mutes |
+
+- Header and controls fade while the pointer rests and return when it moves; while a
+  video plays the pointer hides too.
+- **Video** ([gnome/viewer-video](mockups/gnome/viewer-video.png)): play, seek, volume,
+  then subtitles when the item has any, speed, audio track, fullscreen.
+- **Sound** ([gnome/viewer-audio](mockups/gnome/viewer-audio.png)): the same controls
+  under the item's cover attachment, or a placeholder, with its title and description.
+- Attaching a file arrives in M3. Until then a sound shows the placeholder, and the
+  subtitles menu lists only tracks the video file itself carries.
+- An item of several pages shows its first page in M2, and its details list the rest.
+  The paged viewer is M3's.
+- Closing the window stops playback.
+- **Details** ([gnome/viewer-details](mockups/gnome/viewer-details.png)): a side pane
+  with title and description (2), tags and collections (3), fields and files (4). It
+  stays as it was left, from item to item and from one session to the next (1, 5).
+- States: [gnome/viewer-states](mockups/gnome/viewer-states.png).
+
+### Adding files
+
+Purpose: get files in with as little ceremony as possible; sorting them out is what the
+Inbox is for.
+
+- Three ways in, one behaviour: the add button's file chooser
+  ([gnome/add-menu](mockups/gnome/add-menu.png) (1)), dropping files or folders
+  anywhere on the window ([gnome/add-drop](mockups/gnome/add-drop.png)), and pasting
+  files or a copied picture. **The files start uploading at once.** Nothing asks first.
+- Every new item arrives in the Inbox. Added while a regular collection is shown, the
+  items join that collection too.
+- **Add with Options** ([gnome/add-menu](mockups/gnome/add-menu.png) (3)) is the way to
+  decide beforehand: the file chooser, then one dialog
+  ([gnome/add-dialog](mockups/gnome/add-dialog.png)) for tags (3) and collections (4).
+  Adding several files as the pages of one item (5) joins the dialog in M3, with the
+  viewer that can page through them.
+- **Progress** ([gnome/add-progress](mockups/gnome/add-progress.png)): one line at the
+  foot of the sidebar for everything being added (1). A click opens the list, a row a
+  file, with Cancel All (2). The line goes away when everything finished without
+  trouble; a failure keeps it there until it is looked at (4).
+- A file the library already holds makes no new item. Its row says "Already in the
+  library" with Show, and the collection and options of this add are applied to the
+  existing item (3).
+- A new item's tile is empty until its thumbnail has been made (5). When a batch
+  finishes, a toast says how many items were added, with Show, which opens the Inbox.
+- Show on a file that was already in the library opens that item by itself in the
+  viewer.
+- Uploads continue when the window is closed, where the app stays in the background
+  ([gnome.md](gnome.md#the-bundled-servers-lifetime)).
+
+### Sharing, and adding a device
+
+Purpose: let the Android app of M2 pair with the desktop's library. Pulled forward from
+M3 ([decision 0024](../decisions/0024-gnome-m2-gains-search-and-sharing.md)).
+
+Share with Other Devices, from the main menu
+([gnome/share](mockups/gnome/share.png)):
+
+- **Share on the Network**, off in a new library (1). On, the bundled server opens its
+  network listener and the row says where it can be reached (2). Off closes it again;
+  paired devices stay paired. If the listener cannot be opened, the switch returns to
+  off and the row says why. Which address is shown and put in the code when the
+  computer has several is [open](server.md#listening).
+- **Add a Device**, shown while sharing is on: a code as a QR and, by Copy Link, as a
+  link (3, 4). It pairs one new device to the same user, works once and for a short
+  time, and is replaced when used or expired.
+
+Inviting another person, the list of devices and revoking one stay in M3.
+`design-gnome` settles the dialog's detail.
+
+## Android: the M2 flows
+
+Compose with Material 3, edge to edge, with the system's predictive back. Phone
+portrait is drawn; the window must be resizable on large screens (Android 17 removes the
+opt-out), and how the layout widens is `design-android`'s.
+
+### Pairing
+
+Purpose: reach a library without typing anything. It is the whole app until it has
+succeeded once ([android/pairing](mockups/android/pairing.png)).
+
+1. **Start:** Scan a Code, or Paste a Link Instead (1, 2). Paste a Link shows one
+   field and a Paste button. A pairing link tapped in another app opens Hoard at step 3.
+2. **Scanner:** asks for the camera when it opens, not before; reads the code as soon
+   as it is in view (3). Camera refused: the screen says so and offers the link and the
+   system's settings (4).
+3. **Checking the code:** the app asks the library what the code carries. This is the
+   first time the phone reaches the library, so when the address is on the local
+   network, Android's local-network prompt comes up here
+   ([android.md](android.md#network)). A progress indicator shows over the screen the
+   code came from. Asking does not use the code up.
+4. **Confirmation:** the library's name and address, and who this phone will be (5). A
+   field for the device's name, filled in with the model (6). **Pair** uses the code
+   (7) and shows progress on the button.
+5. On success the app opens the library at All.
+
+What can go wrong ([android/pairing-errors](mockups/android/pairing-errors.png)), at
+step 3 or, for the first, at Pair as well:
+
+- A code that was used, has expired or is not Hoard's (1).
+- No answer from the address. The code is not used up, so Try Again can succeed (2).
+- The local-network permission missing, which Android makes look like a timeout, so the
+  app checks the permission to tell the two apart (3).
+
+### Browsing
+
+Purpose: look through a place and open something.
+
+- **Top level** ([android/library](mockups/android/library.png)): a search bar with the
+  account avatar (1, 2), the grid, and a navigation bar: All, Inbox, Collections, Tags
+  (4). Each of the four keeps where it was when another is chosen. Tapping the one
+  already shown goes to its top level, and at the top level scrolls to the top.
+- **Collections** and **Tags** show their top level as folder tiles
+  ([android/collections](mockups/android/collections.png) (1)). Inside one, the bar
+  names the place and its parent, with back, search and view options (2, 3); folder
+  tiles first (4), then items (5). The navigation bar stays.
+- **The account sheet** ([android/account](mockups/android/account.png)): who you are
+  here and what this device is called (1), the paired libraries and which is shown (2),
+  Pair with Another Library (3), Settings and About (4). Switching library opens it
+  where it was left.
+
+| Do this | With |
+|---|---|
+| Open an item or folder | Tap |
+| Go up a level, leave a search, close the viewer | Back: the gesture or the bar's arrow |
+| From the top of Inbox, Collections or Tags | Back goes to All; from All it leaves the app |
+| Jump through a long grid | Drag the scroll handle, which shows where it is ([android/library](mockups/android/library.png) (3)) |
+| Reload | Pull down at the top |
+| Top of the place | Tap its item in the navigation bar again, twice from deep inside it |
+
+A long press does nothing in M2. It starts a selection in M4.
+
+States: [android/grid-states](mockups/android/grid-states.png). An empty library says
+where files come from, since the phone cannot add any in M2 (4).
+
+### Search
+
+Purpose: the same as on the desktop, shaped for a keyboard that covers half the screen
+([android/search](mockups/android/search.png)).
+
+- Tapping the search bar, or the search button inside a place, opens search over the
+  whole screen with the keyboard up (1).
+- Scope chips appear when it was opened inside a place (2). Suggestions fill the screen
+  under them; a tap completes the word. With nothing typed the list is the recent
+  searches (3).
+- Submitting shows the results as a flat grid under the query (4), with scope still
+  changeable (5) and the order beside it (6). Tapping the query edits it again.
+- Back returns to where the search started.
+- A mistake is underlined with its reason beneath (7).
+
+### Viewing
+
+Purpose: see one item properly, and go through its neighbours with a thumb.
+
+The viewer is a screen of its own, edge to edge
+([android/viewer-image](mockups/android/viewer-image.png)).
+
+| Do this | With |
+|---|---|
+| Previous, next | Swipe right, left |
+| Back to the grid | Back, or swipe the picture down |
+| Details | Swipe up, or the button |
+| Hide or show the bars | Tap |
+| Zoom, pan | Pinch or double-tap; drag |
+| Play, pause | The button; a tap shows or hides the controls |
+| Ten seconds back or forward | The buttons; a double tap on the left or right half |
+| Seek | Drag the bar |
+
+- **Details** are a sheet over the picture (5): the same sections as on the desktop.
+  Swiping sideways still changes item with the sheet open. A tag or collection in it
+  goes to that place (6); back from there returns to the viewer.
+- While a picture is zoomed in, a drag only pans: it does not change item, close the
+  viewer or open details. With the sheet open, swiping down closes the sheet, not the
+  viewer.
+- The menu in the bar holds Open in Another App.
+- **Video** ([android/viewer-media](mockups/android/viewer-media.png)): the menu holds
+  subtitles, speed and audio track (4). Turning the phone turns the video.
+- **Sound:** cover or placeholder, title, the same controls (5). It keeps playing with
+  the screen off or the app in the background as long as its viewer is the open screen,
+  and stops when the viewer moves on or closes (6). Android requires a media session
+  and its notification for that; it does not make a mini-player.
+- States: [android/viewer-states](mockups/android/viewer-states.png).
+
+## What each screen needs from the core
+
+The core owns the state below; each app draws it and owns navigation: which screen is
+up, the stack of places visited, focus and scrolling
+([core.md](core.md#what-lives-in-the-core)). Anything named "the platform's" stays in
+the app.
+
+### The shell
+
+For the sidebar or navigation bar, and for anything that is true of the whole library.
+
+- The library's name; the user's name and role; what the role can do (add, see the
+  Trash, administer), so that absent controls are absent.
+- The Inbox's count. The top-level collections: id, name, regular or smart.
+- The connection: reachable, or lost and retrying. One fact, shown by every screen in
+  its own way. That the bundled server has stopped is the GNOME app's to know, since
+  the app supervises it ([gnome.md](gnome.md#the-bundled-servers-lifetime)).
+
+### A grid
+
+One per grid on screen or in the back stack.
+
+Given by the app:
+
+- The place: All, Inbox, Trash, a collection, a tag, the top level of collections, the
+  top level of tags.
+- A search, if there is one: the query text and the scope (this place, or everywhere).
+- The order: field, direction, and for a random order the seed. The core remembers the
+  order per place on this device and supplies the default. It also says which orders
+  this place offers: the sortable fields, and its own order for a regular collection.
+- Which positions are on screen. This is what drives loading, the visible ones first.
+
+Given back:
+
+- The place's name and the path to it from its top-level place (ids and names).
+- The children: id, name, regular or smart, item count. A collection's are few, but
+  the top level of tags can hold thousands after an import, so children are loaded by
+  position as items are.
+- The item count, or that it is not known yet.
+- Per loaded position: the item's id, its kind, where its thumbnail loads from (the
+  platform's image loader fetches it, with the headers the core supplies), what its
+  badge needs (duration, page count, animated), a title for accessibility, and the
+  value it is sorted by, which the scroll handle shows while it is dragged.
+- The state: loading; ready; empty, with which kind of empty; failed, with whether
+  trying again can help.
+- The query's state: good; incomplete; wrong, with the span and the reason. The last
+  good result stays loaded while the query is not good.
+- Suggestions for a query text and cursor position: what to show, a second line (a
+  tag's parent, how many items carry it), what it replaces, whether it matched an
+  alias. The same suggestions, tags only, serve the tag field of Add with Options.
+- "May have changed": set when the event stream says the result could differ through
+  another device's doing. The app reloads at once when at the top, and shows the pill
+  otherwise. A change this device made (an upload finishing) reloads the grid at once,
+  keeping what is on screen in place.
+
+Commands: reload; change query, scope or order.
+
+Kept from one use to the next, in a per-device store that holds nothing secret: the
+place and scroll position last shown, per library (the app asks for them at start); the
+order per place; recent searches (Android). The store is a platform seam beside secure
+storage ([core.md](core.md#platform-seams)); `vm-shell` is the first slice to need it.
+
+Selection is not here in M2. It is added in M3, with the
+[open questions](README.md#open-questions) that belong to it.
+
+### The viewer
+
+- Made from a grid and a position. It follows that grid's items, so previous and next
+  need no list of their own, and it reports its current position back so the grid can
+  be shown there. It can also be made from one item's id, with no previous or next:
+  that is what Show on an upload uses.
+- For the current item: id, kind, title or file name, the thumbnail the grid already
+  has, where to load or stream the file from (address and headers; the bytes are the
+  platform's to fetch), its type and size, and for video and sound the subtitle and
+  cover attachments.
+- Details: title, description, tags and collections (each with its path and id, so it
+  can be navigated to), fields with their values, and the item's files.
+- State: loading; ready; failed; gone (deleted elsewhere). "This device cannot decode
+  it" is found by the platform's decoder, not the core.
+- Playback (position, volume, speed, track, fullscreen) is the platform's. Whether the
+  details pane is open is the app's, remembered by the app.
+
+### The upload list (GNOME M2)
+
+- Accepts files, and folders read through to their files, with: the collection being
+  shown if it is a regular one, and the options of Add with Options (tags, collections;
+  as one item from M3). A pasted picture has no name and is given one.
+- For Add with Options: the collections as a tree to choose from, loaded as it is
+  opened.
+- Per file: name, size, and a state: waiting; uploading, with progress; being
+  processed; added, with the item's id; already in the library, with the existing
+  item's id; failed, with the reason and whether trying again can help.
+- For the whole: how many of how many, overall progress, whether anything failed.
+- Commands: cancel all, cancel one, try one again, forget the finished ones.
+- An event per finished batch (how many were added) for the toast.
+
+**Open:** whether an upload interrupted by the app being quit resumes when it is next
+opened. tus makes it possible; it means keeping the list on disk. `vm-upload-queue`
+asks the owner.
+
+### Libraries and pairing
+
+- The paired libraries: name, address, the user and device names there; which is
+  active; switch; rename this device; forget, which also revokes this device's token
+  when the library can be reached. On the desktop the bundled library is the first and
+  needs no pairing.
+- Pairing (Android M2): take a scanned code or a link; **look at it without using it**,
+  which asks the library (library name, user, role; the address is in the code); pair
+  with a device name. Looking and pairing each end well or as one of: used, expired,
+  not a Hoard code, no answer. Whether the local-network permission is missing is the
+  platform's to find out.
+- Sharing (GNOME M2): whether the bundled server's network listener is on, and where it
+  can be reached; turn it on and off; make an add-a-device code (as a link; the app
+  draws the QR) and learn when it has been used or has expired.
+
+### The cut of the view-model slices
+
+The view-model slices on the [roadmap](../ROADMAP.md#core) are cut from this file:
+
+| Slice | Holds |
+|---|---|
+| `vm-shell` | The shell |
+| `vm-library` | A grid, search and scope included |
+| `core-query-editing` | Validation of a query text, and suggestions |
+| `vm-item` | The viewer and details |
+| `vm-upload-queue` | The upload list |
+| `vm-libraries` | The paired libraries, pairing, and sharing with add-a-device |
+
+## What this asks of other slices
+
+| Of | What |
+|---|---|
+| `pairing` | A request reads a code without consuming it: the library's name, the user and the role it carries. An unreachable server does not consume it. The device that made a code can learn that it was used or has expired. The link form is one Android can hand to the app: a verified web link needs a domain the project controls, which a self-hosted server does not have, so the link uses a scheme of the app's own; any installed app can claim such a scheme, which the slice weighs against the code being single-use and short-lived. The bundled server's listener can be opened and closed while it runs |
+| `pairing` | A library has a name a person recognises, reported with the server's information (owner, 2026-12-08: this slice's, not `server-skeleton`'s). Until Library Settings (M3) can change it, it is taken from the host's name |
+| `items-api` | A place's children with their item counts, by position, apart from its items; the item count; items by position in a given order, each with kind, thumbnail, badge data and the value it is sorted by; one item by its id; the orders a place offers. A grid that is reloaded keeps its place, and ranges fetched after the library changed do not shift what is already shown: how is that slice's to design ([open question](README.md#open-questions)) |
+| `item-model` | An item in the Trash records when it was trashed, which the Trash's order needs |
+| `search-execution` | A query that fails against the schema (an unknown key, a value of the wrong type) is reported with the span of text and a typed reason. A query runs within a scope: a collection or tag and everything beneath it, the Inbox, or everywhere. The scope can be written as query text, which saving a search needs; the Trash has no key yet ([search-and-viewing.md](search-and-viewing.md#query-language)). A random order repeats from a seed, or a grid fetched by position cannot use it |
+| `query-parser` | An error carries the span of text it is about and a typed reason, which each app puts into words from the strings catalog. An unfinished query (a quote not closed, a key with no value yet) is told apart from a wrong one |
+| `derivatives` | A grid thumbnail is the whole picture, cut to 2:1 from its middle when it is longer than that. The viewer enlarges it while the file loads |
+| `ingest-commit` | An add names a collection as well as tags; a duplicate reports the existing item's id and applies the add's tags and collections to it |
+| `event-stream` | Change notices are enough to tell whether a given grid may have changed, to update an item on screen in place, and to tell a change this device made from another's |
+
+## Findings that bear on this
+
+Read on 2026-12-08, for libadwaita 1.10 (GNOME 51) and Compose Material 3 1.5. Each is
+a fact the app design slices start from, not a decision.
+
+**GNOME**
+
+- libadwaita has `AdwSidebar` (1.9) for a flat sidebar with sections and drop targets;
+  it has no tree rows. `AdwNavigationSplitView` collapses sidebar and content for
+  narrow windows; `AdwOverlaySplitView` is the utility pane the HIG gives F9.
+- The HIG puts the primary menu at the end of the sidebar's header: Preferences,
+  Keyboard Shortcuts, About, and no Quit. It allows a search entry that is always
+  visible where search is central, and asks the app to bind Ctrl+F and type-to-search
+  itself.
+- Selection mode is still the HIG's pattern for acting on many items: a header with
+  Cancel and a count, and an action bar. It advises against double-click as the only
+  way to open.
+- The HIG prefers an undo toast to a confirmation, banners for a state that persists,
+  toasts for events, and a spinner only for waits over a few seconds. It has no
+  guidance for drag and drop, paste or background apps.
+- `AdwDialog` (1.5) with Cancel at the start and the suggested action at the end is the
+  form of an action dialog. `AdwShortcutsDialog` (1.8), `AdwSpinner` (1.6),
+  `AdwToggleGroup` (1.7) exist.
+- Files shows operations in progress at the foot of its sidebar, with a popover. Loupe
+  and Showtime set the keys people expect in a viewer and a player; the tables above
+  follow them, except that Left and Right seek in a video, so Page Up and Page Down
+  step between items in every kind.
+
+**Android**
+
+- Verified App Links need a domain with an asset-links file the project controls, so
+  they cannot point at a self-hosted server. A custom scheme is what can open the app
+  from a link.
+- `ACCESS_LOCAL_NETWORK` gates local addresses, the 100.64/10 range included by the
+  documentation; a refusal looks like a timeout
+  ([android.md](android.md#network)).
+- Android 17 removes the opt-out from resizing on large screens. Edge-to-edge and
+  predictive back are the norm for `targetSdk` 37.
+- Background playback needs a `MediaSessionService` since the background-audio
+  hardening. Media3's Compose UI module is not stable.
+- Material 3: a navigation bar takes three to five destinations; the navigation drawer
+  is being retired in favour of a rail on wide windows. `SearchBar` with its state
+  holder is stable; `AppBarWithSearch` and `LoadingIndicator` are experimental. There
+  is no official fast scroller or drag-to-select. Shared-element transitions are stable
+  but do not pass through a dialog or a bottom sheet.
+- Navigation 3 is stable and handles deep links.
+- material.io could not be read directly on that date; the Material points above come
+  from the Android developer documentation and release notes.
+
+## Open
+
+- Narrow GNOME windows and wide Android windows: `design-gnome`, `design-android`.
+- Whether an interrupted upload resumes after the app was quit: `vm-upload-queue`.
+- Closing the GNOME window while files upload and background running is refused, when
+  closing quits the app
+  ([decision 0010](../decisions/0010-quit-on-close-when-background-refused.md)):
+  `design-gnome`.
+- Whether a folder tile's count and a search's scope reach into smart child
+  collections: `collections`, `search-execution`. Proposed: regular children only.
+- What Show does when the file already held is in the Trash or is a sensitive item the
+  user cannot see: `ingest-commit` ([data-model.md](data-model.md#duplicates)).
+- Everything in the table of areas marked M3 or M4: those milestones' design slices.

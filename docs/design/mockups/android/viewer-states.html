@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Android: the viewer while loading, or when it cannot show an item</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/material.css">
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="44">
+<div class="stage">
+<div class="mock" style="display:flex;gap:44px;padding:6px 10px;overflow:visible"><div class="phone dark black overlay-bars" style="position:relative"><div class="statusbar" style="color:#fff"><span>9:41</span><span class="spacer"></span><i data-i="wifi"></i><i data-i="battery"></i></div>
+  <div class="pbody" style="justify-content:center;background:#000"><div class="media" style="--h:205;width:412px;height:232px;opacity:.5;filter:blur(3px)"></div><div class="circ" style="position:absolute;left:186px;top:426px;border-color:rgba(255,255,255,.25);border-top-color:#fff"></div><div style="position:absolute;left:0;right:0;top:0;height:120px;background:linear-gradient(rgba(0,0,0,.65),rgba(0,0,0,0))"></div>
+    <div class="appbar" style="position:absolute;left:0;right:0;top:44px;color:#fff">
+      <span class="ibtn" style="color:#fff"><i data-i="back"></i></span>
+      <span class="ttl" style="font-size:16px;line-height:22px">Otter at the weir<small style="color:rgba(255,255,255,.7)">13 of 1,204</small></span>
+      <span class="ibtn" style="color:#fff"><i data-i="info"></i></span>
+      <span class="ibtn" style="color:#fff"><i data-i="more-v"></i></span>
+    </div></div><div class="gesturebar" style="--on-surface:#fff"></div><b class="co" style="left:196px;top:330px">1</b></div><div class="phone dark black overlay-bars" style="position:relative"><div class="statusbar" style="color:#fff"><span>9:41</span><span class="spacer"></span><i data-i="wifi"></i><i data-i="battery"></i></div>
+  <div class="pbody" style="justify-content:center;background:#000"><div class="mstatus" style="color:#fff"><i data-i="video" style="color:#fff"></i><h2>Can't Play This Video</h2><p style="color:rgba(255,255,255,.7)">It uses a format this phone cannot decode.</p><span class="mbtn tonal">Open in Another App</span></div><div style="position:absolute;left:0;right:0;top:0;height:120px;background:linear-gradient(rgba(0,0,0,.65),rgba(0,0,0,0))"></div>
+    <div class="appbar" style="position:absolute;left:0;right:0;top:44px;color:#fff">
+      <span class="ibtn" style="color:#fff"><i data-i="back"></i></span>
+      <span class="ttl" style="font-size:16px;line-height:22px">Otter at the weir<small style="color:rgba(255,255,255,.7)">13 of 1,204</small></span>
+      <span class="ibtn" style="color:#fff"><i data-i="info"></i></span>
+      <span class="ibtn" style="color:#fff"><i data-i="more-v"></i></span>
+    </div></div><div class="gesturebar" style="--on-surface:#fff"></div><b class="co" style="left:196px;top:330px">2</b></div><div class="phone dark black overlay-bars" style="position:relative"><div class="statusbar" style="color:#fff"><span>9:41</span><span class="spacer"></span><i data-i="wifi"></i><i data-i="battery"></i></div>
+  <div class="pbody" style="justify-content:center;background:#000"><div class="mstatus" style="color:#fff"><i data-i="offline" style="color:#fff"></i><h2>Couldn't Load This Item</h2><p style="color:rgba(255,255,255,.7)">The library did not answer.</p><span class="mbtn tonal">Try Again</span></div><div style="position:absolute;left:0;right:0;top:0;height:120px;background:linear-gradient(rgba(0,0,0,.65),rgba(0,0,0,0))"></div>
+    <div class="appbar" style="position:absolute;left:0;right:0;top:44px;color:#fff">
+      <span class="ibtn" style="color:#fff"><i data-i="back"></i></span>
+      <span class="ttl" style="font-size:16px;line-height:22px">Otter at the weir<small style="color:rgba(255,255,255,.7)">13 of 1,204</small></span>
+      <span class="ibtn" style="color:#fff"><i data-i="info"></i></span>
+      <span class="ibtn" style="color:#fff"><i data-i="more-v"></i></span>
+    </div></div><div class="gesturebar" style="--on-surface:#fff"></div><b class="co" style="left:196px;top:330px">3</b></div>
+</div>
+</div>
+<ol class="notes">
+  <li>Opening: the grid's thumbnail grows into place at once and the full picture or first frame replaces it; a progress ring appears over it only after a second of waiting.</li>
+  <li>A file this phone cannot decode; the screen names the format. Swiping to the next item still works. A file of no first-class kind shows its icon, name and size here.</li>
+  <li>A file that failed to load, with one button to try again.</li>
+</ol>
+</body>
+</html>

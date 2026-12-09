@@ -199,8 +199,9 @@ where Rust convention asks; the structure may not without the owner.
 
 ## Decisions made here
 
-All from the owner, 2026-12-08, each confirming the recommended option. None was
-contested, so no decision record is written. They go into
+All from the owner, 2026-12-08. The first eight confirm the recommended option and need
+no record; the two that changed the session's proposals are decisions 0021 and 0022.
+They go into
 [search-and-viewing.md](../design/search-and-viewing.md#query-language) unless noted.
 
 - **Sorting** is given outside the query text. The language has no sort syntax; how a

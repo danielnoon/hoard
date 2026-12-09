@@ -73,7 +73,7 @@ else changes in this list.
 
 ### Server
 
-- [ ] `server-skeleton` (large): `hoard-server` starts on a library directory and
+- [x] `server-skeleton` (large): `hoard-server` starts on a library directory and
   answers a server-info request over the local socket; `hoard-api` holds the types, the
   one error shape and the checked-in OpenAPI document the check command keeps current.
   It sets the patterns every later server slice follows. Takes issue #1.

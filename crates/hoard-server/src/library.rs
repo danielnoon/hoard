@@ -1,0 +1,181 @@
+//! The library directory: everything one server holds lives under it
+//! (docs/design/server.md).
+//!
+//! Opening a library takes its lock, so one library has at most one server.
+
+use std::fmt;
+use std::fs::{self, DirBuilder, File, TryLockError};
+use std::io;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+
+/// The lock file's name inside the library directory.
+const LOCK_FILE: &str = "server.lock";
+/// The local socket's name inside the library directory, unless `--socket` moves it.
+const SOCKET_FILE: &str = "server.sock";
+
+/// An open library directory. The library stays locked until this is dropped.
+#[derive(Debug)]
+pub struct Library {
+    root: PathBuf,
+    _lock: File,
+}
+
+impl Library {
+    /// Opens the library at `dir`, creating the directory (readable only by this user)
+    /// if it does not exist, and takes its lock.
+    pub fn open(dir: &Path) -> Result<Library, LibraryError> {
+        DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)
+            .map_err(|source| LibraryError::Open {
+                path: dir.to_owned(),
+                source,
+            })?;
+        // Absolute from here on, so logs and the socket path do not depend on where the
+        // server was started.
+        let root = fs::canonicalize(dir).map_err(|source| LibraryError::Open {
+            path: dir.to_owned(),
+            source,
+        })?;
+        let lock_path = root.join(LOCK_FILE);
+        let lock = File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            // Anyone who could open the file could hold its lock and keep the server out.
+            .mode(0o600)
+            .open(&lock_path)
+            .map_err(|source| LibraryError::Open {
+                path: lock_path.clone(),
+                source,
+            })?;
+        match lock.try_lock() {
+            Ok(()) => Ok(Library { root, _lock: lock }),
+            Err(TryLockError::WouldBlock) => Err(LibraryError::InUse { path: root }),
+            Err(TryLockError::Error(source)) => Err(LibraryError::Open {
+                path: lock_path,
+                source,
+            }),
+        }
+    }
+
+    /// The library directory, absolute.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Where the local socket is when `--socket` does not say otherwise.
+    pub fn default_socket(&self) -> PathBuf {
+        self.root.join(SOCKET_FILE)
+    }
+}
+
+/// Why a library could not be opened.
+#[derive(Debug)]
+pub enum LibraryError {
+    /// The directory or its lock file could not be created or opened.
+    Open { path: PathBuf, source: io::Error },
+    /// Another server holds the library's lock.
+    InUse { path: PathBuf },
+}
+
+impl fmt::Display for LibraryError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            LibraryError::Open { path, source } => {
+                write!(
+                    f,
+                    "could not open the library at {}: {source}",
+                    path.display()
+                )
+            }
+            LibraryError::InUse { path } => write!(
+                f,
+                "the library at {} is in use by another server",
+                path.display()
+            ),
+        }
+    }
+}
+
+impl std::error::Error for LibraryError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            LibraryError::Open { source, .. } => Some(source),
+            LibraryError::InUse { .. } => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+    use crate::scratch::Scratch;
+
+    fn mode(path: &Path) -> u32 {
+        fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    #[test]
+    fn creates_a_missing_directory_for_this_user_only() {
+        let scratch = Scratch::new();
+        let dir = scratch.path().join("new").join("library");
+        let library = Library::open(&dir).unwrap();
+        assert!(dir.is_dir());
+        assert_eq!(mode(&dir), 0o700);
+        assert_eq!(library.root(), fs::canonicalize(&dir).unwrap());
+    }
+
+    #[test]
+    fn opens_an_existing_directory_without_touching_its_mode() {
+        let scratch = Scratch::new();
+        fs::set_permissions(scratch.path(), fs::Permissions::from_mode(0o750)).unwrap();
+        Library::open(scratch.path()).unwrap();
+        assert_eq!(mode(scratch.path()), 0o750);
+    }
+
+    #[test]
+    fn the_lock_file_is_for_this_user_only() {
+        // Anyone who can open the lock file can hold its lock and keep the server out.
+        let scratch = Scratch::new();
+        fs::set_permissions(scratch.path(), fs::Permissions::from_mode(0o755)).unwrap();
+        Library::open(scratch.path()).unwrap();
+        assert_eq!(mode(&scratch.path().join("server.lock")), 0o600);
+    }
+
+    #[test]
+    fn the_socket_is_in_the_library_by_default() {
+        let scratch = Scratch::new();
+        let library = Library::open(scratch.path()).unwrap();
+        assert_eq!(library.default_socket(), library.root().join("server.sock"));
+    }
+
+    #[test]
+    fn a_second_open_fails_while_the_first_is_held() {
+        let scratch = Scratch::new();
+        let _first = Library::open(scratch.path()).unwrap();
+        let second = Library::open(scratch.path()).unwrap_err();
+        assert!(matches!(second, LibraryError::InUse { .. }), "{second:?}");
+        assert!(second.to_string().contains("in use"));
+    }
+
+    #[test]
+    fn the_lock_is_released_on_drop() {
+        let scratch = Scratch::new();
+        drop(Library::open(scratch.path()).unwrap());
+        Library::open(scratch.path()).unwrap();
+    }
+
+    #[test]
+    fn a_file_in_the_way_is_an_error() {
+        let scratch = Scratch::new();
+        let file = scratch.path().join("file");
+        fs::write(&file, "").unwrap();
+        let error = Library::open(&file).unwrap_err();
+        assert!(matches!(error, LibraryError::Open { .. }), "{error:?}");
+    }
+}

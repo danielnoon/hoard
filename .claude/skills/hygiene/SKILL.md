@@ -57,6 +57,12 @@ Dependabot does not follow, which that file's Tooling section lists, against the
 upstream versions, and bring its "Version seen" columns up to what the Dependabot pull
 requests merged since the last pass have moved.
 
+Run `cargo deny --all-features check advisories` and deal with each finding: update or
+replace the crate, or add an ignore with its reason and date to `deny.toml`. It reports
+what Dependabot's alerts do not: unmaintained, unsound and yanked crates. Read the
+duplicate versions the `deny` step warns about, and remove those that one update would
+resolve.
+
 ## 8. Roadmap
 
 Collapse the finished milestone to a single line. With the owner, cut the next milestone

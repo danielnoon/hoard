@@ -1,0 +1,93 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Hoard",
+    "description": "The Hoard server's HTTP API. Generated from the `hoard-api` and `hoard-server` crates by `cargo xtask openapi`; do not edit.",
+    "version": "1"
+  },
+  "paths": {
+    "/api/server-info": {
+      "get": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Which API version and server build this is.",
+        "description": "A client compares `api_version` with its own to tell the user whether the app or the\nserver needs updating.",
+        "operationId": "server_info",
+        "responses": {
+          "200": {
+            "description": "The server's versions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerInfo"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ApiError": {
+        "type": "object",
+        "description": "The body of every response whose status is not a success.",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode",
+            "description": "What went wrong, as a stable code. Clients decide what to show from this."
+          },
+          "message": {
+            "type": "string",
+            "description": "A description in English for developers and logs. Never shown to users, and not\nstable."
+          }
+        }
+      },
+      "ErrorCode": {
+        "type": "string",
+        "description": "The stable, machine-readable reason a request failed.\n\nA code is never renamed or reused. A new one may be added without raising\n[`API_VERSION`], so a client reads a code it does not know as [`ErrorCode::Unknown`]\nand falls back on the status.",
+        "enum": [
+          "not_found",
+          "method_not_allowed",
+          "internal"
+        ]
+      },
+      "ServerInfo": {
+        "type": "object",
+        "description": "What `GET /api/server-info` returns: which API and which build a server speaks.",
+        "required": [
+          "api_version",
+          "server_version"
+        ],
+        "properties": {
+          "api_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The server's [`API_VERSION`].",
+            "minimum": 0
+          },
+          "server_version": {
+            "type": "string",
+            "description": "The server's own version, for display and bug reports. Clients do not compare\nit."
+          }
+        }
+      }
+    }
+  }
+}

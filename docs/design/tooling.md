@@ -10,7 +10,7 @@ How the repository is built, checked and merged.
 | `xtask/` | Repository tasks, run as `cargo xtask <command>` |
 | `android/` | The Android Gradle project ([android.md](android.md#building-the-core-in)) |
 | `strings/` | `catalog.toml`, every user-facing string ([strings.md](strings.md)) |
-| `deny.toml` | Dependency licence rules |
+| `deny.toml` | The rules cargo-deny checks dependencies against: licences, bans, sources |
 | `.github/` | The CI workflow, its path-filter script, the pull request template, Dependabot's configuration |
 
 Every crate inherits version, edition (2024), licence and repository from
@@ -128,10 +128,11 @@ at the first failure.
 | Step | What runs |
 |---|---|
 | `strings` | `strings/catalog.toml` follows the [catalog's rules](strings.md#the-catalog) and every file generated from it matches what `cargo xtask strings` would write |
+| `openapi` | `crates/hoard-api/openapi.json` matches what `hoard-server openapi` prints ([server.md](server.md#openapi-document)) |
 | `fmt` | `cargo fmt --all --check` |
 | `clippy` | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | `test` | `cargo test --workspace --locked` |
-| `licences` | `cargo deny --all-features check licenses` |
+| `deny` | `cargo deny --all-features check licenses bans sources` ([below](#dependency-checks)) |
 | `android` | `cargo xtask android`: `./gradlew assembleDebug` in `android/`, then a check that the APK holds the core's library and the [16 KB page-size check](android.md#16-kb-page-size) on it |
 | `slices` | `docs/slices/` holds no files |
 
@@ -139,6 +140,10 @@ at the first failure.
 - `cargo xtask strings` regenerates the string files from the catalog; the `strings`
   step names the stale files and says to run it. It formats the GNOME module with
   `rustfmt` from the pinned toolchain.
+- `cargo xtask openapi` rewrites the OpenAPI document by running `hoard-server openapi`;
+  the `openapi` step runs the same and, when the file differs, says to run it. xtask
+  runs the server's binary rather than linking the server, so its other commands do not
+  compile the server.
 - `cargo xtask android` runs the `android` step on its own. With `--apk <path>` it
   checks that APK instead of building one, and needs no Android toolchain.
 - The `cargo xtask` alias builds with `--locked`, as do the steps, so a `Cargo.lock`
@@ -149,14 +154,33 @@ at the first failure.
   because the slice file is meant to exist there. Run `cargo xtask check --for-main`
   after deleting the slice file and before opening the pull request.
 
-### Licences
+### Dependency checks
 
-`deny.toml` is an allow-list. A dependency whose licence is not on the list fails the
+The `deny` step runs cargo-deny's licences, bans and sources checks against `deny.toml`
+(issue #1, owner's choices, 2026-12-08):
+
+- Only the platforms Hoard builds for are judged: x86_64 and aarch64 Linux, and the two
+  Android targets. Crates that only Windows or macOS would compile are not. A new
+  platform adds its targets to `[graph]`.
+- **Bans.** Two versions of one crate are a warning, not a failure: they are common and
+  mostly up to upstream, and failing on them would fail Dependabot's pull requests. The
+  hygiene pass reads the list. A wildcard version requirement fails; workspace crates,
+  which depend on each other by path and are unpublished, are allowed one.
+- **Sources.** Every crate comes from crates.io; another registry or a git dependency
+  fails.
+- **Advisories** are not part of the check, because they change without the repository
+  changing ([decision 0026](../decisions/0026-advisories-read-in-the-hygiene-pass.md)).
+  Known vulnerabilities arrive through Dependabot's alerts and security updates
+  ([below](#dependabot)); `cargo deny --all-features check advisories`, which also
+  reports unmaintained, unsound and yanked crates, is run by the hygiene pass.
+
+**Licences.** `deny.toml` is an allow-list. A dependency whose licence is not on the list fails the
 check, which is how GPL and AGPL are rejected. A new licence is added to the list only
 after checking it against the rules in [dependencies.md](dependencies.md). MPL-2.0
 (UniFFI) and `Apache-2.0 WITH LLVM-exception` (`target-lexicon`, through UniFFI's
 binding generator) are on the list (owner's choice, 2026-12-08, over an exception per
-crate). LGPL is never allowed outright: a dynamically linked LGPL crate gets its own exception entry.
+crate), and so is BSD-3-Clause, for `matchit`, axum's router (owner's choice,
+2026-12-08). LGPL is never allowed outright: a dynamically linked LGPL crate gets its own exception entry.
 Workspace crates are checked too.
 
 ## CI
@@ -168,13 +192,13 @@ cancels the run still in progress for it; a run on `main` is never cancelled.
 | Job | Runs | Does |
 |---|---|---|
 | `changes` | Always | Feeds the changed paths to `.github/scripts/changed-areas.sh`, which decides which optional jobs are needed |
-| `check` | Always | `cargo xtask check --for-main --skip licences --skip android`, with the build cached |
-| `licences` | Always | The `licences` step, through cargo-deny's own action against the same `deny.toml` |
+| `check` | Always | `cargo xtask check --for-main --skip deny --skip android`, with the build cached |
+| `deny` | Always | The `deny` step, through cargo-deny's own action against the same `deny.toml` |
 | `android` | When `changes` says so | `cargo xtask android`: builds the debug APK and checks it for 16 KB page size |
 | `ci` | Always, last | Fails if any job above failed or was cancelled; a skipped job counts as passing |
 
-`check`, `licences` and `android` together are exactly `cargo xtask check --for-main`.
-The licence step is split out because CI gets cargo-deny from its action, and the
+`check`, `deny` and `android` together are exactly `cargo xtask check --for-main`.
+The `deny` step is split out because CI gets cargo-deny from its action, and the
 Android step because it needs its own toolchain and runs only when a change can affect
 the app. The action bundles its own
 cargo-deny version (0.22.2 in action v2.1.5); keep the locally installed version close
@@ -294,7 +318,7 @@ Some updates are tied to a version Dependabot does not edit, or to code. Worked 
 - **cargo-deny's action.** A new action bundles a new cargo-deny; bring
   `CARGO_DENY_VERSION` in `xtask/src/check.rs` and the install command
   [above](#build-environment) close to it, and if the new version rejects `deny.toml`,
-  the `licences` job fails, as it should.
+  the `deny` job fails, as it should.
 - **UniFFI.** A UniFFI update, a patch included, changes the generated Kotlin and can
   invalidate the names and shapes
   [core.md](core.md#uniffi-0330-names-and-shapes-to-avoid) records for its version: take

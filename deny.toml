@@ -1,10 +1,36 @@
-# Dependency licence rules, checked by `cargo xtask check` (step `licences`) and in CI.
-#
-# Hoard is MIT/Apache-2.0. This is an allow-list: a dependency under any licence not
-# named here fails the check, which is how GPL and AGPL are rejected. Add a licence only
-# after checking it against docs/design/dependencies.md. LGPL is acceptable only when
-# dynamically linked or run as a separate program, so it is never allowed here outright;
-# such a crate gets its own entry under [[licenses.exceptions]].
+# Dependency rules, checked by `cargo xtask check` (step `deny`) and in CI:
+# `cargo deny --all-features check licenses bans sources`. Advisories are checked in the
+# hygiene pass instead (docs/design/tooling.md).
+
+[graph]
+# Only the platforms Hoard builds for, so crates that only another platform would compile
+# are not judged. A new platform adds its targets here.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "aarch64-linux-android",
+    "x86_64-linux-android",
+]
+
+[bans]
+# Two versions of one crate are reported, not refused: they are common and mostly up to
+# upstream. The hygiene pass reads the list.
+multiple-versions = "warn"
+# A version requirement of `*` is refused. Workspace crates depend on each other by path
+# and are unpublished, which is allowed.
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+# Crates come from crates.io and nowhere else.
+unknown-registry = "deny"
+unknown-git = "deny"
+
+# Licences. Hoard is MIT/Apache-2.0. This is an allow-list: a dependency under any
+# licence not named here fails the check, which is how GPL and AGPL are rejected. Add a
+# licence only after checking it against docs/design/dependencies.md. LGPL is acceptable
+# only when dynamically linked or run as a separate program, so it is never allowed here
+# outright; such a crate gets its own entry under [[licenses.exceptions]].
 
 [licenses]
 allow = [
@@ -18,6 +44,8 @@ allow = [
     # target-lexicon, reached through UniFFI's binding generator. Apache-2.0 with an
     # exception that only removes conditions.
     "Apache-2.0 WITH LLVM-exception",
+    # matchit, axum's router, is "MIT AND BSD-3-Clause". Permissive: notice only.
+    "BSD-3-Clause",
 ]
 confidence-threshold = 0.93
 

@@ -7,7 +7,7 @@ directly; the Android app calls it through generated Kotlin bindings.
 
 | Crate | Role |
 |---|---|
-| `hoard-api` | Request and response types shared by server and core |
+| `hoard-api` | Request and response types shared by server and core, the error shape, the API version, and the OpenAPI document generated from them ([server.md](server.md#http-api)) |
 | `hoard-query` | Query language: lexer, parser, syntax tree |
 | `hoard-core` | Client core: API client, view-models, bindings surface |
 | `hoard-server` | The server |

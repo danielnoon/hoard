@@ -13,6 +13,14 @@ publish = false
 # UniFFI: the core's bindings surface and the binding generator must be the same version.
 uniffi = "=0.33.0"
 
+# Shared by more than one crate. Versions and the reason for each are in
+# docs/design/dependencies.md; members add the features they use.
+clap = { version = "4.6.10", features = ["derive"] }
+hoard-api = { path = "crates/hoard-api" }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.157"
+utoipa = "6.0.0"
+
 # No `strip` in the release profile: the binding generator reads UniFFI's metadata from
 # the built library's symbols and finds none in a stripped one. The Android build strips
 # the copy it packages.

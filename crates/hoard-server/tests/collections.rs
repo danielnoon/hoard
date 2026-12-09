@@ -41,7 +41,7 @@ async fn make(server: &TestServer, name: &str, parent: Option<i64>) -> i64 {
 async fn make_smart(server: &TestServer, name: &str, parent: Option<i64>) -> i64 {
     let reply = post(
         server,
-        json!({"name": name, "parent": parent, "smart": {"query": "title:cats", "sort": "title"}}),
+        json!({"name": name, "parent": parent, "smart": {"query": "title:cats", "sort": "title:asc"}}),
     )
     .await;
     assert_eq!(reply.status, 201, "{reply:?}");
@@ -171,7 +171,7 @@ async fn a_collection_is_made_at_the_top_level_or_inside_one_and_a_smart_one_kee
             json!("smart"),
             json!(0),
             json!("title:cats"),
-            json!("title")
+            json!("title:asc")
         )
     );
     // An empty query is stored; the sort is the default when left out.
@@ -554,10 +554,9 @@ async fn a_collections_grid_is_in_its_own_order_or_by_when_added_with_a_snapshot
     let reply = server.get(&items_path(c)).await;
     assert_eq!(titles(&reply), ["c", "a", "e"]);
     let body = reply.json();
-    assert_eq!(body["order"], "collection");
     assert_eq!(
-        body["orders"],
-        json!(["collection", "added_newest", "added_oldest"])
+        (body["sort"].clone(), body["default_sort"].clone()),
+        (json!("collection"), json!("collection"))
     );
     assert_eq!(body["total"], 3);
     let positions: Vec<i64> = body["items"]
@@ -571,13 +570,13 @@ async fn a_collections_grid_is_in_its_own_order_or_by_when_added_with_a_snapshot
         "{positions:?}"
     );
     assert_eq!(body["until"], positions[2]);
-    assert_eq!(grid(&server, c, "?order=collection").await, ["c", "a", "e"]);
+    assert_eq!(grid(&server, c, "?sort=collection").await, ["c", "a", "e"]);
     assert_eq!(
-        grid(&server, c, "?order=added_newest").await,
+        grid(&server, c, "?sort=added:desc").await,
         ["e", "c", "a"]
     );
     assert_eq!(
-        grid(&server, c, "?order=added_oldest&limit=1&offset=1").await,
+        grid(&server, c, "?sort=added:asc&limit=1&offset=1").await,
         ["c"]
     );
     // The collection itself, not what is beneath it.
@@ -630,15 +629,17 @@ async fn a_collections_grid_refuses_what_it_cannot_serve() {
     );
     assert_error(
         &server
-            .get(&format!("{}?order=collection", items_path(smart)))
+            .get(&format!("{}?sort=collection", items_path(smart)))
             .await,
         400,
         "invalid_request",
     );
     for query in [
         "limit=0",
-        "order=trashed_newest",
-        "order=random",
+        "sort=trashed:desc",
+        "sort=random",
+        "sort=nope:asc",
+        "order=collection",
         "colour=red",
     ] {
         assert_error(
@@ -649,7 +650,7 @@ async fn a_collections_grid_refuses_what_it_cannot_serve() {
     }
     // Another place does not offer the collection's order.
     assert_error(
-        &server.get("/api/places/all/items?order=collection").await,
+        &server.get("/api/places/all/items?sort=collection").await,
         400,
         "invalid_request",
     );
@@ -727,9 +728,9 @@ async fn a_smart_collections_query_and_sort_change_and_a_regular_ones_cannot() {
         (json!("title:dogs"), Value::Null)
     );
     let reply = server
-        .send(Method::PATCH, &path(smart), json!({"sort": "added"}))
+        .send(Method::PATCH, &path(smart), json!({"sort": "added:asc"}))
         .await;
-    assert_eq!(reply.json()["sort"], "added");
+    assert_eq!(reply.json()["sort"], "added:asc");
     assert_eq!(reply.json()["query"], "title:dogs");
     for body in [
         json!({"query": "x"}),
@@ -1042,11 +1043,11 @@ async fn a_smart_collections_items_and_count_are_its_querys_matches() {
         (
             range["total"].clone(),
             range["until"].clone(),
-            range["order"].clone()
+            range["sort"].clone()
         ),
-        (json!(1), json!(10), json!("added_newest"))
+        (json!(1), json!(10), json!("added:desc"))
     );
-    assert_eq!(range["orders"], json!(["added_newest", "added_oldest"]));
+    assert_eq!(range["default_sort"], "added:desc");
     assert_eq!(collection(&server, cats).await["item_count"], 1);
     assert_eq!(
         children(&server, "").await["collections"][0]["item_count"],
@@ -1055,7 +1056,7 @@ async fn a_smart_collections_items_and_count_are_its_querys_matches() {
 
     owner_sees_sensitive(&server).await;
     assert_eq!(grid(&server, cats, "").await, ["b", "a"]);
-    assert_eq!(grid(&server, cats, "?order=added_oldest").await, ["a", "b"]);
+    assert_eq!(grid(&server, cats, "?sort=added:asc").await, ["a", "b"]);
     assert_eq!(grid(&server, cats, "?offset=1&limit=1").await, ["a"]);
     assert_eq!(collection(&server, cats).await["item_count"], 2);
     assert_eq!(

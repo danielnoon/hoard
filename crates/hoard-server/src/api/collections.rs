@@ -10,6 +10,7 @@ use hoard_api::{
 };
 
 use super::extract::{Body, Params, Query};
+use super::items::parse_sort;
 use super::{ApiFailure, AppState};
 use crate::accounts::now;
 use crate::auth::Principal;
@@ -17,7 +18,7 @@ use crate::collections::{self, ChildrenRequest, Error};
 use crate::events::ItemsChange;
 use crate::items::Actor;
 use crate::items::grid::{GridRequest, Place as GridPlace, grid};
-use crate::search::{self, ORDERS, SearchRequest};
+use crate::search::{self, SearchRequest};
 
 /// A range of the top-level collections, or with `parent` of that collection's children,
 /// in their manual order, each with its kind and item count. The first range answers
@@ -201,25 +202,26 @@ pub async fn items(
     Query(query): Query<CollectionItemsQuery>,
 ) -> Result<Json<GridRange>, ApiFailure> {
     let actor = Actor::from(&principal);
+    let sort = parse_sort(query.sort)?;
     let range = state
         .database
         .read(move |connection| {
-            if let Some(stored) = collections::smart_query(connection, id)? {
+            if let Some((stored, saved_sort)) = collections::smart_query(connection, id)? {
                 let request = SearchRequest {
                     query: stored,
                     scope: SearchScope::All,
                     utc_offset: query.utc_offset,
-                    order: query.order.unwrap_or(ORDERS[0]),
+                    sort,
+                    saved_sort,
                     offset: query.offset,
                     limit: query.limit,
                     until: query.until,
                 };
                 return Ok::<_, ApiFailure>(search::search(connection, &request, actor)?);
             }
-            let place = GridPlace::Collection(id);
             let request = GridRequest {
-                place,
-                order: query.order.unwrap_or_else(|| place.orders()[0]),
+                place: GridPlace::Collection(id),
+                sort,
                 offset: query.offset,
                 limit: query.limit,
                 until: query.until,

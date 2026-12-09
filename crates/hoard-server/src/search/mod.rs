@@ -9,13 +9,14 @@ pub mod values;
 
 use std::fmt;
 
-use hoard_api::{ErrorCode, GridRange, Order, QueryMistake, SearchScope};
+use hoard_api::{ErrorCode, GridRange, QueryMistake, SearchScope, Sort};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params_from_iter};
 
 use crate::api::ApiFailure;
 use crate::items::Actor;
 use crate::items::grid::{MAX_LIMIT, grid_items, id_from};
+use crate::items::order::{self, Resolved};
 use crate::{collections, tags};
 use compile::bind;
 use validate::Checked;
@@ -24,9 +25,6 @@ use values::MAX_UTC_OFFSET;
 /// The longest query, in bytes.
 pub const MAX_QUERY_BYTES: usize = 4096;
 
-/// The orders a search offers, its default first.
-pub const ORDERS: [Order; 2] = [Order::AddedNewest, Order::AddedOldest];
-
 /// What a search asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SearchRequest {
@@ -34,7 +32,11 @@ pub struct SearchRequest {
     pub scope: SearchScope,
     /// The client's offset from UTC in minutes, in which dates are read.
     pub utc_offset: i32,
-    pub order: Order,
+    /// The sort, any field sort or random; the default when `None`.
+    pub sort: Option<Sort>,
+    /// A smart collection's saved sort, as it was given: the default while it is one a
+    /// search offers and its key names a field; `added:desc` otherwise.
+    pub saved_sort: Option<String>,
     pub offset: u32,
     /// 1 to [`MAX_LIMIT`].
     pub limit: u32,
@@ -172,9 +174,30 @@ fn scope_condition(
     })
 }
 
-/// A range of the query's matches in the scope, as `actor` sees them: the sensitive filter
-/// applies to the range, the total and the snapshot, which is the newest added date among
-/// the matches at the first read.
+/// `sort` resolved as a search offers it: any field sort or random, a key the library
+/// has. The reason when it is not.
+pub fn resolve_sort(connection: &Connection, sort: &Sort) -> rusqlite::Result<Result<Resolved, String>> {
+    if matches!(sort, Sort::Collection | Sort::Trashed { .. }) {
+        return Ok(Err(format!("a search does not offer `{sort}`")));
+    }
+    order::resolve(connection, sort)
+}
+
+/// A search's default sort: a smart collection's saved sort while it still resolves,
+/// `added:desc` otherwise.
+fn default_sort(connection: &Connection, saved: Option<&str>) -> rusqlite::Result<Resolved> {
+    if let Some(sort) = saved.and_then(|saved| saved.parse::<Sort>().ok())
+        && let Ok(resolved) = resolve_sort(connection, &sort)?
+    {
+        return Ok(resolved);
+    }
+    Ok(order::resolve(connection, &Sort::added_newest())?
+        .expect("`added` is a built-in key"))
+}
+
+/// A range of the query's matches in the scope, as `actor` sees them, in the sort asked
+/// for or the default: the sensitive filter applies to the range, the total and the
+/// snapshot, which is the newest added date among the matches at the first read.
 ///
 /// Run it inside one read transaction, as `Database::read` does, so that the snapshot,
 /// the total and the range are of one state.
@@ -183,14 +206,14 @@ pub fn search(
     request: &SearchRequest,
     actor: Actor,
 ) -> Result<GridRange, Error> {
-    if !ORDERS.contains(&request.order) {
-        return Err(Error::Invalid(
-            "a search is in added_newest or added_oldest".into(),
-        ));
-    }
     if request.limit == 0 || request.limit > MAX_LIMIT {
         return Err(Error::Invalid(format!("limit is from 1 to {MAX_LIMIT}")));
     }
+    let default_sort = default_sort(connection, request.saved_sort.as_deref())?;
+    let resolved = match &request.sort {
+        Some(sort) => resolve_sort(connection, sort)?.map_err(Error::Invalid)?,
+        None => default_sort.clone(),
+    };
     let mut parameters = Vec::new();
     let scope = scope_condition(connection, request.scope, &mut parameters)?;
     let checked = check(connection, &request.query, request.utc_offset)?;
@@ -205,45 +228,44 @@ pub fn search(
             |row| row.get::<_, Option<i64>>(0),
         )?,
     };
-    let bound = match until {
-        Some(until) => format!(
-            " AND items.added_at <= {}",
-            bind(&mut parameters, until.into())
-        ),
-        None => String::new(),
+    let mut range = GridRange {
+        total: 0,
+        offset: request.offset,
+        sort: resolved.sort.to_string(),
+        default_sort: default_sort.sort.to_string(),
+        until,
+        items: vec![],
     };
+    // No snapshot: nothing matches.
+    let Some(until) = until else {
+        return Ok(range);
+    };
+    let bound = format!(
+        " AND items.added_at <= {}",
+        bind(&mut parameters, until.into())
+    );
     let total: i64 = connection.query_row(
         &format!("SELECT count(*) FROM items WHERE {conditions}{bound}"),
         params_from_iter(&parameters),
         |row| row.get(0),
     )?;
-    let direction = if request.order == Order::AddedNewest {
-        "DESC"
-    } else {
-        "ASC"
-    };
+    range.total = u64::try_from(total).unwrap_or(0);
+    let ordering = resolved.sql(&mut parameters);
     let limit = bind(&mut parameters, i64::from(request.limit).into());
     let offset = bind(&mut parameters, i64::from(request.offset).into());
     let rows = connection
         .prepare(&format!(
-            "SELECT items.id, items.title, items.added_at FROM items \
+            "SELECT items.id, items.title, {} FROM items{} \
              WHERE {conditions}{bound} \
-             ORDER BY items.added_at {direction}, items.id {direction} \
-             LIMIT {limit} OFFSET {offset}"
+             ORDER BY {} LIMIT {limit} OFFSET {offset}",
+            ordering.value, ordering.join, ordering.order_by,
         ))?
         .query_map(params_from_iter(&parameters), |row| {
-            Ok((id_from(row, 0)?, row.get(1)?, row.get(2)?))
+            Ok((id_from(row, 0)?, row.get(1)?, ordering.read(row.get(2)?)))
         })?
         .collect::<Result<Vec<_>, _>>()?;
-
-    Ok(GridRange {
-        total: u64::try_from(total).unwrap_or(0),
-        offset: request.offset,
-        order: request.order,
-        orders: ORDERS.to_vec(),
-        until,
-        items: grid_items(connection, rows)?,
-    })
+    range.items = grid_items(connection, rows)?;
+    Ok(range)
 }
 
 /// How many untrashed items `actor` sees match `query`, read in UTC: a smart collection's

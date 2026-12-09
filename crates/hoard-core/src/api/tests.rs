@@ -159,7 +159,7 @@ async fn a_grid_query_is_urlencoded_and_leaves_out_what_is_unset() {
     let (server, client) = client_for(vec![json_route(
         "/api/places/inbox/items",
         200,
-        r#"{"total":0,"offset":5,"order":"added_newest","orders":[],"until":null,"items":[]}"#,
+        r#"{"total":0,"offset":5,"sort":"added:asc","default_sort":"added:desc","until":null,"items":[]}"#,
     )])
     .await;
     client
@@ -168,7 +168,7 @@ async fn a_grid_query_is_urlencoded_and_leaves_out_what_is_unset() {
             hoard_api::GridQuery {
                 offset: 5,
                 limit: 20,
-                order: Some(hoard_api::Order::AddedOldest),
+                sort: Some("added:asc".into()),
                 until: None,
             },
         )
@@ -176,7 +176,7 @@ async fn a_grid_query_is_urlencoded_and_leaves_out_what_is_unset() {
         .unwrap();
     assert_eq!(
         server.requests()[0].target,
-        "/api/places/inbox/items?offset=5&limit=20&order=added_oldest"
+        "/api/places/inbox/items?offset=5&limit=20&sort=added%3Aasc"
     );
 }
 

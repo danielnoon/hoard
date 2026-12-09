@@ -148,7 +148,7 @@ impl Compiler<'_> {
 }
 
 /// The item's value for `of`, which is not a custom field's.
-fn value_sql(of: Of) -> String {
+pub(crate) fn value_sql(of: Of) -> String {
     const FIRST_VERSION: &str = "FROM pages JOIN versions \
          ON versions.page_id = pages.id AND versions.is_default = 1";
     match of {

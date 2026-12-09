@@ -5,10 +5,11 @@ use axum::extract::State;
 use hoard_api::{ApiError, GridRange, SearchQuery};
 
 use super::extract::Query;
+use super::items::parse_sort;
 use super::{ApiFailure, AppState};
 use crate::auth::Principal;
 use crate::items::Actor;
-use crate::search::{self, ORDERS, SearchRequest};
+use crate::search::{self, SearchRequest};
 
 /// A range of the untrashed items in the scope that match the query `q`, newest or oldest
 /// added first. An empty query matches every item in the scope. A query with mistakes is
@@ -35,7 +36,8 @@ pub async fn search(
         query: query.q,
         scope: query.scope,
         utc_offset: query.utc_offset,
-        order: query.order.unwrap_or(ORDERS[0]),
+        sort: parse_sort(query.sort)?,
+        saved_sort: None,
         offset: query.offset,
         limit: query.limit,
         until: query.until,

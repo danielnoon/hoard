@@ -4,8 +4,8 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use hoard_api::{
-    ApiError, Capability, GridQuery, GridRange, Item, ItemFieldsChange, ItemId, ItemStateChange,
-    ItemTagsChange, TagRef,
+    ApiError, Capability, ErrorCode, GridQuery, GridRange, Item, ItemFieldsChange, ItemId,
+    ItemStateChange, ItemTagsChange, Sort, TagRef,
 };
 
 use super::extract::{Body, Params, Query};
@@ -18,7 +18,14 @@ use crate::items::grid::{GridRequest, Place, grid};
 use crate::items::{self, Actor, Error, State as ItemState};
 use crate::tags;
 
-/// A range of the place's grid, in the order asked for or the place's default.
+/// A request's `sort` read as a `Sort`; one that does not parse is `invalid_request`.
+pub(super) fn parse_sort(text: Option<String>) -> Result<Option<Sort>, ApiFailure> {
+    text.map(|text| text.parse::<Sort>())
+        .transpose()
+        .map_err(|why| ApiFailure::new(ErrorCode::InvalidRequest, why))
+}
+
+/// A range of the place's grid, in the sort asked for or the place's default.
 pub(super) async fn range(
     state: AppState,
     principal: Principal,
@@ -27,7 +34,7 @@ pub(super) async fn range(
 ) -> Result<Json<GridRange>, ApiFailure> {
     let request = GridRequest {
         place,
-        order: query.order.unwrap_or_else(|| place.orders()[0]),
+        sort: parse_sort(query.sort)?,
         offset: query.offset,
         limit: query.limit,
         until: query.until,

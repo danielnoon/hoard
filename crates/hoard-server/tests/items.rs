@@ -66,7 +66,7 @@ async fn owner_sees_sensitive(server: &TestServer) {
 // The places.
 
 #[tokio::test]
-async fn each_place_answers_its_items_with_their_total_and_orders() {
+async fn each_place_answers_its_items_with_their_total_and_sorts() {
     let server = TestServer::start().await;
     server
         .add_item(ItemSpec::titled("inboxed").added_at(100))
@@ -84,8 +84,8 @@ async fn each_place_answers_its_items_with_their_total_and_orders() {
     let body = all.json();
     assert_eq!(body["total"], 2);
     assert_eq!(body["offset"], 0);
-    assert_eq!(body["order"], "added_newest");
-    assert_eq!(body["orders"], json!(["added_newest", "added_oldest"]));
+    assert_eq!(body["sort"], "added:desc");
+    assert_eq!(body["default_sort"], "added:desc");
     assert_eq!(body["until"], 200);
 
     let inbox = server.get("/api/places/inbox/items").await;
@@ -98,8 +98,8 @@ async fn each_place_answers_its_items_with_their_total_and_orders() {
     assert_eq!(trash.status, 200, "{trash:?}");
     assert_eq!(titles(&trash), ["trashed"]);
     let body = trash.json();
-    assert_eq!(body["order"], "trashed_newest");
-    assert_eq!(body["orders"], json!(["trashed_newest", "trashed_oldest"]));
+    assert_eq!(body["sort"], "trashed:desc");
+    assert_eq!(body["default_sort"], "trashed:desc");
     assert_eq!(
         (body["total"].clone(), body["until"].clone()),
         (json!(1), json!(400))
@@ -108,13 +108,13 @@ async fn each_place_answers_its_items_with_their_total_and_orders() {
 }
 
 #[tokio::test]
-async fn a_range_is_by_position_in_the_order_asked_for() {
+async fn a_range_is_by_position_in_the_sort_asked_for() {
     let server = TestServer::start().await;
     for (title, at) in [("a", 1), ("b", 2), ("c", 3), ("d", 4)] {
         server.add_item(ItemSpec::titled(title).added_at(at)).await;
     }
     let reply = server
-        .get("/api/places/all/items?offset=1&limit=2&order=added_oldest")
+        .get("/api/places/all/items?offset=1&limit=2&sort=added:asc")
         .await;
     assert_eq!(reply.status, 200, "{reply:?}");
     assert_eq!(titles(&reply), ["b", "c"]);
@@ -497,17 +497,20 @@ async fn a_query_that_is_not_valid_is_refused() {
         "limit=many",
         "offset=-1",
         "until=soon",
-        "order=added_newest&order=added_oldest",
+        "sort=added:desc&sort=added:asc",
         "colour=red",
-        "order=random",
-        "order=trashed_newest",
+        "order=added_newest",
+        "sort=random",
+        "sort=trashed:desc",
+        "sort=collection",
+        "sort=nope:asc",
     ] {
         let reply = server.get(&format!("/api/places/all/items?{query}")).await;
         assert_error(&reply, 400, "invalid_request");
     }
     assert_error(
         &server
-            .get("/api/places/trash/items?order=added_newest")
+            .get("/api/places/trash/items?sort=collection")
             .await,
         400,
         "invalid_request",

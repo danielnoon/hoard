@@ -11,8 +11,8 @@ use clap::{Parser, Subcommand, ValueEnum};
 use hoard_api::{
     CollectionChange, CollectionId, CollectionItemsChange, CollectionItemsQuery, CollectionsQuery,
     DeviceChange, FieldChange, FieldId, GridQuery, InviteRequest, ItemFieldsChange, ItemId,
-    ItemStateChange, ItemTagsChange, NewCollection, NewField, NewTag, Order, Role, SearchQuery,
-    SearchScope, ServerEvent, SmartQuery, TagChange, TagChoice, TagId, TagsQuery, UserChange,
+    ItemStateChange, ItemTagsChange, NewCollection, NewField, NewTag, Role, SearchQuery,
+    SearchScope, ServerEvent, SmartQuery, Sort, TagChange, TagChoice, TagId, TagsQuery, UserChange,
 };
 use hoard_core::api::{ApiClient, ClientError, GridPlace};
 use hoard_core::events::{Connection, EventStream, Update};
@@ -109,8 +109,9 @@ enum Command {
         offset: u32,
         #[arg(long, default_value_t = 100)]
         limit: u32,
+        /// <key>:asc or <key>:desc, random:<seed>, collection or trashed:asc|desc.
         #[arg(long)]
-        order: Option<OrderArg>,
+        sort: Option<Sort>,
         #[arg(long)]
         until: Option<i64>,
     },
@@ -164,8 +165,9 @@ enum Command {
         offset: u32,
         #[arg(long, default_value_t = 100)]
         limit: u32,
+        /// <key>:asc or <key>:desc, random:<seed>, collection or trashed:asc|desc.
         #[arg(long)]
-        order: Option<OrderArg>,
+        sort: Option<Sort>,
         #[arg(long)]
         until: Option<i64>,
     },
@@ -218,8 +220,9 @@ enum Command {
         offset: u32,
         #[arg(long, default_value_t = 100)]
         limit: u32,
+        /// <key>:asc or <key>:desc, random:<seed>, collection or trashed:asc|desc.
         #[arg(long)]
-        order: Option<OrderArg>,
+        sort: Option<Sort>,
         #[arg(long)]
         until: Option<i64>,
         /// Minutes east of UTC, in which a smart collection's dates are read.
@@ -268,8 +271,9 @@ enum Command {
         /// Minutes east of UTC, in which the query's dates are read.
         #[arg(long, default_value_t = 0, allow_hyphen_values = true)]
         utc_offset: i32,
+        /// <key>:asc or <key>:desc, random:<seed>, collection or trashed:asc|desc.
         #[arg(long)]
-        order: Option<OrderArg>,
+        sort: Option<Sort>,
         #[arg(long, default_value_t = 0)]
         offset: u32,
         #[arg(long, default_value_t = 100)]
@@ -343,27 +347,6 @@ impl From<PlaceArg> for GridPlace {
             PlaceArg::All => GridPlace::All,
             PlaceArg::Inbox => GridPlace::Inbox,
             PlaceArg::Trash => GridPlace::Trash,
-        }
-    }
-}
-
-#[derive(Clone, Copy, ValueEnum)]
-enum OrderArg {
-    Collection,
-    AddedNewest,
-    AddedOldest,
-    TrashedNewest,
-    TrashedOldest,
-}
-
-impl From<OrderArg> for Order {
-    fn from(order: OrderArg) -> Order {
-        match order {
-            OrderArg::Collection => Order::Collection,
-            OrderArg::AddedNewest => Order::AddedNewest,
-            OrderArg::AddedOldest => Order::AddedOldest,
-            OrderArg::TrashedNewest => Order::TrashedNewest,
-            OrderArg::TrashedOldest => Order::TrashedOldest,
         }
     }
 }
@@ -489,7 +472,7 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
             place,
             offset,
             limit,
-            order,
+            sort,
             until,
         } => value(
             &client
@@ -498,7 +481,7 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
                     GridQuery {
                         offset,
                         limit,
-                        order: order.map(Order::from),
+                        sort: sort.map(|sort| sort.to_string()),
                         until,
                     },
                 )
@@ -555,7 +538,7 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
             id,
             offset,
             limit,
-            order,
+            sort,
             until,
         } => value(
             &client
@@ -564,7 +547,7 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
                     GridQuery {
                         offset,
                         limit,
-                        order: order.map(Order::from),
+                        sort: sort.map(|sort| sort.to_string()),
                         until,
                     },
                 )
@@ -625,7 +608,7 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
             id,
             offset,
             limit,
-            order,
+            sort,
             until,
             utc_offset,
         } => value(
@@ -635,7 +618,7 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
                     CollectionItemsQuery {
                         offset,
                         limit,
-                        order: order.map(Order::from),
+                        sort: sort.map(|sort| sort.to_string()),
                         until,
                         utc_offset,
                     },
@@ -679,7 +662,7 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
             query,
             scope,
             utc_offset,
-            order,
+            sort,
             offset,
             limit,
             until,
@@ -689,7 +672,7 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
                     q: query,
                     scope,
                     utc_offset,
-                    order: order.map(Order::from),
+                    sort: sort.map(|sort| sort.to_string()),
                     offset,
                     limit,
                     until,

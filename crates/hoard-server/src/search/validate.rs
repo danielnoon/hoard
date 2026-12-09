@@ -92,7 +92,7 @@ pub enum Test {
 
 /// How an ordered key's values read.
 #[derive(Clone, Copy, Debug)]
-enum Read {
+pub(crate) enum Read {
     Integer,
     Number,
     Date,
@@ -102,7 +102,7 @@ enum Read {
 
 /// What a key is.
 #[derive(Clone, Debug)]
-enum Key {
+pub(crate) enum Key {
     /// Text that contains the value, ignoring case.
     Text(Of),
     /// A value with an order.
@@ -118,7 +118,8 @@ enum Key {
     Words,
 }
 
-fn built_in(folded: &str) -> Option<Key> {
+/// The built-in key or keyword `folded` is, folded by `names::fold`.
+pub(crate) fn built_in(folded: &str) -> Option<Key> {
     Some(match folded {
         "title" => Key::Text(Of::Item("title")),
         "description" => Key::Text(Of::Item("description")),
@@ -292,20 +293,7 @@ impl Validator<'_> {
             .iter()
             .flatten()
             .find(|field| fold(&field.key) == folded);
-        Ok(field.and_then(|field| {
-            let at = |column| Of::Field {
-                id: field.id.0,
-                column,
-            };
-            match field.r#type {
-                FieldType::Text | FieldType::Url => Some(Key::Text(at("text_value"))),
-                FieldType::Number => Some(Key::Ordered(at("number_value"), Read::Number)),
-                FieldType::Date => Some(Key::Ordered(at("integer_value"), Read::Date)),
-                FieldType::Choice => Some(Key::Choice(at("choice_id"), field.choices.clone())),
-                FieldType::YesNo => Some(Key::YesNo(at("integer_value"))),
-                FieldType::Unknown => None,
-            }
-        }))
+        Ok(field.and_then(custom))
     }
 
     /// The value as `key` reads it, with the comparison written before it.
@@ -509,6 +497,22 @@ impl Validator<'_> {
             Read::Size => values::size(text),
             Read::Duration => values::duration(text),
         }
+    }
+}
+
+/// The key a custom field is: its value in the column of `item_fields` its type uses.
+pub(crate) fn custom(field: &hoard_api::Field) -> Option<Key> {
+    let at = |column| Of::Field {
+        id: field.id.0,
+        column,
+    };
+    match field.r#type {
+        FieldType::Text | FieldType::Url => Some(Key::Text(at("text_value"))),
+        FieldType::Number => Some(Key::Ordered(at("number_value"), Read::Number)),
+        FieldType::Date => Some(Key::Ordered(at("integer_value"), Read::Date)),
+        FieldType::Choice => Some(Key::Choice(at("choice_id"), field.choices.clone())),
+        FieldType::YesNo => Some(Key::YesNo(at("integer_value"))),
+        FieldType::Unknown => None,
     }
 }
 

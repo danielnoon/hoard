@@ -326,8 +326,8 @@ async fn a_tags_items_are_a_grid_of_the_items_carrying_that_tag_itself() {
     assert_eq!(titles(&reply), ["hidden", "b", "a"]);
     let body = reply.json();
     assert_eq!(body["total"], 3);
-    assert_eq!(body["order"], "added_newest");
-    assert_eq!(body["orders"], json!(["added_newest", "added_oldest"]));
+    assert_eq!(body["sort"], "added:desc");
+    assert_eq!(body["default_sort"], "added:desc");
     assert_eq!(body["until"], 60);
     assert_eq!(body["items"][0]["sort_value"], 60);
     assert_eq!(
@@ -336,7 +336,7 @@ async fn a_tags_items_are_a_grid_of_the_items_carrying_that_tag_itself() {
     );
 
     let oldest = server
-        .get(&format!("{path}?order=added_oldest&limit=1&offset=1"))
+        .get(&format!("{path}?sort=added:asc&limit=1&offset=1"))
         .await;
     assert_eq!(titles(&oldest), ["b"]);
 
@@ -358,8 +358,10 @@ async fn a_tags_items_are_a_grid_of_the_items_carrying_that_tag_itself() {
     assert_error(&server.get("/api/tags/999/items").await, 404, "not_found");
     for query in [
         "limit=0",
-        "order=trashed_newest",
-        "order=random",
+        "sort=trashed:desc",
+        "sort=collection",
+        "sort=random",
+        "order=added_newest",
         "colour=red",
     ] {
         assert_error(

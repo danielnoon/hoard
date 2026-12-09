@@ -498,12 +498,12 @@
             }
           },
           {
-            "name": "order",
+            "name": "sort",
             "in": "query",
-            "description": "The order; the collection's default (its first of `orders`) when left out.",
+            "description": "The sort, as a `Sort` writes it; the collection's default (`default_sort`) when\nleft out: `collection` in a regular one, the saved sort in a smart one.",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/Order"
+              "type": "string"
             }
           },
           {
@@ -1348,12 +1348,12 @@
             }
           },
           {
-            "name": "order",
+            "name": "sort",
             "in": "query",
-            "description": "The order; the place's default (its first of `orders`) when left out.",
+            "description": "The sort, as a `Sort` writes it; the place's default (`default_sort`) when left\nout.",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/Order"
+              "type": "string"
             }
           },
           {
@@ -1429,12 +1429,12 @@
             }
           },
           {
-            "name": "order",
+            "name": "sort",
             "in": "query",
-            "description": "The order; the place's default (its first of `orders`) when left out.",
+            "description": "The sort, as a `Sort` writes it; the place's default (`default_sort`) when left\nout.",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/Order"
+              "type": "string"
             }
           },
           {
@@ -1510,12 +1510,12 @@
             }
           },
           {
-            "name": "order",
+            "name": "sort",
             "in": "query",
-            "description": "The order; the place's default (its first of `orders`) when left out.",
+            "description": "The sort, as a `Sort` writes it; the place's default (`default_sort`) when left\nout.",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/Order"
+              "type": "string"
             }
           },
           {
@@ -1597,12 +1597,12 @@
             }
           },
           {
-            "name": "order",
+            "name": "sort",
             "in": "query",
-            "description": "`added_newest` (the default) or `added_oldest`.",
+            "description": "The sort, as a `Sort` writes it: any field sort or random; `added:desc` when left\nout.",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/Order"
+              "type": "string"
             }
           },
           {
@@ -2101,12 +2101,12 @@
             }
           },
           {
-            "name": "order",
+            "name": "sort",
             "in": "query",
-            "description": "The order; the place's default (its first of `orders`) when left out.",
+            "description": "The sort, as a `Sort` writes it; the place's default (`default_sort`) when left\nout.",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/Order"
+              "type": "string"
             }
           },
           {
@@ -3404,8 +3404,7 @@
         "required": [
           "id",
           "kind",
-          "page_count",
-          "sort_value"
+          "page_count"
         ],
         "properties": {
           "duration_ms": {
@@ -3437,9 +3436,15 @@
             "minimum": 0
           },
           "sort_value": {
-            "type": "integer",
-            "format": "int64",
-            "description": "The value the grid is sorted by: when the item was added, or in the Trash when it\nwas trashed (milliseconds since the Unix epoch, UTC), or in a collection's own\norder the item's position in it."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldValue",
+                "description": "The item's value for the sort's key, as a field's value is written (a date in\nmilliseconds, a choice's or a user's name, a kind's name), or in a collection's\nown order the item's position in it; null when it has none, and in random."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "title": {
             "type": [
@@ -3455,11 +3460,15 @@
         "required": [
           "total",
           "offset",
-          "order",
-          "orders",
+          "sort",
+          "default_sort",
           "items"
         ],
         "properties": {
+          "default_sort": {
+            "type": "string",
+            "description": "The place's default sort: `added:desc`, or `collection` in a regular collection,\na smart collection's saved sort, `trashed:desc` in the Trash. Every place also\noffers every field sort and random."
+          },
           "items": {
             "type": "array",
             "items": {
@@ -3472,16 +3481,9 @@
             "description": "The position of the first of `items`.",
             "minimum": 0
           },
-          "order": {
-            "$ref": "#/components/schemas/Order",
-            "description": "The order the items are in."
-          },
-          "orders": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Order"
-            },
-            "description": "The orders this place offers, its default first."
+          "sort": {
+            "type": "string",
+            "description": "The sort the items are in, as a `Sort` writes it, its key as the library spells\nit."
           },
           "total": {
             "type": "integer",
@@ -3495,7 +3497,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "The snapshot: the newest sort value in the place when the grid was first read, or\nthe one the request sent. Send it back with every later range of the same grid;\na reload leaves it out. Null when the place was empty."
+            "description": "The snapshot: when the grid was first read, the newest added date in the place,\nor in a collection's own order the greatest position, or in the Trash's `trashed`\nsort the newest trashed date; or the one the request sent. Send it back with\nevery later range of the same grid; a reload leaves it out. Null when the place\nwas empty."
           }
         }
       },
@@ -4079,17 +4081,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "Order": {
-        "type": "string",
-        "description": "How a grid is ordered.",
-        "enum": [
-          "collection",
-          "added_newest",
-          "added_oldest",
-          "trashed_newest",
-          "trashed_oldest"
-        ]
       },
       "Page": {
         "type": "object",

@@ -24,7 +24,7 @@ fn first_page() -> GridQuery {
     GridQuery {
         offset: 0,
         limit: 10,
-        order: None,
+        sort: None,
         until: None,
     }
 }
@@ -134,7 +134,7 @@ fn items_query() -> CollectionItemsQuery {
     CollectionItemsQuery {
         offset: 0,
         limit: 10,
-        order: None,
+        sort: None,
         until: None,
         utc_offset: 0,
     }
@@ -383,7 +383,7 @@ async fn a_search_answers_its_items_and_a_bad_query_its_mistakes() {
         q: q.into(),
         scope,
         utc_offset: 0,
-        order: None,
+        sort: None,
         offset: 0,
         limit: 10,
         until: None,

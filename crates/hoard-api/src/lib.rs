@@ -133,26 +133,121 @@ pub enum AttachmentRole {
     Unknown,
 }
 
-/// How a grid is ordered.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Order {
-    /// A collection's own order: the one its items were put in. Only a collection offers
-    /// it, and its `sort_value` is the item's position in the collection.
+/// How a grid is sorted, written as text: `<key>:asc` or `<key>:desc` by any field,
+/// built-in or custom (keys compared ignoring case); `random:<seed>`, a seed from 0 to
+/// 4294967295; `collection`, a regular collection's own order; `trashed:asc` or
+/// `trashed:desc`, when an item was trashed, in the Trash. Items with no value for the
+/// key sort last either way, and ties are broken by the item's ID in the same direction.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub enum Sort {
+    /// By a field's value.
+    Field { key: String, descending: bool },
+    /// Shuffled: the same order for the same seed.
+    Random { seed: u32 },
+    /// A regular collection's own order.
     Collection,
-    /// The most recently added first.
-    AddedNewest,
-    /// The earliest added first.
-    AddedOldest,
-    /// The most recently trashed first. Only the Trash offers it.
-    TrashedNewest,
-    /// The earliest trashed first. Only the Trash offers it.
-    TrashedOldest,
-    /// An order this build does not know; a newer server sent it. Never sent by a
-    /// server, and refused in a request.
-    #[serde(other, skip_serializing)]
-    Unknown,
+    /// When an item was trashed: only in the Trash.
+    Trashed { descending: bool },
 }
+
+impl Sort {
+    /// The newest added first: the default of every place but a collection and the Trash.
+    pub fn added_newest() -> Sort {
+        Sort::Field {
+            key: "added".into(),
+            descending: true,
+        }
+    }
+}
+
+fn direction(descending: bool) -> &'static str {
+    if descending { "desc" } else { "asc" }
+}
+
+impl fmt::Display for Sort {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Sort::Field { key, descending } => write!(f, "{key}:{}", direction(*descending)),
+            Sort::Random { seed } => write!(f, "random:{seed}"),
+            Sort::Collection => f.write_str("collection"),
+            Sort::Trashed { descending } => write!(f, "trashed:{}", direction(*descending)),
+        }
+    }
+}
+
+impl FromStr for Sort {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Sort, String> {
+        let descending = |word: &str| {
+            if word.eq_ignore_ascii_case("asc") {
+                Some(false)
+            } else if word.eq_ignore_ascii_case("desc") {
+                Some(true)
+            } else {
+                None
+            }
+        };
+        let sort = match text.split_once(':') {
+            None if text.eq_ignore_ascii_case("collection") => Some(Sort::Collection),
+            None => None,
+            Some((key, seed)) if key.eq_ignore_ascii_case("random") => {
+                (!seed.is_empty() && seed.bytes().all(|b| b.is_ascii_digit()))
+                    .then(|| seed.parse().ok())
+                    .flatten()
+                    .map(|seed| Sort::Random { seed })
+            }
+            Some((key, word)) if key.eq_ignore_ascii_case("trashed") => {
+                descending(word).map(|descending| Sort::Trashed { descending })
+            }
+            Some((key, word)) if !key.is_empty() => descending(word).map(|descending| {
+                Sort::Field {
+                    key: key.to_owned(),
+                    descending,
+                }
+            }),
+            Some(_) => None,
+        };
+        sort.ok_or_else(|| {
+            format!(
+                "{text:?} is no sort: <key>:asc, <key>:desc, random:<seed>, collection, \
+                 trashed:asc or trashed:desc"
+            )
+        })
+    }
+}
+
+impl TryFrom<String> for Sort {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Sort, String> {
+        text.parse()
+    }
+}
+
+impl From<Sort> for String {
+    fn from(sort: Sort) -> String {
+        sort.to_string()
+    }
+}
+
+impl utoipa::PartialSchema for Sort {
+    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
+        use utoipa::openapi::schema::{ObjectBuilder, SchemaType, Type};
+        ObjectBuilder::new()
+            .schema_type(SchemaType::Type(Type::String))
+            .description(Some(
+                "How a grid is sorted: `<key>:asc` or `<key>:desc` by any field, built-in or \
+                 custom; `random:<seed>`, a seed from 0 to 4294967295; `collection`, a regular \
+                 collection's own order; `trashed:asc` or `trashed:desc` in the Trash. Items \
+                 with no value sort last either way.",
+            ))
+            .into()
+    }
+}
+
+impl ToSchema for Sort {}
 
 fn default_limit() -> u32 {
     100
@@ -169,9 +264,10 @@ pub struct GridQuery {
     /// How many items to return, 1 to 500. Defaults to 100.
     #[serde(default = "default_limit")]
     pub limit: u32,
-    /// The order; the place's default (its first of `orders`) when left out.
+    /// The sort, as a `Sort` writes it; the place's default (`default_sort`) when left
+    /// out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub order: Option<Order>,
+    pub sort: Option<String>,
     /// The `until` of an earlier range of the same grid, which leaves out the items that
     /// arrived in the place after it. Leave it out on the first range and on a reload.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -179,25 +275,30 @@ pub struct GridQuery {
 }
 
 /// A range of a place's grid.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct GridRange {
     /// How many items the place holds, as of `until`.
     pub total: u64,
     /// The position of the first of `items`.
     pub offset: u32,
-    /// The order the items are in.
-    pub order: Order,
-    /// The orders this place offers, its default first.
-    pub orders: Vec<Order>,
-    /// The snapshot: the newest sort value in the place when the grid was first read, or
-    /// the one the request sent. Send it back with every later range of the same grid;
-    /// a reload leaves it out. Null when the place was empty.
+    /// The sort the items are in, as a `Sort` writes it, its key as the library spells
+    /// it.
+    pub sort: String,
+    /// The place's default sort: `added:desc`, or `collection` in a regular collection,
+    /// a smart collection's saved sort, `trashed:desc` in the Trash. Every place also
+    /// offers every field sort and random.
+    pub default_sort: String,
+    /// The snapshot: when the grid was first read, the newest added date in the place,
+    /// or in a collection's own order the greatest position, or in the Trash's `trashed`
+    /// sort the newest trashed date; or the one the request sent. Send it back with
+    /// every later range of the same grid; a reload leaves it out. Null when the place
+    /// was empty.
     pub until: Option<i64>,
     pub items: Vec<GridItem>,
 }
 
 /// One item as a grid shows it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct GridItem {
     pub id: ItemId,
     /// The kind of the default version of the item's first page.
@@ -208,10 +309,10 @@ pub struct GridItem {
     /// The duration of the default version of the first page.
     pub duration_ms: Option<u64>,
     pub page_count: u32,
-    /// The value the grid is sorted by: when the item was added, or in the Trash when it
-    /// was trashed (milliseconds since the Unix epoch, UTC), or in a collection's own
-    /// order the item's position in it.
-    pub sort_value: i64,
+    /// The item's value for the sort's key, as a field's value is written (a date in
+    /// milliseconds, a choice's or a user's name, a kind's name), or in a collection's
+    /// own order the item's position in it; null when it has none, and in random.
+    pub sort_value: Option<FieldValue>,
 }
 
 /// One item, with everything known about it.
@@ -1250,9 +1351,10 @@ pub struct SearchQuery {
     /// query are read. Defaults to 0, UTC.
     #[serde(default)]
     pub utc_offset: i32,
-    /// `added_newest` (the default) or `added_oldest`.
+    /// The sort, as a `Sort` writes it: any field sort or random; `added:desc` when left
+    /// out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub order: Option<Order>,
+    pub sort: Option<String>,
     /// How many items to skip from the start of the order. Defaults to 0.
     #[serde(default)]
     pub offset: u32,
@@ -1276,9 +1378,10 @@ pub struct CollectionItemsQuery {
     /// How many items to return, 1 to 500. Defaults to 100.
     #[serde(default = "default_limit")]
     pub limit: u32,
-    /// The order; the collection's default (its first of `orders`) when left out.
+    /// The sort, as a `Sort` writes it; the collection's default (`default_sort`) when
+    /// left out: `collection` in a regular one, the saved sort in a smart one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub order: Option<Order>,
+    pub sort: Option<String>,
     /// The `until` of an earlier range of the same grid, which leaves out the items that
     /// arrived after it. Leave it out on the first range and on a reload.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1546,13 +1649,13 @@ mod tests {
                 q: String::new(),
                 scope: SearchScope::All,
                 utc_offset: 0,
-                order: None,
+                sort: None,
                 offset: 0,
                 limit: 100,
                 until: None,
             }
         );
-        assert!(serde_json::from_value::<SearchQuery>(json!({"sort": "x"})).is_err());
+        assert!(serde_json::from_value::<SearchQuery>(json!({"order": "x"})).is_err());
     }
 
     #[test]
@@ -1668,20 +1771,90 @@ mod tests {
             GridQuery {
                 offset: 0,
                 limit: 100,
-                order: None,
+                sort: None,
                 until: None
             }
         );
         let query: GridQuery =
-            serde_json::from_value(json!({"order": "trashed_oldest", "until": 5})).unwrap();
+            serde_json::from_value(json!({"sort": "trashed:asc", "until": 5})).unwrap();
         assert_eq!(
-            (query.order, query.until),
-            (Some(Order::TrashedOldest), Some(5))
+            (query.sort.as_deref(), query.until),
+            (Some("trashed:asc"), Some(5))
         );
-        assert!(serde_json::from_value::<GridQuery>(json!({"sort": "x"})).is_err());
-        let order: Order = serde_json::from_value(json!("random")).unwrap();
-        assert_eq!(order, Order::Unknown);
-        assert!(serde_json::to_string(&Order::Unknown).is_err());
+        assert!(serde_json::from_value::<GridQuery>(json!({"order": "x"})).is_err());
+    }
+
+    #[test]
+    fn a_sort_reads_back_as_written() {
+        for (text, sort) in [
+            (
+                "title:asc",
+                Sort::Field {
+                    key: "title".into(),
+                    descending: false,
+                },
+            ),
+            (
+                "rating:desc",
+                Sort::Field {
+                    key: "rating".into(),
+                    descending: true,
+                },
+            ),
+            ("random:0", Sort::Random { seed: 0 }),
+            ("random:4294967295", Sort::Random { seed: u32::MAX }),
+            ("collection", Sort::Collection),
+            ("trashed:asc", Sort::Trashed { descending: false }),
+            ("trashed:desc", Sort::Trashed { descending: true }),
+        ] {
+            assert_eq!(text.parse::<Sort>(), Ok(sort.clone()), "{text}");
+            assert_eq!(sort.to_string(), text);
+            assert_eq!(serde_json::to_value(&sort).unwrap(), json!(text));
+            assert_eq!(serde_json::from_value::<Sort>(json!(text)).unwrap(), sort);
+        }
+        assert_eq!(Sort::added_newest().to_string(), "added:desc");
+    }
+
+    #[test]
+    fn a_sorts_words_ignore_case_and_its_key_is_kept_as_written() {
+        assert_eq!(
+            "Title:ASC".parse::<Sort>(),
+            Ok(Sort::Field {
+                key: "Title".into(),
+                descending: false
+            })
+        );
+        assert_eq!("COLLECTION".parse::<Sort>(), Ok(Sort::Collection));
+        assert_eq!("Random:7".parse::<Sort>(), Ok(Sort::Random { seed: 7 }));
+        assert_eq!(
+            "Trashed:Desc".parse::<Sort>(),
+            Ok(Sort::Trashed { descending: true })
+        );
+    }
+
+    #[test]
+    fn a_sort_that_does_not_parse_is_refused() {
+        for bad in [
+            "",
+            "title",
+            "title:",
+            ":asc",
+            "title:up",
+            "title:asc:desc",
+            "random",
+            "random:",
+            "random:x",
+            "random:-1",
+            "random:+1",
+            "random:4294967296",
+            "random:asc",
+            "trashed",
+            "trashed:7",
+            "added_newest",
+        ] {
+            assert!(bad.parse::<Sort>().is_err(), "{bad}");
+            assert!(serde_json::from_value::<Sort>(json!(bad)).is_err(), "{bad}");
+        }
     }
 
     #[test]

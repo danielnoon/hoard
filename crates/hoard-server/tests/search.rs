@@ -222,12 +222,12 @@ async fn a_search_answers_a_range_of_its_matches_newest_added_first() {
     );
     assert_eq!(range["total"], 4);
     assert_eq!(range["until"], 40);
-    assert_eq!(range["order"], "added_newest");
-    assert_eq!(range["orders"], json!(["added_newest", "added_oldest"]));
+    assert_eq!(range["sort"], "added:desc");
+    assert_eq!(range["default_sort"], "added:desc");
     assert_eq!(range["items"][0]["sort_value"], 40);
 
     let range = server
-        .get(&path("-title:a", "&offset=1&limit=1&order=added_oldest"))
+        .get(&path("-title:a", "&offset=1&limit=1&sort=added:asc"))
         .await
         .json();
     assert_eq!(
@@ -262,9 +262,12 @@ async fn a_search_request_that_is_not_valid_is_refused() {
     for bad in [
         "/api/search?limit=0",
         "/api/search?limit=501",
-        "/api/search?order=collection",
-        "/api/search?order=trashed_newest",
-        "/api/search?order=random",
+        "/api/search?sort=collection",
+        "/api/search?sort=trashed:desc",
+        "/api/search?sort=random",
+        "/api/search?sort=nope:asc",
+        "/api/search?sort=in:asc",
+        "/api/search?order=added_newest",
         "/api/search?utc_offset=1081",
         "/api/search?utc_offset=-1081",
         "/api/search?scope=trash",

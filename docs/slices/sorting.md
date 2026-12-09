@@ -137,6 +137,16 @@ The orchestrator's, approved by the owner with this plan:
 
 Approved by the owner, 2026-12-09, with the orchestrator's choices above as written.
 
+Built so far (implementer, 2026-12-09): plan steps 1 to 5. `Sort` in `hoard-api`
+replaces `Order`; `hoard_sort_key` and `hoard_shuffle` with unit tests;
+`items::order` resolves a sort and writes its SQL, used by `items::grid` and
+`search`; places' defaults, smart collections' saved sort checked and used; core and
+`hoard-dev --sort`; existing tests moved to `sort`; `openapi.json` regenerated. The
+plan tests of `items::grid` pass for `added:desc`, `added:asc` and `trashed`.
+
 ## Next step
 
-The implementer starts at plan step 1.
+Plan step 6: `crates/hoard-server/tests/sorting.rs` for the acceptance checks (each kind
+of value both ways, natural text, choice order, random, defaults and refusals, the
+snapshots, `sort_value`, a smart collection's sort). Then step 7, the docs, and
+`cargo xtask check`.

@@ -102,15 +102,26 @@ fn check_query(connection: &Connection, query: &str) -> Result<(), Error> {
     }
 }
 
-/// A smart collection's stored query; `None` for a regular collection or none.
-pub fn smart_query(connection: &Connection, id: CollectionId) -> rusqlite::Result<Option<String>> {
+/// A smart collection's stored query and sort; `None` for a regular collection or none.
+pub fn smart_query(
+    connection: &Connection,
+    id: CollectionId,
+) -> rusqlite::Result<Option<(String, Option<String>)>> {
     connection
         .query_row(
-            "SELECT query FROM collections WHERE id = ?1 AND smart = 1",
+            "SELECT query, sort FROM collections WHERE id = ?1 AND smart = 1",
             [id.0],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()
+}
+
+/// Refuses a smart collection's sort that does not parse, names a key the library does
+/// not have, or is one a search does not offer (`collection`, `trashed`).
+fn check_sort(connection: &Connection, sort: &str) -> Result<(), Error> {
+    let sort = sort.parse::<hoard_api::Sort>().map_err(Error::Invalid)?;
+    search::resolve_sort(connection, &sort)?.map_err(Error::Invalid)?;
+    Ok(())
 }
 
 // The order.
@@ -332,6 +343,9 @@ pub fn create(tx: &Transaction<'_>, new: &NewCollection, now: i64) -> Result<Col
     }
     if let Some(smart) = &new.smart {
         check_query(tx, &smart.query)?;
+        if let Some(sort) = &smart.sort {
+            check_sort(tx, sort)?;
+        }
     }
     refuse_taken(tx, new.parent, &fold(&name), None)?;
     let position = end_position(tx, &COLLECTIONS, new.parent.map(|parent| parent.0))?;
@@ -536,6 +550,9 @@ pub fn change(
     let name = change.name.as_deref().map(valid_name).transpose()?;
     if let Some(query) = &change.query {
         check_query(tx, query)?;
+    }
+    if let Some(Some(sort)) = &change.sort {
+        check_sort(tx, sort)?;
     }
 
     let new_parent = change.parent.unwrap_or(parent);
@@ -1301,7 +1318,7 @@ mod tests {
             smarty,
             &CollectionChange {
                 query: Some("title:dogs".into()),
-                sort: Some(Some("title".into())),
+                sort: Some(Some("Title:asc".into())),
                 ..CollectionChange::default()
             },
         )
@@ -1309,7 +1326,7 @@ mod tests {
         let found = find(&db, smarty, SEES).unwrap().unwrap();
         assert_eq!(
             (found.query.as_deref(), found.sort.as_deref()),
-            (Some("title:dogs"), Some("title"))
+            (Some("title:dogs"), Some("Title:asc"))
         );
         patch(
             &mut db,

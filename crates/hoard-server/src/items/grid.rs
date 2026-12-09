@@ -1,15 +1,20 @@
-//! The grids of All, the Inbox and the Trash: a place's items fetched by position, with
-//! the place's total, held still by a snapshot (docs/design/server.md, "HTTP API").
+//! The grids of All, the Inbox, the Trash, a tag and a collection: a place's items fetched
+//! by position in a sort, with the place's total, held still by a snapshot
+//! (docs/design/server.md, "Grids"). How each sort orders is [`super::order`]'s.
 //!
-//! Each query of All, the Inbox and the Trash is served by one of the partial indexes of
+//! Each query of All, the Inbox and the Trash in its default sort (`added:desc`,
+//! `added:asc`, the Trash's `trashed`) is served by one of the partial indexes of
 //! migration 0007, a tag's by the key of `item_tags`, and a collection's by the key or
 //! the order index of `collection_items`, which the tests check with
-//! `EXPLAIN QUERY PLAN`.
+//! `EXPLAIN QUERY PLAN`. Any other sort is ordered in a temporary B-tree.
 
-use hoard_api::{CollectionId, GridItem, GridRange, ItemId, Kind, Order, TagId};
+use hoard_api::{CollectionId, FieldValue, GridItem, GridRange, ItemId, Kind, Sort, TagId};
+use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, Row, params_from_iter};
 
+use super::order::{self, Ordering, Snapshot};
 use super::{Actor, Error, kind_from_column, optional_unsigned};
+use crate::search::compile::bind;
 
 /// The greatest `limit` of a range.
 pub const MAX_LIMIT: u32 = 500;
@@ -31,20 +36,27 @@ pub enum Place {
 }
 
 impl Place {
-    /// The orders this place offers, its default first.
-    pub fn orders(self) -> &'static [Order] {
+    /// The place's default sort.
+    pub fn default_sort(self) -> Sort {
         match self {
-            Place::All | Place::Inbox | Place::Tag(_) => &[Order::AddedNewest, Order::AddedOldest],
-            Place::Collection(_) => &[Order::Collection, Order::AddedNewest, Order::AddedOldest],
-            Place::Trash => &[Order::TrashedNewest, Order::TrashedOldest],
+            Place::All | Place::Inbox | Place::Tag(_) => Sort::added_newest(),
+            Place::Collection(_) => Sort::Collection,
+            Place::Trash => Sort::Trashed { descending: true },
+        }
+    }
+
+    /// Whether the place offers `sort`: every place offers every field sort and random, a
+    /// regular collection also `collection`, the Trash also `trashed`.
+    fn offers(self, sort: &Sort) -> bool {
+        match sort {
+            Sort::Field { .. } | Sort::Random { .. } => true,
+            Sort::Collection => matches!(self, Place::Collection(_)),
+            Sort::Trashed { .. } => self == Place::Trash,
         }
     }
 
     /// The condition for an item to be in the place. It is spelled as the partial index of
     /// the place spells it, for the planner to match.
-    ///
-    /// A tag's or collection's ID is bound as the last parameter, `place_parameter`, so
-    /// that the statements stay few.
     fn condition(self, place_parameter: &str) -> String {
         match self {
             Place::All => "trashed_at IS NULL".into(),
@@ -59,14 +71,6 @@ impl Place {
         }
     }
 
-    /// The column the place sorts by.
-    fn sort_column(self) -> &'static str {
-        match self {
-            Place::All | Place::Inbox | Place::Tag(_) | Place::Collection(_) => "added_at",
-            Place::Trash => "trashed_at",
-        }
-    }
-
     /// The ID of the tag or collection, which is bound as a parameter.
     fn bound_id(self) -> Option<i64> {
         match self {
@@ -77,33 +81,12 @@ impl Place {
     }
 }
 
-/// Whether the order is a collection's own, whose queries read `collection_items` first.
-fn by_position(place: Place, order: Order) -> bool {
-    matches!(place, Place::Collection(_)) && order == Order::Collection
-}
-
-/// The `WHERE` clause of a collection's own order, over `collection_items` joined to
-/// `items`: the same as [`conditions`] for the sensitive filter and the snapshot, which
-/// is a position here.
-fn position_conditions(sees_sensitive: bool, bound: Option<&str>, parameter: &str) -> String {
-    let mut text = format!(
-        "FROM collection_items JOIN items ON items.id = collection_items.item_id \
-         WHERE collection_items.collection_id = {parameter} AND items.trashed_at IS NULL"
-    );
-    if !sees_sensitive {
-        text.push_str(" AND items.sensitive = 0");
-    }
-    if let Some(parameter) = bound {
-        text.push_str(&format!(" AND collection_items.position <= {parameter}"));
-    }
-    text
-}
-
 /// What a range asks for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GridRequest {
     pub place: Place,
-    pub order: Order,
+    /// The sort; the place's default when `None`.
+    pub sort: Option<Sort>,
     pub offset: u32,
     /// 1 to [`MAX_LIMIT`].
     pub limit: u32,
@@ -111,83 +94,72 @@ pub struct GridRequest {
     pub until: Option<i64>,
 }
 
-/// The `WHERE` clause shared by the range, the count and the snapshot's query: the
-/// place, the sensitive filter, and when `bound` the snapshot as `?1` (the range's
-/// `?1` and `?2` are its limit and offset, so its bound is `?3`). A tag's or
-/// collection's ID comes after them all, as `place_parameter`.
-fn conditions(
+/// The statements of a grid in one place and sort, as `sees_sensitive` sees it. The
+/// placeholders are those bound for the place's ID, the snapshot, the range's limit and
+/// offset; the ordering's are in its SQL.
+struct Statements<'a> {
     place: Place,
+    snapshot: Snapshot,
     sees_sensitive: bool,
-    bound: Option<&str>,
-    place_parameter: &str,
-) -> String {
-    let mut text = format!("WHERE {}", place.condition(place_parameter));
-    if !sees_sensitive {
-        text.push_str(" AND sensitive = 0");
-    }
-    if let Some(parameter) = bound {
-        text.push_str(&format!(" AND {} <= {parameter}", place.sort_column()));
-    }
-    text
+    place_parameter: Option<&'a str>,
 }
 
-fn is_descending(order: Order) -> bool {
-    matches!(order, Order::AddedNewest | Order::TrashedNewest)
-}
-
-fn range_sql(place: Place, order: Order, sees_sensitive: bool, bounded: bool) -> String {
-    let (bound, parameter) = if bounded {
-        (Some("?3"), "?4")
-    } else {
-        (None, "?3")
-    };
-    if by_position(place, order) {
-        return format!(
-            "SELECT items.id, items.title, collection_items.position {} \
-             ORDER BY collection_items.position, collection_items.item_id LIMIT ?1 OFFSET ?2",
-            position_conditions(sees_sensitive, bound, parameter)
-        );
+impl Statements<'_> {
+    /// The column the snapshot reads.
+    fn snapshot_column(&self) -> &'static str {
+        match self.snapshot {
+            Snapshot::Added => "added_at",
+            Snapshot::Trashed => "trashed_at",
+            Snapshot::Position => "collection_items.position",
+        }
     }
-    let column = place.sort_column();
-    let direction = if is_descending(order) { "DESC" } else { "ASC" };
-    format!(
-        "SELECT id, title, {column} FROM items {} \
-         ORDER BY {column} {direction}, id {direction} LIMIT ?1 OFFSET ?2",
-        conditions(place, sees_sensitive, bound, parameter),
-    )
-}
 
-fn count_sql(place: Place, order: Order, sees_sensitive: bool, bounded: bool) -> String {
-    let (bound, parameter) = if bounded {
-        (Some("?1"), "?2")
-    } else {
-        (None, "?1")
-    };
-    if by_position(place, order) {
-        return format!(
-            "SELECT count(*) {}",
-            position_conditions(sees_sensitive, bound, parameter)
-        );
+    /// The `FROM` and `WHERE` clauses shared by the range, the count and the snapshot's
+    /// query: the place, the sensitive filter, and when `bound` the snapshot. In a
+    /// collection's own order, over `collection_items` joined to `items`.
+    fn from_where(&self, join: &str, bound: Option<&str>) -> String {
+        let place_parameter = self.place_parameter.unwrap_or_default();
+        let mut text = if self.snapshot == Snapshot::Position {
+            format!(
+                "FROM collection_items JOIN items ON items.id = collection_items.item_id \
+                 WHERE collection_items.collection_id = {place_parameter} \
+                 AND items.trashed_at IS NULL"
+            )
+        } else {
+            format!(
+                "FROM items{join} WHERE {}",
+                self.place.condition(place_parameter)
+            )
+        };
+        if !self.sees_sensitive {
+            text.push_str(" AND items.sensitive = 0");
+        }
+        if let Some(parameter) = bound {
+            text.push_str(&format!(" AND {} <= {parameter}", self.snapshot_column()));
+        }
+        text
     }
-    format!(
-        "SELECT count(*) FROM items {}",
-        conditions(place, sees_sensitive, bound, parameter),
-    )
-}
 
-fn newest_sql(place: Place, order: Order, sees_sensitive: bool) -> String {
-    if by_position(place, order) {
-        return format!(
-            "SELECT collection_items.position {} \
-             ORDER BY collection_items.position DESC LIMIT 1",
-            position_conditions(sees_sensitive, None, "?1")
-        );
+    fn newest(&self) -> String {
+        format!(
+            "SELECT {column} {} ORDER BY {column} DESC LIMIT 1",
+            self.from_where("", None),
+            column = self.snapshot_column(),
+        )
     }
-    format!(
-        "SELECT {column} FROM items {} ORDER BY {column} DESC LIMIT 1",
-        conditions(place, sees_sensitive, None, "?1"),
-        column = place.sort_column(),
-    )
+
+    fn count(&self, bound: &str) -> String {
+        format!("SELECT count(*) {}", self.from_where("", Some(bound)))
+    }
+
+    fn range(&self, ordering: &Ordering, bound: &str, limit: &str, offset: &str) -> String {
+        format!(
+            "SELECT items.id, items.title, {} {} ORDER BY {} LIMIT {limit} OFFSET {offset}",
+            ordering.value,
+            self.from_where(&ordering.join, Some(bound)),
+            ordering.order_by,
+        )
+    }
 }
 
 /// A range of a place's grid as `actor` sees it: the sensitive filter is applied to the
@@ -232,62 +204,68 @@ pub fn grid(
         }
         Place::All | Place::Inbox | Place::Trash => {}
     }
-    if request.order == Order::Unknown {
-        return Err(Error::Invalid("no such order".into()));
-    }
-    if !place.orders().contains(&request.order) {
-        return Err(Error::Invalid(format!(
-            "this place does not offer the order {:?}",
-            request.order
-        )));
+    let default_sort = place.default_sort();
+    let sort = request.sort.as_ref().unwrap_or(&default_sort);
+    if !place.offers(sort) {
+        return Err(Error::Invalid(format!("this place does not offer `{sort}`")));
     }
     if request.limit == 0 || request.limit > MAX_LIMIT {
         return Err(Error::Invalid(format!("limit is from 1 to {MAX_LIMIT}")));
     }
+    let resolved = order::resolve(connection, sort)?.map_err(Error::Invalid)?;
 
-    let sees = actor.sees_sensitive;
-    let order = request.order;
-    let place_id = place.bound_id();
+    let mut parameters = Vec::new();
+    let place_parameter = place
+        .bound_id()
+        .map(|id| bind(&mut parameters, Value::Integer(id)));
+    let statements = Statements {
+        place,
+        snapshot: resolved.snapshot(),
+        sees_sensitive: actor.sees_sensitive,
+        place_parameter: place_parameter.as_deref(),
+    };
     let until = match request.until {
         Some(until) => Some(until),
         None => connection
-            .prepare_cached(&newest_sql(place, order, sees))?
-            .query_map(params_from_iter(place_id), |row| row.get::<_, i64>(0))?
+            .prepare_cached(&statements.newest())?
+            .query_map(params_from_iter(&parameters), |row| row.get::<_, i64>(0))?
             .next()
             .transpose()?,
     };
-
-    let total: i64 = connection
-        .prepare_cached(&count_sql(place, order, sees, until.is_some()))?
-        .query_row(params_from_iter(until.into_iter().chain(place_id)), |row| {
-            row.get(0)
-        })?;
-
-    let mut parameters = vec![i64::from(request.limit), i64::from(request.offset)];
-    parameters.extend(until);
-    parameters.extend(place_id);
-    let rows = {
-        let mut statement =
-            connection.prepare_cached(&range_sql(place, order, sees, until.is_some()))?;
-        statement
-            .query_map(params_from_iter(parameters), |row| {
-                Ok((
-                    id_from(row, 0)?,
-                    row.get::<_, Option<String>>(1)?,
-                    row.get::<_, i64>(2)?,
-                ))
-            })?
-            .collect::<Result<Vec<_>, _>>()?
+    let mut range = GridRange {
+        total: 0,
+        offset: request.offset,
+        sort: resolved.sort.to_string(),
+        default_sort: default_sort.to_string(),
+        until,
+        items: vec![],
+    };
+    // No snapshot: the place is empty.
+    let Some(until) = until else {
+        return Ok(range);
     };
 
-    Ok(GridRange {
-        total: u64::try_from(total).unwrap_or(0),
-        offset: request.offset,
-        order: request.order,
-        orders: place.orders().to_vec(),
-        until,
-        items: grid_items(connection, rows)?,
-    })
+    let bound = bind(&mut parameters, Value::Integer(until));
+    let total: i64 = connection
+        .prepare_cached(&statements.count(&bound))?
+        .query_row(params_from_iter(&parameters), |row| row.get(0))?;
+    range.total = u64::try_from(total).unwrap_or(0);
+
+    let ordering = resolved.sql(&mut parameters);
+    let limit = bind(&mut parameters, i64::from(request.limit).into());
+    let offset = bind(&mut parameters, i64::from(request.offset).into());
+    let rows = connection
+        .prepare_cached(&statements.range(&ordering, &bound, &limit, &offset))?
+        .query_map(params_from_iter(&parameters), |row| {
+            Ok((
+                id_from(row, 0)?,
+                row.get::<_, Option<String>>(1)?,
+                ordering.read(row.get(2)?),
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    range.items = grid_items(connection, rows)?;
+    Ok(range)
 }
 
 /// The grid's items for `rows` of an item's ID, title and sort value, in their order:
@@ -295,7 +273,7 @@ pub fn grid(
 /// duration.
 pub(crate) fn grid_items(
     connection: &Connection,
-    rows: Vec<(ItemId, Option<String>, i64)>,
+    rows: Vec<(ItemId, Option<String>, Option<FieldValue>)>,
 ) -> rusqlite::Result<Vec<GridItem>> {
     let mut count = connection.prepare_cached("SELECT count(*) FROM pages WHERE item_id = ?1")?;
     let mut first = connection.prepare_cached(
@@ -395,14 +373,18 @@ mod tests {
             .unwrap();
     }
 
-    fn ask(place: Place, order: Order, offset: u32, limit: u32, until: Option<i64>) -> GridRequest {
+    fn ask(place: Place, sort: &str, offset: u32, limit: u32, until: Option<i64>) -> GridRequest {
         GridRequest {
             place,
-            order,
+            sort: Some(sort.parse().unwrap()),
             offset,
             limit,
             until,
         }
+    }
+
+    fn int(value: i64) -> Option<FieldValue> {
+        Some(FieldValue::Integer(value))
     }
 
     fn titles(range: &GridRange) -> Vec<&str> {
@@ -421,23 +403,23 @@ mod tests {
         let c = add(&mut db, "c", 30);
         update(&db, b, "inbox = 0");
         update(&db, c, "trashed_at = 40");
-        let all = grid(&db, &ask(Place::All, Order::AddedNewest, 0, 10, None), SEES).unwrap();
+        let all = grid(&db, &ask(Place::All, "added:desc", 0, 10, None), SEES).unwrap();
         assert_eq!((titles(&all), all.total), (vec!["b", "a"], 2));
         let inbox = grid(
             &db,
-            &ask(Place::Inbox, Order::AddedNewest, 0, 10, None),
+            &ask(Place::Inbox, "added:desc", 0, 10, None),
             SEES,
         )
         .unwrap();
         assert_eq!((titles(&inbox), inbox.total), (vec!["a"], 1));
         let trash = grid(
             &db,
-            &ask(Place::Trash, Order::TrashedNewest, 0, 10, None),
+            &ask(Place::Trash, "trashed:desc", 0, 10, None),
             SEES,
         )
         .unwrap();
         assert_eq!((titles(&trash), trash.total), (vec!["c"], 1));
-        assert_eq!(trash.items[0].sort_value, 40);
+        assert_eq!(trash.items[0].sort_value, int(40));
         assert_eq!(all.items[1].id, a);
     }
 
@@ -453,7 +435,7 @@ mod tests {
         .unwrap();
         db.execute("UPDATE versions SET duration_ms = 4500, kind = 'video'", [])
             .unwrap();
-        let range = grid(&db, &ask(Place::All, Order::AddedNewest, 0, 10, None), SEES).unwrap();
+        let range = grid(&db, &ask(Place::All, "added:desc", 0, 10, None), SEES).unwrap();
         let item = &range.items[0];
         assert_eq!(
             (
@@ -465,8 +447,8 @@ mod tests {
             (id, Kind::Video, Some("a"), Some("a.png"))
         );
         assert_eq!(
-            (item.duration_ms, item.page_count, item.sort_value),
-            (Some(4500), 2, 10)
+            (item.duration_ms, item.page_count, item.sort_value.clone()),
+            (Some(4500), 2, int(10))
         );
     }
 
@@ -478,14 +460,14 @@ mod tests {
             ids.push(add(&mut db, title, 10));
         }
         ids.sort();
-        let newest = grid(&db, &ask(Place::All, Order::AddedNewest, 0, 10, None), SEES).unwrap();
+        let newest = grid(&db, &ask(Place::All, "added:desc", 0, 10, None), SEES).unwrap();
         let mut expected = ids.clone();
         expected.reverse();
         assert_eq!(
             newest.items.iter().map(|i| i.id).collect::<Vec<_>>(),
             expected
         );
-        let oldest = grid(&db, &ask(Place::All, Order::AddedOldest, 0, 10, None), SEES).unwrap();
+        let oldest = grid(&db, &ask(Place::All, "added:asc", 0, 10, None), SEES).unwrap();
         assert_eq!(oldest.items.iter().map(|i| i.id).collect::<Vec<_>>(), ids);
     }
 
@@ -495,16 +477,19 @@ mod tests {
         for (i, title) in ["a", "b", "c", "d", "e"].into_iter().enumerate() {
             add(&mut db, title, i as i64);
         }
-        let range = grid(&db, &ask(Place::All, Order::AddedOldest, 1, 2, None), SEES).unwrap();
+        let range = grid(&db, &ask(Place::All, "added:asc", 1, 2, None), SEES).unwrap();
         assert_eq!(
             (titles(&range), range.total, range.offset),
             (vec!["b", "c"], 5, 1)
         );
-        let range = grid(&db, &ask(Place::All, Order::AddedOldest, 4, 10, None), SEES).unwrap();
+        let range = grid(&db, &ask(Place::All, "added:asc", 4, 10, None), SEES).unwrap();
         assert_eq!(titles(&range), vec!["e"]);
-        let range = grid(&db, &ask(Place::All, Order::AddedOldest, 9, 10, None), SEES).unwrap();
+        let range = grid(&db, &ask(Place::All, "added:asc", 9, 10, None), SEES).unwrap();
         assert_eq!((titles(&range), range.total), (vec![], 5));
-        assert_eq!(range.orders, [Order::AddedNewest, Order::AddedOldest]);
+        assert_eq!(
+            (range.sort.as_str(), range.default_sort.as_str()),
+            ("added:asc", "added:desc")
+        );
     }
 
     #[test]
@@ -512,12 +497,12 @@ mod tests {
         let mut db = new_database();
         add(&mut db, "a", 10);
         add(&mut db, "b", 20);
-        let first = grid(&db, &ask(Place::All, Order::AddedNewest, 0, 1, None), SEES).unwrap();
+        let first = grid(&db, &ask(Place::All, "added:desc", 0, 1, None), SEES).unwrap();
         assert_eq!((first.until, first.total), (Some(20), 2));
         add(&mut db, "c", 30);
         let later = grid(
             &db,
-            &ask(Place::All, Order::AddedNewest, 1, 1, first.until),
+            &ask(Place::All, "added:desc", 1, 1, first.until),
             SEES,
         )
         .unwrap();
@@ -525,19 +510,19 @@ mod tests {
             (titles(&later), later.total, later.until),
             (vec!["a"], 2, Some(20))
         );
-        let reload = grid(&db, &ask(Place::All, Order::AddedNewest, 0, 5, None), SEES).unwrap();
+        let reload = grid(&db, &ask(Place::All, "added:desc", 0, 5, None), SEES).unwrap();
         assert_eq!((reload.total, reload.until), (3, Some(30)));
         // An empty place has no snapshot, and one that is sent is kept.
         let empty = grid(
             &db,
-            &ask(Place::Trash, Order::TrashedNewest, 0, 5, None),
+            &ask(Place::Trash, "trashed:desc", 0, 5, None),
             SEES,
         )
         .unwrap();
         assert_eq!((empty.total, empty.until), (0, None));
         let kept = grid(
             &db,
-            &ask(Place::Trash, Order::TrashedNewest, 0, 5, Some(7)),
+            &ask(Place::Trash, "trashed:desc", 0, 5, Some(7)),
             SEES,
         )
         .unwrap();
@@ -552,7 +537,7 @@ mod tests {
         update(&db, a, "trashed_at = 100");
         let first = grid(
             &db,
-            &ask(Place::Trash, Order::TrashedNewest, 0, 5, None),
+            &ask(Place::Trash, "trashed:desc", 0, 5, None),
             SEES,
         )
         .unwrap();
@@ -561,7 +546,7 @@ mod tests {
         update(&db, b, "trashed_at = 200");
         let later = grid(
             &db,
-            &ask(Place::Trash, Order::TrashedNewest, 0, 5, first.until),
+            &ask(Place::Trash, "trashed:desc", 0, 5, first.until),
             SEES,
         )
         .unwrap();
@@ -574,16 +559,16 @@ mod tests {
         add(&mut db, "a", 10);
         let hidden = add(&mut db, "b", 20);
         update(&db, hidden, "sensitive = 1");
-        for (place, order) in [
-            (Place::All, Order::AddedNewest),
-            (Place::Inbox, Order::AddedNewest),
+        for (place, sort) in [
+            (Place::All, "added:desc"),
+            (Place::Inbox, "added:desc"),
         ] {
-            let blind = grid(&db, &ask(place, order, 0, 5, None), BLIND).unwrap();
+            let blind = grid(&db, &ask(place, sort, 0, 5, None), BLIND).unwrap();
             assert_eq!(
                 (titles(&blind), blind.total, blind.until),
                 (vec!["a"], 1, Some(10))
             );
-            let seeing = grid(&db, &ask(place, order, 0, 5, None), SEES).unwrap();
+            let seeing = grid(&db, &ask(place, sort, 0, 5, None), SEES).unwrap();
             assert_eq!(
                 (titles(&seeing), seeing.total, seeing.until),
                 (vec!["b", "a"], 2, Some(20))
@@ -592,14 +577,14 @@ mod tests {
         update(&db, hidden, "trashed_at = 50");
         let blind = grid(
             &db,
-            &ask(Place::Trash, Order::TrashedNewest, 0, 5, None),
+            &ask(Place::Trash, "trashed:desc", 0, 5, None),
             BLIND,
         )
         .unwrap();
         assert_eq!((blind.total, blind.until), (0, None));
         let seeing = grid(
             &db,
-            &ask(Place::Trash, Order::TrashedNewest, 0, 5, None),
+            &ask(Place::Trash, "trashed:desc", 0, 5, None),
             SEES,
         )
         .unwrap();
@@ -610,11 +595,12 @@ mod tests {
     fn what_is_not_valid_is_refused() {
         let db = new_database();
         for bad in [
-            ask(Place::All, Order::AddedNewest, 0, 0, None),
-            ask(Place::All, Order::AddedNewest, 0, 501, None),
-            ask(Place::All, Order::TrashedNewest, 0, 5, None),
-            ask(Place::Trash, Order::AddedNewest, 0, 5, None),
-            ask(Place::All, Order::Unknown, 0, 5, None),
+            ask(Place::All, "added:desc", 0, 0, None),
+            ask(Place::All, "added:desc", 0, 501, None),
+            ask(Place::All, "trashed:desc", 0, 5, None),
+            ask(Place::Trash, "collection", 0, 5, None),
+            ask(Place::All, "nope:asc", 0, 5, None),
+            ask(Place::All, "text:asc", 0, 5, None),
         ] {
             assert!(
                 matches!(grid(&db, &bad, SEES), Err(Error::Invalid(_))),
@@ -624,54 +610,80 @@ mod tests {
         assert!(
             grid(
                 &db,
-                &ask(Place::All, Order::AddedNewest, 0, 500, None),
+                &ask(Place::All, "added:desc", 0, 500, None),
                 SEES
             )
             .is_ok()
         );
     }
 
-    /// Every query a grid runs is served by an index: nothing scans `items` without one,
-    /// and no order is made in a temporary B-tree.
+    /// The statements of a grid of `place` in `sort` as `sees` sees it, the snapshot's,
+    /// the count's and the range's, each with its plan.
+    fn plans(db: &Connection, place: Place, sort: &str, sees: bool) -> Vec<(String, Vec<String>)> {
+        let resolved = order::resolve(db, &sort.parse().unwrap())
+            .unwrap()
+            .unwrap();
+        let mut parameters = Vec::new();
+        let place_parameter = place
+            .bound_id()
+            .map(|id| bind(&mut parameters, Value::Integer(id)));
+        let statements = Statements {
+            place,
+            snapshot: resolved.snapshot(),
+            sees_sensitive: sees,
+            place_parameter: place_parameter.as_deref(),
+        };
+        let bound = bind(&mut parameters, Value::Integer(0));
+        let ordering = resolved.sql(&mut parameters);
+        let limit = bind(&mut parameters, Value::Integer(1));
+        let offset = bind(&mut parameters, Value::Integer(0));
+        [
+            statements.newest(),
+            statements.count(&bound),
+            statements.range(&ordering, &bound, &limit, &offset),
+        ]
+        .into_iter()
+        .map(|sql| {
+            let mut statement = db.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+            // Each statement binds a first part of the parameters, each once.
+            let used = &parameters[..sql.matches('?').count()];
+            let plan: Vec<String> = statement
+                .query_map(params_from_iter(used), |row| row.get(3))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            (sql, plan)
+        })
+        .collect()
+    }
+
+    /// Every query of All, the Inbox and the Trash in its default sorts is served by an
+    /// index of migration 0007: nothing scans `items` without one, and no order is made
+    /// in a temporary B-tree.
     #[test]
-    fn every_query_is_served_by_an_index() {
+    fn every_query_in_a_default_sort_is_served_by_an_index() {
         let db = new_database();
         let mut checked = 0;
-        for place in [Place::All, Place::Inbox, Place::Trash] {
-            for sees in [false, true] {
-                for bounded in [false, true] {
-                    let mut queries = vec![count_sql(place, Order::AddedNewest, sees, bounded)];
-                    for order in [Order::AddedNewest, Order::AddedOldest] {
-                        queries.push(range_sql(place, order, sees, bounded));
-                    }
-                    if !bounded {
-                        queries.push(newest_sql(place, Order::AddedNewest, sees));
-                    }
-                    for sql in queries {
-                        let mut statement =
-                            db.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
-                        let plan: Vec<String> = statement
-                            .query_map(
-                                rusqlite::params_from_iter(vec![0_i64; sql.matches('?').count()]),
-                                |row| row.get(3),
-                            )
-                            .unwrap()
-                            .collect::<Result<_, _>>()
-                            .unwrap();
+        for (place, sorts, index) in [
+            (Place::All, ["added:desc", "added:asc"], "items_all_by_added"),
+            (
+                Place::Inbox,
+                ["added:desc", "added:asc"],
+                "items_inbox_by_added",
+            ),
+            (
+                Place::Trash,
+                ["trashed:desc", "trashed:asc"],
+                "items_trash_by_trashed",
+            ),
+        ] {
+            for sort in sorts {
+                for sees in [false, true] {
+                    for (sql, plan) in plans(&db, place, sort, sees) {
                         assert!(!plan.is_empty(), "{sql}");
                         for line in &plan {
                             assert!(!line.contains("TEMP B-TREE"), "{sql}\n{plan:?}");
                             assert!(line.contains("USING"), "{sql}\n{plan:?}");
-                            let index = match place {
-                                Place::All => "items_all_by_added",
-                                Place::Inbox => "items_inbox_by_added",
-                                Place::Trash => "items_trash_by_trashed",
-                                Place::Tag(_) | Place::Collection(_) => {
-                                    unreachable!(
-                                        "a tag's and a collection's queries are tested apart"
-                                    )
-                                }
-                            };
                             assert!(line.contains(index), "{sql}\n{plan:?}");
                         }
                         checked += 1;
@@ -679,7 +691,26 @@ mod tests {
                 }
             }
         }
-        assert_eq!(checked, 3 * 2 * (3 + 4));
+        assert_eq!(checked, 3 * 2 * 2 * 3);
+    }
+
+    /// Any other sort is ordered in a temporary B-tree, which is accepted (issue #85),
+    /// and still reads a place's items by its index.
+    #[test]
+    fn another_sort_takes_a_temporary_b_tree() {
+        let db = new_database();
+        for sort in ["title:asc", "random:5", "added:desc"] {
+            let plans = plans(&db, Place::Trash, sort, false);
+            let (sql, plan) = &plans[2];
+            assert!(
+                plan.iter().any(|line| line.contains("TEMP B-TREE")),
+                "{sql}\n{plan:?}"
+            );
+            assert!(
+                plan.iter().any(|line| line.contains("items_trash_by_trashed")),
+                "{sql}\n{plan:?}"
+            );
+        }
     }
 
     /// A tag's queries start from the tag's pairs in the key of `item_tags`, and read no
@@ -689,25 +720,9 @@ mod tests {
     fn a_tags_queries_are_served_by_the_key_of_its_pairs() {
         let db = new_database();
         let place = Place::Tag(TagId(7));
-        for sees in [false, true] {
-            for bounded in [false, true] {
-                let mut queries = vec![count_sql(place, Order::AddedNewest, sees, bounded)];
-                for order in [Order::AddedNewest, Order::AddedOldest] {
-                    queries.push(range_sql(place, order, sees, bounded));
-                }
-                if !bounded {
-                    queries.push(newest_sql(place, Order::AddedNewest, sees));
-                }
-                for sql in queries {
-                    let mut statement = db.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
-                    let plan: Vec<String> = statement
-                        .query_map(
-                            rusqlite::params_from_iter(vec![0_i64; sql.matches('?').count()]),
-                            |row| row.get(3),
-                        )
-                        .unwrap()
-                        .collect::<Result<_, _>>()
-                        .unwrap();
+        for sort in ["added:desc", "added:asc"] {
+            for sees in [false, true] {
+                for (sql, plan) in plans(&db, place, sort, sees) {
                     assert!(
                         plan.iter()
                             .any(|line| line == "SEARCH item_tags USING PRIMARY KEY (tag_id=?)"),
@@ -748,74 +763,55 @@ mod tests {
             )
             .unwrap();
         }
-        let request = |tag, order| ask(Place::Tag(tag), order, 0, 10, None);
-        let seeing = grid(&db, &request(parent, Order::AddedNewest), SEES).unwrap();
+        let request = |tag, sort| ask(Place::Tag(tag), sort, 0, 10, None);
+        let seeing = grid(&db, &request(parent, "added:desc"), SEES).unwrap();
         assert_eq!(
             (titles(&seeing), seeing.total, seeing.until),
             (vec!["d", "b", "a"], 3, Some(40))
         );
-        let blind = grid(&db, &request(parent, Order::AddedOldest), BLIND).unwrap();
+        let blind = grid(&db, &request(parent, "added:asc"), BLIND).unwrap();
         assert_eq!(
             (titles(&blind), blind.total, blind.until),
             (vec!["a", "b"], 2, Some(20))
         );
-        assert_eq!(blind.orders, [Order::AddedNewest, Order::AddedOldest]);
-        let child_only = grid(&db, &request(child, Order::AddedNewest), SEES).unwrap();
+        assert_eq!(blind.default_sort, "added:desc");
+        let child_only = grid(&db, &request(child, "added:desc"), SEES).unwrap();
         assert_eq!(titles(&child_only), ["a"]);
         let bounded = grid(
             &db,
-            &ask(Place::Tag(parent), Order::AddedNewest, 0, 10, Some(10)),
+            &ask(Place::Tag(parent), "added:desc", 0, 10, Some(10)),
             SEES,
         )
         .unwrap();
         assert_eq!((titles(&bounded), bounded.total), (vec!["a"], 1));
         assert!(matches!(
-            grid(&db, &request(TagId(99), Order::AddedNewest), SEES),
+            grid(&db, &request(TagId(99), "added:desc"), SEES),
             Err(Error::NoSuchTag)
         ));
         assert!(matches!(
-            grid(&db, &request(parent, Order::TrashedNewest), SEES),
+            grid(&db, &request(parent, "trashed:desc"), SEES),
             Err(Error::Invalid(_))
         ));
     }
 
-    /// The plan of every query of a collection's grid in `order`.
-    fn collection_plans(order: Order) -> Vec<(String, Vec<String>)> {
+    /// The plan of every query of a collection's grid in each of `sorts`.
+    fn collection_plans(sorts: &[&str]) -> Vec<(String, Vec<String>)> {
         let db = new_database();
         let place = Place::Collection(CollectionId(7));
-        let mut plans = vec![];
-        for sees in [false, true] {
-            for bounded in [false, true] {
-                let mut queries = vec![count_sql(place, order, sees, bounded)];
-                queries.push(range_sql(place, order, sees, bounded));
-                if order == Order::AddedNewest {
-                    queries.push(range_sql(place, Order::AddedOldest, sees, bounded));
-                }
-                if !bounded {
-                    queries.push(newest_sql(place, order, sees));
-                }
-                for sql in queries {
-                    let mut statement = db.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
-                    let plan: Vec<String> = statement
-                        .query_map(
-                            rusqlite::params_from_iter(vec![0_i64; sql.matches('?').count()]),
-                            |row| row.get(3),
-                        )
-                        .unwrap()
-                        .collect::<Result<_, _>>()
-                        .unwrap();
-                    plans.push((sql, plan));
-                }
+        let mut all = vec![];
+        for sort in sorts {
+            for sees in [false, true] {
+                all.extend(plans(&db, place, sort, sees));
             }
         }
-        plans
+        all
     }
 
     /// A collection's own order reads the pairs of the collection by the order index, in
     /// order, with no temporary B-tree, and `items` only by its ID.
     #[test]
     fn a_collections_own_order_is_served_by_the_order_index() {
-        for (sql, plan) in collection_plans(Order::Collection) {
+        for (sql, plan) in collection_plans(&["collection"]) {
             assert!(
                 plan.iter()
                     .any(|line| line.starts_with("SEARCH collection_items USING")
@@ -835,7 +831,7 @@ mod tests {
     /// takes a temporary B-tree, accepted as for a tag.
     #[test]
     fn a_collections_added_orders_start_from_the_key_of_its_pairs() {
-        for (sql, plan) in collection_plans(Order::AddedNewest) {
+        for (sql, plan) in collection_plans(&["added:desc", "added:asc"]) {
             assert!(
                 plan.iter()
                     .any(|line| line.starts_with("SEARCH collection_items USING")
@@ -908,8 +904,8 @@ mod tests {
             file(&db, top, item, position);
         }
         file(&db, inner, a, 1000);
-        let request = |order| ask(Place::Collection(top), order, 0, 10, None);
-        let own = grid(&db, &request(Order::Collection), SEES).unwrap();
+        let request = |sort| ask(Place::Collection(top), sort, 0, 10, None);
+        let own = grid(&db, &request("collection"), SEES).unwrap();
         assert_eq!(
             (titles(&own), own.total, own.until),
             (vec!["e", "a", "d", "b"], 4, Some(5000))
@@ -917,31 +913,30 @@ mod tests {
         assert_eq!(
             own.items
                 .iter()
-                .map(|item| item.sort_value)
+                .map(|item| item.sort_value.clone())
                 .collect::<Vec<_>>(),
-            [1000, 2000, 4000, 5000]
+            [int(1000), int(2000), int(4000), int(5000)]
         );
         assert_eq!(
-            own.orders,
-            [Order::Collection, Order::AddedNewest, Order::AddedOldest]
+            (own.sort.as_str(), own.default_sort.as_str()),
+            ("collection", "collection")
         );
-        assert_eq!(own.order, Order::Collection);
-        let blind = grid(&db, &request(Order::Collection), BLIND).unwrap();
+        let blind = grid(&db, &request("collection"), BLIND).unwrap();
         assert_eq!(
             (titles(&blind), blind.total, blind.until),
             (vec!["e", "a", "b"], 3, Some(5000))
         );
-        let newest = grid(&db, &request(Order::AddedNewest), SEES).unwrap();
+        let newest = grid(&db, &request("added:desc"), SEES).unwrap();
         assert_eq!(
             (titles(&newest), newest.until),
             (vec!["e", "d", "b", "a"], Some(50))
         );
-        let oldest = grid(&db, &request(Order::AddedOldest), BLIND).unwrap();
+        let oldest = grid(&db, &request("added:asc"), BLIND).unwrap();
         assert_eq!(titles(&oldest), ["a", "b", "e"]);
         // The collection itself, not the ones beneath it.
         let child = grid(
             &db,
-            &ask(Place::Collection(inner), Order::Collection, 0, 10, None),
+            &ask(Place::Collection(inner), "collection", 0, 10, None),
             SEES,
         )
         .unwrap();
@@ -949,7 +944,7 @@ mod tests {
         // The snapshot leaves out what is filed after it, and a range is a range.
         let first = grid(
             &db,
-            &ask(Place::Collection(top), Order::Collection, 0, 2, None),
+            &ask(Place::Collection(top), "collection", 0, 2, None),
             SEES,
         )
         .unwrap();
@@ -958,7 +953,7 @@ mod tests {
         file(&db, top, f, 6000);
         let later = grid(
             &db,
-            &ask(Place::Collection(top), Order::Collection, 2, 5, first.until),
+            &ask(Place::Collection(top), "collection", 2, 5, first.until),
             SEES,
         )
         .unwrap();
@@ -969,7 +964,7 @@ mod tests {
                 &db,
                 &ask(
                     Place::Collection(CollectionId(99)),
-                    Order::Collection,
+                    "collection",
                     0,
                     5,
                     None
@@ -981,17 +976,17 @@ mod tests {
         assert!(matches!(
             grid(
                 &db,
-                &ask(Place::Collection(smart), Order::Collection, 0, 5, None),
+                &ask(Place::Collection(smart), "collection", 0, 5, None),
                 SEES
             ),
             Err(Error::Invalid(_))
         ));
         assert!(matches!(
-            grid(&db, &request(Order::TrashedNewest), SEES),
+            grid(&db, &request("trashed:desc"), SEES),
             Err(Error::Invalid(_))
         ));
         assert!(matches!(
-            grid(&db, &ask(Place::All, Order::Collection, 0, 5, None), SEES),
+            grid(&db, &ask(Place::All, "collection", 0, 5, None), SEES),
             Err(Error::Invalid(_))
         ));
     }

@@ -293,20 +293,25 @@ fn configure(connection: &Connection, query_only: bool) -> Result<(), Error> {
 }
 
 /// Adds Hoard's SQL functions to a connection: `hoard_fold(text)`, which is
-/// [`crate::names::fold`], and null for null. A search's text contains compares the
-/// folded value with a folded needle.
+/// [`crate::names::fold`], and null for null (a search's text contains compares the
+/// folded value with a folded needle); `hoard_sort_key(text)`, the blob a text sorts by
+/// ([`crate::items::order::sort_key`]), and null for null; and `hoard_shuffle(seed, id)`,
+/// a random sort's key for an item ([`crate::items::order::shuffle`]).
 pub(crate) fn add_functions(connection: &Connection) -> Result<(), Error> {
+    use crate::items::order::{shuffle, sort_key};
     use rusqlite::functions::FunctionFlags;
-    connection.create_scalar_function(
-        "hoard_fold",
-        1,
-        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
-        |context| {
-            Ok(context
-                .get::<Option<String>>(0)?
-                .map(|text| crate::names::fold(&text)))
-        },
-    )
+    let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
+    connection.create_scalar_function("hoard_fold", 1, flags, |context| {
+        Ok(context
+            .get::<Option<String>>(0)?
+            .map(|text| crate::names::fold(&text)))
+    })?;
+    connection.create_scalar_function("hoard_sort_key", 1, flags, |context| {
+        Ok(context.get::<Option<String>>(0)?.map(|text| sort_key(&text)))
+    })?;
+    connection.create_scalar_function("hoard_shuffle", 2, flags, |context| {
+        Ok(shuffle(context.get(0)?, &context.get::<Vec<u8>>(1)?))
+    })
 }
 
 /// A reader taken from the idle ones. Dropping it, after its read or during a panic in

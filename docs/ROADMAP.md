@@ -168,7 +168,7 @@ each in its own session; how many run at once is the owner's call.
   the core's API client speaks `hoard-api` types over the trait, pairs, and keeps the
   device token in the platform's secure storage; a developer command-line client drives
   it.
-- [ ] `core-events` (medium; after `core-api-client`, `event-stream`): the core consumes
+- [x] `core-events` (medium; after `core-api-client`, `event-stream`): the core consumes
   the event stream: parsing, reconnecting and resuming.
 - [ ] `core-uploads` (medium; after `core-api-client`, `ingest-commit`): the core's tus
   client uploads in bounded chunks, resumes an interrupted upload and commits it. It is

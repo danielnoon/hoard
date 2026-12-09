@@ -55,15 +55,12 @@ impl Server {
             .await
             .expect("opening the database does not panic")
             .map_err(StartError::Database)?;
-        let identity = database
-            .read(|connection| library::identity(connection))
-            .await
-            .map_err(|source| {
-                StartError::Database(OpenError::Sqlite {
-                    path: library.database(),
-                    source,
-                })
-            })?;
+        let identity = database.read(library::identity).await.map_err(|source| {
+            StartError::Database(OpenError::Sqlite {
+                path: library.database(),
+                source,
+            })
+        })?;
         let socket = match &options.socket {
             Some(socket) => socket.clone(),
             None => library.default_socket(),

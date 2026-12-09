@@ -17,31 +17,31 @@ with the conventions every later slice's schema and queries follow written down.
 
 Each is a test in `cargo xtask check` unless it says otherwise.
 
-- [ ] Starting a server on a new library creates `hoard.db` in it, migrated to the
+- [x] Starting a server on a new library creates `hoard.db` in it, migrated to the
   latest version, with one `library` row holding a 32-character hex ID and a creation
   time in milliseconds; the start log line names the library's ID.
-- [ ] Every connection is in WAL mode with `synchronous` FULL, foreign keys on and a busy
+- [x] Every connection is in WAL mode with `synchronous` FULL, foreign keys on and a busy
   timeout; readers are `query_only`, so a write on a reader is an error.
-- [ ] A read runs while a write transaction is open and sees the state before it.
-- [ ] Concurrent writes never interleave: 50 concurrent read-modify-write increments of
+- [x] A read runs while a write transaction is open and sees the state before it.
+- [x] Concurrent writes never interleave: 50 concurrent read-modify-write increments of
   one counter end at 50.
-- [ ] A write whose closure returns an error leaves nothing behind; one that returns
+- [x] A write whose closure returns an error leaves nothing behind; one that returns
   `Ok` is committed.
-- [ ] A panic inside a read or a write reaches the caller as a panic, and the
+- [x] A panic inside a read or a write reaches the caller as a panic, and the
   connection is usable afterwards.
-- [ ] The migration runner applies only pending migrations, in order, each in its own
+- [x] The migration runner applies only pending migrations, in order, each in its own
   transaction with the version bump; a failing migration leaves the database at the
   version before it and its error names the migration; a foreign-key violation left by
   a migration fails it.
-- [ ] A database whose version is newer than the server knows is refused: the binary
+- [x] A database whose version is newer than the server knows is refused: the binary
   exits non-zero and says the library was written by a newer Hoard.
-- [ ] The migration files are numbered 1 to n with no gap or duplicate, and every file
+- [x] The migration files are numbered 1 to n with no gap or duplicate, and every file
   is in the runner's list and every list entry is a file.
-- [ ] Every table in the migrated schema is STRICT.
-- [ ] FTS5 is available in the bundled SQLite.
-- [ ] After a clean stop no `hoard.db-wal` file remains (every connection was closed
+- [x] Every table in the migrated schema is STRICT.
+- [x] FTS5 is available in the bundled SQLite.
+- [x] After a clean stop no `hoard.db-wal` file remains (every connection was closed
   before the library's lock was released).
-- [ ] `ApiFailure` can be built from a database error: status 500, code `internal`, a
+- [x] `ApiFailure` can be built from a database error: status 500, code `internal`, a
   message that does not carry the cause, and the cause logged.
 - [ ] `cargo xtask check --for-main` passes; `cargo deny` accepts the new crates.
 
@@ -103,8 +103,11 @@ All the owner's, 2026-12-08, recorded in the files named:
 
 ## State
 
-Slice file written; plan not yet approved.
+Steps 1 to 8 done and committed: documents, the runner and migration 0001, `Database`,
+the server wiring, `AppState`, the error conversion, the binary tests. All of
+`hoard-server`'s tests pass. `Server::open` became async to read the library's
+identity through `Database::read` and to migrate on a blocking thread.
 
 ## Next step
 
-Get the plan approved by the owner, then step 1.
+Run `cargo xtask check --for-main` and use `finish-slice`.

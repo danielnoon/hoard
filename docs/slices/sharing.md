@@ -159,8 +159,8 @@ Owner's answers on 2026-12-09, written into the design files in this commit:
 
 ## State
 
-Planned; waiting for the owner's approval.
+Approved by the owner, 2026-12-09.
 
 ## Next step
 
-The owner approves the plan; then an implementer on Opus starts at step 1.
+An implementer on Opus starts at step 1 of the plan.

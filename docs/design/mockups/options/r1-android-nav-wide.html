@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Round 1, Android: navigation in a wide window</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/material.css">
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="1">
+<div class="stage">
+<div class="mock" style="overflow:visible;padding:6px 10px">
+<p class="opt">A: a rail at the side from 600 dp<small>a tablet or desktop window, 1000 × 640 dp</small></p>
+<div class="phone win" style="width:1000px;height:640px;position:relative"><div class="statusbar"><span>9:41</span><span class="spacer"></span><i data-i="wifi"></i><i data-i="battery"></i></div>
+  <div style="flex:1;display:flex;min-height:0"><div class="nrail"><div class="on"><b><i data-i="library"></i></b>All</div><div><b><i data-i="inbox"></i></b>Inbox</div><div><b><i data-i="collection"></i></b>Collections</div><div><b><i data-i="tag"></i></b>Tags</div></div>
+    <div style="flex:1;display:flex;flex-direction:column;min-width:0"><div class="searchbar" style="width:min(720px,calc(100% - 32px));align-self:center"><span class="ibtn"><i data-i="search"></i></span><span class="q">Search</span><span class="avatar">D</span></div>
+      <div class="pbody"><div class="grid" style="--cols:8" data-tiles="48" data-seed="2"></div></div></div></div>
+  <div class="gesturebar"></div><b class="co" style="left:70px;top:60px">1</b><b class="co" style="left:800px;top:84px">2</b></div>
+<p class="opt" style="margin-top:22px">B: the bar at the bottom at every width<small>the same window</small></p>
+<div class="phone win" style="width:1000px;height:640px;position:relative"><div class="statusbar"><span>9:41</span><span class="spacer"></span><i data-i="wifi"></i><i data-i="battery"></i></div><div class="searchbar" style="width:min(720px,calc(100% - 32px));align-self:center"><span class="ibtn"><i data-i="search"></i></span><span class="q">Search</span><span class="avatar">D</span></div>
+  <div class="pbody"><div class="grid" style="--cols:9" data-tiles="54" data-seed="2"></div></div>
+  <div class="navbar"><div class="on"><b><i data-i="library"></i></b>All</div><div><b><i data-i="inbox"></i></b>Inbox</div><div><b><i data-i="collection"></i></b>Collections</div><div><b><i data-i="tag"></i></b>Tags</div></div><div class="gesturebar"></div><b class="co" style="left:490px;top:545px">3</b></div>
+</div>
+</div>
+<ol class="notes">
+  <li>A: All, Inbox, Collections and Tags move to a rail down the side once the window is 600 dp wide or more. The grid keeps the full height.</li>
+  <li>The search bar stays at the top of the content, at most 720 dp wide, with the account avatar in it as on the phone.</li>
+  <li>B: the same bar as on the phone, stretched. Nothing moves when the window widens, and the grid loses 64 dp of height at every size.</li>
+</ol>
+</body>
+</html>

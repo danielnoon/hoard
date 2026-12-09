@@ -142,3 +142,23 @@
 
 .pill-new { position: absolute; left: 50%; transform: translateX(-50%); z-index: 20; height: 40px; padding: 0 16px; border-radius: 99px; background: var(--primary, #6750a4); color: var(--on-primary, #fff); font-weight: 500; display: flex; align-items: center; gap: 8px; box-shadow: 0 2px 6px rgba(0,0,0,.3); }
 .pill-new i[data-i] { width: 18px; height: 18px; }
+
+/* A window wider than a phone held upright: a phone on its side, a tablet, a desktop window.
+   Give the width and height inline. */
+.phone.win { border-radius: 20px; }
+.phone.win .statusbar { height: 28px; padding: 4px 20px 0; font-size: 12px; }
+.phone.win .gesturebar { height: 16px; }
+
+/* NavigationRail */
+.nrail { width: 80px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 12px; padding-top: 12px; }
+.nrail > div { width: 80px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--on-surface-variant); }
+.nrail > div > b { width: 56px; height: 32px; border-radius: 16px; display: grid; place-items: center; }
+.nrail > div.on { color: var(--on-surface); }
+.nrail > div.on > b { background: var(--secondary-container); color: var(--on-secondary-container); }
+
+/* A pane beside the content in a wide window */
+.sidepane { flex: none; background: var(--surface-container); color: var(--on-surface); border-radius: 28px 0 0 28px; overflow: hidden; }
+
+/* The heading over one alternative in an options picture; not part of the screen */
+.opt { font: 700 15px/1.3 "Adwaita Sans", Inter, sans-serif; color: #222; margin: 0 0 4px 12px; }
+.opt small { font-weight: 400; color: #555; margin-left: 6px; }

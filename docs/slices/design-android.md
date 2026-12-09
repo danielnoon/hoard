@@ -156,16 +156,33 @@ All from the owner, through the question tool.
 
 Approved by the owner, 2026-12-09.
 
-Nothing of the design is written yet.
+Step 1 is done (2026-12-09). The facts are in two notes in the sessions' shared notes
+folder (`~/.config/Claude/side-session-notes/local_fd40f66f-…/`),
+`design-android-research-components.md` and `design-android-research-platform.md`,
+each fact with its source and each ending in a list of what could not be confirmed.
+They go into the document's "Findings this rests on" in step 7. What bears on the
+rounds:
 
-The reading for the track is done: `interaction.md`, `gnome-screens.md`, `android.md`,
-`mockups/README.md`, decisions 0013, 0016, 0023 and 0036, issue #14, and the
-`design-gnome` slice file as it stood at commit `cf9f812`, whose form this one follows.
-The mockup renderer is set up in this container
-(`~/.local/share/hoard-mockups/venv`).
+- Material 3 1.5.0, Compose 1.13.1, adaptive 1.3.0, Navigation 3 1.2.2, Media3 1.11.1,
+  CameraX 1.7.0, Coil 3.7.0, Telephoto 0.19.0.
+- `NavigationSuiteScaffold` is stable and gives a phone on its side a bar, not a rail,
+  unless its type is overridden. `ModalBottomSheet`, `BottomSheetScaffold`, tooltips
+  and the adaptive pane scaffolds are still experimental. The state-based `SearchBar`
+  and `ExpandedFullScreenSearchBar` are stable. Compose has no fast scroller.
+- Material's writing guidance is sentence case everywhere.
+- The local-network permission is in the Nearby devices group; a blocked TCP
+  connection times out, as the spike saw. After two refusals of any runtime permission
+  the dialog is not shown again, and Android's guidance is not to push people to the
+  system settings.
+- A media session's notification needs no notification permission.
+
+Round 1's option pictures are in `docs/design/mockups/options/r1-android-*.png`;
+`shared/material.css` gained the wide window, the navigation rail and the side pane.
+
+Nothing of the document is written yet.
 
 ## Next step
 
-Step 1: dispatch the research subagents; their notes go to the sessions' shared notes
-folder as `design-android-research-components.md` and
-`design-android-research-platform.md`. Then round 1.
+Round 1's five questions are with the owner: navigation when wide, details when wide,
+tile sizes, colour, capitalisation. Record the answers under "Decisions made here",
+then draw and ask round 2 (getting in).

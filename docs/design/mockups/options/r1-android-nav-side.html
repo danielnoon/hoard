@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Round 1, Android: the phone on its side</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/material.css">
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="2">
+<div class="stage">
+<div class="mock" style="overflow:visible;padding:6px 10px">
+<p class="opt">A: the rail, as in any window 600 dp or wider<small>the phone on its side is 892 × 412 dp</small></p>
+<div class="phone win" style="width:892px;height:412px;position:relative"><div class="statusbar"><span>9:41</span><span class="spacer"></span><i data-i="wifi"></i><i data-i="battery"></i></div>
+  <div style="flex:1;display:flex;min-height:0"><div class="nrail"><div class="on"><b><i data-i="library"></i></b>All</div><div><b><i data-i="inbox"></i></b>Inbox</div><div><b><i data-i="collection"></i></b>Collections</div><div><b><i data-i="tag"></i></b>Tags</div></div>
+    <div style="flex:1;display:flex;flex-direction:column;min-width:0"><div class="searchbar" style="width:min(720px,calc(100% - 32px));align-self:center"><span class="ibtn"><i data-i="search"></i></span><span class="q">Search</span><span class="avatar">D</span></div>
+      <div class="pbody"><div class="grid" style="--cols:7" data-tiles="28" data-seed="2"></div></div></div></div>
+  <div class="gesturebar"></div><b class="co" style="left:70px;top:150px">1</b></div>
+<p class="opt" style="margin-top:22px">B: the bar stays at the bottom while the window is short<small>what Material's adaptive scaffold does unless told otherwise</small></p>
+<div class="phone win" style="width:892px;height:412px;position:relative"><div class="statusbar"><span>9:41</span><span class="spacer"></span><i data-i="wifi"></i><i data-i="battery"></i></div><div class="searchbar" style="width:min(720px,calc(100% - 32px));align-self:center"><span class="ibtn"><i data-i="search"></i></span><span class="q">Search</span><span class="avatar">D</span></div>
+  <div class="pbody"><div class="grid" style="--cols:8" data-tiles="32" data-seed="2"></div></div>
+  <div class="navbar"><div class="on"><b><i data-i="library"></i></b>All</div><div><b><i data-i="inbox"></i></b>Inbox</div><div><b><i data-i="collection"></i></b>Collections</div><div><b><i data-i="tag"></i></b>Tags</div></div><div class="gesturebar"></div><b class="co" style="left:440px;top:318px">2</b></div>
+</div>
+</div>
+<ol class="notes">
+  <li>A: the rail takes width, which a phone on its side has plenty of. Two and a half rows of tiles show, seven across.</li>
+  <li>B: the bar takes 64 dp of the 412 dp the phone has on its side. With the search bar above it, two rows of smaller tiles show, eight across.</li>
+</ol>
+</body>
+</html>

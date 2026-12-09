@@ -32,6 +32,7 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <a href="#map">The whole of v1</a>
 <a href="#gnome">GNOME</a>
 <a href="#android">Android</a>
+<a href="#options">Options put to the owner</a>
 </nav>
 <h2 id="map">The whole of v1</h2>
 <section><h3>Map: the GNOME app, every area of v1<small>map/gnome.html</small></h3>
@@ -414,6 +415,28 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <ol><li>Opening: the grid's thumbnail grows into place at once and the full picture or first frame replaces it; a progress ring appears over it only after a second of waiting.</li>
   <li>A file this phone cannot decode; the screen names the format. Swiping to the next item still works. A file of no first-class kind shows its icon, name and size here.</li>
   <li>A file that failed to load, with one button to try again.</li></ol>
+</section>
+<h2 id="options">Options put to the owner</h2>
+<section class="phone"><h3>Round 1, Android: navigation in a wide window<small>options/r1-android-nav-wide.html</small></h3>
+<div class="pic"><img src="options/r1-android-nav-wide.png" alt="Round 1, Android: navigation in a wide window" loading="lazy"></div>
+<ol><li>A: All, Inbox, Collections and Tags move to a rail down the side once the window is 600 dp wide or more. The grid keeps the full height.</li>
+  <li>The search bar stays at the top of the content, at most 720 dp wide, with the account avatar in it as on the phone.</li>
+  <li>B: the same bar as on the phone, stretched. Nothing moves when the window widens, and the grid loses 64 dp of height at every size.</li></ol>
+</section>
+<section class="phone"><h3>Round 1, Android: the phone on its side<small>options/r1-android-nav-side.html</small></h3>
+<div class="pic"><img src="options/r1-android-nav-side.png" alt="Round 1, Android: the phone on its side" loading="lazy"></div>
+<ol><li>A: the rail takes width, which a phone on its side has plenty of. Two and a half rows of tiles show, seven across.</li>
+  <li>B: the bar takes 64 dp of the 412 dp the phone has on its side. With the search bar above it, two rows of smaller tiles show, eight across.</li></ol>
+</section>
+<section class="phone"><h3>Round 1, Android: tile sizes<small>options/r1-android-tiles.html</small></h3>
+<div class="pic"><img src="options/r1-android-tiles.png" alt="Round 1, Android: tile sizes" loading="lazy"></div>
+<ol><li>Each size is the most a tile's side may measure, as in the GNOME app: the grid adds a column whenever tiles would grow past it. A phone held upright (412 dp) shows 5, 4, 3 or 2 across; the same phone on its side shows 9, 7, 5 or 4 beside the rail; a 1000 dp window 10, 8, 6 or 4.</li></ol>
+</section>
+<section class="phone"><h3>Round 1, Android: details in a wide window<small>options/r1-android-details-wide.html</small></h3>
+<div class="pic"><img src="options/r1-android-details-wide.png" alt="Round 1, Android: details in a wide window" loading="lazy"></div>
+<ol><li>A: from 840 dp the details are a pane at the end, 360 dp wide, and stay open from item to item as on the desktop. Under 840 dp they are the sheet of the phone.</li>
+  <li>The picture is fitted into what is left, and swiping still changes item.</li>
+  <li>B: the phone's sheet, which Material keeps to 640 dp wide. It covers the lower part of the picture at every size.</li></ol>
 </section>
 </main>
 </body>

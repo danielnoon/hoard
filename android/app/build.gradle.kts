@@ -34,7 +34,11 @@ android {
         // contract suite can run against the OkHttp client: on the host's JVM as this
         // variant's unit test, and on a device as its instrumented test. Never shipped
         // (docs/design/android.md, "The contract suite from Kotlin").
-        create("httpTesting") { initWith(getByName("debug")) }
+        create("httpTesting") {
+            initWith(getByName("debug"))
+            // Installs beside the debug app rather than over it.
+            applicationIdSuffix = ".httptesting"
+        }
     }
     testBuildType = "httpTesting"
 

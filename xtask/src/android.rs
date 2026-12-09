@@ -1,5 +1,6 @@
 //! `cargo xtask android`: build the Android app's debug APK and check its native
-//! libraries for 16 KB page size. Also the `android` step of `cargo xtask check`.
+//! libraries for 16 KB page size, then run the core's HTTP contract suite against the
+//! app's OkHttp client on the host's JVM. Also the `android` step of `cargo xtask check`.
 //! Design: docs/design/android.md and docs/design/tooling.md.
 
 use std::fmt;
@@ -24,33 +25,40 @@ pub struct AndroidArgs {
     apk: Option<PathBuf>,
 }
 
-/// Builds the debug APK, or takes the one given, and checks it.
+/// The Gradle task that runs the HTTP contract suite on the host's JVM, in the
+/// `httpTesting` build type (docs/design/android.md).
+const CONTRACT_TEST: &str = "testHttpTestingUnitTest";
+
+/// With an APK given, checks it. Otherwise builds the debug APK, checks it and runs the
+/// contract suite.
 pub fn run(root: &Path, args: &AndroidArgs) -> Result<(), String> {
-    let apk = match &args.apk {
-        Some(apk) => apk.clone(),
-        None => build_debug_apk(root)?,
-    };
-    check(&apk)
+    match &args.apk {
+        Some(apk) => check(apk),
+        None => build_and_check(root),
+    }
 }
 
-/// The `android` step of `cargo xtask check`: build the debug APK and check it.
+/// The `android` step of `cargo xtask check`: build the debug APK, check it, and run
+/// the contract suite.
 pub fn build_and_check(root: &Path) -> Result<(), String> {
-    check(&build_debug_apk(root)?)
+    require_toolchain(root)?;
+    let project = root.join("android");
+    gradle(&project, "assembleDebug")?;
+    check(&project.join(DEBUG_APK))?;
+    gradle(&project, CONTRACT_TEST)
 }
 
-fn build_debug_apk(root: &Path) -> Result<PathBuf, String> {
-    let project = root.join("android");
-    require_toolchain(root)?;
-    eprintln!("    ./gradlew assembleDebug");
+fn gradle(project: &Path, task: &str) -> Result<(), String> {
+    eprintln!("    ./gradlew {task}");
     let status = Command::new(project.join("gradlew"))
-        .current_dir(&project)
-        .arg("assembleDebug")
+        .current_dir(project)
+        .arg(task)
         .status()
         .map_err(|error| format!("could not run android/gradlew: {error}"))?;
     if !status.success() {
-        return Err(format!("`./gradlew assembleDebug` failed ({status})"));
+        return Err(format!("`./gradlew {task}` failed ({status})"));
     }
-    Ok(project.join(DEBUG_APK))
+    Ok(())
 }
 
 fn check(apk_path: &Path) -> Result<(), String> {

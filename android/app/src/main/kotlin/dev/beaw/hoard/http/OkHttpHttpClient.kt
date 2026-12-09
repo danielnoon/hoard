@@ -11,6 +11,7 @@ import dev.beaw.hoard.core.OpenResponse
 import dev.beaw.hoard.core.ResponseBody
 import dev.beaw.hoard.core.StreamTimeouts
 import java.io.IOException
+import java.net.Proxy
 import java.net.SocketTimeoutException
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -46,6 +47,9 @@ import okhttp3.Response
 class OkHttpHttpClient(base: OkHttpClient = OkHttpClient()) : HttpClient {
 
     private val client: OkHttpClient = base.newBuilder()
+        // As the desktop's client: a proxy set for the network would not reach a server
+        // on the local network or the tailnet.
+        .proxy(Proxy.NO_PROXY)
         .followRedirects(false)
         .followSslRedirects(false)
         .retryOnConnectionFailure(false)

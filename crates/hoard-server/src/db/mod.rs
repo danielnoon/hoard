@@ -6,13 +6,15 @@
 
 pub mod migrations;
 
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex as SyncMutex};
+use std::sync::{Arc, Mutex as SyncMutex, Weak};
 use std::time::Duration;
 
+use rusqlite::hooks::Action;
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
-use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{Mutex, Notify, OwnedSemaphorePermit, Semaphore};
 
 use migrations::{MIGRATIONS, Migration, MigrationError};
 
@@ -33,6 +35,7 @@ pub struct Database {
     /// `None` once closed.
     writer: Arc<Mutex<Option<Connection>>>,
     readers: Arc<Readers>,
+    inserts: Arc<Inserts>,
 }
 
 #[derive(Debug)]
@@ -61,6 +64,18 @@ impl Database {
             path: path.to_owned(),
             source,
         })?;
+        let inserts = Arc::new(Inserts::default());
+        let written = inserts.written.clone();
+        writer
+            .update_hook(Some(move |action, _: &str, table: &str, _| {
+                if action == Action::SQLITE_INSERT {
+                    let mut written = written.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                    if !written.contains(table) {
+                        written.insert(table.to_owned());
+                    }
+                }
+            }))
+            .map_err(sqlite)?;
         // After migrating, so that a database the server refuses is left as it was. The
         // mode is the file's, so the readers find it set.
         let mode: String = writer
@@ -93,7 +108,16 @@ impl Database {
                 available: Arc::new(Semaphore::new(count)),
                 count,
             }),
+            inserts,
         })
+    }
+
+    /// A notification woken after each write that inserted a row into `table` has
+    /// committed: never before the commit, and not for a write that rolled back. A wake
+    /// that finds nothing waiting is kept for the next wait, so none is missed; several
+    /// commits before a wait wake it once. Each call returns a subscription of its own.
+    pub fn inserts(&self, table: &str) -> Arc<Notify> {
+        self.inserts.subscribe(table)
     }
 
     /// How many reads can run at once.
@@ -146,12 +170,16 @@ impl Database {
     {
         // The mutex is fair, so writes take their turns in the order they asked.
         let mut writer = self.writer.clone().lock_owned().await;
+        let inserts = self.inserts.clone();
         run_blocking(move || {
             let writer = writer.as_mut().ok_or_else(closed)?;
+            // What a write that rolled back inserted is forgotten here.
+            inserts.forget_written();
             // Dropped without a commit when `f` fails or panics, which rolls it back.
             let tx = writer.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let value = f(&tx)?;
             tx.commit()?;
+            inserts.wake_written();
             Ok(value)
         })
         .await
@@ -183,6 +211,63 @@ impl Database {
         })
         .await;
     }
+}
+
+/// The tables the write in progress has inserted into, noted by the writer's update
+/// hook, and who to wake when such a write commits.
+#[derive(Debug, Default)]
+struct Inserts {
+    written: Arc<SyncMutex<HashSet<String>>>,
+    subscribers: SyncMutex<HashMap<String, Vec<Weak<Notify>>>>,
+}
+
+impl Inserts {
+    fn subscribe(&self, table: &str) -> Arc<Notify> {
+        let notify = Arc::new(Notify::new());
+        lock(&self.subscribers)
+            .entry(table.to_owned())
+            .or_default()
+            .push(Arc::downgrade(&notify));
+        notify
+    }
+
+    fn forget_written(&self) {
+        lock(&self.written).clear();
+    }
+
+    /// Wakes the subscribers of every table the committed write inserted into, and
+    /// forgets those that were dropped.
+    fn wake_written(&self) {
+        let written = std::mem::take(&mut *lock(&self.written));
+        if written.is_empty() {
+            return;
+        }
+        let mut subscribers = lock(&self.subscribers);
+        for table in written {
+            if let Some(notifies) = subscribers.get_mut(&table) {
+                notifies.retain(|notify| match notify.upgrade() {
+                    Some(notify) => {
+                        notify.notify_one();
+                        true
+                    }
+                    None => false,
+                });
+                if notifies.is_empty() {
+                    subscribers.remove(&table);
+                }
+            }
+        }
+    }
+
+    #[cfg(test)]
+    fn subscribers(&self, table: &str) -> usize {
+        lock(&self.subscribers).get(table).map_or(0, Vec::len)
+    }
+}
+
+/// Locks a mutex whose data a panic cannot leave inconsistent.
+fn lock<T>(mutex: &SyncMutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// The error a read or write gets once the database is closed.
@@ -675,6 +760,98 @@ mod tests {
         assert!(!wal.exists());
         let reopened = Database::open_with(&path, &[COUNTER]).unwrap();
         assert_eq!(read_count(&reopened).await, 3);
+    }
+
+    /// Whether `notify` has been woken, without waiting longer than a moment.
+    async fn woken(notify: &Notify) -> bool {
+        tokio::time::timeout(Duration::from_millis(50), notify.notified())
+            .await
+            .is_ok()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_insert_wakes_its_tables_subscribers_once_it_commits() {
+        let scratch = Scratch::new();
+        let database = open(&scratch);
+        let parents = database.inserts("parent");
+        let also_parents = database.inserts("parent");
+        let children = database.inserts("child");
+        let (started, has_started) = tokio::sync::oneshot::channel();
+        let (finish, may_finish) = mpsc::channel::<()>();
+        let write = tokio::spawn({
+            let database = database.clone();
+            async move {
+                database
+                    .write(move |tx| {
+                        tx.execute("INSERT INTO parent VALUES (1)", [])?;
+                        started.send(()).unwrap();
+                        may_finish.recv().unwrap();
+                        Ok::<_, Error>(())
+                    })
+                    .await
+            }
+        });
+        has_started.await.unwrap();
+        assert!(!woken(&parents).await, "woken before the commit");
+        finish.send(()).unwrap();
+        write.await.unwrap().unwrap();
+        // Woken even though nothing was waiting at the commit.
+        assert!(woken(&parents).await);
+        assert!(woken(&also_parents).await);
+        assert!(!woken(&children).await, "another table's subscriber was woken");
+        assert!(!woken(&parents).await, "woken twice for one commit");
+    }
+
+    #[tokio::test]
+    async fn a_write_that_rolls_back_wakes_nobody() {
+        let scratch = Scratch::new();
+        let database = open(&scratch);
+        let parents = database.inserts("parent");
+        database
+            .write(|tx| {
+                tx.execute("INSERT INTO parent VALUES (1)", [])?;
+                Err::<(), _>(Refused::No)
+            })
+            .await
+            .unwrap_err();
+        assert!(!woken(&parents).await);
+        // Nor does the rolled-back insert reach the next write's commit.
+        database
+            .write(|tx| tx.execute("UPDATE counter SET n = 1", []))
+            .await
+            .unwrap();
+        assert!(!woken(&parents).await);
+    }
+
+    #[tokio::test]
+    async fn an_update_or_a_delete_wakes_nobody() {
+        let scratch = Scratch::new();
+        let database = open(&scratch);
+        database
+            .write(|tx| tx.execute("INSERT INTO parent VALUES (1)", []))
+            .await
+            .unwrap();
+        let parents = database.inserts("parent");
+        database
+            .write(|tx| {
+                tx.execute("UPDATE parent SET id = 2", [])?;
+                tx.execute("DELETE FROM parent", [])
+            })
+            .await
+            .unwrap();
+        assert!(!woken(&parents).await);
+    }
+
+    #[tokio::test]
+    async fn a_dropped_subscriber_is_forgotten() {
+        let scratch = Scratch::new();
+        let database = open(&scratch);
+        drop(database.inserts("parent"));
+        database
+            .write(|tx| tx.execute("INSERT INTO parent VALUES (1)", []))
+            .await
+            .unwrap();
+        assert_eq!(database.inserts.subscribers("parent"), 0);
     }
 
     #[test]

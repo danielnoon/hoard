@@ -302,8 +302,33 @@ unit-tested only (no role has `edit_items` without `triage`); the tests were wri
 with the code, not seen failing first. 2 `cargo xtask check` passes. 3 scope matches
 the plan (Cargo.lock and hoard-server's Cargo.toml for the hoard-query path
 dependency, `api/error.rs` for `in_use`). 4 design files compared with the code: they
-match. 5 review running on Opus.
+match. 5 review done on Opus: the defects below go to the implementer; the rest is an
+issue (key matching trims, `in_use` counts unseen items, choices read for every lookup)
+and a note for `search-execution` (a smart collection's query naming a renamed or
+deleted key).
 
 ## Next step
 
-Sort the review's findings: defects to the implementer, the rest to issues.
+Implementer: fix the review's defects, test-first, then run `cargo xtask check`.
+
+1. A choice field must keep at least one choice: a change that leaves a `choice` field
+   with none (removing every choice) is `invalid_request`, as defining one with none
+   is. Test.
+2. Request bodies refuse members they do not know, nested ones included: `Choice` in
+   `FieldChange.rename_choices` and `ItemField` in `ItemFieldsChange.set` accept unknown
+   members today. Give those positions request-only types with
+   `deny_unknown_fields` (the response types stay as they are). Tests:
+   `{"rename_choices":[{"id":1,"name":"A","bogus":1}]}` and
+   `{"set":[{"key":"title","value":"t","bogus":1}]}` are `invalid_request`.
+3. `FieldValue`'s OpenAPI schema is a `oneOf` whose integer and number branches both
+   match an integer, so a validating client refuses every date and rating. Make it an
+   `anyOf` (or an equivalent schema both an integer and a decimal satisfy exactly
+   once); regenerate the document.
+4. A number field stores a REAL: an integer beyond plus or minus 2^53 loses precision
+   silently, and an integer written reads back as a decimal (`3` as `3.0`). Refuse a
+   number field's integer value outside plus or minus 2^53 (`invalid_request`), and
+   write in data-model.md's value table that a number is answered as a decimal. Tests.
+5. `valid_key` also refuses control characters, which no design file says: keep the
+   rule and add it to data-model.md and server.md's key rule.
+6. `hoard-server/Cargo.toml` names `hoard-query` by path; add it to the workspace's
+   `[workspace.dependencies]` and use `hoard-query.workspace = true`, as `hoard-api` is.

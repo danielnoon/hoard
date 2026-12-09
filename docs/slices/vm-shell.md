@@ -193,8 +193,9 @@ mapping from capabilities; the core checking a collection's name before sending 
 
 ## State
 
-Approved by the owner, 2026-12-09.
+Approved by the owner, 2026-12-09. Built: steps 1 to 5 (the store, the records, the
+model, `tests/shell.rs`, core.md). `cargo xtask check` is being run to close the slice.
 
 ## Next step
 
-The implementer builds the plan from step 1.
+The orchestrator checks and reviews the slice.

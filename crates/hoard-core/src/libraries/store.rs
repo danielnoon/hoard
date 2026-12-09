@@ -1,11 +1,12 @@
 //! The per-device file of paired libraries: `libraries.json` in the directory the
 //! platform gives (docs/design/core.md, "Platform seams"). Nothing secret is in it.
 
-use std::fs;
-use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::io;
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
+
+use crate::filestore;
 
 const FILE: &str = "libraries.json";
 const VERSION: u32 = 1;
@@ -42,52 +43,30 @@ impl Store {
         Store { dir }
     }
 
-    fn path(&self) -> PathBuf {
-        self.dir.join(FILE)
-    }
-
     /// What the file holds. A missing file is nothing; one that does not parse is moved
     /// aside to `libraries.json.damaged` and is nothing too.
     pub fn load(&self) -> io::Result<Stored> {
-        fs::create_dir_all(&self.dir)?;
-        let path = self.path();
-        let bytes = match fs::read(&path) {
-            Ok(bytes) => bytes,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                return Ok(Stored::default());
-            }
-            Err(error) => return Err(error),
-        };
-        match serde_json::from_slice::<File>(&bytes) {
-            Ok(file) if file.version == VERSION => Ok(file.stored),
-            _ => {
-                let mut aside = path.clone().into_os_string();
-                aside.push(".damaged");
-                fs::rename(&path, Path::new(&aside))?;
-                Ok(Stored::default())
-            }
-        }
+        let file = filestore::load::<File>(&self.dir, FILE, |file| file.version == VERSION)?;
+        Ok(file.map(|file| file.stored).unwrap_or_default())
     }
 
     /// Writes the file whole: to a temporary file, then renamed over the old one.
     pub fn save(&self, stored: &Stored) -> io::Result<()> {
-        fs::create_dir_all(&self.dir)?;
-        let bytes = serde_json::to_vec_pretty(&File {
-            version: VERSION,
-            stored: stored.clone(),
-        })
-        .map_err(io::Error::other)?;
-        let temporary = self.dir.join(format!("{FILE}.tmp"));
-        let mut file = fs::File::create(&temporary)?;
-        file.write_all(&bytes)?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&temporary, self.path())
+        filestore::save(
+            &self.dir,
+            FILE,
+            &File {
+                version: VERSION,
+                stored: stored.clone(),
+            },
+        )
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     fn dir(name: &str) -> PathBuf {

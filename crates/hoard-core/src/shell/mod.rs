@@ -1,0 +1,451 @@
+//! The shell view-model: what the app's frame shows of the active library, and the
+//! place last shown in each (docs/design/interaction.md, "The shell"; docs/design/core.md,
+//! "Bindings").
+//!
+//! One model for the core's life follows the active library. While at least one listener
+//! watches, one task on the core's runtime holds the active library's event stream and
+//! reads what the shell shows at each (re)connection and `reset`, and the Inbox's count
+//! at each notice that may change it. When the active library changes the stream is
+//! dropped, the state starts over for the new library and a new stream is opened.
+
+use std::future::Future;
+use std::pin::pin;
+use std::sync::{Arc, Mutex};
+use std::task::Poll;
+
+use hoard_api::{CollectionsQuery, GridQuery, NewCollection, Place as ApiPlace, ServerEvent};
+use tokio::sync::{Notify, watch};
+
+use crate::api::{ApiClient, ClientError, GridPlace};
+use crate::events::{Connection, EventStream, Subscription, Update};
+use crate::kept::Kept;
+use crate::libraries::{Active, Shared};
+use crate::listener::{ListenerError, Listeners};
+use crate::runtime::{Core, Task};
+
+mod records;
+
+use records::checked_name;
+pub use records::{
+    Abilities, ConnectionEnd, LastShown, MakeCollectionError, NameProblem, Place, ShellCollection,
+    ShellCollectionKind, ShellConnection, ShellError, ShellState,
+};
+
+/// The most collections one request asks for.
+const PAGE: u32 = 500;
+
+/// Told the state when it is first watched and after each change. Called on a core
+/// thread, one call at a time, never with a lock of the view-model held. A state may be
+/// skipped when changes come quickly, but an older one never follows a newer.
+#[uniffi::export(foreign)]
+pub trait ShellListener: Send + Sync {
+    fn on_change(&self, state: ShellState) -> Result<(), ListenerError>;
+}
+
+struct Data {
+    view: ShellState,
+    /// Counts the changes of `view`, from 1.
+    version: u64,
+    /// Counts the times the state started over for a library, so that the answer to a
+    /// request made before is dropped.
+    generation: u64,
+}
+
+struct Inner {
+    core: Arc<Core>,
+    shared: Arc<Shared>,
+    data: Mutex<Data>,
+    listeners: Listeners<dyn ShellListener>,
+    /// Wakes the notifier.
+    wake: Notify,
+}
+
+impl Inner {
+    /// Changes the view; a change is announced.
+    fn update(&self, change: impl FnOnce(&mut ShellState)) {
+        self.update_if(None, change);
+    }
+
+    /// As `update`, but only while the state has not started over since `generation`.
+    fn update_if(&self, generation: Option<u64>, change: impl FnOnce(&mut ShellState)) {
+        let mut data = self.data.lock().expect("shell lock");
+        if generation.is_some_and(|generation| generation != data.generation) {
+            return;
+        }
+        let before = data.view.clone();
+        change(&mut data.view);
+        if data.view != before {
+            data.version += 1;
+            drop(data);
+            self.wake.notify_one();
+        }
+    }
+
+    fn state(&self) -> ShellState {
+        self.data.lock().expect("shell lock").view.clone()
+    }
+
+    fn generation(&self) -> u64 {
+        self.data.lock().expect("shell lock").generation
+    }
+
+    /// Tells the listeners, one call at a time, for as long as the model lives.
+    async fn announce(self: Arc<Self>) {
+        loop {
+            self.wake.notified().await;
+            let (version, view) = {
+                let data = self.data.lock().expect("shell lock");
+                (data.version, data.view.clone())
+            };
+            self.listeners
+                .notify(version, |listener| listener.on_change(view.clone()));
+        }
+    }
+
+    /// Starts the state over for `active`: its names, the rest unknown.
+    fn start_over(&self, active: Option<&Active>) {
+        let mut view =
+            ShellState::unread(active.map(|a| (a.id.clone(), a.name.clone(), a.user_name.clone())));
+        if active.is_some_and(|a| a.client.is_none()) {
+            // No token is kept, so the library cannot be reached: as a revoked device.
+            view.connection = ShellConnection::Ended {
+                reason: ConnectionEnd::DeviceRevoked,
+            };
+        }
+        let mut data = self.data.lock().expect("shell lock");
+        data.generation += 1;
+        if data.view != view {
+            data.view = view;
+            data.version += 1;
+            drop(data);
+            self.wake.notify_one();
+        }
+    }
+
+    /// Reads what a (re)connection or `reset` may have missed. A fetch that fails keeps
+    /// what was known.
+    async fn reload(&self, client: &ApiClient) {
+        if let Ok(info) = client.server_info().await {
+            self.update(|view| view.name = info.library_name);
+        }
+        if let Ok(me) = client.me().await {
+            self.update(|view| {
+                view.user_name = me.user.name;
+                view.role = Some(me.user.role.into());
+                view.abilities = Abilities::of(&me.capabilities);
+            });
+        }
+        self.read_inbox(client).await;
+        if let Ok(collections) = top_level_collections(client).await {
+            self.update(|view| view.collections = Some(collections));
+        }
+    }
+
+    async fn read_inbox(&self, client: &ApiClient) {
+        let query = GridQuery {
+            offset: 0,
+            limit: 1,
+            sort: None,
+            until: None,
+        };
+        if let Ok(range) = client.grid(GridPlace::Inbox, query).await {
+            self.update(|view| view.inbox_count = Some(range.total));
+        }
+    }
+}
+
+/// Every top-level collection, in their order, a page at a time on one snapshot.
+async fn top_level_collections(client: &ApiClient) -> Result<Vec<ShellCollection>, ClientError> {
+    let mut all = Vec::new();
+    let mut until = None;
+    loop {
+        let range = client
+            .collections(CollectionsQuery {
+                parent: None,
+                offset: all.len() as u32,
+                limit: PAGE,
+                until,
+            })
+            .await?;
+        until = range.until;
+        let got = range.collections.len();
+        all.extend(range.collections.into_iter().map(|c| ShellCollection {
+            id: c.id.0,
+            name: c.name,
+            kind: c.kind.into(),
+        }));
+        if got == 0 || all.len() as u64 >= range.total {
+            return Ok(all);
+        }
+    }
+}
+
+/// What the stream's task still has to read.
+#[derive(Default)]
+struct Todo {
+    reload: bool,
+    inbox: bool,
+}
+
+impl Todo {
+    fn any(&self) -> bool {
+        self.reload || self.inbox
+    }
+}
+
+/// The next update if one is ready; `None` if it would wait.
+async fn ready(updates: &mut Subscription) -> Option<Option<Update>> {
+    let mut next = pin!(updates.next());
+    std::future::poll_fn(|cx| match next.as_mut().poll(cx) {
+        Poll::Ready(update) => Poll::Ready(Some(update)),
+        Poll::Pending => Poll::Ready(None),
+    })
+    .await
+}
+
+/// Holds `client`'s event stream and keeps the state read, until dropped. Every update
+/// that is ready is taken before anything is read, so that a burst of notices costs one
+/// read in flight and one after it.
+async fn session(inner: Arc<Inner>, client: ApiClient) {
+    let stream = EventStream::start(&inner.core, client.clone());
+    let mut updates = stream.subscribe();
+    let mut todo = Todo::default();
+    loop {
+        let next = if todo.any() {
+            ready(&mut updates).await
+        } else {
+            Some(updates.next().await)
+        };
+        match next {
+            // The stream ended, for good: what is known stays as it is.
+            Some(None) => break,
+            Some(Some(Update::Connection(connection))) => {
+                let connected = connection == Connection::Connected;
+                inner.update(|view| view.connection = connection.into());
+                todo.reload |= connected;
+            }
+            Some(Some(Update::Event(ServerEvent::Reset))) => todo.reload = true,
+            Some(Some(Update::Event(ServerEvent::ItemsChanged { places, .. }))) => {
+                todo.inbox |= places
+                    .iter()
+                    .any(|place| matches!(place, ApiPlace::Inbox | ApiPlace::Unknown));
+            }
+            Some(Some(Update::Event(_))) => {}
+            None => {
+                // Nothing more is waiting, and something is to be read.
+                if todo.reload {
+                    todo = Todo::default();
+                    inner.reload(&client).await;
+                } else {
+                    todo.inbox = false;
+                    inner.read_inbox(&client).await;
+                }
+            }
+        }
+    }
+    drop(stream);
+    std::future::pending::<()>().await;
+}
+
+/// What the follower woke for.
+enum Woke {
+    /// Which library is active changed, or the model's watching did.
+    Changed,
+    /// The core is going.
+    Gone,
+}
+
+/// The model's task: follows the active library for as long as the model lives, and
+/// while a listener watches runs a session for it.
+async fn follow(
+    inner: Arc<Inner>,
+    mut active_changes: watch::Receiver<Option<(String, i64)>>,
+    mut watching: watch::Receiver<bool>,
+) {
+    let mut library: Option<Option<(String, i64)>> = None;
+    loop {
+        active_changes.borrow_and_update();
+        let watched = *watching.borrow_and_update();
+        let active = inner.shared.active();
+        let key = active.as_ref().map(|a| (a.id.clone(), a.device_id));
+        if library.as_ref() != Some(&key) {
+            inner.start_over(active.as_ref());
+            library = Some(key);
+        } else if active.is_some() {
+            // The stream was closed or is to be opened: the connection is to be read.
+            inner.update(|view| {
+                if view.connection != ShellConnection::NoLibrary {
+                    view.connection = ShellConnection::Connecting;
+                }
+            });
+        }
+        let client = active.and_then(|a| a.client).filter(|_| watched);
+        let woke = {
+            let mut changed = pin!(active_changes.changed());
+            let mut toggled = pin!(watching.changed());
+            let mut running = pin!(async {
+                match client {
+                    Some(client) => session(inner.clone(), client).await,
+                    None => std::future::pending().await,
+                }
+            });
+            // Without tokio's select, which the Android build does not have.
+            std::future::poll_fn(|cx| {
+                if let Poll::Ready(result) = changed.as_mut().poll(cx) {
+                    return Poll::Ready(result.map_or(Woke::Gone, |()| Woke::Changed));
+                }
+                if let Poll::Ready(result) = toggled.as_mut().poll(cx) {
+                    return Poll::Ready(result.map_or(Woke::Gone, |()| Woke::Changed));
+                }
+                // The session never ends: it waits for what it is dropped by.
+                let _ = running.as_mut().poll(cx);
+                Poll::Pending
+            })
+            .await
+        };
+        if matches!(woke, Woke::Gone) {
+            return;
+        }
+    }
+}
+
+/// The shell view-model.
+#[derive(uniffi::Object)]
+pub struct ShellModel {
+    // Stop the tasks when the model is dropped, before the runtime goes.
+    _announcer: Task,
+    _follower: Task,
+    inner: Arc<Inner>,
+    /// Whether a listener watches. Held across a listener being added or removed, so
+    /// that the switch and the listeners agree.
+    watching: Mutex<watch::Sender<bool>>,
+}
+
+impl ShellModel {
+    pub(crate) fn new(core: Arc<Core>, shared: Arc<Shared>) -> Arc<ShellModel> {
+        let active = shared.active();
+        let view = ShellState::unread(
+            active
+                .as_ref()
+                .map(|a| (a.id.clone(), a.name.clone(), a.user_name.clone())),
+        );
+        let changes = shared.watch_active();
+        let inner = Arc::new(Inner {
+            core: core.clone(),
+            shared,
+            data: Mutex::new(Data {
+                view,
+                version: 1,
+                generation: 0,
+            }),
+            listeners: Listeners::default(),
+            wake: Notify::new(),
+        });
+        let (watching, watched) = watch::channel(false);
+        let announcer = core.spawn(inner.clone().announce());
+        let follower = core.spawn(follow(inner.clone(), changes, watched));
+        Arc::new(ShellModel {
+            _announcer: announcer,
+            _follower: follower,
+            inner,
+            watching: Mutex::new(watching),
+        })
+    }
+
+    fn kept(&self) -> &Kept {
+        &self.inner.shared.kept
+    }
+}
+
+#[uniffi::export]
+impl ShellModel {
+    pub fn state(&self) -> ShellState {
+        self.inner.state()
+    }
+
+    /// Calls `listener` with the current state, then with each change. The first
+    /// listener starts the watching: the active library's event stream is opened and
+    /// what the shell shows is read. The id stops it.
+    pub fn watch(&self, listener: Arc<dyn ShellListener>) -> u64 {
+        let watching = self.watching.lock().expect("shell lock");
+        let id = self.inner.listeners.add(listener);
+        self.inner.wake.notify_one();
+        watching.send_if_modified(|on| !std::mem::replace(on, true));
+        id
+    }
+
+    /// The last listener to go closes the event stream.
+    pub fn unwatch(&self, id: u64) {
+        let watching = self.watching.lock().expect("shell lock");
+        self.inner.listeners.remove(id);
+        if self.inner.listeners.is_empty() {
+            watching.send_if_modified(|on| std::mem::replace(on, false));
+        }
+    }
+
+    /// Makes a regular collection, in `parent` or at the top level. The name is checked
+    /// as the server checks it, before anything is sent. A top-level collection made is
+    /// in the state, at the end, before this answers.
+    pub async fn make_collection(
+        &self,
+        name: String,
+        parent: Option<i64>,
+    ) -> Result<ShellCollection, MakeCollectionError> {
+        let name =
+            checked_name(&name).map_err(|problem| MakeCollectionError::InvalidName { problem })?;
+        let inner = self.inner.clone();
+        self.inner
+            .core
+            .run(async move {
+                let generation = inner.generation();
+                let client = inner
+                    .shared
+                    .active()
+                    .and_then(|a| a.client)
+                    .ok_or(MakeCollectionError::NoLibrary)?;
+                let made = client
+                    .make_collection(NewCollection {
+                        name,
+                        parent: parent.map(hoard_api::CollectionId),
+                        smart: None,
+                    })
+                    .await?;
+                let made = ShellCollection {
+                    id: made.id.0,
+                    name: made.name,
+                    kind: made.kind.into(),
+                };
+                if parent.is_none() {
+                    inner.update_if(Some(generation), |view| {
+                        if let Some(list) = &mut view.collections
+                            && !list.iter().any(|c| c.id == made.id)
+                        {
+                            list.push(made.clone());
+                        }
+                    });
+                    // The server's order and anything else that changed, if it answers.
+                    if let Ok(list) = top_level_collections(&client).await {
+                        inner.update_if(Some(generation), |view| view.collections = Some(list));
+                    }
+                }
+                Ok::<_, MakeCollectionError>(made)
+            })
+            .await?
+    }
+
+    /// The place and position last kept for the active library.
+    pub fn last_shown(&self) -> Option<LastShown> {
+        self.kept().last_shown(&self.inner.shared.active_id()?)
+    }
+
+    /// Keeps `place` and `position` for the active library, and saves at once. The app
+    /// calls it when it wants the place kept, not on every scroll.
+    pub fn keep_last_shown(&self, place: Place, position: u64) -> Result<(), ShellError> {
+        let library = self.inner.shared.active_id().ok_or(ShellError::NoLibrary)?;
+        self.kept()
+            .keep_last_shown(&library, LastShown { place, position })
+            .map_err(|error| ShellError::Failed {
+                detail: format!("what the device keeps could not be saved: {error}"),
+            })
+    }
+}

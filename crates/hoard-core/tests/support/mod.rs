@@ -25,6 +25,8 @@ pub struct Harness {
     pub socket: PathBuf,
     pub port: u16,
     pub state: hoard_server::api::AppState,
+    library: PathBuf,
+    local_only: bool,
     stop: Option<oneshot::Sender<()>>,
     task: Option<JoinHandle<std::io::Result<()>>>,
     // Last, so the directory outlives the server.
@@ -44,34 +46,33 @@ impl Harness {
 
     async fn start_with(local_only: bool, port: u16) -> Harness {
         let scratch = Scratch::new();
-        let server = Server::open(&ServeOptions {
-            library: scratch.path().join("library"),
-            socket: None,
-            local_only,
-            port,
-        })
-        .await
-        .expect("the server starts on a fresh library");
-        let socket = server.socket().to_owned();
-        let state = server.state();
-        let port = state.sharing.port();
-        // As `TestServer::sharing` does: a link's `at` then reaches the listener
-        // whatever routes the machine has.
-        state
-            .sharing
-            .fix_addresses(vec![format!("http://127.0.0.1:{port}")]);
-        let (stop, stopped) = oneshot::channel();
-        let task = tokio::spawn(server.run(async {
-            let _ = stopped.await;
-        }));
+        let library = scratch.path().join("library");
+        let running = launch(&library, local_only, port).await;
         Harness {
-            socket,
-            port,
-            state,
-            stop: Some(stop),
-            task: Some(task),
+            socket: running.socket,
+            port: running.port,
+            state: running.state,
+            library,
+            local_only,
+            stop: Some(running.stop),
+            task: Some(running.task),
             _scratch: scratch,
         }
+    }
+
+    /// Stops the server and leaves it stopped, to start again with [`Harness::resume`].
+    pub async fn pause(&mut self) {
+        self.stop.take().unwrap().send(()).unwrap();
+        self.task.take().unwrap().await.unwrap().unwrap();
+    }
+
+    /// Starts the server again after [`Harness::pause`].
+    pub async fn resume(&mut self) {
+        let running = launch(&self.library, self.local_only, self.port).await;
+        self.socket = running.socket;
+        self.state = running.state;
+        self.stop = Some(running.stop);
+        self.task = Some(running.task);
     }
 
     pub fn base(&self) -> String {
@@ -117,9 +118,64 @@ impl Harness {
             .expect("an item is added")
     }
 
+    /// Adds an item as [`Harness::add_item`] does, and announces it on the event stream
+    /// as the server will when an upload makes one: the harness writes the database
+    /// directly, which announces nothing.
+    pub async fn add_item_announced(&self) -> ItemId {
+        let id = self.add_item().await;
+        self.state
+            .events
+            .items_changed(hoard_server::events::ItemsChange {
+                items: vec![id],
+                places: vec![hoard_api::Place::All, hoard_api::Place::Inbox],
+                device: None,
+                hidden: false,
+            });
+        id
+    }
+
     pub async fn stop(mut self) {
         self.stop.take().unwrap().send(()).unwrap();
         self.task.take().unwrap().await.unwrap().unwrap();
+    }
+}
+
+struct Running {
+    socket: PathBuf,
+    port: u16,
+    state: hoard_server::api::AppState,
+    stop: oneshot::Sender<()>,
+    task: JoinHandle<std::io::Result<()>>,
+}
+
+/// Opens the server on `library` and runs it on the test's runtime.
+async fn launch(library: &std::path::Path, local_only: bool, port: u16) -> Running {
+    let server = Server::open(&ServeOptions {
+        library: library.to_owned(),
+        socket: None,
+        local_only,
+        port,
+    })
+    .await
+    .expect("the server starts on a fresh library");
+    let socket = server.socket().to_owned();
+    let state = server.state();
+    let port = state.sharing.port();
+    // As `TestServer::sharing` does: a link's `at` then reaches the listener
+    // whatever routes the machine has.
+    state
+        .sharing
+        .fix_addresses(vec![format!("http://127.0.0.1:{port}")]);
+    let (stop, stopped) = oneshot::channel();
+    let task = tokio::spawn(server.run(async {
+        let _ = stopped.await;
+    }));
+    Running {
+        socket,
+        port,
+        state,
+        stop,
+        task,
     }
 }
 
@@ -128,5 +184,88 @@ impl Drop for Harness {
         if let Some(task) = &self.task {
             task.abort();
         }
+    }
+}
+
+/// The bundled client, as the desktop makes it, that counts the event streams open and
+/// keeps the requests it sent, each as `METHOD path`.
+pub struct Counting {
+    inner: ReqwestHttpClient,
+    pub open: Arc<std::sync::atomic::AtomicUsize>,
+    pub requests: Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl Counting {
+    pub fn new(socket: &std::path::Path) -> Counting {
+        Counting {
+            inner: ReqwestHttpClient::unix_socket(socket),
+            open: Arc::default(),
+            requests: Arc::default(),
+        }
+    }
+}
+
+/// How many of `requests` are `what`.
+pub fn count(requests: &std::sync::Mutex<Vec<String>>, what: &str) -> usize {
+    requests
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|r| *r == what)
+        .count()
+}
+
+#[async_trait::async_trait]
+impl HttpClient for Counting {
+    async fn send(
+        &self,
+        request: hoard_core::http::HttpRequest,
+        timeout: std::time::Duration,
+    ) -> Result<hoard_core::http::HttpResponse, hoard_core::http::HttpError> {
+        let path = request.url.split('?').next().unwrap_or("");
+        let path = path.find("/api").map_or(path, |at| &path[at..]);
+        self.requests
+            .lock()
+            .unwrap()
+            .push(format!("{:?} {path}", request.method).to_uppercase());
+        self.inner.send(request, timeout).await
+    }
+
+    async fn open(
+        &self,
+        request: hoard_core::http::HttpRequest,
+        timeouts: hoard_core::http::StreamTimeouts,
+    ) -> Result<hoard_core::http::OpenResponse, hoard_core::http::HttpError> {
+        let opened = self.inner.open(request, timeouts).await?;
+        self.open.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(hoard_core::http::OpenResponse {
+            head: opened.head,
+            body: Arc::new(CountedBody {
+                body: opened.body,
+                open: self.open.clone(),
+                released: std::sync::atomic::AtomicBool::new(false),
+            }),
+        })
+    }
+}
+
+struct CountedBody {
+    body: Arc<dyn hoard_core::http::ResponseBody>,
+    open: Arc<std::sync::atomic::AtomicUsize>,
+    released: std::sync::atomic::AtomicBool,
+}
+
+#[async_trait::async_trait]
+impl hoard_core::http::ResponseBody for CountedBody {
+    async fn next_chunk(&self) -> Result<Option<Vec<u8>>, hoard_core::http::HttpError> {
+        self.body.next_chunk().await
+    }
+
+    fn release(&self) {
+        use std::sync::atomic::Ordering;
+        if !self.released.swap(true, Ordering::SeqCst) {
+            self.open.fetch_sub(1, Ordering::SeqCst);
+        }
+        self.body.release();
     }
 }

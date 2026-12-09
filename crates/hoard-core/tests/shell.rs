@@ -1,0 +1,660 @@
+//! The shell view-model, against a real `hoard-server`.
+
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use hoard_api::{
+    CollectionId, ErrorCode, InviteRequest, ItemStateChange, NewCollection, Role, SmartQuery,
+};
+use hoard_core::api::{ApiClient, ClientError, GridPlace};
+use hoard_core::libraries::{BUNDLED_ID, HoardCore, LibraryRole};
+use hoard_core::listener::ListenerError;
+use hoard_core::secrets::MemorySecretStore;
+use hoard_core::shell::{
+    Abilities, ConnectionEnd, LastShown, MakeCollectionError, NameProblem, Place, ShellCollection,
+    ShellCollectionKind, ShellConnection, ShellError, ShellListener, ShellModel, ShellState,
+};
+
+mod support;
+use support::scratch::Scratch;
+use support::{Counting, Harness, count};
+
+#[derive(Default)]
+struct Recorder {
+    states: Mutex<Vec<ShellState>>,
+}
+
+impl Recorder {
+    fn last(&self) -> Option<ShellState> {
+        self.states.lock().unwrap().last().cloned()
+    }
+
+    /// Waits up to `within` until the last state told satisfies `ok`.
+    async fn until(
+        &self,
+        what: &str,
+        within: Duration,
+        ok: impl Fn(&ShellState) -> bool,
+    ) -> ShellState {
+        let deadline = tokio::time::Instant::now() + within;
+        loop {
+            if let Some(state) = self.last().filter(&ok) {
+                return state;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "no state with {what}; the last was {:?}",
+                self.last()
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+}
+
+impl ShellListener for Recorder {
+    fn on_change(&self, state: ShellState) -> Result<(), ListenerError> {
+        self.states.lock().unwrap().push(state);
+        Ok(())
+    }
+}
+
+const SOON: Duration = Duration::from_secs(5);
+const QUICKLY: Duration = Duration::from_secs(1);
+
+fn connected(state: &ShellState) -> bool {
+    state.connection == ShellConnection::Connected
+        && state.role.is_some()
+        && state.inbox_count.is_some()
+        && state.collections.is_some()
+}
+
+struct Desktop {
+    core: Arc<HoardCore>,
+    shell: Arc<ShellModel>,
+    open: Arc<std::sync::atomic::AtomicUsize>,
+    requests: Arc<Mutex<Vec<String>>>,
+    secrets: Arc<MemorySecretStore>,
+    dir: Scratch,
+}
+
+/// A core with `harness` as its bundled library; made off the runtime's threads, since
+/// it reads the server before it returns.
+async fn desktop(harness: &Harness) -> Desktop {
+    let dir = Scratch::new();
+    let secrets = Arc::new(MemorySecretStore::new());
+    let tap = Counting::new(&harness.socket);
+    let (open, requests) = (tap.open.clone(), tap.requests.clone());
+    let core = core_in(&dir, harness, &secrets, Some(tap)).await;
+    Desktop {
+        shell: core.shell(),
+        core,
+        open,
+        requests,
+        secrets,
+        dir,
+    }
+}
+
+async fn core_in(
+    dir: &Scratch,
+    harness: &Harness,
+    secrets: &Arc<MemorySecretStore>,
+    bundled: Option<Counting>,
+) -> Arc<HoardCore> {
+    let (store, tcp, secrets) = (dir.path().join("device"), harness.tcp(), secrets.clone());
+    tokio::task::spawn_blocking(move || {
+        HoardCore::new(
+            tcp,
+            secrets,
+            store.to_string_lossy().into_owned(),
+            bundled.map(|tap| Arc::new(tap) as _),
+        )
+        .expect("a core starts")
+    })
+    .await
+    .unwrap()
+}
+
+/// A core with no bundled library, paired as a new user with `role`.
+async fn paired(harness: &Harness, name: &str, role: Role) -> (Desktop, String) {
+    let dir = Scratch::new();
+    let secrets = Arc::new(MemorySecretStore::new());
+    let core = core_in(&dir, harness, &secrets, None).await;
+    let link = harness
+        .owner()
+        .invite(InviteRequest {
+            name: name.into(),
+            role,
+        })
+        .await
+        .unwrap()
+        .link;
+    let library = core.pair(link, "Phone".into()).await.unwrap();
+    (
+        Desktop {
+            shell: core.shell(),
+            core,
+            open: Arc::default(),
+            requests: Arc::default(),
+            secrets,
+            dir,
+        },
+        library.id,
+    )
+}
+
+async fn make(owner: &ApiClient, name: &str, parent: Option<i64>) -> i64 {
+    owner
+        .make_collection(NewCollection {
+            name: name.into(),
+            parent: parent.map(CollectionId),
+            smart: None,
+        })
+        .await
+        .unwrap()
+        .id
+        .0
+}
+
+async fn inbox_total(owner: &ApiClient) -> u64 {
+    owner
+        .grid(
+            GridPlace::Inbox,
+            hoard_api::GridQuery {
+                offset: 0,
+                limit: 1,
+                sort: None,
+                until: None,
+            },
+        )
+        .await
+        .unwrap()
+        .total
+}
+
+#[tokio::test]
+async fn watching_gives_the_library_the_user_the_inbox_and_the_collections() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    harness.add_item().await;
+    harness.add_item().await;
+    let hands = make(&owner, "Hands", None).await;
+    make(&owner, "Inner", Some(hands)).await;
+    let smart = owner
+        .make_collection(NewCollection {
+            name: "Cats".into(),
+            parent: None,
+            smart: Some(SmartQuery {
+                query: String::new(),
+                sort: None,
+            }),
+        })
+        .await
+        .unwrap()
+        .id
+        .0;
+    let desktop = desktop(&harness).await;
+
+    // Before anything watches: the entry's names, the rest unknown.
+    let before = desktop.shell.state();
+    assert_eq!(before.library.as_deref(), Some(BUNDLED_ID));
+    assert_eq!(before.role, None);
+    assert_eq!(before.connection, ShellConnection::Connecting);
+
+    let recorder = Arc::new(Recorder::default());
+    desktop.shell.watch(recorder.clone());
+    let state = recorder.until("everything read", SOON, connected).await;
+    assert_eq!(state.name, owner.server_info().await.unwrap().library_name);
+    assert_eq!(state.user_name, owner.me().await.unwrap().user.name);
+    assert_eq!(state.role, Some(LibraryRole::Admin));
+    assert_eq!(
+        state.abilities,
+        Abilities {
+            add: true,
+            make_collection: true,
+            see_trash: true,
+            administer: true
+        }
+    );
+    assert_eq!(state.inbox_count, Some(2));
+    assert_eq!(
+        state.collections,
+        Some(vec![
+            ShellCollection {
+                id: hands,
+                name: "Hands".into(),
+                kind: ShellCollectionKind::Regular
+            },
+            ShellCollection {
+                id: smart,
+                name: "Cats".into(),
+                kind: ShellCollectionKind::Smart
+            },
+        ])
+    );
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_viewer_has_no_abilities_and_cannot_make_a_collection() {
+    let harness = Harness::start().await;
+    let (viewer, _) = paired(&harness, "Ada", Role::Viewer).await;
+    let recorder = Arc::new(Recorder::default());
+    viewer.shell.watch(recorder.clone());
+    let state = recorder.until("read", SOON, connected).await;
+    assert_eq!(state.user_name, "Ada");
+    assert_eq!(state.role, Some(LibraryRole::Viewer));
+    assert_eq!(
+        state.abilities,
+        Abilities {
+            add: false,
+            make_collection: false,
+            see_trash: false,
+            administer: false
+        }
+    );
+    assert_eq!(
+        viewer.shell.make_collection("Hands".into(), None).await,
+        Err(MakeCollectionError::NotAllowed)
+    );
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn the_inbox_count_follows_the_server_without_a_reload() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let desktop = desktop(&harness).await;
+    let recorder = Arc::new(Recorder::default());
+    desktop.shell.watch(recorder.clone());
+    recorder
+        .until("an empty Inbox", SOON, |s| {
+            connected(s) && s.inbox_count == Some(0)
+        })
+        .await;
+    let reloads = count(&desktop.requests, "GET /API/ME");
+
+    let first = harness.add_item_announced().await;
+    recorder
+        .until("one in the Inbox", QUICKLY, |s| s.inbox_count == Some(1))
+        .await;
+    owner
+        .change_item(
+            first,
+            ItemStateChange {
+                inbox: Some(false),
+                ..ItemStateChange::default()
+            },
+        )
+        .await
+        .unwrap();
+    recorder
+        .until("none in the Inbox", QUICKLY, |s| s.inbox_count == Some(0))
+        .await;
+
+    // A burst ends with the right count, and costs fewer reads than notices.
+    let before = count(&desktop.requests, "GET /API/PLACES/INBOX/ITEMS");
+    let mut ids = Vec::new();
+    for _ in 0..30 {
+        ids.push(harness.add_item().await);
+    }
+    for id in ids {
+        harness
+            .state
+            .events
+            .items_changed(hoard_server::events::ItemsChange {
+                items: vec![id],
+                places: vec![hoard_api::Place::All, hoard_api::Place::Inbox],
+                device: None,
+                hidden: false,
+            });
+    }
+    recorder
+        .until("thirty in the Inbox", SOON, |s| s.inbox_count == Some(30))
+        .await;
+    assert_eq!(inbox_total(&owner).await, 30);
+    let reads = count(&desktop.requests, "GET /API/PLACES/INBOX/ITEMS") - before;
+    assert!(reads <= 4, "{reads} reads for 30 notices");
+    assert_eq!(
+        count(&desktop.requests, "GET /API/ME"),
+        reloads,
+        "no reload"
+    );
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_collection_is_made_and_listed_before_the_answer() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let desktop = desktop(&harness).await;
+    let recorder = Arc::new(Recorder::default());
+    desktop.shell.watch(recorder.clone());
+    recorder.until("read", SOON, connected).await;
+    let before = desktop.shell.state().collections.unwrap();
+
+    let hands = desktop
+        .shell
+        .make_collection("  Hands ".into(), None)
+        .await
+        .unwrap();
+    assert_eq!(hands.name, "Hands");
+    assert_eq!(hands.kind, ShellCollectionKind::Regular);
+    let listed = desktop.shell.state().collections.unwrap();
+    assert_eq!(listed.last(), Some(&hands));
+    assert_eq!(listed.len(), before.len() + 1);
+
+    let inner = desktop
+        .shell
+        .make_collection("Inner".into(), Some(hands.id))
+        .await
+        .unwrap();
+    assert_eq!(inner.name, "Inner");
+    assert_eq!(desktop.shell.state().collections.unwrap(), listed);
+
+    assert_eq!(
+        desktop.shell.make_collection("hands".into(), None).await,
+        Err(MakeCollectionError::NameTaken)
+    );
+    assert_eq!(
+        desktop
+            .shell
+            .make_collection("Inner".into(), Some(hands.id))
+            .await,
+        Err(MakeCollectionError::NameTaken)
+    );
+    assert_eq!(
+        desktop
+            .shell
+            .make_collection("Lost".into(), Some(99_999))
+            .await,
+        Err(MakeCollectionError::ParentGone)
+    );
+
+    // Names the core refuses, sent to no server, and refused by the server too.
+    let posts = count(&desktop.requests, "POST /API/COLLECTIONS");
+    let long = "x".repeat(129);
+    for (name, problem) in [
+        ("", NameProblem::Empty),
+        ("   ", NameProblem::Empty),
+        (long.as_str(), NameProblem::TooLong),
+        ("tab\there", NameProblem::ControlCharacter),
+        ("a/b", NameProblem::Slash),
+    ] {
+        assert_eq!(
+            desktop.shell.make_collection(name.into(), None).await,
+            Err(MakeCollectionError::InvalidName { problem }),
+            "{name:?}"
+        );
+        match owner
+            .make_collection(NewCollection {
+                name: name.into(),
+                parent: None,
+                smart: None,
+            })
+            .await
+        {
+            Err(ClientError::Refused {
+                code: ErrorCode::InvalidRequest,
+                ..
+            }) => {}
+            other => panic!("the server took {name:?}: {other:?}"),
+        }
+    }
+    assert_eq!(count(&desktop.requests, "POST /API/COLLECTIONS"), posts,);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn switching_follows_the_library_and_closes_the_first_ones_stream() {
+    let first = Harness::local_only(0).await;
+    first.add_item().await;
+    let second = Harness::start().await;
+    for _ in 0..3 {
+        second.add_item().await;
+    }
+    let desktop = desktop(&first).await;
+    let recorder = Arc::new(Recorder::default());
+    desktop.shell.watch(recorder.clone());
+    recorder
+        .until("the bundled library", SOON, |s| {
+            connected(s) && s.inbox_count == Some(1)
+        })
+        .await;
+    assert_eq!(desktop.open.load(Ordering::SeqCst), 1);
+
+    let link = second.owner().device_code().await.unwrap().link;
+    let library = desktop.core.pair(link, "Phone".into()).await.unwrap();
+    let state = recorder
+        .until("the paired library", SOON, |s| {
+            connected(s) && s.library.as_deref() == Some(library.id.as_str())
+        })
+        .await;
+    assert_eq!(state.inbox_count, Some(3));
+    assert_eq!(state.name, library.name);
+    assert_eq!(state.user_name, library.user_name);
+    tokio::time::timeout(QUICKLY, async {
+        while desktop.open.load(Ordering::SeqCst) != 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the first library's stream is still open");
+
+    desktop.core.switch(BUNDLED_ID.into()).unwrap();
+    let state = recorder
+        .until("the bundled library again", SOON, |s| {
+            connected(s) && s.library.as_deref() == Some(BUNDLED_ID)
+        })
+        .await;
+    assert_eq!(state.inbox_count, Some(1));
+    assert_eq!(desktop.open.load(Ordering::SeqCst), 1);
+
+    // Forgetting the active library moves the shell to the next one.
+    desktop.core.switch(library.id.clone()).unwrap();
+    recorder
+        .until("the paired library", SOON, |s| {
+            connected(s) && s.library.as_deref() == Some(library.id.as_str())
+        })
+        .await;
+    desktop.core.forget(library.id).await.unwrap();
+    recorder
+        .until("the bundled library", SOON, |s| {
+            connected(s) && s.library.as_deref() == Some(BUNDLED_ID)
+        })
+        .await;
+    first.stop().await;
+    second.stop().await;
+}
+
+#[tokio::test]
+async fn forgetting_the_last_library_leaves_the_shell_with_none() {
+    let harness = Harness::start().await;
+    let (desktop, id) = paired(&harness, "Ada", Role::Viewer).await;
+    let recorder = Arc::new(Recorder::default());
+    desktop.shell.watch(recorder.clone());
+    recorder.until("read", SOON, connected).await;
+    assert_eq!(desktop.shell.keep_last_shown(Place::Inbox, 4), Ok(()));
+
+    desktop.core.forget(id).await.unwrap();
+    let state = recorder
+        .until("no library", SOON, |s| s.library.is_none())
+        .await;
+    assert_eq!(
+        state,
+        ShellState {
+            library: None,
+            name: String::new(),
+            user_name: String::new(),
+            role: None,
+            abilities: Abilities {
+                add: false,
+                make_collection: false,
+                see_trash: false,
+                administer: false
+            },
+            inbox_count: None,
+            collections: None,
+            connection: ShellConnection::NoLibrary,
+        }
+    );
+    assert_eq!(desktop.shell.last_shown(), None);
+    assert_eq!(
+        desktop.shell.keep_last_shown(Place::All, 0),
+        Err(ShellError::NoLibrary)
+    );
+    assert_eq!(
+        desktop.shell.make_collection("Hands".into(), None).await,
+        Err(MakeCollectionError::NoLibrary)
+    );
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_revoked_device_ends_with_its_reason() {
+    let harness = Harness::start().await;
+    let (desktop, _) = paired(&harness, "Ada", Role::Viewer).await;
+    let owner = harness.owner();
+    let ada = owner
+        .users()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|user| user.name == "Ada")
+        .unwrap();
+    for device in owner.devices_of(ada.id).await.unwrap() {
+        owner.revoke_device(ada.id, device.id).await.unwrap();
+    }
+    let recorder = Arc::new(Recorder::default());
+    desktop.shell.watch(recorder.clone());
+    let state = recorder
+        .until("the end", SOON, |s| {
+            matches!(s.connection, ShellConnection::Ended { .. })
+        })
+        .await;
+    assert_eq!(
+        state.connection,
+        ShellConnection::Ended {
+            reason: ConnectionEnd::DeviceRevoked
+        }
+    );
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_server_that_stops_gives_retrying_and_when_it_returns_the_data_is_read_again() {
+    let mut harness = Harness::local_only(0).await;
+    harness.add_item().await;
+    let desktop = desktop(&harness).await;
+    let recorder = Arc::new(Recorder::default());
+    desktop.shell.watch(recorder.clone());
+    recorder.until("read", SOON, connected).await;
+    let reads = count(&desktop.requests, "GET /API/ME");
+
+    harness.pause().await;
+    let state = recorder
+        .until("retrying", SOON, |s| {
+            matches!(s.connection, ShellConnection::Retrying { .. })
+        })
+        .await;
+    // What was known stays.
+    assert_eq!(state.inbox_count, Some(1));
+    harness.resume().await;
+    recorder
+        .until("connected again", Duration::from_secs(15), connected)
+        .await;
+    tokio::time::timeout(SOON, async {
+        while count(&desktop.requests, "GET /API/ME") == reads {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the data was not read again");
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn the_last_listener_to_unwatch_closes_the_stream() {
+    let harness = Harness::local_only(0).await;
+    let desktop = desktop(&harness).await;
+    let (one, two) = (Arc::new(Recorder::default()), Arc::new(Recorder::default()));
+    let first = desktop.shell.watch(one.clone());
+    let second = desktop.shell.watch(two.clone());
+    one.until("read", SOON, connected).await;
+    two.until("read", SOON, connected).await;
+    assert_eq!(desktop.open.load(Ordering::SeqCst), 1);
+
+    desktop.shell.unwatch(first);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(desktop.open.load(Ordering::SeqCst), 1);
+    desktop.shell.unwatch(second);
+    tokio::time::timeout(QUICKLY, async {
+        while desktop.open.load(Ordering::SeqCst) != 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the stream is still open");
+
+    // Watching again opens one again.
+    let three = Arc::new(Recorder::default());
+    desktop.shell.watch(three.clone());
+    three.until("read", SOON, connected).await;
+    assert_eq!(desktop.open.load(Ordering::SeqCst), 1);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn the_place_last_shown_is_kept_per_library_across_cores_and_forgotten_with_it() {
+    let bundled = Harness::local_only(0).await;
+    let remote = Harness::start().await;
+    let desktop = desktop(&bundled).await;
+    assert_eq!(desktop.shell.last_shown(), None);
+    desktop.shell.keep_last_shown(Place::Inbox, 5).unwrap();
+
+    let link = remote.owner().device_code().await.unwrap().link;
+    let library = desktop.core.pair(link, "Phone".into()).await.unwrap();
+    assert_eq!(desktop.shell.last_shown(), None, "another library's own");
+    desktop
+        .shell
+        .keep_last_shown(Place::Collection { id: 3 }, 9)
+        .unwrap();
+    drop(desktop.shell);
+    let (secrets, dir) = (desktop.secrets.clone(), desktop.dir);
+    drop(desktop.core);
+
+    // A new core on the same directory.
+    let core = core_in(
+        &dir,
+        &bundled,
+        &secrets,
+        Some(Counting::new(&bundled.socket)),
+    )
+    .await;
+    let shell = core.shell();
+    assert_eq!(core.state().active.as_deref(), Some(library.id.as_str()));
+    assert_eq!(
+        shell.last_shown(),
+        Some(LastShown {
+            place: Place::Collection { id: 3 },
+            position: 9
+        })
+    );
+    core.switch(BUNDLED_ID.into()).unwrap();
+    assert_eq!(
+        shell.last_shown(),
+        Some(LastShown {
+            place: Place::Inbox,
+            position: 5
+        })
+    );
+
+    // Forgotten with the library: pairing it again starts with nothing.
+    core.forget(library.id.clone()).await.unwrap();
+    let link = remote.owner().device_code().await.unwrap().link;
+    core.pair(link, "Phone".into()).await.unwrap();
+    assert_eq!(shell.last_shown(), None);
+    bundled.stop().await;
+    remote.stop().await;
+}

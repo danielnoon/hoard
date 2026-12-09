@@ -96,9 +96,15 @@ platform, and leaves rendering and navigation to each toolkit.
   to a temporary file and renamed over the old one; a file that does not parse is
   moved aside to `libraries.json.damaged` and the device starts with no libraries. A file
   of another version is moved aside the same way, so nothing is lost.
-  What the view-models keep per library is `kept.json` beside it, with the same rules
-  for writing and for a file that does not parse; the shell keeps there the place and
-  scroll position last shown (owner's choice, 2026-12-09, with `vm-shell`).
+  What the view-models keep per library is `kept.json` beside it: a version (1) and, per
+  library id, an entry whose fields all default, so that a later slice adds one without a
+  new version. The shell keeps there the place and scroll position last shown
+  (`last_shown`: a `Place` and the position of the first tile shown; owner's choice,
+  2026-12-09, with `vm-shell`). It is read when the core is made and written whole at
+  each change, to a temporary file renamed over the old one; a file that does not parse
+  or is of another version is moved aside to `kept.json.damaged` and nothing is kept.
+  Forgetting a library removes its entry; a failure to do so is not an error. Both
+  files use one private helper for the load and the write.
 - **State updates** go to the UI through listener callbacks. Kotlin wraps them as Flows;
   the GTK app receives them over channels on the main loop.
 
@@ -160,9 +166,42 @@ libraries, and the view-models that follow hang off it. The exported surface so 
   made in flight, and stops the stream; `new_code()` with nobody watching makes none
   ([auth.md](auth.md#pairing)).
 - Rust-only, `active_client()`: an `ApiClient` for the active library.
-- `shell()` is the shell view-model: one for the core's life, following the active
-  library, so an app keeps one listener across a switch (owner's choice, 2026-12-09,
-  with `vm-shell`).
+- `shell()` is the `ShellModel`: one for the core's life, following the active library,
+  so an app keeps one listener across a switch (owner's choice, 2026-12-09, with
+  `vm-shell`). Its `state()` is a `ShellState`: `library` (the active library's `id`, or
+  none), `name` (the server's library name, the entry's until read), `user_name`, `role`
+  (`None` until read), `abilities`, `inbox_count` and `collections` (the top-level ones,
+  in their manual order: `ShellCollection` with `id`, `name` and `kind`, regular, smart
+  or `Other`; each `None` until read) and `connection`. `Abilities` are four booleans,
+  all false until read: `add` (`edit_items`), `make_collection`
+  (`create_tags_and_collections`), `see_trash` (`triage`) and `administer`
+  (`administer`). `ShellConnection` is `NoLibrary`, `Connecting`, `Connected`, `Retrying
+  { next_attempt_in_ms }` or `Ended { reason }`, the reason `DeviceRevoked` (a 401) or
+  `Refused { status, detail }`: an end reaches Kotlin as a state, not as an error.
+  `watch(listener)` and `unwatch(id)` take a `ShellListener`; while at least one
+  listener watches, one task holds the active library's event stream, reads the
+  library's name, the user (`GET /api/me`), the Inbox's count and every page of the
+  top-level collections at each (re)connection and `reset`, and the Inbox's count again
+  at each `items_changed` naming the Inbox or a place this build does not know (a burst
+  of notices costs one read in flight and one after it). A read that fails keeps what
+  was known, to be tried at the next (re)connection, `reset` or notice. When the active
+  library changes (a switch, a forget, a pairing) the stream is dropped, the state
+  starts over for the new library (its entry's names, the rest unknown, `Connecting`, or
+  `NoLibrary` with none) and a new stream opens; what an older library's request
+  answers later is dropped. The last listener to go closes the stream.
+  `make_collection(name, parent)` checks the name as the server does (trimmed; not
+  empty; at most 128 characters; no control character; no `/`: `InvalidName` with a
+  `NameProblem`, sent to no server) and makes a regular collection. It answers the
+  `ShellCollection`, which a top-level one is already in the state, at the end; the
+  state then reads the top-level collections again. Failures are a
+  `MakeCollectionError`: `NoLibrary`, `InvalidName`, `NameTaken`, `ParentGone`,
+  `NotAllowed`, `NoAnswer`, `Failed`. `last_shown()` and `keep_last_shown(place,
+  position)` read and save, at once, the place and position last shown for the active
+  library; `Place` is `All`, `Inbox`, `Trash`, `Collections`, `Tags`, `Collection { id }`
+  or `Tag { id }`, and the app calls `keep_last_shown` when it wants the place kept
+  (GNOME as it closes, Android in `onStop`), not on every scroll. The collections' own
+  changes made by another device, and a changed role, are not announced yet: the shell
+  reads them again at the next (re)connection or `reset`.
 
 Every record and error a view-model exports is its own type, converted from `hoard-api`
 in Rust, and a role or kind this build does not know is `Other`.
@@ -170,8 +209,7 @@ in Rust, and a role or kind this build does not know is `Other`.
 The HTTP trait below is the one in `hoard-core`, in its module `http`. The other shapes
 are the ones the `spike-android-bindings` spike ran on the owner's phone (Pixel 11 Pro,
 Android 17, UniFFI 0.33.0, 2026-12-07), simplified: they fix the form, and the slice
-that builds each writes its exact fields and methods. What the phone did not exercise
-is listed [at the end](#not-settled-by-the-spike). How the library gets into the app is
+that builds each writes its exact fields and methods. How the library gets into the app is
 in [android.md](android.md#building-the-core-in).
 
 ### The HTTP trait
@@ -501,30 +539,18 @@ its changes and wakes one notifier task on the core's runtime, started when the 
 is made. The task reads the latest state and calls the listeners: always on a core
 thread, one call at a time, in order. The core coalesces: a listener may miss an
 intermediate state, but never sees an older one after a newer. A listener just added
-is told the current state through the same task. The event stream's
-listener below is still a sketch, for `vm-shell`.
-
-```rust
-#[uniffi::export(foreign)]
-pub trait EventListener: Send + Sync {
-    fn on_event(&self, event: ServerEvent);
-    /// The stream ended by itself, cleanly or with an error. Not called when the
-    /// subscription is cancelled.
-    fn on_end(&self, error: Option<HttpError>);
-}
-
-// On the core object. Cancelling or dropping the subscription stops the task.
-pub fn watch_events(&self, listener: Arc<dyn EventListener>) -> Arc<Subscription>;
-```
+is told the current state through the same task. The shell's
+listener of the shell is `ShellListener`, with the same shape as `LibrariesListener`
+(`on_change(state: ShellState)`); a Kotlin app wraps it as a Flow, conflating, since a
+view-model's state is sent when it changes:
 
 ```kotlin
-fun Core.events(): Flow<ServerEvent> = callbackFlow {
-    val subscription = watchEvents(object : EventListener {
-        override fun onEvent(event: ServerEvent) { trySend(event) }
-        override fun onEnd(error: HttpException?) { close(error) }
+fun ShellModel.states(): Flow<ShellState> = callbackFlow {
+    val id = watch(object : ShellListener {
+        override fun onChange(state: ShellState) { trySend(state) }
     })
-    awaitClose { subscription.cancel(); subscription.close() }
-}.buffer(Channel.UNLIMITED) // conflate() instead for a view-model's state
+    awaitClose { unwatch(id) }
+}.conflate()
 ```
 
 - A listener's methods are synchronous and are called on a core runtime thread. They
@@ -552,8 +578,7 @@ Found by compiling, 2026-12-06:
 - An error variant's field named `message` shadows `Throwable.message` in Kotlin, which
   then reads `message=...`. Hence `detail`.
 
-A Rust error named `HttpError` is the sealed class `HttpException` in Kotlin. It can
-also be passed as a value, as `on_end` does.
+A Rust error named `HttpError` is the sealed class `HttpException` in Kotlin.
 
 ### A listener that throws
 
@@ -570,12 +595,6 @@ So every listener method Kotlin implements returns `Result<(), ListenerError>`, 
 listener that returns an error, a Kotlin exception included, is dropped: the core stops
 calling it and goes on (owner's choice, 2026-12-09, with `vm-libraries`). `LibrariesTest`,
 in the app's host-JVM tests, shows it from Kotlin.
-
-### Not settled by the spike
-
-- **`on_end` carrying an error** to Kotlin: it ran only in the spike's Rust tests, and
-  there only the clean end. The Rust subscription's `Ended` carries a `ClientError`;
-  the first view-model that passes an end to Kotlin settles its shape.
 
 ## Strings
 

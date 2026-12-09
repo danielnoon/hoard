@@ -26,20 +26,140 @@ tolerant syntax tree with source spans, precise error positions, and the set of 
 expected at the cursor. Autocomplete and the chips view are built on that. An error
 carries a typed reason, and an unfinished query (a quote not closed, a key with no value
 yet) is told apart from a wrong one, because an app waits for the first and marks the
-second ([interaction.md](interaction.md#search)).
+second ([interaction.md](interaction.md#search); the rule is under [Errors](#errors)).
 
-Sort keys and field names are validated against the schema before a query runs.
+**Sorting is not part of the language** (owner's choice, 2026-12-08). A sort travels
+beside the query as its own value, in the API, in links and in a smart collection: by
+any field, ascending or descending, or random with a seed. How that value is written is
+`search-execution`'s.
+
+### Grammar
+
+```
+query   = or?                     an empty query matches everything
+or      = and ( "or" and )*
+and     = unary+                  terms side by side
+unary   = "-" unary | primary     whitespace may follow the "-"
+primary = "(" or ")" | field | tag
+tag     = WORD | STRING
+field   = KEY ":" OP? ( VALUE | STRING )      no whitespace inside
+OP      = ">" | ">=" | "<" | "<="
+```
+
+Lexical rules (owner's choices, 2026-12-08):
+
+- Whitespace (any Unicode whitespace), `(`, `)` and `"` end a word. Everything else is a
+  word character. A name containing one of them is quoted: `"saber_(fate)"`.
+- A `-` at the start of a word, or standing alone, is negation: `-cat` and `- cat` are
+  the same query ([decision 0022](../decisions/0022-whitespace-may-follow-a-negation.md)).
+  Anywhere else it belongs to the word: `sci-fi`, `2026-01`, `rating:-1`.
+- **A word with a colon is always a field.** The first `:` splits key from value; later
+  colons belong to the value (`source:https://a.b/c`). The parser knows no schema, so
+  `nier:automata` is the field `nier`; a tag with a colon is quoted.
+- Right after the colon, `>=`, `<=`, `>` or `<` is an operator and the rest of the word
+  is the value. There are no other operators. A quoted value is never an operator:
+  `title:">x"` is the text `>x`.
+- `or`, in any case, is the only reserved word. `"or"` is a tag; `or:x` is a field.
+- A string runs from `"` to the next unescaped `"`. Inside it, `\"` is a quote and `\\`
+  a backslash; a backslash before anything else stands for itself. Outside a string a
+  backslash is an ordinary character.
+- Groups and negations together nest at most 32 deep.
+
+Parentheses leave no node in the tree: they show in its shape, and a node's span covers
+the outermost parentheses around it, so a chip's text can be replaced whole. A value is
+raw text to the parser; reading it as a number, date, size or duration, and any range or
+list syntax inside it, is validation's.
+
+An empty quoted tag, `""`, is not an error. The tree keeps it, and running the query
+drops it as if it were absent: an `or` with one side absent is the other side, the
+negation of an absent term is absent, and a query of absent terms matches everything.
+Validation may point it out but never refuses the query for it
+([decision 0025](../decisions/0025-an-empty-quoted-tag-is-dropped.md)). Whether an empty quoted value (`title:""`) means "has no title" is
+`search-execution`'s.
+
+### Errors
+
+Every input gives tokens that tile it, a tree and a list of errors; nothing is
+refused. A missing operand is a `Missing` node in the tree, whose span is empty, or
+covers the parentheses around it, as in `()`. Spans and the cursor are
+byte offsets into the UTF-8 text; the core converts them for a platform that counts
+otherwise. The errors are typed codes, and their copy is in the
+[strings catalog](strings.md):
+
+| Error | Where it points |
+|---|---|
+| Unterminated string | From the `"` to the end |
+| Missing operand: after `-`, on either side of `or`, inside `()` | An empty span where the operand was expected: at the token that ended it, or at the end |
+| Missing key: `:value` | An empty span at the colon |
+| Missing value: `key:`, `key:>` | An empty span after the colon or operator |
+| Unclosed group | The `(` |
+| Unexpected `)` | The `)`, which is skipped |
+| Nested too deep | The first `(` or `-` past the limit, reported once; those past it are treated as absent and their `)` consumed silently |
+
+Each error also says whether the query is **unfinished** there rather than wrong:
+whether typing on at the end of the text could clear it. An app waits on an unfinished
+error and marks a wrong one. An unterminated string and an unclosed group are always
+unfinished. A missing operand or value is unfinished at the very end of the text
+(`cat or`, `k:`), and so is a missing operand before an `or` that ends the text, since
+it may still become a word (`or` alone may be `orange` half-typed). Every other error is
+wrong: a missing key, an unexpected `)`, nesting too deep, and a missing operand or
+value with text after it (`or cat`, `k: v`).
+
+### At the cursor
+
+What may be typed at a cursor depends only on the text before it. The answer is a set,
+drawn from: a tag, a key, an operator, a value of key *k*, `or`, `-`, `(` and `)`; with
+the text typed so far of the thing being edited (unescaped inside quotes), its span, and
+the span of the whole token at that position in the full text, which a suggestion
+replaces.
+
+- Between terms: a tag, a key, `-` and `(` while the nesting limit allows them; `or`
+  after a complete operand; `)` after a complete operand inside a group.
+- In a word: a tag or a key, and `or` while the word may still become it after a
+  complete operand.
+- Right after `key:`: an operator or a value of *key*. After an operator, or in a value:
+  a value of *key*.
+- In a quoted name: a tag; in a quoted value: a value of *key*.
+
+The set agrees with the parser: replacing what is being typed with any of its members
+adds no error from that point on, and between terms an `or` or `)` it leaves out would
+add one. Turning "a tag" or "a value of `rating`" into suggestions needs the schema and
+the library, and is the core's.
+
+### Canonical text
+
+Text is canonical when terms are joined by one space, alternatives by ` or `, negation
+is `-` touching its operand, parentheses are written only where leaving them out would
+change the tree (an `or` inside a term list or a negation, a term list inside a
+negation, and a list of the same kind inside another), and a name or value is quoted
+by these rules. A tag is quoted when it is empty, starts with `-`, is `or` in any case,
+or holds whitespace, `(`, `)`, `"` or `:`; a value when it is empty, starts with `>`,
+`<` or `=`, or holds whitespace, `(`, `)` or `"` (a leading `=` is quoted even where no
+operator precedes it, which keeps the rule independent of the operator). Inside quotes
+every `"` and `\` is escaped. A key is never quoted, so a field's key must be one the
+language can write ([data-model.md](data-model.md#fields)).
+
+A tree built in code, by the chips builder or a smart collection, reads back from its
+canonical text as the same tree when it has no missing parts, only valid keys, at least
+two terms in every list, and nests no deeper than the limit.
+
+### The line with validation
+
+The `hoard-query` crate is syntax only: lexer, parser, tree, canonical printer and the
+cursor query. It is given no schema. Before a query runs, `search-execution` validates
+it against the schema: which keys exist, which tags and aliases a name resolves to
+(without regard to case), how each value reads for its key's type, whether a comparison
+fits that type, and the vocabularies of keys such as `is` and `in`. The core's query
+editing uses the same validation for chips and suggestions.
 
 **Proposed keys:** `type`, `rating`, `added`, `created`, `title`, `text` (full-text over
 title, description and text fields), `in` (a collection), `is` (`inbox`, `sensitive`,
 `untagged`), `pages`, `duration`, `size`, plus every custom field by its key.
-**Proposed sorting:** chosen outside the query text, by any field, ascending or
-descending, plus random with a seed.
 
 The proposed keys and the [proposed built-in fields](data-model.md#fields) do not use the
 same names yet (`type` for kind, `created` for the content date, `pages` for the page
 count), and no key reaches the Trash. The fields are settled first; the keys are then
-named to agree with them.
+named to agree with them, in `search-execution`.
 
 ### Text and chips
 

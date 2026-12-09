@@ -118,8 +118,11 @@ whether it is and what it does with the merged tag's aliases and children
   `collection_items.position`), not on items: an item has a position in each collection it
   is in. A regular collection keeps who filed each item and when
   (`collection_items.added_by`, `added_at`). A smart collection's query and sort are
-  stored as the text given, unchecked, until `search-execution` defines and runs them;
-  its kind is fixed when it is made ([server.md](server.md#collections)).
+  stored as the text given; the query is checked against the library when it is given
+  and run for the collection's items and count, and the sort is unchecked until
+  `sorting`. Its kind is fixed when it is made ([server.md](server.md#collections)).
+- A smart collection's count is how many items its query matches, as the caller sees
+  them; it has none while its query has mistakes, as when a tag it names was deleted.
 - Saving a search offers both: "Smart Collection" keeps it live, "Regular Collection"
   copies the current results.
 - A collection can remember slideshow settings.

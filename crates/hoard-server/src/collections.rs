@@ -874,7 +874,7 @@ mod tests {
                 name: name.into(),
                 parent,
                 smart: Some(SmartQuery {
-                    query: "cats".into(),
+                    query: "title:cats".into(),
                     sort: None,
                 }),
             },
@@ -1109,7 +1109,7 @@ mod tests {
         let found = find(&db, smarty, SEES).unwrap().unwrap();
         assert_eq!(
             (found.kind, found.item_count, found.query.as_deref()),
-            (CollectionKind::Smart, None, Some("cats"))
+            (CollectionKind::Smart, Some(0), Some("title:cats"))
         );
         assert_eq!(found.parent, Some(regular));
         let range = children(&db, &ask(Some(smarty), 0, 10, None), SEES).unwrap();
@@ -1285,7 +1285,7 @@ mod tests {
             &mut db,
             smarty,
             &CollectionChange {
-                query: Some("dogs".into()),
+                query: Some("title:dogs".into()),
                 sort: Some(Some("title".into())),
                 ..CollectionChange::default()
             },
@@ -1294,7 +1294,7 @@ mod tests {
         let found = find(&db, smarty, SEES).unwrap().unwrap();
         assert_eq!(
             (found.query.as_deref(), found.sort.as_deref()),
-            (Some("dogs"), Some("title"))
+            (Some("title:dogs"), Some("title"))
         );
         patch(
             &mut db,
@@ -1756,7 +1756,7 @@ mod tests {
             counts,
             [
                 ("Sub", CollectionKind::Regular, Some(2)),
-                ("Smart", CollectionKind::Smart, None)
+                ("Smart", CollectionKind::Smart, Some(0))
             ]
         );
     }

@@ -151,8 +151,8 @@ two terms in every list, and nests no deeper than the limit.
 ### The line with validation
 
 The `hoard-query` crate is syntax only: lexer, parser, tree, canonical printer and the
-cursor query. It is given no schema. Before a query runs, `search-execution` validates
-it against the schema: which keys exist, which tags and aliases a name resolves to
+cursor query. It is given no schema. Before a query runs, the server validates it
+against the schema (`search::validate`, [server.md](server.md#search)): which keys exist, which tags and aliases a name resolves to
 (without regard to case), how each value reads for its key's type, whether a comparison
 fits that type, and the vocabularies of keys such as `is` and `in`. The core's query
 editing uses the same validation for chips and suggestions.
@@ -161,8 +161,9 @@ editing uses the same validation for chips and suggestions.
 ([data-model.md](data-model.md#fields)): `title`, `description`, `artist`, `source`,
 `rating`, `date`, `added`, `added_by`, `changed`, `changed_by`, `kind`, `type`, `size`,
 `width`, `height`, `duration`, `pages`; the keywords `text` (full-text over title,
-description and text fields), `in` (a collection) and `is` (`inbox`, `sensitive`,
-`untagged`); and every custom field by its key. No key reaches the Trash yet. How each
+description, artist and custom text fields), `in` (a collection) and `is` (`inbox`,
+`sensitive`, `untagged`); and every custom field by its key. Keys are compared ignoring
+case, as field keys are. No key reaches the Trash yet. How each
 reads its value is under [Values](#values).
 
 Validation runs on the server (owner's choice, 2026-12-09): a search answers its results,
@@ -187,10 +188,19 @@ The owner's choices of 2026-12-09, for `search-execution`:
   with the query, as an offset from UTC; in UTC when none is sent.
 - **Sizes** take `B`, `KB`, `MB`, `GB` and `TB`, powers of 1000, ignoring case; a bare
   number is bytes. **Durations** are `90s`, `5m`, `1h30m`, `1:30` or `1:02:03`; a bare
-  number is seconds.
+  number is seconds. Each names a span by the precision written, as a date does
+  (orchestrator's choice, approved by the owner, 2026-12-09): `10MB` is from 10,000,000
+  bytes up to 11,000,000, `1.5GB` from 1.5 GB up to 1.6 GB, `5m` from 300 seconds up to
+  360, `1:30` from 90 up to 91. An item's size, like its kind, media type, width, height
+  and duration, is its first page's default version's.
+- **Numbers** (`rating`, `width`, `height`, `pages`, custom numbers) name themselves.
+  **Yes/no** fields read `yes` and `no`; `added_by` and `changed_by` a user's name; a
+  single choice one of its choices' names; `kind` one of its kinds; all ignoring case.
+  A comparison fits only the keys with an order: dates, sizes, durations and numbers.
 - **Ranges and lists.** `a..b` is from `a` to `b`, both included, and either end may be
-  left open (`size:..10MB`); `a,b` is any of them. A text value holding a comma or `..`
-  is quoted.
+  left open (`size:..10MB`); `a,b` is any of them, and each may be a range of a key with
+  an order (`rating:1,4..`). A comparison takes neither. A text value holding a comma or
+  `..` is quoted; a quoted value is never a range or list.
 - **No value.** An empty quoted value, `key:""`, matches items with no value for the
   key; `-key:""`, those with one.
 - **`in:`** names a collection by its path from the top level, levels separated by `/`:
@@ -248,8 +258,9 @@ collection's children (`GET /api/collections?parent=`, in the collection's manua
 with the snapshot of the greatest collection ID) and its items (`GET
 /api/collections/{id}/items`, the items in that regular collection itself, in its own
 order by default); a regular collection's tile counts the items in it and in every
-collection beneath it, each once and as the caller sees them, and a smart collection's
-tile has no count until `search-execution`, which also gives it its items
+collection beneath it, each once and as the caller sees them. `search-execution` built
+the search (`GET /api/search`, [server.md](server.md#search)) and a smart collection's
+items and tile count, its query's matches as the caller sees them
 ([server.md](server.md#collections)).
 
 ## Selection and bulk operations

@@ -54,7 +54,8 @@ code in `hoard_server::db`
 
 - Every connection is in WAL mode with `synchronous` FULL, so a committed write survives
   a power cut and not only a crash (owner's choice, 2026-12-08), foreign keys on, and a
-  busy timeout of five seconds.
+  busy timeout of five seconds, and has Hoard's SQL function `hoard_fold`
+  ([Search](#search)).
 - `Database::write(f)` runs `f` with an immediate transaction on the one writer,
   commits it when `f` returns `Ok` and rolls it back when `f` returns `Err`. Writes run
   one at a time, in the order they asked.
@@ -581,7 +582,7 @@ rules of keys, types and values are in [data-model.md](data-model.md#fields).
   in one change is written through a parked fold, as the folded names are unique within
   a field.
 - Field definitions are not announced yet (issue #80). Searching and filtering by a
-  field are `search-execution`'s, sorting by one `sorting`'s.
+  field are under [Search](#search), sorting by one is `sorting`'s.
 
 ### Tags
 
@@ -613,7 +614,7 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
   it is ordered by name.
 - **Matching.** A tag implies its ancestors, computed at match time: `tags::carries_sql`
   gives the condition that an item carries a tag or any tag beneath it (a recursive
-  query over `tags.parent_id`), which `search-execution` compiles a tag term to;
+  query over `tags.parent_id`), which [a search](#search) compiles a tag term to;
   `tags::resolve` finds a tag by a name or alias. A move writes one row.
 - **A tag's items** are `items::grid::Place::Tag`: the condition is the tag's own pairs
   in `item_tags`, sorted by `added_at`. A tag's pairs are read by the primary key of
@@ -630,17 +631,18 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
 ### Collections
 
 Built by `collections`. A collection's name is unique among its siblings, compared as tag
-names are (`names::fold`; at most 128 characters); a smart collection has no children
+names are (`names::fold`; at most 128 characters), and holds no `/`, which separates the
+levels of a path in a query's `in:`; a smart collection has no children
 ([data-model.md](data-model.md#collections)).
 
 | Operation | Requires | Answers |
 |---|---|---|
 | `GET /api/collections` | `view` | A range of the top-level collections, or with `?parent={id}` of that collection's children, in their manual order, by `offset` and `limit` (1 to 500, default 100): `total`, `offset`, `until` and the `collections`, each with its kind and item count. `not_found` for a parent that is no collection; a smart one has no children, so an empty range |
 | `POST /api/collections` | `create_tags_and_collections` | 201 with the `Collection` made at the end of those at the top level, or in `parent`; with `smart` (`query`, and `sort`, default when left out) a smart one. `name_taken` for a name a sibling has; `invalid_request` for an empty, over-long or control-character name, a parent that is no collection or is smart, and a body that does not parse |
-| `GET /api/collections/{id}` | `view` | The `Collection`: name, kind, parent, path from the top level (ancestors, nearest last), item count (null for a smart one), and a smart one's query and sort |
+| `GET /api/collections/{id}` | `view` | The `Collection`: name, kind, parent, path from the top level (ancestors, nearest last), item count, and a smart one's query and sort |
 | `PATCH /api/collections/{id}` | `arrange_collections` | Renames (`name`), moves (`parent`: an ID, or null for the top level), reorders (`before`: a sibling's ID, or null for the end) and changes a smart one's `query` and `sort` (null: the default), all or none; the `Collection`. A moved collection goes to the end of its new siblings unless `before` is given; the same parent, or none given, leaves it where it is. A parent that is the collection itself, beneath it, smart or no collection, a `before` that is not a sibling after the move (itself included), and a `query` or `sort` for a regular collection are `invalid_request`; a name a sibling has, in the parent it ends up in, is `name_taken` |
 | `DELETE /api/collections/{id}` | `arrange_collections` | 204; the collection and every collection beneath it are deleted (explicitly, deepest first, as a cascade would nest past SQLite's trigger depth in a deep tree), with their pairs; the items stay, and so do their changed dates |
-| `GET /api/collections/{id}/items` | `view` | A grid of the untrashed items in that regular collection itself, not the collections beneath it, as `GridRange`, in `collection` (default), `added_newest` or `added_oldest`; the snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such collection; `invalid_request` for a smart one, whose items come from its query (`search-execution`) |
+| `GET /api/collections/{id}/items` | `view` | A grid as `GridRange`: of a regular collection, the untrashed items in it itself, not the collections beneath it, in `collection` (default), `added_newest` or `added_oldest`; of a smart one, its stored query's matches as [a search](#search) with the scope `all` answers them, in `added_newest` (default) or `added_oldest`, its dates read at the request's `utc_offset` (minutes, default 0, read only for a smart one). The snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such collection; `invalid_query` for a smart one whose query has mistakes now (a tag it names was deleted, say) |
 | `PATCH /api/collections/{id}/items` | `edit_items` | 204. `remove`, then `add` (at the end, in the order given), then `move` (`items`, in the order given, before the item `before`, or at the end when it is null), all or none. Adding an item that is there and removing one that is not change nothing; IDs repeated count once; an item the caller does not see (a trashed one without `triage`), or that is no item, is `invalid_request`, as is an item to move or a `before` that is not in the collection, a `before` that is among the items moved, and a smart collection. `not_found` for no such collection |
 
 - **The order.** Positions are integers with gaps (`collections::GAP`, 1024), kept in
@@ -659,8 +661,15 @@ names are (`names::fold`; at most 128 characters); a smart collection has no chi
   that leaves the order as it is writes nothing and is not announced.
 - **Item counts** (`item_count`) are the number of distinct untrashed items the caller
   sees that are in the collection or any collection beneath it (a recursive query over
-  `collections.parent_id`); null for a smart collection until `search-execution`. As for
-  tags, each is a query of its own and its time at the full library size is not measured.
+  `collections.parent_id`). A smart collection's is how many untrashed items the caller
+  sees its query matches, its dates read in UTC (`search::count`), and null while the query
+  has mistakes. As for tags, each is a query of its own and its time at the full library
+  size is not measured.
+- **A smart collection's query** is checked against the library when it is made and when
+  it changes, as a search's is (`search::check`); one with mistakes is refused as
+  `invalid_query` with its mistakes, and one over 4096 bytes as `invalid_request`. The
+  library can change under a stored query afterwards: its grid then answers
+  `invalid_query` and its count is null. Its sort is stored unchecked until `sorting`.
 - **Children's snapshot.** `until` is the greatest collection ID among the children when
   the list was first read; a later range sends it back and collections with a greater ID
   are left out of the range and the total. IDs are never given again (`AUTOINCREMENT`).
@@ -686,7 +695,80 @@ names are (`names::fold`; at most 128 characters); a smart collection has no chi
   moved, reordered, deleted) are not announced yet (issue #75), so a client shows them
   when it next fetches.
 - **Matching.** `collections::holds_sql` gives the condition that an item is in a
-  collection or any collection beneath it, which `search-execution` compiles a scope to.
+  collection or any collection beneath it, which [a search](#search) compiles a scope and
+  an `in:` to.
+
+### Search
+
+Built by `search-execution`. `GET /api/search` (`view`) runs a query
+([search-and-viewing.md](search-and-viewing.md#query-language)) within a scope and answers
+a `GridRange` of its matches:
+
+| Query | |
+|---|---|
+| `q` | The query, at most 4096 bytes (more is `invalid_request`); empty, the default, matches every item in the scope |
+| `scope` | `all` (the default), `inbox`, `tag:{id}` (the items carrying the tag or any tag beneath it) or `collection:{id}` (the items in the regular collection or any collection beneath it). Anything else is `invalid_request`; a tag or collection that is not there is `not_found`, a smart collection `invalid_request` |
+| `utc_offset` | The client's offset from UTC in minutes, −1080 to 1080, default 0: dates in the query are read in that time zone |
+| `order` | `added_newest` (the default) or `added_oldest`; other orders come with `sorting` |
+| `offset`, `limit`, `until` | As in [Grids](#grids) |
+
+- **What it holds.** The untrashed items in the scope that match, through the sensitive
+  filter, which applies to the range, the total and the snapshot alike, `is:sensitive`
+  included. The snapshot is the newest added date among the matches at the first read;
+  ties in the added date are broken by the ID.
+- **Mistakes.** A query with mistakes answers 400 `invalid_query`, whose `ApiError`
+  carries `mistakes`: each a `QueryMistake` with a byte span of `q` (`start`, `end`), a
+  `MistakeReason` and `unfinished`, in order of position, a syntax error before a mistake
+  against the library at the same position. The seven syntax reasons and their spans and
+  `unfinished` are the parser's
+  ([search-and-viewing.md](search-and-viewing.md#errors)). The others are never
+  unfinished and span the whole field term, key to value, or the tag's word:
+  `unknown_key`, `no_such_tag`, `no_such_collection`, `smart_collection` (an `in:` naming
+  one), `no_such_user`, `no_such_choice`, `not_a_value` (the value does not read for the
+  key's type, its words included: `kind:`, `is:`, `yes`/`no`), `operator_not_allowed` (a
+  comparison or a range on a key with no order, or a comparison with a range or list),
+  `list_not_allowed` (`text:`) and `empty_not_allowed` (`text:""`, `is:""`, `in:""`). An
+  empty value with a comparison (`rating:>""`) is `not_a_value`. A key is compared as a
+  field's key is (`names::fold`), the built-in keys and keywords first.
+- **How each key reads** its value is under
+  [Values](search-and-viewing.md#values). In the code: text keys and custom text and URL
+  fields contain the value as `names::fold` folds both; `kind`, `type`, `width`,
+  `height`, `duration` and `size` are those of the default version of the item's first
+  page (its blob's size); `pages` counts the pages; `added_by` and `changed_by` name a
+  user (`users.name`, ignoring ASCII case); a choice is named as the API names it
+  (`names::fold`); yes/no reads `yes` and `no`, ignoring ASCII case; `in:` resolves its
+  path level by level from the top by folded name; a list is any of its values, and may
+  hold ranges of an ordered key.
+- **The module.** `search::check` parses and validates (`search::validate`), answering a
+  `Checked` tree whose tags, collections, users, fields and choices are named by ID, or
+  the mistakes; `search::compile` turns it into a condition over `items` with every value
+  from the query bound as a parameter, never written into the SQL text. Every condition
+  is 0 or 1, never NULL (`coalesce`, `IS NULL`, `EXISTS`), so a negation includes the
+  items with no value: `-rating:>3` finds unrated items. A tag compiles to
+  `tags::carries_sql`, an `in:` and a collection scope to `collections::holds_sql`, a
+  custom field to an `EXISTS` on its row of `item_fields` (`NOT EXISTS` for `key:""`).
+  Terms side by side and alternatives are joined as a balanced tree, as SQLite limits an
+  expression's depth. An empty quoted tag is dropped
+  ([decision 0025](../decisions/0025-an-empty-quoted-tag-is-dropped.md)). The statements
+  are prepared each time, not cached, as their text varies with the query; no index
+  serves a search yet, and its time at the full library size is not measured.
+- **Full text.** `text:` searches the table `item_text` of migration `0011-search`, an FTS5
+  table (`unicode61`, `remove_diacritics 2`, so case and accents are ignored) of each
+  item's title, description, artist, and custom text values joined by spaces, whose rowid
+  is the item's rowid. Triggers keep it right: after an insert into, an update of the
+  title, description or artist of, and a delete from `items`, and after any insert,
+  update or delete on `item_fields`, which rebuilds that item's custom text. Each word
+  given is an FTS5 phrase with a prefix (`"pand"*`, a `"` inside doubled), side by side so
+  that all must match; FTS5 splits a word at punctuation as it splits the text, and a
+  word with no letter or digit matches nothing alone and is passed over beside others.
+  An item's rowid is not an `INTEGER PRIMARY KEY`, which `VACUUM` may renumber: nothing
+  runs `VACUUM`, and whatever first does rebuilds `item_text` after it.
+- **Folding.** Every connection has the SQL function `hoard_fold(text)`, which is
+  `names::fold` (null for null), registered by `db::add_functions` with rusqlite's
+  `functions` feature. A text key's condition is `instr(hoard_fold(column), ?) > 0`, the
+  needle folded in Rust.
+- **A smart collection's** items and count come from the same code with the scope `all`
+  ([Collections](#collections)): `search::search` and `search::count`.
 
 ### Errors
 
@@ -717,6 +799,7 @@ Every response whose status is not a success has a JSON body of one shape,
 | `forbidden` | 403 | The principal's role lacks the capability the operation requires |
 | `invalid_request` | 400 | The body, the path's parameters or the query string do not parse (`api::extract::Body`, `Params` and `Query` turn axum's rejections into this, a body that is not JSON, has no JSON content type or is too large included), or a value is not valid, such as an empty name. A change's body refuses a field it does not know, so that an older server never ignores a change a newer client asked for |
 | `name_taken` | 409 | Another user has the name, ignoring ASCII case, or another tag has the name or alias, or another collection in the same parent has the name, or another field has the key or name, or a field has another choice of the name, by Unicode case folding (uppercase, then lowercase) |
+| `invalid_query` | 400 | The query of a search or of a smart collection has mistakes, which the error's `mistakes` list in order of position, each with its byte span, reason and whether it is unfinished ([Search](#search)) |
 | `in_use` | 409 | A field's type cannot change, or a choice cannot be removed, while items have values for the field or use the choice |
 | `permanent` | 409 | The change would remove or demote the library's owner, or revoke the local device |
 | `port_in_use` | 409 | The network listener cannot open because another program has its port. Any other refusal to open it is `internal`, and logged |
@@ -1023,7 +1106,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::Server` (`lib.rs`) | Opening a library, its database (recovering its jobs), its blob store, its socket and, unless `local_only`, its network listener (`Server::open`, async), then serving and working jobs until a shutdown future completes (`Server::run`) |
 | `hoard_server::library` | The library directory and its lock; the `library` row; the library's name (`library::name`) |
 | `hoard_server::blobs` | The [blob store](#blob-store) and its [seam](#the-seam): `BlobId`, `BlobStore`, `BlobWriter`, `BlobReader` |
-| `hoard_server::db` | The [database](#database-access): `Database` with its writer and readers, `db::Error`, and `db::migrations` with the runner and the list |
+| `hoard_server::db` | The [database](#database-access): `Database` with its writer and readers, `db::Error`, `db::add_functions` (the SQL functions every connection has: `hoard_fold`), and `db::migrations` with the runner and the list |
 | `crates/hoard-server/migrations/` | The numbered migrations |
 | `hoard_server::jobs` | The [jobs](#jobs): the `Job` trait, `enqueue`, `kinds()` (every kind the server works) and the runner, `Jobs` |
 | `hoard_server::events` | The [event hub](#events), `Events`: publishing, the ring, subscriptions, the keep-alive interval. `api::events` serves it as `GET /api/events` |
@@ -1040,6 +1123,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::names` | How a tag's or collection's name is checked (`valid_name`) and compared (`fold`), and `names::Invalid` |
 | `hoard_server::tags` | Tags in the database: `create`, `find`, `children`, `change` and `delete` of the tree, `change_item` and `of_item` for an item's tags, `resolve` for names, `carries_sql` for matching, and their `tags::Error`. `api::tags` has the handlers; `PATCH /api/items/{id}/tags` is in `api::items` |
 | `hoard_server::fields` | Custom fields in the database: `define`, `find`, `list`, `by_key`, `change` and `delete` of the definitions, `change_item` (the one edit of an item's fields, built-in ones included) and `of_item` for an item's custom values, `valid_key`, and their `fields::Error`. `api::fields` has the handlers; `PATCH /api/items/{id}/fields` is in `api::items` |
+| `hoard_server::search` | [Search](#search): `check`, `search` and `count`, with `search::values` (reading dates, sizes, durations, numbers, ranges and lists), `search::validate` (a parsed query against the library) and `search::compile` (a checked query to SQL). `api::search` has the handler |
 | `hoard_server::collections` | Collections in the database: `create`, `find`, `children`, `change` and `delete` of the tree, `change_items` and `of_item` for a collection's items and an item's collections, `holds_sql` for matching, the order's helpers, and their `collections::Error`. `api::collections` has the handlers |
 | `hoard_server::accounts` | Users, devices and pairing codes in the database: `accounts::users`, `accounts::devices` (`principal` reads a device and its user by the device's ID), `accounts::codes`, and their `accounts::Error` |
 | `hoard_server::api::codes` | The pairing endpoints; the link and its percent-encoding |

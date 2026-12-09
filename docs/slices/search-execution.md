@@ -203,8 +203,12 @@ Approved by the owner, 2026-12-09, with the orchestrator's choices above as writ
   now store `title:cats`, and expect a smart collection's count where they expected
   null. `openapi.json` regenerated.
 
+- Step 8 done: `server.md` (Search, Collections, errors, where code goes, database
+  access), `search-and-viewing.md` (keys, Values, browsing), `data-model.md`
+  (collections), `interaction.md` (the `search-execution` row), `dependencies.md` (the
+  `functions` feature). `collections.rs`'s unit tests store `title:cats` and
+  `title:dogs` where they stored `cats` and `dogs`.
+
 ## Next step
 
-Step 8: `server.md` (Search section, Collections, errors table), `dependencies.md` (the
-`functions` feature), `search-and-viewing.md` and `data-model.md` where they say
-"until `search-execution`"; then `cargo xtask check`.
+Run `cargo xtask check` until it passes, then report to the orchestrator.

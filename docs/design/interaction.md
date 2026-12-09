@@ -8,7 +8,8 @@ expresses it. The core's view-models are cut from the
 - Every area of v1 is here coarsely. The flows M2 builds are here in detail.
 - The GNOME app's M2 screens are taken to the level a slice builds from (the widgets,
   the exact layout, narrow and wide windows, the copy) in
-  [gnome-screens.md](gnome-screens.md). `design-android` does the same for Android.
+  [gnome-screens.md](gnome-screens.md), and the Android app's in
+  [android-screens.md](android-screens.md).
 - M3 and M4 begin with design slices that detail what is coarse here.
 
 Mockups are in [`mockups/`](mockups/README.md). A reference such as
@@ -61,7 +62,7 @@ view-models and in both apps.
   that device. All, the Inbox, tags and searches start newest added first. A regular
   collection starts in its own order; a smart collection in its saved sort; the Trash
   most recently trashed first. Tile size is stepped, each app choosing its own steps
-  (GNOME has four), and belongs to the window or app, not to the place
+  (each has four), and belongs to the window or app, not to the place
   ([decision 0031](../decisions/0031-gnome-design-changes-three-points.md)).
 - **A search result is always flat**: no folder tiles, whatever the scope.
 
@@ -114,7 +115,7 @@ A grid can be open while another device adds files or an upload finishes.
 - Scrolled down, or with the viewer open, nothing moves. A "New Items" pill appears
   over the grid; using it reloads the place and goes to the top
   ([gnome/collection](mockups/gnome/collection.png) (5),
-  [android/collections](mockups/android/collections.png) (6)).
+  [android/collections](mockups/android/collections.png) (7)).
 - What the user did themselves shows at once, without the pill, and what is on screen
   keeps its place.
 - An item that disappears while it is open in the viewer says so and offers the next.
@@ -155,7 +156,7 @@ M2 is detailed below; the rest is the starting point of M3's and M4's design sli
 | Area | What it is for | GNOME | Android |
 |---|---|---|---|
 | Getting in | Reaching a library | The bundled library needs nothing. M2 | Pairing: scan or link, confirm. M2 |
-| Places | Moving between All, Inbox, Tags, collections, Trash | Sidebar; deeper levels in the content under a path bar. M2 (Trash M3) | Navigation bar; back goes up. M2 (Trash, from the account sheet: M4) |
+| Places | Moving between All, Inbox, Tags, collections, Trash | Sidebar; deeper levels in the content under a path bar. M2 (Trash M3) | Navigation bar; back goes up. M2 (Trash, from the account list: M4) |
 | Grid | Looking through a place | M2 | M2 |
 | Search | Finding by query | Text, scope, suggestions: M2. Chips builder, saving: M3 | Text, scope, suggestions: M2. Chips, saving: M4 |
 | Viewer | Looking at or playing one item | Image, video, sound: M2. Pages, versions, attachments, rotate and crop: M3 | Image, video, sound: M2. The rest: M4 |
@@ -166,10 +167,10 @@ M2 is detailed below; the rest is the starting point of M3's and M4's design sli
 | Triage | Emptying the Inbox | M3 | M4 |
 | Trash | Restoring; emptying (admin) | M3 | M4 |
 | Collections | Creating, nesting and ordering collections; filing items into them; editing a smart collection | New Collection, at the top level or inside another: M2. Renaming, moving, ordering, deleting, drag and drop, smart collections: M3 ([below](#collections-and-the-tag-manager)) | M4 |
-| Tag manager | Adding, renaming, aliasing, moving, merging and deleting tags, with no items in the way | A screen from the main menu: M3 ([below](#collections-and-the-tag-manager)) | From the account sheet: M4 |
+| Tag manager | Adding, renaming, aliasing, moving, merging and deleting tags, with no items in the way | A screen from the main menu: M3 ([below](#collections-and-the-tag-manager)) | From the account list: M4 |
 | Slideshow | Playing a collection, a search or a selection | M3 | M4 |
 | Sharing | Opening the library to the network; adding a device | A switch and a code: M2. Invites: M3 | Add a Device: M4 |
-| Libraries | Pairing with more than one library and switching | M3 | The account sheet: M2 |
+| Libraries | Pairing with more than one library and switching | M3 | The account list: M2 |
 | Library settings | Users and roles, invites, devices, who may see sensitive items, custom fields, export, import, wtag import | M3 | What an admin needs away from the desk: M4 |
 | App settings | This device: background running and start at login (GNOME); the device's name and forgetting a library (Android); showing sensitive items here | Preferences: M2 (sensitive M3) | Settings: M2 (sensitive M4) |
 
@@ -401,53 +402,61 @@ detail is in [gnome-screens.md](gnome-screens.md#share-with-other-devices).
 
 ## Android: the M2 flows
 
-Compose with Material 3, edge to edge, with the system's predictive back. Phone
-portrait is drawn; the window must be resizable on large screens (Android 17 removes the
-opt-out), and how the layout widens is `design-android`'s.
+Compose with Material 3, edge to edge, with the system's predictive back. The screens
+are taken to the level a slice builds from in [android-screens.md](android-screens.md):
+the components, every width from a phone held upright to a wide window, the states and
+the copy. Android's labels are in sentence case, as Material asks
+([decision 0043](../decisions/0043-android-design-settles-three-points.md)).
 
 ### Pairing
 
 Purpose: reach a library without typing anything. It is the whole app until it has
 succeeded once ([android/pairing](mockups/android/pairing.png)).
 
-1. **Start:** Scan a Code, or Paste a Link Instead (1, 2). Paste a Link shows one
-   field and a Paste button. A pairing link tapped in another app opens Hoard at step 3.
+1. **Start:** Scan a code, or Paste a link instead (1, 2). Pair with a link shows one
+   field and a Paste button (5). A pairing link tapped in another app opens Hoard at
+   step 3.
 2. **Scanner:** asks for the camera when it opens, not before; reads the code as soon
    as it is in view (3). Camera refused: the screen says so and offers the link and the
-   system's settings (4).
-3. **Checking the code:** the app asks the library what the code carries. This is the
-   first time the phone reaches the library, so when the address is on the local
+   system's settings
+   ([android/pairing-permissions](mockups/android/pairing-permissions.png) (4)).
+3. **Checking the code:** the app asks the library what the code carries (4). This is
+   the first time the phone reaches the library, so when the address is on the local
    network, Android's local-network prompt comes up here
-   ([android.md](android.md#network)). A progress indicator shows over the screen the
-   code came from. Asking does not use the code up.
-4. **Confirmation:** the library's name and address, and who this phone will be (5). A
-   field for the device's name, filled in with the model (6). **Pair** uses the code
-   (7) and shows progress on the button.
+   ([android.md](android.md#network),
+   [android/pairing-permissions](mockups/android/pairing-permissions.png) (1)). A
+   progress indicator shows over the screen the code came from. Asking does not use the
+   code up.
+4. **Confirmation:** the library's name and address, and who this phone will be (6). A
+   field for the device's name, filled in with the model (7). **Pair** uses the code
+   (8) and shows progress on the button.
 5. On success the app opens the library at All.
 
 What can go wrong ([android/pairing-errors](mockups/android/pairing-errors.png)), at
 step 3 or, for the first, at Pair as well:
 
 - A code that was used, has expired or is not Hoard's (1).
-- No answer from the address. The code is not used up, so Try Again can succeed (2).
+- No answer from the address. The code is not used up, so Try again can succeed (2).
 - The local-network permission missing, which Android makes look like a timeout, so the
-  app checks the permission to tell the two apart (3).
+  app checks the permission to tell the two apart
+  ([android/pairing-permissions](mockups/android/pairing-permissions.png) (2, 3)).
 
 ### Browsing
 
 Purpose: look through a place and open something.
 
-- **Top level** ([android/library](mockups/android/library.png)): a search bar with the
-  account avatar (1, 2), the grid, and a navigation bar: All, Inbox, Collections, Tags
-  (4). Each of the four keeps where it was when another is chosen. Tapping the one
-  already shown goes to its top level, and at the top level scrolls to the top.
+- **Top level** ([android/library](mockups/android/library.png)): a search bar with
+  view options and the account avatar (1 to 3), the grid, and a navigation bar: All,
+  Inbox, Collections, Tags (5). From 600 dp wide the bar is a rail at the side (8).
+  Each of the four keeps where it was when another is chosen. Tapping the one already
+  shown goes to its top level, and at the top level scrolls to the top.
 - **Collections** and **Tags** show their top level as folder tiles
-  ([android/collections](mockups/android/collections.png) (1)). Inside one, the bar
-  names the place and its parent, with back, search and view options (2, 3); folder
-  tiles first (4), then items (5). The navigation bar stays.
-- **The account sheet** ([android/account](mockups/android/account.png)): who you are
+  ([android/collections](mockups/android/collections.png) (1, 3)). Inside one, the bar
+  names the place and its parent, with back, search and view options (4, 5); folder
+  tiles first, then items (6). The navigation bar stays.
+- **The account list** ([android/account](mockups/android/account.png)): who you are
   here and what this device is called (1), the paired libraries and which is shown (2),
-  Pair with Another Library (3), Settings and About (4). Switching library opens it
+  Pair with another library (3), Settings and About (4). Switching library opens it
   where it was left.
 
 | Do this | With |
@@ -455,14 +464,14 @@ Purpose: look through a place and open something.
 | Open an item or folder | Tap |
 | Go up a level, leave a search, close the viewer | Back: the gesture or the bar's arrow |
 | From the top of Inbox, Collections or Tags | Back goes to All; from All it leaves the app |
-| Jump through a long grid | Drag the scroll handle, which shows where it is ([android/library](mockups/android/library.png) (3)) |
+| Jump through a long grid | Drag the scroll handle, which shows where it is ([android/library](mockups/android/library.png) (7)) |
 | Reload | Pull down at the top |
 | Top of the place | Tap its item in the navigation bar again, twice from deep inside it |
 
 A long press does nothing in M2. It starts a selection in M4.
 
 States: [android/grid-states](mockups/android/grid-states.png). An empty library says
-where files come from, since the phone cannot add any in M2 (4).
+where files come from, since the phone cannot add any in M2 (5).
 
 ### Search
 
@@ -470,14 +479,15 @@ Purpose: the same as on the desktop, shaped for a keyboard that covers half the 
 ([android/search](mockups/android/search.png)).
 
 - Tapping the search bar, or the search button inside a place, opens search over the
-  whole screen with the keyboard up (1).
+  whole screen with the keyboard up (1). In a wide window it opens as a panel under the
+  bar (10).
 - Scope chips appear when it was opened inside a place (2). Suggestions fill the screen
-  under them; a tap completes the word. With nothing typed the list is the recent
-  searches (3).
-- Submitting shows the results as a flat grid under the query (4), with scope still
-  changeable (5) and the order beside it (6). Tapping the query edits it again.
+  under them; a tap completes the word (3). With nothing typed the list is the recent
+  searches (4).
+- Submitting shows the results as a flat grid under the query (5), with scope still
+  changeable (6) and the order beside it (7). Tapping the query edits it again.
 - Back returns to where the search started.
-- A mistake is underlined with its reason beneath (7).
+- A mistake is underlined with its reason beneath (8).
 
 ### Viewing
 
@@ -497,19 +507,23 @@ The viewer is a screen of its own, edge to edge
 | Ten seconds back or forward | The buttons; a double tap on the left or right half |
 | Seek | Drag the bar |
 
-- **Details** are a sheet over the picture (5): the same sections as on the desktop.
-  Swiping sideways still changes item with the sheet open. A tag or collection in it
-  goes to that place (6); back from there returns to the viewer.
+- **Details** are a sheet over the picture
+  ([android/viewer-details](mockups/android/viewer-details.png) (1 to 4)), and a pane
+  beside it in a wide window (5): the same sections as on the desktop. Swiping sideways
+  still changes item with the sheet open. A tag or collection in it goes to that place;
+  back from there returns to the viewer.
 - While a picture is zoomed in, a drag only pans: it does not change item, close the
   viewer or open details. With the sheet open, swiping down closes the sheet, not the
   viewer.
-- The menu in the bar holds Open in Another App.
+- The menu in the bar holds Open in another app.
 - **Video** ([android/viewer-media](mockups/android/viewer-media.png)): the menu holds
-  subtitles, speed and audio track (4). Turning the phone turns the video.
-- **Sound:** cover or placeholder, title, the same controls (5). It keeps playing with
-  the screen off or the app in the background as long as its viewer is the open screen,
-  and stops when the viewer moves on or closes (6). Android requires a media session
-  and its notification for that; it does not make a mini-player.
+  subtitles, speed and audio track (6). Turning the phone turns the video, and a button
+  turns it without turning the phone (4).
+- **Sound:** cover or placeholder, title, the same controls (10).
+- A sound, and a video's sound, keep playing with the screen off or the app in the
+  background as long as the viewer is the open screen, and stop when the viewer moves
+  on or closes (12). Android requires a media session and its notification for that; it
+  does not make a mini-player.
 - States: [android/viewer-states](mockups/android/viewer-states.png).
 
 ## What each screen needs from the core
@@ -715,7 +729,6 @@ found beyond these is in [gnome-screens.md](gnome-screens.md#findings-this-rests
 
 ## Open
 
-- Wide Android windows: `design-android`.
 - What Show does when the file already held is in the Trash or is a sensitive item the
   user cannot see: `ingest-commit` ([data-model.md](data-model.md#duplicates)).
 - Everything in the table of areas marked M3 or M4: those milestones' design slices.

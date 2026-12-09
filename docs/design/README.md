@@ -18,6 +18,7 @@ Read only the area you are working on.
 | [strings.md](strings.md) | The strings catalog, the files generated from it, editing copy |
 | [gnome-screens.md](gnome-screens.md) | Any screen of the GNOME app: the widget of each part, the layout from 360 px to an ultrawide monitor, keys, states, icons and starting copy, for everything M2 builds |
 | [gnome.md](gnome.md) | The GNOME app: Flatpak packaging, the bundled server's lifetime, the grid, images and playback, what was measured on the owner's desktop |
+| [android-screens.md](android-screens.md) | Any screen of the Android app: the component of each part, the layout from a phone held upright to a wide window, touch, back and keys, states, icons and starting copy, for everything M2 builds |
 | [android.md](android.md) | The Android app: building the core into it, 16 KB pages, the HTTP trait in Kotlin, network permissions, what was observed on the owner's phone |
 | [dependencies.md](dependencies.md) | Which library fills which slot, why, and what was ruled out |
 | [tooling.md](tooling.md) | The build environment, what a development session runs into, `cargo xtask check`, CI, branch protection, how pull requests merge |
@@ -50,7 +51,7 @@ design slices and by no other slice.
 
 | Question | Where it blocks |
 |---|---|
-| The Android app's M2 screens and flows at the level a slice builds from: widgets, exact layout, wide windows | `design-android`, and through it every M2 slice of the Android app ([interaction.md](interaction.md), [decision 0016](../decisions/0016-app-design-before-app-code.md)) |
+| What the Android screens leave to be found with the real components | The M2 slice that builds each screen ([android-screens.md](android-screens.md#left-to-the-slices-that-build-it)) |
 | What the GNOME screens leave to be found with the real widgets, and the grid measurements of issue #18 | The M2 slice that builds each screen ([gnome-screens.md](gnome-screens.md#left-to-the-slices-that-build-it)) |
 | What merging two tags does, and whether it is built (issue #67) | The M3 tag manager's design slice ([data-model.md](data-model.md#tags)) |
 | How a re-added file that matches a trashed item behaves; whether a match on an attachment counts; what the uploader sees when the match is a sensitive item | `ingest-commit` ([data-model.md](data-model.md#duplicates)) |

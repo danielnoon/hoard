@@ -7,6 +7,9 @@ shows the version `hoard-core` reports, which proves the build path end to end. 
 comes from `res/values/strings.xml`, generated from the strings catalog
 ([strings.md](strings.md)) and never edited by hand.
 
+The screens M2 builds are designed in [android-screens.md](android-screens.md). This
+file is the platform under them.
+
 ## Targets
 
 - Android 12 or later (`minSdk` 31). Thumbnails are AVIF, which Android decodes natively
@@ -295,6 +298,8 @@ rule is written by the slice that builds pairing.
 - A blocked connection is not refused. It fails when the client's own connect timeout
   runs out (5 seconds in the spike). When a local address times out, the app checks
   whether it holds the permission, so it can say which of the two happened.
+- When the prompt appears, and what the app shows after a refusal, are in
+  [android-screens.md](android-screens.md#the-local-network).
 
 ## Observed on the owner's phone
 

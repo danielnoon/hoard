@@ -182,13 +182,17 @@ each in its own session; how many run at once is the owner's call.
   `vm-upload-queue`.
 - [ ] `vm-shell` (medium; after `collections`, `core-events`): what is true of the
   whole library: its name, what the user's role can do, the Inbox's count, the
-  top-level collections, and the connection's state; the command that makes a
+  top-level collections, and the connection's state, a library that no longer accepts
+  this device told from one that does not answer; the library's server version
+  ([android-screens.md](design/android-screens.md#what-this-adds-to-what-the-core-and-the-server-are-asked-for));
+  the command that makes a
   collection ([decision 0031](decisions/0031-gnome-design-changes-three-points.md));
   and the per-device store for what is kept between uses.
 - [ ] `vm-library` (medium; after `vm-shell`, `core-query-editing`, `sorting`,
   `media-serving`): a grid: its place, a search with its scope, the order, the
   children, ranges loaded with the visible ones first, the last good result kept while
-  a query is not good, and whether the result may have changed.
+  a query is not good, whether the result may have changed, and a library's last ten
+  searches.
 - [ ] `core-query-editing` (medium; after `query-parser`, `tags`, `custom-fields`,
   `core-api-client`): a
   query text is validated with the span and reason of a mistake, an incomplete query is
@@ -244,7 +248,8 @@ Each app is built to its approved design from M1. No GNOME slice starts before
   other devices and add one
   ([decision 0024](decisions/0024-gnome-m2-gains-search-and-sharing.md)). Built to
   [gnome-screens.md](design/gnome-screens.md).
-- Android: pair with a server, browse, search, view.
+- Android: pair with a server, browse, search, view. Built to
+  [android-screens.md](design/android-screens.md).
 
 ## M3: GNOME complete
 

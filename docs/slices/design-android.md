@@ -257,13 +257,45 @@ rounds:
   system settings.
 - A media session's notification needs no notification permission.
 
-Round 1's option pictures are in `docs/design/mockups/options/r1-android-*.png`;
-`shared/material.css` gained the wide window, the navigation rail and the side pane.
+Steps 2 to 8 are done (2026-12-09): the five rounds, the fifteen final mockups in
+`docs/design/mockups/android/`, `docs/design/android-screens.md`, and the sweep. The
+option pictures are deleted. The branch was rebased onto main after `organising`
+merged; the document's view options follow its sort form (decision 0042).
 
-Nothing of the document is written yet.
+**Decision record 0043** holds the three points where the detail departs from what the
+model wrote or from what was recommended: sentence case, a video's sound out of sight,
+the turn button. Each was the owner's choice in a round; the record itself, and its
+being one record for three, is named to the owner at approval.
+
+**Calls made in the writing, without a question,** to be named to the owner at
+approval:
+
+- Pair with a link is a screen of its own, not a dialog.
+- Pairing in a wide window is a 480 dp column; Settings and About a 600 dp column.
+- The details pane is a plain `Row`, not Material's experimental pane scaffolds.
+- The lost-connection banner, the New items pill, the status pages and the scroll
+  handle are custom, since Material has none.
+- A place's counts ("3 collections, 214 items") are not shown on the phone in M2.
+- The local-network permission is asked for before the first request when the address
+  is local, and checked again whenever a local address times out.
+- Columns: ⌈(W + 3) / (S + 3)⌉ with a 3 dp gap; folder tiles 160 dp at most.
+- A window under 480 dp high opens the details sheet at full height.
+- Results keep the rail in a wide window.
+- Open in another app fetches the original into the app's cache, then Android's
+  chooser.
+- A pairing link arriving while a library is shown pushes the confirmation over it.
+- Keyboard and mouse in wide windows: focus, Escape as back, the viewer's keys and its
+  previous and next buttons, Ctrl and the wheel to zoom.
+- The sort list holds every field (decision 0042), with "Ascending" and "Descending"
+  for kinds that have no better words.
+- No picture-in-picture, no video zoom, no volume slider.
+- The scroll handle's label is made from the sort value of loaded positions, so
+  nothing new is asked of the server for it.
 
 ## Next step
 
-Step 7: write `docs/design/android-screens.md`, draw the final mockups into
-`mockups/android/`, delete `mockups/options/`, regenerate the gallery and put it on the
-owner's review page.
+Step 9: the independent review on Fable, given `git diff origin/main` and this file;
+apply its findings. Then step 10: the owner's approval of the document and the
+mockups (the gallery is on the owner's review page), recorded here in their words with
+the date; add "approved on" for android-screens.md to `docs/design/README.md`'s
+paragraph on screens; then `finish-slice`.

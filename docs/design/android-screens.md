@@ -355,7 +355,9 @@ Pictures: [library](mockups/android/library.png),
   fill. Its touch target is 48 dp wide.
 - While it is dragged, a label beside it says where it is: the month and year for an
   order by a date ("March 2026"), the first letter for an order by title, and nothing
-  for the other orders (owner, 2026-12-09).
+  for the other orders (owner, 2026-12-09). It is made from the value the item at the
+  top of the view is sorted by, which the core gives with each loaded position, so it
+  changes as the positions under the handle load and keeps its last text until then.
 
 ### Reloading and new items
 
@@ -375,23 +377,28 @@ Pictures: [library](mockups/android/library.png),
 
 One composable, shown in a `ModalBottomSheet` under 600 dp wide and in a card under
 the view options button from 600 dp: a `Popup` holding a surface 360 dp wide with
-28 dp corners, anchored to the button's end edge, with no dimming (owner, 2026-12-09).
+28 dp corners, anchored to the button's end edge, with no dimming (6; owner,
+2026-12-09).
 A tap outside, back or Escape closes either. Neither closes at a choice.
 
-- **Sort by** (1): a radio list of the orders the place offers, as the core lists
-  them: Date added, Date created, Title, Rating, Size, Random. A regular collection
-  adds "Collection order" first and starts on it (4).
+- **Sort by** (1): a radio list of the sorts the place offers, as the core lists
+  them: the built-in fields (Date added, Date created, Title, Rating, Size and the
+  rest), then the library's custom fields by name, then Random. A regular collection
+  adds "Collection order" first and starts on it (4). The list scrolls inside the
+  sheet or card when it is long.
 - **Direction** (2): a `ButtonGroup` of two `ToggleButton`s worded for the field:
-  "Newest first" and "Oldest first" for a date, "A to Z" and "Z to A" for a title,
-  "Highest first" and "Lowest first" for a rating, "Largest first" and "Smallest
-  first" for a size. Collection order has none. Random has a tonal button in their
-  place, `refresh` and "Shuffle again" (5).
+  "Newest first" and "Oldest first" for a date, "A to Z" and "Z to A" for text,
+  "Highest first" and "Lowest first" for a rating or another number, "Largest first"
+  and "Smallest first" for a size, and "Ascending" and "Descending" for any other
+  kind. Collection order has none. Random has a tonal button in their place,
+  `refresh` and "Shuffle again" (5).
 - **Tile size** (3): a `ButtonGroup` of four `ToggleButton`s: Small, Medium, Large,
   Extra large.
-- Choosing an order or a direction reloads the grid from its top, behind the sheet.
+- Choosing a sort or a direction reloads the grid from its top, behind the sheet.
   Choosing a tile size changes the grid at once and keeps the tile at the top of the
   view in view.
-- The order belongs to the place and is the core's to remember. Tile size belongs to
+- The sort belongs to the place and is the core's to remember
+  ([interaction.md](interaction.md#grids)). Tile size belongs to
   the app on this phone, for every place and library.
 
 ### A grid's states
@@ -725,8 +732,8 @@ The title bar, swiping and the details stay in every one.
 ([account](mockups/android/account.png))
 
 One composable, shown in a `ModalBottomSheet` under 600 dp wide and, from 600 dp, in a
-card under the avatar like [view options](#view-options)'s (owner, 2026-12-09). Top to
-bottom:
+card under the avatar like [view options](#view-options)'s (6; owner, 2026-12-09). Top
+to bottom:
 
 | Part | Component | Holds |
 |---|---|---|
@@ -848,11 +855,11 @@ Beyond [interaction.md](interaction.md#what-each-screen-needs-from-the-core):
 | Of | What |
 |---|---|
 | `vm-shell` | The connection tells apart a library that does not answer from one that answers and refuses this device's token, so the app can say "This phone is no longer paired". The version of the library being shown, for About |
-| `vm-library` | For a position in a grid ordered by a date or by title, the value it is ordered by (the month, the first letter), for the scroll handle's label, without loading the items around it. The last ten searches made in each library, kept on the device with their scope, with a way to forget them |
+| `vm-library` | The recent searches it already keeps are the last ten submitted in each library, each with its scope, the same text listed once, with a command that forgets them |
 | `vm-item` | Whether an item is an animated image, for its badge; for a file the viewer cannot show, its kind's name ([the desktop asks the same](gnome-screens.md#what-this-adds-to-what-the-core-and-the-server-are-asked-for)) |
 | `vm-libraries` | Nothing new. Looking at a code gives its address, which the app compares with the paired libraries to say "already paired" |
 | The strings catalog | A form for Android where its capitals differ from the desktop's ([strings.md](strings.md#open)) |
-| The Android app | Where it keeps what belongs to the phone: tile size, whether the details are open, Repeat. The store is chosen by the first slice that needs one, as a dependency question |
+| The Android app | Tile size, whether the details are open and Repeat belong to the app and are kept in Android's own preferences, which need no library. A slice that wants one for it asks, as for any dependency |
 | The release slice | Google Play asks for a declaration for `ACCESS_LOCAL_NETWORK` from apps that target Android 17 |
 
 ## Left to the slices that build it
@@ -900,7 +907,8 @@ sees. A slice that finds the design cannot be built as written stops and says so
 - **Folder tiles and items in one scroll,** which waits for the slice that adds
   children to the API, as on the desktop.
 - **The scroll handle** follows the sample in Now in Android. Its feel on a grid of
-  100,000 items is to be measured on the owner's phone.
+  100,000 items, and how far its label lags behind a fast drag, are to be measured on
+  the owner's phone.
 - **Open-source licences:** how the list is made at build time is a dependency
   question for the slice that builds About.
 - **Keyboard and mouse:** that Escape reaches the app as back, and that a `Popup` card

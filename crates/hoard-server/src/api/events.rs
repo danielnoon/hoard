@@ -26,7 +26,7 @@ const LAST_EVENT_ID: &str = "last-event-id";
 /// it missed, then live events. When that cannot be served (the server restarted, or the
 /// ID is too old) the first event is a `reset`: fetch again what is shown. A notice about
 /// items sensitive before and after the change goes only to those who see sensitive
-/// items. The stream ends when the device is revoked, its user removed, or the server
+/// items, and a notice that a code was used only to the user who made it. The stream ends when the device is revoked, its user removed, or the server
 /// stops.
 #[utoipa::path(
     get,
@@ -57,6 +57,7 @@ pub async fn events(
         subscription,
         database: state.database.clone(),
         device: principal.device.id,
+        user: principal.user.id,
         sees_sensitive: principal.sees_sensitive(),
         // The principal was read before the subscription began, so a change in between
         // would be missed without a look at once.
@@ -71,6 +72,7 @@ struct Held {
     subscription: Subscription,
     database: Database,
     device: i64,
+    user: i64,
     sees_sensitive: bool,
     recheck: bool,
 }
@@ -84,6 +86,10 @@ async fn next(mut held: Held) -> Option<(Result<Event, Infallible>, Held)> {
         match held.subscription.next().await? {
             Next::AccountsChanged => held.recheck = true,
             Next::Event(published) => {
+                // An event for one user goes to that user's streams only.
+                if published.for_user.is_some_and(|user| user != held.user) {
+                    continue;
+                }
                 // A hidden notice is decided on who holds the stream now: a switch turned
                 // off, or the device revoked, may have committed before the hub was told.
                 // A stream that does not see sensitive items skips it without a read.

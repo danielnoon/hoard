@@ -144,9 +144,13 @@ Pairing codes are single-use, short-lived, and consumed atomically.
   `not_found` for one whose maker has lost the right, and leave it unused, so it works
   again if the maker is made an admin again (owner's choice, 2026-12-09).
 - The device that used a code is recorded as text, so its maker still learns its name
-  after the device is revoked. The maker asks for a code's state (`waiting`, `used` or
-  `expired`) until the event stream can say so; only the maker can, and can withdraw an
-  unused code. Old code rows are not pruned yet (issue #57).
+  after the device is revoked. The maker learns of a use from the event stream, which
+  carries `code_used` (the code's ID and the device's name) to the maker's streams only
+  ([server.md](server.md#events),
+  [decision 0038](../decisions/0038-a-used-code-is-announced-on-the-event-stream.md)).
+  They ask for a code's state (`waiting`, `used` or `expired`) for its expiry or after
+  a `reset` or reconnect, when an event may have been missed; only the maker can, and
+  can withdraw an unused code. Old code rows are not pruned yet (issue #57).
 - Rate limits on the two public endpoints are issue #52; a code is 128 random bits.
 
 ## Local trust and bootstrap

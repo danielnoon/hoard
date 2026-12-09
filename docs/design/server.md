@@ -637,6 +637,7 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   |---|---|
   | `items_changed` | `items`, the IDs; `places`, the places (`all`, `inbox`, `trash`) they were in before the change or are in after it; `device`, the ID of the device that made it, or null for the server's own work |
   | `job` | `job`, its ID; `kind`; `happened`, tagged by `state`: `started` (`attempt`), `progress` (`done`, `total`), `succeeded`, `retrying` (`at`, `error`), `failed` (`error`), `requeued` ([jobs](#jobs)) |
+  | `code_used` | `code`, the ID of a pairing code; `used_by`, the new device's name: a device used the code ([auth.md](auth.md#pairing)) |
   | `reset` | Nothing: events were missed, so what is shown is fetched again |
 
   A client reads a `type`, a `state` or a place it does not know as `unknown`, which no
@@ -662,7 +663,11 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   that a notice about items sensitive both before and after the change goes only to
   streams whose principal sees sensitive items. A notice about an item marked or
   un-marked sensitive goes to every stream, so a grid that loses or gains it hears of it.
-  Job events go to every stream.
+  Job events go to every stream. A `code_used` goes only to the streams of the user who
+  made the code (an admin's included, no one else's): the hub keeps its audience
+  (`Published::for_user`) with the event in the ring, so a stream that resumes is
+  filtered the same way
+  ([decision 0038](../decisions/0038-a-used-code-is-announced-on-the-event-stream.md)).
 - **Who holds a stream** is read again at its start and whenever a user or device changes
   (`Events::accounts_changed`, published by the account and user endpoints once their
   write commits), before the next event is sent: a revoked device's stream, or a removed
@@ -687,7 +692,8 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   its change announced. Its `publish` calls
   `events.items_changed(ItemsChange { items, places, device, hidden })`, only when
   something changed. The account and user endpoints publish `accounts_changed` the same
-  way. `places` is the union of
+  way, and `POST /api/codes/use` publishes `events.code_used(maker, code, used_by)`.
+  `places` is the union of
   `items::State::places` before and after, which says All when not trashed, the Inbox when
   not trashed and in it, the Trash when trashed; `hidden` is whether the items were
   sensitive both before and after. `PATCH /api/items/{id}` does so now; items created

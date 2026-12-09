@@ -275,7 +275,7 @@
           "events"
         ],
         "summary": "The library's events as they happen: each a server-sent event whose `id` is\n`<instance>-<sequence>` and whose `data` is one `ServerEvent` as JSON. A comment line\ncomes every 15 seconds when nothing else does.",
-        "description": "A client that reconnects sends the last ID it saw as `Last-Event-ID`, and gets what\nit missed, then live events. When that cannot be served (the server restarted, or the\nID is too old) the first event is a `reset`: fetch again what is shown. A notice about\nitems sensitive before and after the change goes only to those who see sensitive\nitems. The stream ends when the device is revoked, its user removed, or the server\nstops.",
+        "description": "A client that reconnects sends the last ID it saw as `Last-Event-ID`, and gets what\nit missed, then live events. When that cannot be served (the server restarted, or the\nID is too old) the first event is a `reset`: fetch again what is shown. A notice about\nitems sensitive before and after the change goes only to those who see sensitive\nitems, and a notice that a code was used only to the user who made it. The stream ends when the device is revoked, its user removed, or the server\nstops.",
         "operationId": "events",
         "parameters": [
           {
@@ -2379,6 +2379,32 @@
                 "enum": [
                   "job"
                 ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A code the user made was used, by a new device. Sent only to the event streams\nof the user who made the code.",
+            "required": [
+              "code",
+              "used_by",
+              "type"
+            ],
+            "properties": {
+              "code": {
+                "type": "integer",
+                "format": "int64",
+                "description": "The code's id, as `POST /api/me/codes` answered."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "code_used"
+                ]
+              },
+              "used_by": {
+                "type": "string",
+                "description": "The new device's name."
               }
             }
           },

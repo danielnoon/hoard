@@ -21,6 +21,13 @@ pub struct CodeRow {
     pub expires_at: i64,
 }
 
+/// Which code a use used, and who made it: whom to tell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Used {
+    pub code: i64,
+    pub maker: i64,
+}
+
 /// A code's row, as the queries read it.
 struct Found {
     id: i64,
@@ -205,7 +212,7 @@ pub fn use_code(
     code: &Code,
     device_name: &str,
     now: i64,
-) -> Result<(User, Device, Token), Error> {
+) -> Result<(User, Device, Token, Used), Error> {
     let found = by_code(tx, code)?;
     require_maker_can_invite(tx, &found)?;
     require_usable(&found, now)?;
@@ -225,7 +232,11 @@ pub fn use_code(
     if changed != 1 {
         return Err(Error::CodeUsed);
     }
-    Ok((user, device, token))
+    let used = Used {
+        code: found.id,
+        maker: found.made_by,
+    };
+    Ok((user, device, token, used))
 }
 
 /// Where `maker`'s code `id` stands at `now`. Another user's code is not found.
@@ -285,10 +296,17 @@ mod tests {
         assert_eq!(contents.kind, CodeKind::Invite);
         read(&tx, &code, "Lounge", NOW).expect("reading does not use it");
 
-        let (user, device, token) = use_code(&tx, &code, " Phone ", NOW + 5).unwrap();
+        let (user, device, token, used) = use_code(&tx, &code, " Phone ", NOW + 5).unwrap();
         assert_eq!((user.name.as_str(), user.role), ("Sam", Role::Editor));
         assert_eq!(device.name, "Phone");
         assert_eq!(device.user_id, user.id);
+        assert_eq!(
+            used,
+            Used {
+                code: row.id,
+                maker: owner(&tx)
+            }
+        );
         assert_eq!(
             devices::holder(&tx, &token).unwrap().unwrap().device,
             device
@@ -319,7 +337,7 @@ mod tests {
         assert_eq!(contents.kind, CodeKind::Device);
         assert_eq!(contents.user_name, "Sam");
         assert_eq!(contents.role, Role::Viewer);
-        let (user, device, _) = use_code(&tx, &code, "Tablet", NOW).unwrap();
+        let (user, device, _, _) = use_code(&tx, &code, "Tablet", NOW).unwrap();
         assert_eq!(user, sam);
         assert_eq!(device.user_id, sam.id);
         assert_eq!(users::list(&tx).unwrap().len(), 2);

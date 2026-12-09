@@ -465,6 +465,39 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
   <li>Opening the app when the library no longer accepts this phone, because it was removed from the library’s devices. Pair again opens the scanner; Forget this library removes it from this phone. The avatar still leads to the other libraries.</li>
   <li>Opening the app when the library does not answer, as in the interaction model. The app keeps trying by itself.</li></ol>
 </section>
+<section class="phone"><h3>Round 3, Android: the library and a place<small>options/r3-android-library.html</small></h3>
+<div class="pic"><img src="options/r3-android-library.png" alt="Round 3, Android: the library and a place" loading="lazy"></div>
+<ol><li>Search, at the top of All, Inbox, Collections and Tags. The bar slides away as the grid is scrolled down and returns as soon as it is scrolled up.</li>
+  <li>View options (order and tile size) sit in the search bar beside the avatar on All and the Inbox, which have a grid of their own.</li>
+  <li>The scroll handle appears while scrolling. Dragged, it shows where it is: the month for an order by date, the first letter for an order by title, and nothing for a random or a collection's own order.</li>
+  <li>The Inbox carries its count as a badge while it holds anything.</li>
+  <li>Collections and Tags show their top level as folder tiles, three across on a phone whatever the tile size, each with its name and how many items are in and beneath it.</li>
+  <li>Inside a place the bar names it, with its parent beneath. Back goes up one level.</li>
+  <li>Search here starts inside this place; view options are beside it.</li>
+  <li>Folder tiles first, then the items directly here.</li>
+  <li>New items: shown when another device changed this place while it is scrolled down. A tap reloads it and goes to the top.</li>
+  <li>From 600 dp the rail replaces the bar. Folder tiles and items add columns; nothing else moves.</li></ol>
+</section>
+<section class="phone"><h3>Round 3, Android: view options<small>options/r3-android-viewoptions.html</small></h3>
+<div class="pic"><img src="options/r3-android-viewoptions.png" alt="Round 3, Android: view options" loading="lazy"></div>
+<ol><li>A: the orders this place offers, one chosen. A regular collection adds Collection order and starts on it.</li>
+  <li>The direction, worded for the field: Newest first and Oldest first for a date, A to Z and Z to A for a title. Random has Shuffle again in its place; Collection order has nothing here.</li>
+  <li>Tile size: four steps, kept for the app on this phone and not per place. The grid behind changes at once and the sheet stays until it is swiped away.</li>
+  <li>B: the same choices as a menu hanging from the button. No scrim and nothing to swipe away, but fourteen rows that reach most of the way down a phone, and it closes at each choice.</li></ol>
+</section>
+<section class="phone"><h3>Round 3, Android: search<small>options/r3-android-search.html</small></h3>
+<div class="pic"><img src="options/r3-android-search.png" alt="Round 3, Android: search" loading="lazy"></div>
+<ol><li>Tapping the search bar, or the search button inside a place, opens search over the whole screen with the keyboard up. Back closes it.</li>
+  <li>Scope, shown when the search was opened inside a place: that place and everything beneath it, or everywhere.</li>
+  <li>Suggestions for the word at the cursor: tags by name or alias, and field names where one fits, with how many items carry a tag. A tap completes the word and keeps the keyboard up.</li>
+  <li>With nothing typed the list is the last ten searches on this phone. A tap runs one again; Clear forgets them all.</li>
+  <li>The keyboard's search key shows the results as a flat grid under the query. A tap on the query edits it again; the cross or back returns to where the search started. The navigation bar is not shown under results.</li>
+  <li>Scope stays changeable on the results, and the count sits under it.</li>
+  <li>The order in force; a tap opens view options.</li>
+  <li>A mistake is underlined as it is typed and its reason takes the place of the suggestions. The search key does nothing until it is fixed, and the last results stay as they were.</li>
+  <li>No matches in a place offers the whole library.</li>
+  <li>From 600 dp wide and 480 dp high, search opens as a panel hanging from the bar, the same list inside it. A phone on its side is too short for that and keeps the full screen.</li></ol>
+</section>
 </main>
 </body>
 </html>

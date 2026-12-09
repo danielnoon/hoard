@@ -169,6 +169,20 @@ All from the owner, through the question tool.
     holds one is left to the first M2 slice that meets it and goes into `strings.md`
     as open.
 
+- **Round 2, getting in** (2026-12-09; pictures `options/r2-android-*.png`):
+  - The local-network prompt: "Straight after the scan (Recommended)". Android's own
+    prompt comes up while the code is checked, with no screen of Hoard's before it; a
+    refusal gets Hoard's page, whose Allow asks again and reads Open settings once
+    Android no longer shows its prompt.
+  - A phone removed from the library's devices from elsewhere: "Say so, offer Pair
+    again and Forget (Recommended)". A page in the library's place. It asks the core
+    to tell a library that refuses this device from one that does not answer.
+  - The rest: "As drawn (Recommended)". Start; scanner; camera refused (Allow camera,
+    then Open settings); a screen with one field for a pasted link; one confirmation
+    for a code from one's own device and for an invite (a new user with the name and
+    role its maker chose); the trouble pages (code used, expired or not Hoard's; no
+    answer; app or library too old; an invite's name taken; no answer on opening).
+
 ## State
 
 Approved by the owner, 2026-12-09.
@@ -200,6 +214,5 @@ Nothing of the document is written yet.
 
 ## Next step
 
-Round 2 (getting in): draw the flow in sentence case with its new states (an invite's
-confirmation, the app or the library too old, a name taken, a device no longer paired)
-and ask about the local-network prompt.
+Round 3 (the grid and search): draw the top level and a place in sentence case with
+the rail, view options, the scroll handle, the states, and search; ask what is open.

@@ -11,6 +11,7 @@ use hoard_api::{
 use super::extract::{Body, Params, Query};
 use super::{ApiFailure, AppState};
 use crate::auth::Principal;
+use crate::collections;
 use crate::events::ItemsChange;
 use crate::items::grid::{GridRequest, Place, grid};
 use crate::items::{self, Actor, Error, State as ItemState};
@@ -126,19 +127,24 @@ pub async fn get(
     Params(id): Params<ItemId>,
 ) -> Result<Json<Item>, ApiFailure> {
     let actor = Actor::from(&principal);
-    let (item, tags) = state
+    let (item, tags, collections) = state
         .database
         .read(move |connection| {
             let Some(item) = items::find(connection, id, actor)? else {
                 return Ok::<_, rusqlite::Error>(None);
             };
-            Ok(Some((item, tags::of_item(connection, id)?)))
+            Ok(Some((
+                item,
+                tags::of_item(connection, id)?,
+                collections::of_item(connection, id)?,
+            )))
         })
         .await?
-        .filter(|(item, _)| item.trashed_at.is_none() || principal.can(Capability::Triage))
+        .filter(|(item, _, _)| item.trashed_at.is_none() || principal.can(Capability::Triage))
         .ok_or(Error::NotFound)?;
     let mut item = Item::from(item);
     item.tags = tags;
+    item.collections = collections;
     Ok(Json(item))
 }
 
@@ -290,6 +296,7 @@ impl From<items::Item> for Item {
             changed_at: item.changed_at,
             changed_by: item.changed_by,
             tags: Vec::new(),
+            collections: Vec::new(),
             pages: item
                 .pages
                 .into_iter()

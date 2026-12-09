@@ -37,6 +37,7 @@ pub const MIGRATIONS: &[Migration] = &[
     migration!("0006-items"),
     migration!("0007-grid-indexes"),
     migration!("0008-tags"),
+    migration!("0009-collections"),
 ];
 
 /// Applies every migration in `migrations` after the database's version, each in its own

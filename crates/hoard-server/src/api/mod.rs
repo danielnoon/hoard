@@ -8,6 +8,7 @@
 mod account;
 pub mod boundary;
 mod codes;
+mod collections;
 mod error;
 mod events;
 pub mod extract;
@@ -100,6 +101,13 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(tags::list, tags::make))
         .routes(routes!(tags::get, tags::change, tags::remove))
         .routes(routes!(tags::items))
+        .routes(routes!(collections::list, collections::make))
+        .routes(routes!(
+            collections::get,
+            collections::change,
+            collections::remove
+        ))
+        .routes(routes!(collections::items, collections::change_items))
         .routes(routes!(users::devices_of))
         .routes(routes!(users::revoke_device))
         .routes(routes!(sharing::state, sharing::change))

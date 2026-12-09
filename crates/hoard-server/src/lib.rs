@@ -5,6 +5,7 @@ pub mod accounts;
 pub mod api;
 pub mod auth;
 pub mod blobs;
+pub mod collections;
 pub mod db;
 pub mod events;
 pub mod invite;

@@ -1,0 +1,270 @@
+//! Collections: the tree, one collection, its items and their order.
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use hoard_api::{
+    ApiError, Capability, Collection, CollectionChange, CollectionId, CollectionItemsChange,
+    CollectionRange, CollectionsQuery, GridQuery, GridRange, NewCollection, Place,
+};
+
+use super::extract::{Body, Params, Query};
+use super::items::range;
+use super::{ApiFailure, AppState};
+use crate::accounts::now;
+use crate::auth::Principal;
+use crate::collections::{self, ChildrenRequest, Error};
+use crate::events::ItemsChange;
+use crate::items::Actor;
+use crate::items::grid::Place as GridPlace;
+
+/// A range of the top-level collections, or with `parent` of that collection's children,
+/// in their manual order, each with its kind and item count. The first range answers
+/// `until`, which every later range sends back: collections made after it are left out of
+/// the range and the total, so positions hold still while the list is scrolled.
+#[utoipa::path(
+    get,
+    path = "/collections",
+    operation_id = "list_collections",
+    tag = "collections",
+    security(("device" = ["view"])),
+    params(CollectionsQuery),
+    responses(
+        (status = 200, description = "The range", body = CollectionRange),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn list(
+    State(state): State<AppState>,
+    principal: Principal,
+    Query(query): Query<CollectionsQuery>,
+) -> Result<Json<CollectionRange>, ApiFailure> {
+    let actor = Actor::from(&principal);
+    let request = ChildrenRequest {
+        parent: query.parent,
+        offset: query.offset,
+        limit: query.limit,
+        until: query.until,
+    };
+    let range = state
+        .database
+        .read(move |connection| collections::children(connection, &request, actor))
+        .await?;
+    Ok(Json(range))
+}
+
+/// Makes a regular collection, or with `smart` a smart one holding a query and a sort,
+/// at the end of those at the top level or inside a regular collection.
+#[utoipa::path(
+    post,
+    path = "/collections",
+    operation_id = "make_collection",
+    tag = "collections",
+    security(("device" = ["create_tags_and_collections"])),
+    request_body = NewCollection,
+    responses(
+        (status = 201, description = "The collection", body = Collection),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn make(
+    State(state): State<AppState>,
+    principal: Principal,
+    Body(new): Body<NewCollection>,
+) -> Result<(StatusCode, Json<Collection>), ApiFailure> {
+    let actor = Actor::from(&principal);
+    let collection = state
+        .database
+        .write(move |tx| {
+            let id = collections::create(tx, &new, now())?;
+            collections::find(tx, id, actor)?.ok_or(Error::NotFound)
+        })
+        .await
+        .map_err(|error: Error| ApiFailure::from(error))?;
+    Ok((StatusCode::CREATED, Json(collection)))
+}
+
+/// One collection with its kind, parent, path from the top level and item count, and for a
+/// smart one its query and sort.
+#[utoipa::path(
+    get,
+    path = "/collections/{id}",
+    operation_id = "get_collection",
+    tag = "collections",
+    security(("device" = ["view"])),
+    params(("id" = CollectionId, Path, description = "The collection")),
+    responses(
+        (status = 200, description = "The collection", body = Collection),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn get(
+    State(state): State<AppState>,
+    principal: Principal,
+    Params(id): Params<CollectionId>,
+) -> Result<Json<Collection>, ApiFailure> {
+    let actor = Actor::from(&principal);
+    let collection = state
+        .database
+        .read(move |connection| collections::find(connection, id, actor))
+        .await?
+        .ok_or(Error::NotFound)?;
+    Ok(Json(collection))
+}
+
+/// Renames a collection, moves it, reorders it among its siblings, and changes a smart
+/// collection's query and sort, all or none. The name changes, then the collection moves
+/// (to the end of its new siblings unless `before` says where), then the query and sort
+/// change.
+#[utoipa::path(
+    patch,
+    path = "/collections/{id}",
+    operation_id = "change_collection",
+    tag = "collections",
+    security(("device" = ["arrange_collections"])),
+    params(("id" = CollectionId, Path, description = "The collection")),
+    request_body = CollectionChange,
+    responses(
+        (status = 200, description = "The collection", body = Collection),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn change(
+    State(state): State<AppState>,
+    principal: Principal,
+    Params(id): Params<CollectionId>,
+    Body(change): Body<CollectionChange>,
+) -> Result<Json<Collection>, ApiFailure> {
+    let actor = Actor::from(&principal);
+    let collection = state
+        .database
+        .write(move |tx| {
+            collections::change(tx, id, &change)?;
+            collections::find(tx, id, actor)?.ok_or(Error::NotFound)
+        })
+        .await
+        .map_err(|error: Error| ApiFailure::from(error))?;
+    Ok(Json(collection))
+}
+
+/// Deletes a collection and every collection beneath it. Their items stay in the library
+/// and in any other collection.
+#[utoipa::path(
+    delete,
+    path = "/collections/{id}",
+    operation_id = "delete_collection",
+    tag = "collections",
+    security(("device" = ["arrange_collections"])),
+    params(("id" = CollectionId, Path, description = "The collection")),
+    responses(
+        (status = 204, description = "The collection is deleted"),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn remove(
+    State(state): State<AppState>,
+    _principal: Principal,
+    Params(id): Params<CollectionId>,
+) -> Result<StatusCode, ApiFailure> {
+    state
+        .database
+        .write(move |tx| collections::delete(tx, id))
+        .await
+        .map_err(|error: Error| ApiFailure::from(error))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// A range of the untrashed items in this regular collection itself, not the collections
+/// beneath it, in its own order (the default) or newest or oldest added first. In its own
+/// order the snapshot `until` is a position: items filed after the first range are left
+/// out of the range and the total. See `/places/all/items` for the snapshot.
+#[utoipa::path(
+    get,
+    path = "/collections/{id}/items",
+    operation_id = "list_collection_items",
+    tag = "collections",
+    security(("device" = ["view"])),
+    params(("id" = CollectionId, Path, description = "The collection"), GridQuery),
+    responses(
+        (status = 200, description = "The range", body = GridRange),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn items(
+    State(state): State<AppState>,
+    principal: Principal,
+    Params(id): Params<CollectionId>,
+    Query(query): Query<GridQuery>,
+) -> Result<Json<GridRange>, ApiFailure> {
+    range(state, principal, GridPlace::Collection(id), query).await
+}
+
+/// Puts items in a regular collection and takes them out, and moves items within it, all
+/// or none: `remove` first, then `add` at the end in the order given, then `move` before
+/// another item or to the end. Adding an item already there or removing one that is not
+/// changes nothing. An item the caller does not see is as no item. Adding and removing set
+/// the item's changed date; moving does not. A change is told to every event stream that
+/// may see the items.
+#[utoipa::path(
+    patch,
+    path = "/collections/{id}/items",
+    operation_id = "change_collection_items",
+    tag = "collections",
+    security(("device" = ["edit_items"])),
+    params(("id" = CollectionId, Path, description = "The collection")),
+    request_body = CollectionItemsChange,
+    responses(
+        (status = 204, description = "The items are changed"),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn change_items(
+    State(state): State<AppState>,
+    principal: Principal,
+    Params(id): Params<CollectionId>,
+    Body(change): Body<CollectionItemsChange>,
+) -> Result<StatusCode, ApiFailure> {
+    let actor = Actor::from(&principal);
+    let device = principal.device.id;
+    let may_triage = principal.can(Capability::Triage);
+    state
+        .write_and_publish(
+            move |tx| collections::change_items(tx, id, &change, actor, may_triage),
+            move |events, changed| {
+                // Items that are sensitive are told apart from those that are not, so that
+                // the notice of the first goes only to streams that see them.
+                for sensitive in [false, true] {
+                    let touched: Vec<_> = changed
+                        .touched
+                        .iter()
+                        .filter(|(_, state)| state.sensitive == sensitive)
+                        .collect();
+                    if touched.is_empty() {
+                        continue;
+                    }
+                    let mut places = Vec::new();
+                    for (_, state) in &touched {
+                        for place in state.places() {
+                            if !places.contains(&place) {
+                                places.push(place);
+                            }
+                        }
+                    }
+                    places.sort_by_key(|place| match place {
+                        Place::All => 0,
+                        Place::Inbox => 1,
+                        _ => 2,
+                    });
+                    events.items_changed(ItemsChange {
+                        items: touched.iter().map(|(item, _)| *item).collect(),
+                        places,
+                        device: Some(device),
+                        hidden: sensitive,
+                    });
+                }
+            },
+        )
+        .await
+        .map_err(|error: Error| ApiFailure::from(error))?;
+    Ok(StatusCode::NO_CONTENT)
+}

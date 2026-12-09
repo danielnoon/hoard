@@ -137,6 +137,9 @@ pub enum AttachmentRole {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Order {
+    /// A collection's own order: the one its items were put in. Only a collection offers
+    /// it, and its `sort_value` is the item's position in the collection.
+    Collection,
     /// The most recently added first.
     AddedNewest,
     /// The earliest added first.
@@ -206,7 +209,8 @@ pub struct GridItem {
     pub duration_ms: Option<u64>,
     pub page_count: u32,
     /// The value the grid is sorted by: when the item was added, or in the Trash when it
-    /// was trashed. Milliseconds since the Unix epoch, UTC.
+    /// was trashed (milliseconds since the Unix epoch, UTC), or in a collection's own
+    /// order the item's position in it.
     pub sort_value: i64,
 }
 
@@ -239,6 +243,8 @@ pub struct Item {
     pub changed_by: Option<i64>,
     /// The tags the item carries itself, not those they imply, ordered by lowercase name.
     pub tags: Vec<TagRef>,
+    /// The regular collections the item is in, ordered by lowercase name.
+    pub collections: Vec<CollectionRef>,
     pub pages: Vec<Page>,
     pub attachments: Vec<Attachment>,
 }
@@ -446,6 +452,196 @@ pub struct ItemTagsChange {
     pub remove: Vec<TagId>,
 }
 
+/// A collection's ID. Never given again once the collection is gone.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, ToSchema,
+)]
+#[serde(transparent)]
+pub struct CollectionId(pub i64);
+
+impl fmt::Display for CollectionId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+/// Whether a collection holds items in a manual order or stores a query.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CollectionKind {
+    /// Holds items in a manual order and may hold collections.
+    Regular,
+    /// Stores a query and a sort, and holds no collections.
+    Smart,
+    /// A kind this build does not know; a newer server sent it. Never sent by a server.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// A collection as an item is in it, or a step of a collection's path.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct CollectionRef {
+    pub id: CollectionId,
+    pub name: String,
+}
+
+/// One collection.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Collection {
+    pub id: CollectionId,
+    pub name: String,
+    pub kind: CollectionKind,
+    /// The collection it is in; null at the top level.
+    pub parent: Option<CollectionId>,
+    /// Its ancestors from the top level, nearest last; empty at the top level.
+    pub path: Vec<CollectionRef>,
+    /// How many untrashed items the caller sees are in the collection or any collection
+    /// beneath it, each counted once. Null for a smart collection, until its query is run.
+    pub item_count: Option<u64>,
+    /// A smart collection's query, as it was given; null for a regular one.
+    pub query: Option<String>,
+    /// A smart collection's sort, as it was given; null for the default and for a regular
+    /// collection.
+    pub sort: Option<String>,
+}
+
+/// One collection as a list of children shows it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct CollectionSummary {
+    pub id: CollectionId,
+    pub name: String,
+    pub kind: CollectionKind,
+    /// As `Collection::item_count`.
+    pub item_count: Option<u64>,
+}
+
+/// What a request for a range of collections asks for, in the query string.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema, IntoParams)]
+#[serde(deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub struct CollectionsQuery {
+    /// The collection whose children to list; the top-level collections when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<CollectionId>,
+    /// How many collections to skip from the start of the order. Defaults to 0.
+    #[serde(default)]
+    pub offset: u32,
+    /// How many collections to return, 1 to 500. Defaults to 100.
+    #[serde(default = "default_limit")]
+    pub limit: u32,
+    /// The `until` of an earlier range of the same list, which leaves out the collections
+    /// made after it. Leave it out on the first range and on a reload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<i64>,
+}
+
+/// A range of a collection's children, or of the top-level collections, in their manual
+/// order.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct CollectionRange {
+    /// How many collections the list holds, as of `until`.
+    pub total: u64,
+    /// The position of the first of `collections`.
+    pub offset: u32,
+    /// The snapshot: the greatest collection ID in the list when it was first read, or the
+    /// one the request sent. Send it back with every later range of the same list. Null
+    /// when the list was empty.
+    pub until: Option<i64>,
+    pub collections: Vec<CollectionSummary>,
+}
+
+/// A smart collection's stored query and sort. Neither is checked until the query is run.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SmartQuery {
+    /// The query, as given. An empty one is allowed.
+    pub query: String,
+    /// The sort, as given; the default when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sort: Option<String>,
+}
+
+/// What `POST /api/collections` makes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewCollection {
+    /// At most 128 characters, no control characters; not the name of a collection in
+    /// the same parent, ignoring case.
+    pub name: String,
+    /// The regular collection to put it in; the top level when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<CollectionId>,
+    /// Makes a smart collection holding this query and sort; a regular one when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smart: Option<SmartQuery>,
+}
+
+/// What `PATCH /api/collections/{id}` changes. Each field present is one change, and all
+/// are applied or none: the name, then the move and the order, then the query and sort.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CollectionChange {
+    /// The new name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Absent: the collection stays. Null: it moves to the top level. An ID: it moves into
+    /// that regular collection, to the end unless `before` says where.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(value_type = Option<CollectionId>)]
+    pub parent: Option<Option<CollectionId>>,
+    /// Absent: the collection keeps its place (or goes to the end, when moved). An ID: it
+    /// goes before that sibling. Null: it goes to the end of its siblings.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(value_type = Option<CollectionId>)]
+    pub before: Option<Option<CollectionId>>,
+    /// A smart collection's new query.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query: Option<String>,
+    /// A smart collection's new sort; null for the default.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(value_type = Option<String>)]
+    pub sort: Option<Option<String>>,
+}
+
+/// Items to move within a regular collection.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ItemsMove {
+    /// The items, all in the collection; they keep the order given.
+    pub items: Vec<ItemId>,
+    /// The item to put them before, which is in the collection and not among `items`;
+    /// null puts them at the end.
+    pub before: Option<ItemId>,
+}
+
+/// What `PATCH /api/collections/{id}/items` changes: `remove` is applied, then `add`, then
+/// `move`, and all or none.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CollectionItemsChange {
+    /// Items to add at the end, in the order given; one already there changes nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub add: Vec<ItemId>,
+    /// Items to remove; one not there changes nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remove: Vec<ItemId>,
+    /// Items to move before another item, or to the end.
+    #[serde(default, rename = "move", skip_serializing_if = "Option::is_none")]
+    pub move_items: Option<ItemsMove>,
+}
+
 /// What an operation requires of whoever asks. Every operation of the API declares one
 /// (or none, when it is public), and the OpenAPI document lists it as the operation's
 /// security requirement.
@@ -466,6 +662,8 @@ pub enum Capability {
     Reshape,
     /// Rename, move, merge or delete tags.
     ManageTags,
+    /// Rename, move, reorder and delete collections; change a smart collection's query.
+    ArrangeCollections,
     /// Define custom fields.
     DefineFields,
     /// Empty the Trash.

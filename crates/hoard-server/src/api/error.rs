@@ -37,7 +37,17 @@ impl ApiFailure {
             ErrorCode::Unauthenticated => StatusCode::UNAUTHORIZED,
             ErrorCode::Forbidden => StatusCode::FORBIDDEN,
             ErrorCode::InvalidRequest => StatusCode::BAD_REQUEST,
-            ErrorCode::NameTaken | ErrorCode::Permanent => StatusCode::CONFLICT,
+            ErrorCode::NameTaken
+            | ErrorCode::Permanent
+            | ErrorCode::PortInUse
+            | ErrorCode::NotSharing => StatusCode::CONFLICT,
+            ErrorCode::OffsetMismatch => StatusCode::CONFLICT,
+            ErrorCode::CodeUsed | ErrorCode::CodeExpired | ErrorCode::UploadExpired => {
+                StatusCode::GONE
+            }
+            ErrorCode::UploadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+            ErrorCode::UnsupportedMediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            ErrorCode::UnsupportedVersion => StatusCode::PRECONDITION_FAILED,
             ErrorCode::Internal | ErrorCode::Unknown => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -49,6 +59,23 @@ impl From<crate::db::Error> for ApiFailure {
     fn from(error: crate::db::Error) -> Self {
         tracing::error!("a database operation failed: {error}");
         ApiFailure::new(ErrorCode::Internal, "the server failed; its log says why")
+    }
+}
+
+/// A port in use is the request's to know about; any other refusal is the server's, and
+/// goes to the log.
+impl From<crate::network::OpenError> for ApiFailure {
+    fn from(error: crate::network::OpenError) -> Self {
+        match error {
+            crate::network::OpenError::PortInUse(port) => ApiFailure::new(
+                ErrorCode::PortInUse,
+                format!("port {port} is in use by another program"),
+            ),
+            crate::network::OpenError::Io(error) => {
+                tracing::error!("could not open the network listener: {error}");
+                ApiFailure::new(ErrorCode::Internal, "the server failed; its log says why")
+            }
+        }
     }
 }
 
@@ -102,6 +129,21 @@ mod tests {
             (ErrorCode::InvalidRequest, StatusCode::BAD_REQUEST),
             (ErrorCode::NameTaken, StatusCode::CONFLICT),
             (ErrorCode::Permanent, StatusCode::CONFLICT),
+            (ErrorCode::PortInUse, StatusCode::CONFLICT),
+            (ErrorCode::NotSharing, StatusCode::CONFLICT),
+            (ErrorCode::CodeUsed, StatusCode::GONE),
+            (ErrorCode::CodeExpired, StatusCode::GONE),
+            (ErrorCode::OffsetMismatch, StatusCode::CONFLICT),
+            (ErrorCode::UploadExpired, StatusCode::GONE),
+            (ErrorCode::UploadTooLarge, StatusCode::PAYLOAD_TOO_LARGE),
+            (
+                ErrorCode::UnsupportedMediaType,
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            ),
+            (
+                ErrorCode::UnsupportedVersion,
+                StatusCode::PRECONDITION_FAILED,
+            ),
         ] {
             assert_eq!(ApiFailure::new(code, "").into_response().status(), status);
         }

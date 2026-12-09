@@ -52,7 +52,6 @@ design slices and by no other slice.
 |---|---|
 | The Android app's M2 screens and flows at the level a slice builds from: widgets, exact layout, wide windows | `design-android`, and through it every M2 slice of the Android app ([interaction.md](interaction.md), [decision 0016](../decisions/0016-app-design-before-app-code.md)) |
 | What the GNOME screens leave to be found with the real widgets, and the grid measurements of issue #18 | The M2 slice that builds each screen ([gnome-screens.md](gnome-screens.md#left-to-the-slices-that-build-it)) |
-| The form of a pairing link that Android can hand to the app, and how a code is read before it is used | `pairing` ([interaction.md](interaction.md#what-this-asks-of-other-slices), [auth.md](auth.md#pairing)) |
 | How folder tiles sit among a grid's positions and its total count; how a grid that is reloaded, or read after the library changed, keeps what is on screen in place | `items-api`, which sets the shape of a grid's response ([search-and-viewing.md](search-and-viewing.md#browsing), [interaction.md](interaction.md#what-this-asks-of-other-slices)) |
 | The page-and-version structure, to be confirmed; the exact built-in field list | `item-model` ([data-model.md](data-model.md#items-and-their-files), [fields](data-model.md#fields)) |
 | Custom field types | `custom-fields` ([data-model.md](data-model.md#fields)) |
@@ -60,7 +59,6 @@ design slices and by no other slice.
 | How a re-added file that matches a trashed item behaves; whether a match on an attachment counts; what the uploader sees when the match is a sensitive item | `ingest-commit` ([data-model.md](data-model.md#duplicates)) |
 | Short video preview format | `derivatives` ([server.md](server.md#derivatives)) |
 | Query keys, named to agree with the fields `item-model` fixes; how a value reads for its key's type, ranges and lists included; whether an empty quoted value matches an empty field; how a sort is written beside a query | `search-execution` ([search-and-viewing.md](search-and-viewing.md#the-line-with-validation)) |
-| Which interfaces the listener binds when sharing; how a standalone server is told to listen | `pairing` ([server.md](server.md#listening), issue #7) |
 | What a core task that panics becomes for its caller; what a listener method that throws does to the core's task | `core-api-client`, the first to export an async function, and `core-events`, the first with a listener; a throwing listener is seen from Kotlin in M2 ([core.md](core.md#not-settled-by-the-spike), issue #15) |
 | Add-by-URL fetch limits (size, private addresses) | URL ingest, M3 ([server.md](server.md#ingest)) |
 | Keeping the Flatpak SDK's Rust compatible with the pinned toolchain; whether the CI image is pinned by digest | GNOME packaging, M2 ([tooling.md](tooling.md#flatpak), [dependencies.md](dependencies.md#tooling)) |

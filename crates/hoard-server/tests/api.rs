@@ -17,6 +17,7 @@ async fn server_info_reports_the_api_version() {
         json!({
             "api_version": hoard_api::API_VERSION,
             "server_version": env!("CARGO_PKG_VERSION"),
+            "library_name": hoard_server::library::name(),
         })
     );
     server.stop().await;

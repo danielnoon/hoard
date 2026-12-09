@@ -13,6 +13,10 @@ blake3 = "1.8.9"
 clap.workspace = true
 getrandom = "0.4.4"
 hoard-api.workspace = true
+http-body-util = "0.1.5"
+hyper = { version = "1.13.1", features = ["client", "http1"] }
+hyper-util = { version = "0.1.21", features = ["tokio"] }
+rustix = { version = "1.1.6", features = ["fs"] }
 rusqlite = { version = "0.43.0", features = ["bundled", "hooks"] }
 serde.workspace = true
 serde_json.workspace = true
@@ -23,8 +27,5 @@ utoipa.workspace = true
 utoipa-axum = "0.3.0"
 
 [dev-dependencies]
-http-body-util = "0.1.5"
-hyper = { version = "1.13.1", features = ["client", "http1"] }
-hyper-util = { version = "0.1.21", features = ["tokio"] }
 tokio = { version = "1.54.1", features = ["io-util"] }
 tower = "0.5.3"

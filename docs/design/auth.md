@@ -71,7 +71,9 @@ at that moment.
 
 - A connection to the local socket is the owner on the local device. The listener says
   so (`auth::Peer::Local`); a header changes nothing.
-- Any other connection needs a device's token. With none, one that does not read as a
+- A connection to the network listener is a network peer (`auth::Peer::Network`), from
+  whatever address, loopback included. It and any other connection need a device's
+  token. With none, one that does not read as a
   token, or one no device holds (a revoked device's included), the answer is 401
   `unauthenticated` with `WWW-Authenticate: Bearer`. A connection no listener vouched
   for is treated as one from the network: it fails closed.
@@ -104,6 +106,38 @@ Pairing codes are single-use, short-lived, and consumed atomically.
 - A client shows what a code carries before using it: the library's name, the user and
   the role, which it asks the server for. Reading a code does not consume it, and
   neither does a server that cannot be reached ([interaction.md](interaction.md#pairing)).
+- A code is 128 random bits written as 32 lowercase hex characters; the server keeps
+  only its BLAKE3 hash, as for tokens. Its link, which the QR code holds too, is
+  `hoard://pair?at=<base URL, percent-encoded>&code=<code>`, with the first address the
+  [network listener](server.md#listening) reports as `at`; a full URL leaves room for
+  an `https://` address later. Android opens an app from a link to a self-hosted server
+  only through a scheme of the app's own, and any installed app can claim such a
+  scheme; that is accepted because a code works once, for a short time, and its maker
+  learns which device used it (owner's choice, 2026-12-09;
+  [decision 0036](../decisions/0036-pairing-links-use-the-apps-own-scheme.md)).
+- An add-a-device code lasts 10 minutes and an invite 24 hours (owner's choice,
+  2026-12-09).
+- The command-line invite asks the running server over its local socket, as the owner,
+  and prints the link (owner's choice, 2026-12-09).
+- A code is made only while the network listener is open, since its link carries an
+  address: with it closed the answer is 409 `not_sharing`.
+- **Using a code is one write.** It finds the row by the code's hash, refuses one used
+  (410 `code_used`), past its time (410 `code_expired`, from the moment `expires_at` is
+  reached) or unknown or withdrawn (404 `not_found`), makes the user (for an invite) and
+  the device, and marks the code used with an `UPDATE` that changes the row only while it
+  is unused and must change exactly one. Any refusal rolls the whole write back, the
+  code included: an invite whose name another user took meanwhile is 409 `name_taken`
+  and stays unused, as does a use with an invalid device name (400). Of any number of
+  uses at once, one succeeds and the rest are `code_used`. The code is looked up by its
+  hash and sent in a request body, never in a path.
+- An invite works only while its maker can still `administer`: read and use answer 404
+  `not_found` for one whose maker has lost the right, and leave it unused, so it works
+  again if the maker is made an admin again (owner's choice, 2026-12-09).
+- The device that used a code is recorded as text, so its maker still learns its name
+  after the device is revoked. The maker asks for a code's state (`waiting`, `used` or
+  `expired`) until the event stream can say so; only the maker can, and can withdraw an
+  unused code. Old code rows are not pruned yet (issue #57).
+- Rate limits on the two public endpoints are issue #52; a code is 128 random bits.
 
 ## Local trust and bootstrap
 
@@ -149,8 +183,23 @@ epoch ([server.md](server.md#http-api)).
 | `DELETE /api/users/{id}` | `administer` | Removes a user and their devices |
 | `GET /api/users/{id}/devices` | `administer` | A user's devices |
 | `DELETE /api/users/{id}/devices/{device}` | `administer` | Revokes any user's device |
+| `GET /api/sharing` | `administer` | Whether the [network listener](#network) is open, and the addresses it can be reached at, Tailscale's first |
+| `PUT /api/sharing` | `administer` | Opens or closes the network listener (`{"on": true}`); `port_in_use` when another program has its port. Answered over the listener it closes too |
+| `POST /api/invites` | `administer` | `{"name", "role"}`: makes an invite for a new user and answers `{id, code, link, expires_at}`, the only time the code is shown. `name_taken`, `not_sharing` |
+| `POST /api/me/codes` | `own_account` | Makes an add-a-device code for the asking user, in the same shape. `not_sharing` |
+| `POST /api/codes/read` | none | `{"code"}`: what the code carries (`kind`, `library_name`, `user_name`, `role`, `expires_at`), without using it. `not_found`, `code_used`, `code_expired` |
+| `POST /api/codes/use` | none | `{"code", "device_name"}`: uses the code once and answers `{token, user, device, library_name}`; the same refusals, and `name_taken` for an invite |
+| `GET /api/codes/{id}` | `own_account` | The state of a code the user made: kind, `expires_at`, `state`, and when it was used and by which device's name. Another user's code is `not_found` |
+| `DELETE /api/codes/{id}` | `own_account` | Withdraws an unused code the user made; a used one is `code_used` |
+| `OPTIONS /api/uploads` | none | The tus version and extensions the server speaks: 204 with `Tus-Resumable`, `Tus-Version`, `Tus-Extension` |
+| `POST /api/uploads` | `edit_items` | tus creation: `Upload-Length`, optional `Upload-Metadata`; 201 with `Location` and `Upload-Expires`. `upload_too_large` |
+| `HEAD /api/uploads/{id}` | `edit_items` | The upload's `Upload-Offset`, `Upload-Length`, `Upload-Metadata`, `Upload-Expires`. Another user's is `not_found`; `upload_expired` |
+| `PATCH /api/uploads/{id}` | `edit_items` | Appends the body at `Upload-Offset`; 204. `offset_mismatch`, `unsupported_media_type`, `upload_expired` |
+| `DELETE /api/uploads/{id}` | `edit_items` | tus termination: removes the upload and its bytes; 204 |
 
-Users are created by invite, which is `pairing`'s, as is adding a device.
+`read` and `use` take no credential, since the new device has none; nor does `OPTIONS
+/api/uploads`. Every request under `/api/uploads` but OPTIONS carries `Tus-Resumable:
+1.0.0` ([server.md](server.md#uploads)).
 
 ## Network
 
@@ -163,8 +212,9 @@ Users are created by invite, which is `pairing`'s, as is adding a device.
   ([interaction.md](interaction.md#sharing-and-adding-a-device)). Until then
   no TCP listener exists. The host's firewall is not relied on: on the owner's Bazzite
   the default zone admits high ports on every interface, the tailnet's included
-  ([gnome.md](gnome.md#observed-on-the-owners-desktop)). Which interfaces the listener
-  binds is [open](server.md#listening).
+  ([gnome.md](gnome.md#observed-on-the-owners-desktop)). The listener binds every
+  interface, and a code carries the Tailscale address before a local-network one
+  ([server.md](server.md#listening)). A standalone server listens from the start.
 - When a server is reached at an address on the local network, nothing encrypts the
   plain HTTP, and Android asks for the local-network permission before the app can
   reach it; a refusal looks like a timeout

@@ -6,9 +6,12 @@ pub mod api;
 pub mod auth;
 pub mod blobs;
 pub mod db;
+pub mod invite;
 pub mod jobs;
 pub mod library;
 pub mod local_endpoint;
+pub mod network;
+pub mod uploads;
 
 #[cfg(test)]
 mod scratch;
@@ -17,6 +20,7 @@ use std::fmt;
 use std::future::Future;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use api::AppState;
@@ -25,6 +29,8 @@ use db::{Database, OpenError};
 use jobs::{Jobs, Runner};
 use library::{Identity, Library, LibraryError};
 use local_endpoint::{EndpointError, LocalListener};
+use network::Sharing;
+use uploads::Uploads;
 
 /// What `hoard-server serve` is told.
 #[derive(Clone, Debug)]
@@ -33,11 +39,18 @@ pub struct ServeOptions {
     pub library: PathBuf,
     /// Where the local socket goes, if not in the library directory.
     pub socket: Option<PathBuf>,
+    /// Whether to start with the network listener closed.
+    pub local_only: bool,
+    /// The network listener's port; 0 binds any free port.
+    pub port: u16,
 }
 
 /// How long requests still in progress when the server is told to stop may take to
 /// finish. Any still open after it are dropped.
 pub const DRAIN_DEADLINE: Duration = Duration::from_secs(10);
+
+/// How often the expired uploads are swept while the server runs.
+pub const SWEEP_EVERY: Duration = Duration::from_secs(60 * 60);
 
 /// A server that holds its library and is listening, but not yet answering.
 #[derive(Debug)]
@@ -45,17 +58,21 @@ pub struct Server {
     // Fields drop in order: the socket and the database go before the library's lock is
     // released, so a server that takes the lock next never finds this one's socket still
     // answering or its connections still open.
+    sharing: Sharing,
     listener: LocalListener,
     blobs: BlobStore,
+    uploads: Uploads,
     jobs: Runner,
     database: Database,
     identity: Identity,
+    library_name: Arc<str>,
     library: Library,
 }
 
 impl Server {
-    /// Opens the library, its database (applying any pending migrations), its blob store
-    /// and its local socket. Once this returns, connections to the socket wait for [`Server::run`].
+    /// Opens the library, its database (applying any pending migrations), its blob store,
+    /// its local socket and, unless `local_only`, its network listener. Once this returns,
+    /// connections to either wait for [`Server::run`].
     pub async fn open(options: &ServeOptions) -> Result<Server, StartError> {
         let library = Library::open(&options.library).map_err(StartError::Library)?;
         let path = library.database();
@@ -82,17 +99,28 @@ impl Server {
             .await
             .expect("opening the blob store does not panic")
             .map_err(StartError::Blobs)?;
+        let uploads = Uploads::open(library.root()).map_err(StartError::Uploads)?;
+        if let Err(error) = uploads.sweep(&database, accounts::now()).await {
+            tracing::warn!("could not sweep the expired uploads: {error}");
+        }
         let socket = match &options.socket {
             Some(socket) => socket.clone(),
             None => library.default_socket(),
         };
         let listener = LocalListener::bind(&socket).map_err(StartError::Endpoint)?;
+        let sharing = Sharing::new(options.port);
+        if !options.local_only {
+            sharing.open().await.map_err(StartError::Network)?;
+        }
         Ok(Server {
+            sharing,
             listener,
             blobs,
+            uploads,
             jobs,
             database,
             identity,
+            library_name: library::name().into(),
             library,
         })
     }
@@ -110,18 +138,27 @@ impl Server {
         self.listener.path()
     }
 
+    /// Whether the network listener is open, and where it can be reached.
+    pub fn sharing(&self) -> hoard_api::Sharing {
+        self.sharing.state()
+    }
+
     /// What the server's handlers share. For tests, which drive the router in process
     /// and add users and devices directly; nothing else calls it.
     pub fn state(&self) -> AppState {
         AppState {
             database: self.database.clone(),
             blobs: self.blobs.clone(),
+            uploads: self.uploads.clone(),
+            sharing: self.sharing.clone(),
+            library_name: self.library_name.clone(),
         }
     }
 
-    /// Answers requests and works jobs until `shutdown` completes, then gives the
-    /// requests and jobs in progress up to [`DRAIN_DEADLINE`] to finish, removes the
-    /// socket and releases the library.
+    /// Answers requests, on the socket and on the network listener while it is open, and
+    /// works jobs until `shutdown` completes. Then it gives the requests and jobs in
+    /// progress up to [`DRAIN_DEADLINE`] to finish, removes the socket, closes the
+    /// network listener and releases the library.
     pub async fn run(self, shutdown: impl Future<Output = ()> + Send + 'static) -> io::Result<()> {
         self.run_draining_for(shutdown, DRAIN_DEADLINE).await
     }
@@ -133,18 +170,25 @@ impl Server {
         deadline: Duration,
     ) -> io::Result<()> {
         let Server {
+            sharing,
             listener,
             blobs,
+            uploads,
             jobs,
             database,
             identity: _,
+            library_name,
             library,
         } = self;
         let jobs = jobs.start();
         let router = api::router(AppState {
             database: database.clone(),
             blobs,
+            uploads: uploads.clone(),
+            sharing: sharing.clone(),
+            library_name,
         });
+        sharing.serve(router.clone(), deadline).await;
         let (stopping, stopped) = tokio::sync::watch::channel(false);
         let stopping = std::sync::Arc::new(stopping);
         let serve = axum::serve(
@@ -164,6 +208,33 @@ impl Server {
             async move {
                 let _ = stopped.wait_for(|stopping| *stopping).await;
                 jobs.stop(deadline).await
+            }
+        });
+        // So does the network listener, with its connections.
+        let network_stopped = tokio::spawn({
+            let mut stopped = stopped.clone();
+            async move {
+                let _ = stopped.wait_for(|stopping| *stopping).await;
+                sharing.stop().await
+            }
+        });
+        // The expired uploads are swept every hour, until the server stops.
+        let sweeping = tokio::spawn({
+            let (uploads, database) = (uploads, database.clone());
+            let mut stopped = stopped.clone();
+            async move {
+                let mut hourly = tokio::time::interval(SWEEP_EVERY);
+                // The first tick is at once, and the sweep at open has just run.
+                hourly.tick().await;
+                loop {
+                    tokio::select! {
+                        _ = hourly.tick() => {}
+                        _ = stopped.wait_for(|stopping| *stopping) => break,
+                    }
+                    if let Err(error) = uploads.sweep(&database, accounts::now()).await {
+                        tracing::warn!("could not sweep the expired uploads: {error}");
+                    }
+                }
             }
         });
         let gave_up = {
@@ -193,10 +264,17 @@ impl Server {
             }
             Err(error) => std::panic::resume_unwind(error.into_panic()),
         }
+        if let Err(error) = sweeping.await {
+            std::panic::resume_unwind(error.into_panic());
+        }
+        if let Err(error) = network_stopped.await {
+            std::panic::resume_unwind(error.into_panic());
+        }
         served?;
-        // `serve`, and with it the socket, is gone by here. Requests dropped at the
-        // deadline may still hold the router, and the database with it, so it is closed
-        // for every handle before the lock goes.
+        // `serve`, and with it the socket, is gone by here, and the network listener is
+        // closed. Requests dropped at the deadline, on either, may still hold the router,
+        // and the database with it, so it is closed for every handle before the lock
+        // goes.
         database.close().await;
         drop(library);
         Ok(())
@@ -209,7 +287,9 @@ pub enum StartError {
     Library(LibraryError),
     Database(OpenError),
     Blobs(blobs::OpenError),
+    Uploads(io::Error),
     Endpoint(EndpointError),
+    Network(network::OpenError),
 }
 
 impl fmt::Display for StartError {
@@ -218,7 +298,11 @@ impl fmt::Display for StartError {
             StartError::Library(error) => error.fmt(f),
             StartError::Database(error) => error.fmt(f),
             StartError::Blobs(error) => error.fmt(f),
+            StartError::Uploads(error) => {
+                write!(f, "could not open the uploads directory: {error}")
+            }
             StartError::Endpoint(error) => error.fmt(f),
+            StartError::Network(error) => error.fmt(f),
         }
     }
 }
@@ -229,7 +313,9 @@ impl std::error::Error for StartError {
             StartError::Library(error) => error.source(),
             StartError::Database(error) => error.source(),
             StartError::Blobs(error) => error.source(),
+            StartError::Uploads(error) => Some(error),
             StartError::Endpoint(error) => error.source(),
+            StartError::Network(error) => error.source(),
         }
     }
 }

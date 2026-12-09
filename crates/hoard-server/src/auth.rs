@@ -92,16 +92,7 @@ impl Token {
     /// Reads a token's written form. Anything other than 64 hex characters is not a
     /// token.
     pub fn parse(text: &str) -> Option<Token> {
-        let text = text.as_bytes();
-        if text.len() != Token::BYTES * 2 {
-            return None;
-        }
-        let mut bytes = [0; Token::BYTES];
-        let (pairs, _) = text.as_chunks::<2>();
-        for (byte, [high, low]) in bytes.iter_mut().zip(pairs) {
-            *byte = (hex_digit(*high)? << 4) | hex_digit(*low)?;
-        }
-        Some(Token(bytes))
+        decode_hex(text).map(Token)
     }
 
     /// What the database keeps: the token's BLAKE3 hash. A token is random and as long
@@ -109,6 +100,20 @@ impl Token {
     pub fn hash(&self) -> [u8; 32] {
         *blake3::hash(&self.0).as_bytes()
     }
+}
+
+/// Reads exactly `N` bytes written as `2 * N` hex characters, either case.
+fn decode_hex<const N: usize>(text: &str) -> Option<[u8; N]> {
+    let text = text.as_bytes();
+    if text.len() != N * 2 {
+        return None;
+    }
+    let mut bytes = [0; N];
+    let (pairs, _) = text.as_chunks::<2>();
+    for (byte, [high, low]) in bytes.iter_mut().zip(pairs) {
+        *byte = (hex_digit(*high)? << 4) | hex_digit(*low)?;
+    }
+    Some(bytes)
 }
 
 fn hex_digit(digit: u8) -> Option<u8> {
@@ -120,10 +125,14 @@ fn hex_digit(digit: u8) -> Option<u8> {
     }
 }
 
+fn write_hex(bytes: &[u8], f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    bytes.iter().try_for_each(|byte| write!(f, "{byte:02x}"))
+}
+
 /// The written form, which is the secret itself: only for handing to the device.
 impl fmt::Display for Token {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.iter().try_for_each(|byte| write!(f, "{byte:02x}"))
+        write_hex(&self.0, f)
     }
 }
 
@@ -131,6 +140,49 @@ impl fmt::Display for Token {
 impl fmt::Debug for Token {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Token(..)")
+    }
+}
+
+/// A pairing code's secret: 16 random bytes, written as 32 lowercase hex characters and
+/// carried in a link. It is single-use and short-lived; the server keeps only its
+/// [`Code::hash`].
+#[derive(Clone, PartialEq, Eq)]
+pub struct Code([u8; Code::BYTES]);
+
+impl Code {
+    const BYTES: usize = 16;
+
+    /// A new code from the operating system's random-number generator.
+    pub fn generate() -> Result<Code, getrandom::Error> {
+        let mut bytes = [0; Code::BYTES];
+        getrandom::fill(&mut bytes)?;
+        Ok(Code(bytes))
+    }
+
+    /// Reads a code's written form. Anything other than 32 hex characters is not a code.
+    pub fn parse(text: &str) -> Option<Code> {
+        decode_hex(text).map(Code)
+    }
+
+    /// What the database keeps: the code's BLAKE3 hash. A code is random, so a fast hash
+    /// is enough, and the database is searched by it, never compared byte by byte with
+    /// the code.
+    pub fn hash(&self) -> [u8; 32] {
+        *blake3::hash(&self.0).as_bytes()
+    }
+}
+
+/// The written form, which is the secret itself: only for the link.
+impl fmt::Display for Code {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write_hex(&self.0, f)
+    }
+}
+
+/// Never the secret, so that a code cannot reach a log by accident.
+impl fmt::Debug for Code {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Code(..)")
     }
 }
 
@@ -266,5 +318,44 @@ mod tests {
         let token = Token::generate().unwrap();
         let debug = format!("{token:?}");
         assert!(!debug.contains(&token.to_string()[..8]), "{debug}");
+    }
+
+    #[test]
+    fn a_code_is_32_lowercase_hex_characters_and_reads_back() {
+        let code = Code::generate().unwrap();
+        let text = code.to_string();
+        assert_eq!(text.len(), 32);
+        assert!(
+            text.bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        );
+        assert_eq!(Code::parse(&text), Some(code));
+        assert_ne!(Code::generate().unwrap(), Code::generate().unwrap());
+    }
+
+    #[test]
+    fn what_is_not_a_code_is_refused() {
+        let good = "0123456789abcdef".repeat(2);
+        assert!(Code::parse(&good).is_some());
+        for bad in [
+            "",
+            &good[..31],
+            &format!("{good}0"),
+            &format!("{}g", &good[..31]),
+            &format!(" {}", &good[..31]),
+            &format!("{}é", &good[..30]),
+            &"0123456789abcdef".repeat(4),
+        ] {
+            assert_eq!(Code::parse(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_codes_hash_is_blake3_of_the_bytes_and_it_never_shows_itself_in_debug_output() {
+        let code = Code::parse(&"00".repeat(16)).unwrap();
+        assert_eq!(code.hash(), *blake3::hash(&[0; 16]).as_bytes());
+        let code = Code::generate().unwrap();
+        let debug = format!("{code:?}");
+        assert!(!debug.contains(&code.to_string()[..8]), "{debug}");
     }
 }

@@ -18,16 +18,16 @@ ready, renews it when it runs out or is used, and says which device used it.
 
 ## Acceptance checks
 
-- [ ] `cargo xtask check` passes, the Android step included (the new exports compile
+- [x] `cargo xtask check` passes, the Android step included (the new exports compile
   into the Kotlin bindings).
-- [ ] Server (`crates/hoard-server/tests/`): after `POST /api/codes/use`, every event
+- [x] Server (`crates/hoard-server/tests/`): after `POST /api/codes/use`, every event
   stream of the user who made the code receives `code_used` with the code's id and the
   new device's name; a stream of another user, an admin included, does not; a stream
   resumed with `Last-Event-ID` from before the use gets it if and only if it is the
   maker's; a use that is refused publishes nothing.
-- [ ] `openapi.json` and `hoard-api` carry `ServerEvent::CodeUsed`; an older core reads
+- [x] `openapi.json` and `hoard-api` carry `ServerEvent::CodeUsed`; an older core reads
   it as `Unknown` (the existing serde fallback, a unit test).
-- [ ] Core, against a real `hoard-server` over its local socket (the bundled library),
+- [x] Core, against a real `hoard-server` over its local socket (the bundled library),
   `tests/sharing.rs`:
   - watching gives the listener's state off; `set_sharing(true)` gives on with the
     addresses (fixed to `http://127.0.0.1:<port>` as the server tests do) and then a
@@ -42,7 +42,7 @@ ready, renews it when it runs out or is used, and says which device used it.
     and shows a new one;
   - when the last listener stops watching, the shown code is withdrawn and the event
     stream stopped.
-- [ ] `HoardCore::sharing()` without a bundled library is `SharingError::NotBundled`.
+- [x] `HoardCore::sharing()` without a bundled library is `SharingError::NotBundled`.
 
 ## Out of scope
 
@@ -125,10 +125,30 @@ By the owner, 2026-12-09, through the question tool:
 
 ## State
 
-Built and checked: `cargo xtask check` passes (Android included). Server `code_used`
-(step 1), core `hoard_core::sharing` and `tests/sharing.rs` (step 2), and the documents
-(step 3: server.md, auth.md, core.md) are done. Awaiting review.
+Approved by the owner, 2026-12-09.
+
+finish-slice, 2026-12-09:
+
+1. Acceptance checks shown: `cargo xtask check` passed, Android included
+   (`check: passed`). Server `tests/events.rs`: `a_used_code_is_told_to_its_makers_streams_only`
+   (another user's stream, an admin's, gets nothing), `a_resume_from_before_a_use_gets_it_only_if_it_is_the_makers`,
+   `a_refused_use_tells_nobody` (404, 400 and 410 publish nothing); hub unit test
+   `a_used_code_is_published_for_its_maker_and_kept_so_in_the_ring`. `hoard-api`:
+   `server_event_wire_forms` carries `code_used`; `what_a_newer_server_sends_reads_as_unknown...`
+   is the fallback. Core `tests/sharing.rs`: 7 passed, one per check. The per-user filter
+   (`api/events.rs`, `next`) is read: one test against the stream's user, on replayed and
+   live events alike.
+2. Check command: passed.
+3. Scope: every changed file is in the plan. Departures, kept: `set_sharing` and
+   `new_code` answer `Ok` with a refusal in the state; `HoardCore.core` is an `Arc<Core>`
+   and `Core::spawn_detached` is added for the watching task; `Listeners::len`,
+   `is_empty` and `notify_all`; `poll_fn` instead of `select!` (tokio's macros are not in
+   the Android build); `on_device_added` also after a reset finds the code used;
+   `Harness::local_only` in the test support; `accounts::codes::use_code` returns the
+   maker with the code.
+4. Documents: server.md, auth.md and core.md compared with the code; they match.
+5. Review: running (large model).
 
 ## Next step
 
-Review against the acceptance checks.
+Sort the review's findings.

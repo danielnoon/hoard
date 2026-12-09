@@ -5,6 +5,7 @@
 
 use std::fmt;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 #[cfg(any(feature = "reqwest", feature = "http-testing"))]
@@ -195,5 +196,229 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for HttpError {
         HttpError::Unexpected {
             detail: error.reason,
         }
+    }
+}
+
+/// The core's handle on a streamed body. It releases the platform's body when dropped,
+/// after the end, after an error, and after a read that was dropped part-way, and then
+/// calls the platform no more.
+pub struct Body {
+    inner: Arc<dyn ResponseBody>,
+    state: BodyState,
+    released: Arc<AtomicBool>,
+}
+
+enum BodyState {
+    Open,
+    /// A read began and did not finish: its future was dropped.
+    Reading,
+    Ended,
+    Failed(HttpError),
+}
+
+impl Body {
+    pub fn new(inner: Arc<dyn ResponseBody>) -> Self {
+        Body {
+            inner,
+            state: BodyState::Open,
+            released: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// The next chunk, or `None` at the end. After the end it keeps returning `None`,
+    /// after an error the same error, and after a dropped read `Cancelled`.
+    pub async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, HttpError> {
+        match &self.state {
+            BodyState::Open => {}
+            BodyState::Reading => return Err(HttpError::Cancelled),
+            BodyState::Ended => return Ok(None),
+            BodyState::Failed(error) => return Err(error.clone()),
+        }
+        if self.released.load(Ordering::SeqCst) {
+            return Err(HttpError::Cancelled);
+        }
+        self.state = BodyState::Reading;
+        let guard = ReleaseIfDropped {
+            inner: &self.inner,
+            released: &self.released,
+            armed: true,
+        };
+        let result = self.inner.next_chunk().await;
+        guard.disarm();
+        match result {
+            Ok(Some(chunk)) => {
+                self.state = BodyState::Open;
+                Ok(Some(chunk))
+            }
+            Ok(None) => {
+                self.state = BodyState::Ended;
+                self.release();
+                Ok(None)
+            }
+            Err(error) => {
+                self.state = BodyState::Failed(error.clone());
+                self.release();
+                Err(error)
+            }
+        }
+    }
+
+    /// Stops reading. Releases the platform's body once, however often it is called.
+    pub fn release(&mut self) {
+        release_once(&self.inner, &self.released);
+    }
+}
+
+impl Drop for Body {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+
+fn release_once(inner: &Arc<dyn ResponseBody>, released: &AtomicBool) {
+    if !released.swap(true, Ordering::SeqCst) {
+        inner.release();
+    }
+}
+
+/// Releases the body if the read it guards is dropped before it finishes.
+struct ReleaseIfDropped<'a> {
+    inner: &'a Arc<dyn ResponseBody>,
+    released: &'a AtomicBool,
+    armed: bool,
+}
+
+impl ReleaseIfDropped<'_> {
+    fn disarm(mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for ReleaseIfDropped<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            release_once(self.inner, self.released);
+        }
+    }
+}
+
+#[cfg(test)]
+mod body_tests {
+    use std::collections::VecDeque;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+
+    type Reply = Result<Option<Vec<u8>>, HttpError>;
+
+    /// A platform body that gives these replies in turn, then waits for ever, and counts
+    /// what the core asked of it.
+    #[derive(Default)]
+    struct Platform {
+        replies: Mutex<VecDeque<Reply>>,
+        reads: AtomicUsize,
+        releases: AtomicUsize,
+    }
+
+    impl Platform {
+        fn new(replies: Vec<Reply>) -> Arc<Platform> {
+            Arc::new(Platform {
+                replies: Mutex::new(replies.into()),
+                ..Platform::default()
+            })
+        }
+
+        fn reads(&self) -> usize {
+            self.reads.load(Ordering::SeqCst)
+        }
+
+        fn releases(&self) -> usize {
+            self.releases.load(Ordering::SeqCst)
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl ResponseBody for Platform {
+        async fn next_chunk(&self) -> Reply {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            let reply = self.replies.lock().unwrap().pop_front();
+            match reply {
+                Some(reply) => reply,
+                None => std::future::pending().await,
+            }
+        }
+
+        fn release(&self) {
+            self.releases.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    fn lost() -> HttpError {
+        HttpError::ConnectionLost {
+            detail: "cut".into(),
+        }
+    }
+
+    #[test]
+    fn dropping_the_body_releases_it() {
+        let platform = Platform::new(vec![]);
+        drop(Body::new(platform.clone()));
+        assert_eq!(platform.releases(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_end_releases_once_and_reads_no_more() {
+        let platform = Platform::new(vec![Ok(Some(b"a".to_vec())), Ok(None)]);
+        let mut body = Body::new(platform.clone());
+        assert_eq!(body.next_chunk().await, Ok(Some(b"a".to_vec())));
+        assert_eq!(platform.releases(), 0);
+        assert_eq!(body.next_chunk().await, Ok(None));
+        assert_eq!(platform.releases(), 1);
+        assert_eq!(body.next_chunk().await, Ok(None));
+        drop(body);
+        assert_eq!((platform.reads(), platform.releases()), (2, 1));
+    }
+
+    #[tokio::test]
+    async fn an_error_releases_once_and_is_repeated() {
+        let platform = Platform::new(vec![Err(lost())]);
+        let mut body = Body::new(platform.clone());
+        assert_eq!(body.next_chunk().await, Err(lost()));
+        assert_eq!(platform.releases(), 1);
+        assert_eq!(body.next_chunk().await, Err(lost()));
+        drop(body);
+        assert_eq!((platform.reads(), platform.releases()), (1, 1));
+    }
+
+    #[tokio::test]
+    async fn a_dropped_read_releases_and_reads_no_more() {
+        let platform = Platform::new(vec![]);
+        let mut body = Body::new(platform.clone());
+        let read = tokio::time::timeout(Duration::from_millis(10), body.next_chunk()).await;
+        assert!(read.is_err(), "the read should have waited");
+        assert_eq!(platform.releases(), 1);
+        assert_eq!(body.next_chunk().await, Err(HttpError::Cancelled));
+        drop(body);
+        assert_eq!((platform.reads(), platform.releases()), (1, 1));
+    }
+
+    #[test]
+    fn releasing_twice_releases_once() {
+        let platform = Platform::new(vec![]);
+        let mut body = Body::new(platform.clone());
+        body.release();
+        body.release();
+        drop(body);
+        assert_eq!(platform.releases(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_released_body_reads_no_more() {
+        let platform = Platform::new(vec![Ok(Some(b"a".to_vec()))]);
+        let mut body = Body::new(platform.clone());
+        body.release();
+        assert_eq!(body.next_chunk().await, Err(HttpError::Cancelled));
+        assert_eq!(platform.reads(), 0);
     }
 }

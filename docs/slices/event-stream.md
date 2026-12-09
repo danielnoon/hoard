@@ -236,8 +236,8 @@ Owner's answers, 2026-12-09, written into server.md and auth.md in this commit:
 
 ## State
 
-Planned 2026-12-09; awaiting the owner's approval.
+Approved by the owner, 2026-12-09.
 
 ## Next step
 
-Owner approves the plan; then the orchestrator dispatches the implementer.
+Implementer: the `hoard-api` event types, then the hub in `hoard_server::events`, test-first.

@@ -45,6 +45,11 @@ struct Data {
     version: u64,
     /// Counts the times the last listener left, so that a code made meanwhile is dropped.
     generation: u64,
+    /// Whether a listener watches: a code is made only then.
+    watched: bool,
+    /// The codes this watch made that no use has been told of: a use of one that is no
+    /// longer shown (it ran out, or was replaced) is still named.
+    unclaimed: Vec<i64>,
 }
 
 struct Inner {
@@ -124,7 +129,8 @@ impl Inner {
     async fn make_code(&self, why: Why) {
         let _turn = self.turn.lock().await;
         let started = self.update(|data| {
-            let due = data.view.on
+            let due = data.watched
+                && data.view.on
                 && match why {
                     Why::Missing => data.view.code == CodeView::None,
                     Why::Renew(id) => data.code_id == Some(id),
@@ -144,7 +150,7 @@ impl Inner {
         }
         let made = self.client.device_code().await;
         let stale = self.update(|data| {
-            let stale = data.generation != generation || !data.view.on;
+            let stale = data.generation != generation || !data.watched || !data.view.on;
             if data.generation == generation {
                 match (&made, stale) {
                     (Ok(made), false) => {
@@ -153,6 +159,7 @@ impl Inner {
                             expires_at: made.expires_at,
                         };
                         data.code_id = Some(made.id);
+                        data.unclaimed.push(made.id);
                     }
                     (Err(error), false) => {
                         data.view.code = CodeView::Failed {
@@ -165,7 +172,11 @@ impl Inner {
             stale
         });
         if let (Ok(made), true) = (made, stale) {
+            self.update(|data| data.unclaimed.retain(|id| *id != made.id));
             self.withdraw(made.id).await;
+        } else {
+            // A code is Ready or Failed: wake the task, whose timer was set before.
+            self.poke.notify_one();
         }
     }
 
@@ -207,6 +218,14 @@ impl Inner {
         Some((id, Duration::from_millis((expires_at - now).max(0) as u64)))
     }
 
+    /// Whether `id` is a code this watch made whose use is not yet told; it is told now.
+    fn claim(&self, id: i64) -> bool {
+        let mut data = self.data.lock().expect("sharing lock");
+        let before = data.unclaimed.len();
+        data.unclaimed.retain(|unclaimed| *unclaimed != id);
+        data.unclaimed.len() != before
+    }
+
     fn shown(&self) -> Option<i64> {
         self.data.lock().expect("sharing lock").code_id
     }
@@ -228,7 +247,9 @@ impl Inner {
         match self.client.code_state(id).await {
             Ok(state) => match state.state {
                 CodeStatus::Used => {
-                    self.announce_use(state.used_by.unwrap_or_default());
+                    if self.claim(id) {
+                        self.announce_use(state.used_by.unwrap_or_default());
+                    }
                     self.make_code(Why::Renew(id)).await;
                 }
                 CodeStatus::Expired => self.make_code(Why::Renew(id)).await,
@@ -242,8 +263,10 @@ impl Inner {
     async fn handle(&self, update: Update) {
         match update {
             Update::Event(ServerEvent::CodeUsed { code, used_by }) => {
-                if self.shown() == Some(code) {
+                if self.claim(code) {
                     self.announce_use(used_by);
+                }
+                if self.shown() == Some(code) {
                     self.make_code(Why::Renew(code)).await;
                 }
             }
@@ -329,6 +352,8 @@ impl SharingModel {
                 code_id: None,
                 version: 1,
                 generation: 0,
+                watched: false,
+                unclaimed: Vec::new(),
             }),
             listeners: Listeners::default(),
             added: Mutex::new(VecDeque::new()),
@@ -359,6 +384,7 @@ impl SharingModel {
         let mut stop = self.stop.lock().expect("sharing lock");
         let id = self.inner.listeners.add(listener);
         self.inner.wake.notify_one();
+        self.inner.update(|data| data.watched = true);
         if stop.is_none() {
             let (sender, receiver) = watch::channel(false);
             let stream = EventStream::start(&self.core, self.inner.client.clone());
@@ -382,6 +408,9 @@ impl SharingModel {
         let _ = sender.send(true);
         let shown = self.inner.update(|data| {
             data.generation += 1;
+            data.watched = false;
+            data.unclaimed.clear();
+            data.view.failure = None;
             data.view.code = CodeView::None;
             data.code_id.take()
         });

@@ -19,7 +19,8 @@ use tokio::task::JoinHandle;
 pub mod scratch;
 use scratch::Scratch;
 
-/// A server on the test's runtime with its network listener open on a free port.
+/// A server on the test's runtime. [`Harness::start`] opens its network listener on a free
+/// port; [`Harness::local_only`] leaves it closed.
 pub struct Harness {
     pub socket: PathBuf,
     pub port: u16,
@@ -54,7 +55,6 @@ impl Harness {
         let socket = server.socket().to_owned();
         let state = server.state();
         let port = state.sharing.port();
-        // A closed listener on port 0 has no port to name yet.
         // As `TestServer::sharing` does: a link's `at` then reaches the listener
         // whatever routes the machine has.
         state

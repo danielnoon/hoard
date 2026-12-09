@@ -14,7 +14,8 @@ pub struct SharingState {
     pub changing: bool,
     /// Where the listener can be reached, as the server reports them.
     pub addresses: Vec<String>,
-    /// Why the last attempt to turn the listener on failed; cleared by the next success.
+    /// Why the last change of the switch failed; cleared by the next success, and when
+    /// the last listener leaves.
     pub failure: Option<SharingFailure>,
     pub code: CodeView,
 }

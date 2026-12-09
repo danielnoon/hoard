@@ -91,6 +91,10 @@ impl SharingListener for Recorder {
 /// The bundled client, as the desktop makes it, that counts the event streams open and
 /// can shorten the life of the codes it is shown.
 struct Tap {
+    /// Fails the first request to make a code, as a connection that drops does.
+    fail_first: std::sync::atomic::AtomicBool,
+    /// Holds each request to make a code this long before it goes on.
+    delay: Option<Duration>,
     inner: ReqwestHttpClient,
     open: Arc<AtomicUsize>,
     /// Rewrites the `expires_at` of a made code to this long from now.
@@ -106,6 +110,16 @@ impl HttpClient for Tap {
     ) -> Result<HttpResponse, HttpError> {
         let makes_code =
             request.method == HttpMethod::Post && request.url.ends_with("/api/me/codes");
+        if makes_code {
+            if let Some(delay) = self.delay {
+                tokio::time::sleep(delay).await;
+            }
+            if self.fail_first.swap(false, Ordering::SeqCst) {
+                return Err(HttpError::Connect {
+                    detail: "scripted".into(),
+                });
+            }
+        }
         let mut response = self.inner.send(request, timeout).await?;
         if let (true, Some(expiry)) = (makes_code, self.expiry)
             && let Ok(mut made) = serde_json::from_slice::<serde_json::Value>(&response.body)
@@ -166,9 +180,20 @@ struct Desktop {
 /// A core with `harness` as its bundled library. Made off the runtime's threads, since it
 /// reads the server before it returns.
 async fn desktop(harness: &Harness, expiry: Option<Duration>) -> Desktop {
+    desktop_with(harness, expiry, false, None).await
+}
+
+async fn desktop_with(
+    harness: &Harness,
+    expiry: Option<Duration>,
+    fail_first: bool,
+    delay: Option<Duration>,
+) -> Desktop {
     let dir = Scratch::new();
     let open = Arc::new(AtomicUsize::new(0));
     let tap = Tap {
+        fail_first: std::sync::atomic::AtomicBool::new(fail_first),
+        delay,
         inner: ReqwestHttpClient::unix_socket(&harness.socket),
         open: open.clone(),
         expiry,
@@ -421,4 +446,138 @@ async fn without_a_bundled_library_there_is_nothing_to_share() {
     )
     .unwrap();
     assert!(matches!(core.sharing(), Err(SharingError::NotBundled)));
+}
+
+#[tokio::test]
+async fn a_code_from_new_code_after_a_failure_is_renewed_at_expiry() {
+    let harness = Harness::local_only(free_port()).await;
+    let desktop = desktop_with(&harness, Some(Duration::from_millis(600)), true, None).await;
+    let recorder = Arc::new(Recorder::default());
+    desktop.sharing.watch(recorder.clone());
+    desktop.sharing.set_sharing(true).await.unwrap();
+    recorder
+        .until("a failed code", SOON, |s| {
+            matches!(s.code, CodeView::Failed { .. })
+        })
+        .await;
+    let state = desktop.sharing.new_code().await.unwrap();
+    let CodeView::Ready { link: first, .. } = state.code else {
+        panic!("{state:?}")
+    };
+    recorder
+        .until(
+            "another code after expiry",
+            Duration::from_secs(3),
+            |s| matches!(&s.code, CodeView::Ready { link, .. } if *link != first),
+        )
+        .await;
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn leaving_while_a_code_is_being_made_leaves_no_code() {
+    let harness = Harness::local_only(free_port()).await;
+    let desktop = desktop_with(&harness, None, false, Some(Duration::from_millis(300))).await;
+    let recorder = Arc::new(Recorder::default());
+    let id = desktop.sharing.watch(recorder.clone());
+    recorder.until("a state", SOON, |_| true).await;
+    desktop.sharing.set_sharing(true).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    desktop.sharing.unwatch(id);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(desktop.sharing.state().code, CodeView::None);
+    assert_eq!(desktop.open.load(Ordering::SeqCst), 0);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn leaving_while_a_code_is_renewed_leaves_no_code() {
+    let harness = Harness::local_only(free_port()).await;
+    let desktop = desktop_with(
+        &harness,
+        Some(Duration::from_millis(400)),
+        false,
+        Some(Duration::from_millis(300)),
+    )
+    .await;
+    let recorder = Arc::new(Recorder::default());
+    let id = desktop.sharing.watch(recorder.clone());
+    desktop.sharing.set_sharing(true).await.unwrap();
+    let (first, _) = recorder.code(SOON).await;
+    // The code runs out 400 ms after it is shown; its renewal takes 300 ms.
+    tokio::time::sleep(Duration::from_millis(550)).await;
+    desktop.sharing.unwatch(id);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(desktop.sharing.state().code, CodeView::None);
+    assert!(
+        readable(&harness, &first).await,
+        "only the one made is withdrawn"
+    );
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_new_code_with_nobody_watching_makes_none() {
+    let harness = Harness::local_only(free_port()).await;
+    let desktop = desktop(&harness, None).await;
+    desktop.sharing.set_sharing(true).await.unwrap();
+    let state = desktop.sharing.new_code().await.unwrap();
+    assert_eq!(state.code, CodeView::None);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn the_failure_goes_when_the_last_listener_does() {
+    let taken = std::net::TcpListener::bind(("0.0.0.0", 0)).unwrap();
+    let harness = Harness::local_only(taken.local_addr().unwrap().port()).await;
+    let desktop = desktop(&harness, None).await;
+    let id = desktop.sharing.watch(Arc::new(Recorder::default()));
+    let state = desktop.sharing.set_sharing(true).await.unwrap();
+    assert_eq!(state.failure, Some(SharingFailure::PortInUse));
+    desktop.sharing.unwatch(id);
+    assert_eq!(desktop.sharing.state().failure, None);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_use_of_the_code_being_replaced_is_still_named() {
+    let harness = Harness::local_only(free_port()).await;
+    let desktop = desktop_with(
+        &harness,
+        Some(Duration::from_millis(500)),
+        false,
+        Some(Duration::from_millis(400)),
+    )
+    .await;
+    let recorder = Arc::new(Recorder::default());
+    desktop.sharing.watch(recorder.clone());
+    desktop.sharing.set_sharing(true).await.unwrap();
+    let (link, expires_at) = recorder.code(SOON).await;
+    // The code runs out, and the server, which still holds it, takes a use while its
+    // replacement is being made.
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let wait = (expires_at - now.as_millis() as i64).max(0) as u64 + 100;
+    tokio::time::sleep(Duration::from_millis(wait)).await;
+    let other = Scratch::new();
+    let (tcp, store) = (harness.tcp(), other.path().join("device"));
+    let phone = tokio::task::spawn_blocking(move || {
+        HoardCore::new(
+            tcp,
+            Arc::new(MemorySecretStore::new()),
+            store.to_string_lossy().into_owned(),
+            None,
+        )
+        .unwrap()
+    })
+    .await
+    .unwrap();
+    phone.pair(link, "Phone".into()).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let calls = recorder.calls();
+    assert_eq!(
+        calls.iter().filter(|c| *c == "added: Phone").count(),
+        1,
+        "{calls:?}"
+    );
+    harness.stop().await;
 }

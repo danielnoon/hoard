@@ -26,8 +26,8 @@ const LAST_EVENT_ID: &str = "last-event-id";
 /// it missed, then live events. When that cannot be served (the server restarted, or the
 /// ID is too old) the first event is a `reset`: fetch again what is shown. A notice about
 /// items sensitive before and after the change goes only to those who see sensitive
-/// items, and a notice that a code was used only to the user who made it. The stream ends when the device is revoked, its user removed, or the server
-/// stops.
+/// items, and a notice that a code was used only to the user who made it. The stream
+/// ends when the device is revoked, its user removed, or the server stops.
 #[utoipa::path(
     get,
     path = "/events",

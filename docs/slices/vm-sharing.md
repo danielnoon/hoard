@@ -156,28 +156,8 @@ finish-slice, 2026-12-09:
 
 ## Next step
 
-Fix these review defects in `crates/hoard-core/src/sharing/`, each with a test in
-`tests/sharing.rs` that fails before the fix, then rerun `cargo xtask check`:
-
-1. A code made by `new_code()` after `CodeView::Failed` is never renewed at expiry: the
-   task's expiry timer is worked out at the top of its loop and `new_code()` does not
-   wake it. Wake the task whenever a code becomes `Ready`.
-2. The last listener unwatching while the task is renewing (after a use, at expiry) or
-   in the first resync leaves a live, unwithdrawn code on the server and `Ready` in
-   `state()`: the task loops back to `reconcile()` and makes a code before it sees the
-   stop. Likewise `new_code()` with no listener watching. A code exists only while a
-   listener watches: once the last one leaves, no code is made, and any made in flight
-   is withdrawn; `new_code()` with nobody watching makes none.
-3. The failure outlives the dialog: gnome-screens.md shows it "until the switch is
-   tried again or the dialog is closed". Clear `failure` when the last listener leaves.
-   `records.rs` documents `failure` as a failed turn-on, but a failed turn-off sets it
-   too: document it as the last change of the switch that failed.
-4. A use just before expiry, or between `new_code()` taking the shown code and
-   withdrawing it, is never named: the renewal replaces the shown id, then `handle`
-   drops the `code_used` because it no longer names the shown code. Name the device
-   for a `code_used` of any code this watch made, not only the shown one.
-
-Also correct two wrong comments: `tests/support/mod.rs` (the dangling "A closed
-listener on port 0 has no port to name yet."; the `Harness` doc is wrong for
-`local_only`), and the over-wide doc line near line 29 of
-`crates/hoard-server/src/api/events.rs` (regenerate `openapi.json`).
+Review defects 1 to 4 are fixed (tests in `tests/sharing.rs`: `a_code_from_new_code_after_a_failure_is_renewed_at_expiry`,
+`leaving_while_a_code_is_being_made_leaves_no_code`, `leaving_while_a_code_is_renewed_leaves_no_code`,
+`a_new_code_with_nobody_watching_makes_none`, `the_failure_goes_when_the_last_listener_does`,
+`a_use_of_the_code_being_replaced_is_still_named`), with the two comment corrections.
+Awaiting the re-check by the orchestrator.

@@ -6,7 +6,8 @@
   [dependencies.md](../design/dependencies.md)
 - Model: large; the hardest decision is the contract itself: what a stream's end, a
   lost connection and a cancellation mean on two platforms, and a suite that can tell.
-  Run on: Fable 5.2
+  Run on: Fable 5.2 (plan and contract); Opus 5.5 (implementation, owner's choice at
+  approval)
 
 ## Goal
 
@@ -63,7 +64,7 @@ run against its own client through the bindings, passes on both.
 The shape, in `hoard-core`:
 
 ```rust
-#[uniffi::export(with_foreign)]
+#[uniffi::export(rust, foreign)]
 #[async_trait::async_trait]
 pub trait HttpClient: Send + Sync {
     async fn send(&self, request: HttpRequest, timeout: Duration)
@@ -141,8 +142,8 @@ Owner's answers, 2026-12-08. Each is written into `core.md` by step 9.
 
 Plan written, waiting for the owner's approval. No code yet.
 
-Found while reading: UniFFI 0.33.0's attribute is `with_foreign`; `core.md` writes
-`foreign`. The desktop reaches its bundled server over a local socket, which reqwest
+Found while reading: in UniFFI 0.33.0 `foreign` admits only foreign implementations;
+both directions are `rust, foreign` (`with_foreign` is deprecated). The desktop reaches its bundled server over a local socket, which reqwest
 0.13.5 can do (`ClientBuilder::unix_socket`); left to `core-api-client`.
 
 ## Next step

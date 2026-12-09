@@ -1,0 +1,96 @@
+//! The HTTP contract suite and what it runs on: scripts, a scripted server, and an
+//! in-memory client. Exported through the bindings so a Kotlin test can run the suite
+//! against its own client (docs/design/core.md, "The contract suite").
+
+use std::fmt;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use tokio::runtime::Runtime;
+
+use super::HttpClient;
+
+mod cases;
+mod memory;
+mod script;
+mod server;
+
+pub use memory::MemoryHttpClient;
+pub use script::{RecordedRequest, Route, Step};
+pub use server::ScriptedServer;
+
+/// Every case finishes within this, or fails.
+const CASE_LIMIT: Duration = Duration::from_secs(15);
+
+/// Why a contract case did not pass.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Error)]
+pub enum HttpContractFailure {
+    /// The client broke the contract, or the case could not run.
+    Failed {
+        detail: String,
+    },
+    UnknownCase {
+        name: String,
+    },
+}
+
+impl fmt::Display for HttpContractFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            HttpContractFailure::Failed { detail } => write!(f, "{detail}"),
+            HttpContractFailure::UnknownCase { name } => write!(f, "no contract case {name:?}"),
+        }
+    }
+}
+
+impl std::error::Error for HttpContractFailure {}
+
+/// The names of the HTTP contract's cases, in a stable order.
+#[uniffi::export]
+pub fn http_contract_cases() -> Vec<String> {
+    cases::CASES.iter().map(|c| c.name.to_owned()).collect()
+}
+
+/// Runs one contract case against `client`. The case runs on the testing module's own
+/// runtime; the caller only waits for it, and cancelling the wait stops the case.
+#[uniffi::export]
+pub async fn run_http_contract_case(
+    name: String,
+    client: Arc<dyn HttpClient>,
+) -> Result<(), HttpContractFailure> {
+    let case = cases::CASES
+        .iter()
+        .find(|c| c.name == name)
+        .ok_or(HttpContractFailure::UnknownCase { name })?;
+    let task = runtime().spawn(tokio::time::timeout(CASE_LIMIT, (case.run)(client)));
+    let _stop_if_cancelled = AbortOnDrop(task.abort_handle());
+    match task.await {
+        Ok(Ok(Ok(()))) => Ok(()),
+        Ok(Ok(Err(detail))) => Err(HttpContractFailure::Failed { detail }),
+        Ok(Err(_)) => Err(HttpContractFailure::Failed {
+            detail: format!("the case did not finish within {CASE_LIMIT:?}"),
+        }),
+        Err(error) => Err(HttpContractFailure::Failed {
+            detail: format!("the case panicked: {error}"),
+        }),
+    }
+}
+
+fn runtime() -> &'static Runtime {
+    static RUNTIME: OnceLock<Runtime> = OnceLock::new();
+    RUNTIME.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .thread_name("hoard-http-testing")
+            .build()
+            .expect("the HTTP testing runtime starts")
+    })
+}
+
+struct AbortOnDrop(tokio::task::AbortHandle);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}

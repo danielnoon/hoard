@@ -713,9 +713,6 @@ found beyond these is in [gnome-screens.md](gnome-screens.md#findings-this-rests
 ## Open
 
 - Wide Android windows: `design-android`.
-- Whether a search's scope over a collection reaches beyond the regular collections
-  beneath it: `search-execution`. A smart collection has no children, and a folder
-  tile counts the regular collections beneath it ([data-model.md](data-model.md#collections)).
 - What Show does when the file already held is in the Trash or is a sensitive item the
   user cannot see: `ingest-commit` ([data-model.md](data-model.md#duplicates)).
 - Everything in the table of areas marked M3 or M4: those milestones' design slices.

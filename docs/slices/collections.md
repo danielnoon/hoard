@@ -314,9 +314,10 @@ notices, one for each. `GET /items/{id}` fills `collections` with
   and `edit_items` rows as they now read.
 - search-and-viewing.md, Browsing: a collection's children and items are built, and
   what its tile counts.
-- interaction.md, **Open**: the folder tile and smart children point is settled (smart
-  collections are leaves; a count is the regular subtree); the search's scope over it
-  is `search-execution`'s, which `holds_sql` serves.
+- interaction.md: its **Open** point on folder tiles and smart children was settled and
+  removed with the plan (a smart collection has no children, so a count and a search's
+  scope cover the collections beneath, which are all regular); nothing else to change
+  unless a sentence there now disagrees.
 
 ## Decisions made here
 

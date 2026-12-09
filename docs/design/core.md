@@ -132,17 +132,20 @@ libraries, and the view-models that follow hang off it. The exported surface so 
   way. Any other refusal forgets nothing.
 - `sharing()` is the `SharingModel` of the bundled library, the same one each time, or
   `SharingError::NotBundled` without one. Its `state()` is a `SharingState`: `on`,
-  `changing`, `addresses`, `failure` (`SharingFailure`: `PortInUse` or `Failed`, cleared
-  by the next success) and `code` (`CodeView`: `None`, `Making`, `Ready { link,
+  `changing`, `addresses`, `failure` (`SharingFailure`: `PortInUse` or `Failed`, the
+  last change of the switch that failed, cleared by the next success and when the last
+  listener leaves) and `code` (`CodeView`: `None`, `Making`, `Ready { link,
   expires_at }`, `Failed`). `watch(listener)` and `unwatch(id)` take a `SharingListener`
   (`on_change(state)`, `on_device_added(device_name)`); `set_sharing(on)` and
   `new_code()` answer with the state, a refusal being in it, not an error. While at
   least one listener watches, one task holds the library's event stream, reads the
   switch again at each (re)connection and `reset`, and while sharing is on keeps one
   add-a-device code: made at once, renewed at its `expires_at` and when `code_used`
-  names it (the device is named to the listeners first), asked about again after a
-  `reset` or reconnect. A code that cannot be made is `CodeView::Failed` until
-  `new_code()`. The last listener to go withdraws the code and stops the stream
+  names it, asked about again after a `reset` or reconnect. A `code_used` of any code
+  this watch made, the one being replaced included, names the device to the listeners
+  once. A code that cannot be made is `CodeView::Failed` until `new_code()`. A code
+  exists only while a listener watches: the last listener to go withdraws it, and any
+  made in flight, and stops the stream; `new_code()` with nobody watching makes none
   ([auth.md](auth.md#pairing)).
 - Rust-only, `active_client()`: an `ApiClient` for the active library.
 

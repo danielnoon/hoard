@@ -198,7 +198,7 @@ each in its own session; how many run at once is the owner's call.
 - [x] `vm-libraries` (medium; after `core-api-client`, `pairing`): the paired libraries
   and the active one; pairing, with a look at the code before it is used. The first
   view-model exported to Kotlin.
-- [ ] `vm-sharing` (medium; after `vm-libraries`, `sharing`): sharing the bundled
+- [x] `vm-sharing` (medium; after `vm-libraries`, `sharing`): sharing the bundled
   library and making an add-a-device code (split from `vm-libraries`, owner's choice,
   2026-12-09).
 

@@ -130,6 +130,20 @@ libraries, and the view-models that follow hang off it. The exported surface so 
   `LibraryError`. `forget` revokes the device when the library can be reached (a 401
   counts, the device being gone already) and returns whether it did; it forgets either
   way. Any other refusal forgets nothing.
+- `sharing()` is the `SharingModel` of the bundled library, the same one each time, or
+  `SharingError::NotBundled` without one. Its `state()` is a `SharingState`: `on`,
+  `changing`, `addresses`, `failure` (`SharingFailure`: `PortInUse` or `Failed`, cleared
+  by the next success) and `code` (`CodeView`: `None`, `Making`, `Ready { link,
+  expires_at }`, `Failed`). `watch(listener)` and `unwatch(id)` take a `SharingListener`
+  (`on_change(state)`, `on_device_added(device_name)`); `set_sharing(on)` and
+  `new_code()` answer with the state, a refusal being in it, not an error. While at
+  least one listener watches, one task holds the library's event stream, reads the
+  switch again at each (re)connection and `reset`, and while sharing is on keeps one
+  add-a-device code: made at once, renewed at its `expires_at` and when `code_used`
+  names it (the device is named to the listeners first), asked about again after a
+  `reset` or reconnect. A code that cannot be made is `CodeView::Failed` until
+  `new_code()`. The last listener to go withdraws the code and stops the stream
+  ([auth.md](auth.md#pairing)).
 - Rust-only, `active_client()`: an `ApiClient` for the active library.
 
 Every record and error a view-model exports is its own type, converted from `hoard-api`
@@ -462,8 +476,9 @@ pub trait LibrariesListener: Send + Sync {
 
 `hoard_core::listener` holds `ListenerError` (`Failed { detail }`, converted from
 `UnexpectedUniFFICallbackError`) and `Listeners<L>`, which a view-model keeps: `add`,
-`remove` and `notify(version, ..)`, which calls each listener not yet told that
-version, with no lock held, and drops any that returned an error. A view-model counts
+`remove`, `len` and `notify(version, ..)`, which calls each listener not yet told that
+version, with no lock held, and drops any that returned an error; `notify_all` calls
+every listener, for an event told once (`SharingListener::on_device_added`). A view-model counts
 its changes and wakes one notifier task on the core's runtime, started when the core
 is made. The task reads the latest state and calls the listeners: always on a core
 thread, one call at a time, in order. The core coalesces: a listener may miss an

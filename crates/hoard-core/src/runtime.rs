@@ -95,6 +95,12 @@ impl Core {
         Task(self.runtime().spawn(work))
     }
 
+    /// Spawns `work` on the core's runtime and lets it run to its end, whatever becomes
+    /// of the caller. The core stopping still ends it.
+    pub fn spawn_detached(&self, work: impl Future<Output = ()> + Send + 'static) {
+        drop(self.runtime().spawn(work));
+    }
+
     /// Runs `work` on the core's runtime and waits for it on the calling thread, which
     /// must not be inside a runtime. For Rust callers with no executor of their own,
     /// such as the developer client.

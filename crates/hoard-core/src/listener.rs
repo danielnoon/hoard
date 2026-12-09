@@ -66,6 +66,40 @@ impl<L: ?Sized> Listeners<L> {
         id
     }
 
+    /// How many listeners there are.
+    pub fn len(&self) -> usize {
+        self.held.lock().expect("listeners lock").listeners.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Calls `call` on every listener, whatever it was told before, and removes any that
+    /// returned an error. For what is told once, such as an event, not a state.
+    pub fn notify_all(&self, call: impl Fn(&L) -> Result<(), ListenerError>) {
+        let all: Vec<(u64, Arc<L>)> = self
+            .held
+            .lock()
+            .expect("listeners lock")
+            .listeners
+            .iter()
+            .map(|(id, _, listener)| (*id, listener.clone()))
+            .collect();
+        let failed: Vec<u64> = all
+            .iter()
+            .filter(|(_, listener)| call(listener).is_err())
+            .map(|(id, _)| *id)
+            .collect();
+        if !failed.is_empty() {
+            self.held
+                .lock()
+                .expect("listeners lock")
+                .listeners
+                .retain(|(id, _, _)| !failed.contains(id));
+        }
+    }
+
     pub fn remove(&self, id: u64) {
         self.held
             .lock()

@@ -125,8 +125,10 @@ By the owner, 2026-12-09, through the question tool:
 
 ## State
 
-Approved by the owner, 2026-12-09 (implementer on the medium model).
+Built and checked: `cargo xtask check` passes (Android included). Server `code_used`
+(step 1), core `hoard_core::sharing` and `tests/sharing.rs` (step 2), and the documents
+(step 3: server.md, auth.md, core.md) are done. Awaiting review.
 
 ## Next step
 
-Implement from step 1 of the plan.
+Review against the acceptance checks.

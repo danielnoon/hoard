@@ -16,6 +16,7 @@ use crate::listener::{ListenerError, Listeners};
 use crate::pairing;
 use crate::runtime::{Core, Task};
 use crate::secrets::SecretStore;
+use crate::sharing::{SharingError, SharingModel};
 
 mod records;
 mod store;
@@ -160,8 +161,10 @@ fn saving(detail: String) -> LibraryError {
 pub struct HoardCore {
     // Stops the notifier when the core is dropped, before the runtime goes.
     _announcer: Task,
-    core: Core,
+    core: Arc<Core>,
     shared: Arc<Shared>,
+    /// The bundled library's sharing, when there is one.
+    sharing: Option<Arc<SharingModel>>,
 }
 
 #[uniffi::export]
@@ -175,9 +178,11 @@ impl HoardCore {
         store_dir: String,
         bundled: Option<Arc<dyn HttpClient>>,
     ) -> Result<Arc<HoardCore>, LibraryError> {
-        let core = Core::new().map_err(|error| LibraryError::Failed {
-            detail: format!("the core's runtime did not start: {error}"),
-        })?;
+        let core = Core::new()
+            .map(Arc::new)
+            .map_err(|error| LibraryError::Failed {
+                detail: format!("the core's runtime did not start: {error}"),
+            })?;
         let store = Store::new(PathBuf::from(store_dir));
         let stored = store.load().map_err(|error| LibraryError::Failed {
             detail: format!("the libraries could not be read: {error}"),
@@ -238,10 +243,15 @@ impl HoardCore {
             wake: Notify::new(),
         });
         let announcer = core.spawn(shared.clone().announce());
+        let sharing = shared
+            .bundled
+            .clone()
+            .map(|local| SharingModel::new(core.clone(), ApiClient::local(local)));
         Ok(Arc::new(HoardCore {
             _announcer: announcer,
             core,
             shared,
+            sharing,
         }))
     }
 
@@ -346,6 +356,12 @@ impl HoardCore {
                 }
             })
             .await?
+    }
+
+    /// The sharing of the bundled library; `NotBundled` without one. The same model each
+    /// time.
+    pub fn sharing(&self) -> Result<Arc<SharingModel>, SharingError> {
+        self.sharing.clone().ok_or(SharingError::NotBundled)
     }
 
     /// Makes another library the active one.

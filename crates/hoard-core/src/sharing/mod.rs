@@ -1,0 +1,475 @@
+//! Sharing the bundled library: the network listener's switch and the add-a-device code
+//! kept ready (docs/design/interaction.md, "Libraries and pairing"; docs/design/auth.md,
+//! "Pairing"; docs/design/core.md, "Bindings").
+//!
+//! While at least one listener watches, one task on the core's runtime holds the
+//! library's event stream and keeps one code: it makes it while sharing is on, makes
+//! another when it runs out or the server says it was used, and withdraws it when the
+//! last listener goes.
+
+use std::collections::VecDeque;
+use std::future::Future;
+use std::pin::pin;
+use std::sync::{Arc, Mutex};
+use std::task::Poll;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use hoard_api::{CodeStatus, ErrorCode, ServerEvent};
+use tokio::sync::{Notify, watch};
+
+use crate::api::{ApiClient, ClientError};
+use crate::events::{Connection, EventStream, Update};
+use crate::listener::{ListenerError, Listeners};
+use crate::runtime::{Core, Task};
+
+mod records;
+
+pub use records::{CodeView, SharingError, SharingFailure, SharingState};
+
+/// Told the state when it is first watched and after each change, and which device used
+/// the code. Called on a core thread, one call at a time, never with a lock of the
+/// view-model held. A state may be skipped when changes come quickly, but an older one
+/// never follows a newer; a device's name is told before the state that follows its use.
+#[uniffi::export(foreign)]
+pub trait SharingListener: Send + Sync {
+    fn on_change(&self, state: SharingState) -> Result<(), ListenerError>;
+    /// A device was added with the code shown: its name.
+    fn on_device_added(&self, device_name: String) -> Result<(), ListenerError>;
+}
+
+struct Data {
+    view: SharingState,
+    /// The shown code's id, when `view.code` is `Ready`.
+    code_id: Option<i64>,
+    /// Counts the changes of `view`, from 1.
+    version: u64,
+    /// Counts the times the last listener left, so that a code made meanwhile is dropped.
+    generation: u64,
+}
+
+struct Inner {
+    client: ApiClient,
+    data: Mutex<Data>,
+    listeners: Listeners<dyn SharingListener>,
+    /// Names of devices that used the code, not yet told.
+    added: Mutex<VecDeque<String>>,
+    /// Wakes the notifier.
+    wake: Notify,
+    /// Wakes the watching task: the state changed under it.
+    poke: Notify,
+    /// Held across each making, renewing or withdrawing of a code, so that two never
+    /// run together.
+    turn: tokio::sync::Mutex<()>,
+}
+
+/// Why a code is to be made.
+enum Why {
+    /// There is none and sharing is on.
+    Missing,
+    /// The code with this id ran out or was used.
+    Renew(i64),
+    /// The person asked for another.
+    Replace,
+}
+
+impl Inner {
+    /// Changes the data; a change of the view is announced.
+    fn update<R>(&self, change: impl FnOnce(&mut Data) -> R) -> R {
+        let mut data = self.data.lock().expect("sharing lock");
+        let before = data.view.clone();
+        let result = change(&mut data);
+        if data.view != before {
+            data.version += 1;
+            drop(data);
+            self.wake.notify_one();
+        }
+        result
+    }
+
+    fn state(&self) -> SharingState {
+        self.data.lock().expect("sharing lock").view.clone()
+    }
+
+    fn announce_use(&self, device_name: String) {
+        self.added
+            .lock()
+            .expect("sharing lock")
+            .push_back(device_name);
+        self.wake.notify_one();
+    }
+
+    /// Tells the listeners, one call at a time, for as long as the model lives.
+    async fn announce(self: Arc<Self>) {
+        loop {
+            self.wake.notified().await;
+            let names: Vec<String> = self.added.lock().expect("sharing lock").drain(..).collect();
+            for name in names {
+                self.listeners
+                    .notify_all(|listener| listener.on_device_added(name.clone()));
+            }
+            let (version, view) = {
+                let data = self.data.lock().expect("sharing lock");
+                (data.version, data.view.clone())
+            };
+            self.listeners
+                .notify(version, |listener| listener.on_change(view.clone()));
+        }
+    }
+
+    /// Withdraws a code; a failure is ignored, since the code runs out anyway.
+    async fn withdraw(&self, id: i64) {
+        let _ = self.client.withdraw_code(id).await;
+    }
+
+    async fn make_code(&self, why: Why) {
+        let _turn = self.turn.lock().await;
+        let started = self.update(|data| {
+            let due = data.view.on
+                && match why {
+                    Why::Missing => data.view.code == CodeView::None,
+                    Why::Renew(id) => data.code_id == Some(id),
+                    Why::Replace => true,
+                };
+            if !due {
+                return None;
+            }
+            data.view.code = CodeView::Making;
+            Some((data.generation, data.code_id.take()))
+        });
+        let Some((generation, old)) = started else {
+            return;
+        };
+        if let (Why::Replace, Some(old)) = (&why, old) {
+            self.withdraw(old).await;
+        }
+        let made = self.client.device_code().await;
+        let stale = self.update(|data| {
+            let stale = data.generation != generation || !data.view.on;
+            if data.generation == generation {
+                match (&made, stale) {
+                    (Ok(made), false) => {
+                        data.view.code = CodeView::Ready {
+                            link: made.link.clone(),
+                            expires_at: made.expires_at,
+                        };
+                        data.code_id = Some(made.id);
+                    }
+                    (Err(error), false) => {
+                        data.view.code = CodeView::Failed {
+                            detail: error.to_string(),
+                        }
+                    }
+                    (_, true) => data.view.code = CodeView::None,
+                }
+            }
+            stale
+        });
+        if let (Ok(made), true) = (made, stale) {
+            self.withdraw(made.id).await;
+        }
+    }
+
+    /// Drops the shown code, withdrawing it.
+    async fn drop_code(&self) {
+        let _turn = self.turn.lock().await;
+        let id = self.update(|data| {
+            data.view.code = CodeView::None;
+            data.code_id.take()
+        });
+        if let Some(id) = id {
+            self.withdraw(id).await;
+        }
+    }
+
+    /// Makes the code sharing needs, or drops the one it no longer does.
+    async fn reconcile(&self) {
+        let (on, code) = {
+            let data = self.data.lock().expect("sharing lock");
+            (data.view.on, data.view.code.clone())
+        };
+        match (on, code) {
+            (true, CodeView::None) => self.make_code(Why::Missing).await,
+            (false, CodeView::None) => {}
+            (false, _) => self.drop_code().await,
+            (true, _) => {}
+        }
+    }
+
+    /// When the shown code runs out: its id and the time left.
+    fn expiry(&self) -> Option<(i64, Duration)> {
+        let data = self.data.lock().expect("sharing lock");
+        let (Some(id), CodeView::Ready { expires_at, .. }) = (data.code_id, &data.view.code) else {
+            return None;
+        };
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_millis() as i64);
+        Some((id, Duration::from_millis((expires_at - now).max(0) as u64)))
+    }
+
+    fn shown(&self) -> Option<i64> {
+        self.data.lock().expect("sharing lock").code_id
+    }
+
+    /// Reads again what events may have missed: the switch and the shown code.
+    async fn resync(&self) {
+        if let Ok(sharing) = self.client.sharing().await {
+            self.update(|data| {
+                data.view.on = sharing.on;
+                data.view.addresses = sharing.addresses;
+                if sharing.on {
+                    data.view.failure = None;
+                }
+            });
+        }
+        let Some(id) = self.shown() else {
+            return;
+        };
+        match self.client.code_state(id).await {
+            Ok(state) => match state.state {
+                CodeStatus::Used => {
+                    self.announce_use(state.used_by.unwrap_or_default());
+                    self.make_code(Why::Renew(id)).await;
+                }
+                CodeStatus::Expired => self.make_code(Why::Renew(id)).await,
+                CodeStatus::Waiting | CodeStatus::Unknown => {}
+            },
+            Err(ClientError::Refused { status: 404, .. }) => self.make_code(Why::Renew(id)).await,
+            Err(_) => {}
+        }
+    }
+
+    async fn handle(&self, update: Update) {
+        match update {
+            Update::Event(ServerEvent::CodeUsed { code, used_by }) => {
+                if self.shown() == Some(code) {
+                    self.announce_use(used_by);
+                    self.make_code(Why::Renew(code)).await;
+                }
+            }
+            Update::Event(ServerEvent::Reset) | Update::Connection(Connection::Connected) => {
+                self.resync().await
+            }
+            _ => {}
+        }
+    }
+}
+
+/// What the watching task woke for.
+enum Woke {
+    Stop,
+    Poked,
+    Expired(i64),
+    Update(Option<Update>),
+}
+
+/// The watching task: until told to stop, keeps the code and reads the stream.
+async fn watching(inner: Arc<Inner>, stream: EventStream, mut stop: watch::Receiver<bool>) {
+    let mut updates = Some(stream.subscribe());
+    loop {
+        inner.reconcile().await;
+        let expiry = inner.expiry();
+        let has_updates = updates.is_some();
+        let woke = {
+            let mut stopped = pin!(stop.changed());
+            let mut poked = pin!(inner.poke.notified());
+            let mut expires = pin!(tokio::time::sleep(
+                expiry.map_or(Duration::ZERO, |(_, left)| left)
+            ));
+            let mut next = pin!(async { updates.as_mut().expect("guarded").next().await });
+            // Without tokio's select, which the Android build does not have: poll in
+            // this order, so that a stop wins.
+            std::future::poll_fn(|cx| {
+                if stopped.as_mut().poll(cx).is_ready() {
+                    return Poll::Ready(Woke::Stop);
+                }
+                if poked.as_mut().poll(cx).is_ready() {
+                    return Poll::Ready(Woke::Poked);
+                }
+                if let Some((id, _)) = expiry
+                    && expires.as_mut().poll(cx).is_ready()
+                {
+                    return Poll::Ready(Woke::Expired(id));
+                }
+                if has_updates && let Poll::Ready(update) = next.as_mut().poll(cx) {
+                    return Poll::Ready(Woke::Update(update));
+                }
+                Poll::Pending
+            })
+            .await
+        };
+        match woke {
+            Woke::Stop => return,
+            Woke::Poked => {}
+            Woke::Expired(id) => inner.make_code(Why::Renew(id)).await,
+            Woke::Update(None) => updates = None,
+            Woke::Update(Some(update)) => inner.handle(update).await,
+        }
+    }
+}
+
+/// The sharing view-model of the bundled library.
+#[derive(uniffi::Object)]
+pub struct SharingModel {
+    // Stops the notifier when the model is dropped, before the runtime goes.
+    _announcer: Task,
+    core: Arc<Core>,
+    inner: Arc<Inner>,
+    /// Tells the watching task to stop; present while one runs. Held across a listener
+    /// being added or removed, so that the task and the listeners agree.
+    stop: Mutex<Option<watch::Sender<bool>>>,
+}
+
+impl SharingModel {
+    pub(crate) fn new(core: Arc<Core>, client: ApiClient) -> Arc<SharingModel> {
+        let inner = Arc::new(Inner {
+            client,
+            data: Mutex::new(Data {
+                view: SharingState::off(),
+                code_id: None,
+                version: 1,
+                generation: 0,
+            }),
+            listeners: Listeners::default(),
+            added: Mutex::new(VecDeque::new()),
+            wake: Notify::new(),
+            poke: Notify::new(),
+            turn: tokio::sync::Mutex::new(()),
+        });
+        let announcer = core.spawn(inner.clone().announce());
+        Arc::new(SharingModel {
+            _announcer: announcer,
+            core,
+            inner,
+            stop: Mutex::new(None),
+        })
+    }
+}
+
+#[uniffi::export]
+impl SharingModel {
+    pub fn state(&self) -> SharingState {
+        self.inner.state()
+    }
+
+    /// Calls `listener` with the current state, then with each change. The first
+    /// listener starts the watching: the state is read from the server and a code kept
+    /// ready while sharing is on. The id stops it.
+    pub fn watch(&self, listener: Arc<dyn SharingListener>) -> u64 {
+        let mut stop = self.stop.lock().expect("sharing lock");
+        let id = self.inner.listeners.add(listener);
+        self.inner.wake.notify_one();
+        if stop.is_none() {
+            let (sender, receiver) = watch::channel(false);
+            let stream = EventStream::start(&self.core, self.inner.client.clone());
+            self.core
+                .spawn_detached(watching(self.inner.clone(), stream, receiver));
+            *stop = Some(sender);
+        }
+        id
+    }
+
+    /// The last listener to go stops the event stream and withdraws the shown code.
+    pub fn unwatch(&self, id: u64) {
+        let mut stop = self.stop.lock().expect("sharing lock");
+        self.inner.listeners.remove(id);
+        if !self.inner.listeners.is_empty() {
+            return;
+        }
+        let Some(sender) = stop.take() else {
+            return;
+        };
+        let _ = sender.send(true);
+        let shown = self.inner.update(|data| {
+            data.generation += 1;
+            data.view.code = CodeView::None;
+            data.code_id.take()
+        });
+        if let Some(id) = shown {
+            let inner = self.inner.clone();
+            self.core
+                .spawn_detached(async move { inner.withdraw(id).await });
+        }
+    }
+
+    /// Opens or closes the network listener. A refusal is in the state it returns:
+    /// `failure`, with the switch as it was, or off for a port in use. Closing drops the
+    /// code.
+    pub async fn set_sharing(&self, on: bool) -> Result<SharingState, SharingError> {
+        let inner = self.inner.clone();
+        Ok(self
+            .core
+            .run(async move {
+                inner.update(|data| data.view.changing = true);
+                match inner.client.change_sharing(on).await {
+                    Ok(sharing) => {
+                        inner.update(|data| {
+                            data.view.changing = false;
+                            data.view.on = sharing.on;
+                            data.view.addresses = sharing.addresses;
+                            data.view.failure = None;
+                        });
+                        if sharing.on {
+                            inner.poke.notify_one();
+                        } else {
+                            inner.drop_code().await;
+                        }
+                    }
+                    Err(error) => {
+                        let port = matches!(
+                            error,
+                            ClientError::Refused {
+                                code: ErrorCode::PortInUse,
+                                ..
+                            }
+                        );
+                        inner.update(|data| {
+                            data.view.changing = false;
+                            if port {
+                                data.view.on = false;
+                                data.view.addresses.clear();
+                                data.view.failure = Some(SharingFailure::PortInUse);
+                            } else {
+                                data.view.failure = Some(SharingFailure::Failed {
+                                    detail: error.to_string(),
+                                });
+                            }
+                        });
+                    }
+                }
+                inner.state()
+            })
+            .await?)
+    }
+
+    /// Withdraws the shown code and shows another, while sharing is on.
+    pub async fn new_code(&self) -> Result<SharingState, SharingError> {
+        let inner = self.inner.clone();
+        Ok(self
+            .core
+            .run(async move {
+                inner.make_code(Why::Replace).await;
+                inner.state()
+            })
+            .await?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_model_is_off_with_no_code() {
+        assert_eq!(
+            SharingState::off(),
+            SharingState {
+                on: false,
+                changing: false,
+                addresses: vec![],
+                failure: None,
+                code: CodeView::None,
+            }
+        );
+    }
+}

@@ -32,18 +32,29 @@ pub struct Harness {
 
 impl Harness {
     pub async fn start() -> Harness {
+        Harness::start_with(false, 0).await
+    }
+
+    /// A server with its network listener closed, to open on `port`, where a link's
+    /// address will then reach it.
+    pub async fn local_only(port: u16) -> Harness {
+        Harness::start_with(true, port).await
+    }
+
+    async fn start_with(local_only: bool, port: u16) -> Harness {
         let scratch = Scratch::new();
         let server = Server::open(&ServeOptions {
             library: scratch.path().join("library"),
             socket: None,
-            local_only: false,
-            port: 0,
+            local_only,
+            port,
         })
         .await
         .expect("the server starts on a fresh library");
         let socket = server.socket().to_owned();
         let state = server.state();
         let port = state.sharing.port();
+        // A closed listener on port 0 has no port to name yet.
         // As `TestServer::sharing` does: a link's `at` then reaches the listener
         // whatever routes the machine has.
         state

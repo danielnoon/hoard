@@ -113,7 +113,8 @@ Pairing codes are single-use, short-lived, and consumed atomically.
   an `https://` address later. Android opens an app from a link to a self-hosted server
   only through a scheme of the app's own, and any installed app can claim such a
   scheme; that is accepted because a code works once, for a short time, and its maker
-  learns which device used it (owner's choice, 2026-12-09).
+  learns which device used it (owner's choice, 2026-12-09;
+  [decision 0036](../decisions/0036-pairing-links-use-the-apps-own-scheme.md)).
 - An add-a-device code lasts 10 minutes and an invite 24 hours (owner's choice,
   2026-12-09).
 - The command-line invite asks the running server over its local socket, as the owner,
@@ -181,7 +182,6 @@ epoch ([server.md](server.md#http-api)).
 | `DELETE /api/users/{id}/devices/{device}` | `administer` | Revokes any user's device |
 | `GET /api/sharing` | `administer` | Whether the [network listener](#network) is open, and the addresses it can be reached at, Tailscale's first |
 | `PUT /api/sharing` | `administer` | Opens or closes the network listener (`{"on": true}`); `port_in_use` when another program has its port. Answered over the listener it closes too |
-
 | `POST /api/invites` | `administer` | `{"name", "role"}`: makes an invite for a new user and answers `{id, code, link, expires_at}`, the only time the code is shown. `name_taken`, `not_sharing` |
 | `POST /api/me/codes` | `own_account` | Makes an add-a-device code for the asking user, in the same shape. `not_sharing` |
 | `POST /api/codes/read` | none | `{"code"}`: what the code carries (`kind`, `library_name`, `user_name`, `role`, `expires_at`), without using it. `not_found`, `code_used`, `code_expired` |

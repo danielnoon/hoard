@@ -23,49 +23,49 @@ device, or has expired.
 
 ## Acceptance checks
 
-- [ ] `POST /api/invites` (`administer`) with `{"name", "role"}` answers a code:
+- [x] `POST /api/invites` (`administer`) with `{"name", "role"}` answers a code:
   its id, the code, its link and `expires_at`, 24 hours on. The link is
   `hoard://pair?at=<first reported address, percent-encoded>&code=<32 lowercase hex>`.
   - An editor gets 403; no token gets 401.
   - A name another user has gets 409 `name_taken`; an invalid name or role gets 400.
   - With the network listener closed the answer is 409 `not_sharing`.
-- [ ] `POST /api/me/codes` (`own_account`) answers an add-a-device code for the asking
+- [x] `POST /api/me/codes` (`own_account`) answers an add-a-device code for the asking
   user, lasting 10 minutes. It works over the socket for the owner and over TCP for a
   paired device. No token gets 401; with the listener closed, 409 `not_sharing`.
-- [ ] `POST /api/codes/read` (no credential) with `{"code"}`, over TCP, answers the
+- [x] `POST /api/codes/read` (no credential) with `{"code"}`, over TCP, answers the
   library's name, the user's name (the invitee's, or the maker's for a device code),
   the role, the kind and `expires_at`. Reading twice leaves the code usable.
-- [ ] `POST /api/codes/use` (no credential) with `{"code", "device_name"}`, over TCP,
+- [x] `POST /api/codes/use` (no credential) with `{"code", "device_name"}`, over TCP,
   answers the token, the user and the device, and the library's name.
   - The token then authenticates `GET /api/me` over TCP as that user on that device.
   - An invite creates the user with its name and role.
   - A device code adds the device to the maker's user.
-- [ ] Refusals, from both read and use:
+- [x] Refusals, from both read and use:
   - a used code is 410 `code_used`;
   - an expired code is 410 `code_expired`;
   - an unknown or withdrawn code is 404 `not_found`;
   - text that is not 32 hex characters is 400 `invalid_request`;
   - an invalid device name is 400 and leaves the code unused.
-- [ ] Concurrent uses of one code, at least 8 at once, end in exactly one success; the
+- [x] Concurrent uses of one code, at least 8 at once, end in exactly one success; the
   rest are `code_used`.
-- [ ] An invite whose name was taken after it was made is refused at use with 409
+- [x] An invite whose name was taken after it was made is refused at use with 409
   `name_taken`. The code stays unused, and no user or device is created.
-- [ ] `GET /api/codes/{id}` (`own_account`), for its maker only, answers the code's
+- [x] `GET /api/codes/{id}` (`own_account`), for its maker only, answers the code's
   kind, `expires_at` and `state`:
   - `waiting`;
   - `used`, with `used_at` and the name of the device that used it;
   - `expired`.
   Another user's code, or an unknown id, is 404 `not_found`.
-- [ ] `DELETE /api/codes/{id}` (`own_account`, maker only) withdraws an unused code;
+- [x] `DELETE /api/codes/{id}` (`own_account`, maker only) withdraws an unused code;
   read and use then answer `not_found`.
-- [ ] `hoard-server invite --library <dir> --name <name> --role <role>`:
+- [x] `hoard-server invite --library <dir> --name <name> --role <role>`:
   - Against a running `serve`, it prints a link that pairs, shown end to end in
     `tests/binary.rs`.
   - With no server running, it exits non-zero saying so.
   - Against a `--local-only` server, it exits non-zero saying that sharing is off.
-- [ ] A code's `Debug` form does not show it, and no route takes a code in its path.
-- [ ] `crates/hoard-api/openapi.json` is regenerated and `cargo xtask check` passes.
-- [ ] The design files say what is built:
+- [x] A code's `Debug` form does not show it, and no route takes a code in its path.
+- [x] `crates/hoard-api/openapi.json` is regenerated and `cargo xtask check` passes.
+- [x] The design files say what is built:
   - auth.md: Pairing, and the new rows in The API;
   - server.md: the `invite` command, the new error codes, `accounts::codes` in "Where
     code goes", and the test support;
@@ -195,9 +195,25 @@ The orchestrator's choices, which follow from the design:
 
 ## State
 
-Built by the implementer on 2026-12-09: every step of the plan and every acceptance
-check, with `cargo xtask check` passing. Awaiting the orchestrator's check and review.
+Approved by the owner, 2026-12-09, with the implementer on Sonnet. Built by the
+implementer (commits `30328d2`, `7c67757`).
+
+finish-slice, by the orchestrator:
+
+1. Acceptance checks: each shown by its named test in `tests/pairing.rs`,
+   `tests/binary.rs` and the unit tests of `auth`, `accounts::codes` and `api::codes`;
+   `cargo test -p hoard-server` passes. Not verified: the link against a real Android or
+   GNOME link handler; the binary's end-to-end invite test on a machine with no network
+   route (it needs one to report an address).
+2. `cargo xtask check` passes.
+3. Scope: every changed file is accounted for by the plan.
+   - Departures accepted: `codes::read` takes the library name; withdrawing a used code
+     answers `code_used`; `Code::parse` accepts upper-case hex as `Token::parse` does.
+4. Documents: auth.md, server.md and dependencies.md match the code. The orchestrator
+   rejoined the API table in auth.md and wrote decision record 0036 (the link's
+   scheme).
+5. Independent review (Opus): running.
 
 ## Next step
 
-The orchestrator checks the diff against the acceptance checks and reviews it.
+Sort the review's findings: defects back to the implementer, the rest to issues.

@@ -118,7 +118,7 @@ else changes in this list.
 - [ ] `derivatives` (medium; after `ingest-commit`): a job makes the AVIF thumbnails at
   256 and 512 px, from a poster frame for video, and the format of short video previews
   is settled. Takes issue #10.
-- [ ] `query-parser` (large): `hoard-query` turns any input, half-typed included, into a
+- [x] `query-parser` (large): `hoard-query` turns any input, half-typed included, into a
   tolerant syntax tree with spans, error positions and the set expected at the cursor.
 - [ ] `search-execution` (large; after `query-parser`, `tags`, `collections`,
   `custom-fields`): a query runs on the server: validated against the schema, compiled

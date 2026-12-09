@@ -173,8 +173,8 @@ bare value Rust then panics ("Callback interface failure") in the calling thread
 
 ## State
 
-Planned, awaiting the owner's approval.
+Approved by the owner, 2026-12-09 (implementer on the medium model).
 
 ## Next step
 
-The owner approves the plan; then dispatch the implementer (medium) with this file.
+Implement from step 1 of the plan.

@@ -156,28 +156,34 @@ else changes in this list.
   `vm-upload-queue`.
 - [ ] `vm-shell` (medium; after `collections`, `core-events`): what is true of the
   whole library: its name, what the user's role can do, the Inbox's count, the
-  top-level collections, and the connection's state.
-- [ ] `vm-library` (large; after `vm-shell`, `search-execution`, `media-serving`): a
-  grid: its place, a search with its scope, the order, the children, ranges loaded with
-  the visible ones first, the last good result kept while a query is not good, and
-  whether the result may have changed.
-- [ ] `core-query-editing` (large; after `query-parser`, `tags`, `core-api-client`): a
+  top-level collections, and the connection's state; and the per-device store for what
+  is kept between uses.
+- [ ] `vm-library` (large; after `vm-shell`, `core-query-editing`, `search-execution`,
+  `media-serving`): a grid: its place, a search with its scope, the order, the
+  children, ranges loaded with the visible ones first, the last good result kept while
+  a query is not good, and whether the result may have changed.
+- [ ] `core-query-editing` (large; after `query-parser`, `tags`, `custom-fields`,
+  `core-api-client`): a
   query text is validated with the span and reason of a mistake, an incomplete query is
   told from a wrong one, and suggestions complete the word at the cursor.
 - [ ] `vm-item` (medium; after `vm-library`, `tags`, `custom-fields`): the viewer and
   details: the current item of a grid, where its file loads from, its tags,
   collections, fields and files.
-- [ ] `vm-upload-queue` (medium; after `core-uploads`): the upload list: files and
-  folders accepted with their collection and options, each file's state, the whole's
-  progress, cancel and retry.
+- [ ] `vm-upload-queue` (medium; after `core-uploads`, `core-events`): the upload
+  list: files and folders accepted with their collection and options, each file's
+  state, the whole's progress, cancel and retry.
 - [ ] `vm-libraries` (medium; after `core-api-client`, `pairing`): the paired libraries
   and the active one; pairing, with a look at the code before it is used; sharing the
   bundled library and making an add-a-device code.
 
 What each holds is in
-[interaction.md](design/interaction.md#what-each-screen-needs-from-the-core). Selection,
-the tag editor, text to chips, and slideshow sequencing are M3's, each after its design
-slice.
+[interaction.md](design/interaction.md#what-each-screen-needs-from-the-core). The
+interaction model also asks things of server slices (`server-skeleton`, `item-model`,
+`items-api`, `ingest-commit`, `derivatives`, `query-parser`, `search-execution`,
+`pairing`, `event-stream`): each reads its row in
+[its table](design/interaction.md#what-this-asks-of-other-slices) when it is planned.
+Selection, the tag editor, text to chips, and slideshow sequencing are M3's, each after
+its design slice.
 
 ### Tooling
 
@@ -214,8 +220,7 @@ Tag editor and tag tree, collections and smart collections, chips builder, selec
 and bulk operations, Inbox and Trash, multi-file items, slideshows, rotate and crop,
 custom fields, users and devices, invites and pairing with other libraries, add by URL,
 export and import, wtag import, polish. The server sides of reshaping items, rotate and
-crop, add by URL,
-export and import, and the wtag importer are built here too.
+crop, add by URL, export and import, and the wtag importer are built here too.
 
 ## M4: Android parity
 

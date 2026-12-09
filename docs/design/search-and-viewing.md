@@ -23,7 +23,10 @@ cat -dog (rating:>=4 or type:video) added:>2026-01
 
 The parser is hand-written. For any input, including half-typed queries, it returns a
 tolerant syntax tree with source spans, precise error positions, and the set of things
-expected at the cursor. Autocomplete and the chips view are built on that.
+expected at the cursor. Autocomplete and the chips view are built on that. An error
+carries a typed reason, and an unfinished query (a quote not closed, a key with no value
+yet) is told apart from a wrong one, because an app waits for the first and marks the
+second ([interaction.md](interaction.md#search)).
 
 Sort keys and field names are validated against the schema before a query runs.
 

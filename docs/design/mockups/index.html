@@ -150,7 +150,7 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
   <li>Add (Enter) starts the uploads and closes the dialog at once; nothing here waits for them.</li>
   <li>Tags for every file added, with the same completion as search. A name that does not exist yet is created.</li>
   <li>Collections to file them into. When the dialog is opened inside a regular collection, that collection is already here.</li>
-  <li>Shown only for more than one file. Off, each file becomes its own item.</li></ol>
+  <li>Arrives in M3, with the viewer that can page through such an item. Shown only for more than one file. Off, each file becomes its own item.</li></ol>
 </section>
 <section><h3>GNOME: uploads in progress<small>gnome/add-progress.html</small></h3>
 <div class="pic"><img src="gnome/add-progress.png" alt="GNOME: uploads in progress" loading="lazy"></div>
@@ -171,17 +171,17 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <section class="phone"><h3>Android: pairing with a library<small>android/pairing.html</small></h3>
 <div class="pic"><img src="android/pairing.png" alt="Android: pairing with a library" loading="lazy"></div>
 <ol><li>First run, and "Pair with Another Library" later. The camera permission is asked for when this is tapped, not before.</li>
-  <li>For a link received as text. A pairing link tapped in another app opens Hoard directly at step 5.</li>
+  <li>For a link received as text. A pairing link tapped in another app opens Hoard and goes straight to checking it.</li>
   <li>The scanner reads the code as soon as it is in view; there is no shutter button.</li>
   <li>Close returns to the first screen. If the camera permission is refused, this screen says so and offers Paste a Link and the system settings.</li>
-  <li>What the code says, before anything is used up: the library's name and address, and who this phone will be.</li>
+  <li>What the code says, before anything is used up: the library's name and address, and who this phone will be. The app has asked the library for this, so if the address is on the local network, Android's own local-network prompt came up before this screen.</li>
   <li>The name this phone will have in the library's device list, filled in with its model.</li>
-  <li>Pair uses the code. If the address is on the local network, Android's own local-network prompt appears now. On success the app goes straight to the library.</li></ol>
+  <li>Pair uses the code. On success the app goes straight to the library.</li></ol>
 </section>
 <section class="phone"><h3>Android: when pairing does not work<small>android/pairing-errors.html</small></h3>
 <div class="pic"><img src="android/pairing-errors.png" alt="Android: when pairing does not work" loading="lazy"></div>
 <ol><li>A code that was used, has expired, or is not a Hoard pairing code. Nothing was paired.</li>
-  <li>No answer from the address in the code. The code is not used up by this, so Try Again can succeed.</li>
+  <li>No answer from the address in the code, when the app asks the library what the code carries. The code is not used up by this, so Try Again can succeed.</li>
   <li>The address is local and the local-network permission is missing: Android makes this look like a timeout, so the app checks the permission to tell the two apart.</li></ol>
 </section>
 <section class="phone"><h3>Android: the library, All<small>android/library.html</small></h3>
@@ -189,15 +189,15 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <ol><li>Search, always at the top of the four top-level places. Tapping it opens the full-screen search.</li>
   <li>You and this library: which library this is, switching to another, pairing with one more, settings.</li>
   <li>A scroll handle appears while scrolling and can be dragged through the whole library; while dragged it shows where it is.</li>
-  <li>The places every library has, one tap apart. Tapping the place you are in scrolls it to the top.</li>
+  <li>The places every library has, one tap apart. Each keeps where it was. Tapping the one you are in goes to its top level, and there scrolls to the top.</li>
   <li>A tap opens the item. Pulling down at the top reloads the place. Pictures are shown whole inside their squares, as in the GNOME app.</li></ol>
 </section>
 <section class="phone"><h3>Android: you and your libraries<small>android/account.html</small></h3>
 <div class="pic"><img src="android/account.png" alt="Android: you and your libraries" loading="lazy"></div>
 <ol><li>Who you are in the library being shown, and the name of this device there.</li>
-  <li>The libraries this phone is paired with; the one being shown is ticked. A tap switches, and the app opens that library at All.</li>
+  <li>The libraries this phone is paired with; the one being shown is ticked. A tap switches, and the app opens that library where it was left.</li>
   <li>Starts pairing, as on first run.</li>
-  <li>Settings: showing sensitive items on this device (when an admin has allowed it), forgetting a library, and from M4 the Trash, devices and administration.</li></ol>
+  <li>Settings: this device's name, forgetting a library, and from M4 showing sensitive items on this device (when an admin has allowed it), the Trash, devices and administration.</li></ol>
 </section>
 <section class="phone"><h3>Android: collections, and inside one<small>android/collections.html</small></h3>
 <div class="pic"><img src="android/collections.png" alt="Android: collections, and inside one" loading="lazy"></div>
@@ -247,7 +247,7 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <section class="phone"><h3>Android: the viewer while loading, or when it cannot show an item<small>android/viewer-states.html</small></h3>
 <div class="pic"><img src="android/viewer-states.png" alt="Android: the viewer while loading, or when it cannot show an item" loading="lazy"></div>
 <ol><li>Opening: the grid's thumbnail grows into place at once and the full picture or first frame replaces it; a progress ring appears over it only after a second of waiting.</li>
-  <li>A file this phone cannot decode. Swiping to the next item still works. A file of no first-class kind shows its icon, name and size here.</li>
+  <li>A file this phone cannot decode; the screen names the format. Swiping to the next item still works. A file of no first-class kind shows its icon, name and size here.</li>
   <li>A file that failed to load, with one button to try again.</li></ol>
 </section>
 </main>

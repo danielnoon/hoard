@@ -67,5 +67,5 @@ design slices and by no other slice.
 | R8 keep rules for JNA and the generated bindings; a run on a 16 KB system; which ABIs ship; release signing; MagicDNS names | First Android release build, M2 ([android.md](android.md#open), issues #12 and #13) |
 | The rule for "is this address local", and the network cases the spike did not observe | Android pairing, M2 ([android.md](android.md#network), [not observed](android.md#observed-on-the-owners-phone), issue #14) |
 | Starting windowless at login through the Background portal, not yet observed | GNOME packaging, M2 ([gnome.md](gnome.md#background-permission), issue #8) |
-| Who owns a grid's selection; how a large selection is named for a bulk operation; how the grid and selection follow a result that changes | Selection and bulk operations, M3 ([gnome.md](gnome.md#grid)) |
+| Who owns a grid's selection; how a large selection is named for a bulk operation; how a selection follows a result that changes | Selection and bulk operations, M3 ([gnome.md](gnome.md#grid)) |
 | Other languages: a file per locale, plural rules, how a translator works | Not scheduled ([strings.md](strings.md#open), issue #22) |

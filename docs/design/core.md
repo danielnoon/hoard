@@ -58,6 +58,10 @@ platform, and leaves rendering and navigation to each toolkit.
   event stream, which the core pulls chunk by chunk
   ([decision 0012](../decisions/0012-streamed-responses-are-pulled.md)).
 - **Secure storage** for device tokens is supplied by the platform.
+- **A per-device store** for what is kept between uses and is not secret (the place
+  last shown, the order chosen per place, recent searches, the list of paired
+  libraries) is a directory the platform supplies
+  ([interaction.md](interaction.md#a-grid)).
 - **State updates** go to the UI through listener callbacks. Kotlin wraps them as Flows;
   the GTK app receives them over channels on the main loop.
 

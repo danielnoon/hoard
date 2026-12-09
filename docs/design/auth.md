@@ -36,12 +36,12 @@ Pairing codes are single-use, short-lived, and consumed atomically.
 
 - **Invite (new user):** an admin creates an invite carrying a name and a role, shown as
   a QR code and a link. Opening it in a client creates the user and pairs that device.
-- **Add a device (existing user):** a signed-in device shows a QR code; the new device
-  scans it and is paired to the same user.
+- **Add a device (existing user):** a signed-in device shows a QR code and the same
+  code as a link; the new device scans or opens it and is paired to the same user.
 - The code payload includes the server's address, so nothing is typed.
 - A client shows what a code carries before using it: the library's name, the user and
-  the role. Reading a code does not consume it, and neither does a server that cannot
-  be reached ([interaction.md](interaction.md#pairing)).
+  the role, which it asks the server for. Reading a code does not consume it, and
+  neither does a server that cannot be reached ([interaction.md](interaction.md#pairing)).
 
 ## Local trust and bootstrap
 
@@ -69,7 +69,7 @@ thumbnails.
 - The server speaks plain HTTP and relies on the overlay for encryption. Clients accept
   HTTP or HTTPS. Putting HTTPS in front is supported, not required.
 - The bundled desktop server accepts only local connections until the user turns on
-  "Share with Other Devices", which opens the listener and reveals pairing
+  sharing in "Share with Other Devices", which opens the listener and reveals pairing
   ([interaction.md](interaction.md#sharing-and-adding-a-device)). Until then
   no TCP listener exists. The host's firewall is not relied on: on the owner's Bazzite
   the default zone admits high ports on every interface, the tailnet's included

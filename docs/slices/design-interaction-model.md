@@ -129,16 +129,22 @@ drafted.
 
 ## State
 
-2026-12-08: both rounds of questions are answered (above) and every answer is drawn.
-`docs/design/mockups/` holds the shared stylesheets, `render.py` and 26 mockups of M2's
-screens, all on the review page. The research notes on the GNOME HIG and Material
-guidance were read; what bears on the model goes into `interaction.md` with its date.
-Not yet written: the map of areas, `interaction.md`, the mockups README, the decision
-record, the index and roadmap changes.
+2026-12-08: everything is written and waits for the owner's approval, whose words and
+date go under "Decisions made here". `docs/design/interaction.md` is the document;
+`docs/design/mockups/` holds 28 mockups, two of them the maps of areas, with a README;
+decisions 0021 (mockup format) and 0022 (GNOME's M2 gains search and sharing, a pivot)
+are written; the design index, the open-questions table, `search-and-viewing.md`,
+`auth.md`, `core.md`, `gnome.md`, `server.md`, the glossary and the roadmap (with the
+view-model slices cut again) are brought to the model. An independent review on Fable
+was run and its findings applied. `cargo xtask check` passed on the branch.
+
+The design index and the roadmap already say "approved on 2026-12-08". If the owner
+does not approve on that day, correct the date in `docs/design/README.md` and
+`docs/ROADMAP.md`.
 
 ## Next step
 
-Draw `map/areas.html`, write `docs/design/interaction.md`, then the mockups README and
-the decision record; update the design index, `search-and-viewing.md`, `auth.md` and the
-roadmap with the owner's answers; have the document reviewed and ask the owner to
-approve it.
+Ask the owner to approve the document, the cut of the view-model slices and the sweep
+of what is in flight (the `pivot` skill, step 5). Record their words here. Then the
+`finish-slice` skill from step 5: tick the roadmap box, delete this file, run
+`cargo xtask check --for-main`, open the pull request.

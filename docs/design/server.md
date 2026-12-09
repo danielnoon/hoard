@@ -244,7 +244,10 @@ core.
 ### Events
 
 Each client holds one server-sent event stream. It carries job progress and "this
-changed" notices; the client refetches what it is showing. The stream resumes from the
+changed" notices; the client refetches what it is showing. A notice is enough to tell
+whether a given grid may have changed, to update one item in place, and to tell a change
+the receiving device made from another's
+([interaction.md](interaction.md#a-library-that-changes)). The stream resumes from the
 last event seen after a reconnect.
 
 ### Uploads

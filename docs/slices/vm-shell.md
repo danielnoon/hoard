@@ -194,7 +194,7 @@ mapping from capabilities; the core checking a collection's name before sending 
 ## State
 
 Approved by the owner, 2026-12-09. Built: steps 1 to 5 (the store, the records, the
-model, `tests/shell.rs`, core.md). `cargo xtask check` is being run to close the slice.
+model, `tests/shell.rs`, core.md). `cargo xtask check` passes, the Android step included.
 
 ## Next step
 

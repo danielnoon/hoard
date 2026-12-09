@@ -612,7 +612,7 @@ names are (`names::fold`; at most 128 characters); a smart collection has no chi
 | `POST /api/collections` | `create_tags_and_collections` | 201 with the `Collection` made at the end of those at the top level, or in `parent`; with `smart` (`query`, and `sort`, default when left out) a smart one. `name_taken` for a name a sibling has; `invalid_request` for an empty, over-long or control-character name, a parent that is no collection or is smart, and a body that does not parse |
 | `GET /api/collections/{id}` | `view` | The `Collection`: name, kind, parent, path from the top level (ancestors, nearest last), item count (null for a smart one), and a smart one's query and sort |
 | `PATCH /api/collections/{id}` | `arrange_collections` | Renames (`name`), moves (`parent`: an ID, or null for the top level), reorders (`before`: a sibling's ID, or null for the end) and changes a smart one's `query` and `sort` (null: the default), all or none; the `Collection`. A moved collection goes to the end of its new siblings unless `before` is given; the same parent, or none given, leaves it where it is. A parent that is the collection itself, beneath it, smart or no collection, a `before` that is not a sibling after the move (itself included), and a `query` or `sort` for a regular collection are `invalid_request`; a name a sibling has, in the parent it ends up in, is `name_taken` |
-| `DELETE /api/collections/{id}` | `arrange_collections` | 204; the collection and every collection beneath it are deleted, with their pairs; the items stay, and so do their changed dates |
+| `DELETE /api/collections/{id}` | `arrange_collections` | 204; the collection and every collection beneath it are deleted (explicitly, deepest first, as a cascade would nest past SQLite's trigger depth in a deep tree), with their pairs; the items stay, and so do their changed dates |
 | `GET /api/collections/{id}/items` | `view` | A grid of the untrashed items in that regular collection itself, not the collections beneath it, as `GridRange`, in `collection` (default), `added_newest` or `added_oldest`; the snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such collection; `invalid_request` for a smart one, whose items come from its query (`search-execution`) |
 | `PATCH /api/collections/{id}/items` | `edit_items` | 204. `remove`, then `add` (at the end, in the order given), then `move` (`items`, in the order given, before the item `before`, or at the end when it is null), all or none. Adding an item that is there and removing one that is not change nothing; IDs repeated count once; an item the caller does not see (a trashed one without `triage`), or that is no item, is `invalid_request`, as is an item to move or a `before` that is not in the collection, a `before` that is among the items moved, and a smart collection. `not_found` for no such collection |
 
@@ -622,7 +622,12 @@ names are (`names::fold`; at most 128 characters); a smart collection has no chi
   in. A collection made, moved or filed at the end takes the greatest position plus the
   gap. Rows moved before another take positions evenly between it and the row before it;
   when the space is too small (or the rows moved are more than the gap has room for), the
-  whole scope is renumbered with the gap, in its new order, in the same write. Ties
+  rows before the target are renumbered downward from it, the moved rows among them (the
+  nearest gets the target's position less the gap, the next two gaps less, and so on,
+  below zero if need be; a row already lower keeps its position), in the same write. No
+  position ever rises except a moved row's, and rows after the target are never touched,
+  so a snapshot's bound (a position) never leaves out an item it held; a row renumbered
+  downward may come into a snapshot's range, as a moved one does. Ties
   (which only a corrupt order has) are broken by the ID, in the same direction. A move
   that leaves the order as it is writes nothing and is not announced.
 - **Item counts** (`item_count`) are the number of distinct untrashed items the caller

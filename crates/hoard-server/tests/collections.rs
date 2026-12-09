@@ -941,3 +941,48 @@ async fn the_capabilities_are_split_as_the_design_has_them() {
     let reply = patch_items(&server, c, json!({"add": [x]})).await;
     assert_eq!(reply.status, 204, "{reply:?}");
 }
+
+#[tokio::test]
+async fn a_renumber_does_not_push_unmoved_items_out_of_a_snapshot() {
+    let server = TestServer::start().await;
+    let c = make(&server, "C", None).await;
+    let [a, b, x, y] = [
+        item(&server, "a", 1).await,
+        item(&server, "b", 2).await,
+        item(&server, "x", 3).await,
+        item(&server, "y", 4).await,
+    ];
+    file(&server, c, &[a, b, x]).await;
+    for (moved, before) in [(x, a), (b, a)] {
+        let body = json!({"move": {"items": [moved], "before": before}});
+        assert_eq!(patch_items(&server, c, body).await.status, 204);
+    }
+    file(&server, c, &[y]).await;
+    let first = server.get(&items_path(c)).await;
+    assert_eq!(titles(&first), ["x", "b", "a", "y"]);
+    let until = first.json()["until"].clone();
+    // Swap a and b until the gap between them is used up and a renumber happens.
+    for round in 0..30 {
+        let (moved, before) = if round % 2 == 0 { (a, b) } else { (b, a) };
+        let body = json!({"move": {"items": [moved], "before": before}});
+        assert_eq!(patch_items(&server, c, body).await.status, 204);
+        let reply = server
+            .get(&format!("{}?until={until}", items_path(c)))
+            .await;
+        assert!(titles(&reply).contains(&"y".to_owned()), "round {round}");
+        assert_eq!(reply.json()["total"], 4, "round {round}");
+    }
+}
+
+#[tokio::test]
+async fn a_deep_tree_is_deleted() {
+    let server = TestServer::start().await;
+    let top = make(&server, "top", None).await;
+    let mut parent = top;
+    for n in 0..1100 {
+        parent = make(&server, &format!("c{n}"), Some(parent)).await;
+    }
+    let reply = server.request(Method::DELETE, &path(top)).await;
+    assert_eq!(reply.status, 204, "{reply:?}");
+    assert_error(&server.get(&path(parent)).await, 404, "not_found");
+}

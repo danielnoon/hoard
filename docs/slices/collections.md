@@ -359,26 +359,5 @@ rest is issue #76.
 
 ## Next step
 
-Implementer: fix the review's defects, test-first, then run `cargo xtask check`.
-
-1. **Renumbering must not raise an unmoved row's position.** Today a move that finds no
-   gap renumbers the whole scope to `GAP * (index + 1)`, which can lift items that were
-   never moved above a grid's snapshot (`position <= until`), so they leave the range and
-   the total while a client pages. Shown by: file a, b, x; move x before a, b before a;
-   file y; read the grid (`until` 2048); move a before b and b before a until the gap is
-   used up; the grid with `until=2048` loses y. New rule: no position ever rises except
-   a moved row's. When the rows go before a target and there is no room, renumber only
-   the rows before the target, in their new order (the moved rows included), downward
-   from the target: the nearest gets `target - GAP`, the next `target - 2 * GAP`, and so
-   on; positions may go below zero. Rows after the target are never touched, and a move
-   to the end still takes the greatest position plus the gap. Write the integration test
-   above (y and every unmoved item stay in the snapshot's range and total across a
-   renumber), and a unit test that no unmoved row's position rises. server.md's "The
-   order" says the new rule, and that a row renumbered downward may come into a
-   snapshot's range, as a moved one does.
-2. **Deleting a deep subtree answers 500.** The self-referencing `ON DELETE CASCADE`
-   nests past SQLite's trigger depth limit (1000) for a subtree deeper than that. Shown
-   by: 1100 nested collections, `DELETE` the top one. Delete the subtree explicitly
-   instead: find it with a recursive query, delete its `collection_items`, then its
-   collections one level at a time, deepest first, so no cascade nests. Test with a
-   chain deeper than 1000 (a unit test on the database is enough).
+The review's two defects are fixed (order renumber moves only downward; a deep subtree
+deletes explicitly). The orchestrator re-checks and closes the slice.

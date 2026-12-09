@@ -211,30 +211,32 @@ where
         return Ok(true);
     }
 
-    // No room: every row of the scope is renumbered, the moved rows where they belong.
+    // No room: the rows before the target are renumbered downward from it, the moved rows
+    // among them, so that no row after the target is touched and no row that is not moved
+    // ever takes a greater position (a snapshot's bound is a position).
+    let (Some(above), Some(before)) = (above, before) else {
+        unreachable!("a move to the end always has room")
+    };
     let others = tx
         .prepare(&format!(
-            "SELECT {key} FROM {table} WHERE {scope_column} IS ?1 ORDER BY position, {key}"
+            "SELECT position, {key} FROM {table} WHERE {scope_column} IS ?1 \
+             AND (position, {key}) < (?2, ?3) ORDER BY position DESC, {key} DESC"
         ))?
-        .query_map([scope], |row| row.get::<_, K>(0))?
-        .collect::<Result<Vec<_>, _>>()?
-        .into_iter()
-        .filter(|key| !is_moved.contains(key));
-    let mut order = Vec::new();
-    let mut placed = false;
-    for other in others {
-        if before == Some(&other) {
-            order.extend(moved.iter().cloned());
-            placed = true;
+        .query_map(params![scope, above, before], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, K>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    // Nearest the target first: the moved rows, last of them first, then the others.
+    let mut below = above;
+    for key in moved.iter().rev() {
+        below -= GAP;
+        tx.execute(&update, params![scope, key, below])?;
+    }
+    for (old, key) in others.iter().filter(|(_, key)| !is_moved.contains(key)) {
+        below = (*old).min(below - GAP);
+        if below != *old {
+            tx.execute(&update, params![scope, key, below])?;
         }
-        order.push(other);
-    }
-    if !placed {
-        order.extend(moved.iter().cloned());
-    }
-    for (index, key) in order.iter().enumerate() {
-        let position = GAP * (i64::try_from(index).unwrap_or(0) + 1);
-        tx.execute(&update, params![scope, key, position])?;
     }
     Ok(true)
 }
@@ -588,7 +590,25 @@ pub fn delete(tx: &Transaction<'_>, id: CollectionId) -> Result<(), Error> {
     if row(tx, id)?.is_none() {
         return Err(Error::NotFound);
     }
-    tx.execute("DELETE FROM collections WHERE id = ?1", [id.0])?;
+    // The subtree is deleted here, deepest first, one collection at a time: the foreign
+    // key's cascade would nest as deep as the subtree, past SQLite's limit on nested
+    // triggers (1000).
+    let subtree = tx
+        .prepare(
+            "WITH RECURSIVE sub(id, depth) AS ( \
+                 SELECT ?1, 0 UNION ALL SELECT collections.id, sub.depth + 1 \
+                 FROM collections JOIN sub ON collections.parent_id = sub.id) \
+             SELECT id FROM sub ORDER BY depth DESC",
+        )?
+        .query_map([id.0], |row| row.get::<_, i64>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    for collection in subtree {
+        tx.execute(
+            "DELETE FROM collection_items WHERE collection_id = ?1",
+            [collection],
+        )?;
+        tx.execute("DELETE FROM collections WHERE id = ?1", [collection])?;
+    }
     Ok(())
 }
 
@@ -1717,6 +1737,73 @@ mod tests {
         assert_eq!(names, ["Alpha", "beta", "Gamma"]);
         let unfiled = item(&mut db, 2);
         assert!(of_item(&db, unfiled).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_renumber_never_raises_the_position_of_a_row_that_is_not_moved() {
+        let mut db = new_database();
+        let c = collection(&mut db, "C", None);
+        let ids: Vec<ItemId> = (1..=6).map(|seed| item(&mut db, seed)).collect();
+        add(&mut db, c, &ids);
+        let positions = |db: &Connection| -> Vec<(ItemId, i64)> {
+            db.prepare("SELECT item_id, position FROM collection_items")
+                .unwrap()
+                .query_map([], |row| {
+                    let bytes: Vec<u8> = row.get(0)?;
+                    Ok((ItemId::from_bytes(bytes.try_into().unwrap()), row.get(1)?))
+                })
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap()
+        };
+        // The first two swap places over and over until their gap is used up.
+        let (a, b) = (ids[0], ids[1]);
+        for round in 0..40 {
+            let (moved, before) = if round % 2 == 0 { (b, a) } else { (a, b) };
+            let was = positions(&db);
+            let changed = move_items(&mut db, c, &[moved], Some(before)).unwrap();
+            assert!(!changed.moved.is_empty());
+            let now = positions(&db);
+            for (item, old) in was {
+                let new = now.iter().find(|(id, _)| *id == item).unwrap().1;
+                assert!(
+                    item == moved || new <= old,
+                    "round {round}: {item} {old} -> {new}"
+                );
+            }
+            let mut sorted = now.iter().map(|(_, p)| *p).collect::<Vec<_>>();
+            sorted.sort();
+            sorted.dedup();
+            assert_eq!(sorted.len(), ids.len());
+        }
+    }
+
+    #[test]
+    fn deleting_a_subtree_deeper_than_sqlites_trigger_depth_works() {
+        let mut db = new_database();
+        let top = collection(&mut db, "top", None);
+        let x = item(&mut db, 1);
+        // A chain, each under the one made last.
+        for n in 1..=1100 {
+            db.execute(
+                "INSERT INTO collections (parent_id, name, folded, position, smart, created_at) \
+                 VALUES ((SELECT max(id) FROM collections), ?1, ?1, 1, 0, 0)",
+                [format!("c{n}")],
+            )
+            .unwrap();
+        }
+        let deepest: i64 = db
+            .query_row("SELECT max(id) FROM collections", [], |row| row.get(0))
+            .unwrap();
+        add(&mut db, CollectionId(deepest), &[x]);
+        let tx = db.transaction().unwrap();
+        delete(&tx, top).unwrap();
+        tx.commit().unwrap();
+        let left: i64 = db
+            .query_row("SELECT count(*) FROM collections", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(left, 0);
+        assert!(of_item(&db, x).unwrap().is_empty());
     }
 
     #[test]

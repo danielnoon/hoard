@@ -32,7 +32,8 @@ keyboard, focus, every state, the icons and the starting copy.
   labels; sentence capitalisation for body text; no full stop at the end of a label or
   of a body that is one sentence; an ellipsis on a menu item or button only when it
   needs more input before it acts; a button outside a header bar has an icon or a
-  label, never both.
+  label, not both. A chip and the upload line at the sidebar's foot carry both: they
+  are a row's worth of content that can be clicked, not a button's label.
 - **Icons** are named as the app will ask for them. [Icons](#icons) says which come
   from the system's theme and which the app bundles.
 - Every control in a header bar that shows only an icon has a tooltip, given with it.
@@ -398,10 +399,12 @@ Pictures: [search](mockups/gnome/search.png),
 
 An `AdwToggleGroup` of two ([search](mockups/gnome/search.png) (2)): the name of the
 place the search started in, cut with an ellipsis beyond 160 sp, and "Everywhere". It
-is shown from the moment the entry has the cursor inside a place, so the scope can be
-seen and changed before anything is typed, until the search ends. A search started in
-All, or at the top level of Tags, looks everywhere and has no switch. Ctrl+F starts or
-turns the search to the place; Shift+Ctrl+F to everywhere, with or without text. Where it sits at each width
+is shown while a search that started inside a place is on screen: from the first
+character typed until the entry is emptied or Escape ends the search. A search started
+in All, or at the top level of Tags, looks everywhere and has no switch. Ctrl+F puts
+the cursor in the entry and turns a search to the place; Shift+Ctrl+F does the same
+and turns it to everywhere, so that with nothing typed yet the switch appears already
+on "Everywhere" at the first character. Where it sits at each width
 is in [the table above](#what-changes-with-width).
 
 ### Suggestions
@@ -536,8 +539,8 @@ An `AdwHeaderBar` over the top of the media
 | Time played | Label | |
 | Seek | `GtkScale` | |
 | Length | Label | |
-| Volume | `GtkMenuButton` with a popover: a mute toggle (`audio-volume-muted-symbolic`, "Mute") and a `GtkScale` ([viewer-more](mockups/gnome/viewer-more.png) (3)) | `audio-volume-high-symbolic`, `-medium-`, `-low-` or `-muted-` by level; "Volume" |
-| Subtitles, when the item has any | `GtkMenuButton` with a menu: Off, then each track by its language or name (4) | `media-view-subtitles-symbolic`, "Subtitles" |
+| Volume | `GtkMenuButton` with a popover: a mute toggle (`audio-volume-muted-symbolic`, "Mute") and a `GtkScale`, drawn in [viewer-more](mockups/gnome/viewer-more.png) (3) | `audio-volume-high-symbolic`, `-medium-`, `-low-` or `-muted-` by level; "Volume" |
+| Subtitles, when the item has any | `GtkMenuButton` with a menu: Off, then each track by its language or name, drawn in [viewer-more](mockups/gnome/viewer-more.png) (4) | `media-view-subtitles-symbolic`, "Subtitles" |
 | Playback menu | `GtkMenuButton` | `emblem-system-symbolic`, "Playback Options" |
 | Fullscreen | Button | As for a picture |
 
@@ -572,7 +575,7 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 | Do this | With |
 |---|---|
 | Play or pause | A click on a video. A double-click is fullscreen; its two clicks pause and play again, which leaves playback as it was |
-| Zoom a picture | The wheel with Ctrl, or a pinch, at the pointer; a double-click between fit and full size; a drag pans when zoomed in |
+| Zoom a picture | The wheel with Ctrl, or a pinch, at the pointer; a double-click between fit and full size. Zoomed in, a drag, a touch drag or a two-finger scroll pans, and the back gesture is withheld until the picture fits again |
 | Back to the grid | The mouse's back button, and a sideways swipe on a touchpad or touch screen (the navigation view's own back gesture), as well as Escape, Alt+Left and the header's button |
 | Copy | Ctrl+C |
 
@@ -581,9 +584,8 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
   for that reason.
 - A picture never zooms out past fitting the window, and stops at 2,000%. Moving to
   another item starts it fitted.
-- A sideways swipe does not step through items in M2: the window's pages already use
-  it for going back, as every GNOME app with pages does. Previous and next are the
-  side buttons and the keys.
+- A sideways swipe does not step through items in M2: it is the navigation view's own
+  gesture for going back. Previous and next are the side buttons and the keys.
 - When the viewer opens, keyboard focus is on the media, so every key in the table
   works at once. Tab reaches the header and the controls.
 - Fullscreen hides the header's window controls and keeps everything else.
@@ -699,7 +701,7 @@ the files itself. The numbers below are [add-dialog](mockups/gnome/add-dialog.pn
   closes without asking: nothing was done yet.
 - **What to add** (1, 3): a row that reads "No Files Chosen", "Choose them, or drop or
   paste them here" until there is something, then the first three as thumbnails,
-  "12 files" and their size. "Files…" and "Folder…" open the system's choosers; each
+  "12 files" and their size (the thumbnails are left out in the narrow sheet). "Files…" and "Folder…" open the system's choosers; each
   choice, drop or paste adds to what is gathered. A click on the row pushes a second
   page inside the dialog (an `AdwNavigationView`), "Files to Add": a list of rows, one
   for each file or folder gathered, with its name, its size or "Folder, 31 files", and
@@ -949,7 +951,7 @@ To be chosen from the kit, or drawn, by the slice that first needs it: the glyph
 tile's badge for an item of several pages; the progress ring of the narrow header's
 upload button, which the app draws.
 
-The app's own icon is not designed here.
+The app's own icon is not designed here (issue #46).
 
 ## Reasons in words
 
@@ -960,10 +962,10 @@ pattern of these:
 
 | Where | For instance |
 |---|---|
-| A query | Rating needs a number from 0 to 5; No field is called “raiting”; A quote is not closed |
+| A query | Rating needs a number from 0 to 5; No field is called “raiting”; A bracket closes that was never opened |
 | Loading a place or an item | The library did not answer; The library is not running |
 | Adding a file | The file could not be read; The library has no room left; The upload was interrupted |
-| Starting the library | The library's folder cannot be written to; Another copy of Hoard is using this library |
+| Starting the library | The folder it is kept in cannot be written to; Another copy of Hoard is using this library |
 | Sharing | Port 4673 is being used by another app |
 
 ## What this adds to what the core and the server are asked for
@@ -1006,6 +1008,9 @@ A slice that finds the design cannot be built as written stops and says so.
   be done cleanly, the header and the controls over the media are dark (the `osd`
   style) and the viewer's menus and details follow the system's style.
 - With the bottom sheet not modal, how the media is fitted into the room above it.
+- Whether the navigation view's back gesture can be withheld while a picture is zoomed
+  in, so that panning sideways does not go back.
+- An `AdwNavigationView` inside an `AdwDialog`, for Add With Options's second page.
 - Not confirmed at a source, and written here as what the app does, whoever has to do
   it: arrow keys moving through the sidebar; a sidebar section's heading staying when
   the section is empty; Escape putting the overlaid sidebar away; the focus ring on a
@@ -1092,6 +1097,9 @@ Interface Guidelines. Nothing was run; each is what the source or the page says.
 - `AdwNavigationView`'s back gesture is a one-finger swipe on a touch screen and a
   two-finger sideways scroll on a touchpad.
 - `AdwBottomSheet` is modal by default and does not resize what it lies over.
+- The HIG's utility pane shares the window's one header bar. The details pane here has
+  a header of its own, because the viewer's header hides over the media and the pane's
+  must not; that is this design's choice.
 - `AdwAlertDialog` closes when any of its responses is chosen.
 - Loupe hides its controls after 3,000 ms without input, fades them in over 200 ms and
   out over 1,000 ms, and hides the pointer with them. Showtime hides after 2,000 ms,
@@ -1113,8 +1121,8 @@ Interface Guidelines. Nothing was run; each is what the source or the page says.
   any, with a popover of rows that each have a progress bar, a line of detail and a
   cancel button. It shows a notification while operations run with that popover's
   window closed, and a toast on finishing only when its window is active.
-- `AdwToast` stays five seconds by default. `AdwAlertDialog` treats Escape as its
-  `close-response`.
+- `AdwToast` stays five seconds by default, and until it is dismissed with a `timeout`
+  of 0. `AdwAlertDialog` treats Escape as its `close-response`.
 - A `GNotification`'s default action and buttons are application actions; in a Flatpak
   it goes through the notification portal.
 

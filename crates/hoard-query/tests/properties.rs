@@ -1,7 +1,11 @@
 //! Properties that hold for every input: nothing panics, tokens tile the text, spans
-//! nest, and printing a tree reads back as the same tree.
+//! nest, printing a tree reads back as the same tree, and what is expected at a cursor
+//! agrees with what the parser accepts.
 
-use hoard_query::{CompareOp, Expr, ExprKind, Parsed, Span, Text, TokenKind, parse, to_text};
+use hoard_query::{
+    CompareOp, Expectation, Expr, ExprKind, Parsed, Span, SyntaxErrorKind, Text, TokenKind,
+    expected_at, parse, to_text,
+};
 use proptest::prelude::*;
 
 /// Characters the grammar treats specially, plus word characters and one of two bytes.
@@ -262,5 +266,138 @@ proptest! {
         let root = parsed.root.as_ref().expect("a tree");
         prop_assert_eq!(shape(root), shape(&tree), "shape of {:?}", printed);
         prop_assert_eq!(to_text(root), printed);
+    }
+}
+
+/// A sample of what each expectation stands for, complete in itself.
+fn sample(expectation: &Expectation) -> &'static str {
+    match expectation {
+        Expectation::Tag => "t",
+        Expectation::Key => "k:v",
+        Expectation::Operator => ">=4",
+        Expectation::Value { .. } => "4",
+        Expectation::Or => "or t",
+        Expectation::Not => "-t",
+        Expectation::OpenGroup => "(t)",
+        Expectation::CloseGroup => ")",
+    }
+}
+
+/// Whether parsing `text` gives an error that starts at or after `at`.
+fn error_from(text: &str, at: usize) -> bool {
+    parse(text).errors.iter().any(|e| e.span.start >= at)
+}
+
+/// The invariants of `expected_at`, and its agreement with the parser:
+///
+/// - replacing what is being typed with a sample of anything in the set gives no error
+///   at or after the start of what is being typed;
+/// - between terms, appending `or t`, `)`, `-t` or `(t)` when it is not in the set does.
+#[track_caller]
+fn check_cursor(text: &str, cursor: usize) {
+    let expected = expected_at(text, cursor);
+    let editing = expected.editing;
+    assert_span_in(editing, text);
+    let moved_back = (0..=cursor.min(text.len()))
+        .rev()
+        .find(|&i| text.is_char_boundary(i))
+        .expect("0 is a boundary");
+    assert_eq!(
+        editing.end, moved_back,
+        "editing {editing:?} does not end at cursor {cursor} in {text:?}"
+    );
+    if let Some(token) = expected.token {
+        assert_span_in(token, text);
+        assert_eq!(token.start, editing.start, "token of {text:?} at {cursor}");
+    }
+    assert!(
+        !expected.set.is_empty(),
+        "nothing expected at {cursor} in {text:?}"
+    );
+
+    let before = &text[..editing.start];
+    for expectation in &expected.set {
+        let completed = format!("{before}{}", sample(expectation));
+        assert!(
+            !error_from(&completed, editing.start),
+            "{expectation:?} is expected at {cursor} in {text:?}, but {completed:?} has an \
+             error from {}: {:?}",
+            editing.start,
+            parse(&completed).errors
+        );
+    }
+
+    let between_terms = editing.is_empty()
+        && !expected
+            .set
+            .iter()
+            .any(|e| matches!(e, Expectation::Value { .. }));
+    if between_terms {
+        // `TooDeep` is reported once, so a text already past the limit cannot show it
+        // again.
+        let past_limit = parse(before)
+            .errors
+            .iter()
+            .any(|e| e.kind == SyntaxErrorKind::TooDeep);
+        for expectation in [
+            Expectation::Or,
+            Expectation::CloseGroup,
+            Expectation::Not,
+            Expectation::OpenGroup,
+        ] {
+            let nests = matches!(expectation, Expectation::Not | Expectation::OpenGroup);
+            if expected.set.contains(&expectation) || (nests && past_limit) {
+                continue;
+            }
+            let completed = format!("{before}{}", sample(&expectation));
+            assert!(
+                error_from(&completed, editing.start),
+                "{expectation:?} is not expected at {cursor} in {text:?}, but {completed:?} \
+                 has no error from {}",
+                editing.start
+            );
+        }
+    }
+}
+
+#[track_caller]
+fn check_every_cursor(text: &str) {
+    for cursor in 0..=text.len() + 1 {
+        check_cursor(text, cursor);
+    }
+}
+
+#[test]
+fn every_cursor_in_every_short_string_agrees_with_the_parser() {
+    for text in all_strings(4) {
+        check_every_cursor(&text);
+    }
+}
+
+#[test]
+fn cursors_near_the_nesting_limit_agree_with_the_parser() {
+    let depth = hoard_query::MAX_DEPTH;
+    for text in [
+        "(".repeat(depth - 1),
+        "(".repeat(depth),
+        "(".repeat(depth + 1),
+        "-".repeat(depth),
+        format!("{}a ", "(".repeat(depth)),
+        format!("{}a) ", "-(".repeat(depth / 2)),
+        format!("{}-", "-(".repeat(depth / 2 - 1)),
+    ] {
+        check_every_cursor(&text);
+    }
+}
+
+proptest! {
+    #[test]
+    fn every_cursor_in_arbitrary_text_agrees_with_the_parser(text in any::<String>()) {
+        check_every_cursor(&text);
+    }
+
+    #[test]
+    fn every_cursor_in_grammar_text_agrees_with_the_parser(text in grammar_text()) {
+        check_every_cursor(&text);
     }
 }

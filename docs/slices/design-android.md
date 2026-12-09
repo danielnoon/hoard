@@ -1,0 +1,158 @@
+# Slice: design-android
+
+- Track: design-android, milestone M1
+- Design areas: [interaction.md](../design/interaction.md),
+  [android.md](../design/android.md), [mockups/](../design/mockups/README.md),
+  [auth.md](../design/auth.md), [core.md](../design/core.md),
+  [search-and-viewing.md](../design/search-and-viewing.md); a new
+  `docs/design/android-screens.md`
+- Model: extra large. A design slice has no implementer: the track's session does the
+  work, on Fable 5.2. The hardest decision is how one Compose layout carries the
+  navigation bar, the grid, full-screen search, the viewer and its details from a
+  phone held upright to a tablet or a desktop window, with stable Material 3
+  components, since Android 17 no longer lets an app refuse to be resized.
+
+## Goal
+
+Every screen and flow of the basic Android app (M2: pair, browse, search, view) is
+written down at the level a slice builds from (the component of each part, the layout
+from a phone held upright to a wide window, touch and back, every state, the icons and
+the starting copy) with a rendered mockup of each, and the owner has approved it.
+
+## Acceptance checks
+
+- [ ] `docs/design/android-screens.md` exists and the table in `docs/design/README.md`
+  points to it.
+- [ ] It covers each part of the M2 app: pairing (start, scanner, link, checking,
+  confirmation, every failure, the camera and local-network prompts); opening the app,
+  paired and not, reachable and not; the top level with its navigation and search bar;
+  browsing a grid, folder tiles, view options, the scroll handle, reloading, New Items;
+  search with scope, suggestions, recent searches, mistakes and results; the viewer for
+  images, video and sound, with background sound; details; the account sheet,
+  switching library and pairing with another; Settings and About.
+- [ ] For each part it names: the Compose or Material 3 component of every piece, or
+  says the piece is custom and what it is made of; the layout at each window width it
+  distinguishes, with the widths between them, and with the phone turned on its side;
+  touch gestures, the back gesture and where focus and the keyboard go; every state
+  (loading, empty, error); the icon names; and the starting copy.
+- [ ] The points left to this slice are each answered in the document: wide windows
+  ([interaction.md](../design/interaction.md#open)); the Android app's tile-size steps
+  ([decision 0031](../decisions/0031-gnome-design-changes-three-points.md)); and, from
+  issue #14, where the local-network prompt sits in the pairing flow and what the app
+  says when a local address times out.
+- [ ] Every Material 3, Compose and Android platform fact the document rests on was
+  read at a primary source during this slice and is listed in it with the date.
+- [ ] Each screen and state the document describes has a mockup in
+  `docs/design/mockups/android/`, rendered, with a legend line for every callout; the
+  gallery `index.html` is regenerated; `docs/design/mockups/options/` does not exist.
+  The document cites each mockup.
+- [ ] `docs/design/interaction.md` says nothing the new document contradicts. A change
+  to what it says went through the `pivot` skill and has a decision record; settling
+  one of its open points did not need one.
+- [ ] `docs/design/README.md`'s open-questions table and `interaction.md`'s Open list
+  no longer carry what this slice answered.
+- [ ] What the design asks of the core beyond
+  [interaction.md](../design/interaction.md#what-each-screen-needs-from-the-core) is
+  listed in the document against the view-model slice it falls to, and the roadmap line
+  of each such slice that has not started says so.
+- [ ] The owner has said they approve the document; their words and the date are under
+  "Decisions made here".
+- [ ] `git diff --stat origin/main` lists nothing under `crates/`, `android/`,
+  `xtask/` or `strings/`: no app code.
+- [ ] `cargo xtask check --for-main` passes.
+- [ ] The roadmap's `design-android` box is ticked.
+
+## Out of scope
+
+- Any app, view-model or core code, and any screen drawn by Compose
+  ([decision 0016](../decisions/0016-app-design-before-app-code.md)).
+- Strings entering `strings/catalog.toml`. The document gives starting copy; each
+  string enters the catalog with the slice that builds its screen
+  ([strings.md](../design/strings.md)).
+- M4's areas in detail: adding and the upload list, selection, editing in details,
+  triage, the Trash, collections management, the tag manager, slideshows, library
+  settings, Add a Device, showing sensitive items. The M2 design leaves room for them
+  as [interaction.md](../design/interaction.md#every-area-of-v1) lays them out; their
+  detail is M4's design slices'.
+- The rule for "is this address local" and the network cases the spike did not observe
+  (issue #14): the Android pairing slice of M2. This slice designs what a person sees
+  around the prompt and a timeout.
+- Keystore token storage (issue #73), R8 rules (#12), a 16 KB run (#13), which ABIs
+  ship and release signing ([android.md](../design/android.md#open)).
+- Cutting M2's Android work into slices. The roadmap does that when M1 finishes; the
+  document is ordered by screen so the cut is easy.
+- New dependencies. The document names the library each screen uses from
+  [dependencies.md](../design/dependencies.md#android). One the design turns out to
+  need beyond that table is put to the owner in its round, and enters the table with
+  the slice that first uses it.
+- The app icon's artwork (issue #46 holds the GNOME one; the Android one joins it if
+  the owner wants it tracked).
+- Changing the GNOME design. If an answer here should hold for both apps, that is a
+  pivot of `interaction.md`, asked as one.
+
+## Plan
+
+Each round ends in questions to the owner through the question tool, recommended option
+first, with mockups of what is being decided (alternatives in
+`docs/design/mockups/options/`, deleted once answered). Answers are written into this
+file as they come and into the document when it is drafted.
+
+1. **Facts.** Research subagents on the medium model re-read, at primary sources (the
+   Android developer documentation, the Compose Material 3 and adaptive release notes
+   and API reference, the Media3, Coil, Telephoto, CameraX and Navigation 3
+   documentation, AOSP where behaviour is not documented), what the detail needs:
+   window size classes and the adaptive scaffolds, the navigation bar and rail, the
+   search bar, bottom sheets, pull to refresh, predictive back, edge to edge and
+   insets, shared elements, the camera, notification and local-network permission
+   flows, links in the app's own scheme, the media session and its notification,
+   picture-in-picture, dynamic colour, Material Symbols, and what Android 17 requires
+   of a resizable window. Findings go into the document, dated, each marked as read or
+   as observed.
+2. **Round 1, the window.** The widths the layout distinguishes and what changes at
+   each (navigation bar or rail, columns, where details go, the phone on its side);
+   tile-size steps; light, dark and dynamic colour, and whether the viewer is always
+   dark as on the desktop.
+3. **Round 2, getting in.** The start screen, the scanner, the link, checking,
+   confirmation, each failure, the two permission prompts and their refusals; a pairing
+   link opened while a library is already paired; opening the app when the library
+   cannot be reached.
+4. **Round 3, the grid and search.** The top level's bars; inside a place; folder
+   tiles; view options; the scroll handle; pull to reload; New Items and the banner;
+   the states; the search screen, scope chips, suggestions, recent searches, the
+   mistake and the results.
+5. **Round 4, the viewer and details.** Bars and how they hide; the gestures and
+   which wins when two could apply; zoom; video and sound controls, turning the phone,
+   sound in the background with its notification; the details sheet and its wide form;
+   the states.
+6. **Round 5, you and your libraries.** The account sheet, switching, Pair with
+   Another Library, Settings (the device's name, forgetting a library), About; what a
+   role does not see.
+7. **The document.** Write `docs/design/android-screens.md` in the form of
+   [gnome-screens.md](../design/gnome-screens.md); redraw the ten existing Android
+   mockups the design changed and draw the new ones; regenerate the gallery and publish
+   it to the owner's review page; take their comments.
+8. **Sweep.** `docs/design/README.md` (the index row, the open-questions row),
+   `interaction.md` (its pointers to `design-android`, its Open list), `android.md`
+   (a pointer to the new file), the roadmap's M2 line, and any pivot's decision record.
+9. **Independent review** by a subagent on Fable, given the diff and this file; apply
+   its findings.
+10. **Approval** by the owner, in their words; then `finish-slice`.
+
+## Decisions made here
+
+## State
+
+Planned, 2026-12-09. Not yet approved. Nothing of the design is written.
+
+The reading for the track is done: `interaction.md`, `gnome-screens.md`, `android.md`,
+`mockups/README.md`, decisions 0013, 0016, 0023 and 0036, issue #14, and the
+`design-gnome` slice file as it stood at commit `cf9f812`, whose form this one follows.
+The mockup renderer is set up in this container
+(`~/.local/share/hoard-mockups/venv`).
+
+## Next step
+
+Put the plan to the owner for approval, with two questions that shape it: where the
+design lives (proposed: a new `docs/design/android-screens.md`, `android.md` keeping
+the engineering) and how far wide windows are taken (proposed: rules for every screen
+at every width, and mockups of the screens whose layout changes). Then step 1.

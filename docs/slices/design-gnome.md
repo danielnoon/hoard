@@ -5,9 +5,8 @@
   [gnome.md](../design/gnome.md), [mockups/](../design/mockups/README.md),
   [auth.md](../design/auth.md), [search-and-viewing.md](../design/search-and-viewing.md);
   a new `docs/design/gnome-screens.md`
-- Model: extra large (design sessions are extra large and run on Fable by decision
-  0027, which is in an open pull request; this checkout's `CLAUDE.md` and roadmap still
-  say large, which is also Fable). The hardest decision is how one window carries the
+- Model: extra large (design sessions are extra large, decision 0027). The hardest
+  decision is how one window carries the
   sidebar, the grid, search, the viewer and the details pane from 360 px to an
   ultrawide monitor with stock libadwaita widgets. Run on: Fable 5.2 (both sessions)
 
@@ -200,29 +199,67 @@ All from the owner, through the question tool. Each is written into
   M2 can make one and both M2 apps' collection screens have nothing to show. Renaming,
   moving, deleting, drag and drop and smart collections stay in M3.
 
+### Decided without a separate question
+
+Settled in the writing, from the HIG, what Files, Loupe and Showtime do, and what the
+widgets allow. They are named to the owner at approval and go into the pull request:
+
+- The window opens at 1200 × 760 sp and remembers its size. The breakpoints are 700
+  and 500 sp. Above 700 sp the sidebar cannot be hidden.
+- No back and forward buttons in the header. So after following a tag or collection
+  chip out of an item's details, nothing leads back to that item but finding it again.
+- The tile sizes' numbers (128, 192, 256, 384 sp), the 12 sp gap, the rule for columns.
+- A tile's tooltip; its menu's keys; Alt+Enter for details; Enter opens, and Space does
+  nothing in M2, kept for M3's selection.
+- The path bar folds its first parts into a menu when it is too long.
+- The search entry is a `GtkEntry` made to behave as a search entry; suggestions show
+  at most eight rows; the pause before searching is 150 ms.
+- The viewer's controls hide after three seconds, and stay while a video is paused.
+  Previous and next are at the middle of the side edges. A click on a video plays or
+  pauses.
+- The speeds offered; Repeat's place in the playback menu; volume and subtitles moving
+  into that menu under 500 sp.
+- Hidden files are passed over when a folder is added. A pasted picture becomes a PNG.
+  Text pasted does nothing in M2.
+- The upload list forgets finished rows when it is closed; Cancel All does not ask.
+- New Collection's dialog and its key, Shift+Ctrl+N.
+- The status lines in Background Apps. The server is started again by itself three
+  times before the app gives up.
+- Copy Details, and what it copies.
+- A sideways swipe goes back from the viewer (the navigation view's own gesture) and
+  does not step through items.
+- New Collection is a small `AdwDialog`, not an `AdwAlertDialog`, so that it can stay
+  open for a refusal.
+- Turning sharing off, Cancel in Add with Options, and Cancel All do not ask first.
+- The details pane is 320 sp; zoom stops at 2,000%; the speeds include 0.75×.
+- Copy and Open in Another App fetch the original into the cache, with a toast that
+  can cancel.
+- The grid's and the viewer's state pages and their copy; the examples under "Reasons
+  in words".
+
 ### Pivots carried out
 
 One record, [decision 0029](../decisions/0029-gnome-design-changes-three-points.md),
 for the three pivots (tile sizes, Add with Options, New Collection in M2).
 `interaction.md`, `gnome.md`, the roadmap (`vm-shell`, `vm-upload-queue`, M2's GNOME
 line), the design index and its open questions, and the `map/gnome`, `m3-collections`
-and GNOME mockups are at the new state. A search for "three steps" finds nothing
-outside this file.
+and GNOME mockups are at the new state. A search for "three steps" finds it only in
+decision 0029's context and in this file.
 
 ## State
 
-2026-12-08: steps 1 to 7 are done. `docs/design/gnome-screens.md` is written; the 33
-GNOME mockups are final and `options/` is gone; the gallery is published to the
-owner's review page; `origin/main` (f732e1a) is merged in and the decision record is
-0029. Waiting on: the independent review (step 8), then the pivot sweep and the
-approval put to the owner (step 9).
+2026-12-08: steps 1 to 8 are done. `docs/design/gnome-screens.md` is written; there are
+38 GNOME mockups and `options/` is gone; `origin/main` (f732e1a) is merged in and the
+decision record is 0029. The independent review (Fable) returned 29 findings; all are
+applied: the viewer's widget tree, the back swipe, the New Collection dialog, the
+narrow sheet, more states with five new mockups, copy brought to the HIG's rules,
+facts corrected against the research notes, and the unconfirmed ones moved to "Left to
+the slices that build it".
 
-The mockups that were redrawn or new came from a generator kept outside the
-repository; the `.html` files are the sources and are edited by hand from here.
+Waiting on the owner: whether the labels with a small "with" are renamed to the HIG's
+capitalisation; the pivot sweep; approval of the document.
 
 ## Next step
 
-Step 8: apply the review's findings. Step 9: show the owner the sweep table and ask
-for approval of the document, naming the points under "Decided without a separate
-question"; write the approval and its date here and into `docs/design/README.md`
-(the placeholder `APPROVAL-DATE`); then `finish-slice`.
+Step 9: write the owner's approval and its date here and into
+`docs/design/README.md` (the placeholder `APPROVAL-DATE`); then `finish-slice`.

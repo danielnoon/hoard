@@ -14,19 +14,25 @@ keyboard, focus, every state, the icons and the starting copy.
   shows the layout, the copy and what each icon stands for. Its pixels are not a
   specification: the widgets named here are.
 - M3's areas are not here. The screens leave room for them as
-  [interaction.md](interaction.md#every-area-of-v1) lays them out.
+  [interaction.md](interaction.md#every-area-of-v1) lays them out, and the two M3
+  pictures in `mockups/gnome/` belong to that file.
 
 ## Reading this file
 
 - **Widgets** are libadwaita 1.10 and GTK 4.24, in the GNOME 51 runtime. A part with no
   stock widget is called **custom**, with what it is made of.
-- **Sizes** are in `sp`, the unit of libadwaita's breakpoints: a pixel at the default
-  text size, growing with the desktop's Large Text setting.
+- **Sizes** are written in `sp`. For the two breakpoints and the widths of the sidebar
+  and the details pane that is libadwaita's unit: a pixel at the default text size,
+  growing with the desktop's Large Text setting. Everything else (the window's default
+  and smallest size, tiles, gaps, margins, dialogs, popovers) is given to GTK as plain
+  application pixels, the same number, and does not grow with the text size.
 - **Copy** is starting copy. Each string enters the strings catalog with the slice that
   builds its screen and may be polished there ([strings.md](strings.md)). It follows the
   HIG: header capitalisation for headings, buttons, menu items, tooltips and switch
-  labels; sentence capitalisation for body text; no full stop after a label; an ellipsis
-  on a menu item or button only when it needs more input before it acts.
+  labels; sentence capitalisation for body text; no full stop at the end of a label or
+  of a body that is one sentence; an ellipsis on a menu item or button only when it
+  needs more input before it acts; a button outside a header bar has an icon or a
+  label, never both.
 - **Icons** are named as the app will ask for them. [Icons](#icons) says which come
   from the system's theme and which the app bundles.
 - Every control in a header bar that shows only an icon has a tooltip, given with it.
@@ -64,11 +70,13 @@ Two breakpoints (`AdwBreakpoint` on the window), and nothing else moves.
 - The sidebar over the grid is `AdwOverlaySplitView` collapsed. Choosing a place, a
   click on the grid or Escape puts it away. Above 700 sp the sidebar cannot be hidden:
   F9 does nothing there.
+- Under 500 sp the header's title is what gives way: it is cut with an ellipsis, and
+  left out while the upload button needs its room.
 - A maximised window on a 3440 px monitor is the same layout with more columns
   ([wide](mockups/gnome/wide.png)). The grid fills the window. The entry stays 440 sp
   and centred.
 - The grid's margin is 18 sp, and 12 sp under 500 sp.
-- The viewer has the same two widths: [the viewer, narrow](#narrow-1).
+- The viewer has the same two widths: [the viewer in a narrow window](#the-viewer-in-a-narrow-window).
 
 ### The sidebar
 
@@ -92,7 +100,8 @@ An `AdwSidebar` ([library](mockups/gnome/library.png)).
   started there. Choosing the row already selected goes to that place's top level.
 - `drag-motion-activate` is off: a drag held over a row does not change place, because
   in M2 the whole window is one drop target.
-- **Foot:** upload progress, only while there is any ([Progress](#progress)).
+- **Foot:** upload progress, only while there is any, in the bottom bar of the
+  sidebar's `AdwToolbarView`, as Files does ([Progress](#progress)).
 
 ### The content header
 
@@ -139,9 +148,9 @@ the place and scroll position last open. Nothing is asked and nothing is set up.
 | State | The content shows |
 |---|---|
 | The server is starting | Nothing for the first second. After that an `AdwStatusPage` with an `AdwSpinner` and "Starting the Library…" (1). The sidebar and header are there from the start; add, search and view options are unavailable until the library answers |
-| A new, empty library | `AdwStatusPage`, `image-symbolic`: "Add Your First Files", "Drop files or folders here, paste them, or choose them.", a suggested pill button "Add Files…" (2) |
+| A new, empty library | `AdwStatusPage`, `image-symbolic`: "Add Your First Files", "Drop files or folders here, paste them, or choose them", a suggested pill button "Add Files…" (2) |
 | The server could not be started | `AdwStatusPage`, `dialog-warning-symbolic`: "The Library Could Not Start", the reason in a sentence, a suggested pill "Try Again" and "Copy Details" (3) |
-| The server stopped while the app ran | The app starts it again by itself, up to three times in a row. With a grid on screen, the grid stays under an `AdwBanner`: "The library stopped. Starting it again…". After the third failure the banner reads "The library stopped" with the button "Start Again"; with nothing on screen, the page "The Library Stopped", "Hoard's server closed unexpectedly.", "Start Again" and "Copy Details" (4) |
+| The server stopped while the app ran | The app starts it again by itself, up to three times in a row. With a grid on screen, the grid stays under an `AdwBanner`: "The library stopped. Starting it again…" ([grid-states-more](mockups/gnome/grid-states-more.png) (2)). After the third failure the banner reads "The library stopped" with the button "Start Again"; with nothing on screen, the page "The Library Stopped", "Hoard's server closed unexpectedly", "Start Again" and "Copy Details" (4) |
 
 - Copy Details copies the versions of the app and the server and the server's last
   lines of output, and a toast says "Details copied to clipboard".
@@ -156,7 +165,9 @@ Pictures: [library](mockups/gnome/library.png),
 [collection](mockups/gnome/collection.png),
 [tile-sizes](mockups/gnome/tile-sizes.png), [tile-menu](mockups/gnome/tile-menu.png),
 [view-options](mockups/gnome/view-options.png),
-[grid-states](mockups/gnome/grid-states.png).
+[path-and-order](mockups/gnome/path-and-order.png),
+[grid-states](mockups/gnome/grid-states.png),
+[grid-states-more](mockups/gnome/grid-states-more.png).
 
 A `GtkGridView` in a `GtkScrolledWindow`, built as [gnome.md](gnome.md#grid) says.
 
@@ -169,9 +180,9 @@ A `GtkGridView` in a `GtkScrolledWindow`, built as [gnome.md](gnome.md#grid) say
   12 sp at every size.
 - **Columns:** as few as keep a tile at or under its size. With `W` the grid's width
   inside its margins and `S` the size, columns = ⌈(W + 12) / (S + 12)⌉, and the tiles
-  share the width evenly. So tiles shrink a little as the window widens until another
-  column fits, and never grow past their size
-  ([tile-sizes](mockups/gnome/tile-sizes.png) (1)). `max-columns` is set to that count.
+  share the width evenly. So tiles grow with the window until they reach their size;
+  then a column is added and they are a little smaller again. They never grow past
+  their size ([tile-sizes](mockups/gnome/tile-sizes.png) (1)). `max-columns` is set to that count.
 
 | Window | Small | Medium | Large | Extra large |
 |---|---|---|---|---|
@@ -205,11 +216,13 @@ top level of Tags. All and the Inbox have none.
 - **Path bar**, at its start ([collection](mockups/gnome/collection.png) (2)): custom,
   a box of flat buttons with `go-next-symbolic` between them, one per place from the
   top-level place to this one. The last is the place shown and does nothing. When the
-  path is wider than its room, its first parts fold into one button, "…", that opens
-  them as a menu; the place shown and its parent always stay.
+  path is wider than its room, its first parts fold into one button, "…", tooltip
+  "Parent Places", that opens them as a menu; the place shown and its parent always
+  stay ([path-and-order](mockups/gnome/path-and-order.png) (1)).
 - **Count**, at its end, dimmed (6): "3 collections, 214 items" in a collection,
   "3 tags, 214 items" in a tag, "1,240 tags" at the top level of Tags. A part that is
-  zero is left out. The count yields to the path when both do not fit.
+  zero is left out. Under 700 sp it gives the items alone, and it yields to the path
+  when both do not fit.
 - During a search the row holds the result line instead
   ([Search](#the-line-above-the-results)).
 
@@ -233,7 +246,7 @@ top level of Tags. All and the Inbox have none.
 | Do this | With |
 |---|---|
 | Move focus | Arrow keys; Home and End for the first and last tile; Page Up and Page Down by a screen |
-| Open the focused item or folder | Enter or Space |
+| Open the focused item or folder | Enter |
 | Open it with the details shown | Alt+Enter |
 | The tile's menu | Shift+F10 or the Menu key |
 | Copy the focused item | Ctrl+C |
@@ -248,10 +261,13 @@ top level of Tags. All and the Inbox have none.
 - Focus is a ring around the tile ([tile-menu](mockups/gnome/tile-menu.png) (1)), shown
   when the keyboard is used. Tab moves between the sidebar, the header and the grid,
   and the grid is one stop.
+- In a narrow window with the sidebar over the grid, focus moves into the sidebar when
+  it opens and back to the grid when it closes.
 - Coming back from the viewer, focus is on the tile of the item last shown, scrolled
   into view. Coming back to a place through Back, focus and scroll are where they were.
 - A printable key typed in the grid goes to the search entry
-  ([Search](#search)).
+  ([Search](#search)). Space is not one of them and does nothing in M2: it is kept for
+  M3's selection.
 
 ### The tile's menu
 
@@ -262,10 +278,14 @@ A `GtkPopoverMenu` at the pointer, or at the tile when opened from the keyboard
 |---|---|
 | Open | The same as a click |
 | Details (Alt+Enter) | Opens the item in the viewer with the details shown |
-| Copy (Ctrl+C) | Puts the item on the clipboard: an image as a picture and as a file, anything else as a file. The file is fetched first; a toast says "Copied to clipboard", or "Couldn't copy" if it could not be fetched |
-| Open in Another App… | Fetches the original and hands it to the system's app chooser |
+| Copy (Ctrl+C) | Puts the item on the clipboard: an image as a picture and as a file, anything else as a file |
+| Open in Another App… | Hands the original to the system's app chooser |
 
-A folder tile's menu has Open alone. M3 adds its actions to both.
+- Both need the original file, which is fetched first into the app's cache and removed
+  when Hoard quits. A fetch that takes more than a second shows a toast that stays,
+  "Getting “hands-ref-07.png”…" with "Cancel". Then Copy says "Copied to clipboard" in
+  a toast; a fetch that failed says "Couldn't get the file".
+- A folder tile's menu has Open alone. M3 adds its actions to both.
 
 ### Scrolling
 
@@ -306,9 +326,11 @@ A `GtkPopover` from the header's button
 - **Direction** (2): two radio items worded for the field: "Newest First" and "Oldest
   First" for a date, "A to Z" and "Z to A" for a title, "Highest First" and "Lowest
   First" for a rating, "Largest First" and "Smallest First" for a size. Collection
-  Order has none. Random has one item in their place, "Shuffle Again".
-- **Tile Size** (3): four linked toggle buttons (`AdwToggleGroup`), each a grid glyph
-  of growing size, with the tooltips "Small", "Medium", "Large", "Extra Large".
+  Order has none. Random has one item in their place, "Shuffle Again"
+  ([path-and-order](mockups/gnome/path-and-order.png) (2, 3)).
+- **Tile Size** (3): four linked toggle buttons (`AdwToggleGroup`), each holding
+  `view-grid-symbolic` drawn at a growing size (10, 14, 18 and 22 px), with the
+  tooltips "Small", "Medium", "Large", "Extra Large".
   Ctrl+Plus and Ctrl+Minus step through them from anywhere in the library.
 - The order belongs to the place and is the core's to remember. Tile size belongs to
   the app on this computer and is in its settings.
@@ -319,7 +341,7 @@ A `GtkPopover` from the header's button
 
 When another device changes what a grid shows and the grid is scrolled down, a pill
 appears over the top of the grid ([collection](mockups/gnome/collection.png) (5)): a
-suggested pill button in a `GtkOverlay`, `go-up-symbolic` and "New Items". A click
+suggested pill button in a `GtkOverlay`, labelled "New Items". A click
 reloads the place and goes to its top. It leaves when the grid is reloaded or the place
 is left. The rules for when it appears are in
 [interaction.md](interaction.md#a-library-that-changes).
@@ -331,20 +353,21 @@ Pictures: [grid-states](mockups/gnome/grid-states.png). Each page is an
 
 | State | Icon | Title | Body | Button |
 |---|---|---|---|---|
-| Counting takes over a second | `AdwSpinner` | | | |
+| Counting takes over a second (more: 1) | `AdwSpinner` | | | |
 | Loading (2, 3) | | Empty wells at the grid's full size | | |
-| Empty library (1) | `image-symbolic` | Add Your First Files | Drop files or folders here, paste them, or choose them. | Add Files… |
-| Empty Inbox | `inbox-symbolic` | Nothing in the Inbox | New items arrive here. | |
-| Empty collection (5) | `folder-symbolic` | Empty Collection | Drop files here, or add them, to put them in Hands. | |
-| Empty smart collection | `folder-saved-search-symbolic` | Empty Collection | Nothing matches this collection's search. | |
-| A tag nothing carries | `tag-symbolic` | No Items | Nothing is tagged sketch yet. | |
-| No tags at all | `tag-symbolic` | No Tags | Tags appear here once items have them. | |
-| Search, no matches (4) | `system-search-symbolic` | No Results | Nothing in Anatomy matches this search. | Search Everywhere, when the search was scoped |
-| Could not load | `dialog-warning-symbolic` | Couldn't Load This Place | The reason in a sentence. | Try Again, when trying again can help |
+| Empty library (1) | `image-symbolic` | Add Your First Files | Drop files or folders here, paste them, or choose them | Add Files… |
+| Empty library, for a role that cannot add (more: 8) | `image-symbolic` | Nothing Here Yet | Nothing has been added to this library | |
+| Empty Inbox (more: 4) | `inbox-symbolic` | Nothing in the Inbox | New items arrive here | |
+| Empty collection (5) | `folder-symbolic` | Empty Collection | Drop files here, or add them, to put them in Hands | |
+| Empty smart collection (more: 5) | `folder-saved-search-symbolic` | Empty Collection | Nothing matches this collection's search | |
+| A tag nothing carries (more: 6) | `tag-symbolic` | No Items | Nothing is tagged sketch yet | |
+| No tags at all (more: 7) | `tag-symbolic` | No Tags | Tags appear here once items have them | |
+| Search, no matches (4) | `system-search-symbolic` | No Results | Nothing in Anatomy matches this search | Search Everywhere, when the search was scoped |
+| Could not load (more: 3) | `dialog-warning-symbolic` | Couldn't Load This Place | The reason in a sentence | Try Again, when trying again can help |
 | The library stopped (6) | | [Starting](#starting) | | |
 
-For a role that cannot add, the empty library says "Nothing has been added yet." and
-has no button.
+"More" is the second picture, [grid-states-more](mockups/gnome/grid-states-more.png).
+A search everywhere with no matches says "Nothing in the library matches this search".
 
 ## Search
 
@@ -356,7 +379,8 @@ Pictures: [search](mockups/gnome/search.png),
 ### The entry
 
 - **Custom:** a `GtkEntry` with `system-search-symbolic` at its start, the placeholder
-  "Search", and a clear button at its end while it holds text. `GtkSearchEntry` is not
+  "Search", and a clear button at its end while it holds text (`edit-clear-symbolic`,
+  tooltip "Clear"). `GtkSearchEntry` is not
   used: marking a mistake needs Pango attributes on the text, which `GtkEntry` takes.
   The app does itself what `GtkSearchEntry` would have done: the pause before
   searching, Escape, and taking keys typed in the grid.
@@ -374,8 +398,10 @@ Pictures: [search](mockups/gnome/search.png),
 
 An `AdwToggleGroup` of two ([search](mockups/gnome/search.png) (2)): the name of the
 place the search started in, cut with an ellipsis beyond 160 sp, and "Everywhere". It
-is shown only while a search that started inside a place is on screen. Ctrl+F starts or
-turns the search to the place; Shift+Ctrl+F to everywhere. Where it sits at each width
+is shown from the moment the entry has the cursor inside a place, so the scope can be
+seen and changed before anything is typed, until the search ends. A search started in
+All, or at the top level of Tags, looks everywhere and has no switch. Ctrl+F starts or
+turns the search to the place; Shift+Ctrl+F to everywhere, with or without text. Where it sits at each width
 is in [the table above](#what-changes-with-width).
 
 ### Suggestions
@@ -404,9 +430,10 @@ parent is the entry ([search-typing](mockups/gnome/search-typing.png) (2)).
 The row above the grid ([search](mockups/gnome/search.png) (4, 5)):
 
 - At its start, "38 results" in bold, then dimmed "in Reference › Anatomy" for a scoped
-  search or "everywhere" for one widened from a place. A search started in All says
-  only the count. "1 result" for one.
-- At its end, dimmed, the order in force, as the view options word it: "Newest first".
+  search or "everywhere" for one widened from a place. A search started in All, or at
+  the top level of Tags, says only the count. "1 result" for one.
+- At its end, dimmed, the order in force, in the view options' words but in sentence
+  capitalisation, as body text: "Newest first".
 - While the first result of a new search is counted, the line keeps what it said.
 
 ### A mistake
@@ -417,12 +444,14 @@ The row above the grid ([search](mockups/gnome/search.png) (4, 5)):
 - The line above the grid gives the reason in place of the count (2):
   `dialog-warning-symbolic` and the reason in the error colour, then dimmed
   "· showing the last results". The reason is put into words from the typed reason the
-  parser or the server gives ([interaction.md](interaction.md#what-this-asks-of-other-slices)).
+  parser or the server gives ([interaction.md](interaction.md#what-this-asks-of-other-slices)):
+  a short phrase naming what is wrong, such as "Rating needs a number from 0 to 5" or
+  "No field is called “raiting”".
 - The grid keeps the last good result, dimmed, and still opens items (3).
 - An unfinished query is waited for: the grid dims and keeps the last result, and
   nothing is underlined or said.
 
-### Narrow
+### Search in a narrow window
 
 ([search-narrow](mockups/gnome/search-narrow.png))
 
@@ -430,8 +459,10 @@ The row above the grid ([search](mockups/gnome/search.png) (4, 5)):
   switch is at the start of the line above the grid, with the count and the order at
   its end (1).
 - **Under 500 sp:** the header's search button, Ctrl+F or typing in the grid opens a
-  `GtkSearchBar` under the header (2), holding the same entry at the window's width (3)
-  and, under it, the scope switch (4). The button stays pressed while the bar is open.
+  `GtkSearchBar` under the header (2), holding the entry at the window's width (3)
+  and, under it, the scope switch (4). The header's entry and the bar's are two
+  widgets over one search: text, cursor and results carry over when the window crosses
+  500 sp while searching. The button stays pressed while the bar is open.
   Escape, or the button, ends the search and closes the bar. Suggestions hang from the
   entry there too (5).
 
@@ -449,10 +480,22 @@ Pictures: [viewer-image](mockups/gnome/viewer-image.png),
 [viewer-details](mockups/gnome/viewer-details.png),
 [viewer-narrow](mockups/gnome/viewer-narrow.png),
 [viewer-menus](mockups/gnome/viewer-menus.png),
-[viewer-states](mockups/gnome/viewer-states.png).
+[viewer-states](mockups/gnome/viewer-states.png),
+[viewer-more](mockups/gnome/viewer-more.png).
 
-The second page of the window's `AdwNavigationView`: an `AdwToolbarView` whose content
-runs under its header bar (`extend-content-to-top-edge`).
+The second page of the window's `AdwNavigationView`. Its tree, in a wide window:
+
+- an `AdwOverlaySplitView` with its sidebar at the end, for the
+  [details](#details);
+- its content, an `AdwToolbarView` whose content runs under its header bar
+  (`extend-content-to-top-edge`): the [header](#header) is its top bar, and its content
+  is a `GtkOverlay` of the media with the [controls](#controls-over-the-media) over it;
+- its sidebar, an `AdwToolbarView` with a header bar of its own titled "Details", which
+  carries the window controls while the pane is open, since it is then at the window's
+  end.
+
+Only the media's side hides anything: the details pane and its header are always
+shown while open, fullscreen included.
 
 - **It is always dark**, on a light desktop too, the details with it (owner,
   2026-12-08). libadwaita has no dark style for one page, so the viewer page carries
@@ -493,16 +536,17 @@ An `AdwHeaderBar` over the top of the media
 | Time played | Label | |
 | Seek | `GtkScale` | |
 | Length | Label | |
-| Volume | `GtkMenuButton` with a popover: a mute toggle and a `GtkScale` | `audio-volume-high-symbolic`, `-medium-`, `-low-` or `-muted-` by level; "Volume" |
-| Subtitles, when the item has any | `GtkMenuButton` with a menu: Off, then each track | `media-view-subtitles-symbolic`, "Subtitles" |
+| Volume | `GtkMenuButton` with a popover: a mute toggle (`audio-volume-muted-symbolic`, "Mute") and a `GtkScale` ([viewer-more](mockups/gnome/viewer-more.png) (3)) | `audio-volume-high-symbolic`, `-medium-`, `-low-` or `-muted-` by level; "Volume" |
+| Subtitles, when the item has any | `GtkMenuButton` with a menu: Off, then each track by its language or name (4) | `media-view-subtitles-symbolic`, "Subtitles" |
 | Playback menu | `GtkMenuButton` | `emblem-system-symbolic`, "Playback Options" |
 | Fullscreen | Button | As for a picture |
 
-- **Hiding:** header and controls fade out after three seconds without the pointer
-  moving, and the pointer hides with them; any pointer movement or key brings them
-  back. They stay while the pointer is over one of them, while a menu is open, while
-  keyboard focus is on one of them, and while a video or sound is paused. A picture's
-  hide after three seconds whatever else.
+- **Hiding:** the header and the controls over the media fade out after three seconds
+  without the pointer moving, and any pointer movement or key brings them back. While
+  a video plays, the pointer hides with them. They stay while the pointer is over one
+  of them, while a menu is open and while keyboard focus is on one of them. A video's
+  stay while it is paused; a picture has no such state, so its always hide after the
+  three seconds.
 - A sound shows its cover, or `audio-x-generic-symbolic` on a tinted square, with its
   title and description under it ([viewer-audio](mockups/gnome/viewer-audio.png) (1)).
   Its header and controls do not hide.
@@ -518,7 +562,7 @@ An `AdwHeaderBar` over the top of the media
   new install and remembered. With Repeat off a video or a sound stops at its end, on
   its last frame, and Space plays it again from the start.
 - **Item menu** (4): Copy (Ctrl+C), Open in Another App…, Fullscreen (F11), which reads
-  Leave Fullscreen while fullscreen. Copy and Open in Another App are the
+  Leave Fullscreen while fullscreen. Copy and Open in Another App… are the
   [tile's](#the-tiles-menu).
 
 ### Pointer and keys
@@ -529,8 +573,7 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 |---|---|
 | Play or pause | A click on a video. A double-click is fullscreen; its two clicks pause and play again, which leaves playback as it was |
 | Zoom a picture | The wheel with Ctrl, or a pinch, at the pointer; a double-click between fit and full size; a drag pans when zoomed in |
-| Previous, next | A swipe on a touchpad or touch screen while a picture is not zoomed in |
-| Back to the grid | The mouse's back button, as well as Escape, Alt+Left and the header's button |
+| Back to the grid | The mouse's back button, and a sideways swipe on a touchpad or touch screen (the navigation view's own back gesture), as well as Escape, Alt+Left and the header's button |
 | Copy | Ctrl+C |
 
 - **Escape**, in order: closes an open menu; leaves fullscreen; closes the details when
@@ -538,6 +581,9 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
   for that reason.
 - A picture never zooms out past fitting the window, and stops at 2,000%. Moving to
   another item starts it fitted.
+- A sideways swipe does not step through items in M2: the window's pages already use
+  it for going back, as every GNOME app with pages does. Previous and next are the
+  side buttons and the keys.
 - When the viewer opens, keyboard focus is on the media, so every key in the table
   works at once. Tab reaches the header and the controls.
 - Fullscreen hides the header's window controls and keeps everything else.
@@ -546,9 +592,9 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 
 ([viewer-details](mockups/gnome/viewer-details.png))
 
-Beside the media, an `AdwOverlaySplitView` with its sidebar at the end, 320 sp wide.
-F9, the header's button or Alt+Enter on a tile open and close it; it stays as it was
-left from item to item and from one session to the next.
+Beside the media, the end pane of the viewer's split view, 320 sp wide. F9, the
+header's button or Alt+Enter on a tile open and close it; it stays as it was left from
+item to item and from one session to the next.
 
 Its header reads "Details". Under it, scrolling as one:
 
@@ -557,8 +603,8 @@ Its header reads "Details". Under it, scrolling as one:
 | (no heading) | The title, large; the description under it. A part the item lacks is left out |
 | Tags | An `AdwWrapBox` of chips: `tag-symbolic` and the name. A tooltip gives the tag's whole path |
 | Collections | The same, with the collection's icon and its path as "Reference › Anatomy" |
-| Fields | An `AdwPreferencesGroup` of `AdwActionRow`s in the `property` style, one per field that has a value; the value can be selected and copied. A web address is a link |
-| File | The same: Kind ("Image, PNG"), Size ("2480 × 3508, 2.4 MB"), Length for a video or sound, Added ("2 Dec 2026, Daniel"). An item of several files adds a row for each: pages, versions, attachments, with its name and size |
+| Fields | An `AdwPreferencesGroup` of `AdwActionRow`s in the `property` style, one per field that has a value, the built-in ones included (Rating, Source, Created, Added as "2 Dec 2026, Daniel"); the value can be selected and copied. A web address is a link |
+| File | The same: Kind ("Image, PNG"), Size ("2480 × 3508, 2.4 MB"), Length for a video or sound. An item of several files adds a row for each kind it has: Pages, Versions, Attachments, with how many |
 
 - A chip is a button: it goes to that tag or collection as a place. Going back from
   there returns to the item ([interaction.md](interaction.md#viewer-and-details)).
@@ -566,16 +612,20 @@ Its header reads "Details". Under it, scrolling as one:
   edited.
 - An item with no title, description, tags, collections or fields still has its File
   section.
+- The title comes with the item from the grid and shows at once. The rest is loaded
+  when the item is shown; if that takes more than a second an `AdwSpinner` stands in
+  its place, and if it fails, "Couldn't load the details" with "Try Again".
 
-### Narrow
+### The viewer in a narrow window
 
 ([viewer-narrow](mockups/gnome/viewer-narrow.png))
 
 - **Under 700 sp** the details are an `AdwBottomSheet` over the lower part of the
   viewer (1), with the same contents; an `AdwMultiLayoutView` moves them between the
-  pane and the sheet. The media shrinks into what is left above the sheet (2). The
-  sheet is dragged down, or closed with F9, Escape or the header's button. Previous and
-  next keep it open.
+  pane and the sheet. The sheet is not modal: the media above it is not dimmed and
+  previous and next keep working and keep it open. The app fits the media into what is
+  left above the sheet (2), since a bottom sheet does not resize what it lies over. The
+  sheet is dragged down, or closed with F9, Escape or the header's button.
 - **Under 500 sp** the control bar spans the window and keeps play, the times, the
   seek bar, the playback menu and fullscreen (3). Volume and Subtitles become sections
   of the playback menu (4). The picture's zoom box keeps its four parts.
@@ -587,10 +637,10 @@ media would be; the header, previous and next stay.
 
 | State | Icon | Title | Body | Button |
 |---|---|---|---|---|
-| A format this computer cannot decode (2) | The kind's icon | Can't Play This Video; Can't Show This Image; Can't Play This Sound | It uses AV1, which this computer has no decoder for. | Open in Another App |
-| A file of no first-class kind | The system's icon for its type | The file's name | Its kind and size | Open in Another App |
-| Failed to load (3) | `dialog-warning-symbolic` | Couldn't Load This Item | The reason in a sentence. | Try Again |
-| Deleted elsewhere while open | `user-trash-symbolic` | This Item Is Gone | It was deleted from the library. | Next Item, or Back to the Grid when there is none |
+| A format this computer cannot decode (2) | The kind's icon | Can't Play This Video; Can't Show This Image; Can't Play This Sound | It uses AV1, which this computer has no decoder for | Open in Another App… |
+| A file of no first-class kind ([viewer-more](mockups/gnome/viewer-more.png) (1)) | The system's icon for its type | The file's name | Its kind and size | Open in Another App… |
+| Failed to load (3) | `dialog-warning-symbolic` | Couldn't Load This Item | The reason in a sentence | Try Again |
+| Deleted elsewhere while open ([viewer-more](mockups/gnome/viewer-more.png) (2)) | `user-trash-symbolic` | This Item Is Gone | It was deleted from the library | Next Item, or Back to the Grid when there is none |
 
 ## Adding
 
@@ -599,7 +649,8 @@ Pictures: [add-menu](mockups/gnome/add-menu.png),
 [add-progress](mockups/gnome/add-progress.png),
 [add-progress-narrow](mockups/gnome/add-progress-narrow.png),
 [add-finished](mockups/gnome/add-finished.png),
-[add-close](mockups/gnome/add-close.png).
+[add-close](mockups/gnome/add-close.png), [add-more](mockups/gnome/add-more.png),
+[narrow-dialogs](mockups/gnome/narrow-dialogs.png).
 
 Adding is absent for a role that cannot add: no add button, no drop target, no paste.
 
@@ -639,8 +690,8 @@ and the Inbox add nothing of their own.
 ### Add with Options
 
 An `AdwDialog`, 460 sp wide, a sheet from the bottom in a narrow window
-([add-dialog](mockups/gnome/add-dialog.png)). It opens first and gathers the files
-itself.
+([narrow-dialogs](mockups/gnome/narrow-dialogs.png) (1)). It opens first and gathers
+the files itself. The numbers below are [add-dialog](mockups/gnome/add-dialog.png)'s.
 
 - **Header:** "Cancel" at the start (Escape), the title "Add with Options", and a
   suggested "Add" at the end (Ctrl+Enter), unavailable until something is gathered (2).
@@ -649,43 +700,56 @@ itself.
 - **What to add** (1, 3): a row that reads "No Files Chosen", "Choose them, or drop or
   paste them here" until there is something, then the first three as thumbnails,
   "12 files" and their size. "Files…" and "Folder…" open the system's choosers; each
-  choice, drop or paste adds to what is gathered. A click on the row opens the list of
-  what is gathered, each with a button that takes it out.
+  choice, drop or paste adds to what is gathered. A click on the row pushes a second
+  page inside the dialog (an `AdwNavigationView`), "Files to Add": a list of rows, one
+  for each file or folder gathered, with its name, its size or "Folder, 31 files", and
+  a flat `window-close-symbolic` button, tooltip "Remove"
+  ([add-more](mockups/gnome/add-more.png) (1)).
 - **Tags** (4, 5): a custom field, chips in an `AdwWrapBox` followed by a text entry.
   Typing suggests tags as [search](#suggestions) does, tags only, in a popover hung
-  from the field at its start edge and width. Enter or a comma makes a chip of the
-  suggestion chosen, or of the text typed. A name no tag has yet is offered last, as
-  "New tag “gestur”"; its chip carries a plus until Add makes the tag, so cancelling
-  makes nothing. Backspace in an empty entry removes the last chip.
+  from the field at its start edge and width. Its placeholder, while there is no chip,
+  is "Add tags". Enter or a comma makes a chip of the suggestion chosen, or of the text
+  typed. A name no tag has yet is offered last, as "New tag “gestur”"; its chip carries
+  a plus until Add makes the tag, so cancelling makes nothing. Each chip has a small
+  `window-close-symbolic` button, tooltip "Remove"; Backspace in an empty entry removes
+  the last chip.
 - **Collections** (6, 7): chips of the regular collections to file into, each with its
-  path, and a plus that opens a popover: a field that narrows by name over the tree of
-  regular collections, loaded as it is opened; a click ticks or unticks one. Opened
+  path, and a plus that opens a popover: a field, placeholder "Search collections",
+  that narrows by name over the tree of regular collections; a click ticks or unticks
+  one. The tree is loaded as the popover opens: an `AdwSpinner` if that takes more than
+  a second, and "Couldn't load the collections" with "Try Again" if it fails. Opened
   while a regular collection is shown, that collection is already there, and can be
   taken out.
-- Under them, dimmed: "New items arrive in the Inbox."
+- Under them, dimmed: "New items arrive in the Inbox"
 - Focus starts on "Files…". Adding several files as one item joins this dialog in M3.
 
 ### Progress
 
-- **Foot of the sidebar** ([add-progress](mockups/gnome/add-progress.png) (1)): custom,
-  a flat button holding "Adding 7 of 12", dimmed "40 seconds left", and a
-  `GtkProgressBar` for the whole batch. It is there only while files are waiting or
-  uploading, or a failure has not been looked at; then it reads
-  `dialog-warning-symbolic` "2 files couldn't be added"
+The numbers here are [add-progress](mockups/gnome/add-progress.png)'s unless another
+picture is named.
+
+- **Foot of the sidebar** (1): custom, a flat button holding "Adding 7 of 12", dimmed
+  "40 seconds left", and a `GtkProgressBar` for the whole batch. The time left is the
+  upload list's estimate; the line is left out until there is one. The foot is there
+  only while files are waiting or uploading, or a failure has not been looked at; then
+  it reads `dialog-warning-symbolic` "2 files couldn't be added"
   ([add-finished](mockups/gnome/add-finished.png) (2)).
-- **Under 700 sp**, where the sidebar is hidden, a header button with a small ring that
-  fills with the batch's progress takes its place
-  ([add-progress-narrow](mockups/gnome/add-progress-narrow.png) (1)), with a warning
-  mark in place of the ring for a failure.
-- **The list** (2): a `GtkPopover` from either, 390 sp wide. Its head is "Adding 12
-  Files" ("12 Files Added" once done) and "Cancel All" while anything is unfinished.
-  Under it a scrolling list, a row per file: thumbnail or kind icon, name, a second
-  line, and what can be done.
+- **Under 700 sp**, where the sidebar is hidden, a header button, tooltip "Adding
+  Files", with a small ring that fills with the batch's progress takes its place
+  ([add-progress-narrow](mockups/gnome/add-progress-narrow.png) (1)), with
+  `dialog-warning-symbolic` in place of the ring for a failure
+  ([add-more](mockups/gnome/add-more.png) (2)).
+- **The list** (2): a `GtkPopover` from either, 390 sp wide, or the window's width less
+  24 sp where that is smaller
+  ([add-progress-narrow](mockups/gnome/add-progress-narrow.png) (2)). Its head is
+  "Adding 12 Files" ("12 Files Added" once done) and "Cancel All" while anything is
+  unfinished. Under it a scrolling list, a row per file: thumbnail or kind icon, name,
+  a second line, and what can be done.
 
 | State | Second line | At the row's end |
 |---|---|---|
-| Waiting | Waiting | Cancel, `window-close-symbolic` (6) |
-| Uploading | 86 of 131 MB | An `AdwSpinner`; Cancel |
+| Waiting | Waiting | `window-close-symbolic`, tooltip "Cancel" (6) |
+| Uploading | 86 of 131 MB | An `AdwSpinner`; the same Cancel |
 | Being processed | Processing | An `AdwSpinner` |
 | Added | Added | `object-select-symbolic`; a click on the row shows the item |
 | Already in the library (3) | Already in the library | Show |
@@ -705,15 +769,15 @@ itself.
 - **Window in front:** an `AdwToast`, "10 items added", with the button "Show", which
   opens the Inbox (1). "1 item added" for one. Files that were already in the library
   are not counted; a batch of nothing but those says "Already in the library". A batch
-  that was cancelled says nothing.
+  that was cancelled, or that added nothing because every file failed, has no toast.
 - **Window closed, hidden or behind another:** a desktop notification in its place
-  (`GNotification`), once per batch: "12 Items Added", "They are in the Inbox.", with
+  (`GNotification`), once per batch: "12 Items Added", "They are in the Inbox", with
   the button "Show", which brings the window up at the Inbox (3). A click on the
   notification itself does the same.
 - **With failures** the notification is "2 Files Couldn't Be Added", "10 items were
-  added.", with "Show Details", which brings the window up with the list open (4). In
-  the window, the foot of the sidebar already says so, and the toast counts what was
-  added.
+  added" (no body when none were), with "Show Details", which brings the window up
+  with the list open (4). In the window, the foot of the sidebar, or the header's
+  button, already says so, and the toast counts what was added.
 - A notification is withdrawn when the window next comes to the front.
 
 ### Closing while files are being added
@@ -722,7 +786,7 @@ itself.
 |---|---|
 | Hoard stays in the background: Run in Background is on and the system allows it | Hides the window. The files go on being added; Background Apps says "Adding 5 files" |
 | Closing quits Hoard: Run in Background is off, or the system refuses it | Asks first, if anything is waiting or uploading ([add-close](mockups/gnome/add-close.png)). With nothing unfinished it quits without a word |
-| Ctrl+Q, or the close button in Background Apps | The same question; asked from Background Apps, the window comes up to ask it |
+| Ctrl+Q, or the close button in Background Apps | The same question; asked from Background Apps, the window comes up to ask it ([Left to the slices](#left-to-the-slices-that-build-it)) |
 
 The question is an `AdwAlertDialog`: "Stop Adding Files?", "5 of 12 files have not been
 added yet. Closing Hoard now stops them, and they will have to be added again.", with
@@ -741,20 +805,25 @@ made and filled; renaming, moving, deleting, reordering and smart collections ar
 - **From the sidebar's plus:** always a top-level collection.
 - **From the add menu, or Shift+Ctrl+N:** inside the regular collection being shown; at
   the top level from anywhere else.
-- Either opens an `AdwAlertDialog` (1 to 3): the heading "New Collection"; under it
-  where it will be, "In Reference › Anatomy" or "At the top level"; an `AdwEntryRow`
-  "Name", where focus starts; "Cancel" and a suggested "Create" (Enter), unavailable
-  while the name is empty or only spaces.
-- If the library refuses, the dialog stays and the reason appears under the field.
+- Either opens a small `AdwDialog` laid out as an alert (1 to 3): the heading "New
+  Collection"; under it where it will be, "In Reference › Anatomy" or "At the top
+  level"; an `AdwEntryRow` "Name", where focus starts; "Cancel" (Escape) and a
+  suggested "Create" (Enter), unavailable while the name is empty or only spaces. It
+  is not an `AdwAlertDialog`, which closes on any answer and could not stay open for a
+  refusal.
+- While the library is asked, Create shows an `AdwSpinner`. If the library refuses,
+  the dialog stays and the reason appears under the field.
 - Then the app shows the new collection (4), whose empty page says "Drop files here,
-  or add them, to put them in Hands." A new top-level collection appears in the
-  sidebar, selected (5).
+  or add them, to put them in Hands". A collection made at the top level appears in
+  the sidebar, selected; one made inside another appears among its parent's folder
+  tiles, and the sidebar keeps the top-level one it is under selected (5).
 - Both ways in are absent for a role that cannot make a collection.
 
 ## Share with Other Devices
 
 Pictures: [share](mockups/gnome/share.png). An `AdwDialog` from the main menu, 440 sp
-wide, a sheet from the bottom in a narrow window (1). Only an admin of the library sees
+wide (1), a sheet from the bottom in a narrow window
+([narrow-dialogs](mockups/gnome/narrow-dialogs.png) (2)). Only an admin of the library sees
 the menu item; the owner of the bundled library is one ([auth.md](auth.md)).
 
 - **Share on the Network**, an `AdwSwitchRow` with the subtitle "Other devices can
@@ -765,7 +834,8 @@ the menu item; the owner of the bundled library is one ([auth.md](auth.md)).
 - **On** (2): the server opens its network listener. A row in the `property` style
   under the switch gives the **Address** (3), with a flat `edit-copy-symbolic` button,
   tooltip "Copy", and the toast "Address copied to clipboard". There is one such row
-  for each address the `pairing` slice decides to offer.
+  for each address the `pairing` slice decides to offer. Until the listener is open
+  the row holds an `AdwSpinner` in the address's place.
 - Turning it off closes the listener at once, without asking. Paired devices stay
   paired and work again when it is back on.
 - **If the listener cannot be opened** (7) the switch returns to off and a row under
@@ -775,7 +845,9 @@ the menu item; the owner of the bundled library is one ([auth.md](auth.md)).
   device. It becomes one of your devices." Under it the code as a QR code on a white
   card, 190 sp across (4), then "Works once, for the next 10 minutes", counted down by
   the minute (5), then "Copy Link" (toast "Link copied to clipboard") and "New Code",
-  which throws the code away for a fresh one.
+  which throws the code away for a fresh one. While a code is being made the card
+  holds an `AdwSpinner`; if one cannot be made it holds "Couldn't make a code", the
+  reason, and "Try Again", and Copy Link is unavailable.
 - A code is made when the group first shows, and again by itself whenever one runs
   out or is used. **When a device uses it**, a toast in the dialog names the device,
   "“Pixel 9” was added", and a new code takes its place (6), so devices can be added
@@ -820,7 +892,7 @@ one page, without search.
 **Library**
 
 - **Status** (3), a row in the `property` style: "Starting", "Running", or "Stopped"
-  with a "Start Again" button.
+  with a "Start Again" button ([add-more](mockups/gnome/add-more.png) (3)).
 - **Location** (4): where the library is kept, with a flat `edit-copy-symbolic`
   button, tooltip "Copy", toast "Location copied to clipboard". It cannot be changed
   here.
@@ -862,7 +934,7 @@ What a person sees of it:
 
 From the system's theme, adwaita-icon-theme 51: `open-menu`, `list-add`,
 `system-search`, `view-sort-descending`, `view-more`, `view-grid`, `sidebar-show`,
-`sidebar-show-right`, `go-previous`, `go-next`, `go-up`, `window-close`,
+`sidebar-show-right`, `go-previous`, `go-next`, `window-close`, `edit-clear`,
 `object-select`, `folder`, `folder-saved-search`, `user-trash`, `image-x-generic`,
 `video-x-generic`, `audio-x-generic`, `image-missing`, `media-playback-start`,
 `media-playback-pause`, `media-playlist-repeat`, `audio-volume-high`, `-medium`, `-low`
@@ -879,6 +951,21 @@ upload button, which the app draws.
 
 The app's own icon is not designed here.
 
+## Reasons in words
+
+Wherever this file says "the reason", the core gives a typed reason and the app has
+one sentence for it in the strings catalog: what is wrong, in plain words, without a
+code and without blame. The slice that first shows a reason writes its sentence to the
+pattern of these:
+
+| Where | For instance |
+|---|---|
+| A query | Rating needs a number from 0 to 5; No field is called “raiting”; A quote is not closed |
+| Loading a place or an item | The library did not answer; The library is not running |
+| Adding a file | The file could not be read; The library has no room left; The upload was interrupted |
+| Starting the library | The library's folder cannot be written to; Another copy of Hoard is using this library |
+| Sharing | Port 4673 is being used by another app |
+
 ## What this adds to what the core and the server are asked for
 
 Beyond [interaction.md](interaction.md#what-each-screen-needs-from-the-core):
@@ -886,40 +973,11 @@ Beyond [interaction.md](interaction.md#what-each-screen-needs-from-the-core):
 | Of | What |
 |---|---|
 | `vm-shell` | A command that makes a regular collection, given a name and the collection it goes inside or none, and answers with the new collection or the reason it was refused. Whether the role can make one |
-| `vm-upload-queue` | Takes files and folders gathered in any mix. Keeps nothing on disk: no upload is resumed after the app was quit. Says how many files a batch has before they are read, where it can, for "Adding 7 of 12" |
+| `vm-upload-queue` | Takes files and folders gathered in any mix. Keeps nothing on disk: no upload is resumed after the app was quit. Says how many files a batch has before they are read, where it can, for "Adding 7 of 12", and an estimate of the time left once it has one |
 | `vm-upload-queue`, `ingest-commit`, `tags` | An add can name a tag that does not exist yet, which is made when the add is committed |
 | `vm-libraries`, `pairing` | When the listener cannot be opened, the reason in a form the app can put into words. For an add-a-device code: when it runs out, and the name of the device that used it |
 | `vm-item` | Whether an item is an animated image, for its badge; for a file the viewer cannot show, its type's name |
 | The GNOME app | The server's last lines of output and both versions, for Copy Details |
-
-## Decided without a separate question
-
-The owner answered the questions recorded in
-[decision 0029](../decisions/0029-gnome-design-changes-three-points.md) and in this
-file's sections. The points below were settled in the writing, from the HIG, what
-Files, Loupe and Showtime do, and what the widgets allow, and are approved with the
-file as a whole:
-
-- The window opens at 1200 × 760 sp and remembers its size. The breakpoints are 700
-  and 500 sp. Above 700 sp the sidebar cannot be hidden.
-- No back and forward buttons in the header.
-- The tile sizes' numbers (128, 192, 256, 384 sp), the 12 sp gap, the rule for columns.
-- A tile's tooltip; its menu's keys; Alt+Enter for details; Enter and Space both open.
-- The path bar folds its first parts into a menu when it is too long.
-- The search entry is a `GtkEntry` made to behave as a search entry; suggestions show
-  at most eight rows; the pause before searching is 150 ms.
-- The viewer's controls hide after three seconds, and stay while a video is paused.
-  Previous and next are at the middle of the side edges. A click on a video plays or
-  pauses.
-- The speeds offered; Repeat's place in the playback menu; volume and subtitles moving
-  into that menu under 500 sp.
-- Hidden files are passed over when a folder is added. A pasted picture becomes a PNG.
-  Text pasted does nothing in M2.
-- The upload list forgets finished rows when it is closed; Cancel All does not ask.
-- New Collection's dialog and its key, Shift+Ctrl+N.
-- The status lines in Background Apps. The server is started again by itself three
-  times before the app gives up.
-- Copy Details, and what it copies.
 
 ## Left to the slices that build it
 
@@ -939,6 +997,22 @@ A slice that finds the design cannot be built as written stops and says so.
   folders that arrive by drop or paste are readable only for the session, which fits
   uploads that are never resumed.
 - A notification sent while Hoard has no window.
+- What GNOME Shell does when Hoard is asked to quit from Background Apps and asks its
+  question instead of exiting; the Shell's side was read only as far as its spinner.
+  If the Shell does not wait, quitting from there stops the uploads without asking.
+- Whether the viewer page can be dark by the app's own CSS, with its popovers,
+  tooltips and bottom sheet, while the rest of the app follows the system. libadwaita
+  has no dark style for a part of a window and documents no such pattern. If it cannot
+  be done cleanly, the header and the controls over the media are dark (the `osd`
+  style) and the viewer's menus and details follow the system's style.
+- With the bottom sheet not modal, how the media is fitted into the room above it.
+- Not confirmed at a source, and written here as what the app does, whoever has to do
+  it: arrow keys moving through the sidebar; a sidebar section's heading staying when
+  the section is empty; Escape putting the overlaid sidebar away; the focus ring on a
+  tile; an `AdwToggleGroup` as part of a header bar's title; a custom entry in a
+  `GtkSearchBar`; pasting files or a picture from inside the sandbox; putting a
+  picture and a file on the clipboard; and the app chooser behind Open in Another
+  App, which is the OpenURI portal's.
 - Everything [Scrolling](#scrolling) lists as waiting for the real grid.
 
 ## Findings this rests on
@@ -948,6 +1022,18 @@ documentation, the GTK source at tag 4.24.0, adwaita-icon-theme at tag 51.0, the
 source of Files, Loupe, Showtime, Decibels, Papers, GNOME Settings and GNOME Shell on
 their main branches, the xdg-desktop-portal documentation, and the GNOME Human
 Interface Guidelines. Nothing was run; each is what the source or the page says.
+
+**Writing**
+
+- The HIG's writing style: header capitalisation for headings and short control
+  labels, sentence capitalisation for text that runs on; text does not end with a full
+  stop unless it is more than one sentence; an ellipsis on a label that needs more
+  input before it acts, and none on Preferences. Header capitalisation capitalises
+  words of four letters or more. "Share with Other Devices", "Add with Options" and
+  "Add from an Address" keep a small "with" and "from", as
+  [interaction.md](interaction.md) names them.
+- The HIG's buttons page: outside a header bar a button has an icon or a label, not
+  both. Tooltips are short, in header capitalisation, and do not repeat a label.
 
 **Layout**
 
@@ -964,8 +1050,8 @@ Interface Guidelines. Nothing was run; each is what the source or the page says.
   the end into a sheet. `AdwBottomSheet` does not adapt by itself.
 - `AdwDialog` becomes a sheet from the bottom when the window is at most 450 px wide
   or 360 px high.
-- The HIG asks an app to work at 360 px wide and advises a maximum width for content
-  that is read, not for a grid of pictures.
+- The HIG asks an app to work at 360 px wide. It advises a maximum width for a grid;
+  this grid fills the window because the owner asked for that (2026-12-08).
 
 **The sidebar and the header**
 
@@ -974,8 +1060,8 @@ Interface Guidelines. Nothing was run; each is what the source or the page says.
   section's heading. `drag-motion-activate` is on by default and activates the item a
   drag rests on.
 - The HIG: every header-bar control without a label has a tooltip; the main menu's is
-  "Main Menu"; one suggested or destructive button to a view; no menu of fewer than
-  three items; no Quit in the main menu.
+  "Main Menu"; one suggested or destructive button to a view; no drop-down list of
+  fewer than three items; no Quit in the main menu.
 - `AdwToggleGroup` and `AdwWrapBox` are in libadwaita since 1.7.
 
 **The grid**
@@ -1002,7 +1088,12 @@ Interface Guidelines. Nothing was run; each is what the source or the page says.
 - `AdwNavigationView` pops its page on Escape, Alt+Left, the mouse's back button and a
   swipe (`pop-on-escape` on by default).
 - `AdwToolbarView` can run its content under its bars (`extend-content-to-top-edge`)
-  and has no hiding of its own.
+  and hides and shows them with `reveal-top-bars`. Nothing hides them by itself; an
+  app sets the property from a timer, as Loupe does.
+- `AdwNavigationView`'s back gesture is a one-finger swipe on a touch screen and a
+  two-finger sideways scroll on a touchpad.
+- `AdwBottomSheet` is modal by default and does not resize what it lies over.
+- `AdwAlertDialog` closes when any of its responses is chosen.
 - Loupe hides its controls after 3,000 ms without input, fades them in over 200 ms and
   out over 1,000 ms, and hides the pointer with them. Showtime hides after 2,000 ms,
   shows its buffering spinner after 1,000 ms, and does not hide while the pointer is
@@ -1021,8 +1112,8 @@ Interface Guidelines. Nothing was run; each is what the source or the page says.
   that arrive through the file-transfer portal, which carries drops and pastes, do not.
 - Files shows operations in progress at the foot of its sidebar only while there are
   any, with a popover of rows that each have a progress bar, a line of detail and a
-  cancel button; it tells the desktop with a notification when its window is not
-  active and with a toast when it is.
+  cancel button. It shows a notification while operations run with that popover's
+  window closed, and a toast on finishing only when its window is active.
 - `AdwToast` stays five seconds by default. `AdwAlertDialog` treats Escape as its
   `close-response`.
 - A `GNotification`'s default action and buttons are application actions; in a Flatpak

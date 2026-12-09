@@ -30,7 +30,9 @@ The user never manages the server.
   activates the app's `quit` action, so the app must export one; it stops the server
   cleanly and exits. Without that action the Shell falls back to killing the instance.
 - Reopening the app reattaches to the running instance.
-- An optional setting starts the app windowless at login. It needs Run in Background.
+- An optional setting starts the app windowless at login. It needs Run in Background:
+  turning Run in Background off turns it off too, and the app asks the portal again
+  with `autostart` off so that no entry is left behind.
 - Server status is also shown in the app's preferences.
 - While windowless, the app sets one line of status through the Background portal
   (`SetStatus`), which Background Apps shows under its name
@@ -128,7 +130,8 @@ when scrolling fast, and HiDPI was not measured
   asks the model for items. Not `GtkMultiSelection`, which fetches and keeps every
   item whose selection changes
   ([decision 0015](../decisions/0015-grid-own-selection-model.md)). Rubber-band
-  selection is on.
+  selection is on. That is M3's grid. M2 has no selection, and its grid gets a model
+  that selects nothing ([gnome-screens.md](gnome-screens.md#pointer)).
 - **Columns.** `max-columns` is kept at what fits, recomputed on resize: the fewest
   columns that keep a tile at or under the chosen size
   ([gnome-screens.md](gnome-screens.md#tiles)). GTK keeps `max-columns × 32` tile widgets alive
@@ -148,7 +151,7 @@ when scrolling fast, and HiDPI was not measured
   or 6 are on screen. Served in no particular order, the visible tiles filled in
   0.5–1.9 s while all bound tiles took 1.9 s.
 - **Texture size.** 256 px textures for grid tiles; 512 px only where tiles are drawn
-  larger than 256 device pixels (large tiles, or HiDPI). Decoded textures are kept only
+  larger than 256 device pixels (extra large tiles, or HiDPI). Decoded textures are kept only
   near the view, with the cache bounded by bytes rather than count.
 
 Tooltips on tiles added no frames over budget.

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: more of the grid's states</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.line { display: flex; align-items: center; height: 44px; gap: 8px; white-space: nowrap; }
+.dim { color: var(--dim); }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--window-bg); border-radius: 15px 15px 0 0; box-shadow: 0 0 0 1px var(--border), 0 -6px 22px rgba(0,0,0,.25); display: flex; flex-direction: column; }
+.sheet::before { content: ""; position: absolute; left: 50%; top: 6px; width: 36px; height: 4px; margin-left: -18px; border-radius: 99px; background: var(--fill-hover); }
+.shade { position: absolute; inset: 0; background: rgba(0,0,0,.32); }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="36">
+<div class="stage">
+<div class="mock" style="display:grid;grid-template-columns:repeat(3,392px);gap:34px 26px;padding:10px 6px 6px"><div class="win" style="width:392px;height:290px;overflow:hidden;box-shadow:0 0 0 1px rgba(0,0,0,.12),0 4px 12px rgba(0,0,0,.18)"><div class="content"><div class="headerbar"><span class="btn split"><i data-i="plus"></i><i data-i="down" class="arrow"></i></span><div class="center"><div class="entry" style="width:190px"><i data-i="search"></i><span class="placeholder">Search</span></div></div><span class="btn"><i data-i="sort"></i></span></div><div class="body"><div style="height:100%;display:grid;place-items:center"><div class="spinner"></div></div></div></div></div>
+<div class="win" style="width:392px;height:290px;overflow:hidden;box-shadow:0 0 0 1px rgba(0,0,0,.12),0 4px 12px rgba(0,0,0,.18)"><div class="content"><div class="headerbar"><span class="btn split"><i data-i="plus"></i><i data-i="down" class="arrow"></i></span><div class="center"><div class="entry" style="width:190px"><i data-i="search"></i><span class="placeholder">Search</span></div></div><span class="btn"><i data-i="sort"></i></span></div><div class="banner" style="font-size:13.5px">The library stopped. Starting it again…</div><div class="body"><div style="padding:12px"><div class="grid" style="--cols:4;--gap:8px" data-tiles="8" data-seed="5"></div></div></div></div></div>
+<div class="win" style="width:392px;height:290px;overflow:hidden;box-shadow:0 0 0 1px rgba(0,0,0,.12),0 4px 12px rgba(0,0,0,.18)"><div class="content"><div class="headerbar"><span class="btn split"><i data-i="plus"></i><i data-i="down" class="arrow"></i></span><div class="center"><div class="entry" style="width:190px"><i data-i="search"></i><span class="placeholder">Search</span></div></div><span class="btn"><i data-i="sort"></i></span></div><div class="body"><div class="status compact"><i data-i="warning"></i><h2>Couldn't Load This Place</h2><p>The library did not answer</p><span class="btn pill raised" style="height:38px;padding:0 22px;margin-top:8px">Try Again</span></div></div></div></div>
+<div class="win" style="width:392px;height:290px;overflow:hidden;box-shadow:0 0 0 1px rgba(0,0,0,.12),0 4px 12px rgba(0,0,0,.18)"><div class="content"><div class="headerbar"><span class="btn split"><i data-i="plus"></i><i data-i="down" class="arrow"></i></span><div class="center"><div class="entry" style="width:190px"><i data-i="search"></i><span class="placeholder">Search</span></div></div><span class="btn"><i data-i="sort"></i></span></div><div class="body"><div class="status compact"><i data-i="inbox"></i><h2>Nothing in the Inbox</h2><p>New items arrive here</p></div></div></div></div>
+<div class="win" style="width:392px;height:290px;overflow:hidden;box-shadow:0 0 0 1px rgba(0,0,0,.12),0 4px 12px rgba(0,0,0,.18)"><div class="content"><div class="headerbar"><span class="btn split"><i data-i="plus"></i><i data-i="down" class="arrow"></i></span><div class="center"><div class="entry" style="width:190px"><i data-i="search"></i><span class="placeholder">Search</span></div></div><span class="btn"><i data-i="sort"></i></span></div><div class="body"><div class="status compact"><i data-i="smart"></i><h2>Empty Collection</h2><p>Nothing matches this collection's search</p></div></div></div></div>
+<div class="win" style="width:392px;height:290px;overflow:hidden;box-shadow:0 0 0 1px rgba(0,0,0,.12),0 4px 12px rgba(0,0,0,.18)"><div class="content"><div class="headerbar"><span class="btn split"><i data-i="plus"></i><i data-i="down" class="arrow"></i></span><div class="center"><div class="entry" style="width:190px"><i data-i="search"></i><span class="placeholder">Search</span></div></div><span class="btn"><i data-i="sort"></i></span></div><div class="body"><div class="status compact"><i data-i="tag"></i><h2>No Items</h2><p>Nothing is tagged sketch yet</p></div></div></div></div>
+<div class="win" style="width:392px;height:290px;overflow:hidden;box-shadow:0 0 0 1px rgba(0,0,0,.12),0 4px 12px rgba(0,0,0,.18)"><div class="content"><div class="headerbar"><span class="btn split"><i data-i="plus"></i><i data-i="down" class="arrow"></i></span><div class="center"><div class="entry" style="width:190px"><i data-i="search"></i><span class="placeholder">Search</span></div></div><span class="btn"><i data-i="sort"></i></span></div><div class="body"><div class="status compact"><i data-i="tag"></i><h2>No Tags</h2><p>Tags appear here once items have them</p></div></div></div></div>
+<div class="win" style="width:392px;height:290px;overflow:hidden;box-shadow:0 0 0 1px rgba(0,0,0,.12),0 4px 12px rgba(0,0,0,.18)"><div class="content"><div class="headerbar"><div class="center"><div class="entry" style="width:190px"><i data-i="search"></i><span class="placeholder">Search</span></div></div><span class="btn"><i data-i="sort"></i></span></div><div class="body"><div class="status compact"><i data-i="image"></i><h2>Nothing Here Yet</h2><p>Nothing has been added to this library</p></div></div></div></div><b class="co" style="left:14px;top:2px">1</b><b class="co" style="left:432px;top:2px">2</b><b class="co" style="left:850px;top:2px">3</b><b class="co" style="left:14px;top:326px">4</b><b class="co" style="left:432px;top:326px">5</b><b class="co" style="left:850px;top:326px">6</b><b class="co" style="left:14px;top:650px">7</b><b class="co" style="left:432px;top:650px">8</b></div>
+</div>
+<ol class="notes">
+  <li>Counting the items of a place is taking more than a second. Until the count is known there is nothing to size a grid from, so a spinner stands alone.</li>
+  <li>The bundled server stopped while a grid was shown. The grid stays, a banner says what is happening, and the app starts the server again by itself. After the third failure the banner gains a Start Again button.</li>
+  <li>A place that could not be loaded, with the reason. Try Again is there when trying again can help.</li>
+  <li>An empty Inbox.</li>
+  <li>A smart collection whose search matches nothing.</li>
+  <li>A tag that no item carries.</li>
+  <li>The top level of Tags in a library with no tags.</li>
+  <li>An empty library for a role that cannot add: no add button, and no invitation to add.</li>
+</ol>
+</body>
+</html>

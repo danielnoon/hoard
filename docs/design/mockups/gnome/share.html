@@ -24,7 +24,7 @@
   <li>On: the server opens its network listener. Turning it off closes the listener at once, without asking; paired devices stay paired and work again when it is back on.</li>
   <li>Where the library can be reached, with a Copy button. One row for each address the <code>pairing</code> slice decides to offer.</li>
   <li>A code for one new device of the same user, as a QR code 190 px across. The phone shows who and what it is pairing with before the code is spent.</li>
-  <li>How long the code lasts, counted down by the minute. Copy Link gives the same code as a link, with a toast, “Link copied”. New Code throws this one away. A code that runs out is replaced by itself.</li>
+  <li>How long the code lasts, counted down by the minute. Copy Link gives the same code as a link, with a toast, “Link copied to clipboard”. New Code throws this one away. A code that runs out is replaced by itself.</li>
   <li>When a device has used the code, a toast in the dialog names it and a new code takes the old one's place, so several devices can be added one after another. The list of devices is M3's.</li>
   <li>If the listener cannot be opened the switch goes back to off and a row under it says why, until the switch is tried again or the dialog is closed.</li>
 </ol>

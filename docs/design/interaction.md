@@ -76,7 +76,8 @@ view-models and in both apps.
   query, not text inside it.
 - The grid follows the query as it is typed (GNOME) or when it is submitted (Android).
   While a query is incomplete or wrong, the last good result stays on screen, and the
-  mistake is marked in the entry with its reason beneath. Nothing pops up. An unfinished
+  mistake is marked in the entry with its reason close by, where each app's design
+  puts it. Nothing pops up. An unfinished
   query (a quote not closed, a key with no value yet) is waited for, not complained
   about.
 - Suggestions complete the word at the cursor: tags by name or alias, and field names
@@ -134,7 +135,7 @@ The same rules in both apps; the pictures are
   items get in), an empty place, a search with no matches (inside a place, with a
   button that widens it to everywhere).
 - **The library cannot be reached:** with nothing on screen yet, a full page says so
-  with one button to try again. With a grid already shown, the grid stays and a banner
+  with a button to try again. With a grid already shown, the grid stays and a banner
   sits across its top until the connection is back; the app keeps trying by itself.
 - **A file the device cannot show** says which format and offers the original to
   another app. A file that failed to load offers one retry. Previous and next keep
@@ -164,18 +165,18 @@ M2 is detailed below; the rest is the starting point of M3's and M4's design sli
 | Reshaping | Combining items into one, splitting one, attaching a file, adding a version | From a selection and from details: M3 | M4 |
 | Triage | Emptying the Inbox | M3 | M4 |
 | Trash | Restoring; emptying (admin) | M3 | M4 |
-| Collections | Creating, nesting and ordering collections; filing items into them; editing a smart collection | New Collection: M2. Renaming, nesting, ordering, deleting, drag and drop, smart collections: M3 ([below](#collections-and-the-tag-manager-m3-coarse)) | M4 |
-| Tag manager | Adding, renaming, aliasing, moving, merging and deleting tags, with no items in the way | A screen from the main menu: M3 ([below](#collections-and-the-tag-manager-m3-coarse)) | From the account sheet: M4 |
+| Collections | Creating, nesting and ordering collections; filing items into them; editing a smart collection | New Collection, at the top level or inside another: M2. Renaming, moving, ordering, deleting, drag and drop, smart collections: M3 ([below](#collections-and-the-tag-manager)) | M4 |
+| Tag manager | Adding, renaming, aliasing, moving, merging and deleting tags, with no items in the way | A screen from the main menu: M3 ([below](#collections-and-the-tag-manager)) | From the account sheet: M4 |
 | Slideshow | Playing a collection, a search or a selection | M3 | M4 |
 | Sharing | Opening the library to the network; adding a device | A switch and a code: M2. Invites: M3 | Add a Device: M4 |
 | Libraries | Pairing with more than one library and switching | M3 | The account sheet: M2 |
 | Library settings | Users and roles, invites, devices, who may see sensitive items, custom fields, export, import, wtag import | M3 | What an admin needs away from the desk: M4 |
 | App settings | This device: background running and start at login (GNOME); the device's name and forgetting a library (Android); showing sensitive items here | Preferences: M2 (sensitive M3) | Settings: M2 (sensitive M4) |
 
-### Collections and the tag manager (M3, coarse)
+### Collections and the tag manager
 
-Asked for by the owner on 2026-12-08, so that M2's shell leaves room for them. M3's
-design slice details both.
+Coarse, except for making a collection: M2's shell leaves room for the rest, and M3's
+design slice details it.
 
 **Making a collection** is in the GNOME app from M2, so that M2 has collections to
 show ([decision 0029](../decisions/0029-gnome-design-changes-three-points.md),
@@ -319,7 +320,8 @@ Copy, Open the original in another app, Fullscreen.
 | Volume | Up, Down; M mutes |
 
 - Header and controls fade while the pointer rests and return when it moves; while a
-  video plays the pointer hides too.
+  video plays the pointer hides too
+  ([gnome-screens.md](gnome-screens.md#controls-over-the-media)).
 - **Video** ([gnome/viewer-video](mockups/gnome/viewer-video.png)): play, seek, volume,
   then subtitles when the item has any, speed, audio track, fullscreen. It stops at
   its end unless Repeat is on.
@@ -356,7 +358,8 @@ Inbox is for.
   collections (6) for all of them. A tag named there that does not exist yet is made
   with the add (5). Adding several files as the pages of one item joins the dialog in
   M3, with the viewer that can page through them.
-- **New Collection** is in the add menu too (5).
+- **New Collection** is in the add menu too
+  ([gnome/add-menu](mockups/gnome/add-menu.png) (5)).
 - **Progress** ([gnome/add-progress](mockups/gnome/add-progress.png)): one line at the
   foot of the sidebar for everything being added (1). A click opens the list, a row a
   file, with Cancel All (2). The line goes away when everything finished without

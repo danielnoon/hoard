@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: the gathered files, a failure in a narrow window, and a stopped library in Preferences</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.line { display: flex; align-items: center; height: 44px; gap: 8px; white-space: nowrap; }
+.dim { color: var(--dim); }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--window-bg); border-radius: 15px 15px 0 0; box-shadow: 0 0 0 1px var(--border), 0 -6px 22px rgba(0,0,0,.25); display: flex; flex-direction: column; }
+.sheet::before { content: ""; position: absolute; left: 50%; top: 6px; width: 36px; height: 4px; margin-left: -18px; border-radius: 99px; background: var(--fill-hover); }
+.shade { position: absolute; inset: 0; background: rgba(0,0,0,.32); }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="56">
+<div class="stage">
+<div class="mock" style="display:flex;gap:26px;padding:6px;overflow:visible;align-items:flex-start"><div class="panel"><p class="cap">Add with Options: what has been gathered</p><div class="win sm" style="width:460px;flex-direction:column"><div class="headerbar"><span class="btn"><i data-i="left"></i></span><span class="title">Files to Add</span><span class="btn" style="visibility:hidden"></span></div><div class="dbody" style="padding:6px 20px 20px"><div class="boxed"><div class="arow" style="min-height:44px;padding:6px 10px"><div class="tile" style="width:30px;border-radius:6px;flex:none"><div class="ph" style="--h:327;width:100%;height:100%"></div></div><span class="t" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">hands-ref-07.png<small>2.4 MB</small></span><span class="btn" style="height:28px;min-width:28px;padding:0"><i data-i="close" style="width:12px;height:12px"></i></span></div><div class="arow" style="min-height:44px;padding:6px 10px"><div class="tile" style="width:30px;border-radius:6px;flex:none"><div class="ph" style="--h:168;width:100%;height:100%"></div></div><span class="t" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">timelapse-inking.mp4<small>131 MB</small></span><span class="btn" style="height:28px;min-width:28px;padding:0"><i data-i="close" style="width:12px;height:12px"></i></span></div><div class="arow" style="min-height:44px;padding:6px 10px"><span style="width:30px;height:30px;display:grid;place-items:center;flex:none"><i data-i="collection"></i></span><span class="t" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Gesture Studies<small>Folder, 31 files</small></span><span class="btn" style="height:28px;min-width:28px;padding:0"><i data-i="close" style="width:12px;height:12px"></i></span></div><div class="arow" style="min-height:44px;padding:6px 10px"><div class="tile" style="width:30px;border-radius:6px;flex:none"><div class="ph" style="--h:322;width:100%;height:100%"></div></div><span class="t" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">hands-ref-11.png<small>1.9 MB</small></span><span class="btn" style="height:28px;min-width:28px;padding:0"><i data-i="close" style="width:12px;height:12px"></i></span></div><div class="arow" style="min-height:44px;padding:6px 10px"><div class="tile" style="width:30px;border-radius:6px;flex:none"><div class="ph" style="--h:40;width:100%;height:100%"></div></div><span class="t" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">figure-quick-03.jpg<small>860 kB</small></span><span class="btn" style="height:28px;min-width:28px;padding:0"><i data-i="close" style="width:12px;height:12px"></i></span></div></div></div></div></div><div class="panel" style="gap:0"><p class="cap">Narrow window, after two files failed</p><div class="win sm" style="width:400px;height:230px"><div class="content"><div class="headerbar"><span class="btn"><i data-i="sidebar"></i></span><span class="btn split"><i data-i="plus"></i><i data-i="down" class="arrow"></i></span><span class="btn"><i data-i="warning" style="color:#c64600"></i></span><span class="title">All</span><span class="btn"><i data-i="search"></i></span><span class="btn"><i data-i="sort"></i></span><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="body" style="padding:12px"><div class="grid" style="--cols:3;--gap:12px" data-tiles="3" data-seed="7"></div></div></div></div><p class="cap" style="margin-top:26px">Preferences, the library stopped</p><div class="win sm" style="width:440px;flex-direction:column;background:var(--window-bg)"><div class="dbody" style="padding:16px 24px 20px"><div class="group"><h5>Library</h5><div class="boxed"><div class="arow prop"><span class="t"><small>Status</small><b>Stopped</b></span><span class="btn raised text" style="height:30px;font-weight:400">Start Again</span></div><div class="arow prop"><span class="t"><small>Location</small><b style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block">~/.var/app/dev.beaw.Hoard/data/library</b></span><span class="btn"><i data-i="copy"></i></span></div></div></div></div></div></div><b class="co" style="left:440px;top:96px">1</b><b class="co" style="left:610px;top:20px">2</b><b class="co" style="left:900px;top:356px">3</b></div>
+</div>
+<ol class="notes">
+  <li>A click on the row of gathered files in Add with Options shows them as a list on a second page of the dialog. Each can be taken out again; a folder is one row. Back returns to the options.</li>
+  <li>Under 700 px the upload button shows a warning mark in place of its ring while a failure has not been looked at. A click opens the list.</li>
+  <li>Preferences when the bundled server has stopped and was not started again by itself: the status row offers Start Again.</li>
+</ol>
+</body>
+</html>

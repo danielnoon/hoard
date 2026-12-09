@@ -32,7 +32,7 @@ The owner chose, on 2026-12-08:
 - Add with Options opens its dialog first. The dialog gathers files and folders itself,
   through the system's choosers, a drop or a paste, and then takes the options.
 - New Collection is in GNOME's M2: a dialog for the name, from the add menu and from a
-  plus on the sidebar's Collections heading. Renaming, nesting, ordering, deleting,
+  plus on the sidebar's Collections heading. Renaming, moving, ordering, deleting,
   drag and drop and smart collections stay in M3.
 
 ## Consequences

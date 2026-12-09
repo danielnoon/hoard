@@ -1083,6 +1083,208 @@ pub struct ApiError {
     /// A description in English for developers and logs. Never shown to users, and not
     /// stable.
     pub message: String,
+    /// For `invalid_query`, every mistake in the query, in order of position; left out
+    /// otherwise.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mistakes: Vec<QueryMistake>,
+}
+
+/// A mistake in a query, and where it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct QueryMistake {
+    /// Where it starts: a byte offset into the query's UTF-8 text.
+    pub start: u32,
+    /// Where it ends, a byte offset; equal to `start` where something missing was
+    /// expected.
+    pub end: u32,
+    pub reason: MistakeReason,
+    /// The query is unfinished here rather than wrong: typing on at its end could clear
+    /// the mistake. An app waits on an unfinished mistake and marks a wrong one. Only a
+    /// syntax error is ever unfinished.
+    pub unfinished: bool,
+}
+
+/// Why part of a query is a mistake. Typed codes only: what the user is shown is in the
+/// strings catalog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MistakeReason {
+    /// A `"` with no closing quote.
+    UnterminatedString,
+    /// No operand after `-`, on either side of `or`, or inside `()`.
+    MissingOperand,
+    /// `:value` with no key.
+    MissingKey,
+    /// `key:` or `key:>` with no value.
+    MissingValue,
+    /// A `(` with no `)`.
+    UnclosedGroup,
+    /// A `)` with no `(`.
+    UnexpectedCloseParen,
+    /// Groups and negations nest too deep.
+    TooDeep,
+    /// No field has the key, and it is no keyword.
+    UnknownKey,
+    /// No tag has the name or alias.
+    NoSuchTag,
+    /// No collection has the path an `in:` names.
+    NoSuchCollection,
+    /// An `in:` names a smart collection.
+    SmartCollection,
+    /// No user has the name.
+    NoSuchUser,
+    /// The field has no choice of the name.
+    NoSuchChoice,
+    /// The value does not read for the key's type, or is not one of its words.
+    NotAValue,
+    /// A comparison or a range on a key with no order, or a comparison with a range or
+    /// list.
+    OperatorNotAllowed,
+    /// A list where the key takes one value (`text:`).
+    ListNotAllowed,
+    /// An empty value where the key needs one (`text:""`, `is:""`, `in:""`).
+    EmptyNotAllowed,
+    /// A reason this build does not know; a newer server sent it. Never sent by a
+    /// server.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// Where a search looks: the whole library, the Inbox, or a tag or regular collection and
+/// everything beneath it. Written `all`, `inbox`, `tag:{id}` or `collection:{id}`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub enum SearchScope {
+    /// Every item not in the Trash.
+    #[default]
+    All,
+    /// The Inbox.
+    Inbox,
+    /// The items carrying the tag or any tag beneath it.
+    Tag(TagId),
+    /// The items in the regular collection or any collection beneath it.
+    Collection(CollectionId),
+}
+
+impl fmt::Display for SearchScope {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SearchScope::All => f.write_str("all"),
+            SearchScope::Inbox => f.write_str("inbox"),
+            SearchScope::Tag(tag) => write!(f, "tag:{tag}"),
+            SearchScope::Collection(collection) => write!(f, "collection:{collection}"),
+        }
+    }
+}
+
+impl FromStr for SearchScope {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<SearchScope, String> {
+        let id = |digits: &str| {
+            (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+                .then(|| digits.parse::<i64>().ok())
+                .flatten()
+        };
+        let scope = match text.split_once(':') {
+            None if text == "all" => Some(SearchScope::All),
+            None if text == "inbox" => Some(SearchScope::Inbox),
+            Some(("tag", digits)) => id(digits).map(|id| SearchScope::Tag(TagId(id))),
+            Some(("collection", digits)) => {
+                id(digits).map(|id| SearchScope::Collection(CollectionId(id)))
+            }
+            _ => None,
+        };
+        scope.ok_or_else(|| {
+            format!("{text:?} is no scope: all, inbox, tag:{{id}} or collection:{{id}}")
+        })
+    }
+}
+
+impl TryFrom<String> for SearchScope {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<SearchScope, String> {
+        text.parse()
+    }
+}
+
+impl From<SearchScope> for String {
+    fn from(scope: SearchScope) -> String {
+        scope.to_string()
+    }
+}
+
+impl utoipa::PartialSchema for SearchScope {
+    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
+        use utoipa::openapi::schema::{ObjectBuilder, SchemaType, Type};
+        ObjectBuilder::new()
+            .schema_type(SchemaType::Type(Type::String))
+            .pattern(Some("^(all|inbox|tag:[0-9]+|collection:[0-9]+)$"))
+            .description(Some(
+                "Where a search looks: `all`, the whole library; `inbox`; `tag:{id}`, the \
+                 items carrying the tag or any tag beneath it; `collection:{id}`, the items \
+                 in the regular collection or any collection beneath it.",
+            ))
+            .into()
+    }
+}
+
+impl ToSchema for SearchScope {}
+
+/// What `GET /api/search` asks for, in the query string.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema, IntoParams)]
+#[serde(deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub struct SearchQuery {
+    /// The query, at most 4096 bytes. Empty, the default, matches every item in the
+    /// scope.
+    #[serde(default)]
+    pub q: String,
+    /// Where to look; `all` when left out.
+    #[serde(default)]
+    pub scope: SearchScope,
+    /// The client's offset from UTC in minutes, −1080 to 1080, in which dates in the
+    /// query are read. Defaults to 0, UTC.
+    #[serde(default)]
+    pub utc_offset: i32,
+    /// `added_newest` (the default) or `added_oldest`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<Order>,
+    /// How many items to skip from the start of the order. Defaults to 0.
+    #[serde(default)]
+    pub offset: u32,
+    /// How many items to return, 1 to 500. Defaults to 100.
+    #[serde(default = "default_limit")]
+    pub limit: u32,
+    /// The `until` of an earlier range of the same search, which leaves out the items
+    /// added after it. Leave it out on the first range and on a reload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<i64>,
+}
+
+/// What a request for a range of a collection's items asks for, in the query string.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema, IntoParams)]
+#[serde(deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub struct CollectionItemsQuery {
+    /// How many items to skip from the start of the order. Defaults to 0.
+    #[serde(default)]
+    pub offset: u32,
+    /// How many items to return, 1 to 500. Defaults to 100.
+    #[serde(default = "default_limit")]
+    pub limit: u32,
+    /// The order; the collection's default (its first of `orders`) when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<Order>,
+    /// The `until` of an earlier range of the same grid, which leaves out the items that
+    /// arrived after it. Leave it out on the first range and on a reload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<i64>,
+    /// For a smart collection, the client's offset from UTC in minutes, −1080 to 1080, in
+    /// which dates in its query are read. Defaults to 0, UTC.
+    #[serde(default)]
+    pub utc_offset: i32,
 }
 
 /// Something the server tells a client over its event stream, `GET /api/events`: the
@@ -1209,6 +1411,8 @@ pub enum ErrorCode {
     UnsupportedMediaType,
     /// The request does not name a tus version the server speaks.
     UnsupportedVersion,
+    /// The query has mistakes, which the error's `mistakes` list.
+    InvalidQuery,
     /// A code this build does not know; a newer server sent it. Never sent by a server,
     /// and left out of the OpenAPI document.
     #[serde(other, skip_serializing)]
@@ -1270,11 +1474,75 @@ mod tests {
         let error = ApiError {
             code: ErrorCode::MethodNotAllowed,
             message: "no".to_owned(),
+            mistakes: vec![],
         };
         assert_eq!(
             serde_json::to_value(&error).unwrap(),
             json!({"code": "method_not_allowed", "message": "no"})
         );
+    }
+
+    #[test]
+    fn an_error_carries_mistakes_only_when_it_has_some() {
+        let error = ApiError {
+            code: ErrorCode::InvalidQuery,
+            message: "the query has mistakes".to_owned(),
+            mistakes: vec![QueryMistake {
+                start: 4,
+                end: 9,
+                reason: MistakeReason::NoSuchTag,
+                unfinished: false,
+            }],
+        };
+        let json = json!({
+            "code": "invalid_query",
+            "message": "the query has mistakes",
+            "mistakes": [{"start": 4, "end": 9, "reason": "no_such_tag", "unfinished": false}],
+        });
+        assert_eq!(serde_json::to_value(&error).unwrap(), json);
+        assert_eq!(serde_json::from_value::<ApiError>(json).unwrap(), error);
+        let plain: ApiError =
+            serde_json::from_value(json!({"code": "not_found", "message": "gone"})).unwrap();
+        assert!(plain.mistakes.is_empty());
+        let reason: MistakeReason = serde_json::from_value(json!("too_vague")).unwrap();
+        assert_eq!(reason, MistakeReason::Unknown);
+        assert!(serde_json::to_string(&MistakeReason::Unknown).is_err());
+    }
+
+    #[test]
+    fn a_search_scope_is_written_as_a_string() {
+        for (scope, text) in [
+            (SearchScope::All, "all"),
+            (SearchScope::Inbox, "inbox"),
+            (SearchScope::Tag(TagId(7)), "tag:7"),
+            (SearchScope::Collection(CollectionId(12)), "collection:12"),
+        ] {
+            assert_eq!(serde_json::to_value(scope).unwrap(), json!(text));
+            assert_eq!(
+                serde_json::from_value::<SearchScope>(json!(text)).unwrap(),
+                scope
+            );
+        }
+        for bad in ["", "trash", "tag:", "tag:x", "collection:-", "tag:1:2", "All"] {
+            assert!(
+                serde_json::from_value::<SearchScope>(json!(bad)).is_err(),
+                "{bad}"
+            );
+        }
+        let query: SearchQuery = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(
+            query,
+            SearchQuery {
+                q: String::new(),
+                scope: SearchScope::All,
+                utc_offset: 0,
+                order: None,
+                offset: 0,
+                limit: 100,
+                until: None,
+            }
+        );
+        assert!(serde_json::from_value::<SearchQuery>(json!({"sort": "x"})).is_err());
     }
 
     #[test]

@@ -183,7 +183,10 @@ The orchestrator's, approved by the owner with this plan:
 ## State
 
 Approved by the owner, 2026-12-09, with the orchestrator's choices above as written.
+Step 1 done: `hoard-api` has `ErrorCode::InvalidQuery`, `ApiError::mistakes`,
+`QueryMistake`, `MistakeReason`, `SearchScope`, `SearchQuery` and
+`CollectionItemsQuery` (the smart collection's `utc_offset`); `ApiFailure::invalid_query`.
 
 ## Next step
 
-The implementer starts at plan step 1.
+Step 2: migration `0011-search.sql` and the fold function.

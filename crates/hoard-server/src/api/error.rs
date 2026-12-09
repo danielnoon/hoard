@@ -3,7 +3,7 @@
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use hoard_api::{ApiError, ErrorCode};
+use hoard_api::{ApiError, ErrorCode, QueryMistake};
 
 /// A failed request. A handler returns `Result<_, ApiFailure>`; the response is the
 /// status for its code and an [`ApiError`] body.
@@ -11,6 +11,7 @@ use hoard_api::{ApiError, ErrorCode};
 pub struct ApiFailure {
     code: ErrorCode,
     message: String,
+    mistakes: Vec<QueryMistake>,
 }
 
 impl ApiFailure {
@@ -26,6 +27,16 @@ impl ApiFailure {
         ApiFailure {
             code,
             message: message.into(),
+            mistakes: Vec::new(),
+        }
+    }
+
+    /// `invalid_query`, carrying the query's mistakes in order of position.
+    pub fn invalid_query(mistakes: Vec<QueryMistake>) -> ApiFailure {
+        ApiFailure {
+            code: ErrorCode::InvalidQuery,
+            message: "the query has mistakes".into(),
+            mistakes,
         }
     }
 
@@ -36,7 +47,7 @@ impl ApiFailure {
             ErrorCode::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             ErrorCode::Unauthenticated => StatusCode::UNAUTHORIZED,
             ErrorCode::Forbidden => StatusCode::FORBIDDEN,
-            ErrorCode::InvalidRequest => StatusCode::BAD_REQUEST,
+            ErrorCode::InvalidRequest | ErrorCode::InvalidQuery => StatusCode::BAD_REQUEST,
             ErrorCode::NameTaken
             | ErrorCode::Permanent
             | ErrorCode::PortInUse
@@ -86,6 +97,7 @@ impl IntoResponse for ApiFailure {
         let body = ApiError {
             code: self.code,
             message: self.message,
+            mistakes: self.mistakes,
         };
         let mut response = (status, Json(body)).into_response();
         if status == StatusCode::UNAUTHORIZED {
@@ -128,6 +140,7 @@ mod tests {
             (ErrorCode::Unauthenticated, StatusCode::UNAUTHORIZED),
             (ErrorCode::Forbidden, StatusCode::FORBIDDEN),
             (ErrorCode::InvalidRequest, StatusCode::BAD_REQUEST),
+            (ErrorCode::InvalidQuery, StatusCode::BAD_REQUEST),
             (ErrorCode::NameTaken, StatusCode::CONFLICT),
             (ErrorCode::Permanent, StatusCode::CONFLICT),
             (ErrorCode::PortInUse, StatusCode::CONFLICT),
@@ -149,6 +162,24 @@ mod tests {
         ] {
             assert_eq!(ApiFailure::new(code, "").into_response().status(), status);
         }
+    }
+
+    #[tokio::test]
+    async fn an_invalid_query_carries_its_mistakes() {
+        let mistake = QueryMistake {
+            start: 0,
+            end: 3,
+            reason: hoard_api::MistakeReason::NoSuchTag,
+            unfinished: false,
+        };
+        let response = ApiFailure::invalid_query(vec![mistake]).into_response();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let body = body(response).await;
+        assert_eq!(body["code"], "invalid_query");
+        assert_eq!(
+            body["mistakes"],
+            serde_json::json!([{"start": 0, "end": 3, "reason": "no_such_tag", "unfinished": false}])
+        );
     }
 
     #[tokio::test]

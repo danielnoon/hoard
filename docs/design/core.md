@@ -187,13 +187,17 @@ libraries, and the view-models that follow hang off it. The exported surface so 
   was known, to be tried at the next (re)connection, `reset` or notice. When the active
   library changes (a switch, a forget, a pairing) the stream is dropped, the state
   starts over for the new library (its entry's names, the rest unknown, `Connecting`, or
-  `NoLibrary` with none) and a new stream opens; what an older library's request
-  answers later is dropped. The last listener to go closes the stream.
+  `NoLibrary` with none; a library with no token kept is `Ended { DeviceRevoked }` and
+  opens no stream) and a new stream opens; what an older library's request answers
+  later is dropped. An `Ended` stays so until the library changes, and the last
+  `unwatch` leaves the connection as it was. The last listener to go closes the stream.
   `make_collection(name, parent)` checks the name as the server does (trimmed; not
   empty; at most 128 characters; no control character; no `/`: `InvalidName` with a
   `NameProblem`, sent to no server) and makes a regular collection. It answers the
   `ShellCollection`, which a top-level one is already in the state, at the end; the
-  state then reads the top-level collections again. Failures are a
+  state then reads the top-level collections again, after the answer, and drops that
+  read, or a reload's, if another collection was made meanwhile or the active library
+  changed. Failures are a
   `MakeCollectionError`: `NoLibrary`, `InvalidName`, `NameTaken`, `ParentGone`,
   `NotAllowed`, `NoAnswer`, `Failed`. `last_shown()` and `keep_last_shown(place,
   position)` read and save, at once, the place and position last shown for the active
@@ -539,8 +543,8 @@ its changes and wakes one notifier task on the core's runtime, started when the 
 is made. The task reads the latest state and calls the listeners: always on a core
 thread, one call at a time, in order. The core coalesces: a listener may miss an
 intermediate state, but never sees an older one after a newer. A listener just added
-is told the current state through the same task. The shell's
-listener of the shell is `ShellListener`, with the same shape as `LibrariesListener`
+is told the current state through the same task. The listener
+of the shell is `ShellListener`, with the same shape as `LibrariesListener`
 (`on_change(state: ShellState)`); a Kotlin app wraps it as a Flow, conflating, since a
 view-model's state is sent when it changes:
 

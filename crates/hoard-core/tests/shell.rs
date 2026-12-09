@@ -10,7 +10,7 @@ use hoard_api::{
 use hoard_core::api::{ApiClient, ClientError, GridPlace};
 use hoard_core::libraries::{BUNDLED_ID, HoardCore, LibraryRole};
 use hoard_core::listener::ListenerError;
-use hoard_core::secrets::MemorySecretStore;
+use hoard_core::secrets::{MemorySecretStore, SecretStore};
 use hoard_core::shell::{
     Abilities, ConnectionEnd, LastShown, MakeCollectionError, NameProblem, Place, ShellCollection,
     ShellCollectionKind, ShellConnection, ShellError, ShellListener, ShellModel, ShellState,
@@ -527,7 +527,7 @@ async fn a_revoked_device_ends_with_its_reason() {
         owner.revoke_device(ada.id, device.id).await.unwrap();
     }
     let recorder = Arc::new(Recorder::default());
-    desktop.shell.watch(recorder.clone());
+    let id = desktop.shell.watch(recorder.clone());
     let state = recorder
         .until("the end", SOON, |s| {
             matches!(s.connection, ShellConnection::Ended { .. })
@@ -539,6 +539,37 @@ async fn a_revoked_device_ends_with_its_reason() {
             reason: ConnectionEnd::DeviceRevoked
         }
     );
+    // The last unwatch leaves an end as it is.
+    desktop.shell.unwatch(id);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(desktop.shell.state().connection, state.connection);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_library_with_no_token_kept_shows_an_end_however_often_it_is_watched() {
+    let harness = Harness::start().await;
+    let (desktop, id) = paired(&harness, "Ada", Role::Viewer).await;
+    let (dir, secrets) = (desktop.dir, desktop.secrets);
+    drop(desktop.shell);
+    drop(desktop.core);
+    secrets.remove(hoard_core::pairing::token_key(&id)).unwrap();
+    let core = core_in(&dir, &harness, &secrets, None).await;
+    let shell = core.shell();
+    let ended = ShellConnection::Ended {
+        reason: ConnectionEnd::DeviceRevoked,
+    };
+    let recorder = Arc::new(Recorder::default());
+    let first = shell.watch(recorder.clone());
+    recorder
+        .until("the end", SOON, |s| s.connection == ended)
+        .await;
+    let second = shell.watch(Arc::new(Recorder::default()));
+    shell.unwatch(first);
+    shell.unwatch(second);
+    shell.watch(Arc::new(Recorder::default()));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(shell.state().connection, ended);
     harness.stop().await;
 }
 

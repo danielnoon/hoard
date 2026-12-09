@@ -215,39 +215,5 @@ Orchestrator's check (finish-slice):
 
 ## Next step
 
-The implementer fixes the review's four defects in `crates/hoard-core/src/shell/mod.rs`,
-each with a test where one can show it, then runs `cargo xtask check`:
-
-1. **A library with no token shows `Connecting` for ever.** `start_over` sets `Ended {
-   DeviceRevoked }` when the active entry has no client, but `follow`'s
-   `else if active.is_some()` branch overwrites any connection but `NoLibrary` with
-   `Connecting` at the next wake (any `watch` or `unwatch`), and no session ever runs to
-   correct it. The same branch turns a real `Ended` from the stream into `Connecting` on
-   the last `unwatch`. Fix: when no session will run because there is no client, leave
-   `Ended { DeviceRevoked }`; an `Ended` connection stays `Ended` until the library
-   changes; on the last `unwatch` keep the other connection states as they are (only a
-   watch that will open a stream sets `Connecting`). Test: a paired library whose token
-   was removed from the secret store gives `Ended { DeviceRevoked }` to a listener that
-   watches after the core is made, and still after a second watch.
-2. **A reload in flight overwrites the list `make_collection` set.** `reload` reads the
-   collections last and sets them unconditionally; when `make_collection`'s POST
-   finishes while that read is in flight, the older snapshot lands after and drops the
-   new collection until the next (re)connection (collections are not announced, #75).
-   Fix: count the collection changes this model made (a counter in `Data`); a read of
-   the collections, `reload`'s or `make_collection`'s, notes the counter before it
-   starts and its result is dropped if the counter moved meanwhile.
-3. **`make_collection` waits for the whole re-read before answering**, which core.md
-   says comes after the answer. Fix: answer once the collection is made and in the
-   state; run the re-read of the top-level collections detached on the core's runtime
-   (guarded as in 2 and 4).
-4. **`make_collection`'s update can land in another library's state.** It reads the
-   generation and the active client under separate locks, and a switch A→B→A before the
-   follower runs leaves the generation unchanged. Fix: take the library's key (id and
-   device id) from the same `active()` read that gives the client, keep the key the
-   state is for in `Data`, and apply `make_collection`'s updates (the append and the
-   re-read) only while the state is for that same key.
-
-Then core.md, Bindings: say that a library with no token kept shows `Ended {
-DeviceRevoked }`, and that `make_collection` answers before the re-read; and in
-Listeners, fix the doubled phrase "The shell's listener of the shell is". Commit, update
-this State, and report.
+The orchestrator checks the review's four fixes (all made in `shell/mod.rs`; core.md
+brought to them) and closes the slice.

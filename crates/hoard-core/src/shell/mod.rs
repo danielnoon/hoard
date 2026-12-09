@@ -46,10 +46,16 @@ struct Data {
     view: ShellState,
     /// Counts the changes of `view`, from 1.
     version: u64,
-    /// Counts the times the state started over for a library, so that the answer to a
-    /// request made before is dropped.
-    generation: u64,
+    /// The library the state is for: its id and the device it is used as. An answer
+    /// made for another is dropped.
+    key: Option<Key>,
+    /// Counts the changes `make_collection` made to the collections, so that a read of
+    /// them that began before one is dropped.
+    collection_changes: u64,
 }
+
+/// A library and the device it is used as.
+type Key = (String, i64);
 
 struct Inner {
     core: Arc<Core>,
@@ -63,15 +69,7 @@ struct Inner {
 impl Inner {
     /// Changes the view; a change is announced.
     fn update(&self, change: impl FnOnce(&mut ShellState)) {
-        self.update_if(None, change);
-    }
-
-    /// As `update`, but only while the state has not started over since `generation`.
-    fn update_if(&self, generation: Option<u64>, change: impl FnOnce(&mut ShellState)) {
         let mut data = self.data.lock().expect("shell lock");
-        if generation.is_some_and(|generation| generation != data.generation) {
-            return;
-        }
         let before = data.view.clone();
         change(&mut data.view);
         if data.view != before {
@@ -85,8 +83,45 @@ impl Inner {
         self.data.lock().expect("shell lock").view.clone()
     }
 
-    fn generation(&self) -> u64 {
-        self.data.lock().expect("shell lock").generation
+    /// The collections' change count, for `set_collections`.
+    fn collection_changes(&self) -> u64 {
+        self.data.lock().expect("shell lock").collection_changes
+    }
+
+    /// Adds `made` to the end of the collections if the state is for `key`, and counts
+    /// the change; answers the count, or `None` if the state is for another library.
+    fn append_collection(&self, key: &Key, made: &ShellCollection) -> Option<u64> {
+        let mut data = self.data.lock().expect("shell lock");
+        if data.key.as_ref() != Some(key) {
+            return None;
+        }
+        data.collection_changes += 1;
+        if let Some(list) = &mut data.view.collections
+            && !list.iter().any(|c| c.id == made.id)
+        {
+            list.push(made.clone());
+            data.version += 1;
+            let changes = data.collection_changes;
+            drop(data);
+            self.wake.notify_one();
+            return Some(changes);
+        }
+        Some(data.collection_changes)
+    }
+
+    /// Sets the collections read, unless a change of them was made since `changes` was
+    /// noted, or the state is for another library than `key` (when given).
+    fn set_collections(&self, key: Option<&Key>, changes: u64, list: Vec<ShellCollection>) {
+        let mut data = self.data.lock().expect("shell lock");
+        if data.collection_changes != changes || key.is_some_and(|k| data.key.as_ref() != Some(k)) {
+            return;
+        }
+        if data.view.collections.as_ref() != Some(&list) {
+            data.view.collections = Some(list);
+            data.version += 1;
+            drop(data);
+            self.wake.notify_one();
+        }
     }
 
     /// Tells the listeners, one call at a time, for as long as the model lives.
@@ -113,7 +148,7 @@ impl Inner {
             };
         }
         let mut data = self.data.lock().expect("shell lock");
-        data.generation += 1;
+        data.key = active.map(|a| (a.id.clone(), a.device_id));
         if data.view != view {
             data.view = view;
             data.version += 1;
@@ -136,8 +171,9 @@ impl Inner {
             });
         }
         self.read_inbox(client).await;
+        let changes = self.collection_changes();
         if let Ok(collections) = top_level_collections(client).await {
-            self.update(|view| view.collections = Some(collections));
+            self.set_collections(None, changes, collections);
         }
     }
 
@@ -271,13 +307,6 @@ async fn follow(
         if library.as_ref() != Some(&key) {
             inner.start_over(active.as_ref());
             library = Some(key);
-        } else if active.is_some() {
-            // The stream was closed or is to be opened: the connection is to be read.
-            inner.update(|view| {
-                if view.connection != ShellConnection::NoLibrary {
-                    view.connection = ShellConnection::Connecting;
-                }
-            });
         }
         let client = active.and_then(|a| a.client).filter(|_| watched);
         let woke = {
@@ -336,7 +365,8 @@ impl ShellModel {
             data: Mutex::new(Data {
                 view,
                 version: 1,
-                generation: 0,
+                key: active.as_ref().map(|a| (a.id.clone(), a.device_id)),
+                collection_changes: 0,
             }),
             listeners: Listeners::default(),
             wake: Notify::new(),
@@ -397,12 +427,12 @@ impl ShellModel {
         self.inner
             .core
             .run(async move {
-                let generation = inner.generation();
-                let client = inner
+                let active = inner
                     .shared
                     .active()
-                    .and_then(|a| a.client)
                     .ok_or(MakeCollectionError::NoLibrary)?;
+                let key = (active.id, active.device_id);
+                let client = active.client.ok_or(MakeCollectionError::NoLibrary)?;
                 let made = client
                     .make_collection(NewCollection {
                         name,
@@ -415,18 +445,17 @@ impl ShellModel {
                     name: made.name,
                     kind: made.kind.into(),
                 };
-                if parent.is_none() {
-                    inner.update_if(Some(generation), |view| {
-                        if let Some(list) = &mut view.collections
-                            && !list.iter().any(|c| c.id == made.id)
-                        {
-                            list.push(made.clone());
+                if parent.is_none()
+                    && let Some(changes) = inner.append_collection(&key, &made)
+                {
+                    // The server's order and anything else that changed: read after
+                    // the answer, if the server answers.
+                    let reader = inner.clone();
+                    inner.core.spawn_detached(async move {
+                        if let Ok(list) = top_level_collections(&client).await {
+                            reader.set_collections(Some(&key), changes, list);
                         }
                     });
-                    // The server's order and anything else that changed, if it answers.
-                    if let Ok(list) = top_level_collections(&client).await {
-                        inner.update_if(Some(generation), |view| view.collections = Some(list));
-                    }
                 }
                 Ok::<_, MakeCollectionError>(made)
             })

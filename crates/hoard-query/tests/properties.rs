@@ -450,3 +450,62 @@ proptest! {
         check_every_cursor(&text);
     }
 }
+
+/// Text a user might type next: completions of `text` (close an open quote, add a term
+/// touching the end or after a space, close every group that may be open), and a few
+/// short additions. An unfinished error goes away with one of them; a wrong one stays,
+/// at the same place, whatever is typed.
+fn typed_on(text: &str) -> Vec<String> {
+    let parsed = parse(text);
+    let in_string = matches!(
+        parsed.tokens.last().map(|t| t.kind),
+        Some(TokenKind::String { terminated: false })
+    );
+    let close_string = if in_string { "x\"" } else { "" };
+    let close_groups = ")".repeat(text.matches('(').count());
+    let mut more: Vec<String> = ["t", " t"]
+        .iter()
+        .map(|term| format!("{close_string}{term}{close_groups}"))
+        .collect();
+    more.extend(["t", ")", "x\"", "t)", " t", "\")", ":t"].map(str::to_owned));
+    more
+}
+
+#[track_caller]
+fn check_unfinished(text: &str) {
+    let typed_on = typed_on(text);
+    for error in parse(text).errors {
+        let stays = |more: &String| {
+            parse(&format!("{text}{more}"))
+                .errors
+                .iter()
+                .any(|e| e.kind == error.kind && e.span == error.span)
+        };
+        if error.unfinished {
+            assert!(
+                !typed_on.iter().all(stays),
+                "{error:?} in {text:?} is marked unfinished, but typing on never clears it"
+            );
+        } else {
+            let cleared_by = typed_on.iter().find(|more| !stays(more));
+            assert!(
+                cleared_by.is_none(),
+                "{error:?} in {text:?} is marked wrong, but typing {cleared_by:?} clears it"
+            );
+        }
+    }
+}
+
+#[test]
+fn unfinished_errors_clear_by_typing_on_and_wrong_ones_do_not() {
+    for text in all_strings(4) {
+        check_unfinished(&text);
+    }
+}
+
+proptest! {
+    #[test]
+    fn unfinished_errors_in_grammar_text(text in grammar_text()) {
+        check_unfinished(&text);
+    }
+}

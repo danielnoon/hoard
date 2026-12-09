@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 7ec98bbc821ab336bbe219e57b58635a1f3ab288245b7a379e981d8eab89236d # shrinks to tree = Expr { span: Span { start: 0, end: 0 }, kind: Not(Expr { span: Span { start: 0, end: 0 }, kind: Or([Expr { span: Span { start: 0, end: 0 }, kind: Field { key: Some(Text { text: "a", span: Span { start: 0, end: 0 }, quoted: false }), op: Some(Gt), value: Some(Text { text: "=", span: Span { start: 0, end: 0 }, quoted: false }) } }, Expr { span: Span { start: 0, end: 0 }, kind: Tag(Text { text: "a", span: Span { start: 0, end: 0 }, quoted: false }) }]) }) }
+cc 82aa0133dfceabc1261d3cd531e092ce2aead2442150bde36a99bb4a0eefde36 # shrinks to text = "(("

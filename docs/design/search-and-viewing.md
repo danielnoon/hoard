@@ -93,6 +93,15 @@ otherwise. The errors are typed codes, and their copy is in the
 | Unexpected `)` | The `)`, which is skipped |
 | Nested too deep | The first `(` or `-` past the limit, reported once; those past it are treated as absent and their `)` consumed silently |
 
+Each error also says whether the query is **unfinished** there rather than wrong:
+whether typing on at the end of the text could clear it. An app waits on an unfinished
+error and marks a wrong one. An unterminated string and an unclosed group are always
+unfinished. A missing operand or value is unfinished at the very end of the text
+(`cat or`, `k:`), and so is a missing operand before an `or` that ends the text, since
+it may still become a word (`or` alone may be `orange` half-typed). Every other error is
+wrong: a missing key, an unexpected `)`, nesting too deep, and a missing operand or
+value with text after it (`or cat`, `k: v`).
+
 ### At the cursor
 
 What may be typed at a cursor depends only on the text before it. The answer is a set,

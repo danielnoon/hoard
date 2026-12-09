@@ -23,6 +23,12 @@ pub struct Parsed {
 pub struct SyntaxError {
     pub kind: SyntaxErrorKind,
     pub span: Span,
+    /// The query is unfinished here rather than wrong: typing on at the end of the text
+    /// could clear this error. An app waits on an unfinished error and marks a wrong
+    /// one. True for an unterminated string and an unclosed group; for a missing operand
+    /// or value at the very end of the text (`cat or`, `k:`); and for a missing operand
+    /// before an `or` that ends the text, which may still become a word (`or` alone).
+    pub unfinished: bool,
 }
 
 /// The kinds of syntax error. Typed codes only: what the user is shown is in the
@@ -116,7 +122,26 @@ impl Parser<'_> {
     }
 
     fn error(&mut self, kind: SyntaxErrorKind, span: Span) {
-        self.errors.push(SyntaxError { kind, span });
+        let unfinished = match kind {
+            SyntaxErrorKind::UnterminatedString | SyntaxErrorKind::UnclosedGroup => true,
+            SyntaxErrorKind::MissingValue => span.start == self.text.len(),
+            // At the end, or at the start of an `or` that ends the text and may still
+            // become a word (`or` → `orange`), which takes the error with it.
+            SyntaxErrorKind::MissingOperand => {
+                span.start == self.text.len()
+                    || self.tokens.last().is_some_and(|last| {
+                        last.kind == TokenKind::Or && last.span.start == span.start
+                    })
+            }
+            SyntaxErrorKind::MissingKey
+            | SyntaxErrorKind::UnexpectedCloseParen
+            | SyntaxErrorKind::TooDeep => false,
+        };
+        self.errors.push(SyntaxError {
+            kind,
+            span,
+            unfinished,
+        });
     }
 
     /// An operand that is not there. It was expected where the next token starts, or at
@@ -607,6 +632,59 @@ mod tests {
             errors(&mixed),
             [(TooDeep, MAX_DEPTH, MAX_DEPTH + 1)],
             "the extra group's `)` is consumed silently"
+        );
+    }
+
+    fn unfinished(text: &str) -> Vec<(SyntaxErrorKind, bool)> {
+        parse(text)
+            .errors
+            .into_iter()
+            .map(|e| (e.kind, e.unfinished))
+            .collect()
+    }
+
+    #[test]
+    fn errors_that_typing_on_could_clear_are_unfinished() {
+        assert_eq!(unfinished("\"red pa"), [(UnterminatedString, true)]);
+        assert_eq!(unfinished("(a b"), [(UnclosedGroup, true)]);
+        assert_eq!(unfinished("cat or"), [(MissingOperand, true)]);
+        assert_eq!(unfinished("cat or "), [(MissingOperand, true)]);
+        assert_eq!(unfinished("cat -"), [(MissingOperand, true)]);
+        assert_eq!(unfinished("k:"), [(MissingValue, true)]);
+        assert_eq!(unfinished("k:>="), [(MissingValue, true)]);
+        // `or` that ends the text may still become `orange`.
+        assert_eq!(
+            unfinished("or"),
+            [(MissingOperand, true), (MissingOperand, true)]
+        );
+        assert_eq!(
+            unfinished("- or"),
+            [(MissingOperand, true), (MissingOperand, true)]
+        );
+        assert_eq!(
+            unfinished("("),
+            [(UnclosedGroup, true), (MissingOperand, true)]
+        );
+    }
+
+    #[test]
+    fn errors_that_typing_on_cannot_clear_are_wrong() {
+        assert_eq!(unfinished("or cat"), [(MissingOperand, false)]);
+        assert_eq!(
+            unfinished("or "),
+            [(MissingOperand, false), (MissingOperand, true)]
+        );
+        assert_eq!(unfinished("(a or)"), [(MissingOperand, false)]);
+        assert_eq!(unfinished("k: v"), [(MissingValue, false)]);
+        assert_eq!(unfinished("k: "), [(MissingValue, false)]);
+        assert_eq!(unfinished(":x"), [(MissingKey, false)]);
+        assert_eq!(unfinished("a )"), [(UnexpectedCloseParen, false)]);
+        let deep = "(".repeat(MAX_DEPTH + 1);
+        assert!(unfinished(&deep).contains(&(TooDeep, false)));
+        // A wrong error and an unfinished one in the same text.
+        assert_eq!(
+            unfinished("or (a"),
+            [(MissingOperand, false), (UnclosedGroup, true)]
         );
     }
 

@@ -257,11 +257,27 @@ Finish-slice: 1 acceptance checks shown (13 integration and 24 unit tests pass; 
 orchestrator's own 1M run: 47 / 66 / 84 ms at offsets 0, 500 000 and the last range,
 against the implementer's 54 / 77 / 95); 2 `cargo xtask check` passes; 3 scope matches
 the plan (doc pointers in gnome.md, gnome-screens.md, interaction.md included); 4 docs
-compared; 5 review running on Opus. Found by the orchestrator, a defect: PATCH
+compared; 5 review done on Opus: two defects (below) go to the implementer; the doc edits outside the plan's list (gnome.md, gnome-screens.md) only re-point links to the settled question and are kept; suggestions filed as an issue. Found by the orchestrator, a defect: PATCH
 `{"sensitive": true, "trashed": true}` from an actor who does not see sensitive items is
 `not_found` as a whole, since `trash` no longer finds the item once it is sensitive.
 
 ## Next step
 
-Orchestrator: sort the review's findings and send the defects, this one included, to
-the implementer.
+Implementer, fix the two defects, then run `cargo xtask check`:
+
+1. **PATCH refuses a change to an item the caller sees.** `{"sensitive": true, "trashed": true}`
+   (or `"trashed": false`) from a caller who does not see sensitive items is
+   `not_found` as a whole, because `trash`/`restore` re-read the item through the filter
+   after `set_sensitive`. The rule: visibility is decided once, at the start of the
+   request (the `find` already there); once the item is found, every change in the body
+   applies, so apply them with the actor's user but `sees_sensitive: true`. Change the
+   test `a_change_that_fails_part_way_changes_nothing` and server.md's "Items" to this
+   rule, and keep a test that a request which does fail part way (find another real
+   failure, or drop that half if none is reachable over HTTP) changes nothing.
+2. **server.md's snapshot text says more than the snapshot holds.** The bound is
+   `sort value <= until`, so an item whose sort value is older than the snapshot can
+   still come into a place afterwards and shift positions: a restore from the Trash, an
+   item put back into the Inbox, an item un-marked sensitive (for one who does not see
+   them), and in the Trash two items trashed in one millisecond. Say exactly what it
+   holds still (items added, or trashed, after the snapshot) and name those cases as
+   what it does not; the event stream tells the client the grid may have changed.

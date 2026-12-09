@@ -693,3 +693,147 @@ async fn each_change_is_told_to_the_event_streams() {
         changed(&item, &["all", "inbox", "trash"])
     );
 }
+
+/// A PATCH whose body the test sends in pieces, over TCP as `paired`.
+struct Writing {
+    chunks: tokio::sync::mpsc::Sender<Bytes>,
+    reply: tokio::task::JoinHandle<Reply>,
+}
+
+struct Pieces(tokio::sync::mpsc::Receiver<Bytes>);
+
+impl hyper::body::Body for Pieces {
+    type Data = Bytes;
+    type Error = std::convert::Infallible;
+
+    fn poll_frame(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<hyper::body::Frame<Bytes>, Self::Error>>> {
+        self.0
+            .poll_recv(cx)
+            .map(|chunk| chunk.map(|chunk| Ok(hyper::body::Frame::data(chunk))))
+    }
+}
+
+async fn start_patch(server: &TestServer, paired: &Paired, id: &str, first: &[u8]) -> Writing {
+    let (chunks, receiver) = tokio::sync::mpsc::channel(8);
+    let request = Request::builder()
+        .method(Method::PATCH)
+        .uri(format!("/api/uploads/{id}"))
+        .header("host", "localhost")
+        .header("authorization", format!("Bearer {}", paired.token))
+        .header("tus-resumable", "1.0.0")
+        .header("upload-offset", "0")
+        .header("content-type", OFFSET_TYPE)
+        .body(Pieces(receiver))
+        .unwrap();
+    let stream = TcpStream::connect(("127.0.0.1", server.port()))
+        .await
+        .unwrap();
+    let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
+        .await
+        .unwrap();
+    tokio::spawn(connection);
+    let reply = tokio::spawn(async move {
+        let response = sender.send_request(request).await.unwrap();
+        let (status, headers) = (response.status().as_u16(), response.headers().clone());
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        Reply {
+            status,
+            headers,
+            body,
+        }
+    });
+    chunks.send(Bytes::copy_from_slice(first)).await.unwrap();
+    // Until the server has written them: the PATCH is running.
+    let file = server.upload_file(id);
+    for _ in 0..500 {
+        if std::fs::metadata(&file).unwrap().len() == first.len() as u64 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    Writing { chunks, reply }
+}
+
+impl Writing {
+    /// Sends the rest and answers the PATCH's reply.
+    async fn finish(self, rest: &[u8]) -> Reply {
+        self.chunks
+            .send(Bytes::copy_from_slice(rest))
+            .await
+            .unwrap();
+        drop(self.chunks);
+        self.reply.await.unwrap()
+    }
+}
+
+#[tokio::test]
+async fn a_refused_commit_does_not_stop_an_upload_being_written() {
+    let server = TestServer::sharing().await;
+    let owner = Client::owner(&server);
+    let ed = server.pair("Ed", Role::Editor).await;
+    let editor = Client::device(&server, &ed);
+
+    // Another user's upload, mid-PATCH.
+    let theirs = editor.begin(10, &[]).await;
+    let writing = start_patch(&server, &ed, &theirs, b"12345").await;
+    error(
+        &owner.commit(json!({"uploads": [theirs]})).await,
+        404,
+        "not_found",
+    );
+    let reply = writing.finish(b"67890").await;
+    assert_eq!(reply.status, 204, "{reply:?}");
+    assert_eq!(reply.header("upload-offset"), Some("10"));
+
+    // The caller's own, unfinished, mid-PATCH.
+    let mine = editor.begin(10, &[]).await;
+    let writing = start_patch(&server, &ed, &mine, b"12345").await;
+    error(
+        &editor.commit(json!({"uploads": [mine]})).await,
+        409,
+        "upload_incomplete",
+    );
+    let reply = writing.finish(b"67890").await;
+    assert_eq!(reply.status, 204, "{reply:?}");
+    assert_eq!(reply.header("upload-offset"), Some("10"));
+}
+
+#[tokio::test]
+async fn a_commit_whose_request_is_dropped_leaves_no_row_without_its_file() {
+    let server = TestServer::start().await;
+    let owner = Client::owner(&server);
+    let mut uploads = Vec::new();
+    for round in 0..20u32 {
+        let upload = owner
+            .upload(format!("dropped {round}").as_bytes(), &[])
+            .await;
+        let body = json!({"uploads": [upload]}).to_string();
+        let mut stream = UnixStream::connect(server.socket()).await.unwrap();
+        let text = format!(
+            "POST /api/items HTTP/1.1\r\nhost: localhost\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        tokio::io::AsyncWriteExt::write_all(&mut stream, text.as_bytes())
+            .await
+            .unwrap();
+        // The client goes away at a different moment each round.
+        for _ in 0..round {
+            tokio::task::yield_now().await;
+        }
+        drop(stream);
+        uploads.push(upload);
+    }
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    // Each upload was committed whole or not touched: its row and its file agree.
+    let mut committed = 0;
+    for upload in &uploads {
+        let row = owner.head(upload).await.status == 200;
+        let file = server.upload_file(upload).exists();
+        assert_eq!(row, file, "{upload}: row {row}, file {file}");
+        committed += i64::from(!row);
+    }
+    assert_eq!(count(&server, "items").await, committed);
+}

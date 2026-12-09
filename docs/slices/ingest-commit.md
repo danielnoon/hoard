@@ -219,4 +219,9 @@ finish-slice (orchestrator, 2026-12-09):
 
 ## Next step
 
-The implementer fixes D1, D2 and D3 above, updates server.md "The commit" to match, runs `cargo xtask check` and reports; the orchestrator then reruns the check and closes the slice.
+D1, D2 and D3 are fixed (commit's work from the claims on runs in a spawned task; a failing
+adopt also forgets its own row when the file moved; rows and offsets are read and refused
+before claiming, then again under the claims) and server.md "The commit" matches. Tests:
+`a_refused_commit_does_not_stop_an_upload_being_written` (D3),
+`a_commit_whose_request_is_dropped_leaves_no_row_without_its_file` (D1). D2 has no test.
+The orchestrator reruns the check and closes the slice.

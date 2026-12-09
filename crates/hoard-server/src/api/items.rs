@@ -224,16 +224,56 @@ pub async fn commit(
         ));
     }
 
-    // Claimed in one fixed order, so that two commits naming the same uploads cannot each
-    // wait for the other; held until the request ends.
-    let mut claims = Vec::new();
-    for id in sorted {
-        claims.push(state.uploads.claim(id).await);
-    }
+    // Refused before anything is claimed: taking a claim stops a request that is writing
+    // the upload, which a refusal must not do.
+    verify(&state, user, &ids).await?;
+    check_choices(&state, &request, may_create).await?;
 
-    // Every upload is the caller's, unexpired and whole before anything moves.
+    // From here the work runs in a task of its own, so that a request dropped meanwhile
+    // (its client gone, or the drain's deadline passed) still finishes, or forgets the
+    // uploads whose files it moved.
+    let task = tokio::spawn(run(
+        state,
+        By {
+            actor,
+            user,
+            device,
+            may_create,
+        },
+        ids,
+        request,
+    ));
+    match task.await {
+        Ok(result) => result.map(|done| {
+            let status = match done.committed.outcome {
+                CommitOutcome::Added => StatusCode::CREATED,
+                _ => StatusCode::OK,
+            };
+            (status, Json(done.committed))
+        }),
+        Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+        // Only a runtime that is shutting down cancels the task.
+        Err(_) => Err(crate::db::closed().into()),
+    }
+}
+
+/// Who commits.
+#[derive(Clone, Copy)]
+struct By {
+    actor: Actor,
+    user: i64,
+    device: i64,
+    may_create: bool,
+}
+
+/// Every upload is the caller's, unexpired and whole; the rows if so.
+async fn verify(
+    state: &AppState,
+    user: i64,
+    ids: &[UploadId],
+) -> Result<Vec<rows::Row>, ApiFailure> {
     let found = {
-        let ids = ids.clone();
+        let ids = ids.to_vec();
         state
             .database
             .read(move |connection| {
@@ -262,15 +302,46 @@ pub async fn commit(
         }
         rows_found.push(row);
     }
+    Ok(rows_found)
+}
 
-    // The tags and collections can be applied, before anything moves.
-    {
-        let (tags, collections) = (request.tags.clone(), request.collections.clone());
-        state
-            .database
-            .read(move |connection| ingest::check(connection, &tags, &collections, may_create))
-            .await?;
+/// The tags and collections can be applied.
+async fn check_choices(
+    state: &AppState,
+    request: &CommitRequest,
+    may_create: bool,
+) -> Result<(), ApiFailure> {
+    let (tags, collections) = (request.tags.clone(), request.collections.clone());
+    state
+        .database
+        .read(move |connection| ingest::check(connection, &tags, &collections, may_create))
+        .await?;
+    Ok(())
+}
+
+/// The commit from the claims on.
+async fn run(
+    state: AppState,
+    by: By,
+    ids: Vec<UploadId>,
+    request: CommitRequest,
+) -> Result<ingest::Done, ApiFailure> {
+    let By {
+        actor,
+        user,
+        device,
+        may_create,
+    } = by;
+    // Claimed in one fixed order, so that two commits naming the same uploads cannot each
+    // wait for the other; held until the work ends.
+    let mut sorted: Vec<&UploadId> = ids.iter().collect();
+    sorted.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+    let mut claims = Vec::new();
+    for id in sorted {
+        claims.push(state.uploads.claim(id).await);
     }
+    // Looked at again now that nothing is writing them.
+    let rows_found = verify(&state, user, &ids).await?;
 
     // The bytes are stored before the row that names them commits.
     let mut pages = Vec::new();
@@ -285,8 +356,12 @@ pub async fn commit(
             }),
             Err(error) => {
                 tracing::error!("an upload could not be moved into the blob store: {error}");
-                // The files of the uploads before this one are gone.
-                forget(&state, user, &ids[..pages.len()]).await;
+                // The files of the uploads before this one are gone, and this one's may be.
+                let mut gone = ids[..pages.len()].to_vec();
+                if !state.uploads.path(id).exists() {
+                    gone.push(id.clone());
+                }
+                forget(&state, user, &gone).await;
                 return Err(ApiFailure::new(
                     ErrorCode::Internal,
                     "the server failed; its log says why",
@@ -336,20 +411,11 @@ pub async fn commit(
         )
         .await;
     drop(claims);
-    match written {
-        Ok(done) => {
-            let status = match done.committed.outcome {
-                CommitOutcome::Added => StatusCode::CREATED,
-                _ => StatusCode::OK,
-            };
-            Ok((status, Json(done.committed)))
-        }
-        Err(error) => {
-            // Their files are in the store now, so the rows name nothing.
-            forget(&state, user, &ids).await;
-            Err(error.into())
-        }
+    if written.is_err() {
+        // Their files are in the store now, so the rows name nothing.
+        forget(&state, user, &ids).await;
     }
+    Ok(written?)
 }
 
 /// Deletes the rows of uploads whose files are gone.

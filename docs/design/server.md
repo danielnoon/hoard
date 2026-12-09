@@ -1100,16 +1100,23 @@ The steps, in this order:
 
 1. Parse the IDs (one that does not parse is `not_found`); refuse an empty list or a
    repeat.
-2. **Claim** every upload (`Uploads::claim`), in the order of their IDs, so that two
-   commits naming the same uploads cannot each wait for the other, and hold the claims to
-   the end. Then read each row and offset: none, or another user's, is `not_found`; past
-   its time `upload_expired`; an offset short of its length `upload_incomplete`.
-3. **Check** the tags and collections in one read (`ingest::check`): every tag ID exists,
-   a name no tag has needs `create_tags_and_collections` (`forbidden`), every collection
-   exists and is regular (`invalid_request`). A refusal in steps 1 to 3 leaves every
-   upload as it was.
+2. **Look before claiming.** Read each upload's row and offset: none, or another user's,
+   is `not_found`; past its time `upload_expired`; an offset short of its length
+   `upload_incomplete`. Then **check** the tags and collections in one read
+   (`ingest::check`): every tag ID exists, a name no tag has needs
+   `create_tags_and_collections` (`forbidden`), every collection exists and is regular
+   (`invalid_request`). A refusal in steps 1 and 2 takes no claim, so it leaves every
+   upload as it was, one being written by a PATCH included.
+3. From here the work runs in a task of its own, so that a request dropped meanwhile
+   (its client gone, or the drain's deadline passed) still finishes, or forgets what it
+   moved, as an upload's PATCH does. **Claim** every upload (`Uploads::claim`), in the
+   order of their IDs, so that two commits naming the same uploads cannot each wait for
+   the other, and hold the claims to the end. Read the rows and offsets again, now that
+   nothing is writing them, and refuse as in step 2.
 4. **Adopt** each upload's file into the blob store (`BlobStore::adopt`), in order. From
-   here the files are gone from `uploads/`.
+   here the files are gone from `uploads/`. If an adopt fails, the rows of the uploads
+   adopted before it are deleted, and the failing upload's too when its file is no longer
+   in `uploads/` (the move can fail after the rename); `internal` is answered.
 5. **One write** (`ingest::commit`, through `write_and_publish`): look for a match when
    there is one page; `hidden` ends it; a match is restored if trashed and given the tags
    and collections; otherwise `items::create`, the tags and collections, and

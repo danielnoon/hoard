@@ -5,7 +5,7 @@
   server), [dependencies.md](../design/dependencies.md) (Hash)
 - Model: medium, as the roadmap proposes; the hardest decision is the filesystem
   sequence that makes a write atomic, durable and safe when two writers store the same
-  bytes at once. Run on: Opus 5.5
+  bytes at once. Run on: Opus 5.5 (planning), Sonnet 5.5 (implementation, the owner's choice)
 
 ## Goal
 
@@ -101,8 +101,8 @@ Owner's choices, 2026-12-08, each written into server.md or dependencies.md in s
 
 ## State
 
-Slice file written; plan not yet approved.
+Plan approved by the owner on 2026-12-08, with implementation on Sonnet 5.5. Implementation starting.
 
 ## Next step
 
-Owner approves the plan; then step 1.
+Step 1 of the plan.

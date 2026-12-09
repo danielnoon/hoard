@@ -85,6 +85,11 @@ Built-in fields are typed, extracted where possible, and editable where it makes
 User-defined fields are typed and defined by an admin. Any field can be searched, sorted
 and filtered by range.
 
+A field's key is how a query names it, and the query language never quotes a key: a key
+is not empty, does not start with `-`, and holds no whitespace, `(`, `)`, `"` or `:`.
+`hoard_query::is_valid_key` is that rule, and defining a field refuses any other key
+([search-and-viewing.md](search-and-viewing.md#canonical-text)).
+
 **Proposed built-in fields:** title, description, source URL, rating, content date
 (extracted from the file or set by hand), added date, added by, changed date, changed
 by, kind, media type, size, width, height, duration, page count.

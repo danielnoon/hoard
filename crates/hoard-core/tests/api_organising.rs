@@ -68,6 +68,16 @@ async fn tags_are_made_listed_changed_and_deleted() {
     assert_eq!(top.tags[0].id, animals.id);
     let children = client.tags(tags_query(Some(animals.id))).await.unwrap();
     assert_eq!(children.tags[0].name, "Cats");
+    let found = client
+        .tag_suggestions(hoard_api::TagSuggestionsQuery {
+            text: "ca".into(),
+            limit: 8,
+        })
+        .await
+        .unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].id, cats.id);
+    assert_eq!(found[0].parent.as_ref().map(|p| p.id), Some(animals.id));
 
     let changed = client
         .change_tag(

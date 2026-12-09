@@ -169,8 +169,8 @@ mistakes coming from the search `vm-library` runs.
 
 ## State
 
-Approved by the owner, 2026-12-09. Step 1 (server endpoint, tests, openapi.json) done.
+Approved by the owner, 2026-12-09. Steps 1 to 3 done (server endpoint; client call and hoard-dev command; hoard_core::query and its tests).
 
 ## Next step
 
-Step 2: the client's call and `hoard-dev tag-suggestions`; then step 3, then step 4.
+Step 4: the documents (server.md, search-and-viewing.md, core.md); then run `cargo xtask check` to the end.

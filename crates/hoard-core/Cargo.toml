@@ -22,6 +22,7 @@ http-testing = ["tokio/net", "tokio/io-util", "tokio/sync", "tokio/macros"]
 uniffi.workspace = true
 async-trait = "0.1.92"
 hoard-api.workspace = true
+hoard-query.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_urlencoded = "0.7.1"

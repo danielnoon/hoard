@@ -15,6 +15,7 @@ use crate::http::{HttpClient, HttpError};
 use crate::kept::Kept;
 use crate::listener::{ListenerError, Listeners};
 use crate::pairing;
+use crate::query::{QueryEditor, TextUnits};
 use crate::runtime::{Core, Task};
 use crate::secrets::SecretStore;
 use crate::sharing::{SharingError, SharingModel};
@@ -432,6 +433,12 @@ impl HoardCore {
     /// top-level collections, and the place last shown. The same model each time.
     pub fn shell(&self) -> Arc<ShellModel> {
         self.shell.clone()
+    }
+
+    /// An editor of query texts whose positions are in `units`: the app's string unit.
+    /// It follows the active library with no state of its own.
+    pub fn query_editor(&self, units: TextUnits) -> Arc<QueryEditor> {
+        QueryEditor::new(self.core.clone(), self.shared.clone(), units)
     }
 
     /// Makes another library the active one.

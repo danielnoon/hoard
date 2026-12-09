@@ -10,6 +10,7 @@ mod kept;
 pub mod libraries;
 pub mod listener;
 pub mod pairing;
+pub mod query;
 pub mod runtime;
 pub mod secrets;
 pub mod sharing;

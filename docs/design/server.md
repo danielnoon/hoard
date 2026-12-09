@@ -579,7 +579,12 @@ form one item.
   listening socket is closed, so the port is free and a new connection is refused; the
   connections it had finish in the background under the drain deadline, idle ones
   closed at once, which is what lets a request that closes the listener get its answer
-  over it. Opening it again binds the same port; port 0 binds any free port, and once
+  over it. Closing runs in a task of its own, so it completes even when the request
+  that asked for it is dropped. The listener keeps a second handle on each connection
+  it accepted until the connection ends, and at the deadline shuts down those still
+  open: axum serves each connection in a task of its own, which dropping its serve
+  future does not end. A handler still running then finishes, but its connection is
+  gone. The local socket's connections are not ended this way yet. Opening it again binds the same port; port 0 binds any free port, and once
   bound that port is the one reported and bound again (the tests use it). When the
   server stops, both listeners stop accepting and the requests in progress on either
   get the one deadline; the database is closed only after both are done or dropped.

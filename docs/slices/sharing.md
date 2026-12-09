@@ -178,32 +178,20 @@ finish-slice, by the orchestrator:
    answers `internal` and logs an error; a bind failure other than a port in use does
    not name the port.
 
+Review fixes, by the implementer (2026-12-09), each test-first in `network::tests`:
+
+1. A cancelled close: `Sharing::close` now starts the closing in a spawned task when
+   called, so it completes if its caller is dropped; `close_locked` also records the
+   serve task in `draining` and clears the state before its await. Test:
+   `a_close_whose_caller_is_dropped_still_closes`.
+2. The drain deadline: the network listener keeps a second handle (`try_clone`) on each
+   connection it accepted, removed when the connection is dropped, and at the deadline
+   shuts down those still open. Test:
+   `the_deadline_ends_the_connections_of_a_closed_listener`. The local socket is left
+   as it was. server.md's Listening says so.
+
+`cargo xtask check` passes.
+
 ## Next step
 
-The implementer fixes the review's two defects, each test-first, with no new
-dependency (if one cannot be fixed without one, return with the question):
-
-1. **A cancelled close.** `network.rs`, `close_locked`: the listener is set `Closed`
-   before `serving.closed` is awaited, and `open_port` is cleared and the task pushed to
-   `draining` only afterwards. When the handler is dropped at that await (the client
-   disconnects right after sending `PUT {"on": false}`), the listener closes but
-   `GET /api/sharing` keeps answering `on: true`, and the serve task is never waited for
-   by `stop`. Make closing complete whether or not its caller is dropped, for example by
-   running it in a spawned task the handler awaits (as `Database` does for a write), or
-   by clearing `open_port` and pushing the task before the await. Test: a close whose
-   future is dropped at once still ends with the state off and the port refusing
-   connections, and `stop` still waits for that listener's connections.
-2. **The drain deadline does not drop connections.** `network.rs`, `serve`: at the
-   deadline the `select!` drops axum's serve future and logs that requests were dropped,
-   but axum runs each connection in its own spawned task, so nothing is dropped. A
-   connection that has sent half a request head before `PUT {"on": false}` is still
-   answered at any later time. server.md says the connections of a closed listener
-   finish within the drain deadline. Make the deadline end every connection the closed
-   listener accepted, for example by keeping each accepted socket (a `try_clone` of the
-   std stream, removed when the connection ends, so nothing accumulates) and shutting
-   them down at the deadline, or by an accept loop of your own that aborts its
-   connection tasks. Test, with a short deadline: a TCP connection that has sent part of
-   a request head before the listener is closed is closed by the server once the
-   deadline passes. Leave the local socket as it is (an issue, at close-out).
-
-Then run `cargo xtask check` and report as before.
+The orchestrator checks the two fixes and finishes the slice (`finish-slice`).

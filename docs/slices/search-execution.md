@@ -212,6 +212,17 @@ Approved by the owner, 2026-12-09, with the orchestrator's choices above as writ
 - `cargo xtask check` passed on 2026-12-09 after step 8. Every acceptance check is shown
   by a test in `tests/search.rs` or `tests/collections.rs`.
 
+Checking (orchestrator, finish-slice), 2026-12-09:
+
+- Steps 1 and 2: the orchestrator's own `cargo xtask check` passed (732 tests, none
+  failed; `tests/search.rs` 22, `tests/collections.rs` 24); each acceptance check maps to
+  a named test in the implementer's report, and every one passed in that run.
+- Step 3: every changed file is accounted for by the plan.
+- Step 4: the design files read against the code; they match.
+- Step 5: the review on the extra-large model is running.
+- For "Not verified": nothing in a GUI; time at 1M items; FTS rowids after a `VACUUM`
+  (nothing runs one).
+
 ## Next step
 
-The orchestrator checks and reviews the slice (`finish-slice`).
+The orchestrator sorts the review's findings.

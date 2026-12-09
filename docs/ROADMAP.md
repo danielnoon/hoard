@@ -116,7 +116,7 @@ each in its own session; how many run at once is the owner's call.
 - [ ] `media-serving` (medium; after `items-api`, `derivatives`): originals and
   derivatives are served with range requests, through the same capability check and
   sensitive filter.
-- [ ] `tags` (medium; after `items-api`): the tag tree with aliases, tagging as add and
+- [x] `tags` (medium; after `items-api`): the tag tree with aliases, tagging as add and
   remove operations, ancestors implied when querying, and rename, move and delete;
   merging is deferred (owner, 2026-12-09, issue #67).
 - [ ] `collections` (medium; after `items-api`): nestable regular collections in a

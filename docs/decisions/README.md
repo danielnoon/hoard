@@ -80,3 +80,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0036](0036-pairing-links-use-the-apps-own-scheme.md) | Pairing links use the app's own scheme, `hoard://pair` | Accepted |
 | [0037](0037-item-ids-are-uuidv7.md) | Item IDs are version-7 UUIDs, and the page-and-version structure is confirmed | Accepted |
 | [0038](0038-a-used-code-is-announced-on-the-event-stream.md) | A used pairing code is announced on the event stream, to its maker's streams only | Accepted |
+| [0038](0038-tag-names-fold-upper-then-lower.md) | Tag names are compared by Unicode case, folded upper then lower | Accepted |

@@ -58,7 +58,8 @@ sensitive item they cannot see.
   share one namespace, compared without regard to case: by Unicode lowercase, so
   "Élan" and "élan" are one name (owner's choice, 2026-12-09). The comparison goes
   through uppercase and back to lowercase, so that "ΟΔΟΣ", "οδος" and "οδοσ" (final
-  sigma) are one name, and "ß" and "ss" too, as Unicode case folding has it. Names are not normalized
+  sigma) are one name, and "ß" and "ss" too, as Unicode case folding has it
+  ([decision 0038](../decisions/0038-tag-names-fold-upper-then-lower.md)). Names are not normalized
   otherwise (issue #69).
 - Single parent only. The structure is a forest.
 - A tag implies its ancestors. This is computed when querying, never copied onto items,

@@ -229,4 +229,5 @@ finish-slice (orchestrator, 2026-12-09):
 
 ## Next step
 
-The implementer fixes D1 to D6 above, brings server.md's probing bullets to match, runs `cargo xtask check` and reports; the orchestrator then reruns the check and closes the slice.
+D1 to D6 are fixed and server.md matches; `cargo xtask check` passes. The orchestrator
+reruns the check and closes the slice.

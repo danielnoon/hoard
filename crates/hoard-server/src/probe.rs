@@ -103,19 +103,29 @@ impl Job for Probe {
             }
         }
 
-        let changed = context
-            .database()
-            .write(move |tx| apply(tx, item, &updates, &meta))
-            .await?;
-        if let Some(state) = changed {
-            context.events().items_changed(ItemsChange {
-                items: vec![item],
-                places: state.places(),
-                device: None,
-                hidden: state.sensitive,
-            });
+        // The write and its notice run in a task of their own, so that a job dropped at
+        // the stop deadline still announces a change it has committed.
+        let (database, events) = (context.database().clone(), context.events().clone());
+        let task = tokio::spawn(async move {
+            let changed = database
+                .write(move |tx| apply(tx, item, &updates, &meta))
+                .await?;
+            if let Some(state) = changed {
+                events.items_changed(ItemsChange {
+                    items: vec![item],
+                    places: state.places(),
+                    device: None,
+                    hidden: state.sensitive,
+                });
+            }
+            Ok(())
+        });
+        match task.await {
+            Ok(result) => result,
+            Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+            // Only a runtime that is shutting down cancels the task.
+            Err(_) => Err(Failure::stopped()),
         }
-        Ok(())
     }
 }
 
@@ -138,7 +148,14 @@ async fn read_file(path: &Path, zone: &TimeZone) -> Result<Option<Read>, Failure
     let Some(report) = ffprobe(path).await? else {
         return Ok(None);
     };
-    let facts = facts(&report);
+    let mut facts = facts(&report);
+    if report.format.format_name.as_deref() == Some("webp_pipe") {
+        // ffprobe does not see that a WebP is animated, nor its size.
+        if let Some((width, height)) = animated_webp(path).await {
+            facts.kind = Some(Kind::Animation);
+            (facts.width, facts.height) = (Some(width), Some(height));
+        }
+    }
     let (mut taken, mut orientation) = (None, None);
     if facts.kind == Some(Kind::Image) {
         let (path, zone) = (path.to_owned(), zone.clone());
@@ -158,6 +175,33 @@ async fn read_file(path: &Path, zone: &TimeZone) -> Result<Option<Read>, Failure
         exif_date: taken,
         orientation,
     }))
+}
+
+/// The canvas of a WebP whose header says it is animated.
+async fn animated_webp(path: &Path) -> Option<(u32, u32)> {
+    use tokio::io::AsyncReadExt;
+    let mut head = [0u8; 30];
+    tokio::fs::File::open(path)
+        .await
+        .ok()?
+        .read_exact(&mut head)
+        .await
+        .ok()?;
+    webp_canvas(&head)
+}
+
+/// The canvas size of a WebP's first 30 bytes when it is `RIFF....WEBPVP8X` with the
+/// animation flag set.
+pub fn webp_canvas(head: &[u8]) -> Option<(u32, u32)> {
+    if head.len() < 30
+        || &head[0..4] != b"RIFF"
+        || &head[8..16] != b"WEBPVP8X"
+        || head[20] & 0x02 == 0
+    {
+        return None;
+    }
+    let size = |at: usize| u32::from_le_bytes([head[at], head[at + 1], head[at + 2], 0]) + 1;
+    Some((size(24), size(27)))
 }
 
 /// What the probe sets on a version.
@@ -193,7 +237,9 @@ fn apply(
         changed += tx.execute(
             "UPDATE versions SET kind = ?2, media_type = ?3, width = ?4, height = ?5, \
                                  duration_ms = ?6 \
-             WHERE id = ?1 AND (kind IS NOT ?2 OR media_type IS NOT ?3 OR width IS NOT ?4 \
+             WHERE id = ?1 \
+               AND page_id IN (SELECT id FROM pages WHERE item_id = ?7) \
+               AND (kind IS NOT ?2 OR media_type IS NOT ?3 OR width IS NOT ?4 \
                                 OR height IS NOT ?5 OR duration_ms IS NOT ?6)",
             params![
                 update.version,
@@ -202,6 +248,7 @@ fn apply(
                 update.width,
                 update.height,
                 update.duration_ms.and_then(|ms| i64::try_from(ms).ok()),
+                item.as_bytes().as_slice(),
             ],
         )?;
     }
@@ -317,14 +364,13 @@ pub struct Facts {
 
 /// Reads the kind, media type, size and duration from `report`.
 pub fn facts(report: &Report) -> Facts {
-    let format = report.format.format_name.as_deref().unwrap_or_default();
     let video = report
         .streams
         .iter()
         .find(|stream| stream.is("video") && stream.disposition.attached_pic == 0);
     let has_audio = report.streams.iter().any(|stream| stream.is("audio"));
     let kind = match video {
-        Some(stream) => video_kind(format, stream),
+        Some(stream) => video_kind(report, stream),
         None if has_audio => Kind::Audio,
         None => return Facts::default(),
     };
@@ -353,13 +399,21 @@ pub fn facts(report: &Report) -> Facts {
 }
 
 /// The kind of a file whose first picture stream is `stream`.
-fn video_kind(format: &str, stream: &Stream) -> Kind {
+fn video_kind(report: &Report, stream: &Stream) -> Kind {
+    let format = report.format.format_name.as_deref().unwrap_or_default();
+    if let Some((kind, _)) = by_brand(report) {
+        return kind;
+    }
+    if format == "ico" {
+        return Kind::Image;
+    }
     let codec = stream.codec_name.as_deref().unwrap_or_default();
     let frames = stream.frames();
     let more_than_one = frames.is_some_and(|frames| frames > 1);
     if (format == "gif" && more_than_one)
         || (codec == "webp" && more_than_one)
-        || (codec == "apng" && frames.is_none_or(|frames| frames > 1))
+        // ffprobe's apng demuxer is used only for an animated PNG, and gives no count.
+        || codec == "apng"
     {
         Kind::Animation
     } else if format == "image2"
@@ -372,9 +426,39 @@ fn video_kind(format: &str, stream: &Stream) -> Kind {
     }
 }
 
+/// What an ISO base media file's `major_brand` says it is, for the images and image
+/// sequences that share the MP4 demuxer.
+fn by_brand(report: &Report) -> Option<(Kind, &'static str)> {
+    let format = report.format.format_name.as_deref().unwrap_or_default();
+    if !format.split(',').any(|part| part == "mov") {
+        return None;
+    }
+    let brand = report
+        .format
+        .tags
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("major_brand"))?
+        .1
+        .trim();
+    Some(match brand {
+        "avif" => (Kind::Image, "image/avif"),
+        "avis" => (Kind::Animation, "image/avif"),
+        "heic" | "heix" | "heim" | "heis" => (Kind::Image, "image/heic"),
+        "mif1" => (Kind::Image, "image/heif"),
+        "msf1" | "hevc" => (Kind::Animation, "image/heif-sequence"),
+        _ => return None,
+    })
+}
+
 fn media_type(report: &Report, kind: Kind) -> Option<&'static str> {
     let format = report.format.format_name.as_deref().unwrap_or_default();
     let has = |name: &str| format.split(',').any(|part| part == name);
+    if let Some((_, media_type)) = by_brand(report) {
+        return Some(media_type);
+    }
+    if format == "ico" {
+        return Some("image/vnd.microsoft.icon");
+    }
     if has("mov") || has("mp4") {
         return Some(if kind == Kind::Audio {
             "audio/mp4"
@@ -407,6 +491,7 @@ fn media_type(report: &Report, kind: Kind) -> Option<&'static str> {
         "apng" => "image/apng",
         "bmp_pipe" => "image/bmp",
         "tiff_pipe" => "image/tiff",
+        "ogg" if kind == Kind::Video => "video/ogg",
         "ogg" => "audio/ogg",
         "mp3" => "audio/mpeg",
         "flac" => "audio/flac",
@@ -478,14 +563,16 @@ pub fn exif_date(exif: &exif::Exif, zone: &TimeZone) -> Option<i64> {
         exif::Value::Ascii(values) => values.first().cloned(),
         _ => None,
     };
-    let (taken, offset) = match ascii(exif::Tag::DateTimeOriginal) {
-        Some(taken) => (taken, ascii(exif::Tag::OffsetTimeOriginal)),
-        None => (
-            ascii(exif::Tag::DateTimeDigitized)?,
-            ascii(exif::Tag::OffsetTimeDigitized),
-        ),
-    };
-    let mut parsed = exif::DateTime::from_ascii(&taken).ok()?;
+    // The first that is there and parses.
+    let (mut parsed, offset) = [
+        (exif::Tag::DateTimeOriginal, exif::Tag::OffsetTimeOriginal),
+        (exif::Tag::DateTimeDigitized, exif::Tag::OffsetTimeDigitized),
+    ]
+    .into_iter()
+    .find_map(|(taken, offset)| {
+        let parsed = exif::DateTime::from_ascii(&ascii(taken)?).ok()?;
+        Some((parsed, ascii(offset)))
+    })?;
     if let Some(offset) = offset {
         // A bad offset is as good as none.
         let _ = parsed.parse_offset(&offset);
@@ -651,6 +738,87 @@ mod tests {
     }
 
     #[test]
+    fn images_in_the_mp4_container_and_icons_are_images_by_their_brand() {
+        let of = |brand: &str, codec: &str| {
+            facts(&report(json!({
+                "streams": [picture(codec, Some("1"))],
+                "format": {"format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+                           "tags": {"major_brand": brand}},
+            })))
+        };
+        let avif = of("avif", "av1");
+        assert_eq!(
+            (avif.kind, avif.media_type, avif.duration_ms),
+            (Some(Kind::Image), Some("image/avif"), None)
+        );
+        let avis = of("avis", "av1");
+        assert_eq!(
+            (avis.kind, avis.media_type),
+            (Some(Kind::Animation), Some("image/avif"))
+        );
+        for brand in ["heic", "heix", "heim", "heis"] {
+            let heic = of(brand, "hevc");
+            assert_eq!(
+                (heic.kind, heic.media_type),
+                (Some(Kind::Image), Some("image/heic"))
+            );
+        }
+        let mif1 = of("mif1", "hevc");
+        assert_eq!(
+            (mif1.kind, mif1.media_type),
+            (Some(Kind::Image), Some("image/heif"))
+        );
+        for brand in ["msf1", "hevc"] {
+            let sequence = of(brand, "hevc");
+            assert_eq!(
+                (sequence.kind, sequence.media_type),
+                (Some(Kind::Animation), Some("image/heif-sequence"))
+            );
+        }
+        // An ordinary MP4 is still a video.
+        let mp4 = of("isom", "h264");
+        assert_eq!(
+            (mp4.kind, mp4.media_type),
+            (Some(Kind::Video), Some("video/mp4"))
+        );
+        let ico = facts(&report(json!({
+            "streams": [picture("bmp", None)],
+            "format": {"format_name": "ico"},
+        })));
+        assert_eq!(
+            (ico.kind, ico.media_type, ico.duration_ms),
+            (Some(Kind::Image), Some("image/vnd.microsoft.icon"), None)
+        );
+    }
+
+    #[test]
+    fn an_ogg_with_a_picture_is_a_video_ogg() {
+        let theora = facts(&report(json!({
+            "streams": [picture("theora", None)],
+            "format": {"format_name": "ogg", "duration": "1"},
+        })));
+        assert_eq!(
+            (theora.kind, theora.media_type),
+            (Some(Kind::Video), Some("video/ogg"))
+        );
+    }
+
+    #[test]
+    fn a_webp_is_animated_when_its_header_says_so_and_its_canvas_is_the_size() {
+        let mut head = b"RIFF\x00\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00".to_vec();
+        head.extend([0x12, 0, 0, 0, 0x3f, 0, 0, 0x2f, 0, 0]);
+        assert_eq!(head.len(), 30);
+        assert_eq!(webp_canvas(&head), Some((64, 48)));
+        // Without the animation flag, or not VP8X, or too short: not animated.
+        head[20] = 0x10;
+        assert_eq!(webp_canvas(&head), None);
+        head[20] = 0x12;
+        head[15] = b'L';
+        assert_eq!(webp_canvas(&head), None);
+        assert_eq!(webp_canvas(b"RIFF"), None);
+    }
+
+    #[test]
     fn a_file_with_no_picture_or_sound_tells_nothing() {
         assert_eq!(
             facts(&report(json!({
@@ -757,6 +925,15 @@ mod tests {
         )]);
         assert_eq!(
             exif_date(&digitized, &TimeZone::UTC),
+            Some(1_623_758_400_000)
+        );
+        // A date that does not parse is passed over for the next.
+        let fallback = exif_with(vec![
+            (exif::Tag::DateTimeOriginal, ascii("garbage, not a date!")),
+            (exif::Tag::DateTimeDigitized, ascii("2021:06:15 12:00:00")),
+        ]);
+        assert_eq!(
+            exif_date(&fallback, &TimeZone::UTC),
             Some(1_623_758_400_000)
         );
         let blank = exif_with(vec![(

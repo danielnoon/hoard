@@ -314,6 +314,47 @@ async fn each_file_is_read_for_its_kind_media_type_size_and_duration() {
     .await;
     assert_eq!(animated["kind"], "animation");
     assert_eq!(version(&animated)["media_type"], "image/gif");
+    // An AVIF is an MP4 to ffprobe; its brand says it is a picture.
+    let avif = item(
+        &server,
+        &commit(&server, &picture(&dir, "1.avif", 1), None).await,
+    )
+    .await;
+    assert_eq!(avif["kind"], "image");
+    let v = version(&avif);
+    assert_eq!(v["media_type"], "image/avif");
+    assert_eq!(
+        (v["width"].as_u64(), v["height"].as_u64()),
+        (Some(64), Some(48))
+    );
+    assert_eq!(v["duration_ms"], Value::Null);
+
+    // ffprobe reports an animated WebP as 0 by 0 with no frame count; its header says more.
+    let webp = make(
+        &dir,
+        "3.webp",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=64x48:rate=5:duration=1",
+            "-frames:v",
+            "3",
+            "-c:v",
+            "libwebp",
+            "-loop",
+            "0",
+        ],
+    );
+    let webp = item(&server, &commit(&server, &webp, None).await).await;
+    assert_eq!(webp["kind"], "animation");
+    let v = version(&webp);
+    assert_eq!(v["media_type"], "image/webp");
+    assert_eq!(
+        (v["width"].as_u64(), v["height"].as_u64()),
+        (Some(64), Some(48))
+    );
+
     let still = item(
         &server,
         &commit(&server, &picture(&dir, "1.gif", 1), None).await,

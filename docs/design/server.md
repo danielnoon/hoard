@@ -305,11 +305,19 @@ it); priorities and a cap across kinds (issue #42).
   failure: the version stays as committed. From the report:
   - The first video stream that is not an attached picture gives width and height; with
     none and an audio stream the file is `audio`; with neither the commit's guess stays.
-    A gif or webp of more than one frame, or an apng, is `animation`; the format
-    `image2`, one ending `_pipe`, or a one-frame gif, apng or webp, is `image`; any other
-    video stream is `video`. Duration, in milliseconds, is the format's, for video,
+    A gif of more than one frame, or an apng (ffprobe's apng demuxer is used only for
+    an animated PNG, and gives no frame count), is `animation`; the format `image2`, one
+    ending `_pipe`, or a one-frame gif, is `image`; any other video stream is `video`.
+    An AVIF, HEIC or HEIF reaches ffprobe as an MP4, so in the MP4 formats the
+    `major_brand` tag decides first: `avif`, `heic`, `heix`, `heim`, `heis` and `mif1`
+    are `image` (`image/avif`, `image/heic`, `image/heif`); `avis`, `msf1` and `hevc` are
+    `animation`; the format `ico` is `image`. An animated WebP is reported as 0 by 0
+    with no frame count, so for a `webp_pipe` file the probe reads the first 30 bytes:
+    a `VP8X` header with the animation flag makes it `animation`, its width and height
+    the canvas. Duration, in milliseconds, is the format's, for video,
     audio and animation. A media type comes from a table of format names (and, for
-    Matroska, codecs: `video/webm` when all are VP8, VP9, AV1, Opus or Vorbis); for a
+    Matroska, codecs: `video/webm` when all are VP8, VP9, AV1, Opus or Vorbis; for Ogg,
+    `video/ogg` when it has a picture stream); for a
     format not in the table the committed one stays.
   - A photo's EXIF is read in-process with kamadak-exif: `DateTimeOriginal`, else
     `DateTimeDigitized`, with its offset tag when present, else in the commit's zone

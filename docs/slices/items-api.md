@@ -251,8 +251,8 @@ Owner's answers, 2026-12-09, written into server.md's "HTTP API" in this commit;
 
 ## State
 
-Planned 2026-12-09; awaiting the owner's approval.
+Approved by the owner, 2026-12-09.
 
 ## Next step
 
-Owner approves the plan; then the orchestrator dispatches the implementer.
+Implementer: the `hoard-api` types and `extract::Query`, test-first.

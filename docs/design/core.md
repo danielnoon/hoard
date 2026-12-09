@@ -41,10 +41,10 @@ platform, and leaves rendering and navigation to each toolkit.
   is not an `ApiError`; for `invalid_query` it also carries the body's `mistakes`.
   The calls of the organising endpoints (tags, collections, fields, an item's tags and
   fields, search) follow the same pattern: a tag's items and a collection's items are
-  `tag_items` and `collection_items`, not places of `grid`, since each takes its own
-  query type. The developer client has a command for each call; a change with many
+  `tag_items` and `collection_items`, not places of `grid`, since a collection's items
+  take `utc_offset` too. The developer client has a command for each call; a change with many
   optional parts (`tag-change`, `collection-change`, `collection-items-change`,
-  `field-change`, `item-fields`) takes its body as JSON, and a `search` that fails with
+  `field-change`, `item-fields`) takes its body as JSON, and any command that fails with
   mistakes prints them.
 - Query editing: parsing, validation, autocomplete suggestions, text-to-chips and back.
 - View-models, with state owned outside the widgets. What each one holds is set by

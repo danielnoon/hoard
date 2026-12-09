@@ -255,7 +255,7 @@ impl ApiClient {
             .await
     }
 
-    /// `list_tag_items`: a range of the items carrying the tag or any tag beneath it.
+    /// `list_tag_items`: a range of the items carrying the tag itself, not the tags beneath it.
     pub async fn tag_items(&self, id: TagId, query: GridQuery) -> Result<GridRange, ClientError> {
         let path = with_query(&format!("/api/tags/{id}/items"), &query)?;
         self.call(Get, &path, None).await

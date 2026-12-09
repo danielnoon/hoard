@@ -91,8 +91,25 @@ impl fmt::Display for ClientError {
                 status,
                 code,
                 message,
-                ..
-            } => write!(f, "refused with {status} ({code:?}): {message}"),
+                mistakes,
+            } => {
+                write!(f, "refused with {status} ({code:?}): {message}")?;
+                for mistake in mistakes {
+                    write!(
+                        f,
+                        "; {:?} at {}..{}{}",
+                        mistake.reason,
+                        mistake.start,
+                        mistake.end,
+                        if mistake.unfinished {
+                            " (unfinished)"
+                        } else {
+                            ""
+                        }
+                    )?;
+                }
+                Ok(())
+            }
             ClientError::Protocol { detail } => write!(f, "unusable response: {detail}"),
             ClientError::ServerTooNew { server_api } => write!(
                 f,

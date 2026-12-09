@@ -233,7 +233,7 @@ enum Command {
         body: String,
     },
     Fields,
-    /// Defines a custom field; its type is text, number, date, url, choice or yes_no.
+    /// Defines a custom field; its type is text, number, date, url, choice or yes-no.
     FieldDefine {
         key: String,
         name: String,
@@ -260,7 +260,7 @@ enum Command {
     /// A range of the items a query matches; an empty query matches every item in the
     /// scope. A query with mistakes fails, and the mistakes are printed.
     Search {
-        #[arg(default_value = "")]
+        #[arg(default_value = "", allow_hyphen_values = true)]
         query: String,
         /// all, inbox, tag:{id} or collection:{id}.
         #[arg(long, default_value = "all")]
@@ -683,27 +683,19 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
             offset,
             limit,
             until,
-        } => match client
-            .search(SearchQuery {
-                q: query,
-                scope,
-                utc_offset,
-                order: order.map(Order::from),
-                offset,
-                limit,
-                until,
-            })
-            .await
-        {
-            // The mistakes say where the query is wrong; print them with the failure.
-            Err(ClientError::Refused { mistakes, .. }) if !mistakes.is_empty() => {
-                Err(Failure::Usage(format!(
-                    "the query has mistakes: {}",
-                    serde_json::to_string(&mistakes).expect("mistakes serialize")
-                )))
-            }
-            result => value(&result?),
-        },
+        } => value(
+            &client
+                .search(SearchQuery {
+                    q: query,
+                    scope,
+                    utc_offset,
+                    order: order.map(Order::from),
+                    offset,
+                    limit,
+                    until,
+                })
+                .await?,
+        ),
         Command::Look { .. } | Command::Pair { .. } | Command::Events => {
             unreachable!("handled before `call`")
         }
@@ -839,6 +831,8 @@ mod tests {
             _ => panic!("not a search"),
         }
         assert!(Cli::try_parse_from(["hoard-dev", "search", "--scope", "bogus"]).is_err());
+        let cli = Cli::try_parse_from(["hoard-dev", "search", "-is:inbox"]).unwrap();
+        assert!(matches!(cli.command, Command::Search { query, .. } if query == "-is:inbox"));
     }
 
     #[test]

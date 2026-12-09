@@ -108,6 +108,8 @@ async fn an_invalid_query_is_refused_with_its_mistakes() {
         }
         other => panic!("{other:?}"),
     }
+    let shown = client.me().await.unwrap_err().to_string();
+    assert!(shown.contains("UnknownKey at 0..3"), "{shown}");
 }
 
 #[tokio::test]

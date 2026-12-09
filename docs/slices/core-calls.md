@@ -84,5 +84,5 @@ Checking (orchestrator), 2026-12-09: the orchestrator's own `cargo xtask check` 
 
 ## Next step
 
-The implementer fixes the five defects under State, a test where one fits (1 and 5),
-runs `cargo xtask check` and reports.
+The five review defects are fixed, 2026-12-09, and `cargo xtask check` passes; the orchestrator
+checks again.

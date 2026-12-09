@@ -220,7 +220,13 @@ mod tests {
         let viewer = principal(Role::Viewer, false, false);
         assert!(viewer.can(View));
         assert!(viewer.can(OwnAccount));
-        for capability in [EditItems, ArrangeCollections, Triage, Administer, EmptyTrash] {
+        for capability in [
+            EditItems,
+            ArrangeCollections,
+            Triage,
+            Administer,
+            EmptyTrash,
+        ] {
             assert!(!viewer.can(capability), "{capability:?}");
         }
         let editor = principal(Role::Editor, false, false);

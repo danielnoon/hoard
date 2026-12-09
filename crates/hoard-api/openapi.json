@@ -185,6 +185,419 @@
         ]
       }
     },
+    "/api/collections": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "A range of the top-level collections, or with `parent` of that collection's children,\nin their manual order, each with its kind and item count. The first range answers\n`until`, which every later range sends back: collections made after it are left out of\nthe range and the total, so positions hold still while the list is scrolled.",
+        "operationId": "list_collections",
+        "parameters": [
+          {
+            "name": "parent",
+            "in": "query",
+            "description": "The collection whose children to list; the top-level collections when left out.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/CollectionId"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many collections to skip from the start of the order. Defaults to 0.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "How many collections to return, 1 to 500. Defaults to 100.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "description": "The `until` of an earlier range of the same list, which leaves out the collections\nmade after it. Leave it out on the first range and on a reload.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionRange"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "view"
+            ]
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Makes a regular collection, or with `smart` a smart one holding a query and a sort,\nat the end of those at the top level or inside a regular collection.",
+        "operationId": "make_collection",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewCollection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The collection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Collection"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "create_tags_and_collections"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/collections/{id}": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "One collection with its kind, parent, path from the top level and item count, and for a\nsmart one its query and sort.",
+        "operationId": "get_collection",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The collection",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/CollectionId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The collection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Collection"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "view"
+            ]
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Deletes a collection and every collection beneath it. Their items stay in the library\nand in any other collection.",
+        "operationId": "delete_collection",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The collection",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/CollectionId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The collection is deleted"
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "arrange_collections"
+            ]
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Renames a collection, moves it, reorders it among its siblings, and changes a smart\ncollection's query and sort, all or none. The name changes, then the collection moves\n(to the end of its new siblings unless `before` says where), then the query and sort\nchange.",
+        "operationId": "change_collection",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The collection",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/CollectionId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectionChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The collection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Collection"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "arrange_collections"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/collections/{id}/items": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "A range of the untrashed items in this regular collection itself, not the collections\nbeneath it, in its own order (the default) or newest or oldest added first. In its own\norder the snapshot `until` is a position: items filed after the first range are left\nout of the range and the total. See `/places/all/items` for the snapshot.",
+        "operationId": "list_collection_items",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The collection",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/CollectionId"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many items to skip from the start of the order. Defaults to 0.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "How many items to return, 1 to 500. Defaults to 100.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "description": "The order; the place's default (its first of `orders`) when left out.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Order"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "description": "The `until` of an earlier range of the same grid, which leaves out the items that\narrived in the place after it. Leave it out on the first range and on a reload.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GridRange"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "view"
+            ]
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Puts items in a regular collection and takes them out, and moves items within it, all\nor none: `remove` first, then `add` at the end in the order given, then `move` before\nanother item or to the end. Adding an item already there or removing one that is not\nchanges nothing. An item the caller does not see is as no item. Adding and removing set\nthe item's changed date; moving does not. A change is told to every event stream that\nmay see the items.",
+        "operationId": "change_collection_items",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The collection",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/CollectionId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectionItemsChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The items are changed"
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "edit_items"
+            ]
+          }
+        ]
+      }
+    },
     "/api/devices": {
       "get": {
         "tags": [
@@ -1987,6 +2400,7 @@
           "triage",
           "reshape",
           "manage_tags",
+          "arrange_collections",
           "define_fields",
           "empty_trash",
           "export_import",
@@ -2130,6 +2544,245 @@
           "expired"
         ]
       },
+      "Collection": {
+        "type": "object",
+        "description": "One collection.",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "path"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/CollectionId"
+          },
+          "item_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many untrashed items the caller sees are in the collection or any collection\nbeneath it, each counted once. Null for a smart collection, until its query is run.",
+            "minimum": 0
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CollectionKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CollectionId",
+                "description": "The collection it is in; null at the top level."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CollectionRef"
+            },
+            "description": "Its ancestors from the top level, nearest last; empty at the top level."
+          },
+          "query": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A smart collection's query, as it was given; null for a regular one."
+          },
+          "sort": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A smart collection's sort, as it was given; null for the default and for a regular\ncollection."
+          }
+        }
+      },
+      "CollectionChange": {
+        "type": "object",
+        "description": "What `PATCH /api/collections/{id}` changes. Each field present is one change, and all\nare applied or none: the name, then the move and the order, then the query and sort.",
+        "properties": {
+          "before": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CollectionId",
+                "description": "Absent: the collection keeps its place (or goes to the end, when moved). An ID: it\ngoes before that sibling. Null: it goes to the end of its siblings."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The new name."
+          },
+          "parent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CollectionId",
+                "description": "Absent: the collection stays. Null: it moves to the top level. An ID: it moves into\nthat regular collection, to the end unless `before` says where."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "query": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A smart collection's new query."
+          },
+          "sort": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A smart collection's new sort; null for the default."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CollectionId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "A collection's ID. Never given again once the collection is gone."
+      },
+      "CollectionItemsChange": {
+        "type": "object",
+        "description": "What `PATCH /api/collections/{id}/items` changes: `remove` is applied, then `add`, then\n`move`, and all or none.",
+        "properties": {
+          "add": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemId"
+            },
+            "description": "Items to add at the end, in the order given; one already there changes nothing."
+          },
+          "move": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ItemsMove",
+                "description": "Items to move before another item, or to the end."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "remove": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemId"
+            },
+            "description": "Items to remove; one not there changes nothing."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CollectionKind": {
+        "type": "string",
+        "description": "Whether a collection holds items in a manual order or stores a query.",
+        "enum": [
+          "regular",
+          "smart"
+        ]
+      },
+      "CollectionRange": {
+        "type": "object",
+        "description": "A range of a collection's children, or of the top-level collections, in their manual\norder.",
+        "required": [
+          "total",
+          "offset",
+          "collections"
+        ],
+        "properties": {
+          "collections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CollectionSummary"
+            }
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The position of the first of `collections`.",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many collections the list holds, as of `until`.",
+            "minimum": 0
+          },
+          "until": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The snapshot: the greatest collection ID in the list when it was first read, or the\none the request sent. Send it back with every later range of the same list. Null\nwhen the list was empty."
+          }
+        }
+      },
+      "CollectionRef": {
+        "type": "object",
+        "description": "A collection as an item is in it, or a step of a collection's path.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/CollectionId"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "CollectionSummary": {
+        "type": "object",
+        "description": "One collection as a list of children shows it.",
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/CollectionId"
+          },
+          "item_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "As `Collection::item_count`.",
+            "minimum": 0
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CollectionKind"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "Device": {
         "type": "object",
         "description": "One client installation, belonging to a user.",
@@ -2261,7 +2914,7 @@
           "sort_value": {
             "type": "integer",
             "format": "int64",
-            "description": "The value the grid is sorted by: when the item was added, or in the Trash when it\nwas trashed. Milliseconds since the Unix epoch, UTC."
+            "description": "The value the grid is sorted by: when the item was added, or in the Trash when it\nwas trashed (milliseconds since the Unix epoch, UTC), or in a collection's own\norder the item's position in it."
           },
           "title": {
             "type": [
@@ -2352,6 +3005,7 @@
           "added_at",
           "changed_at",
           "tags",
+          "collections",
           "pages",
           "attachments"
         ],
@@ -2392,6 +3046,13 @@
               "null"
             ],
             "format": "int64"
+          },
+          "collections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CollectionRef"
+            },
+            "description": "The regular collections the item is in, ordered by lowercase name."
           },
           "content_at": {
             "type": [
@@ -2520,6 +3181,34 @@
               "$ref": "#/components/schemas/TagId"
             },
             "description": "Tags to remove, by ID."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ItemsMove": {
+        "type": "object",
+        "description": "Items to move within a regular collection.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "before": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ItemId",
+                "description": "The item to put them before, which is in the collection and not among `items`;\nnull puts them at the end."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemId"
+            },
+            "description": "The items, all in the collection; they keep the order given."
           }
         },
         "additionalProperties": false
@@ -2690,6 +3379,42 @@
           }
         }
       },
+      "NewCollection": {
+        "type": "object",
+        "description": "What `POST /api/collections` makes.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "At most 128 characters, no control characters; not the name of a collection in\nthe same parent, ignoring case."
+          },
+          "parent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CollectionId",
+                "description": "The regular collection to put it in; the top level when left out."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "smart": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SmartQuery",
+                "description": "Makes a smart collection holding this query and sort; a regular one when left out."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "NewTag": {
         "type": "object",
         "description": "What `POST /api/tags` makes.",
@@ -2719,6 +3444,7 @@
         "type": "string",
         "description": "How a grid is ordered.",
         "enum": [
+          "collection",
           "added_newest",
           "added_oldest",
           "trashed_newest",
@@ -2961,6 +3687,27 @@
           "on": {
             "type": "boolean",
             "description": "Open the network listener, or close it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SmartQuery": {
+        "type": "object",
+        "description": "A smart collection's stored query and sort. Neither is checked until the query is run.",
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "The query, as given. An empty one is allowed."
+          },
+          "sort": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The sort, as given; the default when left out."
           }
         },
         "additionalProperties": false

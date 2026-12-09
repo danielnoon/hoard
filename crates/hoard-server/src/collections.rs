@@ -202,7 +202,8 @@ where
             Some((1..).map(|n| below + GAP * n).take(count).collect())
         }
     };
-    let update = format!("UPDATE {table} SET position = ?3 WHERE {scope_column} IS ?1 AND {key} = ?2");
+    let update =
+        format!("UPDATE {table} SET position = ?3 WHERE {scope_column} IS ?1 AND {key} = ?2");
     if let Some(positions) = positions {
         for (key, position) in moved.iter().zip(positions) {
             tx.execute(&update, params![scope, key, position])?;
@@ -539,18 +540,22 @@ pub fn change(
         refuse_taken(tx, new_parent, &fold(name), Some(id))?;
     }
 
-    if let Some(name) = &name {
-        tx.execute(
-            "UPDATE collections SET name = ?2, folded = ?3 WHERE id = ?1",
-            params![id.0, name, fold(name)],
-        )?;
-    }
     let scope = new_parent.map(|parent| parent.0);
-    if moved {
-        let end = end_position(tx, &COLLECTIONS, scope)?;
+    // The name and the move are one statement, so that the one-name-per-parent index is
+    // checked once, on the result, and not between the two.
+    let end = if moved {
+        Some(end_position(tx, &COLLECTIONS, scope)?)
+    } else {
+        None
+    };
+    if name.is_some() || moved {
         tx.execute(
-            "UPDATE collections SET parent_id = ?2, position = ?3 WHERE id = ?1",
-            params![id.0, scope, end],
+            "UPDATE collections SET \
+                 name = coalesce(?2, name), folded = coalesce(?3, folded), \
+                 parent_id = CASE WHEN ?4 THEN ?5 ELSE parent_id END, \
+                 position = coalesce(?6, position) \
+             WHERE id = ?1",
+            params![id.0, name, name.as_deref().map(fold), moved, scope, end],
         )?;
     }
     match change.before {
@@ -1366,7 +1371,10 @@ mod tests {
             SEES,
         )
         .unwrap();
-        assert_eq!((changed.added.clone(), order(&db, c)), (vec![z, x], vec![z, x]));
+        assert_eq!(
+            (changed.added.clone(), order(&db, c)),
+            (vec![z, x], vec![z, x])
+        );
         let unfiled = item(&mut db, 9);
         let changed = file(
             &mut db,
@@ -1668,8 +1676,14 @@ mod tests {
             [sensitive.as_bytes().as_slice()],
         )
         .unwrap();
-        assert_eq!((count(&db, top, SEES), count(&db, sub, SEES)), (Some(3), Some(2)));
-        assert_eq!((count(&db, top, BLIND), count(&db, sub, BLIND)), (Some(2), Some(2)));
+        assert_eq!(
+            (count(&db, top, SEES), count(&db, sub, SEES)),
+            (Some(3), Some(2))
+        );
+        assert_eq!(
+            (count(&db, top, BLIND), count(&db, sub, BLIND)),
+            (Some(2), Some(2))
+        );
         let range = children(&db, &ask(Some(top), 0, 10, None), SEES).unwrap();
         let counts: Vec<_> = range
             .collections

@@ -658,7 +658,9 @@ mod tests {
                                 Place::Inbox => "items_inbox_by_added",
                                 Place::Trash => "items_trash_by_trashed",
                                 Place::Tag(_) | Place::Collection(_) => {
-                                    unreachable!("a tag's and a collection's queries are tested apart")
+                                    unreachable!(
+                                        "a tag's and a collection's queries are tested apart"
+                                    )
                                 }
                             };
                             assert!(line.contains(index), "{sql}\n{plan:?}");
@@ -806,9 +808,10 @@ mod tests {
     fn a_collections_own_order_is_served_by_the_order_index() {
         for (sql, plan) in collection_plans(Order::Collection) {
             assert!(
-                plan.iter().any(|line| line.starts_with("SEARCH collection_items USING")
-                    && (line.contains("collection_items_in_order")
-                        || line.contains("PRIMARY KEY"))),
+                plan.iter()
+                    .any(|line| line.starts_with("SEARCH collection_items USING")
+                        && (line.contains("collection_items_in_order")
+                            || line.contains("PRIMARY KEY"))),
                 "{sql}\n{plan:?}"
             );
             for line in &plan {
@@ -825,8 +828,9 @@ mod tests {
     fn a_collections_added_orders_start_from_the_key_of_its_pairs() {
         for (sql, plan) in collection_plans(Order::AddedNewest) {
             assert!(
-                plan.iter().any(|line| line.starts_with("SEARCH collection_items USING")
-                    && line.ends_with("(collection_id=?)")),
+                plan.iter()
+                    .any(|line| line.starts_with("SEARCH collection_items USING")
+                        && line.ends_with("(collection_id=?)")),
                 "{sql}\n{plan:?}"
             );
             for line in &plan {
@@ -902,7 +906,10 @@ mod tests {
             (vec!["e", "a", "d", "b"], 4, Some(5000))
         );
         assert_eq!(
-            own.items.iter().map(|item| item.sort_value).collect::<Vec<_>>(),
+            own.items
+                .iter()
+                .map(|item| item.sort_value)
+                .collect::<Vec<_>>(),
             [1000, 2000, 4000, 5000]
         );
         assert_eq!(
@@ -916,16 +923,27 @@ mod tests {
             (vec!["e", "a", "b"], 3, Some(5000))
         );
         let newest = grid(&db, &request(Order::AddedNewest), SEES).unwrap();
-        assert_eq!((titles(&newest), newest.until), (vec!["e", "d", "b", "a"], Some(50)));
+        assert_eq!(
+            (titles(&newest), newest.until),
+            (vec!["e", "d", "b", "a"], Some(50))
+        );
         let oldest = grid(&db, &request(Order::AddedOldest), BLIND).unwrap();
         assert_eq!(titles(&oldest), ["a", "b", "e"]);
         // The collection itself, not the ones beneath it.
-        let child = grid(&db, &ask(Place::Collection(inner), Order::Collection, 0, 10, None), SEES)
-            .unwrap();
+        let child = grid(
+            &db,
+            &ask(Place::Collection(inner), Order::Collection, 0, 10, None),
+            SEES,
+        )
+        .unwrap();
         assert_eq!(titles(&child), ["a"]);
         // The snapshot leaves out what is filed after it, and a range is a range.
-        let first = grid(&db, &ask(Place::Collection(top), Order::Collection, 0, 2, None), SEES)
-            .unwrap();
+        let first = grid(
+            &db,
+            &ask(Place::Collection(top), Order::Collection, 0, 2, None),
+            SEES,
+        )
+        .unwrap();
         assert_eq!((titles(&first), first.until), (vec!["e", "a"], Some(5000)));
         let f = add(&mut db, "f", 70);
         file(&db, top, f, 6000);
@@ -938,11 +956,25 @@ mod tests {
         assert_eq!((titles(&later), later.total), (vec!["d", "b"], 4));
         // Errors.
         assert!(matches!(
-            grid(&db, &ask(Place::Collection(CollectionId(99)), Order::Collection, 0, 5, None), SEES),
+            grid(
+                &db,
+                &ask(
+                    Place::Collection(CollectionId(99)),
+                    Order::Collection,
+                    0,
+                    5,
+                    None
+                ),
+                SEES
+            ),
             Err(Error::NoSuchCollection)
         ));
         assert!(matches!(
-            grid(&db, &ask(Place::Collection(smart), Order::Collection, 0, 5, None), SEES),
+            grid(
+                &db,
+                &ask(Place::Collection(smart), Order::Collection, 0, 5, None),
+                SEES
+            ),
             Err(Error::Invalid(_))
         ));
         assert!(matches!(

@@ -22,10 +22,11 @@ fn assert_unauthenticated(reply: &Reply) {
     );
 }
 
-const EVERY_CAPABILITY: [&str; 11] = [
+const EVERY_CAPABILITY: [&str; 12] = [
     "view",
     "edit_items",
     "create_tags_and_collections",
+    "arrange_collections",
     "triage",
     "reshape",
     "manage_tags",
@@ -84,6 +85,7 @@ async fn a_paired_device_is_its_user() {
             "view",
             "edit_items",
             "create_tags_and_collections",
+            "arrange_collections",
             "triage",
             "reshape",
             "own_account"

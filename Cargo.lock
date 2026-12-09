@@ -600,6 +600,7 @@ dependencies = [
  "futures-util",
  "getrandom",
  "hoard-api",
+ "hoard-query",
  "http-body-util",
  "hyper",
  "hyper-util",

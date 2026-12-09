@@ -133,23 +133,120 @@ pub enum AttachmentRole {
     Unknown,
 }
 
-/// How a grid is ordered.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Order {
-    /// The most recently added first.
-    AddedNewest,
-    /// The earliest added first.
-    AddedOldest,
-    /// The most recently trashed first. Only the Trash offers it.
-    TrashedNewest,
-    /// The earliest trashed first. Only the Trash offers it.
-    TrashedOldest,
-    /// An order this build does not know; a newer server sent it. Never sent by a
-    /// server, and refused in a request.
-    #[serde(other, skip_serializing)]
-    Unknown,
+/// How a grid is sorted, written as text: `<key>:asc` or `<key>:desc` by any field,
+/// built-in or custom (keys compared ignoring case); `random:<seed>`, a seed from 0 to
+/// 4294967295; `collection`, a regular collection's own order; `trashed:asc` or
+/// `trashed:desc`, when an item was trashed, in the Trash. Items with no value for the
+/// key sort last either way, and ties are broken by the item's ID in the same direction.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub enum Sort {
+    /// By a field's value.
+    Field { key: String, descending: bool },
+    /// Shuffled: the same order for the same seed.
+    Random { seed: u32 },
+    /// A regular collection's own order.
+    Collection,
+    /// When an item was trashed: only in the Trash.
+    Trashed { descending: bool },
 }
+
+impl Sort {
+    /// The newest added first: the default of every place but a collection and the Trash.
+    pub fn added_newest() -> Sort {
+        Sort::Field {
+            key: "added".into(),
+            descending: true,
+        }
+    }
+}
+
+fn direction(descending: bool) -> &'static str {
+    if descending { "desc" } else { "asc" }
+}
+
+impl fmt::Display for Sort {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Sort::Field { key, descending } => write!(f, "{key}:{}", direction(*descending)),
+            Sort::Random { seed } => write!(f, "random:{seed}"),
+            Sort::Collection => f.write_str("collection"),
+            Sort::Trashed { descending } => write!(f, "trashed:{}", direction(*descending)),
+        }
+    }
+}
+
+impl FromStr for Sort {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Sort, String> {
+        let descending = |word: &str| {
+            if word.eq_ignore_ascii_case("asc") {
+                Some(false)
+            } else if word.eq_ignore_ascii_case("desc") {
+                Some(true)
+            } else {
+                None
+            }
+        };
+        let sort = match text.split_once(':') {
+            None if text.eq_ignore_ascii_case("collection") => Some(Sort::Collection),
+            None => None,
+            Some((key, seed)) if key.eq_ignore_ascii_case("random") => (!seed.is_empty()
+                && seed.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| seed.parse().ok())
+            .flatten()
+            .map(|seed| Sort::Random { seed }),
+            Some((key, word)) if key.eq_ignore_ascii_case("trashed") => {
+                descending(word).map(|descending| Sort::Trashed { descending })
+            }
+            Some((key, word)) if !key.is_empty() => {
+                descending(word).map(|descending| Sort::Field {
+                    key: key.to_owned(),
+                    descending,
+                })
+            }
+            Some(_) => None,
+        };
+        sort.ok_or_else(|| {
+            format!(
+                "{text:?} is no sort: <key>:asc, <key>:desc, random:<seed>, collection, \
+                 trashed:asc or trashed:desc"
+            )
+        })
+    }
+}
+
+impl TryFrom<String> for Sort {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Sort, String> {
+        text.parse()
+    }
+}
+
+impl From<Sort> for String {
+    fn from(sort: Sort) -> String {
+        sort.to_string()
+    }
+}
+
+impl utoipa::PartialSchema for Sort {
+    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
+        use utoipa::openapi::schema::{ObjectBuilder, SchemaType, Type};
+        ObjectBuilder::new()
+            .schema_type(SchemaType::Type(Type::String))
+            .description(Some(
+                "How a grid is sorted: `<key>:asc` or `<key>:desc` by any field, built-in or \
+                 custom; `random:<seed>`, a seed from 0 to 4294967295; `collection`, a regular \
+                 collection's own order; `trashed:asc` or `trashed:desc` in the Trash. Items \
+                 with no value sort last either way.",
+            ))
+            .into()
+    }
+}
+
+impl ToSchema for Sort {}
 
 fn default_limit() -> u32 {
     100
@@ -166,9 +263,10 @@ pub struct GridQuery {
     /// How many items to return, 1 to 500. Defaults to 100.
     #[serde(default = "default_limit")]
     pub limit: u32,
-    /// The order; the place's default (its first of `orders`) when left out.
+    /// The sort, as a `Sort` writes it; the place's default (`default_sort`) when left
+    /// out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub order: Option<Order>,
+    pub sort: Option<String>,
     /// The `until` of an earlier range of the same grid, which leaves out the items that
     /// arrived in the place after it. Leave it out on the first range and on a reload.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -176,25 +274,30 @@ pub struct GridQuery {
 }
 
 /// A range of a place's grid.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct GridRange {
     /// How many items the place holds, as of `until`.
     pub total: u64,
     /// The position of the first of `items`.
     pub offset: u32,
-    /// The order the items are in.
-    pub order: Order,
-    /// The orders this place offers, its default first.
-    pub orders: Vec<Order>,
-    /// The snapshot: the newest sort value in the place when the grid was first read, or
-    /// the one the request sent. Send it back with every later range of the same grid;
-    /// a reload leaves it out. Null when the place was empty.
+    /// The sort the items are in, as a `Sort` writes it, its key as the library spells
+    /// it.
+    pub sort: String,
+    /// The place's default sort: `added:desc`, or `collection` in a regular collection,
+    /// a smart collection's saved sort, `trashed:desc` in the Trash. Every place also
+    /// offers every field sort and random.
+    pub default_sort: String,
+    /// The snapshot: when the grid was first read, the newest added date in the place,
+    /// or in a collection's own order the greatest position, or in the Trash's `trashed`
+    /// sort the newest trashed date; or the one the request sent. Send it back with
+    /// every later range of the same grid; a reload leaves it out. Null when the place
+    /// was empty.
     pub until: Option<i64>,
     pub items: Vec<GridItem>,
 }
 
 /// One item as a grid shows it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct GridItem {
     pub id: ItemId,
     /// The kind of the default version of the item's first page.
@@ -205,13 +308,14 @@ pub struct GridItem {
     /// The duration of the default version of the first page.
     pub duration_ms: Option<u64>,
     pub page_count: u32,
-    /// The value the grid is sorted by: when the item was added, or in the Trash when it
-    /// was trashed. Milliseconds since the Unix epoch, UTC.
-    pub sort_value: i64,
+    /// The item's value for the sort's key, as a field's value is written (a date in
+    /// milliseconds, a choice's or a user's name, a kind's name), or in a collection's
+    /// own order the item's position in it; null when it has none, and in random.
+    pub sort_value: Option<FieldValue>,
 }
 
 /// One item, with everything known about it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct Item {
     pub id: ItemId,
     /// The kind of the default version of the first page.
@@ -237,6 +341,12 @@ pub struct Item {
     /// Milliseconds since the Unix epoch, UTC.
     pub changed_at: i64,
     pub changed_by: Option<i64>,
+    /// The tags the item carries itself, not those they imply, ordered by lowercase name.
+    pub tags: Vec<TagRef>,
+    /// The regular collections the item is in, ordered by lowercase name.
+    pub collections: Vec<CollectionRef>,
+    /// The custom fields the item has a value for, ordered by the field's lowercase name.
+    pub fields: Vec<ItemField>,
     pub pages: Vec<Page>,
     pub attachments: Vec<Attachment>,
 }
@@ -296,6 +406,550 @@ pub struct ItemStateChange {
     pub trashed: Option<bool>,
 }
 
+/// A tag's ID. Never given again once the tag is gone.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, ToSchema,
+)]
+#[serde(transparent)]
+pub struct TagId(pub i64);
+
+impl fmt::Display for TagId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+/// A tag as an item carries it, or a step of a tag's path.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct TagRef {
+    pub id: TagId,
+    pub name: String,
+}
+
+/// One tag.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Tag {
+    pub id: TagId,
+    pub name: String,
+    /// Other names the tag answers to, ordered by lowercase.
+    pub aliases: Vec<String>,
+    /// The tag it is under; null at the root.
+    pub parent: Option<TagId>,
+    /// Its ancestors from the root, nearest last; empty at the root.
+    pub path: Vec<TagRef>,
+    /// How many untrashed items the caller sees carry the tag or any tag beneath it,
+    /// each counted once.
+    pub item_count: u64,
+}
+
+/// One tag as a list of children shows it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct TagSummary {
+    pub id: TagId,
+    pub name: String,
+    /// Other names the tag answers to, ordered by lowercase.
+    pub aliases: Vec<String>,
+    /// As `Tag::item_count`.
+    pub item_count: u64,
+}
+
+/// What a request for a range of tags asks for, in the query string.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema, IntoParams)]
+#[serde(deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub struct TagsQuery {
+    /// The tag whose children to list; the top-level tags when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<TagId>,
+    /// How many tags to skip from the start of the order. Defaults to 0.
+    #[serde(default)]
+    pub offset: u32,
+    /// How many tags to return, 1 to 500. Defaults to 100.
+    #[serde(default = "default_limit")]
+    pub limit: u32,
+    /// The `until` of an earlier range of the same list, which leaves out the tags made
+    /// after it. Leave it out on the first range and on a reload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<i64>,
+}
+
+/// A range of a tag's children, or of the top-level tags, ordered by lowercase name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct TagRange {
+    /// How many tags the list holds, as of `until`.
+    pub total: u64,
+    /// The position of the first of `tags`.
+    pub offset: u32,
+    /// The snapshot: the greatest tag ID in the list when it was first read, or the one
+    /// the request sent. Send it back with every later range of the same list. Null when
+    /// the list was empty.
+    pub until: Option<i64>,
+    pub tags: Vec<TagSummary>,
+}
+
+/// What `POST /api/tags` makes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewTag {
+    /// At most 128 characters, no control characters; not any tag's name or alias.
+    pub name: String,
+    /// The tag to put it under; the root when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<TagId>,
+}
+
+/// Tells a field that is absent from one that is null.
+fn present<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
+/// What `PATCH /api/tags/{id}` changes. Each field present is one change, and all are
+/// applied or none: aliases are removed, then the name changes, then aliases are added,
+/// then the tag moves.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TagChange {
+    /// The new name. One of the tag's own aliases makes that alias the name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Absent: the tag stays. Null: it moves to the root. An ID: it moves under that tag.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(value_type = Option<TagId>)]
+    pub parent: Option<Option<TagId>>,
+    /// Aliases to add; one the tag has already changes nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub add_aliases: Vec<String>,
+    /// Aliases to remove; one the tag does not have changes nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remove_aliases: Vec<String>,
+}
+
+/// A tag named by its ID (a JSON number), or by a name or alias (a JSON string).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(untagged)]
+pub enum TagChoice {
+    Id(TagId),
+    Name(String),
+}
+
+/// What `PATCH /api/items/{id}/tags` changes: `add` is applied, then `remove`, and both
+/// or neither.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ItemTagsChange {
+    /// Tags to add, by ID or by name or alias, ignoring case. A name no tag has makes a
+    /// tag at the root, which also needs `create_tags_and_collections`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub add: Vec<TagChoice>,
+    /// Tags to remove, by ID.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remove: Vec<TagId>,
+}
+
+/// A collection's ID. Never given again once the collection is gone.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, ToSchema,
+)]
+#[serde(transparent)]
+pub struct CollectionId(pub i64);
+
+impl fmt::Display for CollectionId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+/// Whether a collection holds items in a manual order or stores a query.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CollectionKind {
+    /// Holds items in a manual order and may hold collections.
+    Regular,
+    /// Stores a query and a sort, and holds no collections.
+    Smart,
+    /// A kind this build does not know; a newer server sent it. Never sent by a server.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// A collection as an item is in it, or a step of a collection's path.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct CollectionRef {
+    pub id: CollectionId,
+    pub name: String,
+}
+
+/// One collection.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Collection {
+    pub id: CollectionId,
+    pub name: String,
+    pub kind: CollectionKind,
+    /// The collection it is in; null at the top level.
+    pub parent: Option<CollectionId>,
+    /// Its ancestors from the top level, nearest last; empty at the top level.
+    pub path: Vec<CollectionRef>,
+    /// How many untrashed items the caller sees are in the collection or any collection
+    /// beneath it, each counted once; for a smart collection, how many its query matches
+    /// (dates read in UTC), null while the query has mistakes.
+    pub item_count: Option<u64>,
+    /// A smart collection's query, as it was given; null for a regular one.
+    pub query: Option<String>,
+    /// A smart collection's sort, as it was given; null for the default and for a regular
+    /// collection.
+    pub sort: Option<String>,
+}
+
+/// One collection as a list of children shows it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct CollectionSummary {
+    pub id: CollectionId,
+    pub name: String,
+    pub kind: CollectionKind,
+    /// As `Collection::item_count`.
+    pub item_count: Option<u64>,
+}
+
+/// What a request for a range of collections asks for, in the query string.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema, IntoParams)]
+#[serde(deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub struct CollectionsQuery {
+    /// The collection whose children to list; the top-level collections when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<CollectionId>,
+    /// How many collections to skip from the start of the order. Defaults to 0.
+    #[serde(default)]
+    pub offset: u32,
+    /// How many collections to return, 1 to 500. Defaults to 100.
+    #[serde(default = "default_limit")]
+    pub limit: u32,
+    /// The `until` of an earlier range of the same list, which leaves out the collections
+    /// made after it. Leave it out on the first range and on a reload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<i64>,
+}
+
+/// A range of a collection's children, or of the top-level collections, in their manual
+/// order.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct CollectionRange {
+    /// How many collections the list holds, as of `until`.
+    pub total: u64,
+    /// The position of the first of `collections`.
+    pub offset: u32,
+    /// The snapshot: the greatest collection ID in the list when it was first read, or the
+    /// one the request sent. Send it back with every later range of the same list. Null
+    /// when the list was empty.
+    pub until: Option<i64>,
+    pub collections: Vec<CollectionSummary>,
+}
+
+/// A smart collection's stored query and sort. The query is checked against the library
+/// when it is given (`invalid_query` lists its mistakes); the sort is not checked.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SmartQuery {
+    /// The query, as given. An empty one is allowed.
+    pub query: String,
+    /// The sort, as given; the default when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sort: Option<String>,
+}
+
+/// What `POST /api/collections` makes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewCollection {
+    /// At most 128 characters, no control characters and no `/`; not the name of a
+    /// collection in the same parent, ignoring case.
+    pub name: String,
+    /// The regular collection to put it in; the top level when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<CollectionId>,
+    /// Makes a smart collection holding this query and sort; a regular one when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smart: Option<SmartQuery>,
+}
+
+/// What `PATCH /api/collections/{id}` changes. Each field present is one change, and all
+/// are applied or none: the name, then the move and the order, then the query and sort.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CollectionChange {
+    /// The new name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Absent: the collection stays. Null: it moves to the top level. An ID: it moves into
+    /// that regular collection, to the end unless `before` says where.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(value_type = Option<CollectionId>)]
+    pub parent: Option<Option<CollectionId>>,
+    /// Absent: the collection keeps its place (or goes to the end, when moved). An ID: it
+    /// goes before that sibling. Null: it goes to the end of its siblings.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(value_type = Option<CollectionId>)]
+    pub before: Option<Option<CollectionId>>,
+    /// A smart collection's new query, checked against the library.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query: Option<String>,
+    /// A smart collection's new sort; null for the default.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(value_type = Option<String>)]
+    pub sort: Option<Option<String>>,
+}
+
+/// Items to move within a regular collection.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ItemsMove {
+    /// The items, all in the collection; they keep the order given.
+    pub items: Vec<ItemId>,
+    /// The item to put them before, which is in the collection and not among `items`;
+    /// null puts them at the end.
+    pub before: Option<ItemId>,
+}
+
+/// What `PATCH /api/collections/{id}/items` changes: `remove` is applied, then `add`, then
+/// `move`, and all or none.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CollectionItemsChange {
+    /// Items to add at the end, in the order given; one already there changes nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub add: Vec<ItemId>,
+    /// Items to remove; one not there changes nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remove: Vec<ItemId>,
+    /// Items to move before another item, or to the end.
+    #[serde(default, rename = "move", skip_serializing_if = "Option::is_none")]
+    pub move_items: Option<ItemsMove>,
+}
+
+/// The keys of the built-in fields (docs/design/data-model.md), in the order the design
+/// lists them. A custom field's key is none of these.
+pub const BUILT_IN_KEYS: &[&str] = &[
+    "title",
+    "description",
+    "artist",
+    "source",
+    "rating",
+    "date",
+    "added",
+    "added_by",
+    "changed",
+    "changed_by",
+    "kind",
+    "type",
+    "size",
+    "width",
+    "height",
+    "duration",
+    "pages",
+];
+
+/// The built-in keys an operation may set or clear.
+pub const EDITABLE_KEYS: &[&str] = &["title", "description", "artist", "source", "rating", "date"];
+
+/// Keys the query language keeps for itself. A custom field's key is none of these.
+pub const QUERY_KEYWORDS: &[&str] = &["is", "in", "text"];
+
+/// A custom field's ID. Never given again once the field is gone.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, ToSchema,
+)]
+#[serde(transparent)]
+pub struct FieldId(pub i64);
+
+/// A choice's ID, unique across fields. Never given again once the choice is gone.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, ToSchema,
+)]
+#[serde(transparent)]
+pub struct ChoiceId(pub i64);
+
+/// What a custom field's values are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FieldType {
+    /// A string.
+    Text,
+    /// A finite decimal number.
+    Number,
+    /// A moment: an integer of milliseconds since the Unix epoch, UTC.
+    Date,
+    /// An absolute URL.
+    Url,
+    /// One of the field's choices.
+    Choice,
+    /// A boolean.
+    YesNo,
+    /// A type this build does not know; a newer server sent it. Never sent by a server,
+    /// and refused in a request.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// One choice of a single-choice field.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Choice {
+    pub id: ChoiceId,
+    pub name: String,
+}
+
+/// A custom field an admin defined.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Field {
+    pub id: FieldId,
+    /// What a query writes to name the field; unique ignoring case.
+    pub key: String,
+    /// What people read; unique ignoring case.
+    pub name: String,
+    pub r#type: FieldType,
+    /// In the order given; empty unless the field is a single choice.
+    pub choices: Vec<Choice>,
+}
+
+/// What `POST /api/fields` defines.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewField {
+    /// At most 64 characters; one the query language can write as a key; not a built-in
+    /// key or a query keyword, and not another field's key, ignoring case.
+    pub key: String,
+    /// At most 128 characters, no control characters; not another field's name.
+    pub name: String,
+    pub r#type: FieldType,
+    /// The choices of a single-choice field, at least one, each a name unique within the
+    /// field. Left out for any other type.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<String>,
+}
+
+/// What `PATCH /api/fields/{id}` changes. All are applied or none: choices are removed,
+/// renamed, then added, then the name, the key and the type change.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FieldChange {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// A type that differs is refused (`in_use`) while any item has a value for the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub r#type: Option<FieldType>,
+    /// Choices to add, after those the field has.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub add_choices: Vec<String>,
+    /// Choices to rename, by ID; every item using one reads the new name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rename_choices: Vec<ChoiceRename>,
+    /// Choices to remove; refused (`in_use`) while an item uses one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remove_choices: Vec<ChoiceId>,
+}
+
+/// A field's value in JSON: a string (text, a URL, a choice's name), a number, an
+/// integer (a date's milliseconds, the rating) or a boolean (yes/no).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum FieldValue {
+    Bool(bool),
+    Integer(i64),
+    Number(f64),
+    Text(String),
+}
+
+/// Written by hand: derived, an untagged enum is a `oneOf`, which an integer satisfies
+/// twice (as an integer and as a number), so a validating client would refuse it.
+impl utoipa::PartialSchema for FieldValue {
+    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
+        use utoipa::openapi::schema::{
+            AnyOfBuilder, KnownFormat, ObjectBuilder, SchemaFormat, SchemaType, Type,
+        };
+        let branch = |kind, format| {
+            ObjectBuilder::new()
+                .schema_type(SchemaType::Type(kind))
+                .format(format)
+        };
+        AnyOfBuilder::new()
+            .description(Some(
+                "A field's value in JSON: a string (text, a URL, a choice's name), a number, \
+                 an integer (a date's milliseconds, the rating) or a boolean (yes/no).",
+            ))
+            .item(branch(Type::Boolean, None))
+            .item(branch(
+                Type::Integer,
+                Some(SchemaFormat::KnownFormat(KnownFormat::Int64)),
+            ))
+            .item(branch(
+                Type::Number,
+                Some(SchemaFormat::KnownFormat(KnownFormat::Double)),
+            ))
+            .item(branch(Type::String, None))
+            .into()
+    }
+}
+
+impl ToSchema for FieldValue {}
+
+/// A choice to rename in a `FieldChange`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ChoiceRename {
+    pub id: ChoiceId,
+    pub name: String,
+}
+
+/// A value to set in an `ItemFieldsChange`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ItemFieldSet {
+    pub key: String,
+    pub value: FieldValue,
+}
+
+/// A field of an item, named by its key, with the item's value.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct ItemField {
+    pub key: String,
+    pub value: FieldValue,
+}
+
+/// What `PATCH /api/items/{id}/fields` changes: `clear` is applied, then `set`, and both
+/// or neither.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ItemFieldsChange {
+    /// Values to set, by key: a built-in key from `EDITABLE_KEYS` or a custom field's.
+    /// A key at most once in `set` and `clear` together.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub set: Vec<ItemFieldSet>,
+    /// Keys whose values are emptied.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clear: Vec<String>,
+}
+
 /// What an operation requires of whoever asks. Every operation of the API declares one
 /// (or none, when it is public), and the OpenAPI document lists it as the operation's
 /// security requirement.
@@ -316,6 +970,8 @@ pub enum Capability {
     Reshape,
     /// Rename, move, merge or delete tags.
     ManageTags,
+    /// Rename, move, reorder and delete collections; change a smart collection's query.
+    ArrangeCollections,
     /// Define custom fields.
     DefineFields,
     /// Empty the Trash.
@@ -529,6 +1185,210 @@ pub struct ApiError {
     /// A description in English for developers and logs. Never shown to users, and not
     /// stable.
     pub message: String,
+    /// For `invalid_query`, every mistake in the query, in order of position; left out
+    /// otherwise.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mistakes: Vec<QueryMistake>,
+}
+
+/// A mistake in a query, and where it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct QueryMistake {
+    /// Where it starts: a byte offset into the query's UTF-8 text.
+    pub start: u32,
+    /// Where it ends, a byte offset; equal to `start` where something missing was
+    /// expected.
+    pub end: u32,
+    pub reason: MistakeReason,
+    /// The query is unfinished here rather than wrong: typing on at its end could clear
+    /// the mistake. An app waits on an unfinished mistake and marks a wrong one. Only a
+    /// syntax error is ever unfinished.
+    pub unfinished: bool,
+}
+
+/// Why part of a query is a mistake. Typed codes only: what the user is shown is in the
+/// strings catalog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MistakeReason {
+    /// A `"` with no closing quote.
+    UnterminatedString,
+    /// No operand after `-`, on either side of `or`, or inside `()`.
+    MissingOperand,
+    /// `:value` with no key.
+    MissingKey,
+    /// `key:` or `key:>` with no value.
+    MissingValue,
+    /// A `(` with no `)`.
+    UnclosedGroup,
+    /// A `)` with no `(`.
+    UnexpectedCloseParen,
+    /// Groups and negations nest too deep.
+    TooDeep,
+    /// No field has the key, and it is no keyword.
+    UnknownKey,
+    /// No tag has the name or alias.
+    NoSuchTag,
+    /// No collection has the path an `in:` names.
+    NoSuchCollection,
+    /// An `in:` names a smart collection.
+    SmartCollection,
+    /// No user has the name.
+    NoSuchUser,
+    /// The field has no choice of the name.
+    NoSuchChoice,
+    /// The value does not read for the key's type, or is not one of its words.
+    NotAValue,
+    /// A comparison or a range on a key with no order, or a comparison with a range or
+    /// list.
+    OperatorNotAllowed,
+    /// A list where the key takes one value (`text:`).
+    ListNotAllowed,
+    /// An empty value where the key needs one (`text:""`, `is:""`, `in:""`).
+    EmptyNotAllowed,
+    /// A reason this build does not know; a newer server sent it. Never sent by a
+    /// server.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// Where a search looks: the whole library, the Inbox, or a tag or regular collection and
+/// everything beneath it. Written `all`, `inbox`, `tag:{id}` or `collection:{id}`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub enum SearchScope {
+    /// Every item not in the Trash.
+    #[default]
+    All,
+    /// The Inbox.
+    Inbox,
+    /// The items carrying the tag or any tag beneath it.
+    Tag(TagId),
+    /// The items in the regular collection or any collection beneath it.
+    Collection(CollectionId),
+}
+
+impl fmt::Display for SearchScope {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SearchScope::All => f.write_str("all"),
+            SearchScope::Inbox => f.write_str("inbox"),
+            SearchScope::Tag(tag) => write!(f, "tag:{tag}"),
+            SearchScope::Collection(collection) => write!(f, "collection:{collection}"),
+        }
+    }
+}
+
+impl FromStr for SearchScope {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<SearchScope, String> {
+        let id = |digits: &str| {
+            (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+                .then(|| digits.parse::<i64>().ok())
+                .flatten()
+        };
+        let scope = match text.split_once(':') {
+            None if text == "all" => Some(SearchScope::All),
+            None if text == "inbox" => Some(SearchScope::Inbox),
+            Some(("tag", digits)) => id(digits).map(|id| SearchScope::Tag(TagId(id))),
+            Some(("collection", digits)) => {
+                id(digits).map(|id| SearchScope::Collection(CollectionId(id)))
+            }
+            _ => None,
+        };
+        scope.ok_or_else(|| {
+            format!("{text:?} is no scope: all, inbox, tag:{{id}} or collection:{{id}}")
+        })
+    }
+}
+
+impl TryFrom<String> for SearchScope {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<SearchScope, String> {
+        text.parse()
+    }
+}
+
+impl From<SearchScope> for String {
+    fn from(scope: SearchScope) -> String {
+        scope.to_string()
+    }
+}
+
+impl utoipa::PartialSchema for SearchScope {
+    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
+        use utoipa::openapi::schema::{ObjectBuilder, SchemaType, Type};
+        ObjectBuilder::new()
+            .schema_type(SchemaType::Type(Type::String))
+            .pattern(Some("^(all|inbox|tag:[0-9]+|collection:[0-9]+)$"))
+            .description(Some(
+                "Where a search looks: `all`, the whole library; `inbox`; `tag:{id}`, the \
+                 items carrying the tag or any tag beneath it; `collection:{id}`, the items \
+                 in the regular collection or any collection beneath it.",
+            ))
+            .into()
+    }
+}
+
+impl ToSchema for SearchScope {}
+
+/// What `GET /api/search` asks for, in the query string.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema, IntoParams)]
+#[serde(deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub struct SearchQuery {
+    /// The query, at most 4096 bytes. Empty, the default, matches every item in the
+    /// scope.
+    #[serde(default)]
+    pub q: String,
+    /// Where to look; `all` when left out.
+    #[serde(default)]
+    pub scope: SearchScope,
+    /// The client's offset from UTC in minutes, −1080 to 1080, in which dates in the
+    /// query are read. Defaults to 0, UTC.
+    #[serde(default)]
+    pub utc_offset: i32,
+    /// The sort, as a `Sort` writes it: any field sort or random; `added:desc` when left
+    /// out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sort: Option<String>,
+    /// How many items to skip from the start of the order. Defaults to 0.
+    #[serde(default)]
+    pub offset: u32,
+    /// How many items to return, 1 to 500. Defaults to 100.
+    #[serde(default = "default_limit")]
+    pub limit: u32,
+    /// The `until` of an earlier range of the same search, which leaves out the items
+    /// added after it. Leave it out on the first range and on a reload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<i64>,
+}
+
+/// What a request for a range of a collection's items asks for, in the query string.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema, IntoParams)]
+#[serde(deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub struct CollectionItemsQuery {
+    /// How many items to skip from the start of the order. Defaults to 0.
+    #[serde(default)]
+    pub offset: u32,
+    /// How many items to return, 1 to 500. Defaults to 100.
+    #[serde(default = "default_limit")]
+    pub limit: u32,
+    /// The sort, as a `Sort` writes it; the collection's default (`default_sort`) when
+    /// left out: `collection` in a regular one, the saved sort in a smart one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sort: Option<String>,
+    /// The `until` of an earlier range of the same grid, which leaves out the items that
+    /// arrived after it. Leave it out on the first range and on a reload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<i64>,
+    /// For a smart collection, the client's offset from UTC in minutes, −1080 to 1080, in
+    /// which dates in its query are read. Defaults to 0, UTC.
+    #[serde(default)]
+    pub utc_offset: i32,
 }
 
 /// Something the server tells a client over its event stream, `GET /api/events`: the
@@ -629,7 +1489,7 @@ pub enum ErrorCode {
     Forbidden,
     /// The request's body, path or query does not parse or is not valid.
     InvalidRequest,
-    /// The name is taken by another user.
+    /// Another user, or another tag's name or alias, has the name.
     NameTaken,
     /// The change would remove or demote the library's owner, or revoke the local
     /// device, neither of which can be.
@@ -646,12 +1506,17 @@ pub enum ErrorCode {
     OffsetMismatch,
     /// The upload is past its time and is being deleted.
     UploadExpired,
+    /// The field's type cannot change, or the choice cannot be removed, while items use
+    /// it.
+    InUse,
     /// The upload is longer than the free space on the library's disk.
     UploadTooLarge,
     /// The request's content type is not the one the operation takes.
     UnsupportedMediaType,
     /// The request does not name a tus version the server speaks.
     UnsupportedVersion,
+    /// The query has mistakes, which the error's `mistakes` list.
+    InvalidQuery,
     /// A code this build does not know; a newer server sent it. Never sent by a server,
     /// and left out of the OpenAPI document.
     #[serde(other, skip_serializing)]
@@ -662,6 +1527,22 @@ pub enum ErrorCode {
 mod tests {
     use super::*;
     use serde_json::{Value, json};
+
+    /// A date is an integer, and an integer is also a decimal: a validating client must
+    /// accept it by one branch at least, which a `oneOf` of both would refuse.
+    #[test]
+    fn a_field_values_schema_is_any_of_its_branches() {
+        use utoipa::PartialSchema;
+        let schema = serde_json::to_value(FieldValue::schema()).unwrap();
+        assert!(schema.get("oneOf").is_none(), "{schema}");
+        let types: Vec<&str> = schema["anyOf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|branch| branch["type"].as_str().unwrap())
+            .collect();
+        assert_eq!(types, ["boolean", "integer", "number", "string"]);
+    }
 
     #[test]
     fn server_info_wire_form() {
@@ -697,11 +1578,83 @@ mod tests {
         let error = ApiError {
             code: ErrorCode::MethodNotAllowed,
             message: "no".to_owned(),
+            mistakes: vec![],
         };
         assert_eq!(
             serde_json::to_value(&error).unwrap(),
             json!({"code": "method_not_allowed", "message": "no"})
         );
+    }
+
+    #[test]
+    fn an_error_carries_mistakes_only_when_it_has_some() {
+        let error = ApiError {
+            code: ErrorCode::InvalidQuery,
+            message: "the query has mistakes".to_owned(),
+            mistakes: vec![QueryMistake {
+                start: 4,
+                end: 9,
+                reason: MistakeReason::NoSuchTag,
+                unfinished: false,
+            }],
+        };
+        let json = json!({
+            "code": "invalid_query",
+            "message": "the query has mistakes",
+            "mistakes": [{"start": 4, "end": 9, "reason": "no_such_tag", "unfinished": false}],
+        });
+        assert_eq!(serde_json::to_value(&error).unwrap(), json);
+        assert_eq!(serde_json::from_value::<ApiError>(json).unwrap(), error);
+        let plain: ApiError =
+            serde_json::from_value(json!({"code": "not_found", "message": "gone"})).unwrap();
+        assert!(plain.mistakes.is_empty());
+        let reason: MistakeReason = serde_json::from_value(json!("too_vague")).unwrap();
+        assert_eq!(reason, MistakeReason::Unknown);
+        assert!(serde_json::to_string(&MistakeReason::Unknown).is_err());
+    }
+
+    #[test]
+    fn a_search_scope_is_written_as_a_string() {
+        for (scope, text) in [
+            (SearchScope::All, "all"),
+            (SearchScope::Inbox, "inbox"),
+            (SearchScope::Tag(TagId(7)), "tag:7"),
+            (SearchScope::Collection(CollectionId(12)), "collection:12"),
+        ] {
+            assert_eq!(serde_json::to_value(scope).unwrap(), json!(text));
+            assert_eq!(
+                serde_json::from_value::<SearchScope>(json!(text)).unwrap(),
+                scope
+            );
+        }
+        for bad in [
+            "",
+            "trash",
+            "tag:",
+            "tag:x",
+            "collection:-",
+            "tag:1:2",
+            "All",
+        ] {
+            assert!(
+                serde_json::from_value::<SearchScope>(json!(bad)).is_err(),
+                "{bad}"
+            );
+        }
+        let query: SearchQuery = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(
+            query,
+            SearchQuery {
+                q: String::new(),
+                scope: SearchScope::All,
+                utc_offset: 0,
+                sort: None,
+                offset: 0,
+                limit: 100,
+                until: None,
+            }
+        );
+        assert!(serde_json::from_value::<SearchQuery>(json!({"order": "x"})).is_err());
     }
 
     #[test]
@@ -817,20 +1770,90 @@ mod tests {
             GridQuery {
                 offset: 0,
                 limit: 100,
-                order: None,
+                sort: None,
                 until: None
             }
         );
         let query: GridQuery =
-            serde_json::from_value(json!({"order": "trashed_oldest", "until": 5})).unwrap();
+            serde_json::from_value(json!({"sort": "trashed:asc", "until": 5})).unwrap();
         assert_eq!(
-            (query.order, query.until),
-            (Some(Order::TrashedOldest), Some(5))
+            (query.sort.as_deref(), query.until),
+            (Some("trashed:asc"), Some(5))
         );
-        assert!(serde_json::from_value::<GridQuery>(json!({"sort": "x"})).is_err());
-        let order: Order = serde_json::from_value(json!("random")).unwrap();
-        assert_eq!(order, Order::Unknown);
-        assert!(serde_json::to_string(&Order::Unknown).is_err());
+        assert!(serde_json::from_value::<GridQuery>(json!({"order": "x"})).is_err());
+    }
+
+    #[test]
+    fn a_sort_reads_back_as_written() {
+        for (text, sort) in [
+            (
+                "title:asc",
+                Sort::Field {
+                    key: "title".into(),
+                    descending: false,
+                },
+            ),
+            (
+                "rating:desc",
+                Sort::Field {
+                    key: "rating".into(),
+                    descending: true,
+                },
+            ),
+            ("random:0", Sort::Random { seed: 0 }),
+            ("random:4294967295", Sort::Random { seed: u32::MAX }),
+            ("collection", Sort::Collection),
+            ("trashed:asc", Sort::Trashed { descending: false }),
+            ("trashed:desc", Sort::Trashed { descending: true }),
+        ] {
+            assert_eq!(text.parse::<Sort>(), Ok(sort.clone()), "{text}");
+            assert_eq!(sort.to_string(), text);
+            assert_eq!(serde_json::to_value(&sort).unwrap(), json!(text));
+            assert_eq!(serde_json::from_value::<Sort>(json!(text)).unwrap(), sort);
+        }
+        assert_eq!(Sort::added_newest().to_string(), "added:desc");
+    }
+
+    #[test]
+    fn a_sorts_words_ignore_case_and_its_key_is_kept_as_written() {
+        assert_eq!(
+            "Title:ASC".parse::<Sort>(),
+            Ok(Sort::Field {
+                key: "Title".into(),
+                descending: false
+            })
+        );
+        assert_eq!("COLLECTION".parse::<Sort>(), Ok(Sort::Collection));
+        assert_eq!("Random:7".parse::<Sort>(), Ok(Sort::Random { seed: 7 }));
+        assert_eq!(
+            "Trashed:Desc".parse::<Sort>(),
+            Ok(Sort::Trashed { descending: true })
+        );
+    }
+
+    #[test]
+    fn a_sort_that_does_not_parse_is_refused() {
+        for bad in [
+            "",
+            "title",
+            "title:",
+            ":asc",
+            "title:up",
+            "title:asc:desc",
+            "random",
+            "random:",
+            "random:x",
+            "random:-1",
+            "random:+1",
+            "random:4294967296",
+            "random:asc",
+            "trashed",
+            "trashed:7",
+            "added_newest",
+        ] {
+            assert!(bad.parse::<Sort>().is_err(), "{bad}");
+            assert!(serde_json::from_value::<Sort>(json!(bad)).is_err(), "{bad}");
+        }
     }
 
     #[test]

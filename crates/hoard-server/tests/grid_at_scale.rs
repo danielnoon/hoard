@@ -12,7 +12,6 @@ mod support;
 
 use std::time::{Duration, Instant};
 
-use hoard_api::Order;
 use hoard_server::db::Database;
 use hoard_server::items::Actor;
 use hoard_server::items::grid::{GridRequest, Place, grid};
@@ -76,7 +75,7 @@ async fn a_range_of_a_million_items_is_fetched_by_position() {
     };
     let range = |offset: u32| GridRequest {
         place: Place::All,
-        order: Order::AddedNewest,
+        sort: None,
         offset,
         limit: 200,
         until: None,

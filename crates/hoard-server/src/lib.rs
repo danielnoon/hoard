@@ -5,14 +5,19 @@ pub mod accounts;
 pub mod api;
 pub mod auth;
 pub mod blobs;
+pub mod collections;
 pub mod db;
 pub mod events;
+pub mod fields;
 pub mod invite;
 pub mod items;
 pub mod jobs;
 pub mod library;
 pub mod local_endpoint;
+pub mod names;
 pub mod network;
+pub mod search;
+pub mod tags;
 pub mod uploads;
 
 #[cfg(test)]

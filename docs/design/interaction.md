@@ -542,8 +542,11 @@ Given by the app:
   top level of tags.
 - A search, if there is one: the query text and the scope (this place, or everywhere).
 - The order: field, direction, and for a random order the seed. The core remembers the
-  order per place on this device and supplies the default. It also says which orders
-  this place offers: the sortable fields, and its own order for a regular collection.
+  order per place on this device. Every place offers every field sort and random, a
+  regular collection also its own order, the Trash also when trashed: the sortable
+  fields are the built-in keys and the custom fields of `GET /api/fields`, and each
+  range the server answers carries the sort in force and the place's default
+  ([server.md](server.md#grids)).
 - Which positions are on screen. This is what drives loading, the visible ones first.
 
 Given back:
@@ -654,7 +657,7 @@ The view-model slices on the [roadmap](../ROADMAP.md#core) are cut from this fil
 | `sharing` | A library has a name a person recognises, reported with the server's information (owner, 2026-12-08: this slice's, not `server-skeleton`'s). Until Library Settings (M3) can change it, it is taken from the host's name |
 | `items-api` | A place's children with their item counts, by position, apart from its items; the item count; items by position in a given order, each with kind, thumbnail, badge data and the value it is sorted by; one item by its id; the orders a place offers. A grid that is reloaded keeps its place, and ranges fetched after the library changed do not shift what is already shown: built as the snapshot in [server.md](server.md#grids), for items; children come with `tags` and `collections` |
 | `item-model` | An item in the Trash records when it was trashed, which the Trash's order needs |
-| `search-execution` | A query that fails against the schema (an unknown key, a value of the wrong type) is reported with the span of text and a typed reason. A query runs within a scope: a collection or tag and everything beneath it, the Inbox, or everywhere. The scope can be written as query text, which saving a search needs; the Trash has no key yet ([search-and-viewing.md](search-and-viewing.md#query-language)). A random order repeats from a seed, or a grid fetched by position cannot use it |
+| `search-execution` | A query that fails against the schema (an unknown key, a value of the wrong type) is reported with the span of text and a typed reason. A query runs within a scope: a collection or tag and everything beneath it, the Inbox, or everywhere. The scope can be written as query text, which saving a search needs; the Trash has no key yet ([search-and-viewing.md](search-and-viewing.md#query-language)). A random order repeats from a seed, or a grid fetched by position cannot use it. Built as `GET /api/search` in [server.md](server.md#search), its mistakes as `invalid_query`; a scope written as query text is a tag, an `in:` or `is:inbox`. The random order is `sorting`'s, built as `random:<seed>` ([server.md](server.md#grids)) |
 | `query-parser` | An error carries the span of text it is about and a typed reason, which each app puts into words from the strings catalog. An unfinished query (a quote not closed, a key with no value yet) is told apart from a wrong one |
 | `derivatives` | A grid thumbnail is the whole picture, cut to 2:1 from its middle when it is longer than that. The viewer enlarges it while the file loads |
 | `ingest-commit` | An add names a collection as well as tags; a tag it names that does not exist yet is made with the commit; a duplicate reports the existing item's id and applies the add's tags and collections to it |
@@ -713,8 +716,6 @@ found beyond these is in [gnome-screens.md](gnome-screens.md#findings-this-rests
 ## Open
 
 - Wide Android windows: `design-android`.
-- Whether a folder tile's count and a search's scope reach into smart child
-  collections: `collections`, `search-execution`. Proposed: regular children only.
 - What Show does when the file already held is in the Trash or is a sensitive item the
   user cannot see: `ingest-commit` ([data-model.md](data-model.md#duplicates)).
 - Everything in the table of areas marked M3 or M4: those milestones' design slices.

@@ -55,7 +55,7 @@ each in its own session; how many run at once is the owner's call.
 | `design-android` | `design-android` | nothing |
 | `items` | `item-model`, `items-api`, `event-stream` | nothing |
 | `pairing-and-uploads` | `sharing`, `pairing`, `tus-uploads` | nothing |
-| `organising` | `tags`, `collections`, `custom-fields`, `search-execution` | `items` |
+| `organising` | `tags`, `collections`, `custom-fields`, `search-execution`, `sorting` | `items` |
 | `core-client` | `core-api-client`, `core-events`, `vm-libraries`, `vm-sharing` | `items`, `pairing-and-uploads` |
 | `ingest` | `ingest-commit`, `probe-and-metadata`, `derivatives` | `organising`, `pairing-and-uploads` |
 | `serving-and-purge` | `media-serving`, `trash-purge` | `ingest` |
@@ -116,13 +116,13 @@ each in its own session; how many run at once is the owner's call.
 - [ ] `media-serving` (medium; after `items-api`, `derivatives`): originals and
   derivatives are served with range requests, through the same capability check and
   sensitive filter.
-- [ ] `tags` (medium; after `items-api`): the tag tree with aliases, tagging as add and
-  remove operations, ancestors implied when querying, and rename, move, merge and
-  delete.
-- [ ] `collections` (medium; after `items-api`): nestable regular collections in a
+- [x] `tags` (medium; after `items-api`): the tag tree with aliases, tagging as add and
+  remove operations, ancestors implied when querying, and rename, move and delete;
+  merging is deferred (owner, 2026-12-09, issue #67).
+- [x] `collections` (medium; after `items-api`): nestable regular collections in a
   manual order, and smart collections stored as a query and a sort (`search-execution`
   validates them and shows their matches).
-- [ ] `custom-fields` (medium; after `items-api`): typed fields an admin defines, their
+- [x] `custom-fields` (medium; after `items-api`): typed fields an admin defines, their
   values on items, and field edits as operations, the built-in fields' included.
 - [ ] `trash-purge` (large; after `items-api`, `jobs`, `derivatives`): emptying the
   Trash purges its items and removes the blobs nothing references and their derivatives,
@@ -141,10 +141,16 @@ each in its own session; how many run at once is the owner's call.
   is settled. Takes issue #10.
 - [x] `query-parser` (large): `hoard-query` turns any input, half-typed included, into a
   tolerant syntax tree with spans, error positions and the set expected at the cursor.
-- [ ] `search-execution` (large; after `query-parser`, `tags`, `collections`,
-  `custom-fields`): a query runs on the server: validated against the schema, compiled
-  to SQL with full-text search and sorting, its results fetched by position; a smart
-  collection shows its matches.
+- [x] `search-execution` (large; after `query-parser`, `tags`, `collections`,
+  `custom-fields`): a query runs on the server within a scope: validated against the
+  schema, with the span and reason of a mistake, compiled to SQL with full-text search,
+  its results fetched by position in the orders places already have; a smart collection
+  shows its matches.
+- [x] `sorting` (large; after `search-execution`): one sort form everywhere,
+  `<key>:asc`, `<key>:desc`, `random:<seed>` and `collection`, replacing the grids'
+  order names; any field sorts, missing values last; a random order repeats from its
+  seed; a smart collection's saved sort. Split from `search-execution` and kept in its
+  track as a fifth slice (owner, 2026-12-09).
 - [x] `sharing` (large; after `auth-principals`): the TCP listener, on every interface,
   which a standalone server opens at start and an admin opens and closes while the
   server runs, saying why when it cannot; the addresses it can be reached at; the
@@ -179,7 +185,7 @@ each in its own session; how many run at once is the owner's call.
   top-level collections, and the connection's state; the command that makes a
   collection ([decision 0031](decisions/0031-gnome-design-changes-three-points.md));
   and the per-device store for what is kept between uses.
-- [ ] `vm-library` (medium; after `vm-shell`, `core-query-editing`, `search-execution`,
+- [ ] `vm-library` (medium; after `vm-shell`, `core-query-editing`, `sorting`,
   `media-serving`): a grid: its place, a search with its scope, the order, the
   children, ranges loaded with the visible ones first, the last good result kept while
   a query is not good, and whether the result may have changed.

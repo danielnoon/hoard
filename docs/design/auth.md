@@ -16,12 +16,25 @@ of capabilities; operations check capabilities, never role names. A capability i
 | `create_tags_and_collections` | Create tags and collections | | yes | yes |
 | `triage` | Mark triaged; mark sensitive; move to Trash; restore, and so see the Trash | | yes | yes |
 | `reshape` | Combine and split items; rotate and crop | | yes | yes |
+| `arrange_collections` | Rename, move, reorder and delete collections; change a smart collection's query (owner's choice, 2026-12-09) | | yes | yes |
 | `manage_tags` | Rename, move, merge or delete tags | | | yes |
 | `define_fields` | Define custom fields | | | yes |
 | `empty_trash` | Empty the Trash | | | yes |
 | `export_import` | Export and import | | | yes |
 | `administer` | Manage users, invites and devices; server settings | | | yes |
 | `own_account` | See who they are; list and revoke their own devices; add a device for themselves; name this device and turn sensitive items on or off for it | yes | yes | yes |
+
+Tagging an item needs `edit_items`; a name that makes a new tag needs
+`create_tags_and_collections` as well, and a request that has one without it is refused
+(403) with nothing applied ([server.md](server.md#tags)). Today every role with
+`edit_items` also has the other.
+
+Filing items into a collection, taking them out and reordering them need `edit_items`;
+making a collection needs `create_tags_and_collections`; renaming, moving, reordering and
+deleting collections, and changing a smart collection's query, need `arrange_collections`,
+which editors and admins have ([server.md](server.md#collections)). Reading collections
+and a collection's items needs `view`, and the sensitive filter applies to a collection's
+items and counts as it does everywhere ([sensitive items](#sensitive-items)).
 
 A user's name is unique in the library, ignoring ASCII case (SQLite's `NOCASE`; "Élan"
 and "élan" are two names); a name of a user or a device

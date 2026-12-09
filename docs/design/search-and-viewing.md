@@ -9,7 +9,7 @@ smart collections and the API. Its lexer, parser and syntax tree live in the
 The style is terse:
 
 ```
-cat -dog (rating:>=4 or type:video) added:>2026-01
+cat -dog (rating:>=4 or kind:video) added:>2026-01
 ```
 
 - Whitespace between terms means AND.
@@ -30,8 +30,31 @@ second ([interaction.md](interaction.md#search); the rule is under [Errors](#err
 
 **Sorting is not part of the language** (owner's choice, 2026-12-08). A sort travels
 beside the query as its own value, in the API, in links and in a smart collection: by
-any field, ascending or descending, or random with a seed. How that value is written is
-`search-execution`'s.
+any field, ascending or descending, or random with a seed. It is written `<key>:asc` or
+`<key>:desc` for any field, built-in or custom (its key compared ignoring case),
+`random:<seed>` (a seed from 0 to 4294967295), `collection` for a regular collection's
+own order, or `trashed:asc` or `trashed:desc` in the Trash; items with no value for the
+key sort last either way, and ties are broken by the item's ID in the same direction
+(owner's choice, 2026-12-09). It is never parsed with the query, so it cannot be taken
+for a filter. That form, `hoard_api::Sort`, replaced the grids' order names everywhere;
+`sorting` built it ([server.md](server.md#grids)). `random` and `trashed` before a
+colon are always the sort's own words, so a custom field keyed `random` or `trashed`
+cannot be sorted by (`collection:asc` is a field's sort).
+
+Sorting, the owner's choices of 2026-12-09 ([decision 0042](../decisions/0042-one-sort-form-beside-the-query.md)):
+
+- **Every place offers every sort**: every field, built-in or custom, and random, in
+  All, the Inbox, a tag, a collection, the Trash and every search. A regular collection
+  adds `collection`, its own order; the Trash adds `trashed`, when an item was trashed,
+  which is its default.
+- **Text sorts ignoring case, with numbers as numbers**: "Part 2" before "Part 10",
+  "apple" beside "Apple".
+- **A single choice sorts in the order its choices were given**, not by name.
+
+The orchestrator's, approved by the owner with `sorting`'s plan: a kind sorts by its
+name, yes/no puts no before yes, and a user sorts by name. A smart collection's saved
+sort is checked when it is given, and one whose field was deleted since falls back to
+`added:desc`.
 
 ### Grammar
 
@@ -74,8 +97,9 @@ An empty quoted tag, `""`, is not an error. The tree keeps it, and running the q
 drops it as if it were absent: an `or` with one side absent is the other side, the
 negation of an absent term is absent, and a query of absent terms matches everything.
 Validation may point it out but never refuses the query for it
-([decision 0025](../decisions/0025-an-empty-quoted-tag-is-dropped.md)). Whether an empty quoted value (`title:""`) means "has no title" is
-`search-execution`'s.
+([decision 0025](../decisions/0025-an-empty-quoted-tag-is-dropped.md)). An empty quoted
+value means "has no value": `title:""` finds items with no title, `-title:""` those with
+one ([Values](#values)).
 
 ### Errors
 
@@ -146,20 +170,65 @@ two terms in every list, and nests no deeper than the limit.
 ### The line with validation
 
 The `hoard-query` crate is syntax only: lexer, parser, tree, canonical printer and the
-cursor query. It is given no schema. Before a query runs, `search-execution` validates
-it against the schema: which keys exist, which tags and aliases a name resolves to
+cursor query. It is given no schema. Before a query runs, the server validates it
+against the schema (`search::validate`, [server.md](server.md#search)): which keys exist, which tags and aliases a name resolves to
 (without regard to case), how each value reads for its key's type, whether a comparison
 fits that type, and the vocabularies of keys such as `is` and `in`. The core's query
 editing uses the same validation for chips and suggestions.
 
-**Proposed keys:** `type`, `rating`, `added`, `created`, `title`, `text` (full-text over
-title, description and text fields), `in` (a collection), `is` (`inbox`, `sensitive`,
-`untagged`), `pages`, `duration`, `size`, plus every custom field by its key.
+**Keys** (owner's choice, 2026-12-09): the built-in fields' keys
+([data-model.md](data-model.md#fields)): `title`, `description`, `artist`, `source`,
+`rating`, `date`, `added`, `added_by`, `changed`, `changed_by`, `kind`, `type`, `size`,
+`width`, `height`, `duration`, `pages`; the keywords `text` (full-text over title,
+description, artist and custom text fields), `in` (a collection) and `is` (`inbox`,
+`sensitive`, `untagged`); and every custom field by its key. Keys are compared ignoring
+case, as field keys are. No key reaches the Trash yet. How each
+reads its value is under [Values](#values).
 
-The proposed keys and the [proposed built-in fields](data-model.md#fields) do not use the
-same names yet (`type` for kind, `created` for the content date, `pages` for the page
-count), and no key reaches the Trash. The fields are settled first; the keys are then
-named to agree with them, in `search-execution`.
+Validation runs on the server (owner's choice, 2026-12-09): a search answers its results,
+or every mistake in the query with its span, its typed reason and whether it is
+unfinished, syntax errors included. The core checks syntax alone, with the shared
+parser, as it is typed. A bare word that is no tag's name or alias is a mistake, "no
+such tag", marked like any other (owner's choice, 2026-12-09).
+
+### Values
+
+The owner's choices of 2026-12-09, for `search-execution`:
+
+- **Text** (`title`, `description`, `artist`, `source`, `type`, and custom text and URL
+  fields): `key:value` matches a value that contains it, ignoring case. `text:` is the
+  full-text key instead: it matches words that start with each word given, all of them,
+  ignoring case and accents, over the title, description, artist and custom text fields
+  (`text:pand` finds "Red Panda").
+- **Dates** (`date`, `added`, `changed`, custom dates) are ISO prefixes, each naming a
+  span: `2026`, `2026-01`, `2026-01-15`. `added:2026-01` is within that month,
+  `added:>2026-01` after it, `added:>=2026-01` from its start, `added:<2026-01` before
+  it, `added:<=2026-01` up to its end. They are read in the time zone the app sends
+  with the query, as an offset from UTC; in UTC when none is sent.
+- **Sizes** take `B`, `KB`, `MB`, `GB` and `TB`, powers of 1000, ignoring case; a bare
+  number is bytes. **Durations** are `90s`, `5m`, `1h30m`, `1:30` or `1:02:03`; a bare
+  number is seconds. Each names a span by the precision written, as a date does
+  (orchestrator's choice, approved by the owner, 2026-12-09): `10MB` is from 10,000,000
+  bytes up to 11,000,000, `1.5GB` from 1.5 GB up to 1.6 GB, `5m` from 300 seconds up to
+  360, `1:30` from 90 up to 91. An item's size, like its kind, media type, width, height
+  and duration, is its first page's default version's.
+- **Numbers** (`rating`, `width`, `height`, `pages`, custom numbers) name themselves.
+  **Yes/no** fields read `yes` and `no`; `added_by` and `changed_by` a user's name; a
+  single choice one of its choices' names; `kind` one of its kinds; all ignoring case.
+  A comparison fits only the keys with an order: dates, sizes, durations and numbers.
+- **Ranges and lists.** `a..b` is from `a` to `b`, both included, and either end may be
+  left open (`size:..10MB`); `a,b` is any of them, and each may be a range of a key with
+  an order (`rating:1,4..`). A comparison takes neither. A text value holding a comma or
+  `..` is quoted; a quoted value is never a range or list.
+- **No value.** An empty quoted value, `key:""`, matches items with no value for the
+  key; `-key:""`, those with one.
+- **`in:`** names a collection by its path from the top level, levels separated by `/`:
+  `in:Reference/Anatomy`. It matches the items in that collection or any beneath it. A
+  collection's name therefore may not contain `/`
+  ([data-model.md](data-model.md#collections)). Renaming or moving a collection breaks a
+  saved query that names it, which then reports the mistake (accepted).
+- **The snapshot** of a search is the newest added date among its results at the first
+  read; later ranges leave out items added after it, whatever the order.
 
 ### Text and chips
 
@@ -199,8 +268,19 @@ from its items, so the items' positions and total never include folder tiles; th
 interaction model already shows them before the items and counts them apart. Whether a
 grid keeps its place when items arrive is settled by its snapshot
 ([server.md](server.md#grids)); a client that reloads sends none and starts from the
-library as it is. `items-api` built the grids of items; the children come with `tags`
-and `collections`.
+library as it is. `items-api` built the grids of items. `tags` built a tag's children
+(`GET /api/tags?parent=`, with the snapshot of the greatest tag ID) and its items
+(`GET /api/tags/{id}/items`, the items carrying that tag itself); a tag's tile counts
+everything a search for the tag finds, the items carrying it or any tag beneath it, each
+once and as the caller sees them ([server.md](server.md#tags)). `collections` built a
+collection's children (`GET /api/collections?parent=`, in the collection's manual order,
+with the snapshot of the greatest collection ID) and its items (`GET
+/api/collections/{id}/items`, the items in that regular collection itself, in its own
+order by default); a regular collection's tile counts the items in it and in every
+collection beneath it, each once and as the caller sees them. `search-execution` built
+the search (`GET /api/search`, [server.md](server.md#search)) and a smart collection's
+items and tile count, its query's matches as the caller sees them
+([server.md](server.md#collections)).
 
 ## Selection and bulk operations
 

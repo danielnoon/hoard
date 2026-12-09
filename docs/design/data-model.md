@@ -55,19 +55,41 @@ sensitive item they cannot see.
 ## Tags
 
 - A tag has a name, an optional parent, and any number of **aliases**. Names and aliases
-  share one namespace, compared without regard to case.
+  share one namespace, compared without regard to case: by Unicode lowercase, so
+  "Élan" and "élan" are one name (owner's choice, 2026-12-09). The comparison goes
+  through uppercase and back to lowercase, so that "ΟΔΟΣ", "οδος" and "οδοσ" (final
+  sigma) are one name, and "ß" and "ss" too, as Unicode case folding has it
+  ([decision 0039](../decisions/0039-tag-names-fold-upper-then-lower.md)). Names are not normalized
+  otherwise (issue #69).
 - Single parent only. The structure is a forest.
 - A tag implies its ancestors. This is computed when querying, never copied onto items,
   so moving a tag takes effect everywhere at once.
 - Tags are entities that items reference. Renaming a tag touches one row.
-- Tagging is recorded as add and remove operations on (item, tag) pairs, with who and
-  when. Two people editing the same item never overwrite each other's tags.
+- Tagging is add and remove operations on (item, tag) pairs. Two people editing the same
+  item never overwrite each other's tags. The operations are not kept once applied
+  (owner's choice, 2026-12-09; there is [no change log](#attribution)): the library holds
+  the pairs an item carries, each with who added it and when, and a remove deletes the
+  pair.
 - Using a name that does not exist creates the tag at the root.
+- Deleting a tag removes it from every item and moves its children to its parent, or
+  to the root (owner's choice, 2026-12-09).
+- A tag as a place shows the items carrying that tag itself, after its child tags. Its
+  count, on its tile and in the tag manager, is what a search for it finds: the items
+  carrying it or any tag beneath it (owner's choice, 2026-12-09).
+- A tag's names are in a table of their own, one row each, with the name folded (upper,
+  then lower) as its key, so the one namespace is one unique key. A name is at most
+  128 characters, trimmed, with no control characters. Renaming a tag to one of its own
+  aliases makes that alias the name and drops the old name.
+- Each (item, tag) pair keeps who added it and when. Tagging an item with a tag it
+  carries leaves the pair as it was, and a change of an item's tags sets the item's
+  changed date and changed by.
+- Tag IDs are never given again, so a list of tags held still by the greatest ID it
+  held when first read (the snapshot of a tag's children) cannot take in a tag that a
+  deletion freed an ID for.
 
-**Open:** what merging two tags does with the merged tag's aliases and children
-([auth.md](auth.md#users-and-roles) makes merging an admin's operation), and whether the
-add and remove operations are kept once applied, given that there is
-[no change log](#attribution).
+**Not built:** merging two tags (owner, 2026-12-09, issue #67); M3's design slice decides
+whether it is and what it does with the merged tag's aliases and children
+([auth.md](auth.md#users-and-roles) makes merging an admin's operation).
 
 ## Collections
 
@@ -76,6 +98,34 @@ add and remove operations are kept once applied, given that there is
   collections.
 - **Smart** collections hold a query and a sort order. Their contents are always the
   current matches. Items cannot be hand-added and there is no manual order.
+- A smart collection has no children; only a regular collection holds others (owner's
+  choice, 2026-12-09).
+- A collection's name is unique among its siblings, the top level counting as one
+  parent, compared as tag names are; the same name may be used elsewhere (owner's
+  choice, 2026-12-09).
+- A collection's name may not contain `/`, which separates the levels of a path in a
+  query's `in:` (owner's choice, 2026-12-09,
+  [search-and-viewing.md](search-and-viewing.md#values)).
+- A regular collection's count, on its tile, is the items in it or in any collection
+  beneath it, each once (owner's choice, 2026-12-09).
+- Deleting a collection deletes every collection beneath it. Their items stay in the
+  library and in any other collection (owner's choice, 2026-12-09,
+  [decision 0040](../decisions/0040-deleting-a-collection-deletes-its-subtree.md)).
+- Renaming, moving, reordering and deleting collections are an editor's work, under a
+  capability of their own ([auth.md](auth.md#users-and-roles)).
+- A collection's order among its siblings and an item's order in a collection are
+  positions with gaps, kept in tables of their own (`collections.position`,
+  `collection_items.position`), not on items: an item has a position in each collection it
+  is in. A regular collection keeps who filed each item and when
+  (`collection_items.added_by`, `added_at`). A smart collection's query and sort are
+  stored as the text given; the query is checked against the library when it is given
+  and run for the collection's items and count. The sort is checked when it is given
+  (it parses, its key names a field, and it is neither `collection` nor `trashed`) and
+  is the default of the collection's items; a field it names may be deleted later, and
+  they then fall back to `added:desc`. Its kind is fixed when it is made
+  ([server.md](server.md#collections)).
+- A smart collection's count is how many items its query matches, as the caller sees
+  them; it has none while its query has mistakes, as when a tag it names was deleted.
 - Saving a search offers both: "Smart Collection" keeps it live, "Regular Collection"
   copies the current results.
 - A collection can remember slideshow settings.
@@ -99,7 +149,50 @@ version, and an item's are those of the default version of its first page; size 
 the blob's; page count is counted. Every field a person or the file supplies may be
 empty, and none is needed to add an item: not every library looks the same.
 
-**Proposed custom field types:** text, number, date, URL, single choice, yes/no.
+**Keys of the built-in fields** (owner's choice, 2026-12-09,
+[decision 0041](../decisions/0041-a-custom-date-is-a-moment.md)): `title`, `description`,
+`artist`, `source` (the source URL), `rating`, `date` (the content date), `added`,
+`added_by`, `changed`, `changed_by`, `kind`, `type` (the media type), `size`, `width`,
+`height`, `duration`, `pages` (the page count). Of these, `title`, `description`,
+`artist`, `source`, `rating` and `date` are edited by hand; the rest are the library's
+or the file's. A custom field's key may not be one of them, nor a keyword of the query
+language (`is`, `in`, `text`).
+
+**Custom field types** (owner's choice, 2026-12-09): each value may be empty, and there
+are no fields of several values in v1. A field has a key, a name, a type and, for a single
+choice, its choices; keys and names are each unique among fields, compared as tag names
+are (Unicode case folding, uppercase then lowercase); a key is at most 64 characters, one
+the query language can write, with no control character, and neither a built-in key nor a query keyword; a name is
+at most 128 characters. A value is:
+
+| Type | A value | Stored in |
+|---|---|---|
+| text | a string; the empty string is no value | `text_value` |
+| number | a finite decimal; an integer is accepted up to 2^53 in size, which a decimal holds exactly, and is answered as a decimal (`3` reads back as `3.0`) | `number_value` (a real) |
+| date | an integer of milliseconds since the Unix epoch, UTC, like every time in the API; clients show it in local time | `integer_value` |
+| URL | an absolute URL: a scheme (an ASCII letter, then letters, digits, `+`, `-` or `.`), a `:` and at least one more character, with no whitespace or control character, at most 2048 characters. Not checked beyond that | `text_value` |
+| single choice | one of the field's choices, named by its name (matched ignoring case) in the API | `choice_id` |
+| yes/no | a boolean | `integer_value`, 0 or 1 |
+
+- A single-choice field always keeps at least one choice: a change that would leave none is refused.
+- An item's values are rows of `item_fields`, one per field the item has a value for; no
+  row is an empty value. Exactly one value column is set, the one the type uses.
+- A choice has an ID, in the order the admin gave: renaming it changes what every item
+  using it reads, and a choice that items use cannot be removed until they are changed
+  (`ON DELETE RESTRICT`; the API refuses first, as `in_use`).
+- A field's type can change only while no item has a value for it; its name and key can
+  change at any time. Changing away from single choice drops its choices.
+- Deleting a field deletes every item's value for it, before the field, so that the
+  restriction on a choice meets no cascade.
+- **Editing.** An item's fields are edited by one operation on one field of one item,
+  each named by its key: `set` and `clear`. The editable built-in fields (`title`,
+  `description`, `artist`, `source`, `rating`, `date`) are set and cleared the same way,
+  title, description and artist by a string (the empty string clears), `source` by an
+  absolute URL, `rating` by an integer from 1 to 5, `date` by an integer of milliseconds.
+  A key no field has, a built-in key that is not editable, a key given twice, and a value
+  of the wrong type are refused, and the edit applies in full or not at all. An edit that
+  changes something sets the item's changed date and changed by; setting the value an
+  item has, or clearing one it lacks, changes nothing.
 
 ## State
 

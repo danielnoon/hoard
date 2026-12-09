@@ -8,12 +8,16 @@
 mod account;
 pub mod boundary;
 mod codes;
+mod collections;
 mod error;
 mod events;
 pub mod extract;
+mod fields;
 mod items;
+mod search;
 mod server_info;
 mod sharing;
+mod tags;
 pub mod tus;
 mod uploads;
 mod users;
@@ -95,6 +99,21 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(items::inbox))
         .routes(routes!(items::trash))
         .routes(routes!(items::get, items::change))
+        .routes(routes!(items::change_tags))
+        .routes(routes!(items::change_fields))
+        .routes(routes!(fields::list, fields::define))
+        .routes(routes!(fields::change, fields::remove))
+        .routes(routes!(tags::list, tags::make))
+        .routes(routes!(tags::get, tags::change, tags::remove))
+        .routes(routes!(tags::items))
+        .routes(routes!(search::search))
+        .routes(routes!(collections::list, collections::make))
+        .routes(routes!(
+            collections::get,
+            collections::change,
+            collections::remove
+        ))
+        .routes(routes!(collections::items, collections::change_items))
         .routes(routes!(users::devices_of))
         .routes(routes!(users::revoke_device))
         .routes(routes!(sharing::state, sharing::change))

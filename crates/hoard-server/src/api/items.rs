@@ -3,17 +3,30 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use hoard_api::{ApiError, Capability, GridQuery, GridRange, Item, ItemId, ItemStateChange};
+use hoard_api::{
+    ApiError, Capability, ErrorCode, GridQuery, GridRange, Item, ItemFieldsChange, ItemId,
+    ItemStateChange, ItemTagsChange, Sort, TagRef,
+};
 
 use super::extract::{Body, Params, Query};
 use super::{ApiFailure, AppState};
 use crate::auth::Principal;
+use crate::collections;
 use crate::events::ItemsChange;
+use crate::fields;
 use crate::items::grid::{GridRequest, Place, grid};
 use crate::items::{self, Actor, Error, State as ItemState};
+use crate::tags;
 
-/// A range of the place's grid, in the order asked for or the place's default.
-async fn range(
+/// A request's `sort` read as a `Sort`; one that does not parse is `invalid_request`.
+pub(super) fn parse_sort(text: Option<String>) -> Result<Option<Sort>, ApiFailure> {
+    text.map(|text| text.parse::<Sort>())
+        .transpose()
+        .map_err(|why| ApiFailure::new(ErrorCode::InvalidRequest, why))
+}
+
+/// A range of the place's grid, in the sort asked for or the place's default.
+pub(super) async fn range(
     state: AppState,
     principal: Principal,
     place: Place,
@@ -21,7 +34,7 @@ async fn range(
 ) -> Result<Json<GridRange>, ApiFailure> {
     let request = GridRequest {
         place,
-        order: query.order.unwrap_or_else(|| place.orders()[0]),
+        sort: parse_sort(query.sort)?,
         offset: query.offset,
         limit: query.limit,
         until: query.until,
@@ -35,7 +48,8 @@ async fn range(
 }
 
 /// A range of every item that is not in the Trash. Items arrive in the Inbox, so this is
-/// the library as it is browsed.
+/// the library as it is browsed. In the `sort` asked for, any field sort or random,
+/// `added:desc` by default; items with no value for the key come last either way.
 ///
 /// The first range of a grid answers `until`, which every later range sends back: the
 /// items that arrived in the place after it are left out of the range and the total, so
@@ -81,8 +95,9 @@ pub async fn inbox(
     range(state, principal, Place::Inbox, query).await
 }
 
-/// A range of the Trash: every trashed item, ordered by when it was trashed. See
-/// `/places/all/items` for the snapshot.
+/// A range of the Trash: every trashed item, by default the most recently trashed first
+/// (`trashed:desc`), or in any field sort or random. See `/places/all/items` for the
+/// snapshot.
 #[utoipa::path(
     get,
     path = "/places/trash/items",
@@ -102,7 +117,7 @@ pub async fn trash(
     range(state, principal, Place::Trash, query).await
 }
 
-/// One item with its pages, versions, attachments, fields and state. An item that is
+/// One item with its pages, versions, attachments, custom field values and state. An item that is
 /// sensitive, for a caller who does not see sensitive items, or trashed, for one who may
 /// not triage, is not found.
 #[utoipa::path(
@@ -122,13 +137,132 @@ pub async fn get(
     Params(id): Params<ItemId>,
 ) -> Result<Json<Item>, ApiFailure> {
     let actor = Actor::from(&principal);
-    let item = state
+    let (item, tags, collections, fields) = state
         .database
-        .read(move |connection| items::find(connection, id, actor))
+        .read(move |connection| {
+            let Some(item) = items::find(connection, id, actor)? else {
+                return Ok::<_, rusqlite::Error>(None);
+            };
+            Ok(Some((
+                item,
+                tags::of_item(connection, id)?,
+                collections::of_item(connection, id)?,
+                fields::of_item(connection, id)?,
+            )))
+        })
         .await?
-        .filter(|item| item.trashed_at.is_none() || principal.can(Capability::Triage))
+        .filter(|(item, ..)| item.trashed_at.is_none() || principal.can(Capability::Triage))
         .ok_or(Error::NotFound)?;
-    Ok(Json(item.into()))
+    let mut item = Item::from(item);
+    item.tags = tags;
+    item.collections = collections;
+    item.fields = fields;
+    Ok(Json(item))
+}
+
+/// Adds tags to an item and removes tags from it, all or none: `add` first, then
+/// `remove`. A tag is named by ID or by a name or alias, ignoring case; a name no tag has
+/// makes a tag at the root, which needs `create_tags_and_collections` as well. Adding a
+/// tag the item carries, or removing one it does not, changes nothing. A change that
+/// changes the item's tags sets its changed date and is told to every event stream that
+/// may see the item. Answers the item's tags.
+#[utoipa::path(
+    patch,
+    path = "/items/{id}/tags",
+    operation_id = "change_item_tags",
+    tag = "items",
+    security(("device" = ["edit_items"])),
+    params(("id" = ItemId, Path, description = "The item")),
+    request_body = ItemTagsChange,
+    responses(
+        (status = 200, description = "The item's tags", body = Vec<TagRef>),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn change_tags(
+    State(state): State<AppState>,
+    principal: Principal,
+    Params(id): Params<ItemId>,
+    Body(change): Body<ItemTagsChange>,
+) -> Result<Json<Vec<TagRef>>, ApiFailure> {
+    let actor = Actor::from(&principal);
+    let device = principal.device.id;
+    let may_triage = principal.can(Capability::Triage);
+    let may_create = principal.can(Capability::CreateTagsAndCollections);
+    let (_, _, tags) = state
+        .write_and_publish(
+            move |tx| {
+                let item_state = items::state(tx, id, actor)?
+                    .filter(|item| item.trashed_at.is_none() || may_triage)
+                    .ok_or(tags::Error::NoSuchItem)?;
+                let changed = tags::change_item(tx, id, &change, actor, may_create)?;
+                Ok::<_, tags::Error>((item_state, changed, tags::of_item(tx, id)?))
+            },
+            move |events, (item_state, changed, _)| {
+                if *changed {
+                    events.items_changed(ItemsChange {
+                        items: vec![id],
+                        places: item_state.places(),
+                        device: Some(device),
+                        hidden: item_state.sensitive,
+                    });
+                }
+            },
+        )
+        .await?;
+    Ok(Json(tags))
+}
+
+/// Sets and clears fields of an item, built-in and custom, each named by its key, all or
+/// none: `clear` first, then `set`. The built-in keys that may be edited are `title`,
+/// `description`, `artist`, `source`, `rating` and `date`. A key may appear once. An empty
+/// string clears a text, title, description or artist value. A change that changes
+/// something sets the item's changed date and is told to every event stream that may see
+/// the item.
+#[utoipa::path(
+    patch,
+    path = "/items/{id}/fields",
+    operation_id = "change_item_fields",
+    tag = "items",
+    security(("device" = ["edit_items"])),
+    params(("id" = ItemId, Path, description = "The item")),
+    request_body = ItemFieldsChange,
+    responses(
+        (status = 204, description = "The item's fields are changed"),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn change_fields(
+    State(state): State<AppState>,
+    principal: Principal,
+    Params(id): Params<ItemId>,
+    Body(change): Body<ItemFieldsChange>,
+) -> Result<StatusCode, ApiFailure> {
+    let actor = Actor::from(&principal);
+    let device = principal.device.id;
+    let may_triage = principal.can(Capability::Triage);
+    state
+        .write_and_publish(
+            move |tx| {
+                let item_state = items::state(tx, id, actor)?
+                    .filter(|item| item.trashed_at.is_none() || may_triage)
+                    .ok_or(fields::Error::NoSuchItem)?;
+                let changed = fields::change_item(tx, id, &change, actor, may_triage)?;
+                Ok::<_, fields::Error>((item_state, changed))
+            },
+            move |events, (item_state, changed)| {
+                if *changed {
+                    events.items_changed(ItemsChange {
+                        items: vec![id],
+                        places: item_state.places(),
+                        device: Some(device),
+                        hidden: item_state.sensitive,
+                    });
+                }
+            },
+        )
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Changes an item's state: puts it in the Inbox or takes it out, marks it sensitive or
@@ -225,6 +359,9 @@ impl From<items::Item> for Item {
             added_by: item.added_by,
             changed_at: item.changed_at,
             changed_by: item.changed_by,
+            tags: Vec::new(),
+            collections: Vec::new(),
+            fields: Vec::new(),
             pages: item
                 .pages
                 .into_iter()

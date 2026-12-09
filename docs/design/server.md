@@ -54,7 +54,8 @@ code in `hoard_server::db`
 
 - Every connection is in WAL mode with `synchronous` FULL, so a committed write survives
   a power cut and not only a crash (owner's choice, 2026-12-08), foreign keys on, and a
-  busy timeout of five seconds.
+  busy timeout of five seconds, and has Hoard's SQL function `hoard_fold`
+  ([Search](#search)).
 - `Database::write(f)` runs `f` with an immediate transaction on the one writer,
   commits it when `f` returns `Ok` and rolls it back when `f` returns `Err`. Writes run
   one at a time, in the order they asked.
@@ -468,48 +469,80 @@ several times slower.
 
 ### Grids
 
-Built by `items-api`. `GET /api/places/all/items`, `/api/places/inbox/items` and
-`/api/places/trash/items` answer a range of the place:
+Built by `items-api`, its sorts by `sorting`. `GET /api/places/all/items`,
+`/api/places/inbox/items` and `/api/places/trash/items` answer a range of the place:
 
 | Query | |
 |---|---|
 | `offset` | Items to skip, default 0 |
 | `limit` | 1 to 500, default 100 |
-| `order` | `added_newest` or `added_oldest` in All and the Inbox; `trashed_newest` or `trashed_oldest` in the Trash. The place's default, the first of those, when left out. Other orders come with `search-execution` (owner's choice, 2026-12-09) |
+| `sort` | A sort as `hoard_api::Sort` writes it ([search-and-viewing.md](search-and-viewing.md#query-language)): `<key>:asc` or `<key>:desc` by any field, built-in or custom, its key compared ignoring case; `random:<seed>`, a seed from 0 to 4294967295; `collection` in a regular collection; `trashed:asc` or `trashed:desc` in the Trash. The place's default when left out: `added:desc`, `collection` in a regular collection, `trashed:desc` in the Trash |
 | `until` | The snapshot of an earlier range of the same grid |
 
-The answer is `total`, `offset`, `order`, `orders` (the place's, default first), `until`
-and `items`, each with its ID, kind, title, the file name and duration of its first
-page's default version, its page count and `sort_value`, the value it is ordered by
-(`added_at`, or `trashed_at` in the Trash). A thumbnail's address joins them with
-`media-serving`, an addition.
+The answer is `total`, `offset`, `sort` (the sort in force, its key as the library
+spells it: a built-in key in lowercase, a custom field's as defined), `default_sort`
+(the place's), `until` and `items`, each with its ID, kind, title, the file name and
+duration of its first page's default version, its page count and `sort_value`: the
+item's value for the sort's key as a `FieldValue` (a string, a number, an integer or a
+boolean; a date in milliseconds, a choice's or a user's name, a kind's name), the
+item's position in `collection`, and null when it has no value and in random. A client
+learns the sortable fields from `GET /api/fields` and the built-in keys, so a grid
+answers no list of sorts. A thumbnail's address joins them with `media-serving`, an
+addition.
 
 - **The places.** All holds every item not in the Trash, the Inbox's included; the Inbox
-  every untrashed item in it; the Trash every trashed item. All and the Inbox need
-  `view`, the Trash `triage`. Ties in the sort value are broken by the item's ID in the
-  same direction, so an order is total.
+  every untrashed item in it; the Trash every trashed item; a tag's place
+  (`items::grid::Place::Tag`, [Tags](#tags)) every untrashed item carrying that tag itself; a collection's place
+  (`items::grid::Place::Collection`, [Collections](#collections)) every untrashed item in
+  that regular collection itself.
+  All, the Inbox, a tag's place and a collection's need `view`, the Trash `triage`.
+- **Sorts** (`items::order`, used by every grid and by [search](#search)). One total
+  order: items with no value for the key come last both ways, and ties are broken by
+  the item's ID in the same direction (in random, ascending). A key reads its value as
+  a search reads it (`search::compile`'s value expressions for the built-in keys; a
+  custom field through a `LEFT JOIN` on its row of `item_fields`, the field's ID
+  bound). Text, and a user's name, sort by `hoard_sort_key(text)`, a blob folded by
+  `names::fold` with each run of ASCII digits written as a `0`, its length without
+  leading zeros in four bytes, then those digits, so that case is ignored and "Part 2"
+  comes before "Part 10"; a single choice by its position among the field's choices;
+  `kind` by its name; yes/no as 0 and 1, no first. Random sorts by
+  `hoard_shuffle(seed, id)`, SplitMix64's finalizer over the seed and the two halves of
+  the item's ID, ties by the ID. Both functions are registered on every connection by
+  `db::add_functions`. The missing-value term (`key IS NULL`) is written only where the
+  value can be missing, so `added`, and `trashed` in the Trash, keep their index.
 - **The snapshot** (owner's choice, 2026-12-09). The first range, which sends no
-  `until`, answers the newest sort value in the place, read in the same transaction as
-  the range; every later range of the grid sends it back, and the range and the total
-  leave out whatever has a greater sort value: items added after it, or in the Trash
-  trashed after it. A reload sends none and sees the place as it is; an empty place
-  answers `until: null`. It holds still the items added after it (and in the Trash,
-  trashed after it), since the bound is `sort value <= until`. It does not hold still what changes
+  `until`, answers the newest added date in the place, read in the same transaction as
+  the range, whatever the sort; but in `collection` the greatest position, and in the
+  Trash's `trashed` the newest trashed date. Every later range of the grid sends it
+  back, and the range and the total leave out whatever has a greater one: items added
+  after it, or filed after it in a collection's own order, or trashed after it in
+  `trashed`. A reload sends none and sees the place as it is; an empty place answers
+  `until: null` and no items. It holds still the items added after it (and in those two
+  sorts, filed or trashed after it), since the bound is `added_at <= until` (or the
+  position, or `trashed_at`). It does not hold still what changes
   place otherwise: an item that leaves shifts the positions after it (trashed, moved out
   of the Inbox, marked sensitive for a caller who does not see them), and one that comes
-  in with a sort value no greater than `until` shifts them too: a restore from the Trash
-  (its added date is old), an item put back in the Inbox, an item un-marked sensitive for
-  such a caller, and in the Trash two items trashed in one millisecond. Either way the
+  in with a snapshot value no greater than `until` shifts them too: a restore from the
+  Trash (its added date is old), an item tagged after the first read (its added date is
+  old too), an item put back in the Inbox, an item un-marked sensitive for such a
+  caller, in the Trash in any sort but `trashed` an item trashed after the first read,
+  and in `trashed` two items trashed in one millisecond. Either way the
   client's grid may have changed, which the [event stream](#events) says; a reload starts
   again.
 - **The sensitive filter** is applied to the range, to the total and to the snapshot, so
   neither a count nor an `until` betrays an item the caller does not see.
-- **Indexes.** Migration `0007-grid-indexes` has one partial index per place, on its sort
-  value, the ID and `sensitive`: the range, the count and the snapshot are served by an
-  index with or without the filter, with no sort in a temporary B-tree and no read of the
-  rows skipped over to reach an offset. A unit test checks the plan of every query.
-- **Orders** come as `Order` in `hoard-api`; one a place does not offer, a `limit` of 0 or over 500 and a query string that does not parse
-  are `invalid_request`. An offset past the end answers no items and the total.
+- **Indexes.** Migration `0007-grid-indexes` has one partial index per place, on its
+  default sort's value, the ID and `sensitive`: in `added:desc` and `added:asc` in All
+  and the Inbox, and `trashed:desc` and `trashed:asc` in the Trash, the range, the count
+  and the snapshot are served by an index with or without the filter, with no sort in a
+  temporary B-tree and no read of the rows skipped over to reach an offset. A unit test
+  checks the plan of every such query. Any other sort orders the range in a temporary
+  B-tree, and the Trash's count and snapshot in a field sort read its rows (accepted;
+  indexes for them and their time at 1M items are issue #85).
+- **Refused** as `invalid_request`: a sort that does not parse, a key no field has or
+  that no value sorts by (`text`, `in`, `is`), `collection` outside a regular
+  collection, `trashed` outside the Trash, a `limit` of 0 or over 500, and a query
+  string that does not parse. An offset past the end answers no items and the total.
 
 #### Measured at 1M items
 
@@ -518,7 +551,7 @@ what it costs. `crates/hoard-server/tests/grid_at_scale.rs` (ignored; run by han
 release mode) fills a library with 1,000,000 items (one page and one version each, 5 %
 sensitive, 2 % trashed, 30 % in the Inbox, blobs as rows) and times `items::grid` with
 its count for All as a caller who does not see sensitive items (930,000 items), 200 items
-in `added_newest`, five runs each. Measured on 2026-12-09 on the owner's desktop (AMD
+in `added:desc`, five runs each. Measured on 2026-12-09 on the owner's desktop (AMD
 Ryzen 5 5600X, Bazzite), SQLite 3.54.1 bundled by rusqlite, release build:
 
 | Range of 200 | Median of five |
@@ -536,7 +569,10 @@ too slow in an app.
 ### Items
 
 `GET /api/items/{id}` (`view`) answers the item with its pages, their versions
-(`is_default` first), its attachments, built-in fields and state; blobs are named
+(`is_default` first), its attachments, its tags (ID and name, by lowercase name; not those
+they imply), the regular collections it is in (ID and name, by lowercase name), built-in
+fields, its custom field values (`fields`: key and value, only those the item has, by the
+field's lowercase name) and state; blobs are named
 `b3:` and 64 hex digits. `not_found` answers an ID that is no item, a sensitive item for
 a caller who does not see them, and a trashed one for a caller without `triage`.
 
@@ -546,8 +582,237 @@ none, answering 204. An unknown field or a body that does not parse is `invalid_
 an item the caller does not see is `not_found`, also for an empty body. Whether the
 caller sees the item is decided once, at the start; once it is found, every change in
 the body applies, so a caller who does not see sensitive items can mark one sensitive
-and trash it in one request, though they no longer see it afterwards. Edits to built-in
-fields are `custom-fields`', bulk changes over a selection M3's.
+and trash it in one request, though they no longer see it afterwards. Edits to fields,
+built-in ones included, are [`PATCH /api/items/{id}/fields`](#fields); bulk changes over a
+selection are M3's.
+
+### Fields
+
+Built by `fields`. Keys and names are unique among custom fields by `names::fold`; the
+rules of keys, types and values are in [data-model.md](data-model.md#fields).
+
+| Operation | Requires | Answers |
+|---|---|---|
+| `GET /api/fields` | `view` | Every custom field, by lowercase name: `id`, `key`, `name`, `type` (`text`, `number`, `date`, `url`, `choice`, `yes_no`) and `choices` (`id` and `name`, in order; empty unless a choice field), as a JSON array |
+| `POST /api/fields` | `define_fields` | 201 with the `Field` made from `key`, `name`, `type` and, for `choice`, `choices` (names, at least one). `invalid_request` for a key the query language cannot write or that holds a control character, a built-in key or query keyword, one over 64 characters, an empty, over-long or control-character name, `choices` on another type or none on a choice, an unknown type; `name_taken` for a key or name another field has, or two choices the same ignoring case |
+| `PATCH /api/fields/{id}` | `define_fields` | Renames (`name`), changes the key (`key`) and the type (`type`), and adds (`add_choices`, names), renames (`rename_choices`, `id` and `name`) and removes (`remove_choices`, IDs) choices, all or none, applied in the order choices removed, renamed, added, then name, key, type; the `Field`. A type that differs while any item has a value for the field, and removing a choice an item uses, are `in_use`; a choice that is not the field's, choices added to a field that is not a choice after the change, and a change that would leave a choice field with no choice are `invalid_request`; a key or name another field has is `name_taken` |
+| `DELETE /api/fields/{id}` | `define_fields` | 204; the field, its choices and every item's value for it are deleted |
+| `PATCH /api/items/{id}/fields` | `edit_items` | `clear` (keys) then `set` (`key` and `value`), all or none, answering 204; a key at most once in the request, ignoring case. A value is checked against the field's type: a string for text (the empty string clears), a number for a number (an integer only up to 2^53 in size; answered as a decimal), an integer of milliseconds for a date, an absolute URL for a URL, the name of one of the choices for a choice, a boolean for yes/no. The editable built-in keys are `title`, `description`, `artist` (strings; empty clears), `source` (a URL), `rating` (an integer 1 to 5) and `date` (an integer of milliseconds, the content date). An unknown key, a built-in key that cannot be edited, a key given twice and a value of the wrong type are `invalid_request`; an item the caller does not see (a trashed one without `triage`) is `not_found`, also for an empty body |
+
+- **Values.** Each custom value is a row of `item_fields` with one typed column
+  ([data-model.md](data-model.md#fields)); `fields::change_item` resolves each key by fold
+  (the built-in keys first, then `fields.key_folded`), checks the value against the
+  type, and writes only what differs. It answers whether anything changed; only then are
+  the item's changed date and changed by set and `items_changed` published, with the
+  device, the item's places and `hidden` as its sensitivity.
+- **Choices** are rows with IDs of their own, ordered by `position`; a swap of two names
+  in one change is written through a parked fold, as the folded names are unique within
+  a field.
+- Field definitions are not announced yet (issue #80). Searching and filtering by a
+  field are under [Search](#search), sorting by one under [Grids](#grids).
+
+### Tags
+
+Built by `tags`. Names and aliases are one namespace across the library, compared by Unicode
+case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a name is at most 128 characters.
+
+| Operation | Requires | Answers |
+|---|---|---|
+| `GET /api/tags` | `view` | A range of the top-level tags, or with `?parent={id}` of that tag's children, by `offset` and `limit` (1 to 500, default 100): `total`, `offset`, `until` and the `tags`, each with its aliases and item count. `not_found` for a parent that is no tag |
+| `POST /api/tags` | `create_tags_and_collections` | 201 with the `Tag` made at the root, or under `parent`; `name_taken` for a name or alias any tag has; `invalid_request` for an empty, over-long or control-character name, or a parent that is no tag |
+| `GET /api/tags/{id}` | `view` | The `Tag`: name, aliases (by lowercase), parent, path from the root (ancestors, nearest last) and item count |
+| `PATCH /api/tags/{id}` | `manage_tags` | Renames (`name`), moves (`parent`: an ID, or null for the root) and adds and removes aliases, all or none, applied in the order aliases removed, name, aliases added, parent; the `Tag`. A parent that is the tag itself, beneath it, or no tag is `invalid_request`; a name or alias another tag has is `name_taken` |
+| `DELETE /api/tags/{id}` | `manage_tags` | 204; the tag is removed from every item and its children move to its parent, or the root |
+| `GET /api/tags/{id}/items` | `view` | A grid of the untrashed items carrying that tag itself, not its descendants, as `GridRange`, in any field sort or random, `added:desc` by default; the snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such tag |
+| `PATCH /api/items/{id}/tags` | `edit_items` | `add` (tag IDs, or names matched against names and aliases) then `remove` (tag IDs), all or none; the item's tags (`TagRef`, by lowercase name). A name no tag has makes a tag at the root, which also needs `create_tags_and_collections` (403, nothing applied, otherwise). An item the caller does not see is `not_found` |
+
+- **Item counts** (`item_count`, on a tag and on every tile of a list) are the number of
+  distinct untrashed items the caller sees that carry the tag or any tag beneath it, so
+  a count never betrays a sensitive item. Each is a query of its own, so a range of 500
+  tags is 500 of them; how long that takes at the full library size is not measured
+  (issue if a client finds it slow).
+- **Children's snapshot.** `until` is the greatest tag ID among the children when the list
+  was first read; a later range sends it back and tags with a greater ID are left out of
+  the range and the total. IDs are never given again (`AUTOINCREMENT`), so a deleted
+  tag's ID is never given to a newer tag that would then be left out wrongly. A tag
+  that is deleted or moved away still shifts the positions after it, as an item leaving
+  a place does. A tag moved in under the parent with an ID at or below `until` appears
+  in the range and shifts the positions after it, and a rename reorders the list, since
+  it is ordered by name.
+- **Matching.** A tag implies its ancestors, computed at match time: `tags::carries_sql`
+  gives the condition that an item carries a tag or any tag beneath it (a recursive
+  query over `tags.parent_id`), which [a search](#search) compiles a tag scope to;
+  `tags::subtree` reads the IDs of a tag and every tag beneath it, which a search
+  resolves a tag term to; `tags::resolve` finds a tag by a name or alias. A move writes
+  one row.
+- **A tag's items** are `items::grid::Place::Tag`: the condition is the tag's own pairs
+  in `item_tags`, sorted as asked. A tag's pairs are read by the primary key of
+  `item_tags` and each item by its ID, so no row of `items` that does not carry the
+  tag is read, but ordering them takes a temporary B-tree (accepted with the slice's
+  plan), so a very large tag's range costs more than All's. A unit test
+  checks the plan.
+- **Tagging.** `change_item` resolves the choices, makes tags for names that match none
+  (when allowed), adds the pairs that are new (recording the caller and the time) and
+  removes those named, in one write. It answers whether the item's tags changed,
+  compared before and after; only then are the item's changed date and changed by set
+  and `items_changed` published, with the device.
+
+### Collections
+
+Built by `collections`. A collection's name is unique among its siblings, compared as tag
+names are (`names::fold`; at most 128 characters), and holds no `/`, which separates the
+levels of a path in a query's `in:`; a smart collection has no children
+([data-model.md](data-model.md#collections)).
+
+| Operation | Requires | Answers |
+|---|---|---|
+| `GET /api/collections` | `view` | A range of the top-level collections, or with `?parent={id}` of that collection's children, in their manual order, by `offset` and `limit` (1 to 500, default 100): `total`, `offset`, `until` and the `collections`, each with its kind and item count. `not_found` for a parent that is no collection; a smart one has no children, so an empty range |
+| `POST /api/collections` | `create_tags_and_collections` | 201 with the `Collection` made at the end of those at the top level, or in `parent`; with `smart` (`query`, and `sort`, default when left out) a smart one. `name_taken` for a name a sibling has; `invalid_request` for an empty, over-long or control-character name, a parent that is no collection or is smart, a `sort` that does not parse, names a key no field has, or is `collection` or `trashed`, and a body that does not parse |
+| `GET /api/collections/{id}` | `view` | The `Collection`: name, kind, parent, path from the top level (ancestors, nearest last), item count, and a smart one's query and sort |
+| `PATCH /api/collections/{id}` | `arrange_collections` | Renames (`name`), moves (`parent`: an ID, or null for the top level), reorders (`before`: a sibling's ID, or null for the end) and changes a smart one's `query` and `sort` (null: the default), all or none; the `Collection`. A moved collection goes to the end of its new siblings unless `before` is given; the same parent, or none given, leaves it where it is. A parent that is the collection itself, beneath it, smart or no collection, a `before` that is not a sibling after the move (itself included), a `sort` refused as when made, and a `query` or `sort` for a regular collection are `invalid_request`; a name a sibling has, in the parent it ends up in, is `name_taken` |
+| `DELETE /api/collections/{id}` | `arrange_collections` | 204; the collection and every collection beneath it are deleted (explicitly, deepest first, as a cascade would nest past SQLite's trigger depth in a deep tree), with their pairs; the items stay, and so do their changed dates |
+| `GET /api/collections/{id}/items` | `view` | A grid as `GridRange`: of a regular collection, the untrashed items in it itself, not the collections beneath it, in `collection` (default), any field sort or random; of a smart one, its stored query's matches as [a search](#search) with the scope `all` answers them, in any field sort or random, by default its saved sort, or `added:desc` when it has none or its key no longer names a field, its dates read at the request's `utc_offset` (minutes, default 0, read only for a smart one). The snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such collection; `invalid_query` for a smart one whose query has mistakes now (a tag it names was deleted, say) |
+| `PATCH /api/collections/{id}/items` | `edit_items` | 204. `remove`, then `add` (at the end, in the order given), then `move` (`items`, in the order given, before the item `before`, or at the end when it is null), all or none. Adding an item that is there and removing one that is not change nothing; IDs repeated count once; an item the caller does not see (a trashed one without `triage`), or that is no item, is `invalid_request`, as is an item to move or a `before` that is not in the collection, a `before` that is among the items moved, and a smart collection. `not_found` for no such collection |
+
+- **The order.** Positions are integers with gaps (`collections::GAP`, 1024), kept in
+  `collections.position`, among the siblings, and `collection_items.position`, among a
+  collection's items, never on `items`: an item has a position in each collection it is
+  in. A collection made, moved or filed at the end takes the greatest position plus the
+  gap. Rows moved before another take positions evenly between it and the row before it;
+  when the space is too small (or the rows moved are more than the gap has room for), the
+  rows before the target are renumbered downward from it, the moved rows among them (the
+  nearest gets the target's position less the gap, the next two gaps less, and so on,
+  below zero if need be; a row already lower keeps its position), in the same write. No
+  position ever rises except a moved row's, and rows after the target are never touched,
+  so a snapshot's bound (a position) never leaves out an item it held; a row renumbered
+  downward may come into a snapshot's range, as a moved one does. Ties
+  (which only a corrupt order has) are broken by the ID, in the same direction. A move
+  that leaves the order as it is writes nothing and is not announced.
+- **Item counts** (`item_count`) are the number of distinct untrashed items the caller
+  sees that are in the collection or any collection beneath it (a recursive query over
+  `collections.parent_id`). A smart collection's is how many untrashed items the caller
+  sees its query matches, its dates read in UTC (`search::count`), and null while the query
+  has mistakes. As for tags, each is a query of its own and its time at the full library
+  size is not measured.
+- **A smart collection's query** is checked against the library when it is made and when
+  it changes, as a search's is (`search::check`); one with mistakes is refused as
+  `invalid_query` with its mistakes, and one over 4096 bytes as `invalid_request`. The
+  library can change under a stored query afterwards: its grid then answers
+  `invalid_query` and its count is null. Its sort is checked when it is given
+  (`collections::check_sort`: it parses, its key names a field, and it is one a search
+  offers) and stored as given; a field it names may be deleted afterwards, and the grid
+  then falls back to `added:desc`.
+- **Children's snapshot.** `until` is the greatest collection ID among the children when
+  the list was first read; a later range sends it back and collections with a greater ID
+  are left out of the range and the total. IDs are never given again (`AUTOINCREMENT`).
+  A collection deleted or moved away shifts the positions after it, a collection moved
+  in under the parent with an ID at or below `until` appears in the range, and a
+  reorder moves it, as they do for tags.
+- **A collection's items** are `items::grid::Place::Collection`. In its own order the
+  queries read the collection's pairs in `collection_items` by `collection_items_in_order`
+  (collection, position), joined to `items` by ID, and the sort value and the snapshot
+  are the item's position in the collection: items filed (or moved to the end) after the
+  first range are left out of the range and the total; one moved before another gets a
+  lower position and so appears and shifts the positions after it. In any other sort the
+  condition is the tag's: the collection's pairs read by key, sorted as asked, which takes
+  a temporary B-tree (accepted with the slice's plan).
+  Unit tests check the plans.
+- **Filing.** `change_items` checks every item named (it is one the caller sees, a
+  trashed one only with `triage`), applies the three parts in one write, and answers which
+  items were added, removed and moved. Adding and removing set the item's changed date
+  and changed by; moving does not. It publishes `items_changed` for the items added,
+  removed or moved, with the device and the union of their places; when some are
+  sensitive and some are not, two notices, the sensitive ones' `hidden`. A request that
+  changes nothing sets and publishes nothing. A collection's own changes (made, renamed,
+  moved, reordered, deleted) are not announced yet (issue #75), so a client shows them
+  when it next fetches.
+- **Matching.** `collections::holds_sql` gives the condition that an item is in a
+  collection or any collection beneath it, which [a search](#search) compiles a scope
+  to; `collections::subtree` reads the IDs of a collection and every one beneath it,
+  which a search resolves an `in:` term to.
+
+### Search
+
+Built by `search-execution`. `GET /api/search` (`view`) runs a query
+([search-and-viewing.md](search-and-viewing.md#query-language)) within a scope and answers
+a `GridRange` of its matches:
+
+| Query | |
+|---|---|
+| `q` | The query, at most 4096 bytes (more is `invalid_request`); empty, the default, matches every item in the scope |
+| `scope` | `all` (the default), `inbox`, `tag:{id}` (the items carrying the tag or any tag beneath it) or `collection:{id}` (the items in the regular collection or any collection beneath it). Anything else is `invalid_request`; a tag or collection that is not there is `not_found`, a smart collection `invalid_request` |
+| `utc_offset` | The client's offset from UTC in minutes, −1080 to 1080, default 0: dates in the query are read in that time zone |
+| `sort` | Any field sort or random, as in [Grids](#grids); `added:desc` when left out. `collection` and `trashed` are `invalid_request` |
+| `offset`, `limit`, `until` | As in [Grids](#grids) |
+
+- **What it holds.** The untrashed items in the scope that match, through the sensitive
+  filter, which applies to the range, the total and the snapshot alike, `is:sensitive`
+  included. The snapshot is the newest added date among the matches at the first read,
+  whatever the sort; an order is total as in [Grids](#grids).
+- **Mistakes.** A query with mistakes answers 400 `invalid_query`, whose `ApiError`
+  carries `mistakes`: each a `QueryMistake` with a byte span of `q` (`start`, `end`), a
+  `MistakeReason` and `unfinished`, in order of position, a syntax error before a mistake
+  against the library at the same position. The seven syntax reasons and their spans and
+  `unfinished` are the parser's
+  ([search-and-viewing.md](search-and-viewing.md#errors)). The others are never
+  unfinished and span the whole field term, key to value, or the tag's word:
+  `unknown_key`, `no_such_tag`, `no_such_collection`, `smart_collection` (an `in:` naming
+  one), `no_such_user`, `no_such_choice`, `not_a_value` (the value does not read for the
+  key's type, its words included: `kind:`, `is:`, `yes`/`no`; and a `text:` word holding
+  a control character, NUL included, which FTS5 would read only up to the NUL),
+  `operator_not_allowed` (a
+  comparison or a range on a key with no order, or a comparison with a range or list),
+  `list_not_allowed` (`text:`) and `empty_not_allowed` (`text:""`, `is:""`, `in:""`). An
+  empty value with a comparison (`rating:>""`) is `not_a_value`. A key is compared as a
+  field's key is (`names::fold`), the built-in keys and keywords first.
+- **How each key reads** its value is under
+  [Values](search-and-viewing.md#values). In the code: text keys and custom text and URL
+  fields contain the value as `names::fold` folds both; `kind`, `type`, `width`,
+  `height`, `duration` and `size` are those of the default version of the item's first
+  page (its blob's size); `pages` counts the pages; `added_by` and `changed_by` name a
+  user (`users.name`, ignoring ASCII case); a choice is named as the API names it
+  (`names::fold`); yes/no reads `yes` and `no`, ignoring ASCII case; `in:` resolves its
+  path level by level from the top by folded name; a list is any of its values, and may
+  hold ranges of an ordered key.
+- **The module.** `search::check` parses and validates (`search::validate`), answering a
+  `Checked` tree whose tags, collections, users, fields and choices are named by ID, or
+  the mistakes; `search::compile` turns it into a condition over `items` with every value
+  from the query bound as a parameter, never written into the SQL text. Every condition
+  is 0 or 1, never NULL (`coalesce`, `IS NULL`, `EXISTS`), so a negation includes the
+  items with no value: `-rating:>3` finds unrated items. A tag term and an `in:` are
+  resolved during validation to the IDs of the tag's or collection's subtree
+  (`tags::subtree`, `collections::subtree`), bound once per tag or collection as a JSON
+  array, and compile to a plain `EXISTS` on `item_tags` or `collection_items` whose ID
+  is `IN (SELECT value FROM json_each(?))`. They are never a recursive query each:
+  SQLite counts every recursive query as a level of subquery nesting, against the limit
+  of expression depth (1000), and about 250 of them in one statement exceed it, which a
+  balanced tree does not help. A tag or collection scope, one per statement, compiles to
+  `tags::carries_sql` or `collections::holds_sql`, a custom field to an `EXISTS` on its
+  row of `item_fields` (`NOT EXISTS` for `key:""`). Terms side by side and alternatives
+  are joined as a balanced tree, which keeps the expression's own depth to the
+  logarithm of the number of terms (SQLite limits it to 1000); a test runs the worst
+  queries the 4096 bytes hold, of tags, `in:` and `(a or -a)` groups, through a search
+  and through making a smart collection. An empty quoted tag is dropped
+  ([decision 0025](../decisions/0025-an-empty-quoted-tag-is-dropped.md)). The statements
+  are prepared each time, not cached, as their text varies with the query; no index
+  serves a search yet, and its time at the full library size is not measured.
+- **Full text.** `text:` searches the table `item_text` of migration `0011-search`, an FTS5
+  table (`unicode61`, `remove_diacritics 2`, so case and accents are ignored) of each
+  item's title, description, artist, and custom text values joined by spaces, whose rowid
+  is the item's rowid. Triggers keep it right: after an insert into, an update of the
+  title, description or artist of, and a delete from `items`, and after any insert,
+  update or delete on `item_fields`, which rebuilds that item's custom text. Each word
+  given is an FTS5 phrase with a prefix (`"pand"*`, a `"` inside doubled), side by side so
+  that all must match; FTS5 splits a word at punctuation as it splits the text, and a
+  word with no letter or digit matches nothing alone and is passed over beside others.
+  An item's rowid is not an `INTEGER PRIMARY KEY`, which `VACUUM` may renumber: nothing
+  runs `VACUUM`, and whatever first does rebuilds `item_text` after it.
+- **Folding.** Every connection has the SQL function `hoard_fold(text)`, which is
+  `names::fold` (null for null), registered by `db::add_functions` with rusqlite's
+  `functions` feature. A text key's condition is `instr(hoard_fold(column), ?) > 0`, the
+  needle folded in Rust.
+- **A smart collection's** items and count come from the same code with the scope `all`
+  ([Collections](#collections)): `search::search` and `search::count`.
 
 ### Errors
 
@@ -577,7 +842,9 @@ Every response whose status is not a success has a JSON body of one shape,
 | `unauthenticated` | 401 | A request that did not come over the local socket carries no device token, one that does not read as a token, or one no device holds. The response has `WWW-Authenticate: Bearer` |
 | `forbidden` | 403 | The principal's role lacks the capability the operation requires |
 | `invalid_request` | 400 | The body, the path's parameters or the query string do not parse (`api::extract::Body`, `Params` and `Query` turn axum's rejections into this, a body that is not JSON, has no JSON content type or is too large included), or a value is not valid, such as an empty name. A change's body refuses a field it does not know, so that an older server never ignores a change a newer client asked for |
-| `name_taken` | 409 | Another user has the name, ignoring ASCII case |
+| `name_taken` | 409 | Another user has the name, ignoring ASCII case, or another tag has the name or alias, or another collection in the same parent has the name, or another field has the key or name, or a field has another choice of the name, by Unicode case folding (uppercase, then lowercase) |
+| `invalid_query` | 400 | The query of a search or of a smart collection has mistakes, which the error's `mistakes` list in order of position, each with its byte span, reason and whether it is unfinished ([Search](#search)) |
+| `in_use` | 409 | A field's type cannot change, or a choice cannot be removed, while items have values for the field or use the choice |
 | `permanent` | 409 | The change would remove or demote the library's owner, or revoke the local device |
 | `port_in_use` | 409 | The network listener cannot open because another program has its port. Any other refusal to open it is `internal`, and logged |
 | `not_sharing` | 409 | A pairing code was asked for while the network listener is closed, or open but with no address to report (no network route), so its link would have no address; the message says which |
@@ -698,7 +965,13 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   not trashed and in it, the Trash when trashed; `hidden` is whether the items were
   sensitive both before and after. `PATCH /api/items/{id}` does so now; items created
   (`ingest-commit`) and changes made by jobs (`probe-and-metadata`, `derivatives`, with
-  `device: None`) are their slices'. Notices about tags, collections, fields, users or
+  `device: None`) are their slices'. `PATCH /api/items/{id}/tags` does so too, when it
+  changes the item's tags, and `PATCH /api/items/{id}/fields` when it changes the item's fields, a built-in field's included. The tag tree's own changes (a tag made, renamed, moved,
+  aliased or deleted) are not announced yet (issue #68), so a client shows them when it
+  next fetches; and a client showing a tag's items reads every `items_changed` as maybe
+  changing them, since the notice names the item's places and not its tags. `PATCH /api/collections/{id}/items` does
+  so for the items it files, unfiles or moves ([Collections](#collections)); a collection's
+  own changes are not announced yet (issue #75). Notices about field definitions (issue #80), users or
   devices come with their slices, when a screen needs them.
 - **The hub**, `hoard_server::events::Events`, numbers each event under the lock that
   appends it to the ring and sends it on a tokio broadcast channel of 1024, so the ring,
@@ -877,7 +1150,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::Server` (`lib.rs`) | Opening a library, its database (recovering its jobs), its blob store, its socket and, unless `local_only`, its network listener (`Server::open`, async), then serving and working jobs until a shutdown future completes (`Server::run`) |
 | `hoard_server::library` | The library directory and its lock; the `library` row; the library's name (`library::name`) |
 | `hoard_server::blobs` | The [blob store](#blob-store) and its [seam](#the-seam): `BlobId`, `BlobStore`, `BlobWriter`, `BlobReader` |
-| `hoard_server::db` | The [database](#database-access): `Database` with its writer and readers, `db::Error`, and `db::migrations` with the runner and the list |
+| `hoard_server::db` | The [database](#database-access): `Database` with its writer and readers, `db::Error`, `db::add_functions` (the SQL functions every connection has: `hoard_fold`), and `db::migrations` with the runner and the list |
 | `crates/hoard-server/migrations/` | The numbered migrations |
 | `hoard_server::jobs` | The [jobs](#jobs): the `Job` trait, `enqueue`, `kinds()` (every kind the server works) and the runner, `Jobs` |
 | `hoard_server::events` | The [event hub](#events), `Events`: publishing, the ring, subscriptions, the keep-alive interval. `api::events` serves it as `GET /api/events` |
@@ -891,6 +1164,11 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::api::extract` | `Body`, `Params` and `Query`, which a handler takes in place of axum's `Json`, `Path` and `Query` so that what does not parse is `invalid_request` |
 | `hoard_server::auth` | Roles and their capabilities, `Peer`, `Principal`, `Token`, `Code` |
 | `hoard_server::items` | Items in the database: `create`, `find` and `state` (through the sensitive filter, taking an `Actor`), the state operations `set_inbox`, `set_sensitive`, `trash` and `restore`, `State::places` (which places an item is in), and their `items::Error`. `items::grid` has the [grids](#grids): `Place`, `GridRequest` and `grid`. `api::items` has the handlers of both |
+| `hoard_server::names` | How a tag's or collection's name is checked (`valid_name`) and compared (`fold`), and `names::Invalid` |
+| `hoard_server::tags` | Tags in the database: `create`, `find`, `children`, `change` and `delete` of the tree, `change_item` and `of_item` for an item's tags, `resolve` for names, `subtree` and `carries_sql` for matching, and their `tags::Error`. `api::tags` has the handlers; `PATCH /api/items/{id}/tags` is in `api::items` |
+| `hoard_server::fields` | Custom fields in the database: `define`, `find`, `list`, `by_key`, `change` and `delete` of the definitions, `change_item` (the one edit of an item's fields, built-in ones included) and `of_item` for an item's custom values, `valid_key`, and their `fields::Error`. `api::fields` has the handlers; `PATCH /api/items/{id}/fields` is in `api::items` |
+| `hoard_server::search` | [Search](#search): `check`, `search` and `count`, with `search::values` (reading dates, sizes, durations, numbers, ranges and lists), `search::validate` (a parsed query against the library) and `search::compile` (a checked query to SQL). `api::search` has the handler |
+| `hoard_server::collections` | Collections in the database: `create`, `find`, `children`, `change` and `delete` of the tree, `change_items` and `of_item` for a collection's items and an item's collections, `subtree` and `holds_sql` for matching, the order's helpers, and their `collections::Error`. `api::collections` has the handlers |
 | `hoard_server::accounts` | Users, devices and pairing codes in the database: `accounts::users`, `accounts::devices` (`principal` reads a device and its user by the device's ID), `accounts::codes`, and their `accounts::Error` |
 | `hoard_server::api::codes` | The pairing endpoints; the link and its percent-encoding |
 | `hoard_server::invite` | The command-line invite's client: one request over the local socket with hyper |

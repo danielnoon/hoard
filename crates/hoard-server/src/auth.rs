@@ -20,6 +20,7 @@ pub fn capabilities(role: Role) -> &'static [Capability] {
             View,
             EditItems,
             CreateTagsAndCollections,
+            ArrangeCollections,
             Triage,
             Reshape,
             OwnAccount,
@@ -28,6 +29,7 @@ pub fn capabilities(role: Role) -> &'static [Capability] {
             View,
             EditItems,
             CreateTagsAndCollections,
+            ArrangeCollections,
             Triage,
             Reshape,
             ManageTags,
@@ -218,11 +220,24 @@ mod tests {
         let viewer = principal(Role::Viewer, false, false);
         assert!(viewer.can(View));
         assert!(viewer.can(OwnAccount));
-        for capability in [EditItems, Triage, Administer, EmptyTrash] {
+        for capability in [
+            EditItems,
+            ArrangeCollections,
+            Triage,
+            Administer,
+            EmptyTrash,
+        ] {
             assert!(!viewer.can(capability), "{capability:?}");
         }
         let editor = principal(Role::Editor, false, false);
-        for capability in [View, EditItems, CreateTagsAndCollections, Triage, Reshape] {
+        for capability in [
+            View,
+            EditItems,
+            CreateTagsAndCollections,
+            ArrangeCollections,
+            Triage,
+            Reshape,
+        ] {
             assert!(editor.can(capability), "{capability:?}");
         }
         for capability in [

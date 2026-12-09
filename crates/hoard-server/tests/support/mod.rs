@@ -265,6 +265,27 @@ impl TestServer {
             .expect("the write works");
     }
 
+    /// Runs `sql` on the writer with `parameters`, for what no endpoint sets yet, such as
+    /// a version's width or a blob's size.
+    pub async fn sql(&self, sql: &str, parameters: Vec<rusqlite::types::Value>) {
+        let sql = sql.to_owned();
+        self.state
+            .database
+            .write(move |tx| tx.execute(&sql, rusqlite::params_from_iter(parameters)))
+            .await
+            .expect("the write works");
+    }
+
+    /// The integer the query `sql` answers, read on a reader.
+    pub async fn sql_integer(&self, sql: &str) -> i64 {
+        let sql = sql.to_owned();
+        self.state
+            .database
+            .read(move |connection| connection.query_row(&sql, [], |row| row.get(0)))
+            .await
+            .expect("the read works")
+    }
+
     /// Moves an item to the Trash at `at`.
     pub async fn trash_item_at(&self, id: ItemId, at: i64) {
         self.state

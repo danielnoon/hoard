@@ -86,9 +86,30 @@ async fn a_failure_with_an_api_error_body_is_refused_with_its_code() {
         ClientError::Refused {
             status: 403,
             code: ErrorCode::Forbidden,
-            message: "not yours".into()
+            message: "not yours".into(),
+            mistakes: Vec::new(),
         }
     );
+}
+
+#[tokio::test]
+async fn an_invalid_query_is_refused_with_its_mistakes() {
+    let (_server, client) = client_for(vec![json_route(
+        "/api/me",
+        400,
+        r#"{"code":"invalid_query","message":"bad","mistakes":[{"start":0,"end":3,"reason":"unknown_key","unfinished":false}]}"#,
+    )])
+    .await;
+    match client.me().await.unwrap_err() {
+        ClientError::Refused { code, mistakes, .. } => {
+            assert_eq!(code, ErrorCode::InvalidQuery);
+            assert_eq!(mistakes.len(), 1);
+            assert_eq!(mistakes[0].reason, hoard_api::MistakeReason::UnknownKey);
+        }
+        other => panic!("{other:?}"),
+    }
+    let shown = client.me().await.unwrap_err().to_string();
+    assert!(shown.contains("UnknownKey at 0..3"), "{shown}");
 }
 
 #[tokio::test]
@@ -102,7 +123,8 @@ async fn a_failure_with_another_body_is_refused_as_unknown_with_its_status() {
         ClientError::Refused {
             status: 502,
             code: ErrorCode::Unknown,
-            message: String::new()
+            message: String::new(),
+            mistakes: Vec::new(),
         }
     );
 }
@@ -137,7 +159,7 @@ async fn a_grid_query_is_urlencoded_and_leaves_out_what_is_unset() {
     let (server, client) = client_for(vec![json_route(
         "/api/places/inbox/items",
         200,
-        r#"{"total":0,"offset":5,"order":"added_newest","orders":[],"until":null,"items":[]}"#,
+        r#"{"total":0,"offset":5,"sort":"added:asc","default_sort":"added:desc","until":null,"items":[]}"#,
     )])
     .await;
     client
@@ -146,7 +168,7 @@ async fn a_grid_query_is_urlencoded_and_leaves_out_what_is_unset() {
             hoard_api::GridQuery {
                 offset: 5,
                 limit: 20,
-                order: Some(hoard_api::Order::AddedOldest),
+                sort: Some("added:asc".into()),
                 until: None,
             },
         )
@@ -154,7 +176,7 @@ async fn a_grid_query_is_urlencoded_and_leaves_out_what_is_unset() {
         .unwrap();
     assert_eq!(
         server.requests()[0].target,
-        "/api/places/inbox/items?offset=5&limit=20&order=added_oldest"
+        "/api/places/inbox/items?offset=5&limit=20&sort=added%3Aasc"
     );
 }
 

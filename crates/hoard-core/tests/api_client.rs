@@ -182,7 +182,7 @@ async fn calls_every_operation(harness: &Harness, client: &ApiClient, way: Way) 
     let query = GridQuery {
         offset: 0,
         limit: 10,
-        order: None,
+        sort: None,
         until: None,
     };
     for (place, count) in [

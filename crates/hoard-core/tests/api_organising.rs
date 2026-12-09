@@ -1,0 +1,422 @@
+//! `ApiClient`'s calls for tags, collections, fields and search against a real
+//! `hoard-server`, as the owner over the local socket: each answers what the server
+//! returns, and refusals come back as their `ApiError`.
+
+use hoard_api::{
+    ChoiceRename, CollectionChange, CollectionId, CollectionItemsChange, CollectionItemsQuery,
+    CollectionKind, CollectionsQuery, ErrorCode, FieldChange, FieldType, FieldValue, GridQuery,
+    ItemFieldSet, ItemFieldsChange, ItemTagsChange, MistakeReason, NewCollection, NewField, NewTag,
+    SearchQuery, SearchScope, SmartQuery, TagChange, TagChoice, TagsQuery,
+};
+use hoard_core::api::ClientError;
+
+mod support;
+use support::Harness;
+
+fn refusal<T: std::fmt::Debug>(result: Result<T, ClientError>) -> (u16, ErrorCode) {
+    match result {
+        Err(ClientError::Refused { status, code, .. }) => (status, code),
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+fn first_page() -> GridQuery {
+    GridQuery {
+        offset: 0,
+        limit: 10,
+        order: None,
+        until: None,
+    }
+}
+
+#[tokio::test]
+async fn tags_are_made_listed_changed_and_deleted() {
+    let harness = Harness::start().await;
+    let client = harness.owner();
+    let item = harness.add_item().await;
+
+    let animals = client
+        .make_tag(NewTag {
+            name: "Animals".into(),
+            parent: None,
+        })
+        .await
+        .unwrap();
+    let cats = client
+        .make_tag(NewTag {
+            name: "Cats".into(),
+            parent: Some(animals.id),
+        })
+        .await
+        .unwrap();
+    assert_eq!(cats.parent, Some(animals.id));
+    assert_eq!(cats.path.len(), 1);
+    assert_eq!(
+        refusal(
+            client
+                .make_tag(NewTag {
+                    name: "animals".into(),
+                    parent: None,
+                })
+                .await
+        ),
+        (409, ErrorCode::NameTaken)
+    );
+
+    let top = client.tags(tags_query(None)).await.unwrap();
+    assert_eq!(top.total, 1);
+    assert_eq!(top.tags[0].id, animals.id);
+    let children = client.tags(tags_query(Some(animals.id))).await.unwrap();
+    assert_eq!(children.tags[0].name, "Cats");
+
+    let changed = client
+        .change_tag(
+            cats.id,
+            TagChange {
+                name: Some("Kittens".into()),
+                add_aliases: vec!["Felines".into()],
+                ..TagChange::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (changed.name.as_str(), changed.aliases.len()),
+        ("Kittens", 1)
+    );
+    assert_eq!(client.tag(cats.id).await.unwrap(), changed);
+
+    // An item's tags: by ID and by alias.
+    let tags = client
+        .change_item_tags(
+            item,
+            ItemTagsChange {
+                add: vec![TagChoice::Id(cats.id), TagChoice::Name("felines".into())],
+                remove: vec![],
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(tags.len(), 1);
+    assert_eq!(tags[0].id, cats.id);
+    assert_eq!(client.item(item).await.unwrap().tags, tags);
+    let items = client.tag_items(cats.id, first_page()).await.unwrap();
+    assert_eq!((items.total, items.items[0].id), (1, item));
+
+    client.delete_tag(cats.id).await.unwrap();
+    assert_eq!(
+        refusal(client.tag(cats.id).await),
+        (404, ErrorCode::NotFound)
+    );
+    assert!(client.item(item).await.unwrap().tags.is_empty());
+    harness.stop().await;
+}
+
+fn tags_query(parent: Option<hoard_api::TagId>) -> TagsQuery {
+    TagsQuery {
+        parent,
+        offset: 0,
+        limit: 10,
+        until: None,
+    }
+}
+
+fn collections_query(parent: Option<CollectionId>) -> CollectionsQuery {
+    CollectionsQuery {
+        parent,
+        offset: 0,
+        limit: 10,
+        until: None,
+    }
+}
+
+fn items_query() -> CollectionItemsQuery {
+    CollectionItemsQuery {
+        offset: 0,
+        limit: 10,
+        order: None,
+        until: None,
+        utc_offset: 0,
+    }
+}
+
+#[tokio::test]
+async fn collections_are_made_filled_changed_and_deleted() {
+    let harness = Harness::start().await;
+    let client = harness.owner();
+    let item = harness.add_item().await;
+
+    let trips = client
+        .make_collection(NewCollection {
+            name: "Trips".into(),
+            parent: None,
+            smart: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(trips.kind, CollectionKind::Regular);
+    let alps = client
+        .make_collection(NewCollection {
+            name: "Alps".into(),
+            parent: Some(trips.id),
+            smart: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        refusal(
+            client
+                .make_collection(NewCollection {
+                    name: "ALPS".into(),
+                    parent: Some(trips.id),
+                    smart: None,
+                })
+                .await
+        ),
+        (409, ErrorCode::NameTaken)
+    );
+    assert_eq!(
+        client
+            .collections(collections_query(None))
+            .await
+            .unwrap()
+            .total,
+        1
+    );
+    let children = client
+        .collections(collections_query(Some(trips.id)))
+        .await
+        .unwrap();
+    assert_eq!(children.collections[0].id, alps.id);
+
+    client
+        .change_collection_items(
+            alps.id,
+            CollectionItemsChange {
+                add: vec![item],
+                ..CollectionItemsChange::default()
+            },
+        )
+        .await
+        .unwrap();
+    let items = client
+        .collection_items(alps.id, items_query())
+        .await
+        .unwrap();
+    assert_eq!((items.total, items.items[0].id), (1, item));
+
+    let renamed = client
+        .change_collection(
+            alps.id,
+            CollectionChange {
+                name: Some("Alpine".into()),
+                ..CollectionChange::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(client.collection(alps.id).await.unwrap(), renamed);
+
+    // A smart collection's query is checked when given.
+    let smart = client
+        .make_collection(NewCollection {
+            name: "Rated".into(),
+            parent: None,
+            smart: Some(SmartQuery {
+                query: "rating:>3".into(),
+                sort: None,
+            }),
+        })
+        .await
+        .unwrap();
+    assert_eq!(smart.kind, CollectionKind::Smart);
+    match client
+        .change_collection(
+            smart.id,
+            CollectionChange {
+                query: Some("nokey:x".into()),
+                ..CollectionChange::default()
+            },
+        )
+        .await
+    {
+        Err(ClientError::Refused { code, mistakes, .. }) => {
+            assert_eq!(code, ErrorCode::InvalidQuery);
+            assert_eq!(mistakes[0].reason, MistakeReason::UnknownKey);
+        }
+        other => panic!("{other:?}"),
+    }
+
+    client.delete_collection(alps.id).await.unwrap();
+    assert_eq!(
+        refusal(client.collection(alps.id).await),
+        (404, ErrorCode::NotFound)
+    );
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn fields_are_defined_changed_set_on_an_item_and_deleted() {
+    let harness = Harness::start().await;
+    let client = harness.owner();
+    let item = harness.add_item().await;
+
+    let mood = client
+        .define_field(NewField {
+            key: "mood".into(),
+            name: "Mood".into(),
+            r#type: FieldType::Choice,
+            choices: vec!["Calm".into(), "Wild".into()],
+        })
+        .await
+        .unwrap();
+    assert_eq!(mood.choices.len(), 2);
+    assert_eq!(
+        refusal(
+            client
+                .define_field(NewField {
+                    key: "Mood".into(),
+                    name: "Other".into(),
+                    r#type: FieldType::Text,
+                    choices: vec![],
+                })
+                .await
+        ),
+        (409, ErrorCode::NameTaken)
+    );
+    assert_eq!(client.fields().await.unwrap(), vec![mood.clone()]);
+
+    let renamed = client
+        .change_field(
+            mood.id,
+            FieldChange {
+                rename_choices: vec![ChoiceRename {
+                    id: mood.choices[0].id,
+                    name: "Quiet".into(),
+                }],
+                ..FieldChange::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(renamed.choices[0].name, "Quiet");
+
+    client
+        .change_item_fields(
+            item,
+            ItemFieldsChange {
+                set: vec![
+                    ItemFieldSet {
+                        key: "mood".into(),
+                        value: FieldValue::Text("Quiet".into()),
+                    },
+                    ItemFieldSet {
+                        key: "title".into(),
+                        value: FieldValue::Text("Lake".into()),
+                    },
+                ],
+                clear: vec![],
+            },
+        )
+        .await
+        .unwrap();
+    let read = client.item(item).await.unwrap();
+    assert_eq!(read.title.as_deref(), Some("Lake"));
+    assert_eq!(read.fields.len(), 1);
+    assert_eq!(read.fields[0].key, "mood");
+
+    // A field an item uses cannot change type.
+    assert_eq!(
+        refusal(
+            client
+                .change_field(
+                    mood.id,
+                    FieldChange {
+                        r#type: Some(FieldType::Text),
+                        ..FieldChange::default()
+                    },
+                )
+                .await
+        ),
+        (409, ErrorCode::InUse)
+    );
+
+    client
+        .change_item_fields(
+            item,
+            ItemFieldsChange {
+                set: vec![],
+                clear: vec!["mood".into()],
+            },
+        )
+        .await
+        .unwrap();
+    client.delete_field(mood.id).await.unwrap();
+    assert!(client.fields().await.unwrap().is_empty());
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_search_answers_its_items_and_a_bad_query_its_mistakes() {
+    let harness = Harness::start().await;
+    let client = harness.owner();
+    let item = harness.add_item().await;
+    let tag = client
+        .make_tag(NewTag {
+            name: "Lake".into(),
+            parent: None,
+        })
+        .await
+        .unwrap();
+    client
+        .change_item_tags(
+            item,
+            ItemTagsChange {
+                add: vec![TagChoice::Id(tag.id)],
+                remove: vec![],
+            },
+        )
+        .await
+        .unwrap();
+
+    let search = |q: &str, scope| SearchQuery {
+        q: q.into(),
+        scope,
+        utc_offset: 0,
+        order: None,
+        offset: 0,
+        limit: 10,
+        until: None,
+    };
+    let found = client
+        .search(search("is:inbox", SearchScope::All))
+        .await
+        .unwrap();
+    assert_eq!((found.total, found.items[0].id), (1, item));
+    // A query with spaces and quotes survives the query string.
+    let found = client
+        .search(search("\"Lake\" text:\"a b\"", SearchScope::Tag(tag.id)))
+        .await
+        .unwrap();
+    assert_eq!(found.total, 0);
+    let found = client
+        .search(search("", SearchScope::Tag(tag.id)))
+        .await
+        .unwrap();
+    assert_eq!(found.total, 1);
+
+    match client.search(search("nokey:x (", SearchScope::All)).await {
+        Err(ClientError::Refused {
+            status,
+            code,
+            mistakes,
+            ..
+        }) => {
+            assert_eq!((status, code), (400, ErrorCode::InvalidQuery));
+            assert!(mistakes.len() >= 2);
+            assert!(mistakes.windows(2).all(|w| w[0].start <= w[1].start));
+        }
+        other => panic!("{other:?}"),
+    }
+    harness.stop().await;
+}

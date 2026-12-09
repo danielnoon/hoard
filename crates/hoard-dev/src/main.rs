@@ -9,8 +9,10 @@ use std::sync::Arc;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use hoard_api::{
-    DeviceChange, GridQuery, InviteRequest, ItemId, ItemStateChange, Order, Role, ServerEvent,
-    UserChange,
+    CollectionChange, CollectionId, CollectionItemsChange, CollectionItemsQuery, CollectionsQuery,
+    DeviceChange, FieldChange, FieldId, GridQuery, InviteRequest, ItemFieldsChange, ItemId,
+    ItemStateChange, ItemTagsChange, NewCollection, NewField, NewTag, Order, Role, SearchQuery,
+    SearchScope, ServerEvent, SmartQuery, TagChange, TagChoice, TagId, TagsQuery, UserChange,
 };
 use hoard_core::api::{ApiClient, ClientError, GridPlace};
 use hoard_core::events::{Connection, EventStream, Update};
@@ -127,6 +129,182 @@ enum Command {
         #[arg(long)]
         trashed: Option<bool>,
     },
+    /// A range of the top-level tags, or of one tag's children.
+    Tags {
+        #[arg(long)]
+        parent: Option<i64>,
+        #[arg(long, default_value_t = 0)]
+        offset: u32,
+        #[arg(long, default_value_t = 100)]
+        limit: u32,
+        #[arg(long)]
+        until: Option<i64>,
+    },
+    TagMake {
+        name: String,
+        #[arg(long)]
+        parent: Option<i64>,
+    },
+    Tag {
+        id: i64,
+    },
+    /// Changes a tag; BODY is a `TagChange` as JSON, for example
+    /// '{"name":"Cats","parent":null,"add_aliases":["Felines"]}'.
+    TagChange {
+        id: i64,
+        body: String,
+    },
+    TagDelete {
+        id: i64,
+    },
+    /// A range of the items carrying a tag itself.
+    TagItems {
+        id: i64,
+        #[arg(long, default_value_t = 0)]
+        offset: u32,
+        #[arg(long, default_value_t = 100)]
+        limit: u32,
+        #[arg(long)]
+        order: Option<OrderArg>,
+        #[arg(long)]
+        until: Option<i64>,
+    },
+    /// Adds tags to an item, each by ID or by name, and removes tags by ID; prints the
+    /// item's tags after.
+    ItemTags {
+        id: ItemId,
+        #[arg(long)]
+        add: Vec<String>,
+        #[arg(long)]
+        remove: Vec<i64>,
+    },
+    /// A range of the top-level collections, or of one collection's children.
+    Collections {
+        #[arg(long)]
+        parent: Option<i64>,
+        #[arg(long, default_value_t = 0)]
+        offset: u32,
+        #[arg(long, default_value_t = 100)]
+        limit: u32,
+        #[arg(long)]
+        until: Option<i64>,
+    },
+    /// Makes a regular collection, or a smart one when --query is given.
+    CollectionMake {
+        name: String,
+        #[arg(long)]
+        parent: Option<i64>,
+        #[arg(long)]
+        query: Option<String>,
+        #[arg(long, requires = "query")]
+        sort: Option<String>,
+    },
+    Collection {
+        id: i64,
+    },
+    /// Changes a collection; BODY is a `CollectionChange` as JSON, for example
+    /// '{"name":"Trips","parent":null,"before":7}'.
+    CollectionChange {
+        id: i64,
+        body: String,
+    },
+    CollectionDelete {
+        id: i64,
+    },
+    /// A range of a collection's items.
+    CollectionItems {
+        id: i64,
+        #[arg(long, default_value_t = 0)]
+        offset: u32,
+        #[arg(long, default_value_t = 100)]
+        limit: u32,
+        #[arg(long)]
+        order: Option<OrderArg>,
+        #[arg(long)]
+        until: Option<i64>,
+        /// Minutes east of UTC, in which a smart collection's dates are read.
+        #[arg(long, default_value_t = 0, allow_hyphen_values = true)]
+        utc_offset: i32,
+    },
+    /// Changes a collection's items; BODY is a `CollectionItemsChange` as JSON, for
+    /// example '{"add":["<item id>"],"move":{"items":["<item id>"],"before":null}}'.
+    CollectionItemsChange {
+        id: i64,
+        body: String,
+    },
+    Fields,
+    /// Defines a custom field; its type is text, number, date, url, choice or yes_no.
+    FieldDefine {
+        key: String,
+        name: String,
+        r#type: FieldTypeArg,
+        /// A choice of a single-choice field, once for each.
+        #[arg(long)]
+        choice: Vec<String>,
+    },
+    /// Changes a field; BODY is a `FieldChange` as JSON, for example
+    /// '{"name":"Mood","add_choices":["Calm"]}'.
+    FieldChange {
+        id: i64,
+        body: String,
+    },
+    FieldDelete {
+        id: i64,
+    },
+    /// Sets and clears an item's field values; BODY is an `ItemFieldsChange` as JSON, for
+    /// example '{"set":[{"key":"rating","value":4}],"clear":["artist"]}'.
+    ItemFields {
+        id: ItemId,
+        body: String,
+    },
+    /// A range of the items a query matches; an empty query matches every item in the
+    /// scope. A query with mistakes fails, and the mistakes are printed.
+    Search {
+        #[arg(default_value = "")]
+        query: String,
+        /// all, inbox, tag:{id} or collection:{id}.
+        #[arg(long, default_value = "all")]
+        scope: SearchScope,
+        /// Minutes east of UTC, in which the query's dates are read.
+        #[arg(long, default_value_t = 0, allow_hyphen_values = true)]
+        utc_offset: i32,
+        #[arg(long)]
+        order: Option<OrderArg>,
+        #[arg(long, default_value_t = 0)]
+        offset: u32,
+        #[arg(long, default_value_t = 100)]
+        limit: u32,
+        #[arg(long)]
+        until: Option<i64>,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum FieldTypeArg {
+    Text,
+    Number,
+    Date,
+    Url,
+    Choice,
+    YesNo,
+}
+
+impl From<FieldTypeArg> for hoard_api::FieldType {
+    fn from(kind: FieldTypeArg) -> hoard_api::FieldType {
+        match kind {
+            FieldTypeArg::Text => hoard_api::FieldType::Text,
+            FieldTypeArg::Number => hoard_api::FieldType::Number,
+            FieldTypeArg::Date => hoard_api::FieldType::Date,
+            FieldTypeArg::Url => hoard_api::FieldType::Url,
+            FieldTypeArg::Choice => hoard_api::FieldType::Choice,
+            FieldTypeArg::YesNo => hoard_api::FieldType::YesNo,
+        }
+    }
+}
+
+/// A JSON body argument as the `hoard-api` type it names.
+fn json_arg<T: serde::de::DeserializeOwned>(body: &str) -> Result<T, Failure> {
+    serde_json::from_str(body).map_err(|error| Failure::Usage(format!("BODY: {error}")))
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -171,6 +349,7 @@ impl From<PlaceArg> for GridPlace {
 
 #[derive(Clone, Copy, ValueEnum)]
 enum OrderArg {
+    Collection,
     AddedNewest,
     AddedOldest,
     TrashedNewest,
@@ -180,6 +359,7 @@ enum OrderArg {
 impl From<OrderArg> for Order {
     fn from(order: OrderArg) -> Order {
         match order {
+            OrderArg::Collection => Order::Collection,
             OrderArg::AddedNewest => Order::AddedNewest,
             OrderArg::AddedOldest => Order::AddedOldest,
             OrderArg::TrashedNewest => Order::TrashedNewest,
@@ -342,6 +522,188 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
                 )
                 .await,
         ),
+        Command::Tags {
+            parent,
+            offset,
+            limit,
+            until,
+        } => value(
+            &client
+                .tags(TagsQuery {
+                    parent: parent.map(TagId),
+                    offset,
+                    limit,
+                    until,
+                })
+                .await?,
+        ),
+        Command::TagMake { name, parent } => value(
+            &client
+                .make_tag(NewTag {
+                    name,
+                    parent: parent.map(TagId),
+                })
+                .await?,
+        ),
+        Command::Tag { id } => value(&client.tag(TagId(id)).await?),
+        Command::TagChange { id, body } => {
+            let change: TagChange = json_arg(&body)?;
+            value(&client.change_tag(TagId(id), change).await?)
+        }
+        Command::TagDelete { id } => done(client.delete_tag(TagId(id)).await),
+        Command::TagItems {
+            id,
+            offset,
+            limit,
+            order,
+            until,
+        } => value(
+            &client
+                .tag_items(
+                    TagId(id),
+                    GridQuery {
+                        offset,
+                        limit,
+                        order: order.map(Order::from),
+                        until,
+                    },
+                )
+                .await?,
+        ),
+        Command::ItemTags { id, add, remove } => {
+            // A number names a tag by its ID; anything else is a name or alias.
+            let add = add
+                .into_iter()
+                .map(|text| match text.parse::<i64>() {
+                    Ok(id) => TagChoice::Id(TagId(id)),
+                    Err(_) => TagChoice::Name(text),
+                })
+                .collect();
+            let remove = remove.into_iter().map(TagId).collect();
+            value(
+                &client
+                    .change_item_tags(id, ItemTagsChange { add, remove })
+                    .await?,
+            )
+        }
+        Command::Collections {
+            parent,
+            offset,
+            limit,
+            until,
+        } => value(
+            &client
+                .collections(CollectionsQuery {
+                    parent: parent.map(CollectionId),
+                    offset,
+                    limit,
+                    until,
+                })
+                .await?,
+        ),
+        Command::CollectionMake {
+            name,
+            parent,
+            query,
+            sort,
+        } => value(
+            &client
+                .make_collection(NewCollection {
+                    name,
+                    parent: parent.map(CollectionId),
+                    smart: query.map(|query| SmartQuery { query, sort }),
+                })
+                .await?,
+        ),
+        Command::Collection { id } => value(&client.collection(CollectionId(id)).await?),
+        Command::CollectionChange { id, body } => {
+            let change: CollectionChange = json_arg(&body)?;
+            value(&client.change_collection(CollectionId(id), change).await?)
+        }
+        Command::CollectionDelete { id } => done(client.delete_collection(CollectionId(id)).await),
+        Command::CollectionItems {
+            id,
+            offset,
+            limit,
+            order,
+            until,
+            utc_offset,
+        } => value(
+            &client
+                .collection_items(
+                    CollectionId(id),
+                    CollectionItemsQuery {
+                        offset,
+                        limit,
+                        order: order.map(Order::from),
+                        until,
+                        utc_offset,
+                    },
+                )
+                .await?,
+        ),
+        Command::CollectionItemsChange { id, body } => {
+            let change: CollectionItemsChange = json_arg(&body)?;
+            done(
+                client
+                    .change_collection_items(CollectionId(id), change)
+                    .await,
+            )
+        }
+        Command::Fields => value(&client.fields().await?),
+        Command::FieldDefine {
+            key,
+            name,
+            r#type,
+            choice,
+        } => value(
+            &client
+                .define_field(NewField {
+                    key,
+                    name,
+                    r#type: r#type.into(),
+                    choices: choice,
+                })
+                .await?,
+        ),
+        Command::FieldChange { id, body } => {
+            let change: FieldChange = json_arg(&body)?;
+            value(&client.change_field(FieldId(id), change).await?)
+        }
+        Command::FieldDelete { id } => done(client.delete_field(FieldId(id)).await),
+        Command::ItemFields { id, body } => {
+            let change: ItemFieldsChange = json_arg(&body)?;
+            done(client.change_item_fields(id, change).await)
+        }
+        Command::Search {
+            query,
+            scope,
+            utc_offset,
+            order,
+            offset,
+            limit,
+            until,
+        } => match client
+            .search(SearchQuery {
+                q: query,
+                scope,
+                utc_offset,
+                order: order.map(Order::from),
+                offset,
+                limit,
+                until,
+            })
+            .await
+        {
+            // The mistakes say where the query is wrong; print them with the failure.
+            Err(ClientError::Refused { mistakes, .. }) if !mistakes.is_empty() => {
+                Err(Failure::Usage(format!(
+                    "the query has mistakes: {}",
+                    serde_json::to_string(&mistakes).expect("mistakes serialize")
+                )))
+            }
+            result => value(&result?),
+        },
         Command::Look { .. } | Command::Pair { .. } | Command::Events => {
             unreachable!("handled before `call`")
         }
@@ -450,6 +812,33 @@ mod tests {
     #[test]
     fn the_command_line_is_well_formed() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn a_search_reads_its_scope_and_a_negative_offset() {
+        let cli = Cli::try_parse_from([
+            "hoard-dev",
+            "search",
+            "a b",
+            "--scope",
+            "tag:3",
+            "--utc-offset",
+            "-60",
+        ])
+        .unwrap();
+        match cli.command {
+            Command::Search {
+                query,
+                scope,
+                utc_offset,
+                ..
+            } => assert_eq!(
+                (query.as_str(), scope, utc_offset),
+                ("a b", SearchScope::Tag(TagId(3)), -60)
+            ),
+            _ => panic!("not a search"),
+        }
+        assert!(Cli::try_parse_from(["hoard-dev", "search", "--scope", "bogus"]).is_err());
     }
 
     #[test]

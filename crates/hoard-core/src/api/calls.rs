@@ -1,10 +1,14 @@
 //! One method per operation of `crates/hoard-api/openapi.json`.
 
 use hoard_api::{
-    CodeContents, CodeMade, CodeRequest, CodeState, Device, DeviceChange, GridQuery, GridRange,
-    InviteRequest, Item, ItemId, ItemStateChange, Me, PairedDevice, ServerInfo, Sharing,
-    SharingChange, UseCode, User, UserChange,
+    CodeContents, CodeMade, CodeRequest, CodeState, Collection, CollectionChange, CollectionId,
+    CollectionItemsChange, CollectionItemsQuery, CollectionRange, CollectionsQuery, Device,
+    DeviceChange, Field, FieldChange, FieldId, GridQuery, GridRange, InviteRequest, Item,
+    ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, Me, NewCollection, NewField, NewTag,
+    PairedDevice, SearchQuery, ServerInfo, Sharing, SharingChange, Tag, TagChange, TagId, TagRange,
+    TagRef, TagsQuery, UseCode, User, UserChange,
 };
+use serde::Serialize;
 
 use super::{ApiClient, ClientError, json_body};
 use crate::events::{EVENTS_HEAD_TIMEOUT, EVENTS_IDLE_TIMEOUT};
@@ -40,6 +44,26 @@ pub const OPERATIONS: &[&str] = &[
     "inbox",
     "trash",
     "events",
+    "list_tags",
+    "make_tag",
+    "get_tag",
+    "change_tag",
+    "delete_tag",
+    "list_tag_items",
+    "change_item_tags",
+    "list_collections",
+    "make_collection",
+    "get_collection",
+    "change_collection",
+    "delete_collection",
+    "list_collection_items",
+    "change_collection_items",
+    "list_fields",
+    "define_field",
+    "change_field",
+    "delete_field",
+    "change_item_fields",
+    "search",
 ];
 
 /// The operations `ApiClient` does not call, each with the slice that owns it.
@@ -67,6 +91,14 @@ impl GridPlace {
             GridPlace::Trash => "trash",
         }
     }
+}
+
+/// `path` with `query` as its query string.
+fn with_query(path: &str, query: &impl Serialize) -> Result<String, ClientError> {
+    let query = serde_urlencoded::to_string(query).map_err(|error| ClientError::Protocol {
+        detail: format!("the query has no wire form: {error}"),
+    })?;
+    Ok(format!("{path}?{query}"))
 }
 
 impl ApiClient {
@@ -191,11 +223,163 @@ impl ApiClient {
 
     /// `all`, `inbox` or `trash`
     pub async fn grid(&self, place: GridPlace, query: GridQuery) -> Result<GridRange, ClientError> {
-        let query = serde_urlencoded::to_string(&query).map_err(|error| ClientError::Protocol {
-            detail: format!("the grid query has no wire form: {error}"),
-        })?;
-        let path = format!("/api/places/{}/items?{query}", place.segment());
+        let path = with_query(&format!("/api/places/{}/items", place.segment()), &query)?;
         self.call(Get, &path, None).await
+    }
+
+    /// `list_tags`: a range of the top-level tags, or of one tag's children.
+    pub async fn tags(&self, query: TagsQuery) -> Result<TagRange, ClientError> {
+        self.call(Get, &with_query("/api/tags", &query)?, None)
+            .await
+    }
+
+    /// `make_tag`
+    pub async fn make_tag(&self, new: NewTag) -> Result<Tag, ClientError> {
+        self.call(Post, "/api/tags", json_body(&new)?).await
+    }
+
+    /// `get_tag`
+    pub async fn tag(&self, id: TagId) -> Result<Tag, ClientError> {
+        self.call(Get, &format!("/api/tags/{id}"), None).await
+    }
+
+    /// `change_tag`
+    pub async fn change_tag(&self, id: TagId, change: TagChange) -> Result<Tag, ClientError> {
+        self.call(Patch, &format!("/api/tags/{id}"), json_body(&change)?)
+            .await
+    }
+
+    /// `delete_tag`
+    pub async fn delete_tag(&self, id: TagId) -> Result<(), ClientError> {
+        self.call_empty(Delete, &format!("/api/tags/{id}"), None)
+            .await
+    }
+
+    /// `list_tag_items`: a range of the items carrying the tag or any tag beneath it.
+    pub async fn tag_items(&self, id: TagId, query: GridQuery) -> Result<GridRange, ClientError> {
+        let path = with_query(&format!("/api/tags/{id}/items"), &query)?;
+        self.call(Get, &path, None).await
+    }
+
+    /// `change_item_tags`: answers the item's tags after the change.
+    pub async fn change_item_tags(
+        &self,
+        id: ItemId,
+        change: ItemTagsChange,
+    ) -> Result<Vec<TagRef>, ClientError> {
+        self.call(Patch, &format!("/api/items/{id}/tags"), json_body(&change)?)
+            .await
+    }
+
+    /// `list_collections`: a range of the top-level collections, or of one's children.
+    pub async fn collections(
+        &self,
+        query: CollectionsQuery,
+    ) -> Result<CollectionRange, ClientError> {
+        self.call(Get, &with_query("/api/collections", &query)?, None)
+            .await
+    }
+
+    /// `make_collection`
+    pub async fn make_collection(&self, new: NewCollection) -> Result<Collection, ClientError> {
+        self.call(Post, "/api/collections", json_body(&new)?).await
+    }
+
+    /// `get_collection`
+    pub async fn collection(&self, id: CollectionId) -> Result<Collection, ClientError> {
+        self.call(Get, &format!("/api/collections/{id}"), None)
+            .await
+    }
+
+    /// `change_collection`
+    pub async fn change_collection(
+        &self,
+        id: CollectionId,
+        change: CollectionChange,
+    ) -> Result<Collection, ClientError> {
+        self.call(
+            Patch,
+            &format!("/api/collections/{id}"),
+            json_body(&change)?,
+        )
+        .await
+    }
+
+    /// `delete_collection`
+    pub async fn delete_collection(&self, id: CollectionId) -> Result<(), ClientError> {
+        self.call_empty(Delete, &format!("/api/collections/{id}"), None)
+            .await
+    }
+
+    /// `list_collection_items`
+    pub async fn collection_items(
+        &self,
+        id: CollectionId,
+        query: CollectionItemsQuery,
+    ) -> Result<GridRange, ClientError> {
+        let path = with_query(&format!("/api/collections/{id}/items"), &query)?;
+        self.call(Get, &path, None).await
+    }
+
+    /// `change_collection_items`
+    pub async fn change_collection_items(
+        &self,
+        id: CollectionId,
+        change: CollectionItemsChange,
+    ) -> Result<(), ClientError> {
+        self.call_empty(
+            Patch,
+            &format!("/api/collections/{id}/items"),
+            json_body(&change)?,
+        )
+        .await
+    }
+
+    /// `list_fields`
+    pub async fn fields(&self) -> Result<Vec<Field>, ClientError> {
+        self.call(Get, "/api/fields", None).await
+    }
+
+    /// `define_field`
+    pub async fn define_field(&self, new: NewField) -> Result<Field, ClientError> {
+        self.call(Post, "/api/fields", json_body(&new)?).await
+    }
+
+    /// `change_field`
+    pub async fn change_field(
+        &self,
+        id: FieldId,
+        change: FieldChange,
+    ) -> Result<Field, ClientError> {
+        self.call(Patch, &format!("/api/fields/{}", id.0), json_body(&change)?)
+            .await
+    }
+
+    /// `delete_field`
+    pub async fn delete_field(&self, id: FieldId) -> Result<(), ClientError> {
+        self.call_empty(Delete, &format!("/api/fields/{}", id.0), None)
+            .await
+    }
+
+    /// `change_item_fields`: the server answers with no body; read the item again.
+    pub async fn change_item_fields(
+        &self,
+        id: ItemId,
+        change: ItemFieldsChange,
+    ) -> Result<(), ClientError> {
+        self.call_empty(
+            Patch,
+            &format!("/api/items/{id}/fields"),
+            json_body(&change)?,
+        )
+        .await
+    }
+
+    /// `search`: a range of the items a query matches. A query with mistakes is refused
+    /// as `invalid_query`, with its `mistakes`.
+    pub async fn search(&self, query: SearchQuery) -> Result<GridRange, ClientError> {
+        self.call(Get, &with_query("/api/search", &query)?, None)
+            .await
     }
 
     /// `events`: opens the event stream, resuming after `last_event_id` when given, and

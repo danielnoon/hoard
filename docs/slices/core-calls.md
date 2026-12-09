@@ -61,9 +61,11 @@ None.
 
 ## State
 
-Started by the orchestrator, 2026-12-09, on the owner's standing instruction for track
-step 4 (the roadmap's rule); no owner decisions in it.
+Built by the implementer, 2026-12-09: the 20 calls and `OPERATIONS`, `ClientError::Refused`
+carrying `mistakes`, the `hoard-dev` commands, `tests/api_organising.rs`, `core.md`.
+`cargo xtask check` passed (one run failed once in `sharing.rs`'s
+`a_port_in_use_is_the_failure_until_a_success_clears_it`, which passed alone and on rerun).
 
 ## Next step
 
-The implementer starts at plan step 1.
+The orchestrator checks and reviews the slice.

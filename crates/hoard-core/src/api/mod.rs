@@ -9,7 +9,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use hoard_api::{API_VERSION, ApiError, ErrorCode, ServerInfo};
+use hoard_api::{API_VERSION, ApiError, ErrorCode, QueryMistake, ServerInfo};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -57,6 +57,8 @@ pub enum ClientError {
         status: u16,
         code: ErrorCode,
         message: String,
+        /// For `invalid_query`, every mistake in the query; empty otherwise.
+        mistakes: Vec<QueryMistake>,
     },
     /// A success whose body is not what the operation returns.
     Protocol {
@@ -89,6 +91,7 @@ impl fmt::Display for ClientError {
                 status,
                 code,
                 message,
+                ..
             } => write!(f, "refused with {status} ({code:?}): {message}"),
             ClientError::Protocol { detail } => write!(f, "unusable response: {detail}"),
             ClientError::ServerTooNew { server_api } => write!(
@@ -237,14 +240,15 @@ impl ApiClient {
 
     /// The failure a non-success response's body describes.
     fn refusal(status: u16, body: &[u8]) -> ClientError {
-        let (code, message) = match serde_json::from_slice::<ApiError>(body) {
-            Ok(error) => (error.code, error.message),
-            Err(_) => (ErrorCode::Unknown, String::new()),
+        let (code, message, mistakes) = match serde_json::from_slice::<ApiError>(body) {
+            Ok(error) => (error.code, error.message, error.mistakes),
+            Err(_) => (ErrorCode::Unknown, String::new(), Vec::new()),
         };
         ClientError::Refused {
             status,
             code,
             message,
+            mistakes,
         }
     }
 

@@ -86,9 +86,28 @@ async fn a_failure_with_an_api_error_body_is_refused_with_its_code() {
         ClientError::Refused {
             status: 403,
             code: ErrorCode::Forbidden,
-            message: "not yours".into()
+            message: "not yours".into(),
+            mistakes: Vec::new(),
         }
     );
+}
+
+#[tokio::test]
+async fn an_invalid_query_is_refused_with_its_mistakes() {
+    let (_server, client) = client_for(vec![json_route(
+        "/api/me",
+        400,
+        r#"{"code":"invalid_query","message":"bad","mistakes":[{"start":0,"end":3,"reason":"unknown_key","unfinished":false}]}"#,
+    )])
+    .await;
+    match client.me().await.unwrap_err() {
+        ClientError::Refused { code, mistakes, .. } => {
+            assert_eq!(code, ErrorCode::InvalidQuery);
+            assert_eq!(mistakes.len(), 1);
+            assert_eq!(mistakes[0].reason, hoard_api::MistakeReason::UnknownKey);
+        }
+        other => panic!("{other:?}"),
+    }
 }
 
 #[tokio::test]
@@ -102,7 +121,8 @@ async fn a_failure_with_another_body_is_refused_as_unknown_with_its_status() {
         ClientError::Refused {
             status: 502,
             code: ErrorCode::Unknown,
-            message: String::new()
+            message: String::new(),
+            mistakes: Vec::new(),
         }
     );
 }

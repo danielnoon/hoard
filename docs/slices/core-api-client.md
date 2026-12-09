@@ -265,11 +265,30 @@ finish-slice, 2026-12-09:
    Unix-only.
 4. Documentation: core.md and dependencies.md match the code. No decision record: the
    owner's four choices were the recommended options, uncontested.
-5. Review: running (large model).
+5. Review (large model) done. Defects, sent to the implementer:
+   - D1. `tests/api_client.rs` does not call each operation both ways, as the second
+     acceptance check reads. Over TCP the paired device (the owner's) calls every
+     operation in `OPERATIONS`; over the socket the owner calls every one except
+     `use_code` (needs no peer) and `revoke_my_device`, which over the socket asserts the
+     local device's refusal, `permanent`.
+   - D2. `pairing::parse` accepts an `at` that is not a URL (`http://` alone) or one
+     carrying a query or fragment. Require a non-empty host after `://` and refuse `?`
+     and `#` in `at`; unit tests for each.
+   - D3. Case: the scheme and host of `at` keep their case, so a mixed-case link stores
+     the token under a key `--server` cannot find; and `HOARD://PAIR?…` is refused
+     though URL schemes ignore case. Lower-case `at`'s scheme and host (not its path);
+     match the `hoard://pair?` prefix without regard to case; unit tests.
+   - D4. core.md's "Async functions and the runtime" snippet shows `run` returning
+     `T`; bring it to `Result<T, TaskFailed>` and the example method's error with it.
+   - D5. tokio's `net`, `io-util` and `macros` became unconditional in `hoard-core`, so
+     the Android library links them; gate each on the feature or test that needs it
+     (`reqwest`, `http-testing`, dev-dependencies) and keep only what the runtime needs
+     unconditional.
+   Hardening and tests, filed as issues: see the close-out commit.
 
 Not verified: the Android app on a phone with tokio now linked; `hoard-dev`'s default
 store path (every run used `--store`).
 
 ## Next step
 
-Orchestrator: sort the review's findings, then close the slice.
+Implementer: fix D1 to D5 under step 5 above, run `cargo xtask check`, report.

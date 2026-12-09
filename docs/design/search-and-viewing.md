@@ -30,8 +30,12 @@ second ([interaction.md](interaction.md#search); the rule is under [Errors](#err
 
 **Sorting is not part of the language** (owner's choice, 2026-12-08). A sort travels
 beside the query as its own value, in the API, in links and in a smart collection: by
-any field, ascending or descending, or random with a seed. How that value is written is
-`search-execution`'s.
+any field, ascending or descending, or random with a seed. It is written `<key>:asc` or
+`<key>:desc` for any field, built-in or custom, `random:<seed>`, or `collection` for a
+regular collection's own order; items with no value for the key sort last either way
+(owner's choice, 2026-12-09). It is never parsed with the query, so it cannot be taken
+for a filter. That form replaces the grids' order names (`added_newest` and the like)
+everywhere, and is built by `sorting`.
 
 ### Grammar
 
@@ -74,8 +78,9 @@ An empty quoted tag, `""`, is not an error. The tree keeps it, and running the q
 drops it as if it were absent: an `or` with one side absent is the other side, the
 negation of an absent term is absent, and a query of absent terms matches everything.
 Validation may point it out but never refuses the query for it
-([decision 0025](../decisions/0025-an-empty-quoted-tag-is-dropped.md)). Whether an empty quoted value (`title:""`) means "has no title" is
-`search-execution`'s.
+([decision 0025](../decisions/0025-an-empty-quoted-tag-is-dropped.md)). An empty quoted
+value means "has no value": `title:""` finds items with no title, `-title:""` those with
+one ([Values](#values)).
 
 ### Errors
 
@@ -158,7 +163,43 @@ editing uses the same validation for chips and suggestions.
 `width`, `height`, `duration`, `pages`; the keywords `text` (full-text over title,
 description and text fields), `in` (a collection) and `is` (`inbox`, `sensitive`,
 `untagged`); and every custom field by its key. No key reaches the Trash yet. How each
-reads its value is `search-execution`'s.
+reads its value is under [Values](#values).
+
+Validation runs on the server (owner's choice, 2026-12-09): a search answers its results,
+or every mistake in the query with its span, its typed reason and whether it is
+unfinished, syntax errors included. The core checks syntax alone, with the shared
+parser, as it is typed. A bare word that is no tag's name or alias is a mistake, "no
+such tag", marked like any other (owner's choice, 2026-12-09).
+
+### Values
+
+The owner's choices of 2026-12-09, for `search-execution`:
+
+- **Text** (`title`, `description`, `artist`, `source`, `type`, and custom text and URL
+  fields): `key:value` matches a value that contains it, ignoring case. `text:` is the
+  full-text key instead: it matches words that start with each word given, all of them,
+  ignoring case and accents, over the title, description, artist and custom text fields
+  (`text:pand` finds "Red Panda").
+- **Dates** (`date`, `added`, `changed`, custom dates) are ISO prefixes, each naming a
+  span: `2026`, `2026-01`, `2026-01-15`. `added:2026-01` is within that month,
+  `added:>2026-01` after it, `added:>=2026-01` from its start, `added:<2026-01` before
+  it, `added:<=2026-01` up to its end. They are read in the time zone the app sends
+  with the query, as an offset from UTC; in UTC when none is sent.
+- **Sizes** take `B`, `KB`, `MB`, `GB` and `TB`, powers of 1000, ignoring case; a bare
+  number is bytes. **Durations** are `90s`, `5m`, `1h30m`, `1:30` or `1:02:03`; a bare
+  number is seconds.
+- **Ranges and lists.** `a..b` is from `a` to `b`, both included, and either end may be
+  left open (`size:..10MB`); `a,b` is any of them. A text value holding a comma or `..`
+  is quoted.
+- **No value.** An empty quoted value, `key:""`, matches items with no value for the
+  key; `-key:""`, those with one.
+- **`in:`** names a collection by its path from the top level, levels separated by `/`:
+  `in:Reference/Anatomy`. It matches the items in that collection or any beneath it. A
+  collection's name therefore may not contain `/`
+  ([data-model.md](data-model.md#collections)). Renaming or moving a collection breaks a
+  saved query that names it, which then reports the mistake (accepted).
+- **The snapshot** of a search is the newest added date among its results at the first
+  read; later ranges leave out items added after it, whatever the order.
 
 ### Text and chips
 

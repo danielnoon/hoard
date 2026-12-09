@@ -475,7 +475,7 @@ Built by `items-api`. `GET /api/places/all/items`, `/api/places/inbox/items` and
 |---|---|
 | `offset` | Items to skip, default 0 |
 | `limit` | 1 to 500, default 100 |
-| `order` | `added_newest` or `added_oldest` in All and the Inbox; `trashed_newest` or `trashed_oldest` in the Trash; `collection`, a collection's own order, as well as those two in a collection. The place's default, the first of those, when left out. Other orders come with `search-execution` (owner's choice, 2026-12-09) |
+| `order` | `added_newest` or `added_oldest` in All and the Inbox; `trashed_newest` or `trashed_oldest` in the Trash; `collection`, a collection's own order, as well as those two in a collection. The place's default, the first of those, when left out. Other orders come with `sorting` (owner's choice, 2026-12-09) |
 | `until` | The snapshot of an earlier range of the same grid |
 
 The answer is `total`, `offset`, `order`, `orders` (the place's, default first), `until`
@@ -580,8 +580,8 @@ rules of keys, types and values are in [data-model.md](data-model.md#fields).
 - **Choices** are rows with IDs of their own, ordered by `position`; a swap of two names
   in one change is written through a parked fold, as the folded names are unique within
   a field.
-- Field definitions are not announced yet (issue #80). Searching, sorting and filtering
-  by a field, with the indexes that needs, are `search-execution`'s.
+- Field definitions are not announced yet (issue #80). Searching and filtering by a
+  field are `search-execution`'s, sorting by one `sorting`'s.
 
 ### Tags
 

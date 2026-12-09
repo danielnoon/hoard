@@ -103,6 +103,9 @@ whether it is and what it does with the merged tag's aliases and children
 - A collection's name is unique among its siblings, the top level counting as one
   parent, compared as tag names are; the same name may be used elsewhere (owner's
   choice, 2026-12-09).
+- A collection's name may not contain `/`, which separates the levels of a path in a
+  query's `in:` (owner's choice, 2026-12-09,
+  [search-and-viewing.md](search-and-viewing.md#values)).
 - A regular collection's count, on its tile, is the items in it or in any collection
   beneath it, each once (owner's choice, 2026-12-09).
 - Deleting a collection deletes every collection beneath it. Their items stay in the

@@ -197,8 +197,26 @@ finish-slice (orchestrator, 2026-12-09):
    `collections`, `api::uploads`, a shared `tag_choice` helper in `hoard-dev`.
 4. Documentation: server.md, auth.md, core.md, data-model.md, interaction.md compared and
    matching; decision 0044 written for the owner's choice against the recommendation.
-5. Review: running (Opus).
+5. Review (Opus, one pass): three defects, all to fix; nothing filed or dropped.
+   - D1. A commit request dropped (client gone, drain deadline) after an adopt and before
+     the write leaves upload rows naming no file, and `forget` never runs, against
+     server.md "The commit" step 6. Fix: run the commit's work from the claims onwards in
+     a task of its own (`tokio::spawn`), as `api::uploads`' PATCH does, so a dropped
+     request still finishes or forgets. A test if one fits the pattern of
+     `a_write_that_commits_is_published_even_if_its_request_is_dropped`.
+   - D2. When `adopt` fails, the failing upload's row is kept even when its file was
+     already moved (`place` can fail after the rename). Fix: on that failure also forget
+     the failing upload's row when its file is no longer at `Uploads::path`.
+   - D3. The claims are taken before ownership is checked, so a commit naming another
+     user's upload stops that user's running PATCH before answering 404, and a commit of
+     the caller's unfinished upload cuts its own PATCH short before answering
+     `upload_incomplete`; server.md step 3 says a refusal leaves every upload as it was.
+     Fix: read the rows (ownership, expiry, offset) before claiming, refusing there; then
+     claim in ID order and read rows and offsets again under the claims, refusing as
+     before. A test: a commit of another user's upload while it is mid-PATCH leaves the
+     PATCH running (or, if that is too timing-dependent, a unit-level test that the
+     refusal takes no claim).
 
 ## Next step
 
-The orchestrator sorts the review's findings (finish-slice step 5), then closes the slice.
+The implementer fixes D1, D2 and D3 above, updates server.md "The commit" to match, runs `cargo xtask check` and reports; the orchestrator then reruns the check and closes the slice.

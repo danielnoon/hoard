@@ -15,7 +15,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use library::{Library, LibraryError};
+use api::AppState;
+use db::{Database, OpenError};
+use library::{Identity, Library, LibraryError};
 use local_endpoint::{EndpointError, LocalListener};
 
 /// What `hoard-server serve` is told.
@@ -34,23 +36,50 @@ pub const DRAIN_DEADLINE: Duration = Duration::from_secs(10);
 /// A server that holds its library and is listening, but not yet answering.
 #[derive(Debug)]
 pub struct Server {
-    // Fields drop in order: the socket goes before the library's lock is released, so a
-    // server that takes the lock next never finds this one's socket still answering.
+    // Fields drop in order: the socket and the database go before the library's lock is
+    // released, so a server that takes the lock next never finds this one's socket still
+    // answering or its connections still open.
     listener: LocalListener,
+    database: Database,
+    identity: Identity,
     library: Library,
 }
 
 impl Server {
-    /// Opens the library and its local socket. Must be called inside a tokio runtime.
-    /// Once this returns, connections to the socket wait for [`Server::run`].
-    pub fn open(options: &ServeOptions) -> Result<Server, StartError> {
+    /// Opens the library, its database (applying any pending migrations) and its local
+    /// socket. Once this returns, connections to the socket wait for [`Server::run`].
+    pub async fn open(options: &ServeOptions) -> Result<Server, StartError> {
         let library = Library::open(&options.library).map_err(StartError::Library)?;
+        let path = library.database();
+        let database = tokio::task::spawn_blocking(move || Database::open(&path))
+            .await
+            .expect("opening the database does not panic")
+            .map_err(StartError::Database)?;
+        let identity = database
+            .read(|connection| library::identity(connection))
+            .await
+            .map_err(|source| {
+                StartError::Database(OpenError::Sqlite {
+                    path: library.database(),
+                    source,
+                })
+            })?;
         let socket = match &options.socket {
             Some(socket) => socket.clone(),
             None => library.default_socket(),
         };
         let listener = LocalListener::bind(&socket).map_err(StartError::Endpoint)?;
-        Ok(Server { library, listener })
+        Ok(Server {
+            listener,
+            database,
+            identity,
+            library,
+        })
+    }
+
+    /// The library's identity, from its database.
+    pub fn identity(&self) -> &Identity {
+        &self.identity
     }
 
     pub fn library(&self) -> &Path {
@@ -73,9 +102,17 @@ impl Server {
         shutdown: impl Future<Output = ()> + Send + 'static,
         deadline: Duration,
     ) -> io::Result<()> {
-        let Server { listener, library } = self;
+        let Server {
+            listener,
+            database,
+            identity: _,
+            library,
+        } = self;
+        let router = api::router(AppState {
+            database: database.clone(),
+        });
         let (stopping, stopped) = tokio::sync::oneshot::channel();
-        let serve = axum::serve(listener, api::router()).with_graceful_shutdown(async move {
+        let serve = axum::serve(listener, router).with_graceful_shutdown(async move {
             shutdown.await;
             let _ = stopping.send(());
         });
@@ -94,7 +131,9 @@ impl Server {
                 deadline.as_secs_f32()
             ),
         }
-        // `serve`, and with it the socket, is gone by here.
+        // `serve`, and with it the socket and the router's handle on the database, is gone
+        // by here. Requests dropped at the deadline may still hold theirs until they end.
+        drop(database);
         drop(library);
         Ok(())
     }
@@ -104,6 +143,7 @@ impl Server {
 #[derive(Debug)]
 pub enum StartError {
     Library(LibraryError),
+    Database(OpenError),
     Endpoint(EndpointError),
 }
 
@@ -111,6 +151,7 @@ impl fmt::Display for StartError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             StartError::Library(error) => error.fmt(f),
+            StartError::Database(error) => error.fmt(f),
             StartError::Endpoint(error) => error.fmt(f),
         }
     }
@@ -120,6 +161,7 @@ impl std::error::Error for StartError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             StartError::Library(error) => error.source(),
+            StartError::Database(error) => error.source(),
             StartError::Endpoint(error) => error.source(),
         }
     }

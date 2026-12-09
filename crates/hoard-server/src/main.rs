@@ -74,7 +74,7 @@ fn serve(options: ServeOptions) -> ExitCode {
                 return ExitCode::FAILURE;
             }
         };
-        let server = match Server::open(&options) {
+        let server = match Server::open(&options).await {
             Ok(server) => server,
             Err(error) => {
                 tracing::error!("{error}");
@@ -83,6 +83,7 @@ fn serve(options: ServeOptions) -> ExitCode {
         };
         tracing::info!(
             library = %server.library().display(),
+            library_id = %server.identity().id,
             socket = %server.socket().display(),
             version = env!("CARGO_PKG_VERSION"),
             "listening"

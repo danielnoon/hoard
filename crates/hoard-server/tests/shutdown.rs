@@ -19,6 +19,7 @@ async fn a_stalled_request_does_not_hold_shutdown_past_the_deadline() {
         library: library.clone(),
         socket: None,
     })
+    .await
     .unwrap();
     let socket = server.socket().to_owned();
     let (stop, stopped) = oneshot::channel::<()>();

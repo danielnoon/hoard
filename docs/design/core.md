@@ -144,17 +144,21 @@ only Kotlin; `with_foreign` is its deprecated spelling). `Duration` is a
 Both implementations follow it, and [the contract suite](#the-contract-suite) checks
 each point. The owner settled the time limits, redirects, retries, the end of a stream
 and cancellation on 2026-12-08
-([decision 0020](../decisions/0020-the-http-contract.md)).
+([decision 0021](../decisions/0021-the-http-contract.md)).
 
 **Requests and responses.**
 
 - A status such as 404 or 302 is a response, not an error.
-- The request's method, headers and body reach the server as given. The platform owns
+- The request's method, headers and body reach the server as given; header names
+  compare without regard to case, and a repeated name keeps its values' order. The
+  platform owns
   `host`, `content-length`, `transfer-encoding` and `connection`; the core does not set
   them. The platform may add others, such as `user-agent` and `accept-encoding`.
 - A content encoding the platform asked for is decoded before the core sees the body;
   one it did not ask for is passed through.
-- Response header names arrive in lower case, in the order received, repeats kept.
+- Response header names arrive in lower case, and the values of a repeated name in the
+  order received. Different names may arrive in any order (reqwest groups them by
+  name).
 
 **Time limits.** The core sets them on every call; no platform default applies.
 
@@ -190,7 +194,8 @@ and cancellation on 2026-12-08
 
 - The core cancels `send` or `open` by dropping its future, at any stage: connecting,
   writing, waiting for the head, or reading `send`'s body. The platform abandons the
-  exchange and closes the connection, so the server sees it close within a second.
+  exchange and closes the connection, so the server sees it close promptly (the suite
+  allows two seconds).
 - `release` never blocks and may be called more than once. It closes the connection if
   the body is unfinished, and a `next_chunk` waiting at that moment fails with
   `Cancelled`.
@@ -217,13 +222,19 @@ and cancellation on 2026-12-08
 #### Implementations
 
 - **`ReqwestHttpClient`**, behind the cargo feature `reqwest`, is the desktop's. It is
-  built with redirects and retries off and the 10-second connect limit, applies the
-  call's limits itself with tokio's timers, and must be polled on a tokio runtime, the
-  core's own. It speaks plain HTTP/1.1 only: TLS and HTTP/2 come with the first slice
-  that needs HTTPS (issue #TLS-ISSUE).
-- **`MemoryHttpClient`**, behind the cargo feature `http-testing`, plays scripted
-  responses without a socket, for the core's own tests and as the reference the suite
-  is checked against.
+  built with redirects and retries off, the 10-second connect limit and no proxy (a
+  proxy from the environment would not reach a server on the local network or the
+  tailnet), applies the call's limits itself with tokio's timers, and must be polled on
+  a tokio runtime, the core's own. It speaks plain HTTP/1.1 only: TLS, and HTTP/2 with
+  it, come with the first slice that needs HTTPS (issue #31). Reaching the bundled
+  server's local socket is `core-api-client`'s; reqwest can
+  (`ClientBuilder::unix_socket`).
+- **`MemoryHttpClient`**, behind the cargo feature `http-testing`, plays a scripted
+  server's routes without a socket. A URL on `127.0.0.1` or `localhost` reaches the
+  scripted server on its port, nothing listening there is a refused connection, and
+  any other host is a name that does not resolve. It follows the contract by
+  construction: the reference the suite is checked against, and the client the core's
+  own tests use.
 - The Android library is built without either feature, so it links neither reqwest nor
   tokio until the core's runtime arrives.
 - The core reads a body through its own wrapper, `Body`. Dropping the wrapper calls
@@ -241,11 +252,16 @@ One set of cases, written in Rust, checks any `HttpClient` against the contract,
 ones included. It is in `hoard-core` behind the cargo feature `http-testing`, which the
 shipped app never enables.
 
-- A case plays a **script** on a server: answer the head, send a chunk, wait for a
-  gate the case opens, drop the connection, hang. The server logs each request it
-  received and when the client closed the connection. The scripted server listens on
-  `127.0.0.1` inside the library; `MemoryHttpClient` plays the same scripts without the
-  socket, so the cases serve both.
+- A case plays a **script** on a server: for each path, steps such as send the head,
+  send a chunk, wait, wait for a gate the case opens, finish the body, drop the
+  connection, hang. A head without `content-length` makes a chunked body. The server
+  logs each request it received and when the client closed or abandoned the
+  connection. `ScriptedServer` listens on `127.0.0.1` inside the library;
+  `MemoryHttpClient` plays the same scripts without the socket, so the cases serve
+  both. `Route`, `ScriptedServer` and `MemoryHttpClient` are public, for the core's own
+  tests.
+- The cases cover each point of [the contract](#the-contract) above. A connect that
+  times out is not among them: nothing on loopback provokes one reliably.
 - Two functions are exported through the bindings:
 
   ```rust
@@ -257,17 +273,21 @@ shipped app never enables.
   A case starts its own scripted server, drives the client it was given, and reports
   what broke the contract. It runs on a tokio runtime of the testing module's own; the
   caller only awaits it. Every case finishes within 15 seconds.
-- **From Rust**, `hoard-core`'s tests run every case against `MemoryHttpClient` and
-  `ReqwestHttpClient` through these functions, one test per case and client, and check
-  that the list of tests matches `http_contract_cases()`. Further tests show that the
-  suite fails clients built to break the contract.
+- **From Rust**, `hoard-core`'s tests (`tests/http_contract.rs`) run every case
+  against `MemoryHttpClient` and `ReqwestHttpClient` through these functions, one test
+  per case and client, and check that the list of tests matches
+  `http_contract_cases()`. The crate enables both features for its own tests through a
+  dev-dependency on itself. `tests/http_contract_breakers.rs` shows that the suite
+  fails clients that each break one rule, for that reason.
 - **From Kotlin**, the `android-http-client` slice builds `hoard-core` with
   `--features http-testing`, generates the bindings from that build, and from a Kotlin
   test calls `runHttpContractCase(name, client)` with its OkHttp client for each name
-  in `httpContractCases()`. Each call crosses the real binding layer, so cancelling is
-  exercised as it happens in the app: the Rust case drops the call and UniFFI cancels
-  the Kotlin coroutine. The server is in the same process, so the test runs on a phone
-  or a JVM alike.
+  in `httpContractCases()`, failing on an `HttpContractFailure`. Each call crosses the
+  real binding layer, so cancelling is exercised as it happens in the app: the Rust
+  case drops the call and UniFFI cancels the Kotlin coroutine. The server is in the
+  same process, so the test can run on a phone or on the host's JVM; which one is that
+  slice's choice. Generating Kotlin from a host build with the feature was checked
+  here (2026-12-08); running it from Kotlin was not.
 
 ### Async functions and the runtime
 

@@ -140,12 +140,20 @@ Owner's answers, 2026-12-08. Each is written into `core.md` by step 9.
 
 ## State
 
-Plan written, waiting for the owner's approval. No code yet.
+Steps 1 to 9 done (2026-12-08). Both clients pass all 33 cases (eight runs in a row
+without a failure); five contract-breaking clients fail the case that covers them, for
+that reason; `Body` is tested; Kotlin generated from a host build with `http-testing`
+has `httpContractCases` and a suspend `runHttpContractCase`; `cargo xtask check` passes,
+`android` included. Documents written: the contract and the suite in `core.md`,
+`android.md`, `dependencies.md`, decision 0021 (0020 was taken by `dependabot`), the
+open-questions table, the roadmap tick. TLS is issue #31.
 
-Found while reading: in UniFFI 0.33.0 `foreign` admits only foreign implementations;
-both directions are `rust, foreign` (`with_foreign` is deprecated). The desktop reaches its bundled server over a local socket, which reqwest
-0.13.5 can do (`ClientBuilder::unix_socket`); left to `core-api-client`.
+Found while working: in UniFFI 0.33.0 `foreign` admits only foreign implementations;
+both directions are `rust, foreign` (`with_foreign` is deprecated). reqwest's
+`HeaderMap` groups values by name, so the contract keeps only the order of a repeated
+name's values. The desktop reaches its bundled server over a local socket, which
+reqwest 0.13.5 can do (`ClientBuilder::unix_socket`); left to `core-api-client`.
 
 ## Next step
 
-On approval, step 1 of the plan.
+Merge `origin/main`, then the independent review (step 10) and `finish-slice`.

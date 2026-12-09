@@ -164,7 +164,7 @@ each in its own session; how many run at once is the owner's call.
 - [x] `android-http-client` (medium; after `core-http-trait`): the Kotlin implementation
   of the HTTP trait over OkHttp passes the same suite, cancelling during a body read
   included. It draws no screen.
-- [ ] `core-api-client` (medium; after `android-http-client`, `items-api`, `pairing`):
+- [x] `core-api-client` (medium; after `android-http-client`, `items-api`, `pairing`):
   the core's API client speaks `hoard-api` types over the trait, pairs, and keeps the
   device token in the platform's secure storage; a developer command-line client drives
   it.

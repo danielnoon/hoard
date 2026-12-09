@@ -438,6 +438,33 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
   <li>The picture is fitted into what is left, and swiping still changes item.</li>
   <li>B: the phone's sheet, which Material keeps to 640 dp wide. It covers the lower part of the picture at every size.</li></ol>
 </section>
+<section class="phone"><h3>Round 2, Android: the local-network prompt<small>options/r2-android-localnet.html</small></h3>
+<div class="pic"><img src="options/r2-android-localnet.png" alt="Round 2, Android: the local-network prompt" loading="lazy"></div>
+<ol><li>A: when the scanned address is on the local network and Hoard does not hold the permission yet, Android's own prompt comes up over the scanner while the code is checked. One step; the wording of the prompt is Android's and cannot be changed (it is drawn here from memory, not read).</li>
+  <li>B: a screen of Hoard's own first says why the prompt is coming. One more tap for everyone on a local network, the first time.</li>
+  <li>Refused, in A or B: the app says what is missing. Allow shows Android's prompt again while Android still offers it; after a second refusal Android no longer does, and the button reads Open settings. Someone who reaches the library over Tailscale never sees any of this.</li></ol>
+</section>
+<section class="phone"><h3>Round 2, Android: pairing as it would be<small>options/r2-android-pairing.html</small></h3>
+<div class="pic"><img src="options/r2-android-pairing.png" alt="Round 2, Android: pairing as it would be" loading="lazy"></div>
+<ol><li>First run, and Pair with another library later. The camera is asked for when Scan a code is tapped, not before.</li>
+  <li>For a link received as text. A pairing link tapped in another app opens Hoard and goes straight to checking it.</li>
+  <li>The scanner reads the code as soon as it is in view. Close returns to the start; the other button is the torch.</li>
+  <li>Camera refused: the scanner says so. Allow camera asks again while Android still shows its prompt, and reads Open settings once it no longer does. Paste a link instead is always there.</li>
+  <li>A screen with one field. Paste fills it from the clipboard, which Android announces with its own toast. Continue is available once the text is a pairing link; anything else says “This isn’t a Hoard pairing link” under the field.</li>
+  <li>What the code says, asked of the library before anything is used up: the library’s name and address, and who this phone will be.</li>
+  <li>The name this phone will have among the library’s devices, filled in with its model. A name the library refuses is said under the field.</li>
+  <li>Pair uses the code, shows progress on the button, and opens the library at All.</li>
+  <li>An invite makes a new user with the name and role its maker chose, and pairs this phone as their first device.</li></ol>
+</section>
+<section class="phone"><h3>Round 2, Android: when getting in does not work<small>options/r2-android-trouble.html</small></h3>
+<div class="pic"><img src="options/r2-android-trouble.png" alt="Round 2, Android: when getting in does not work" loading="lazy"></div>
+<ol><li>A code that was used, has expired (“It has expired. A code works for a short time.”) or is not Hoard’s (“This isn’t a Hoard pairing code”). Nothing was paired.</li>
+  <li>No answer from the address in the code. The code is not used up, so Try again can succeed. When the address is local and the permission is missing, the screen of the local-network picture is shown in its place.</li>
+  <li>The library speaks a newer version than this app, or an older one (“Home library needs updating”, “It runs an older version of Hoard than this app works with”).</li>
+  <li>An invite whose name someone took since it was made. The invite stays unused.</li>
+  <li>Opening the app when the library no longer accepts this phone, because it was removed from the library’s devices. Pair again opens the scanner; Forget this library removes it from this phone. The avatar still leads to the other libraries.</li>
+  <li>Opening the app when the library does not answer, as in the interaction model. The app keeps trying by itself.</li></ol>
+</section>
 </main>
 </body>
 </html>

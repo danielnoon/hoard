@@ -162,3 +162,14 @@
 /* The heading over one alternative in an options picture; not part of the screen */
 .opt { font: 700 15px/1.3 "Adwaita Sans", Inter, sans-serif; color: #222; margin: 0 0 4px 12px; }
 .opt small { font-weight: 400; color: #555; margin-left: 6px; }
+
+/* Android's own permission dialog, drawn so a flow can show where it comes up. Its
+   wording is the system's, not Hoard's. */
+.sysdialog { position: absolute; left: 28px; right: 28px; top: 50%; transform: translateY(-50%); z-index: 30; background: var(--surface-container-high); color: var(--on-surface); border-radius: 28px; padding: 24px 20px 16px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+.sysdialog > i[data-i] { width: 28px; height: 28px; color: var(--primary); }
+.sysdialog p { margin: 0 4px 8px; font-size: 18px; line-height: 24px; }
+.sysdialog .mbtn { width: 100%; height: 52px; border-radius: 8px; background: var(--secondary-container); color: var(--on-secondary-container); }
+.sysdialog .mbtn:first-of-type { border-radius: 20px 20px 8px 8px; } .sysdialog .mbtn:last-of-type { border-radius: 8px 8px 20px 20px; margin-top: -8px; }
+.mstatus .mbtn + .mbtn { margin-top: 0; }
+.field + .sup { font-size: 12px; line-height: 16px; padding: 4px 16px 0; color: var(--on-surface-variant); }
+.field.error + .sup { color: var(--error); }

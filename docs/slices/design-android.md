@@ -152,6 +152,23 @@ All from the owner, through the question tool.
   its side; mockups are drawn for the screens whose layout changes when wide; the
   phone held upright is drawn in full.
 
+- **Round 1, the window** (2026-12-09; pictures `options/r1-android-*.png`):
+  - Navigation when wide: "Rail from 600 dp, always (Recommended)". A navigation rail
+    whenever the window is 600 dp wide or more, the phone on its side included, which
+    overrides what `NavigationSuiteScaffold` would choose for a short window; the bar
+    under 600 dp.
+  - Details when wide: "Beside the picture from 840 dp (Recommended)". A pane at the
+    end, 360 dp wide, staying open from item to item; the bottom sheet under 840 dp.
+  - Tile sizes: "Four, chosen in view options (Recommended)". Small, medium, large,
+    extra large: at most 90, 120, 180, 240 dp, which is 5, 4, 3 or 2 across on a phone
+    held upright. A new install starts at medium. No pinch.
+  - Colour: "The system's dynamic colours (Recommended)". Follows the system's light
+    or dark; the viewer is always dark, as in the GNOME app.
+  - Capitals: "Sentence case, as Material asks (Recommended)". Where both apps show
+    the same words with different capitals the catalog needs an Android form; how it
+    holds one is left to the first M2 slice that meets it and goes into `strings.md`
+    as open.
+
 ## State
 
 Approved by the owner, 2026-12-09.
@@ -183,6 +200,6 @@ Nothing of the document is written yet.
 
 ## Next step
 
-Round 1's five questions are with the owner: navigation when wide, details when wide,
-tile sizes, colour, capitalisation. Record the answers under "Decisions made here",
-then draw and ask round 2 (getting in).
+Round 2 (getting in): draw the flow in sentence case with its new states (an invite's
+confirmation, the app or the library too old, a name taken, a device no longer paired)
+and ask about the local-network prompt.

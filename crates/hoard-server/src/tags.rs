@@ -27,8 +27,10 @@ pub const MAX_LIMIT: u32 = 500;
 /// Why a change to tags was refused, or failed.
 #[derive(Debug)]
 pub enum Error {
-    /// No such tag, or no such item or parent as the operation names.
+    /// No such tag, or no such parent as the operation names.
     NotFound,
+    /// No such item, or one the caller does not see.
+    NoSuchItem,
     /// The change is not valid, as the message says.
     Invalid(String),
     /// Another tag has the name or alias, ignoring case.
@@ -48,6 +50,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::NotFound => f.write_str("no such tag"),
+            Error::NoSuchItem => f.write_str("no such item"),
             Error::Invalid(why) => f.write_str(why),
             Error::NameTaken => f.write_str("another tag has that name or alias"),
             Error::Forbidden(why) => f.write_str(why),
@@ -61,7 +64,9 @@ impl std::error::Error for Error {}
 impl From<Error> for ApiFailure {
     fn from(error: Error) -> Self {
         match error {
-            Error::NotFound => ApiFailure::new(ErrorCode::NotFound, error.to_string()),
+            Error::NotFound | Error::NoSuchItem => {
+                ApiFailure::new(ErrorCode::NotFound, error.to_string())
+            }
             Error::Invalid(_) => ApiFailure::new(ErrorCode::InvalidRequest, error.to_string()),
             Error::NameTaken => ApiFailure::new(ErrorCode::NameTaken, error.to_string()),
             Error::Forbidden(_) => ApiFailure::new(ErrorCode::Forbidden, error.to_string()),
@@ -70,18 +75,11 @@ impl From<Error> for ApiFailure {
     }
 }
 
-impl From<items::Error> for Error {
-    fn from(error: items::Error) -> Self {
-        match error {
-            items::Error::Database(error) => Error::Database(error),
-            other => Error::Invalid(other.to_string()),
-        }
-    }
-}
-
-/// A name as the namespace compares it: trimmed, in Rust's Unicode lowercase.
+/// A name as the namespace compares it: trimmed, then in uppercase and back to lowercase.
+/// Lowercase alone applies the final-sigma rule, so "ΟΔΟΣ" and "οδοσ" would be two names;
+/// through uppercase they are one, and "ß" and "ss" are one, as Unicode case folding has it.
 pub fn fold(name: &str) -> String {
-    name.trim().to_lowercase()
+    name.trim().to_uppercase().to_lowercase()
 }
 
 /// A name or alias as it is kept: trimmed, not empty, at most [`MAX_NAME_CHARS`]
@@ -463,7 +461,7 @@ pub fn change_item(
 ) -> Result<bool, Error> {
     let now = crate::accounts::now();
     if items::state(tx, item, actor)?.is_none() {
-        return Err(Error::NotFound);
+        return Err(Error::NoSuchItem);
     }
     let key = item.as_bytes().as_slice();
     let before: BTreeSet<i64> = of_item(tx, item)?.into_iter().map(|tag| tag.id.0).collect();
@@ -601,6 +599,9 @@ mod tests {
     #[test]
     fn a_name_is_folded_by_unicode_lowercase_and_trimmed() {
         assert_eq!(fold("  Élan "), "élan");
+        assert_eq!(fold("ΟΔΟΣ"), fold("οδος"));
+        assert_eq!(fold("οδος"), fold("οδοσ"));
+        assert_eq!(fold("Straße"), fold("STRASSE"));
         assert_eq!(fold("ÉLAN"), fold("élan"));
         assert_eq!(valid_name("  Cats ").unwrap(), "Cats");
     }
@@ -1072,7 +1073,7 @@ mod tests {
         let missing = ItemId::new_v7(1, [0; 10]);
         assert!(matches!(
             change_item(&tx, missing, &ItemTagsChange::default(), SEES, true),
-            Err(Error::NotFound)
+            Err(Error::NoSuchItem)
         ));
     }
 
@@ -1084,7 +1085,7 @@ mod tests {
         let tx = db.transaction().unwrap();
         assert!(matches!(
             change_item(&tx, x, &ItemTagsChange::default(), BLIND, true),
-            Err(Error::NotFound)
+            Err(Error::NoSuchItem)
         ));
     }
 }

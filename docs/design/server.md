@@ -485,8 +485,9 @@ page's default version, its page count and `sort_value`, the value it is ordered
 `media-serving`, an addition.
 
 - **The places.** All holds every item not in the Trash, the Inbox's included; the Inbox
-  every untrashed item in it; the Trash every trashed item. All and the Inbox need
-  `view`, the Trash `triage`. Ties in the sort value are broken by the item's ID in the
+  every untrashed item in it; the Trash every trashed item; a tag's place
+  (`items::grid::Place::Tag`, [Tags](#tags)) every untrashed item carrying that tag itself.
+  All, the Inbox and a tag's place need `view`, the Trash `triage`. Ties in the sort value are broken by the item's ID in the
   same direction, so an order is total.
 - **The snapshot** (owner's choice, 2026-12-09). The first range, which sends no
   `until`, answers the newest sort value in the place, read in the same transaction as
@@ -498,7 +499,8 @@ page's default version, its page count and `sort_value`, the value it is ordered
   place otherwise: an item that leaves shifts the positions after it (trashed, moved out
   of the Inbox, marked sensitive for a caller who does not see them), and one that comes
   in with a sort value no greater than `until` shifts them too: a restore from the Trash
-  (its added date is old), an item put back in the Inbox, an item un-marked sensitive for
+  (its added date is old), an item tagged after the first read (its added date is old
+  too), an item put back in the Inbox, an item un-marked sensitive for
   such a caller, and in the Trash two items trashed in one millisecond. Either way the
   client's grid may have changed, which the [event stream](#events) says; a reload starts
   again.
@@ -553,7 +555,7 @@ fields are `custom-fields`', bulk changes over a selection M3's.
 ### Tags
 
 Built by `tags`. Names and aliases are one namespace across the library, compared by Unicode
-lowercase ([data-model.md](data-model.md#tags)); a name is at most 128 characters.
+case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a name is at most 128 characters.
 
 | Operation | Requires | Answers |
 |---|---|---|
@@ -575,7 +577,9 @@ lowercase ([data-model.md](data-model.md#tags)); a name is at most 128 character
   the range and the total. IDs are never given again (`AUTOINCREMENT`), so a deleted
   tag's ID is never given to a newer tag that would then be left out wrongly. A tag
   that is deleted or moved away still shifts the positions after it, as an item leaving
-  a place does.
+  a place does. A tag moved in under the parent with an ID at or below `until` appears
+  in the range and shifts the positions after it, and a rename reorders the list, since
+  it is ordered by name.
 - **Matching.** A tag implies its ancestors, computed at match time: `tags::carries_sql`
   gives the condition that an item carries a tag or any tag beneath it (a recursive
   query over `tags.parent_id`), which `search-execution` compiles a tag term to;
@@ -583,8 +587,8 @@ lowercase ([data-model.md](data-model.md#tags)); a name is at most 128 character
 - **A tag's items** are `items::grid::Place::Tag`: the condition is the tag's own pairs
   in `item_tags`, sorted by `added_at`. A tag's pairs are read by the primary key of
   `item_tags` and each item by its ID, so no row of `items` that does not carry the
-  tag is read, but ordering them takes a temporary B-tree (owner's choice, 2026-12-09,
-  for this place), so a very large tag's range costs more than All's. A unit test
+  tag is read, but ordering them takes a temporary B-tree (accepted with the slice's
+  plan), so a very large tag's range costs more than All's. A unit test
   checks the plan.
 - **Tagging.** `change_item` resolves the choices, makes tags for names that match none
   (when allowed), adds the pairs that are new (recording the caller and the time) and
@@ -620,7 +624,7 @@ Every response whose status is not a success has a JSON body of one shape,
 | `unauthenticated` | 401 | A request that did not come over the local socket carries no device token, one that does not read as a token, or one no device holds. The response has `WWW-Authenticate: Bearer` |
 | `forbidden` | 403 | The principal's role lacks the capability the operation requires |
 | `invalid_request` | 400 | The body, the path's parameters or the query string do not parse (`api::extract::Body`, `Params` and `Query` turn axum's rejections into this, a body that is not JSON, has no JSON content type or is too large included), or a value is not valid, such as an empty name. A change's body refuses a field it does not know, so that an older server never ignores a change a newer client asked for |
-| `name_taken` | 409 | Another user has the name, ignoring ASCII case, or another tag has the name or alias, by Unicode lowercase |
+| `name_taken` | 409 | Another user has the name, ignoring ASCII case, or another tag has the name or alias, by Unicode case folding (uppercase, then lowercase) |
 | `permanent` | 409 | The change would remove or demote the library's owner, or revoke the local device |
 | `port_in_use` | 409 | The network listener cannot open because another program has its port. Any other refusal to open it is `internal`, and logged |
 | `not_sharing` | 409 | A pairing code was asked for while the network listener is closed, or open but with no address to report (no network route), so its link would have no address; the message says which |

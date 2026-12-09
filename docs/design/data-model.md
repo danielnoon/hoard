@@ -56,7 +56,9 @@ sensitive item they cannot see.
 
 - A tag has a name, an optional parent, and any number of **aliases**. Names and aliases
   share one namespace, compared without regard to case: by Unicode lowercase, so
-  "Élan" and "élan" are one name (owner's choice, 2026-12-09). Names are not normalized
+  "Élan" and "élan" are one name (owner's choice, 2026-12-09). The comparison goes
+  through uppercase and back to lowercase, so that "ΟΔΟΣ", "οδος" and "οδοσ" (final
+  sigma) are one name, and "ß" and "ss" too, as Unicode case folding has it. Names are not normalized
   otherwise (issue #69).
 - Single parent only. The structure is a forest.
 - A tag implies its ancestors. This is computed when querying, never copied onto items,
@@ -73,9 +75,8 @@ sensitive item they cannot see.
 - A tag as a place shows the items carrying that tag itself, after its child tags. Its
   count, on its tile and in the tag manager, is what a search for it finds: the items
   carrying it or any tag beneath it (owner's choice, 2026-12-09).
-
-- A tag's names are in a table of their own, one row each, with the name in Rust's
-  Unicode lowercase as its key, so the one namespace is one unique key. A name is at most
+- A tag's names are in a table of their own, one row each, with the name folded (upper,
+  then lower) as its key, so the one namespace is one unique key. A name is at most
   128 characters, trimmed, with no control characters. Renaming a tag to one of its own
   aliases makes that alias the name and drops the old name.
 - Each (item, tag) pair keeps who added it and when. Tagging an item with a tag it

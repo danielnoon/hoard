@@ -37,15 +37,16 @@ impl Place {
 
     /// The condition for an item to be in the place. It is spelled as the partial index of
     /// the place spells it, for the planner to match.
-    fn condition(self) -> String {
+    ///
+    /// A tag's ID is bound as the last parameter, `tag_parameter`, so that the statements
+    /// stay few.
+    fn condition(self, tag_parameter: &str) -> String {
         match self {
             Place::All => "trashed_at IS NULL".into(),
             Place::Inbox => "trashed_at IS NULL AND inbox = 1".into(),
             Place::Trash => "trashed_at IS NOT NULL".into(),
-            // The ID is a number, so it is written into the statement.
-            Place::Tag(tag) => format!(
-                "trashed_at IS NULL AND id IN (SELECT item_id FROM item_tags WHERE tag_id = {})",
-                tag.0
+            Place::Tag(_) => format!(
+                "trashed_at IS NULL AND id IN (SELECT item_id FROM item_tags WHERE tag_id = {tag_parameter})"
             ),
         }
     }
@@ -73,9 +74,15 @@ pub struct GridRequest {
 
 /// The `WHERE` clause shared by the range, the count and the snapshot's query: the
 /// place, the sensitive filter, and when `bounded` the snapshot as `?1` (the range's
-/// `?1` and `?2` are its limit and offset, so its bound is `?3`).
-fn conditions(place: Place, sees_sensitive: bool, bound: Option<&str>) -> String {
-    let mut text = format!("WHERE {}", place.condition());
+/// `?1` and `?2` are its limit and offset, so its bound is `?3`). A tag's ID comes
+/// after them all, as `tag_parameter`.
+fn conditions(
+    place: Place,
+    sees_sensitive: bool,
+    bound: Option<&str>,
+    tag_parameter: &str,
+) -> String {
+    let mut text = format!("WHERE {}", place.condition(tag_parameter));
     if !sees_sensitive {
         text.push_str(" AND sensitive = 0");
     }
@@ -91,21 +98,31 @@ fn range_sql(place: Place, descending: bool, sees_sensitive: bool, bounded: bool
     format!(
         "SELECT id, title, {column} FROM items {} \
          ORDER BY {column} {direction}, id {direction} LIMIT ?1 OFFSET ?2",
-        conditions(place, sees_sensitive, bounded.then_some("?3")),
+        conditions(
+            place,
+            sees_sensitive,
+            bounded.then_some("?3"),
+            if bounded { "?4" } else { "?3" }
+        ),
     )
 }
 
 fn count_sql(place: Place, sees_sensitive: bool, bounded: bool) -> String {
     format!(
         "SELECT count(*) FROM items {}",
-        conditions(place, sees_sensitive, bounded.then_some("?1")),
+        conditions(
+            place,
+            sees_sensitive,
+            bounded.then_some("?1"),
+            if bounded { "?2" } else { "?1" }
+        ),
     )
 }
 
 fn newest_sql(place: Place, sees_sensitive: bool) -> String {
     format!(
         "SELECT {column} FROM items {} ORDER BY {column} DESC LIMIT 1",
-        conditions(place, sees_sensitive, None),
+        conditions(place, sees_sensitive, None, "?1"),
         column = place.sort_column(),
     )
 }
@@ -128,7 +145,7 @@ pub fn grid(
             |row| row.get(0),
         )?;
         if !exists {
-            return Err(Error::NotFound);
+            return Err(Error::NoSuchTag);
         }
     }
     let descending = match request.order {
@@ -147,21 +164,28 @@ pub fn grid(
     }
 
     let sees = actor.sees_sensitive;
+    let tag_id = match place {
+        Place::Tag(tag) => Some(tag.0),
+        _ => None,
+    };
     let until = match request.until {
         Some(until) => Some(until),
         None => connection
             .prepare_cached(&newest_sql(place, sees))?
-            .query_map([], |row| row.get::<_, i64>(0))?
+            .query_map(params_from_iter(tag_id), |row| row.get::<_, i64>(0))?
             .next()
             .transpose()?,
     };
 
     let total: i64 = connection
         .prepare_cached(&count_sql(place, sees, until.is_some()))?
-        .query_row(params_from_iter(until), |row| row.get(0))?;
+        .query_row(params_from_iter(until.into_iter().chain(tag_id)), |row| {
+            row.get(0)
+        })?;
 
     let mut parameters = vec![i64::from(request.limit), i64::from(request.offset)];
     parameters.extend(until);
+    parameters.extend(tag_id);
     let rows = {
         let mut statement =
             connection.prepare_cached(&range_sql(place, descending, sees, until.is_some()))?;
@@ -654,7 +678,7 @@ mod tests {
         assert_eq!((titles(&bounded), bounded.total), (vec!["a"], 1));
         assert!(matches!(
             grid(&db, &request(TagId(99), Order::AddedNewest), SEES),
-            Err(Error::NotFound)
+            Err(Error::NoSuchTag)
         ));
         assert!(matches!(
             grid(&db, &request(parent, Order::TrashedNewest), SEES),

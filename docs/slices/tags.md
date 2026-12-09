@@ -340,42 +340,10 @@ children held still by the greatest tag ID.
 
 ## State
 
-Approved by the owner, 2026-12-09. Built, and `cargo xtask check` passes: schema
-`0008-tags`, `hoard_api` types, `hoard_server::tags`, `Place::Tag`, `api::tags`,
-`PATCH /api/items/{id}/tags`, unit and integration tests (`tests/tags.rs`), the
-regenerated OpenAPI document and the design files.
-
-Finish-slice: 1 acceptance checks shown by the orchestrator's own check run (17
-integration tests in `tests/tags.rs`, the `tags` and `items::grid` unit tests); for "Not
-verified": tagging with a new name by a role with `edit_items` but not
-`create_tags_and_collections`, and tagging a trashed item without `triage`, are not
-testable over HTTP (no role has those combinations; the first is unit-tested). 2
-`cargo xtask check` passes. 3 scope matches the plan file for file. 4 design files
-compared; server.md's "owner's choice" for the tag grid's temporary B-tree is to read
-"accepted with the slice's plan". 5 review done on Opus: the defects below go to the implementer; the zero-width and
-bidi characters that `valid_name` accepts are added to issue #69; the 403 for a new name
-without `create_tags_and_collections` stays under "Not verified".
+Approved by the owner, 2026-12-09. Built; the review's defects 1 to 5 are fixed
+(name folding through uppercase, item and tag `not_found` messages, the tag ID bound as a
+parameter, design files), and `cargo xtask check` passes.
 
 ## Next step
 
-Implementer: fix the review's defects, then run `cargo xtask check`.
-
-1. `tags::fold` folds by `to_uppercase()` then `to_lowercase()` of the trimmed name, so
-   that "ΟΔΟΣ", "οδος" and "οδοσ" are one name (Rust's `to_lowercase` alone applies the
-   final-sigma rule); "ß" and "ss" become one name too, as Unicode case folding has it.
-   Unit test with those strings, and an HTTP test that the second is `name_taken`.
-   data-model.md and server.md say how names are compared (upper, then lower).
-2. `PATCH /api/items/{id}/tags` for an item that is not found (or not seen) answers
-   `not_found` with a message about the item, not "no such tag". Test the message.
-3. Put `items::Error::NotFound`'s Display back to "no such item"; a missing tag in
-   `GET /api/tags/{id}/items` answers `not_found` with a message about the tag (the
-   handler or `grid` checks the tag). Remove the unused `From<items::Error> for
-   tags::Error`.
-4. `Place::Tag`'s condition binds the tag ID as a parameter instead of writing it into
-   the SQL, so the cached statements stay a fixed few; keep the query-plan test passing.
-5. server.md: under Grids, "The places" names a tag's place, and the snapshot's list of
-   what still comes in under `until` names an item tagged after the first read (its
-   added date is old); "Children's snapshot" adds that a tag moved in with an ID at or
-   below `until` appears, and that a rename reorders the list. The tag grid's temporary
-   B-tree is "accepted with the slice's plan", not "owner's choice". data-model.md, Tags:
-   remove the stray blank line that splits the bullet list.
+The orchestrator checks the fixes.

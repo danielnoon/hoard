@@ -739,3 +739,32 @@ async fn capabilities_are_required() {
         .await;
     assert_eq!(reply.status, 200, "{reply:?}");
 }
+
+// Review fixes.
+
+#[tokio::test]
+async fn names_that_differ_only_by_final_sigma_or_sharp_s_are_one_name() {
+    let server = TestServer::start().await;
+    make(&server, "ΟΔΟΣ", None).await;
+    make(&server, "Straße", None).await;
+    for name in ["οδος", "οδοσ", "STRASSE", "strasse"] {
+        let reply = server
+            .send(Method::POST, "/api/tags", json!({"name": name}))
+            .await;
+        assert_error(&reply, 409, "name_taken");
+    }
+}
+
+#[tokio::test]
+async fn a_missing_item_or_tag_is_not_found_with_a_message_about_it() {
+    let server = TestServer::start().await;
+    let missing = ItemId::new_v7(1, [0; 10]);
+    let reply = server
+        .send(Method::PATCH, &item_tags_path(missing), json!({}))
+        .await;
+    assert_error(&reply, 404, "not_found");
+    assert_eq!(reply.json()["message"], "no such item");
+    let reply = server.get("/api/tags/999/items").await;
+    assert_error(&reply, 404, "not_found");
+    assert_eq!(reply.json()["message"], "no such tag");
+}

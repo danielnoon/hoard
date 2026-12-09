@@ -176,7 +176,7 @@ pub async fn change_tags(
             move |tx| {
                 let item_state = items::state(tx, id, actor)?
                     .filter(|item| item.trashed_at.is_none() || may_triage)
-                    .ok_or(tags::Error::NotFound)?;
+                    .ok_or(tags::Error::NoSuchItem)?;
                 let changed = tags::change_item(tx, id, &change, actor, may_create)?;
                 Ok::<_, tags::Error>((item_state, changed, tags::of_item(tx, id)?))
             },

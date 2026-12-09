@@ -32,7 +32,7 @@ From [decision 0016](decisions/0016-app-design-before-app-code.md). They hold wh
 else changes in this list.
 
 - No view-model slice (`vm-shell`, `vm-library`, `core-query-editing`, `vm-item`,
-  `vm-upload-queue`, `vm-libraries`) holds anything that
+  `vm-upload-queue`, `vm-libraries`, `vm-sharing`) holds anything that
   [interaction.md](design/interaction.md#what-each-screen-needs-from-the-core), which
   the owner approved on 2026-12-08, does not give it.
 - No GNOME slice of M2 starts before `design-gnome` is approved, and no Android slice of
@@ -56,7 +56,7 @@ each in its own session; how many run at once is the owner's call.
 | `items` | `item-model`, `items-api`, `event-stream` | nothing |
 | `pairing-and-uploads` | `sharing`, `pairing`, `tus-uploads` | nothing |
 | `organising` | `tags`, `collections`, `custom-fields`, `search-execution` | `items` |
-| `core-client` | `core-api-client`, `core-events`, `vm-libraries` | `items`, `pairing-and-uploads` |
+| `core-client` | `core-api-client`, `core-events`, `vm-libraries`, `vm-sharing` | `items`, `pairing-and-uploads` |
 | `ingest` | `ingest-commit`, `probe-and-metadata`, `derivatives` | `organising`, `pairing-and-uploads` |
 | `serving-and-purge` | `media-serving`, `trash-purge` | `ingest` |
 | `core-uploads` | `core-uploads`, `vm-upload-queue` | `core-client`, `ingest` |
@@ -196,8 +196,11 @@ each in its own session; how many run at once is the owner's call.
   not resumed after the app was quit
   ([interaction.md](design/interaction.md#the-upload-list-gnome-m2)).
 - [ ] `vm-libraries` (medium; after `core-api-client`, `pairing`): the paired libraries
-  and the active one; pairing, with a look at the code before it is used; sharing the
-  bundled library and making an add-a-device code.
+  and the active one; pairing, with a look at the code before it is used. The first
+  view-model exported to Kotlin.
+- [ ] `vm-sharing` (medium; after `vm-libraries`, `sharing`): sharing the bundled
+  library and making an add-a-device code (split from `vm-libraries`, owner's choice,
+  2026-12-09).
 
 What each holds is in
 [interaction.md](design/interaction.md#what-each-screen-needs-from-the-core). The

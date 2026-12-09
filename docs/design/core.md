@@ -29,8 +29,9 @@ platform, and leaves rendering and navigation to each toolkit.
 - The API client, speaking `hoard-api` types (`hoard_core::api`), and pairing from a
   link (`hoard_core::pairing`). They are Rust API: the GNOME app and the developer
   client call them directly, and Kotlin reaches the server only through view-models.
-  How `hoard-api` types cross the bindings is settled by `vm-libraries`, the first slice
-  that exports one (owner's choice, 2026-12-09). One method per operation of the
+  `hoard-api` types do not cross the bindings: each view-model defines its own records
+  for what its screen needs, converted in Rust (owner's choice, 2026-12-09, with
+  `vm-libraries`). One method per operation of the
   OpenAPI document, except the tus uploads, which a later slice adds; the event stream
   is `ApiClient::events`, read by `hoard_core::events`; a test fails when the document
   disagrees with `api::OPERATIONS` and `api::NOT_HERE`.
@@ -469,13 +470,26 @@ Found by compiling, 2026-12-06:
 A Rust error named `HttpError` is the sealed class `HttpException` in Kotlin. It can
 also be passed as a value, as `on_end` does.
 
+### A listener that throws
+
+Read in UniFFI 0.33.0's sources on 2026-12-09: the generated Kotlin for a
+Kotlin-implemented trait method catches every `Throwable` and reports it to Rust as an
+unexpected error. For a method returning `()` or a bare value, Rust then panics
+("Callback interface failure") in whichever thread called it, which on the core's
+runtime ends the task that called. For a method returning `Result<_, E>` where `E`
+implements `From<UnexpectedUniFFICallbackError>`, it arrives as `Err`; an exception of
+`E`'s own generated class arrives as that `E`. Async foreign methods catch only
+`kotlin.Exception`.
+
+So every listener method Kotlin implements returns `Result<(), ListenerError>`, and a
+listener that returns an error, a Kotlin exception included, is dropped: the core stops
+calling it and goes on (owner's choice, 2026-12-09, with `vm-libraries`).
+
 ### Not settled by the spike
 
-Both belong to `vm-libraries`, the first view-model with a Kotlin listener:
-
 - **`on_end` carrying an error** to Kotlin: it ran only in the spike's Rust tests, and
-  there only the clean end. The Rust subscription's `Ended` carries a `ClientError`.
-- **A listener method that throws** in Kotlin, and what that does to the core's task.
+  there only the clean end. The Rust subscription's `Ended` carries a `ClientError`;
+  the first view-model that passes an end to Kotlin settles its shape.
 
 ## Strings
 

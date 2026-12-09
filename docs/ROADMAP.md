@@ -130,8 +130,8 @@ else changes in this list.
   collection shows its matches.
 - [ ] `pairing` (large; after `auth-principals`): invites and add-a-device codes, single
   use and consumed atomically, and readable before they are used; the invite from the
-  command line; the TCP listener that sharing opens and closes while the server runs.
-  Takes issue #7.
+  command line; the TCP listener that sharing opens and closes while the server runs;
+  the library's name in the server's information. Takes issue #7.
 - [ ] `event-stream` (large; after `jobs`, `items-api`): each client holds one
   server-sent event stream of job progress and change notices, resumable from the last
   event seen.
@@ -178,8 +178,7 @@ else changes in this list.
 
 What each holds is in
 [interaction.md](design/interaction.md#what-each-screen-needs-from-the-core). The
-interaction model also asks things of server slices (`server-skeleton`, `item-model`,
-`items-api`, `ingest-commit`, `derivatives`, `query-parser`, `search-execution`,
+interaction model also asks things of server slices (`item-model`, `items-api`, `ingest-commit`, `derivatives`, `query-parser`, `search-execution`,
 `pairing`, `event-stream`): each reads its row in
 [its table](design/interaction.md#what-this-asks-of-other-slices) when it is planned.
 Selection, the tag editor, text to chips, and slideshow sequencing are M3's, each after

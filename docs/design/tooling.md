@@ -151,9 +151,9 @@ at the first failure.
   that does not match the manifests fails the check. After changing a dependency, run
   `cargo check` once to update the lock file.
 - The `slices` step is enforced when the checked-out branch is `main` or when
-  `--for-main` is given. On a slice branch without the flag it reports itself skipped,
-  because the slice file is meant to exist there. Run `cargo xtask check --for-main`
-  after deleting the slice file and before opening the pull request.
+  `--for-main` is given. On a track's branch without the flag it reports itself skipped,
+  because a slice file is meant to exist there. Run `cargo xtask check --for-main`
+  after the track's last slice file is deleted and before opening the pull request.
 
 ### Dependency checks
 

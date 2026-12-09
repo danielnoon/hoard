@@ -6,14 +6,15 @@ description: Run a hygiene pass over the Hoard repository, pruning stale branche
 # Hygiene
 
 A maintenance pass that keeps the repository cheap to load into a fresh session. Do it
-as its own slice so the changes are reviewed. Work through every step and report the
-result of each.
+as a track of one slice, `hygiene-<milestone>`, so the changes are reviewed: the
+session does the steps itself, with the subagents they name. Work through every step
+and report the result of each.
 
 ## 1. Branches and worktrees
 
-List `slice/*` branches and worktrees. Remove those already merged. For each unmerged
-one, read its slice file and report its state and age to the owner for a keep or drop
-decision.
+List every branch other than `main`, local and remote, and the worktrees. Remove those
+already merged. For each unmerged one, read its slice files and report its state and
+age to the owner for a keep or drop decision.
 
 ## 2. Slice files
 
@@ -66,9 +67,11 @@ resolve.
 ## 8. Roadmap
 
 Collapse the finished milestone to a single line. With the owner, cut the next milestone
-into slices, each with a one-line goal, the slices it waits for, a proposed model size
-and the open issues it takes. Write down any gate a decision record puts on the order.
-Leave later milestones coarse.
+into slices, each with a one-line goal, the slices it waits for, a proposed size for its
+implementer and the open issues it takes. Group the slices into tracks of four at most,
+in an order that satisfies what each waits for, and give each track the tracks that
+must have merged before it starts. Write down any gate a decision record puts on the
+order. Leave later milestones coarse.
 
 ## Report
 

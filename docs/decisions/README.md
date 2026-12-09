@@ -68,8 +68,10 @@ What this makes easy, what it makes hard, what must be watched.
 | [0024](0024-gnome-m2-gains-search-and-sharing.md) | The GNOME app of M2 has text search and a small sharing dialog | Accepted |
 | [0025](0025-an-empty-quoted-tag-is-dropped.md) | An empty quoted tag is dropped from a query, not refused | Accepted |
 | [0026](0026-advisories-read-in-the-hygiene-pass.md) | Advisories are read in the hygiene pass, not checked on every pull request | Accepted |
-| [0027](0027-large-work-runs-on-opus.md) | Large slices run on Opus; Fable is for design, pivots and reviewing large work | Accepted |
+| [0027](0027-large-work-runs-on-opus.md) | Large slices run on Opus; Fable is for design, pivots and reviewing large work | Superseded by 0033 |
 | [0028](0028-own-pool-and-migration-runner.md) | The database's pool and migration runner are Hoard's own code | Accepted |
 | [0029](0029-jobs-woken-by-the-update-hook.md) | The job runner is woken by commits that inserted a job | Accepted |
 | [0030](0030-capabilities-declared-as-security-requirements.md) | Each operation declares its capability as its OpenAPI security requirement; the local socket is the owner on the local device | Accepted |
 | [0031](0031-gnome-design-changes-three-points.md) | GNOME has four tile sizes, gathers files in Add With Options, and makes collections in M2 | Accepted |
+| [0032](0032-slices-run-in-tracks.md) | Slices run in tracks: an orchestrator plans, a subagent implements, one pull request per track | Accepted |
+| [0033](0033-models-by-role.md) | In a track, the model follows the role: Opus orchestrates, Sonnet implements, the reviewer is one size above | Accepted |

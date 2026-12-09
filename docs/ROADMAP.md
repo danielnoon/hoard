@@ -2,15 +2,16 @@
 
 The order of work. This is the only place "what's next" lives.
 
-- Only the current milestone is broken into slices. Later milestones stay coarse until
-  the one before them finishes, so a change of direction has little to invalidate.
-- A box is ticked in the pull request that completes the slice.
-- A slice is **active** or **parked** when a `slice/<slug>` branch exists for it; that is
-  read from git, never written here.
+- Only the current milestone is broken into slices and tracks. Later milestones stay
+  coarse until the one before them finishes, so a change of direction has little to
+  invalidate.
+- A slice's box is ticked in the commit that closes it, on its track's branch.
+- A track is **active** or **parked** when a `track/<slug>` branch exists for it; that
+  is read from git, never written here.
 - Ideas and follow-ups that are not yet slices are GitHub issues.
-- A slice's line gives the model size proposed for it (the Models section of
+- A slice's line gives the size proposed for its implementer (the Models section of
   [`CLAUDE.md`](../CLAUDE.md)), which the owner confirms with the slice's plan, and the
-  slices that must have merged before it starts.
+  slices it stands on.
 
 ## Done
 
@@ -41,23 +42,38 @@ else changes in this list.
   draws a screen. `android-http-client` is Kotlin that draws none, which the gate does
   not hold ([decision 0019](decisions/0019-adapters-without-a-screen-are-not-gated.md)).
 
-### Order
+### Tracks
 
-- Five slices wait for nothing and can run in parallel from the start:
-  `design-interaction-model`, `server-skeleton`, `query-parser`, `core-http-trait`,
-  `dependabot`.
-- Every other slice starts when the slices after "after" on its line have merged. Slices
-  that are both free to start run in parallel, each in its own session.
-- The server track begins as a chain: `server-skeleton`, then `database`. It fans out
-  from there.
-- Parallel slices meet in `Cargo.lock`, `docs/design/dependencies.md`, the checked-in
-  OpenAPI document and the numbered migrations. `main` takes only a branch that is up to
-  date
+The slices below run in tracks
+([decision 0032](decisions/0032-slices-run-in-tracks.md)): one session works a track's
+slices in the order given and opens one pull request. A track starts when the tracks
+under "Starts after" have merged. Tracks that are free to start may run in parallel,
+each in its own session; how many run at once is the owner's call.
+
+| Track | Slices, in order | Starts after |
+|---|---|---|
+| `design-android` | `design-android` | nothing |
+| `items` | `item-model`, `items-api`, `event-stream` | nothing |
+| `pairing-and-uploads` | `pairing`, `tus-uploads` | nothing |
+| `organising` | `tags`, `collections`, `custom-fields`, `search-execution` | `items` |
+| `core-client` | `core-api-client`, `core-events`, `vm-libraries` | `items`, `pairing-and-uploads` |
+| `ingest` | `ingest-commit`, `probe-and-metadata`, `derivatives` | `organising`, `pairing-and-uploads` |
+| `serving-and-purge` | `media-serving`, `trash-purge` | `ingest` |
+| `core-uploads` | `core-uploads`, `vm-upload-queue` | `core-client`, `ingest` |
+| `view-models` | `vm-shell`, `core-query-editing`, `vm-library`, `vm-item` | `organising`, `core-client`, `serving-and-purge` |
+
+- The table follows from the "after" on each slice's line. When a track merged only in
+  part, those lines decide what may start.
+
+- The slices ticked below ran before tracks, each as its own pull request.
+- Tracks meet each other in `Cargo.lock`, `docs/design/dependencies.md`, the checked-in
+  OpenAPI document, the numbered migrations and the decision index. `main` takes only a
+  branch that is up to date
   ([tooling.md](design/tooling.md#the-repository)): the second to merge takes `main` in,
-  renumbers its migration and runs the check again.
-- `core-api-client` covers every endpoint on `main` when it finishes. A server slice
-  that merges after it adds the core's call for its endpoints and their command in the
-  developer client, in the same pull request.
+  renumbers its migrations and decision records, and runs the check again.
+- `core-api-client` covers every endpoint on `main` when it finishes. A track that
+  merges after it adds the core's call for each endpoint it built, and their command in
+  the developer client, in its own pull request.
 
 ### Design slices
 
@@ -91,16 +107,16 @@ else changes in this list.
   boundary, the local socket is trusted as the owner, and each operation declares its
   capability in one place. Users are managed, devices listed and revoked, and the two
   switches for sensitive items (an admin's grant, a device's opt-in) are kept.
-- [ ] `item-model` (large; after `auth-principals`, `blob-store`): items, pages,
+- [ ] `item-model` (medium; after `auth-principals`, `blob-store`): items, pages,
   versions, attachments, built-in fields, attribution and state (Inbox, sensitive,
   Trash) are in the schema, with the operations on them and time-ordered IDs.
-- [ ] `items-api` (large; after `item-model`): items are read and changed over HTTP: a
+- [ ] `items-api` (medium; after `item-model`): items are read and changed over HTTP: a
   grid fetched by position with its total, the state operations (triage, sensitive,
   Trash and restore), and the sensitive filter on every response. Takes issue #19.
 - [ ] `media-serving` (medium; after `items-api`, `derivatives`): originals and
   derivatives are served with range requests, through the same capability check and
   sensitive filter.
-- [ ] `tags` (large; after `items-api`): the tag tree with aliases, tagging as add and
+- [ ] `tags` (medium; after `items-api`): the tag tree with aliases, tagging as add and
   remove operations, ancestors implied when querying, and rename, move, merge and
   delete.
 - [ ] `collections` (medium; after `items-api`): nestable regular collections in a
@@ -112,9 +128,9 @@ else changes in this list.
   Trash purges its items and removes the blobs nothing references and their derivatives,
   as a job that is safe beside an ingest of the same bytes; another job reconciles the
   blob store with the database.
-- [ ] `tus-uploads` (large; after `auth-principals`): the server side of the tus
+- [ ] `tus-uploads` (medium; after `auth-principals`): the server side of the tus
   protocol, to the specification, with partial uploads kept in the library directory.
-- [ ] `ingest-commit` (large; after `tus-uploads`, `item-model`, `jobs`, `tags`,
+- [ ] `ingest-commit` (medium; after `tus-uploads`, `item-model`, `jobs`, `tags`,
   `collections`): a finished upload is committed with its instructions (tags,
   collections, several uploads as one item) into an item in the Inbox: hashed,
   duplicates resolved, ingest jobs enqueued.
@@ -151,7 +167,7 @@ else changes in this list.
   it.
 - [ ] `core-events` (medium; after `core-api-client`, `event-stream`): the core consumes
   the event stream: parsing, reconnecting and resuming.
-- [ ] `core-uploads` (large; after `core-api-client`, `ingest-commit`): the core's tus
+- [ ] `core-uploads` (medium; after `core-api-client`, `ingest-commit`): the core's tus
   client uploads in bounded chunks, resumes an interrupted upload and commits it. It is
   protocol code that holds nothing a screen shows; the queue around it is
   `vm-upload-queue`.
@@ -160,11 +176,11 @@ else changes in this list.
   top-level collections, and the connection's state; the command that makes a
   collection ([decision 0031](decisions/0031-gnome-design-changes-three-points.md));
   and the per-device store for what is kept between uses.
-- [ ] `vm-library` (large; after `vm-shell`, `core-query-editing`, `search-execution`,
+- [ ] `vm-library` (medium; after `vm-shell`, `core-query-editing`, `search-execution`,
   `media-serving`): a grid: its place, a search with its scope, the order, the
   children, ranges loaded with the visible ones first, the last good result kept while
   a query is not good, and whether the result may have changed.
-- [ ] `core-query-editing` (large; after `query-parser`, `tags`, `custom-fields`,
+- [ ] `core-query-editing` (medium; after `query-parser`, `tags`, `custom-fields`,
   `core-api-client`): a
   query text is validated with the span and reason of a mistake, an incomplete query is
   told from a wrong one, and suggestions complete the word at the cursor.

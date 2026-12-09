@@ -1,12 +1,12 @@
 # Slice: <slug>
 
-- Milestone: <M0 | M1 | ...>
+- Track: <track slug>, milestone <M1 | ...>
 - Design areas: <links to the docs/design files this touches>
-- Model: <extra large | large | medium | small, and the hardest decision that sets it>. Run on: <each model that has worked on this slice>
+- Model: <medium | large | extra large for a design slice, and the hardest decision left to the implementer that sets it>
 
 ## Goal
 
-<One sentence: what is true when this merges that is not true now.>
+<One sentence: what is true when this slice is closed that is not true now.>
 
 ## Acceptance checks
 
@@ -16,9 +16,11 @@
 
 ## Out of scope
 
-<What a reader might expect here that this slice deliberately leaves alone, and where it goes instead.>
+<What a reader might expect here that this slice deliberately leaves alone, and the issue or slice it goes to instead.>
 
 ## Plan
+
+<Files and modules, the public types and signatures other slices will call, the tests to write, the pattern each part follows.>
 
 1. ...
 
@@ -28,8 +30,8 @@
 
 ## State
 
-<What is done, what is in progress, anything surprising. Kept current.>
+<What is done, what is in progress, anything surprising. Kept current by whoever is working.>
 
 ## Next step
 
-<The single next action, specific enough for a fresh session to start on.>
+<The single next action, specific enough for a fresh implementer or orchestrator to start on.>

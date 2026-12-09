@@ -1,7 +1,7 @@
 # 0027: Large slices run on Opus; Fable is for design, pivots and reviewing large work
 
 - Date: 2026-12-08
-- Status: Accepted
+- Status: Superseded by 0033
 
 ## Context
 

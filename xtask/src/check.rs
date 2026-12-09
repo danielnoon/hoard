@@ -14,7 +14,7 @@ const CARGO_DENY_VERSION: &str = "0.22.3";
 #[derive(Args)]
 pub struct CheckArgs {
     /// Apply the rules for `main` whatever branch is checked out: `docs/slices/` must
-    /// hold no files. CI passes this; so does a slice just before its pull request.
+    /// hold no files. CI passes this; so does a track just before its pull request.
     #[arg(long)]
     for_main: bool,
 
@@ -191,8 +191,8 @@ fn slices_step(root: &Path, for_main: bool) -> Result<Outcome, String> {
         return Ok(Outcome::Passed);
     }
     let mut message = String::from(
-        "docs/slices/ must hold no files on main; delete each slice file before its \
-         slice merges:",
+        "docs/slices/ must hold no files on main; delete each slice file when its \
+         slice is closed:",
     );
     for path in &stray {
         let shown = path.strip_prefix(root).unwrap_or(path);

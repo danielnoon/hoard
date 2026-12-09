@@ -110,4 +110,5 @@ Use these words, with these meanings, in code, API, UI and documents.
 | **Invite** | A single-use code that creates a user and pairs their first device. |
 | **Derivative** | Anything generated from a blob: thumbnails, previews, extracted metadata. Always disposable. |
 | **Job** | A unit of background work on the server. |
-| **Slice** | A unit of development work: one branch, one session, one pull request. See [`../../CLAUDE.md`](../../CLAUDE.md). |
+| **Slice** | A unit of development work: one plan, one implementation, one review. See [`../../CLAUDE.md`](../../CLAUDE.md). |
+| **Track** | Up to four slices worked in order by one session on one branch, landing as one pull request. |

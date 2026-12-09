@@ -1,26 +1,42 @@
 ---
 name: finish-slice
-description: Finish a slice of work on Hoard and get it merged. Use when a slice's acceptance checks pass, before opening a pull request or saying the work is done.
+description: Check, review and close a slice of a track on Hoard after its implementer reports it built. Use inside the run-track skill before starting the track's next slice or saying a slice is done.
 ---
 
-# Finish a slice
+# Check and close a slice
 
-Work through every step in order. A step is done only when its closing condition holds.
+The implementer's report says where to look. It is not evidence: every step here is the
+orchestrator's own observation. Work through the steps in order; a step is done only
+when its closing condition holds. Write each step's result into the slice file's
+**State** as it is reached, and commit, so that a fresh session could carry on from the
+file: which steps are done, what is for "Not verified", whether the review has run, and
+each finding still open.
+
+Whatever goes back to the implementer is written into the slice file first, under
+**Next step**, so that a fresh implementer could take it from the file alone.
 
 ## 1. Acceptance checks
 
 Go through each check in `docs/slices/<slug>.md`. Demonstrate it now, with the command
 output or the observation, and tick it. A check that cannot be demonstrated here (it
-needs a real device, or the owner's eyes) is listed for "Not verified" in step 6.
+needs a real device, or the owner's eyes) is listed for "Not verified".
 
 Done when every check is either ticked with evidence or listed as not verified.
 
 ## 2. The check command
 
-Run `cargo xtask check` and keep its output. Fix what it reports and run it again until
-it passes.
+Run `cargo xtask check` and read its last lines. When it fails, send the failure to the
+implementer and run it again when they return.
 
-## 3. Documentation
+## 3. Scope
+
+List what the slice changed (`git diff --stat` from the commit before `Plan slice
+<slug>`) and hold it against the plan as it now stands. Anything built that the plan
+does not name is taken out again, or put to the owner when it looks worth keeping.
+
+Done when every changed file is accounted for by the plan.
+
+## 4. Documentation
 
 For each design file named in the slice file, compare what it says with what the code
 now does, and edit the file to the present state.
@@ -35,35 +51,33 @@ now does, and edit the file to the present state.
 
 Done when every design file the slice touched has been compared and matches.
 
-## 4. Independent review
+## 5. Independent review
 
-Give a fresh subagent the full diff against `main` and the slice file, on a model sized
-for review by the Models section of `CLAUDE.md`. Ask it for defects, for behaviour
-outside the slice's scope, and for places where code and design files disagree. Give it
-no summary of your own view.
+Give a fresh subagent the slice's diff (from the commit before `Plan slice <slug>`) and
+the slice file, on the reviewer's model in the Models section of `CLAUDE.md`. Give it no
+summary of your own view. Ask it for **defects**: behaviour that is wrong, an input or
+sequence that breaks it, a place where code and design files disagree, and anything
+built outside the plan.
 
-Evaluate each finding on its merits, fix the real ones, and rerun step 2.
+One pass. Sort what comes back:
 
-## 5. Close out the slice file
+- **A defect** is fixed now: send it to the implementer, then rerun step 2. The fix is
+  not reviewed again; note it for "Not verified".
+- **Everything else** (hardening, more tests, another way to build it) becomes a GitHub
+  issue. A finding that is mistaken is dropped with a line saying why.
+
+Done when every finding is fixed, filed or dropped.
+
+## 6. Close out
 
 - Tick the slice's box in `docs/ROADMAP.md`.
 - File each follow-up or discovery that is not being done now as a GitHub issue.
 - Delete `docs/slices/<slug>.md`. Its content worth keeping is already in the design
   files, a decision record, or an issue.
-- Run `cargo xtask check --for-main`, which also enforces that `docs/slices/` holds no
-  files, as CI will. Paste this run's output under Evidence.
+- Commit with the subject `Close slice <slug>` and a body that holds what the pull
+  request will say of this slice: its goal, what changed, the owner's decisions, how
+  each acceptance check was shown to pass, what was not verified, and the issues
+  filed. The track's pull request is written from these commits, so the body is
+  complete without this conversation and without the slice file.
 
-## 6. Pull request
-
-`main` takes only a branch that is up to date with it. Rebase onto `origin/main` first,
-and when that brought anything in, run step 5's command again. Once the pull request is
-open, "Update branch" does the same by merging `main` in.
-
-Open a pull request using the repository's template. Paste the output of step 5's
-`--for-main` run under Evidence. Fill in "Not verified" honestly. The owner reviews the
-description and whichever parts of the diff they choose; merging is the owner's call.
-
-## 7. After the merge
-
-Remove the worktree and delete the branch. If that was the last unticked slice of its
-milestone, use the `hygiene` skill.
+Done when the commit exists and `docs/slices/` holds no file for this slice.

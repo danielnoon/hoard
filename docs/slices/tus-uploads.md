@@ -173,8 +173,8 @@ The orchestrator's choices, which follow from the design or from tusd's practice
 
 ## State
 
-Planned; waiting for the owner's approval.
+Approved by the owner, 2026-12-09.
 
 ## Next step
 
-The owner approves the plan; then an implementer on Sonnet starts at step 1.
+An implementer on Sonnet starts at step 1 of the plan.

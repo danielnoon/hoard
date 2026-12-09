@@ -28,7 +28,7 @@ before it is added.
 | Metadata | nom-exif, lofty; kamadak-exif as fallback | 3.8.0, 0.26.0, 0.6.2 | Pure Rust; covers images, MP4/MOV/MKV and audio tags |
 | Uploads | tus protocol, own implementation | | Owner's choice of an open standard. No Rust server or client crate is mature |
 | Hash | blake3 | 1.8.9 | Much faster than SHA-256 on large files; IDs carry the algorithm |
-| Query parser | Hand-written | | Small grammar; needs tolerant trees and expected-at-cursor sets |
+| Query parser | Hand-written, in `hoard-query` | | Small grammar; needs tolerant trees and expected-at-cursor sets. No runtime dependency ([search-and-viewing.md](search-and-viewing.md#grammar)) |
 
 ## Core
 
@@ -86,6 +86,7 @@ the hygiene pass checks against upstream:
 |---|---|---|---|
 | Rust toolchain | Exact pin in `rust-toolchain.toml` | 1.100.1 | A new compiler's lints never fail an unrelated pull request |
 | Licence check | cargo-deny | 0.22.3 | Allow-list with per-crate exceptions; can later check advisories and duplicates |
+| Property tests | proptest, default features off, as a dev-dependency | 1.12.0 | Owner's choice, 2026-12-08, first in `hoard-query`. Generates inputs and shrinks a failure to a minimal case, kept in a checked-in `*.proptest-regressions` file. MIT OR Apache-2.0; released 2026-10-10. Without its default features it does without forking and timeouts |
 | xtask arguments | clap (derive) | 4.6.10 | Owner's choice. Subcommands and help for a task runner that will grow |
 | xtask: strings catalog | toml (`preserve_order`), serde (derive) | 1.2.3, 1.0.229 | Owner's choice, 2026-12-08. Reads `strings/catalog.toml` ([strings.md](strings.md)); both were already in `Cargo.lock` through UniFFI. All MIT OR Apache-2.0 |
 | JDK for the Android build | OpenJDK, from the container's packages | 21 | Owner's choice. Long-term support; the Android Gradle Plugin needs 17 or later |
@@ -132,6 +133,7 @@ the hygiene pass checks against upstream:
 | setup-gradle's default `enhanced` cache provider; `actions/cache` or setup-java's `cache: gradle` for Gradle | The first is proprietary. The others cache the same way as `basic` but skip the wrapper check (2026-12-08) |
 | Per-crate licence exceptions for UniFFI | Every UniFFI release that adds or renames a crate would need a `deny.toml` edit; an MPL crate used unmodified already meets the rule above (2026-12-08) |
 | dorny/paths-filter | A third-party action for what a short script does |
+| quickcheck, arbtest; hand-written generators only | quickcheck 1.1.0 had gone five years without a release before 2026-02-10 and shrinks structured strings poorly; arbtest 0.3.2 (2024-12-18) needs `arbitrary` too; by hand, no shrinking (2026-12-08) |
 | Renovate; checking every pinned version by hand in the hygiene pass | Renovate is AGPL-3.0-only (45.23.2 seen 2026-12-08) and runs as a third-party app with access to the repository; its regex managers would also have followed the pins in ordinary files. By hand, nothing reports between milestones ([decision 0018](../decisions/0018-dependabot-keeps-pins-current.md)) |
 | Workflow-level `paths:` filters | A skipped workflow cannot be a required check |
 | Hand-written `flatpak-builder` and `build-bundle` steps in CI | Owner chose the Flatpak project's action, which also handles caching and the artifact |

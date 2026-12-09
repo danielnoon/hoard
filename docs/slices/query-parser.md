@@ -111,13 +111,15 @@ where Rust convention asks; the structure may not without the owner.
   the `(`, `UnexpectedCloseParen` of the `)`, `UnterminatedString` from the `"` to the
   end, `TooDeep` of the token that went over. Errors are in order of position.
 - `parse(&str) -> Parsed { tokens: Vec<Token>, root: Option<Expr>, errors:
-  Vec<SyntaxError> }`. `root` is `None` only for input with no tokens but whitespace.
+  Vec<SyntaxError> }`. `root` is `None` when the input holds nothing but whitespace and
+  unexpected `)`.
   An unexpected `)` is skipped. Past the nesting limit there is one `TooDeep` error,
   the extra `(` and `-` are treated as absent and their matching `)` consumed
   silently; the parser never recurses past the limit and stays linear in the input.
 - `to_text(&Expr) -> String`: canonical text. Terms joined by one space, alternatives
   by ` or `, negation as `-` touching its operand, parentheses only where the shape
-  needs them (an `Or` inside an `And` or a `Not`, an `And` inside a `Not`), names and
+  needs them (an `Or` inside an `And` or a `Not`, an `And` inside a `Not`, and an `And`
+  in an `And` or an `Or` in an `Or`, which parsing `a (b c)` gives), names and
   values quoted only when they must be. Output for a tree holding `Missing` is
   unspecified but never panics.
 - `needs_quotes_as_tag(&str)`, `needs_quotes_as_value(&str)`, `is_valid_key(&str)`: the
@@ -131,8 +133,9 @@ where Rust convention asks; the structure may not without the owner.
   unescaped inside quotes. A cursor at the end of a word or string is editing it. `Or`
   is offered in a gap after a complete operand and while the typed word is a prefix of
   `or` after one; `CloseGroup` only with a group open and a complete operand before it;
-  `Operator` right after `key:` and after a `>` or `<` that could still become `>=` or
-  `<=`.
+  `Operator` only right after `key:`. (Not after a `>` that could still become `>=`:
+  there the thing being edited would be the `>`, and taking a value suggestion would
+  replace it.) `Not` and `OpenGroup` only while the nesting limit allows them.
 - Agreement, the property the cursor tests hold it to: for each expectation in the set,
   replacing the typed text with a sample of it (`t`, `k:v`, `>=4`, `4`, `or t`, `-t`,
   `(t)`, `)`) leaves no error whose span starts at or after `editing.start`.
@@ -140,31 +143,31 @@ where Rust convention asks; the structure may not without the owner.
 
 ## Acceptance checks
 
-- [ ] `cargo test -p hoard-query` passes, and its tests include:
-  - [ ] a table of inputs with the tree and errors each gives, covering every production,
+- [x] `cargo test -p hoard-query` passes, and its tests include:
+  - [x] a table of inputs with the tree and errors each gives, covering every production,
     every lexical rule above, every error kind with its position, and the design's
     example `cat -dog (rating:>=4 or type:video) added:>2026-01`;
-  - [ ] every string up to a fixed length over the grammar's significant characters:
+  - [x] every string up to a fixed length over the grammar's significant characters:
     no panic, the tokens tile the input, every node's span lies inside its parent's,
     siblings are in order and do not overlap, every error's span lies inside the input;
-  - [ ] the same invariants for arbitrary Unicode strings (proptest);
-  - [ ] the cursor query at every byte offset of arbitrary strings, offsets inside a
+  - [x] the same invariants for arbitrary Unicode strings (proptest);
+  - [x] the cursor query at every byte offset of arbitrary strings, offsets inside a
     character and past the end included: no panic, spans inside the input;
-  - [ ] 100,000 nested `(` and 100,000 `-` return a "too deep" error without
+  - [x] 100,000 nested `(` and 100,000 `-` return a "too deep" error without
     overflowing the stack;
-  - [ ] round trip: a generated error-free tree, printed and parsed, is the same tree,
+  - [x] round trip: a generated error-free tree, printed and parsed, is the same tree,
     and printing it again gives the same text;
-  - [ ] the expected set agrees with the parser: appending a sample of anything in the
+  - [x] the expected set agrees with the parser: appending a sample of anything in the
     set adds no error at or after the cursor, and in a gap between terms appending a
     sample of `or`, `)`, `-` or `(` that is not in the set does;
-  - [ ] a table of cursor positions with the set, typed text and token span each gives.
-- [ ] `cargo tree -p hoard-query -e normal` prints only `hoard-query`: no runtime
+  - [x] a table of cursor positions with the set, typed text and token span each gives.
+- [x] `cargo tree -p hoard-query -e normal` prints only `hoard-query`: no runtime
   dependency.
-- [ ] `docs/design/search-and-viewing.md` holds the grammar, the lexical rules, the
+- [x] `docs/design/search-and-viewing.md` holds the grammar, the lexical rules, the
   error kinds, the cursor contract, the canonical text and the sorting answer; the
   sorting row is gone from the open questions in `docs/design/README.md` and the row
   for query keys names what `search-execution` still decides.
-- [ ] `docs/design/dependencies.md` records proptest.
+- [x] `docs/design/dependencies.md` records proptest.
 - [ ] `cargo xtask check --for-main` passes.
 
 ## Out of scope
@@ -227,9 +230,18 @@ tree; spans are byte offsets; nesting is limited to 32 levels; `hoard-query` exp
 
 ## State
 
-Plan approved 2026-12-08, with the owner's changes folded in. No code yet.
+Steps 1 to 6 done (2026-12-08). `hoard-query` has the lexer, parser, printer and cursor
+query, each written test-first; 49 unit tests and 8 property tests pass, clippy is
+clean. The property tests were checked against deliberate mutations: a wrong quoting
+rule failed the round trip, and offering `)` with no operand before it, or reading a
+stray `)` after `-` wrongly, failed the agreement check. proptest's regressions file
+holds the first of those cases and is checked in. The design files hold the grammar.
+
+Departures from the shape above, made while implementing and written into it: no
+`Operator` after `>`; `root` is `None` for stray `)` too; parentheses are kept for an
+`And` in an `And` and an `Or` in an `Or`.
 
 ## Next step
 
-Step 1 of the plan: write the lexer's tests in `crates/hoard-query/src/lexer.rs`, then
-the lexer.
+Step 7: `cargo xtask check`, then an independent review of the diff on Fable (the slice
+file and the diff, not the session's conclusions), then the `finish-slice` skill.

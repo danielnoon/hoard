@@ -54,7 +54,7 @@ each in its own session; how many run at once is the owner's call.
 |---|---|---|
 | `design-android` | `design-android` | nothing |
 | `items` | `item-model`, `items-api`, `event-stream` | nothing |
-| `pairing-and-uploads` | `pairing`, `tus-uploads` | nothing |
+| `pairing-and-uploads` | `sharing`, `pairing`, `tus-uploads` | nothing |
 | `organising` | `tags`, `collections`, `custom-fields`, `search-execution` | `items` |
 | `core-client` | `core-api-client`, `core-events`, `vm-libraries` | `items`, `pairing-and-uploads` |
 | `ingest` | `ingest-commit`, `probe-and-metadata`, `derivatives` | `organising`, `pairing-and-uploads` |
@@ -145,10 +145,13 @@ each in its own session; how many run at once is the owner's call.
   `custom-fields`): a query runs on the server: validated against the schema, compiled
   to SQL with full-text search and sorting, its results fetched by position; a smart
   collection shows its matches.
-- [ ] `pairing` (large; after `auth-principals`): invites and add-a-device codes, single
-  use and consumed atomically, and readable before they are used; the invite from the
-  command line; the TCP listener that sharing opens and closes while the server runs;
-  the library's name in the server's information. Takes issue #7.
+- [ ] `sharing` (large; after `auth-principals`): the TCP listener, on every interface,
+  which a standalone server opens at start and an admin opens and closes while the
+  server runs, saying why when it cannot; the addresses it can be reached at; the
+  library's name in the server's information. Takes issue #7.
+- [ ] `pairing` (large; after `sharing`): invites and add-a-device codes, single use and
+  consumed atomically, and readable before they are used; the invite from the command
+  line.
 - [ ] `event-stream` (large; after `jobs`, `items-api`): each client holds one
   server-sent event stream of job progress and change notices, resumable from the last
   event seen.
@@ -199,7 +202,7 @@ each in its own session; how many run at once is the owner's call.
 What each holds is in
 [interaction.md](design/interaction.md#what-each-screen-needs-from-the-core). The
 interaction model also asks things of server slices (`item-model`, `items-api`,
-`ingest-commit`, `derivatives`, `query-parser`, `search-execution`, `pairing`,
+`ingest-commit`, `derivatives`, `query-parser`, `search-execution`, `sharing`, `pairing`,
 `event-stream`): each reads its row in
 [its table](design/interaction.md#what-this-asks-of-other-slices) when it is planned.
 Selection, the tag editor, text to chips, and slideshow sequencing are M3's, each after

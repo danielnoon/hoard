@@ -163,8 +163,9 @@ Users are created by invite, which is `pairing`'s, as is adding a device.
   ([interaction.md](interaction.md#sharing-and-adding-a-device)). Until then
   no TCP listener exists. The host's firewall is not relied on: on the owner's Bazzite
   the default zone admits high ports on every interface, the tailnet's included
-  ([gnome.md](gnome.md#observed-on-the-owners-desktop)). Which interfaces the listener
-  binds is [open](server.md#listening).
+  ([gnome.md](gnome.md#observed-on-the-owners-desktop)). The listener binds every
+  interface, and a code carries the Tailscale address before a local-network one
+  ([server.md](server.md#listening)). A standalone server listens from the start.
 - When a server is reached at an address on the local network, nothing encrypts the
   plain HTTP, and Android asks for the local-network permission before the app can
   reach it; a refusal looks like a timeout

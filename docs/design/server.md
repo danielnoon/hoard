@@ -556,13 +556,28 @@ form one item.
   only code that knows it is a Unix socket. Windows support for the server may be wanted
   later (issue #33); there that module would be a named pipe, named from the library's
   path, and nothing else would change. Nothing builds or tests Hoard on Windows today.
-- A TCP listener is off until sharing is enabled, then serves plain HTTP. HTTPS, when
-  wanted, is provided by something in front (Tailscale's serve feature, a reverse proxy).
+- A **network listener** serves the same API over plain HTTP. `hoard-server serve` opens
+  it at start; with `--local-only` it starts closed, which is how the desktop app starts
+  its bundled server. Either way an admin opens and closes it while the server runs,
+  which is what the app's Share on the Network switch does. The server keeps no record
+  of it: the app remembers its switch and starts the server the way it is told (owner's
+  choice, 2026-12-09, over a setting kept in the library and over guessing from a
+  terminal).
+- It binds every IPv4 interface, `0.0.0.0`, on port 4673 (owner's choice, 2026-12-09,
+  issue #7, over the Tailscale address only and over the user's choice). Choosing
+  interfaces is left to a settings option later. Every connection to it is a network
+  peer, from whatever address, loopback included: it proves who it is with a device's
+  token.
+- The addresses it reports, and that a pairing code carries, are found without listing
+  interfaces: the local address the operating system would use to reach Tailscale's
+  `100.100.100.100`, when that is a Tailscale address (100.64.0.0/10), then the one it
+  would use to reach the internet. No packet is sent. Tailscale comes first, so a device
+  paired where Tailscale runs sends its token over the encrypted overlay (owner's
+  choice, 2026-12-09). A device paired at a local-network address sends its token in
+  the clear on that network, which is accepted.
+- HTTPS, when wanted, is provided by something in front (Tailscale's serve feature, a
+  reverse proxy).
 - Run standalone, the binary also offers commands to create an invite, export and import.
-
-**Open:** which interfaces the listener binds once sharing is on (every interface, the
-Tailscale address only, or the user's choice; issue #7), and how a standalone server,
-which has no app to turn sharing on, is told to listen.
 
 ## Export
 

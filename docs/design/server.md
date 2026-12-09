@@ -481,12 +481,15 @@ page's default version, its page count and `sort_value`, the value it is ordered
   the range; every later range of the grid sends it back, and the range and the total
   leave out whatever has a greater sort value: items added after it, or in the Trash
   trashed after it. A reload sends none and sees the place as it is; an empty place
-  answers `until: null`. It holds still what arrives. It does not hold still what leaves:
-  an item trashed, moved out of the Inbox, or removed shifts the positions after it, and
-  a restore puts an item back among its old neighbours in All and the Inbox (its added
-  date is old), so the client's grid may have changed; the [event stream](#events) says
-  so. Two items added in one millisecond with the snapshot taken between them are both
-  inside it.
+  answers `until: null`. It holds still the items added after it (and in the Trash, trashed after
+  it), since the bound is `sort value <= until`. It does not hold still what changes
+  place otherwise: an item that leaves shifts the positions after it (trashed, moved out
+  of the Inbox, marked sensitive for a caller who does not see them), and one that comes
+  in with a sort value no greater than `until` shifts them too: a restore from the Trash
+  (its added date is old), an item put back in the Inbox, an item un-marked sensitive for
+  such a caller, and in the Trash two items trashed in one millisecond. Either way the
+  client's grid may have changed, which the [event stream](#events) says; a reload starts
+  again.
 - **The sensitive filter** is applied to the range, to the total and to the snapshot, so
   neither a count nor an `until` betrays an item the caller does not see.
 - **Indexes.** Migration `0005-grid-indexes` has one partial index per place, on its sort
@@ -528,9 +531,10 @@ a caller who does not see them, and a trashed one for a caller without `triage`.
 `PATCH /api/items/{id}` (`triage`) takes `inbox`, `sensitive` and `trashed`, each a
 boolean and each optional, and applies those given in that order in one write: all or
 none, answering 204. An unknown field or a body that does not parse is `invalid_request`;
-an item the caller does not see is `not_found`, also for an empty body. A caller who does
-not see sensitive items and marks one sensitive no longer sees it, so a later change in
-the same body finds nothing and the whole request is `not_found`. Edits to built-in
+an item the caller does not see is `not_found`, also for an empty body. Whether the
+caller sees the item is decided once, at the start; once it is found, every change in
+the body applies, so a caller who does not see sensitive items can mark one sensitive
+and trash it in one request, though they no longer see it afterwards. Edits to built-in
 fields are `custom-fields`', bulk changes over a selection M3's.
 
 ### Errors

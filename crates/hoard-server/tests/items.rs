@@ -391,30 +391,38 @@ async fn a_change_applies_every_field_given_or_none() {
 }
 
 #[tokio::test]
-async fn a_change_that_fails_part_way_changes_nothing() {
+async fn visibility_is_decided_once_so_every_change_given_applies() {
     let server = TestServer::start().await;
     // An editor who does not see sensitive items marks an item sensitive, which hides it
-    // from them, and then asks to trash it: the second change cannot find it.
+    // from them, and trashes it in the same request; both apply.
     let editor = server.pair("Ed", Role::Editor).await;
     let id = server.add_item(ItemSpec::titled("a")).await;
-    let reply = server
-        .device(&editor)
-        .send(
-            Method::PATCH,
-            &item_path(id),
-            Some(json!({"inbox": false, "sensitive": true, "trashed": true})),
-        )
-        .await;
-    assert_error(&reply, 404, "not_found");
-    let item = server.get(&item_path(id)).await.json();
-    assert_eq!(
-        (
-            item["inbox"].clone(),
-            item["sensitive"].clone(),
-            item["trashed_at"].clone()
-        ),
-        (json!(true), json!(false), Value::Null)
-    );
+    let path = item_path(id);
+    {
+        let trashed = true;
+        let reply = server
+            .device(&editor)
+            .send(
+                Method::PATCH,
+                &path,
+                Some(json!({"inbox": false, "sensitive": true, "trashed": trashed})),
+            )
+            .await;
+        assert_eq!(reply.status, 204, "{reply:?}");
+        owner_sees_sensitive(&server).await;
+        let item = server.get(&path).await.json();
+        assert_eq!(item["sensitive"], true);
+        assert_eq!(item["trashed_at"].is_null(), !trashed, "{item}");
+        // The editor no longer finds it, so the next round goes through the owner.
+        assert_error(
+            &server
+                .device(&editor)
+                .send(Method::PATCH, &path, Some(json!({})))
+                .await,
+            404,
+            "not_found",
+        );
+    }
 }
 
 #[tokio::test]

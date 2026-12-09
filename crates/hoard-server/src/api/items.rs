@@ -158,6 +158,12 @@ pub async fn change(
             if items::find(tx, id, actor)?.is_none() {
                 return Err(Error::NotFound);
             }
+            // Visibility is decided once, here: an item the caller marks sensitive stops
+            // being visible to them, and the rest of their request still applies.
+            let actor = Actor {
+                sees_sensitive: true,
+                ..actor
+            };
             if let Some(inbox) = change.inbox {
                 items::set_inbox(tx, id, inbox, actor)?;
             }

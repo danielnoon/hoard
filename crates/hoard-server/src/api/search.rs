@@ -11,8 +11,8 @@ use crate::auth::Principal;
 use crate::items::Actor;
 use crate::search::{self, SearchRequest};
 
-/// A range of the untrashed items in the scope that match the query `q`, newest or oldest
-/// added first. An empty query matches every item in the scope. A query with mistakes is
+/// A range of the untrashed items in the scope that match the query `q`, in any field
+/// sort or random, `added:desc` by default. An empty query matches every item in the scope. A query with mistakes is
 /// `invalid_query`, whose error lists every one with its span and reason, in order of
 /// position. The first range answers `until`, the newest added date among the matches,
 /// which every later range sends back; see `/places/all/items`.

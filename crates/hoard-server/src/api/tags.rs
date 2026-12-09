@@ -168,8 +168,9 @@ pub async fn remove(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// A range of the untrashed items carrying this tag itself, not the tags beneath it,
-/// newest or oldest added first. See `/places/all/items` for the snapshot.
+/// A range of the untrashed items carrying this tag itself, not the tags beneath it, in
+/// any field sort or random, `added:desc` by default. See `/places/all/items` for the
+/// snapshot.
 #[utoipa::path(
     get,
     path = "/tags/{id}/items",

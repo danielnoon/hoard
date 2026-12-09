@@ -463,7 +463,7 @@
         "tags": [
           "collections"
         ],
-        "summary": "A range of a collection's items. For a regular collection, the untrashed items in it\nitself, not the collections beneath it, in its own order (the default) or newest or\noldest added first; in its own order the snapshot `until` is a position: items filed\nafter the first range are left out of the range and the total. For a smart collection,\nits query's matches, as `/search` answers them over the whole library, newest\n(the default) or oldest added first, with its dates read at `utc_offset`; a query that\nhas mistakes now is `invalid_query`. See `/places/all/items` for the snapshot.",
+        "summary": "A range of a collection's items. For a regular collection, the untrashed items in it\nitself, not the collections beneath it, in its own order (`collection`, the default)\nor any field sort or random; in its own order the snapshot `until` is a position:\nitems filed after the first range are left out of the range and the total. For a\nsmart collection, its query's matches, as `/search` answers them over the whole\nlibrary, in its saved sort by default (`added:desc` when it has none or its field was\ndeleted) or any field sort or random, with its dates read at `utc_offset`; a query\nthat has mistakes now is `invalid_query`. See `/places/all/items` for the snapshot.",
         "operationId": "list_collection_items",
         "parameters": [
           {
@@ -1321,7 +1321,7 @@
         "tags": [
           "items"
         ],
-        "summary": "A range of every item that is not in the Trash. Items arrive in the Inbox, so this is\nthe library as it is browsed.",
+        "summary": "A range of every item that is not in the Trash. Items arrive in the Inbox, so this is\nthe library as it is browsed. In the `sort` asked for, any field sort or random,\n`added:desc` by default; items with no value for the key come last either way.",
         "description": "The first range of a grid answers `until`, which every later range sends back: the\nitems that arrived in the place after it are left out of the range and the total, so\npositions hold still while the grid is scrolled. Items that leave the place still\nshift the positions after them.",
         "operationId": "all",
         "parameters": [
@@ -1484,7 +1484,7 @@
         "tags": [
           "items"
         ],
-        "summary": "A range of the Trash: every trashed item, ordered by when it was trashed. See\n`/places/all/items` for the snapshot.",
+        "summary": "A range of the Trash: every trashed item, by default the most recently trashed first\n(`trashed:desc`), or in any field sort or random. See `/places/all/items` for the\nsnapshot.",
         "operationId": "trash",
         "parameters": [
           {
@@ -1565,7 +1565,7 @@
         "tags": [
           "search"
         ],
-        "summary": "A range of the untrashed items in the scope that match the query `q`, newest or oldest\nadded first. An empty query matches every item in the scope. A query with mistakes is\n`invalid_query`, whose error lists every one with its span and reason, in order of\nposition. The first range answers `until`, the newest added date among the matches,\nwhich every later range sends back; see `/places/all/items`.",
+        "summary": "A range of the untrashed items in the scope that match the query `q`, in any field\nsort or random, `added:desc` by default. An empty query matches every item in the scope. A query with mistakes is\n`invalid_query`, whose error lists every one with its span and reason, in order of\nposition. The first range answers `until`, the newest added date among the matches,\nwhich every later range sends back; see `/places/all/items`.",
         "operationId": "search",
         "parameters": [
           {
@@ -2066,7 +2066,7 @@
         "tags": [
           "tags"
         ],
-        "summary": "A range of the untrashed items carrying this tag itself, not the tags beneath it,\nnewest or oldest added first. See `/places/all/items` for the snapshot.",
+        "summary": "A range of the untrashed items carrying this tag itself, not the tags beneath it, in\nany field sort or random, `added:desc` by default. See `/places/all/items` for the\nsnapshot.",
         "operationId": "list_tag_items",
         "parameters": [
           {

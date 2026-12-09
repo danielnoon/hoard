@@ -48,7 +48,8 @@ pub(super) async fn range(
 }
 
 /// A range of every item that is not in the Trash. Items arrive in the Inbox, so this is
-/// the library as it is browsed.
+/// the library as it is browsed. In the `sort` asked for, any field sort or random,
+/// `added:desc` by default; items with no value for the key come last either way.
 ///
 /// The first range of a grid answers `until`, which every later range sends back: the
 /// items that arrived in the place after it are left out of the range and the total, so
@@ -94,8 +95,9 @@ pub async fn inbox(
     range(state, principal, Place::Inbox, query).await
 }
 
-/// A range of the Trash: every trashed item, ordered by when it was trashed. See
-/// `/places/all/items` for the snapshot.
+/// A range of the Trash: every trashed item, by default the most recently trashed first
+/// (`trashed:desc`), or in any field sort or random. See `/places/all/items` for the
+/// snapshot.
 #[utoipa::path(
     get,
     path = "/places/trash/items",

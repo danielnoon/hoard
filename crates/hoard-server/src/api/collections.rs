@@ -177,12 +177,13 @@ pub async fn remove(
 }
 
 /// A range of a collection's items. For a regular collection, the untrashed items in it
-/// itself, not the collections beneath it, in its own order (the default) or newest or
-/// oldest added first; in its own order the snapshot `until` is a position: items filed
-/// after the first range are left out of the range and the total. For a smart collection,
-/// its query's matches, as `/search` answers them over the whole library, newest
-/// (the default) or oldest added first, with its dates read at `utc_offset`; a query that
-/// has mistakes now is `invalid_query`. See `/places/all/items` for the snapshot.
+/// itself, not the collections beneath it, in its own order (`collection`, the default)
+/// or any field sort or random; in its own order the snapshot `until` is a position:
+/// items filed after the first range are left out of the range and the total. For a
+/// smart collection, its query's matches, as `/search` answers them over the whole
+/// library, in its saved sort by default (`added:desc` when it has none or its field was
+/// deleted) or any field sort or random, with its dates read at `utc_offset`; a query
+/// that has mistakes now is `invalid_query`. See `/places/all/items` for the snapshot.
 #[utoipa::path(
     get,
     path = "/collections/{id}/items",

@@ -581,6 +581,7 @@ dependencies = [
  "axum",
  "blake3",
  "clap",
+ "futures-util",
  "getrandom",
  "hoard-api",
  "http-body-util",

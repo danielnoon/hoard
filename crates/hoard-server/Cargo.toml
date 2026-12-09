@@ -11,6 +11,7 @@ publish.workspace = true
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "matched-path", "query", "tokio"] }
 blake3 = "1.8.9"
 clap.workspace = true
+futures-util = { version = "0.3.34", default-features = false }
 getrandom = "0.4.4"
 hoard-api.workspace = true
 rusqlite = { version = "0.43.0", features = ["bundled", "hooks"] }

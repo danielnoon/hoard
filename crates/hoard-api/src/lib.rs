@@ -397,6 +397,73 @@ pub struct ApiError {
     pub message: String,
 }
 
+/// Something the server tells a client over its event stream, `GET /api/events`: the
+/// `data` of one server-sent event. Each event's `id` is `<instance>-<sequence>`, which a
+/// client that reconnects sends back as `Last-Event-ID`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ServerEvent {
+    /// Items changed. A grid of one of `places` may have changed; an item on screen
+    /// among `items` should be fetched again.
+    ItemsChanged {
+        items: Vec<ItemId>,
+        /// The places the items were in before the change or are in after it.
+        places: Vec<Place>,
+        /// The device that made the change, or null for the server's own work.
+        device: Option<i64>,
+    },
+    /// Something happened to a background job.
+    Job {
+        job: i64,
+        /// The job's kind.
+        kind: String,
+        happened: JobHappened,
+    },
+    /// Events were missed, or the stream could not resume from the `Last-Event-ID`
+    /// sent: what is shown must be fetched again.
+    Reset,
+    /// An event this build does not know; a newer server sent it. Never sent by a
+    /// server.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// A place a change notice names: a grid that may have changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Place {
+    /// Every item not in the Trash.
+    All,
+    /// Every untrashed item not yet triaged.
+    Inbox,
+    /// Every trashed item.
+    Trash,
+    /// A place this build does not know; a newer server sent it. Never sent by a server.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// What happened to a background job.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum JobHappened {
+    /// An attempt began; the first is 1.
+    Started { attempt: u32 },
+    /// The job has done `done` of `total`, in units of its kind's choosing.
+    Progress { done: u64, total: u64 },
+    /// It succeeded.
+    Succeeded,
+    /// It failed and will be tried again, not before `at`.
+    Retrying { at: i64, error: String },
+    /// It failed for good.
+    Failed { error: String },
+    /// The server stopped while it ran; it is back in the queue.
+    Requeued,
+    /// A state this build does not know; a newer server sent it. Never sent by a server.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
 /// The stable, machine-readable reason a request failed.
 ///
 /// A code is never renamed or reused. A new one may be added without raising
@@ -432,7 +499,7 @@ pub enum ErrorCode {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     #[test]
     fn server_info_wire_form() {
@@ -594,5 +661,106 @@ mod tests {
             }
         );
         assert!(serde_json::from_value::<ItemStateChange>(json!({"title": "x"})).is_err());
+    }
+
+    #[test]
+    fn server_event_wire_forms() {
+        let id = ItemId::new_v7(1_000, [0; 10]);
+        let changed = ServerEvent::ItemsChanged {
+            items: vec![id],
+            places: vec![Place::All, Place::Inbox],
+            device: Some(3),
+        };
+        let json = json!({
+            "type": "items_changed",
+            "items": [id.to_string()],
+            "places": ["all", "inbox"],
+            "device": 3,
+        });
+        assert_eq!(serde_json::to_value(&changed).unwrap(), json);
+        assert_eq!(serde_json::from_value::<ServerEvent>(json).unwrap(), changed);
+        let by_server = ServerEvent::ItemsChanged {
+            items: vec![id],
+            places: vec![Place::Trash],
+            device: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&by_server).unwrap()["device"],
+            Value::Null
+        );
+        assert_eq!(
+            serde_json::to_value(ServerEvent::Reset).unwrap(),
+            json!({"type": "reset"})
+        );
+        let job = ServerEvent::Job {
+            job: 7,
+            kind: "probe".into(),
+            happened: JobHappened::Retrying {
+                at: 12,
+                error: "busy".into(),
+            },
+        };
+        let json = json!({
+            "type": "job",
+            "job": 7,
+            "kind": "probe",
+            "happened": {"state": "retrying", "at": 12, "error": "busy"},
+        });
+        assert_eq!(serde_json::to_value(&job).unwrap(), json);
+        assert_eq!(serde_json::from_value::<ServerEvent>(json).unwrap(), job);
+    }
+
+    #[test]
+    fn every_job_happening_has_its_state() {
+        for (happened, json) in [
+            (
+                JobHappened::Started { attempt: 2 },
+                json!({"state": "started", "attempt": 2}),
+            ),
+            (
+                JobHappened::Progress { done: 3, total: 9 },
+                json!({"state": "progress", "done": 3, "total": 9}),
+            ),
+            (JobHappened::Succeeded, json!({"state": "succeeded"})),
+            (
+                JobHappened::Failed {
+                    error: "no".into(),
+                },
+                json!({"state": "failed", "error": "no"}),
+            ),
+            (JobHappened::Requeued, json!({"state": "requeued"})),
+        ] {
+            assert_eq!(serde_json::to_value(&happened).unwrap(), json);
+            assert_eq!(
+                serde_json::from_value::<JobHappened>(json).unwrap(),
+                happened
+            );
+        }
+    }
+
+    #[test]
+    fn what_a_newer_server_sends_reads_as_unknown_and_unknown_is_never_sent() {
+        let event: ServerEvent =
+            serde_json::from_value(json!({"type": "tags_changed", "tags": [1]})).unwrap();
+        assert_eq!(event, ServerEvent::Unknown);
+        let happened: JobHappened =
+            serde_json::from_value(json!({"state": "paused", "until": 5})).unwrap();
+        assert_eq!(happened, JobHappened::Unknown);
+        let place: Place = serde_json::from_value(json!("shelf")).unwrap();
+        assert_eq!(place, Place::Unknown);
+        let job: ServerEvent = serde_json::from_value(json!({
+            "type": "job", "job": 1, "kind": "x", "happened": {"state": "paused"},
+        }))
+        .unwrap();
+        assert!(matches!(
+            job,
+            ServerEvent::Job {
+                happened: JobHappened::Unknown,
+                ..
+            }
+        ));
+        assert!(serde_json::to_string(&ServerEvent::Unknown).is_err());
+        assert!(serde_json::to_string(&JobHappened::Unknown).is_err());
+        assert!(serde_json::to_string(&Place::Unknown).is_err());
     }
 }

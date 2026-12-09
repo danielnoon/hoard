@@ -6,6 +6,7 @@ pub mod api;
 pub mod auth;
 pub mod blobs;
 pub mod db;
+pub mod events;
 pub mod items;
 pub mod jobs;
 pub mod library;

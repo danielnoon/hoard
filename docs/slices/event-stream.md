@@ -236,8 +236,12 @@ Owner's answers, 2026-12-09, written into server.md and auth.md in this commit:
 
 ## State
 
-Approved by the owner, 2026-12-09.
+Approved by the owner, 2026-12-09. Built so far: the `hoard-api` event types
+(`ServerEvent`, `Place`, `JobHappened`) with serde tests; the hub `hoard_server::events`
+with its unit tests (futures-util added to `hoard-server`, not used yet).
 
 ## Next step
 
-Implementer: the `hoard-api` event types, then the hub in `hoard_server::events`, test-first.
+Implementer: `accounts::devices::principal`, `items::State` and its places, the endpoint
+`api/events.rs`, the PATCH notice, `accounts_changed` calls, `Server` wiring, then the
+integration tests in `tests/events.rs` and the documents.

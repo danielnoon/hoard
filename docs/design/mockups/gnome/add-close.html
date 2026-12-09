@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: closing while files are still being added</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.over { position: absolute; left: 0; top: 0; bottom: 0; width: 260px; z-index: 10; box-shadow: 0 0 0 1px var(--border), 6px 0 22px rgba(0,0,0,.25); border-radius: 15px 0 0 15px; }
+.ring { width: 16px; height: 16px; border-radius: 50%; background: conic-gradient(var(--accent-bg) 58%, var(--fill-hover) 0); -webkit-mask: radial-gradient(circle, transparent 4.5px, #000 5px); mask: radial-gradient(circle, transparent 4.5px, #000 5px); }
+.arow.s { min-height: 40px; padding: 6px 12px; }
+.tip { position: absolute; z-index: 31; background: rgba(0,0,0,.8); color: #fff; font-size: 13px; border-radius: 8px; padding: 5px 10px; white-space: nowrap; }
+.seg { display: flex; padding: 3px; background: var(--fill); border-radius: 9px; font-weight: 700; font-size: 13.5px; white-space: nowrap; }
+.seg span { padding: 4px 12px; border-radius: 7px; color: var(--dim); }
+.seg span.on { background: var(--card-bg); color: var(--fg); box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+.win.dark .seg span.on { background: rgba(255,255,255,.16); }
+.line { display: flex; align-items: center; height: 44px; gap: 8px; white-space: nowrap; }
+.dim { color: var(--dim); }
+.note { background: #2e2e32; color: #fff; border-radius: 14px; padding: 12px 14px; width: 380px; font: 14px/1.35 "Adwaita Sans", Inter, sans-serif; box-shadow: 0 6px 22px rgba(0,0,0,.35); }
+.keys { display: grid; grid-template-columns: 1fr auto; gap: 9px 16px; padding: 12px; }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="55">
+<div class="stage">
+<div class="mock" style="display:flex;flex-direction:row;gap:26px;padding:6px;overflow:visible;align-items:flex-start"><div class="panel"><p class="cap">Closing the window, or Ctrl+Q, when that would quit Hoard</p><div class="win sm" style="width:700px;height:460px"><div class="content"><div class="headerbar"><span class="btn split"><i data-i="plus"></i><i class="arrow" data-i="down"></i></span><div class="center" style="gap:6px"><div class="entry" style="width:300px"><i data-i="search"></i><span class="placeholder">Search</span></div></div><span class="btn"><i data-i="sort"></i></span><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="body" style="padding:18px"><div class="grid" style="--cols:4;--gap:12px" data-tiles="8" data-seed="7"></div></div></div><div class="scrim"><div class="dialog" style="width:380px;padding:28px 24px 20px;text-align:center;gap:10px"><div style="font-weight:800;font-size:19px">Stop Adding Files?</div><div>5 of 12 files have not been added yet. Closing Hoard now stops them, and they will have to be added again.</div><div style="display:flex;gap:10px;margin-top:14px"><span class="btn raised text" style="flex:1;height:38px">Keep Open</span><span class="btn destructive" style="flex:1;height:38px">Stop and Close</span></div></div></div></div></div><b class="co" style="left:540px;top:190px">1</b><b class="co" style="left:250px;top:330px">2</b><b class="co" style="left:450px;top:330px">3</b></div>
+</div>
+<ol class="notes">
+  <li>Shown only when closing would quit Hoard while files are waiting or uploading: Run in Background is off or refused, or it was Ctrl+Q or Background Apps' close button with the window open. With Hoard staying in the background, closing just hides the window and the files carry on.</li>
+  <li>Keep Open is the default and what Escape does.</li>
+  <li>Stop and Close quits. Files already added stay; the rest are dropped, and nothing is kept to resume them.</li>
+</ol>
+</body>
+</html>

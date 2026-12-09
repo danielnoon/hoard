@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: the viewer's two menus</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.over { position: absolute; left: 0; top: 0; bottom: 0; width: 260px; z-index: 10; box-shadow: 0 0 0 1px var(--border), 6px 0 22px rgba(0,0,0,.25); border-radius: 15px 0 0 15px; }
+.ring { width: 16px; height: 16px; border-radius: 50%; background: conic-gradient(var(--accent-bg) 58%, var(--fill-hover) 0); -webkit-mask: radial-gradient(circle, transparent 4.5px, #000 5px); mask: radial-gradient(circle, transparent 4.5px, #000 5px); }
+.arow.s { min-height: 40px; padding: 6px 12px; }
+.tip { position: absolute; z-index: 31; background: rgba(0,0,0,.8); color: #fff; font-size: 13px; border-radius: 8px; padding: 5px 10px; white-space: nowrap; }
+.seg { display: flex; padding: 3px; background: var(--fill); border-radius: 9px; font-weight: 700; font-size: 13.5px; white-space: nowrap; }
+.seg span { padding: 4px 12px; border-radius: 7px; color: var(--dim); }
+.seg span.on { background: var(--card-bg); color: var(--fg); box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+.win.dark .seg span.on { background: rgba(255,255,255,.16); }
+.line { display: flex; align-items: center; height: 44px; gap: 8px; white-space: nowrap; }
+.dim { color: var(--dim); }
+.note { background: #2e2e32; color: #fff; border-radius: 14px; padding: 12px 14px; width: 380px; font: 14px/1.35 "Adwaita Sans", Inter, sans-serif; box-shadow: 0 6px 22px rgba(0,0,0,.35); }
+.keys { display: grid; grid-template-columns: 1fr auto; gap: 9px 16px; padding: 12px; }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="46">
+<div class="stage">
+<div class="mock" style="display:flex;flex-direction:row;gap:26px;padding:6px;overflow:visible;align-items:flex-start"><div class="panel"><p class="cap">The playback menu, on a video or a sound</p><div class="win sm dark" style="width:700px;height:500px"><div class="content" style="background:#111"><div class="body" style="display:grid;place-items:center"><div class="media" style="--h:205;width:700px;height:394px"><i data-i="video"></i></div><div class="headerbar" style="position:absolute;left:0;right:0;top:0;background:linear-gradient(rgba(0,0,0,.7),rgba(0,0,0,0));height:64px;align-items:flex-start;padding-top:6px;color:#fff"><span class="btn"><i data-i="left"></i></span><span class="title" style="padding-top:5px">Otter at the weir<small style="color:rgba(255,255,255,.6)">13 of 1,204</small></span><span class="btn"><i data-i="sidebar-end"></i></span><span class="btn"><i data-i="more-v"></i></span><div class="winctl" style="padding-top:5px"><b style="background:rgba(255,255,255,.15)"><i data-i="close"></i></b></div></div><div class="osd-bar" style="position:absolute;left:50px;right:50px;bottom:14px"><span class="btn"><i data-i="pause"></i></span><span class="time">1:12</span><div class="scale"><b style="width:24%"></b></div><span class="time">4:53</span><span class="btn"><i data-i="volume"></i></span><span class="btn"><i data-i="subtitles"></i></span><span class="btn active" style="background:rgba(255,255,255,.2)"><i data-i="settings"></i></span><span class="btn"><i data-i="fullscreen"></i></span></div><div class="popover" style="right:56px;bottom:62px;width:230px"><div class="menu-title">Speed</div><div class="menu-item"><span class="radio"></span>0.5×</div><div class="menu-item"><span class="radio"></span>0.75×</div><div class="menu-item"><span class="radio on"></span>Normal</div><div class="menu-item"><span class="radio"></span>1.25×</div><div class="menu-item"><span class="radio"></span>1.5×</div><div class="menu-item"><span class="radio"></span>2×</div><div class="menu-sep"></div><div class="menu-title">Audio Track</div><div class="menu-item"><span class="radio on"></span>English</div><div class="menu-item"><span class="radio"></span>Commentary</div><div class="menu-sep"></div><div class="menu-item">Repeat<span style="margin-left:auto"><i data-i="check"></i></span></div></div></div></div></div></div><div class="panel"><p class="cap">The item menu</p><div class="win sm dark" style="width:500px;height:500px"><div class="content" style="background:#111"><div class="body" style="display:grid;place-items:center"><div class="media" style="--h:28;width:330px;height:400px"><i data-i="image"></i></div><div class="headerbar" style="position:absolute;left:0;right:0;top:0;background:linear-gradient(rgba(0,0,0,.7),rgba(0,0,0,0));height:64px;align-items:flex-start;padding-top:6px;color:#fff"><span class="btn"><i data-i="left"></i></span><span class="title" style="padding-top:5px">Red panda, study 3<small style="color:rgba(255,255,255,.6)">12 of 1,204</small></span><span class="btn"><i data-i="sidebar-end"></i></span><span class="btn"><i data-i="more-v"></i></span><div class="winctl" style="padding-top:5px"><b style="background:rgba(255,255,255,.15)"><i data-i="close"></i></b></div></div><div class="popover" style="right:44px;top:44px;width:250px"><div class="menu-item">Copy<span class="accel">Ctrl+C</span></div><div class="menu-item">Open in Another App…</div><div class="menu-sep"></div><div class="menu-item">Fullscreen<span class="accel">F11</span></div></div></div></div></div></div><b class="co" style="left:630px;top:130px">1</b><b class="co" style="left:630px;top:345px">2</b><b class="co" style="left:540px;top:430px">3</b><b class="co" style="left:1190px;top:90px">4</b></div>
+</div>
+<ol class="notes">
+  <li>Speed, for this item only: the next item plays at normal speed.</li>
+  <li>Audio Track, shown when the file has more than one. In a narrow window Subtitles and Volume are sections of this menu too.</li>
+  <li>Repeat, off at first and remembered. Off, a video or a sound stops at its end, on its last frame; on, it starts again.</li>
+  <li>The item menu in M2: Copy (the picture itself for an image, the file for anything else), Open in Another App, Fullscreen. M3 adds its actions here.</li>
+</ol>
+</body>
+</html>

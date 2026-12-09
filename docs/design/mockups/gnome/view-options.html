@@ -5,46 +5,33 @@
 <title>GNOME: view options</title>
 <link rel="stylesheet" href="../shared/mock.css">
 <link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.over { position: absolute; left: 0; top: 0; bottom: 0; width: 260px; z-index: 10; box-shadow: 0 0 0 1px var(--border), 6px 0 22px rgba(0,0,0,.25); border-radius: 15px 0 0 15px; }
+.ring { width: 16px; height: 16px; border-radius: 50%; background: conic-gradient(var(--accent-bg) 58%, var(--fill-hover) 0); -webkit-mask: radial-gradient(circle, transparent 4.5px, #000 5px); mask: radial-gradient(circle, transparent 4.5px, #000 5px); }
+.arow.s { min-height: 40px; padding: 6px 12px; }
+.tip { position: absolute; z-index: 31; background: rgba(0,0,0,.8); color: #fff; font-size: 13px; border-radius: 8px; padding: 5px 10px; white-space: nowrap; }
+.seg { display: flex; padding: 3px; background: var(--fill); border-radius: 9px; font-weight: 700; font-size: 13.5px; white-space: nowrap; }
+.seg span { padding: 4px 12px; border-radius: 7px; color: var(--dim); }
+.seg span.on { background: var(--card-bg); color: var(--fg); box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+.win.dark .seg span.on { background: rgba(255,255,255,.16); }
+.line { display: flex; align-items: center; height: 44px; gap: 8px; white-space: nowrap; }
+.dim { color: var(--dim); }
+.note { background: #2e2e32; color: #fff; border-radius: 14px; padding: 12px 14px; width: 380px; font: 14px/1.35 "Adwaita Sans", Inter, sans-serif; box-shadow: 0 6px 22px rgba(0,0,0,.35); }
+.keys { display: grid; grid-template-columns: 1fr auto; gap: 9px 16px; padding: 12px; }
+</style>
 <script src="../shared/mock.js" defer></script>
 </head>
 <body data-order="36">
 <div class="stage">
-<div class="mock win" style="width:560px;height:470px"><div class="content">
-    <div class="headerbar">
-      <span class="btn split"><i data-i="plus"></i><i data-i="down" class="arrow"></i></span>
-      <div class="center" style="gap:6px"><div class="entry" style="width:240px"><i data-i="search"></i><span class="placeholder">Search</span></div></div>
-      <span class="btn"><i data-i="sort"></i></span>
-      <div class="winctl"><b><i data-i="close"></i></b></div>
-    </div>
-
-    <div class="body" style="padding:18px">
-      <div class="grid" style="--cols:3" data-tiles="6" data-seed="2"></div>
-      <div class="popover" style="right:44px;top:4px;width:230px">
-        <div class="menu-title">Sort</div>
-        <div class="menu-item"><span class="radio on"></span>Date added</div>
-        <div class="menu-item"><span class="radio"></span>Date created</div>
-        <div class="menu-item"><span class="radio"></span>Title</div>
-        <div class="menu-item"><span class="radio"></span>Rating</div>
-        <div class="menu-item"><span class="radio"></span>Size</div>
-        <div class="menu-item"><span class="radio"></span>Random</div>
-        <div class="menu-sep"></div>
-        <div class="menu-item"><span class="radio on"></span>Newest first</div>
-        <div class="menu-item"><span class="radio"></span>Oldest first</div>
-        <div class="menu-sep"></div>
-        <div class="menu-title">Tile size</div>
-        <div style="display:flex;align-items:center;gap:6px;padding:2px 6px 6px"><span class="btn raised" style="flex:1"><i data-i="library" style="width:11px;height:11px"></i></span><span class="btn raised active" style="flex:1"><i data-i="library"></i></span><span class="btn raised" style="flex:1"><i data-i="library" style="width:21px;height:21px"></i></span></div>
-      </div>
-    </div>
-  </div>
-  <b class="co" style="left:262px;top:66px">1</b>
-  <b class="co" style="left:262px;top:278px">2</b>
-  <b class="co" style="left:262px;top:356px">3</b>
-</div>
+<div class="mock win" style="width:560px;height:480px"><div class="content"><div class="headerbar"><span class="btn split"><i data-i="plus"></i><i class="arrow" data-i="down"></i></span><div class="center" style="gap:6px"><div class="entry" style="width:240px"><i data-i="search"></i><span class="placeholder">Search</span></div></div><span class="btn"><i data-i="sort"></i></span><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="body" style="padding:18px"><div class="grid" style="--cols:3;--gap:12px" data-tiles="6" data-seed="2"></div><div class="popover" style="right:44px;top:4px;width:240px"><div class="menu-title">Sort</div><div class="menu-item"><span class="radio on"></span>Date Added</div><div class="menu-item"><span class="radio"></span>Date Created</div><div class="menu-item"><span class="radio"></span>Title</div><div class="menu-item"><span class="radio"></span>Rating</div><div class="menu-item"><span class="radio"></span>Size</div><div class="menu-item"><span class="radio"></span>Random</div><div class="menu-sep"></div><div class="menu-item"><span class="radio on"></span>Newest First</div><div class="menu-item"><span class="radio"></span>Oldest First</div><div class="menu-sep"></div><div class="menu-title">Tile Size</div><div style="display:flex;align-items:center;gap:6px;padding:2px 6px 6px"><span class="btn raised" style="flex:1"><i data-i="library" style="width:10px;height:10px"></i></span><span class="btn raised active" style="flex:1"><i data-i="library" style="width:14px;height:14px"></i></span><span class="btn raised" style="flex:1"><i data-i="library" style="width:18px;height:18px"></i></span><span class="btn raised" style="flex:1"><i data-i="library" style="width:23px;height:23px"></i></span></div></div></div></div><b class="co" style="left:258px;top:66px">1</b><b class="co" style="left:258px;top:278px">2</b><b class="co" style="left:258px;top:356px">3</b></div>
 </div>
 <ol class="notes">
-  <li>Sort field. The list is the sortable fields; these are examples until the item model fixes them. A regular collection adds "Collection order" and starts on it.</li>
-  <li>Direction, worded for the field chosen. Random has "Shuffle again" here.</li>
-  <li>Tile size, three steps (Ctrl+Plus, Ctrl+Minus). The choice of sort belongs to the place; tile size belongs to the window.</li>
+  <li>Sort field. The list is what this place can be sorted by; these are examples until the item model fixes them. A regular collection adds Collection Order and starts on it.</li>
+  <li>Direction, worded for the field chosen. Random has Shuffle Again here.</li>
+  <li>Tile size, four steps: small, medium, large, extra large (Ctrl+Plus, Ctrl+Minus). The sort belongs to the place; tile size belongs to the app, on this computer.</li>
 </ol>
 </body>
 </html>

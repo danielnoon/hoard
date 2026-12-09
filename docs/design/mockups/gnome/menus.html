@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: the main menu, Keyboard Shortcuts and About</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.over { position: absolute; left: 0; top: 0; bottom: 0; width: 260px; z-index: 10; box-shadow: 0 0 0 1px var(--border), 6px 0 22px rgba(0,0,0,.25); border-radius: 15px 0 0 15px; }
+.ring { width: 16px; height: 16px; border-radius: 50%; background: conic-gradient(var(--accent-bg) 58%, var(--fill-hover) 0); -webkit-mask: radial-gradient(circle, transparent 4.5px, #000 5px); mask: radial-gradient(circle, transparent 4.5px, #000 5px); }
+.arow.s { min-height: 40px; padding: 6px 12px; }
+.tip { position: absolute; z-index: 31; background: rgba(0,0,0,.8); color: #fff; font-size: 13px; border-radius: 8px; padding: 5px 10px; white-space: nowrap; }
+.seg { display: flex; padding: 3px; background: var(--fill); border-radius: 9px; font-weight: 700; font-size: 13.5px; white-space: nowrap; }
+.seg span { padding: 4px 12px; border-radius: 7px; color: var(--dim); }
+.seg span.on { background: var(--card-bg); color: var(--fg); box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+.win.dark .seg span.on { background: rgba(255,255,255,.16); }
+.line { display: flex; align-items: center; height: 44px; gap: 8px; white-space: nowrap; }
+.dim { color: var(--dim); }
+.note { background: #2e2e32; color: #fff; border-radius: 14px; padding: 12px 14px; width: 380px; font: 14px/1.35 "Adwaita Sans", Inter, sans-serif; box-shadow: 0 6px 22px rgba(0,0,0,.35); }
+.keys { display: grid; grid-template-columns: 1fr auto; gap: 9px 16px; padding: 12px; }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="65">
+<div class="stage">
+<div class="mock" style="display:flex;flex-direction:row;gap:26px;padding:6px;overflow:visible;align-items:flex-start"><div class="panel"><p class="cap">The main menu</p><div class="win sm" style="width:640px;height:560px"><div class="sidebar"><div class="headerbar"><span class="title">Hoard</span><span class="btn"><i data-i="menu"></i></span></div><div class="side-list"><div class="srow selected"><i data-i="library"></i><span class="label">All</span></div><div class="srow"><i data-i="inbox"></i><span class="label">Inbox</span><span class="pillcount">128</span></div><div class="srow"><i data-i="tag"></i><span class="label">Tags</span></div><h6>Collections<span class="spacer"></span><i data-i="plus" style="width:14px;height:14px;margin-right:-6px"></i></h6><div class="srow"><i data-i="collection"></i><span class="label">Reference</span></div><div class="srow"><i data-i="collection"></i><span class="label">Wallpapers</span></div><div class="srow"><i data-i="collection"></i><span class="label">Memes</span></div><div class="srow"><i data-i="collection"></i><span class="label">Clips</span></div><div class="srow"><i data-i="smart"></i><span class="label">Untagged videos</span></div><div class="srow"><i data-i="smart"></i><span class="label">Added this month</span></div></div></div><div class="content"><div class="headerbar"><span class="btn split"><i data-i="plus"></i><i class="arrow" data-i="down"></i></span><div class="center" style="gap:6px"><div class="entry" style="width:180px"><i data-i="search"></i><span class="placeholder">Search</span></div></div><span class="btn"><i data-i="sort"></i></span><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="body" style="padding:18px"><div class="grid" style="--cols:2;--gap:12px" data-tiles="6" data-seed="2"></div></div></div><div class="popover" style="left:150px;top:44px;width:270px"><div class="menu-item hover">Share with Other Devices</div><div class="menu-sep"></div><div class="menu-item">Preferences<span class="accel">Ctrl+,</span></div><div class="menu-item">Keyboard Shortcuts<span class="accel">Ctrl+?</span></div><div class="menu-item">About Hoard</div></div></div></div><div class="panel"><p class="cap">Keyboard Shortcuts</p><div class="win sm" style="width:440px;height:560px;flex-direction:column"><div class="headerbar"><span class="btn"><i data-i="search"></i></span><span class="title">Keyboard Shortcuts</span><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="dbody" style="padding:6px 20px 20px;display:flex;flex-direction:column;gap:16px;overflow:hidden"><div class="group"><h5>Library</h5><div class="boxed"><div class="keys"><span>Search</span><span><kbd>Ctrl</kbd> <kbd>F</kbd></span><span>Search Everywhere</span><span><kbd>Shift</kbd> <kbd>Ctrl</kbd> <kbd>F</kbd></span><span>Add Files</span><span><kbd>Ctrl</kbd> <kbd>O</kbd></span><span>Add with Options</span><span><kbd>Shift</kbd> <kbd>Ctrl</kbd> <kbd>O</kbd></span><span>New Collection</span><span><kbd>Shift</kbd> <kbd>Ctrl</kbd> <kbd>N</kbd></span><span>Show or Hide the Sidebar</span><span><kbd>F9</kbd></span></div></div></div><div class="group"><h5>Viewer</h5><div class="boxed"><div class="keys"><span>Previous Item</span><span><kbd>Page Up</kbd></span><span>Next Item</span><span><kbd>Page Down</kbd></span><span>Details</span><span><kbd>F9</kbd></span><span>Fullscreen</span><span><kbd>F11</kbd></span></div></div></div></div></div></div><div class="panel"><p class="cap">About Hoard</p><div class="win sm" style="width:360px;height:560px;flex-direction:column"><div class="headerbar"><span class="spacer"></span><div class="winctl"><b><i data-i="close"></i></b></div></div><div style="display:flex;flex-direction:column;align-items:center;gap:8px;padding:10px 24px 24px"><div style="width:128px;height:128px;border-radius:28px;background:linear-gradient(#62a0ea,#1c71d8);display:grid;place-items:center;color:#fff"><i data-i="library" style="width:64px;height:64px"></i></div><div style="font-weight:800;font-size:24px;margin-top:8px">Hoard</div><div class="dim">The Hoard Contributors</div><span class="chip" style="color:var(--accent);font-weight:700;margin:6px 0 14px">0.2.0</span><div class="boxed" style="align-self:stretch"><div class="arow"><span class="t">Website</span><i data-i="link"></i></div><div class="arow"><span class="t">Report an Issue</span><i data-i="link"></i></div><div class="arow"><span class="t">Troubleshooting</span><i data-i="right"></i></div></div><div class="boxed" style="align-self:stretch;margin-top:10px"><div class="arow"><span class="t">Credits</span><i data-i="right"></i></div><div class="arow"><span class="t">Legal</span><i data-i="right"></i></div></div></div></div></div><b class="co" style="left:204px;top:36px">1</b><b class="co" style="left:400px;top:112px">2</b><b class="co" style="left:400px;top:190px">3</b><b class="co" style="left:900px;top:150px">4</b><b class="co" style="left:1330px;top:400px">5</b></div>
+</div>
+<ol class="notes">
+  <li>The main menu, at the end of the sidebar's header (F10).</li>
+  <li>Share with Other Devices: its dialog opens the library to the network and adds a device.</li>
+  <li>The three every GNOME app ends its main menu with. There is no Quit: Ctrl+Q and the Background Apps list quit Hoard. M3 adds Manage Tags, Library Settings and Libraries above Preferences.</li>
+  <li>Keyboard Shortcuts is the stock <code>AdwShortcutsDialog</code>, with its own search. Sections: Library, Search, Viewer, Video and Sound, General.</li>
+  <li>About is the stock <code>AdwAboutDialog</code>. Troubleshooting carries the versions of the app and the bundled server and the server's last lines of output, to copy into a report.</li>
+</ol>
+</body>
+</html>

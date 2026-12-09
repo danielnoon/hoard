@@ -5,68 +5,36 @@
 <title>GNOME: inside a collection</title>
 <link rel="stylesheet" href="../shared/mock.css">
 <link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.over { position: absolute; left: 0; top: 0; bottom: 0; width: 260px; z-index: 10; box-shadow: 0 0 0 1px var(--border), 6px 0 22px rgba(0,0,0,.25); border-radius: 15px 0 0 15px; }
+.ring { width: 16px; height: 16px; border-radius: 50%; background: conic-gradient(var(--accent-bg) 58%, var(--fill-hover) 0); -webkit-mask: radial-gradient(circle, transparent 4.5px, #000 5px); mask: radial-gradient(circle, transparent 4.5px, #000 5px); }
+.arow.s { min-height: 40px; padding: 6px 12px; }
+.tip { position: absolute; z-index: 31; background: rgba(0,0,0,.8); color: #fff; font-size: 13px; border-radius: 8px; padding: 5px 10px; white-space: nowrap; }
+.seg { display: flex; padding: 3px; background: var(--fill); border-radius: 9px; font-weight: 700; font-size: 13.5px; white-space: nowrap; }
+.seg span { padding: 4px 12px; border-radius: 7px; color: var(--dim); }
+.seg span.on { background: var(--card-bg); color: var(--fg); box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+.win.dark .seg span.on { background: rgba(255,255,255,.16); }
+.line { display: flex; align-items: center; height: 44px; gap: 8px; white-space: nowrap; }
+.dim { color: var(--dim); }
+.note { background: #2e2e32; color: #fff; border-radius: 14px; padding: 12px 14px; width: 380px; font: 14px/1.35 "Adwaita Sans", Inter, sans-serif; box-shadow: 0 6px 22px rgba(0,0,0,.35); }
+.keys { display: grid; grid-template-columns: 1fr auto; gap: 9px 16px; padding: 12px; }
+</style>
 <script src="../shared/mock.js" defer></script>
 </head>
 <body data-order="20">
 <div class="stage">
-<div class="mock win" style="width:1200px;height:760px">
-  <div class="sidebar">
-    <div class="headerbar">
-      <span class="title">Hoard</span>
-      <span class="btn"><i data-i="menu"></i></span>
-    </div>
-    <div class="side-list">
-      <div class="srow"><i data-i="library"></i><span class="label">All</span></div>
-      <div class="srow"><i data-i="inbox"></i><span class="label">Inbox</span><span class="pillcount">128</span></div>
-      <div class="srow"><i data-i="tag"></i><span class="label">Tags</span></div>
-      <div class="srow"><i data-i="trash"></i><span class="label">Trash</span></div>
-      <h6>Collections</h6>
-      <div class="srow selected"><i data-i="collection"></i><span class="label">Reference</span></div>
-      <div class="srow"><i data-i="collection"></i><span class="label">Wallpapers</span></div>
-      <div class="srow"><i data-i="collection"></i><span class="label">Memes</span></div>
-      <div class="srow"><i data-i="collection"></i><span class="label">Clips</span></div>
-      <div class="srow"><i data-i="smart"></i><span class="label">Untagged videos</span></div>
-      <div class="srow"><i data-i="smart"></i><span class="label">Added this month</span></div>
-    </div>
-  </div>
-
-  <div class="content">
-    <div class="headerbar">
-      <span class="btn split"><i data-i="plus"></i><i data-i="down" class="arrow"></i></span>
-      <div class="center" style="gap:6px"><div class="entry" style="width:440px"><i data-i="search"></i><span class="placeholder">Search</span></div></div>
-      <span class="btn"><i data-i="sort"></i></span>
-      <div class="winctl"><b><i data-i="close"></i></b></div>
-    </div>
-
-    <div class="body" style="padding:6px 18px 18px">
-      <div style="display:flex;align-items:center;height:44px;gap:8px">
-        <div class="pathbar" style="margin-left:-7px"><span>Reference</span><i data-i="right"></i><span>Anatomy</span></div>
-        <span style="flex:1"></span>
-        <span style="color:var(--dim)">3 collections, 214 items</span>
-      </div>
-      <div class="grid" style="--cols:6">
-        <div class="tile folder"><i data-i="collection"></i><span>Hands</span><small>86 items</small></div>
-        <div class="tile folder"><i data-i="collection"></i><span>Faces</span><small>132 items</small></div>
-        <div class="tile folder"><i data-i="smart"></i><span>Unrated</span><small>41 items</small></div>
-      </div>
-      <div style="height:12px"></div>
-      <div class="grid" style="--cols:6" data-tiles="24" data-seed="9"></div>
-    </div>
-  </div>
-  <div class="pill-new" style="left:calc(240px + 480px);top:104px"><i data-i="up"></i>New Items</div>
-  <b class="co" style="left:236px;top:264px">1</b>
-  <b class="co" style="left:790px;top:110px">5</b>
-  <b class="co" style="left:462px;top:70px">2</b>
-  <b class="co" style="left:590px;top:156px">3</b>
-  <b class="co" style="left:434px;top:330px">4</b>
-</div>
+<div class="mock win" style="width:1200px;height:760px"><div class="sidebar"><div class="headerbar"><span class="title">Hoard</span><span class="btn"><i data-i="menu"></i></span></div><div class="side-list"><div class="srow"><i data-i="library"></i><span class="label">All</span></div><div class="srow"><i data-i="inbox"></i><span class="label">Inbox</span><span class="pillcount">128</span></div><div class="srow"><i data-i="tag"></i><span class="label">Tags</span></div><h6>Collections<span class="spacer"></span><i data-i="plus" style="width:14px;height:14px;margin-right:-6px"></i></h6><div class="srow selected"><i data-i="collection"></i><span class="label">Reference</span></div><div class="srow"><i data-i="collection"></i><span class="label">Wallpapers</span></div><div class="srow"><i data-i="collection"></i><span class="label">Memes</span></div><div class="srow"><i data-i="collection"></i><span class="label">Clips</span></div><div class="srow"><i data-i="smart"></i><span class="label">Untagged videos</span></div><div class="srow"><i data-i="smart"></i><span class="label">Added this month</span></div></div></div><div class="content"><div class="headerbar"><span class="btn split"><i data-i="plus"></i><i class="arrow" data-i="down"></i></span><div class="center" style="gap:6px"><div class="entry" style="width:440px"><i data-i="search"></i><span class="placeholder">Search</span></div></div><span class="btn"><i data-i="sort"></i></span><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="body" style="padding:6px 18px 18px"><div class="line" style="height:44px"><div class="pathbar" style="margin-left:-7px"><span>Reference</span><i data-i="right"></i><span>Anatomy</span></div><span style="flex:1"></span><span class="dim" style="overflow:hidden;text-overflow:ellipsis">3 collections, 214 items</span></div><div class="grid" style="--cols:5;--gap:12px"><div class="tile folder"><i data-i="collection"></i><span>Hands</span><small>86 items</small></div><div class="tile folder"><i data-i="collection"></i><span>Faces</span><small>132 items</small></div><div class="tile folder"><i data-i="smart"></i><span>Unrated</span><small>41 items</small></div></div><div style="height:12px"></div><div class="grid" style="--cols:5;--gap:12px" data-tiles="15" data-seed="9"></div></div></div><div class="pill-new" style="left:730px;top:104px"><i data-i="up"></i>New Items</div><b class="co" style="left:236px;top:262px">1</b><b class="co" style="left:462px;top:70px">2</b><b class="co" style="left:620px;top:156px">3</b><b class="co" style="left:434px;top:360px">4</b><b class="co" style="left:800px;top:110px">5</b><b class="co" style="left:1090px;top:70px">6</b></div>
 </div>
 <ol class="notes">
   <li>The sidebar keeps the top-level collection selected while the content goes deeper.</li>
-  <li>The path to this place. Each part is a button; the parent is one click or Alt+Up away. Back and forward (Alt+Left, Alt+Right) walk the places visited.</li>
+  <li>The path to this place. Each part is a button; the parent is one click or Alt+Up away. Back and forward (Alt+Left, Alt+Right, the mouse's side buttons) walk the places visited.</li>
   <li>What is inside comes first, as folder tiles: child collections, regular or smart. Tags work the same way: a tag opens to its child tags, then the items that carry it.</li>
   <li>Then the items directly in this collection, in its own order.</li>
   <li>When the library changes while this grid is scrolled down, nothing moves; this appears instead, and a click reloads the place and goes to the top. Scrolled to the top, new items simply appear.</li>
+  <li>How much is here: child collections and the items directly in this one.</li>
 </ol>
 </body>
 </html>

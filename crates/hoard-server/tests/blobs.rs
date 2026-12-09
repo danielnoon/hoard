@@ -52,3 +52,19 @@ async fn a_second_server_leaves_the_first_ones_writes_alone() {
     assert!(in_progress.exists());
     drop(first);
 }
+
+#[tokio::test]
+async fn the_store_is_open_before_the_socket_is() {
+    // A socket that cannot be made stops the server after the blob store opened and
+    // before anything could be served.
+    let scratch = Scratch::new();
+    let library = scratch.path().join("library");
+    let error = Server::open(&ServeOptions {
+        library: library.clone(),
+        socket: Some(scratch.path().join("no-such-folder").join("s.sock")),
+    })
+    .await
+    .unwrap_err();
+    assert!(matches!(error, StartError::Endpoint(_)), "{error}");
+    assert!(library.join("blobs/b3/00").is_dir());
+}

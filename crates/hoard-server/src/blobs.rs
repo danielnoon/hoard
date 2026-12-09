@@ -13,7 +13,7 @@ use std::fmt;
 use std::fs::{self, DirBuilder, File, Permissions};
 use std::io::{self, Read, SeekFrom, Write as _};
 use std::ops::Range;
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::str::FromStr;
@@ -239,8 +239,31 @@ impl Inner {
         sync_dir(&self.shard(id))
     }
 
-    /// Stores the file at `source` by moving it.
+    /// Stores the file at `source` by moving it. Only a regular file with no other name
+    /// qualifies: a symlink would be stored as a link, and another name for the file
+    /// would go on reaching the stored blob. A failure leaves the file as it was, its
+    /// mode included, unless the blob was already moved in.
     fn adopt(&self, source: &Path) -> io::Result<Stored> {
+        let metadata = fs::symlink_metadata(source)?;
+        if !metadata.is_file() || metadata.nlink() != 1 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "{} is not a regular file with one name, which is what can be adopted",
+                    source.display()
+                ),
+            ));
+        }
+        let stored = self.adopt_file(source);
+        if stored.is_err() {
+            // `place` makes the file read-only before it knows it can move it. Nothing
+            // to restore, and nothing to report, when the file is already gone.
+            let _ = fs::set_permissions(source, metadata.permissions());
+        }
+        stored
+    }
+
+    fn adopt_file(&self, source: &Path) -> io::Result<Stored> {
         let mut file = File::open(source)?;
         let mut hasher = blake3::Hasher::new();
         let size = hasher.update_reader(&mut file)?.count();
@@ -331,18 +354,18 @@ impl BlobStore {
 
     /// Starts a new blob. Nothing is stored until [`BlobWriter::finish`].
     pub async fn writer(&self) -> Result<BlobWriter, Error> {
+        // One system call, made here and not on a blocking thread, so that a future dropped
+        // mid-way cannot leave a staging file that no writer owns.
         let temp = self.inner.new_temp();
-        let path = temp.clone();
-        let file = tokio::fs::File::options()
+        let file = File::options()
             .write(true)
             .create_new(true)
             .mode(0o600)
-            .open(&path)
-            .await?;
+            .open(&temp)?;
         Ok(BlobWriter {
             store: self.clone(),
             temp: Some(temp),
-            file: Some(file),
+            file: Some(tokio::fs::File::from_std(file)),
             hasher: blake3::Hasher::new(),
             size: 0,
         })
@@ -407,8 +430,13 @@ fn open_folders(library: &Path, inner: &Inner) -> Result<(), (PathBuf, io::Error
     // Whatever is in `tmp` is a write that never finished: nothing else can be writing,
     // since the library's lock is ours.
     for entry in at(&temp, fs::read_dir(&temp))? {
-        let path = at(&temp, entry)?.path();
-        at(&path, fs::remove_file(&path))?;
+        let entry = at(&temp, entry)?;
+        let path = entry.path();
+        if at(&path, entry.file_type())?.is_dir() {
+            at(&path, fs::remove_dir_all(&path))?;
+        } else {
+            at(&path, fs::remove_file(&path))?;
+        }
     }
     // New folders are in their parents' folders only once those are durable.
     for shard in 0..=255u8 {
@@ -1038,6 +1066,149 @@ mod tests {
         assert!(
             matches!(&error, Error::Io(e) if e.kind() == io::ErrorKind::NotFound),
             "{error:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_symlink_or_a_file_with_another_name_is_not_adopted() {
+        let (scratch, store) = store();
+        let target = scratch.path().join("target");
+        fs::write(&target, b"the bytes").unwrap();
+        let link = scratch.path().join("link");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let second_name = scratch.path().join("second-name");
+        fs::hard_link(&target, &second_name).unwrap();
+        for source in [&link, &second_name, &target, scratch.path()] {
+            let error = store.adopt(source).await.unwrap_err();
+            assert!(
+                matches!(&error, Error::Io(e) if e.kind() == io::ErrorKind::InvalidInput),
+                "{}: {error:?}",
+                source.display()
+            );
+        }
+        // Nothing was moved or changed.
+        assert_eq!(fs::read(&target).unwrap(), b"the bytes");
+        assert_eq!(mode(&target), 0o644 & !umask());
+        assert!(link.is_symlink() && second_name.exists());
+        assert_eq!(stored_files(&scratch), Vec::<PathBuf>::new());
+    }
+
+    /// The process's umask, which a created file's mode is taken from.
+    fn umask() -> u32 {
+        let probe = Scratch::new();
+        let path = probe.path().join("probe");
+        fs::write(&path, b"").unwrap();
+        0o666 & !mode(&path)
+    }
+
+    #[tokio::test]
+    async fn a_failed_adopt_leaves_the_file_as_it_was() {
+        // A folder this user cannot write to, which also stops root's own checks short.
+        if fs::metadata("/proc/self").unwrap().uid() == 0 {
+            return;
+        }
+        let (scratch, store) = store();
+        let source = scratch.path().join("upload");
+        fs::write(&source, b"keep my mode").unwrap();
+        fs::set_permissions(&source, Permissions::from_mode(0o640)).unwrap();
+        let id = BlobId::of(b"keep my mode");
+        let shard = store.inner.shard(&id);
+        fs::set_permissions(&shard, Permissions::from_mode(0o500)).unwrap();
+        let error = store.adopt(&source).await.unwrap_err();
+        fs::set_permissions(&shard, Permissions::from_mode(0o700)).unwrap();
+        assert!(
+            matches!(&error, Error::Io(e) if e.kind() == io::ErrorKind::PermissionDenied),
+            "{error:?}"
+        );
+        assert_eq!(fs::read(&source).unwrap(), b"keep my mode");
+        assert_eq!(mode(&source), 0o640);
+        assert_eq!(stored_files(&scratch), Vec::<PathBuf>::new());
+    }
+
+    #[tokio::test]
+    async fn a_file_on_another_filesystem_is_adopted_by_copying_it() {
+        // /dev/shm is a different filesystem from the scratch directory on the machines
+        // this runs on; where it is not, there is nothing to provoke.
+        let (scratch, store) = store();
+        let elsewhere = Path::new("/dev/shm");
+        if !elsewhere.is_dir()
+            || fs::metadata(elsewhere).unwrap().dev() == fs::metadata(scratch.path()).unwrap().dev()
+        {
+            eprintln!("no second filesystem to adopt from; skipped");
+            return;
+        }
+        let data = bytes(100_000);
+        let source = elsewhere.join(format!("hoard-blob-test-{}", std::process::id()));
+        fs::write(&source, &data).unwrap();
+        let stored = store.adopt(&source).await;
+        let _ = fs::remove_file(&source);
+        let stored = stored.unwrap();
+        assert_eq!(stored.id, BlobId::of(&data));
+        assert!(!source.exists());
+        assert_eq!(read_all(&store, &stored.id).await, data);
+        assert_eq!(temp_files(&scratch), Vec::<PathBuf>::new());
+    }
+
+    #[tokio::test]
+    async fn a_reader_keeps_its_bytes_when_a_rename_replaces_the_file() {
+        // What two writers that both found no blob do to each other: the later rename
+        // replaces the earlier file with identical bytes. The test makes it happen,
+        // since the race itself cannot be made to.
+        let (scratch, store) = store();
+        let data = bytes(10_000);
+        let id = store_chunks(&store, &data, 1000).await.id;
+        let reader = store.read(&id).await.unwrap().unwrap();
+        let path = stored_files(&scratch).pop().unwrap();
+        let inode = fs::metadata(&path).unwrap().ino();
+        let replacement = scratch.path().join("blobs/tmp/replacement");
+        fs::write(&replacement, &data).unwrap();
+        fs::rename(&replacement, &path).unwrap();
+        assert_ne!(fs::metadata(&path).unwrap().ino(), inode);
+        let mut out = Vec::new();
+        reader
+            .range(0..10_000)
+            .await
+            .unwrap()
+            .read_to_end(&mut out)
+            .await
+            .unwrap();
+        assert_eq!(out, data);
+        assert_eq!(read_all(&store, &id).await, data);
+    }
+
+    #[tokio::test]
+    async fn a_writer_dropped_while_it_is_created_leaves_nothing() {
+        // `writer` never awaits, so there is no moment to drop it between creating the
+        // staging file and owning it.
+        let (scratch, store) = store();
+        let writer = store.writer();
+        assert!(futures_never_pending(writer).is_ok());
+        assert_eq!(temp_files(&scratch), Vec::<PathBuf>::new());
+    }
+
+    /// Runs a future that must finish without waiting, and drops what it made.
+    fn futures_never_pending<T>(future: impl std::future::Future<Output = T>) -> Result<(), ()> {
+        let mut future = std::pin::pin!(future);
+        let mut cx = Context::from_waker(std::task::Waker::noop());
+        match future.as_mut().poll(&mut cx) {
+            Poll::Ready(_) => Ok(()),
+            Poll::Pending => Err(()),
+        }
+    }
+
+    #[test]
+    fn opening_removes_a_folder_left_in_tmp() {
+        let (scratch, store) = store();
+        drop(store);
+        let leftover = scratch.path().join("blobs/tmp/odd");
+        fs::create_dir_all(leftover.join("inside")).unwrap();
+        fs::write(leftover.join("inside/file"), b"x").unwrap();
+        BlobStore::open(scratch.path()).unwrap();
+        assert_eq!(
+            fs::read_dir(scratch.path().join("blobs/tmp"))
+                .unwrap()
+                .count(),
+            0
         );
     }
 

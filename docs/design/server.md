@@ -8,7 +8,7 @@ a slice adds to it: [building on the server](#building-on-the-server).
 
 | Command | Does |
 |---|---|
-| `hoard-server serve --library <dir> [--socket <path>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, opens its [blob store](#blob-store), and serves it on the [local socket](#listening) until SIGTERM or SIGINT. Then it stops accepting connections, gives the requests in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), or a socket it cannot create, is an error on standard error and a non-zero exit |
+| `hoard-server serve --library <dir> [--socket <path>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, opens its [blob store](#blob-store), and serves it on the [local socket](#listening) until SIGTERM or SIGINT. Then it stops accepting connections, gives the requests in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, or a socket it cannot create, is an error on standard error and a non-zero exit |
 | `hoard-server openapi` | Prints the API's [OpenAPI document](#openapi-document) |
 
 The log goes to standard error, one line per event, which the app that supervises the
@@ -115,8 +115,9 @@ store; it needs the library's lock and no database.
   any other form (upper case, another length, another prefix) does not parse. The ID is
   what the database, the API and the logs carry.
 - On disk a blob is `blobs/b3/<first two hex digits>/<64 hex digits>`, a read-only file
-  (mode 0400) in folders for this user only. The 256 folders are made when the store
-  opens, so a write never creates one. There is one file per hash.
+  (mode 0400). The 256 folders are made when the store opens, so a write never creates
+  one; the folders it makes are mode 0700, and one that already exists keeps its mode,
+  as the library directory does. There is one file per hash.
 - `BlobStore::open(library)` makes the folders, makes them durable, and empties
   `blobs/tmp/`, where writes are staged: whatever is there is a write that never
   finished, which is safe to say because the library's lock is held. `Server::open`
@@ -125,8 +126,10 @@ store; it needs the library's lock and no database.
   that hashes what is written into a new file in `blobs/tmp/`. `finish()` flushes it,
   makes it read-only and `fsync`s it; then, unless the blob is already stored, renames
   it into place; then `fsync`s the blob's folder. It returns the `BlobId` and the size
-  once the blob would survive a power cut, and not before. Until then nothing is
-  readable under the ID, and a writer dropped unfinished deletes its file. A `finish`
+  once the blob would survive a power cut, and not before. Nothing is readable under the
+  ID until the move into place, and a writer dropped unfinished deletes its file. An
+  error from `finish` does not promise the blob is absent, since the last `fsync` can
+  fail after the move; writing the same bytes again is always safe. A `finish`
   dropped before its flush deletes the file; after that the move into place completes
   even if the future is dropped, so either way a whole blob or none is left.
 - **Two writers of one hash** need no lock. Each has its own staging file. A blob that
@@ -137,7 +140,11 @@ store; it needs the library's lock and no database.
 - **Adopting.** `BlobStore::adopt(path)` hashes a file that is already in the library
   directory (a finished upload, say) and moves it into the store with the same sequence,
   without copying the bytes; the source is gone afterwards, whether or not the blob was
-  already stored. The file must not change while this runs. If the move crosses
+  already stored. The file must be a regular file with one name (a symlink or a file
+  with another hard link is refused as invalid input, since the stored blob would
+  stay reachable through the other name) and must not change while this runs. A
+  failed adopt leaves the file with the mode it had, unless the blob was already
+  moved in before the error. If the move crosses
   filesystems (a `blobs/` that is a mount of its own) the bytes are copied in and the
   source removed.
 - **Reading.** `BlobStore::read(id)` gives `None` for an ID nothing is stored under, or a
@@ -150,7 +157,10 @@ store; it needs the library's lock and no database.
 - **Removing.** `BlobStore::remove(id)` deletes the file and says whether it was there.
   A reader that had the blob open reads it to the end. The store never removes
   anything by itself, and it does not know what refers to a blob.
-- Every operation is async and runs its file work on tokio's blocking threads.
+- Every operation is async and runs its file work on tokio's blocking threads, except
+  creating a writer's staging file and deleting it when the writer is dropped unfinished:
+  one system call each, on the calling thread, so that a dropped future cannot leave a
+  file no writer owns.
 
 ### The seam
 

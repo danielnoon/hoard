@@ -3,6 +3,7 @@
 
 pub mod api;
 pub mod db;
+pub mod jobs;
 pub mod library;
 pub mod local_endpoint;
 
@@ -17,6 +18,7 @@ use std::time::Duration;
 
 use api::AppState;
 use db::{Database, OpenError};
+use jobs::{Jobs, Runner};
 use library::{Identity, Library, LibraryError};
 use local_endpoint::{EndpointError, LocalListener};
 
@@ -40,6 +42,7 @@ pub struct Server {
     // released, so a server that takes the lock next never finds this one's socket still
     // answering or its connections still open.
     listener: LocalListener,
+    jobs: Runner,
     database: Database,
     identity: Identity,
     library: Library,
@@ -55,12 +58,19 @@ impl Server {
             .await
             .expect("opening the database does not panic")
             .map_err(StartError::Database)?;
-        let identity = database.read(library::identity).await.map_err(|source| {
+        let in_database = |source| {
             StartError::Database(OpenError::Sqlite {
                 path: library.database(),
                 source,
             })
-        })?;
+        };
+        let identity = database
+            .read(library::identity)
+            .await
+            .map_err(in_database)?;
+        let jobs = Jobs::recover(database.clone(), jobs::kinds())
+            .await
+            .map_err(in_database)?;
         let socket = match &options.socket {
             Some(socket) => socket.clone(),
             None => library.default_socket(),
@@ -68,6 +78,7 @@ impl Server {
         let listener = LocalListener::bind(&socket).map_err(StartError::Endpoint)?;
         Ok(Server {
             listener,
+            jobs,
             database,
             identity,
             library,
@@ -87,8 +98,9 @@ impl Server {
         self.listener.path()
     }
 
-    /// Answers requests until `shutdown` completes, then gives the requests in progress
-    /// up to [`DRAIN_DEADLINE`] to finish, removes the socket and releases the library.
+    /// Answers requests and works jobs until `shutdown` completes, then gives the
+    /// requests and jobs in progress up to [`DRAIN_DEADLINE`] to finish, removes the
+    /// socket and releases the library.
     pub async fn run(self, shutdown: impl Future<Output = ()> + Send + 'static) -> io::Result<()> {
         self.run_draining_for(shutdown, DRAIN_DEADLINE).await
     }
@@ -101,33 +113,60 @@ impl Server {
     ) -> io::Result<()> {
         let Server {
             listener,
+            jobs,
             database,
             identity: _,
             library,
         } = self;
+        let jobs = jobs.start();
         let router = api::router(AppState {
             database: database.clone(),
         });
-        let (stopping, stopped) = tokio::sync::oneshot::channel();
-        let serve = axum::serve(listener, router).with_graceful_shutdown(async move {
-            shutdown.await;
-            let _ = stopping.send(());
-        });
-        let gave_up = async move {
-            // An error means the server finished without being told to stop; then only
-            // `serve` can end the wait.
-            if stopped.await.is_err() {
-                std::future::pending::<()>().await;
+        let (stopping, stopped) = tokio::sync::watch::channel(false);
+        let stopping = std::sync::Arc::new(stopping);
+        let serve = axum::serve(listener, router).with_graceful_shutdown({
+            let stopping = stopping.clone();
+            async move {
+                shutdown.await;
+                stopping.send_replace(true);
             }
-            tokio::time::sleep(deadline).await;
+        });
+        // The jobs stop alongside the requests, with the same deadline.
+        let jobs_stopped = tokio::spawn({
+            let mut stopped = stopped.clone();
+            async move {
+                let _ = stopped.wait_for(|stopping| *stopping).await;
+                jobs.stop(deadline).await
+            }
+        });
+        let gave_up = {
+            let mut stopped = stopped;
+            async move {
+                let _ = stopped.wait_for(|stopping| *stopping).await;
+                tokio::time::sleep(deadline).await;
+            }
         };
-        tokio::select! {
-            served = serve => served?,
-            () = gave_up => tracing::warn!(
-                "requests still in progress {}s after stopping were dropped",
-                deadline.as_secs_f32()
-            ),
+        let served = tokio::select! {
+            served = serve => served,
+            () = gave_up => {
+                tracing::warn!(
+                    "requests still in progress {}s after stopping were dropped",
+                    deadline.as_secs_f32()
+                );
+                Ok(())
+            }
+        };
+        // Also when serving failed without being told to stop.
+        stopping.send_replace(true);
+        match jobs_stopped.await {
+            Ok(Ok(())) => {}
+            // They are queued again at the next start.
+            Ok(Err(error)) => {
+                tracing::error!("the jobs cut off by stopping could not be queued again: {error}")
+            }
+            Err(error) => std::panic::resume_unwind(error.into_panic()),
         }
+        served?;
         // `serve`, and with it the socket, is gone by here. Requests dropped at the
         // deadline may still hold the router, and the database with it, so it is closed
         // for every handle before the lock goes.

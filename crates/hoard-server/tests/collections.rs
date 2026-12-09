@@ -571,10 +571,7 @@ async fn a_collections_grid_is_in_its_own_order_or_by_when_added_with_a_snapshot
     );
     assert_eq!(body["until"], positions[2]);
     assert_eq!(grid(&server, c, "?sort=collection").await, ["c", "a", "e"]);
-    assert_eq!(
-        grid(&server, c, "?sort=added:desc").await,
-        ["e", "c", "a"]
-    );
+    assert_eq!(grid(&server, c, "?sort=added:desc").await, ["e", "c", "a"]);
     assert_eq!(
         grid(&server, c, "?sort=added:asc&limit=1&offset=1").await,
         ["c"]

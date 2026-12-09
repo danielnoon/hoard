@@ -176,7 +176,10 @@ fn scope_condition(
 
 /// `sort` resolved as a search offers it: any field sort or random, a key the library
 /// has. The reason when it is not.
-pub fn resolve_sort(connection: &Connection, sort: &Sort) -> rusqlite::Result<Result<Resolved, String>> {
+pub fn resolve_sort(
+    connection: &Connection,
+    sort: &Sort,
+) -> rusqlite::Result<Result<Resolved, String>> {
     if matches!(sort, Sort::Collection | Sort::Trashed { .. }) {
         return Ok(Err(format!("a search does not offer `{sort}`")));
     }
@@ -191,8 +194,7 @@ fn default_sort(connection: &Connection, saved: Option<&str>) -> rusqlite::Resul
     {
         return Ok(resolved);
     }
-    Ok(order::resolve(connection, &Sort::added_newest())?
-        .expect("`added` is a built-in key"))
+    Ok(order::resolve(connection, &Sort::added_newest())?.expect("`added` is a built-in key"))
 }
 
 /// A range of the query's matches in the scope, as `actor` sees them, in the sort asked

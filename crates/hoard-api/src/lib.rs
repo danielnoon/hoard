@@ -192,21 +192,20 @@ impl FromStr for Sort {
         let sort = match text.split_once(':') {
             None if text.eq_ignore_ascii_case("collection") => Some(Sort::Collection),
             None => None,
-            Some((key, seed)) if key.eq_ignore_ascii_case("random") => {
-                (!seed.is_empty() && seed.bytes().all(|b| b.is_ascii_digit()))
-                    .then(|| seed.parse().ok())
-                    .flatten()
-                    .map(|seed| Sort::Random { seed })
-            }
+            Some((key, seed)) if key.eq_ignore_ascii_case("random") => (!seed.is_empty()
+                && seed.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| seed.parse().ok())
+            .flatten()
+            .map(|seed| Sort::Random { seed }),
             Some((key, word)) if key.eq_ignore_ascii_case("trashed") => {
                 descending(word).map(|descending| Sort::Trashed { descending })
             }
-            Some((key, word)) if !key.is_empty() => descending(word).map(|descending| {
-                Sort::Field {
+            Some((key, word)) if !key.is_empty() => {
+                descending(word).map(|descending| Sort::Field {
                     key: key.to_owned(),
                     descending,
-                }
-            }),
+                })
+            }
             Some(_) => None,
         };
         sort.ok_or_else(|| {

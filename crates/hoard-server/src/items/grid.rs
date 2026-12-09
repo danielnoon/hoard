@@ -207,7 +207,9 @@ pub fn grid(
     let default_sort = place.default_sort();
     let sort = request.sort.as_ref().unwrap_or(&default_sort);
     if !place.offers(sort) {
-        return Err(Error::Invalid(format!("this place does not offer `{sort}`")));
+        return Err(Error::Invalid(format!(
+            "this place does not offer `{sort}`"
+        )));
     }
     if request.limit == 0 || request.limit > MAX_LIMIT {
         return Err(Error::Invalid(format!("limit is from 1 to {MAX_LIMIT}")));
@@ -405,19 +407,9 @@ mod tests {
         update(&db, c, "trashed_at = 40");
         let all = grid(&db, &ask(Place::All, "added:desc", 0, 10, None), SEES).unwrap();
         assert_eq!((titles(&all), all.total), (vec!["b", "a"], 2));
-        let inbox = grid(
-            &db,
-            &ask(Place::Inbox, "added:desc", 0, 10, None),
-            SEES,
-        )
-        .unwrap();
+        let inbox = grid(&db, &ask(Place::Inbox, "added:desc", 0, 10, None), SEES).unwrap();
         assert_eq!((titles(&inbox), inbox.total), (vec!["a"], 1));
-        let trash = grid(
-            &db,
-            &ask(Place::Trash, "trashed:desc", 0, 10, None),
-            SEES,
-        )
-        .unwrap();
+        let trash = grid(&db, &ask(Place::Trash, "trashed:desc", 0, 10, None), SEES).unwrap();
         assert_eq!((titles(&trash), trash.total), (vec!["c"], 1));
         assert_eq!(trash.items[0].sort_value, int(40));
         assert_eq!(all.items[1].id, a);
@@ -500,12 +492,7 @@ mod tests {
         let first = grid(&db, &ask(Place::All, "added:desc", 0, 1, None), SEES).unwrap();
         assert_eq!((first.until, first.total), (Some(20), 2));
         add(&mut db, "c", 30);
-        let later = grid(
-            &db,
-            &ask(Place::All, "added:desc", 1, 1, first.until),
-            SEES,
-        )
-        .unwrap();
+        let later = grid(&db, &ask(Place::All, "added:desc", 1, 1, first.until), SEES).unwrap();
         assert_eq!(
             (titles(&later), later.total, later.until),
             (vec!["a"], 2, Some(20))
@@ -513,19 +500,9 @@ mod tests {
         let reload = grid(&db, &ask(Place::All, "added:desc", 0, 5, None), SEES).unwrap();
         assert_eq!((reload.total, reload.until), (3, Some(30)));
         // An empty place has no snapshot, and one that is sent is kept.
-        let empty = grid(
-            &db,
-            &ask(Place::Trash, "trashed:desc", 0, 5, None),
-            SEES,
-        )
-        .unwrap();
+        let empty = grid(&db, &ask(Place::Trash, "trashed:desc", 0, 5, None), SEES).unwrap();
         assert_eq!((empty.total, empty.until), (0, None));
-        let kept = grid(
-            &db,
-            &ask(Place::Trash, "trashed:desc", 0, 5, Some(7)),
-            SEES,
-        )
-        .unwrap();
+        let kept = grid(&db, &ask(Place::Trash, "trashed:desc", 0, 5, Some(7)), SEES).unwrap();
         assert_eq!(kept.until, Some(7));
     }
 
@@ -535,12 +512,7 @@ mod tests {
         let a = add(&mut db, "a", 10);
         let b = add(&mut db, "b", 20);
         update(&db, a, "trashed_at = 100");
-        let first = grid(
-            &db,
-            &ask(Place::Trash, "trashed:desc", 0, 5, None),
-            SEES,
-        )
-        .unwrap();
+        let first = grid(&db, &ask(Place::Trash, "trashed:desc", 0, 5, None), SEES).unwrap();
         assert_eq!(first.until, Some(100));
         // b is trashed after the snapshot, though it was added long before.
         update(&db, b, "trashed_at = 200");
@@ -559,10 +531,7 @@ mod tests {
         add(&mut db, "a", 10);
         let hidden = add(&mut db, "b", 20);
         update(&db, hidden, "sensitive = 1");
-        for (place, sort) in [
-            (Place::All, "added:desc"),
-            (Place::Inbox, "added:desc"),
-        ] {
+        for (place, sort) in [(Place::All, "added:desc"), (Place::Inbox, "added:desc")] {
             let blind = grid(&db, &ask(place, sort, 0, 5, None), BLIND).unwrap();
             assert_eq!(
                 (titles(&blind), blind.total, blind.until),
@@ -575,19 +544,9 @@ mod tests {
             );
         }
         update(&db, hidden, "trashed_at = 50");
-        let blind = grid(
-            &db,
-            &ask(Place::Trash, "trashed:desc", 0, 5, None),
-            BLIND,
-        )
-        .unwrap();
+        let blind = grid(&db, &ask(Place::Trash, "trashed:desc", 0, 5, None), BLIND).unwrap();
         assert_eq!((blind.total, blind.until), (0, None));
-        let seeing = grid(
-            &db,
-            &ask(Place::Trash, "trashed:desc", 0, 5, None),
-            SEES,
-        )
-        .unwrap();
+        let seeing = grid(&db, &ask(Place::Trash, "trashed:desc", 0, 5, None), SEES).unwrap();
         assert_eq!((seeing.total, seeing.until), (1, Some(50)));
     }
 
@@ -607,22 +566,13 @@ mod tests {
                 "{bad:?}"
             );
         }
-        assert!(
-            grid(
-                &db,
-                &ask(Place::All, "added:desc", 0, 500, None),
-                SEES
-            )
-            .is_ok()
-        );
+        assert!(grid(&db, &ask(Place::All, "added:desc", 0, 500, None), SEES).is_ok());
     }
 
     /// The statements of a grid of `place` in `sort` as `sees` sees it, the snapshot's,
     /// the count's and the range's, each with its plan.
     fn plans(db: &Connection, place: Place, sort: &str, sees: bool) -> Vec<(String, Vec<String>)> {
-        let resolved = order::resolve(db, &sort.parse().unwrap())
-            .unwrap()
-            .unwrap();
+        let resolved = order::resolve(db, &sort.parse().unwrap()).unwrap().unwrap();
         let mut parameters = Vec::new();
         let place_parameter = place
             .bound_id()
@@ -665,7 +615,11 @@ mod tests {
         let db = new_database();
         let mut checked = 0;
         for (place, sorts, index) in [
-            (Place::All, ["added:desc", "added:asc"], "items_all_by_added"),
+            (
+                Place::All,
+                ["added:desc", "added:asc"],
+                "items_all_by_added",
+            ),
             (
                 Place::Inbox,
                 ["added:desc", "added:asc"],
@@ -707,7 +661,8 @@ mod tests {
                 "{sql}\n{plan:?}"
             );
             assert!(
-                plan.iter().any(|line| line.contains("items_trash_by_trashed")),
+                plan.iter()
+                    .any(|line| line.contains("items_trash_by_trashed")),
                 "{sql}\n{plan:?}"
             );
         }

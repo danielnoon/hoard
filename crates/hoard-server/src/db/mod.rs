@@ -307,7 +307,9 @@ pub(crate) fn add_functions(connection: &Connection) -> Result<(), Error> {
             .map(|text| crate::names::fold(&text)))
     })?;
     connection.create_scalar_function("hoard_sort_key", 1, flags, |context| {
-        Ok(context.get::<Option<String>>(0)?.map(|text| sort_key(&text)))
+        Ok(context
+            .get::<Option<String>>(0)?
+            .map(|text| sort_key(&text)))
     })?;
     connection.create_scalar_function("hoard_shuffle", 2, flags, |context| {
         Ok(shuffle(context.get(0)?, &context.get::<Vec<u8>>(1)?))

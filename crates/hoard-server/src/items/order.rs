@@ -39,11 +39,7 @@ pub struct Resolved {
 
 #[derive(Clone, Copy, Debug)]
 enum By {
-    Value {
-        of: Of,
-        how: How,
-        descending: bool,
-    },
+    Value { of: Of, how: How, descending: bool },
     Random(u32),
     Collection,
     Trashed(bool),
@@ -159,10 +155,7 @@ impl Resolved {
             By::Trashed(descending) => Ordering {
                 join: String::new(),
                 value: "items.trashed_at".into(),
-                order_by: format!(
-                    "items.trashed_at {0}, items.id {0}",
-                    direction(descending)
-                ),
+                order_by: format!("items.trashed_at {0}, items.id {0}", direction(descending)),
                 boolean: false,
             },
             By::Random(seed) => Ordering {
@@ -194,7 +187,8 @@ impl Resolved {
                     How::Plain | How::YesNo => (value.clone(), value),
                     How::Text => (value.clone(), format!("hoard_sort_key({value})")),
                     How::User => {
-                        let name = format!("(SELECT users.name FROM users WHERE users.id = {value})");
+                        let name =
+                            format!("(SELECT users.name FROM users WHERE users.id = {value})");
                         (name.clone(), format!("hoard_sort_key({name})"))
                     }
                     How::Choice => {
@@ -253,12 +247,14 @@ pub fn sort_key(text: &str) -> Vec<u8> {
     while let Some(start) = rest.find(|c: char| c.is_ascii_digit()) {
         key.extend_from_slice(&rest.as_bytes()[..start]);
         let run = &rest[start..];
-        let end = run
-            .find(|c: char| !c.is_ascii_digit())
-            .unwrap_or(run.len());
+        let end = run.find(|c: char| !c.is_ascii_digit()).unwrap_or(run.len());
         let digits = run[..end].trim_start_matches('0');
         key.push(b'0');
-        key.extend_from_slice(&u32::try_from(digits.len()).unwrap_or(u32::MAX).to_be_bytes());
+        key.extend_from_slice(
+            &u32::try_from(digits.len())
+                .unwrap_or(u32::MAX)
+                .to_be_bytes(),
+        );
         key.extend_from_slice(digits.as_bytes());
         rest = &run[end..];
     }
@@ -300,7 +296,10 @@ mod tests {
         assert_eq!(sort_key("Apple"), sort_key("apple"));
         assert_eq!(sort_key("ΟΔΟΣ"), sort_key("οδος"));
         assert_eq!(sorted(&["b", "B", "a", "C"])[..2], ["a", "b"]);
-        assert_eq!(sorted(&["Banana", "apple", "cherry"]), ["apple", "Banana", "cherry"]);
+        assert_eq!(
+            sorted(&["Banana", "apple", "cherry"]),
+            ["apple", "Banana", "cherry"]
+        );
     }
 
     #[test]
@@ -324,7 +323,10 @@ mod tests {
     #[test]
     fn a_digit_run_sorts_among_other_characters_as_a_digit_does() {
         // '0' (0x30) is after ' ', '-' and '.', and before letters.
-        assert_eq!(sorted(&["a b", "a1", "ab", "a-"]), ["a b", "a-", "a1", "ab"]);
+        assert_eq!(
+            sorted(&["a b", "a1", "ab", "a-"]),
+            ["a b", "a-", "a1", "ab"]
+        );
     }
 
     #[test]

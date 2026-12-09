@@ -509,9 +509,7 @@ async fn a_query_that_is_not_valid_is_refused() {
         assert_error(&reply, 400, "invalid_request");
     }
     assert_error(
-        &server
-            .get("/api/places/trash/items?sort=collection")
-            .await,
+        &server.get("/api/places/trash/items?sort=collection").await,
         400,
         "invalid_request",
     );

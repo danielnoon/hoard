@@ -1,4 +1,4 @@
-# 0034: Item IDs are version-7 UUIDs
+# 0037: Item IDs are version-7 UUIDs
 
 - Date: 2026-12-09
 - Status: Accepted

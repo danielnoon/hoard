@@ -588,6 +588,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "rusqlite",
+ "rustix",
  "serde",
  "serde_json",
  "tokio",

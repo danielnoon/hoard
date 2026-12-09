@@ -1,7 +1,7 @@
 //! The grids of All, the Inbox and the Trash: a place's items fetched by position, with
 //! the place's total, held still by a snapshot (docs/design/server.md, "HTTP API").
 //!
-//! Each query is served by one of the partial indexes of migration 0005, which the tests
+//! Each query is served by one of the partial indexes of migration 0007, which the tests
 //! check with `EXPLAIN QUERY PLAN`.
 
 use hoard_api::{GridItem, GridRange, ItemId, Kind, Order};

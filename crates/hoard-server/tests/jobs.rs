@@ -29,6 +29,8 @@ async fn opening_a_library_recovers_its_jobs() {
     let server = Server::open(&ServeOptions {
         library: library.clone(),
         socket: None,
+        local_only: true,
+        port: 0,
     })
     .await
     .unwrap();

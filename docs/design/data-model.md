@@ -28,7 +28,7 @@ Item
 - Items have a server-assigned, time-ordered ID: a version-7 UUID, whose first 48
   bits are the millisecond the item was made and the rest random, so items made in one
   millisecond have no order between them (owner's choice, 2026-12-09,
-  [decision 0034](../decisions/0034-item-ids-are-uuidv7.md)). Identity never depends on
+  [decision 0037](../decisions/0037-item-ids-are-uuidv7.md)). Identity never depends on
   content, because an item's files can change.
 
 The structure drawn above, pages holding versions, is the one the owner confirmed on

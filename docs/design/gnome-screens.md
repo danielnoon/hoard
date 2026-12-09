@@ -836,8 +836,9 @@ the menu item; the owner of the bundled library is one ([auth.md](auth.md)).
 - **On** (2): the server opens its network listener. A row in the `property` style
   under the switch gives the **Address** (3), with a flat `edit-copy-symbolic` button,
   tooltip "Copy", and the toast "Address copied to clipboard". There is one such row
-  for each address the `pairing` slice decides to offer. Until the listener is open
-  the row holds an `AdwSpinner` in the address's place.
+  for each address the server reports, Tailscale's first
+  ([server.md](server.md#listening)). Until the listener is open the row holds an
+  `AdwSpinner` in the address's place.
 - Turning it off closes the listener at once, without asking. Paired devices stay
   paired and work again when it is back on.
 - **If the listener cannot be opened** (7) the switch returns to off and a row under
@@ -977,7 +978,7 @@ Beyond [interaction.md](interaction.md#what-each-screen-needs-from-the-core):
 | `vm-shell` | A command that makes a regular collection, given a name and the collection it goes inside or none, and answers with the new collection or the reason it was refused. Whether the role can make one |
 | `vm-upload-queue` | Takes files and folders gathered in any mix. Keeps nothing on disk: no upload is resumed after the app was quit. Says how many files a batch has before they are read, where it can, for "Adding 7 of 12", and an estimate of the time left once it has one |
 | `vm-upload-queue`, `ingest-commit`, `tags` | An add can name a tag that does not exist yet, which is made when the add is committed |
-| `vm-libraries`, `pairing` | When the listener cannot be opened, the reason in a form the app can put into words. For an add-a-device code: when it runs out, and the name of the device that used it |
+| `vm-libraries`, `sharing`, `pairing` | When the listener cannot be opened, the reason in a form the app can put into words. For an add-a-device code: when it runs out, and the name of the device that used it |
 | `vm-item` | Whether an item is an animated image, for its badge; for a file the viewer cannot show, its type's name |
 | The GNOME app | The server's last lines of output and both versions, for Copy Details |
 

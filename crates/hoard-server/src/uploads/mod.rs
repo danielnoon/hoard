@@ -1,0 +1,615 @@
+//! The upload store: the only code that knows an upload is a file in the library's
+//! `uploads/` directory (docs/design/server.md).
+//!
+//! An upload's offset is its file's length, so that a crash cannot make a row and its
+//! file disagree. At most one request writes an upload at a time: a newer one stops the
+//! one running and takes over from what it had written ([`Uploads::claim`]).
+
+pub mod rows;
+
+use std::collections::HashMap;
+use std::fmt;
+use std::fs::{self, DirBuilder, OpenOptions};
+use std::io;
+use std::os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use http_body_util::BodyExt;
+use hyper::body::{Body, Bytes};
+use tokio::sync::watch;
+
+use crate::db::Database;
+
+/// The directory inside the library that holds the uploads.
+pub const DIRECTORY: &str = "uploads";
+
+/// An upload's ID: 32 random lowercase hex characters. It is also the file's name, so
+/// nothing but this form ever reaches a path.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct UploadId(String);
+
+impl UploadId {
+    /// A new ID from the operating system's random-number generator.
+    pub fn generate() -> Result<UploadId, getrandom::Error> {
+        let mut bytes = [0u8; 16];
+        getrandom::fill(&mut bytes)?;
+        Ok(UploadId(
+            bytes.iter().map(|byte| format!("{byte:02x}")).collect(),
+        ))
+    }
+
+    /// Reads an ID's written form; anything but 32 lowercase hex characters is none.
+    pub fn parse(text: &str) -> Option<UploadId> {
+        let valid = text.len() == 32
+            && text
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+        valid.then(|| UploadId(text.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for UploadId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// What the store and the sweep can fail with.
+#[derive(Debug)]
+pub enum Error {
+    Io(io::Error),
+    Database(rusqlite::Error),
+}
+
+impl From<io::Error> for Error {
+    fn from(error: io::Error) -> Self {
+        Error::Io(error)
+    }
+}
+
+impl From<rusqlite::Error> for Error {
+    fn from(error: rusqlite::Error) -> Self {
+        Error::Database(error)
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::Io(error) => error.fmt(f),
+            Error::Database(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// What an [`Uploads::append`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Appended {
+    /// The upload's offset now.
+    pub offset: u64,
+    /// Whether the body had more bytes than the upload had room for. Those were not kept.
+    pub overflowed: bool,
+}
+
+/// The uploads' files. Cheap to clone.
+#[derive(Clone, Debug)]
+pub struct Uploads {
+    inner: Arc<Inner>,
+}
+
+#[derive(Debug)]
+struct Inner {
+    directory: PathBuf,
+    running: Mutex<HashMap<UploadId, Running>>,
+}
+
+/// The request writing an upload now.
+#[derive(Debug)]
+struct Running {
+    stop: watch::Sender<bool>,
+    /// Set when the upload is being deleted, which is why the request is stopped.
+    deleted: Arc<AtomicBool>,
+    /// Closed, with no value ever sent, when the request has ended.
+    ended: watch::Receiver<()>,
+}
+
+/// The right to write one upload: held by the request that is writing it. Dropping it
+/// lets the next request in.
+#[derive(Debug)]
+pub struct Claim {
+    uploads: Uploads,
+    id: UploadId,
+    stop: watch::Receiver<bool>,
+    deleted: Arc<AtomicBool>,
+    _ended: watch::Sender<()>,
+}
+
+impl Claim {
+    /// Becomes true when a newer request has asked this one to stop.
+    pub fn stop(&self) -> watch::Receiver<bool> {
+        self.stop.clone()
+    }
+}
+
+impl Claim {
+    /// Whether a request to delete the upload stopped this one.
+    pub fn was_deleted(&self) -> bool {
+        self.deleted.load(Ordering::SeqCst)
+    }
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        // Out of the map first; the field `_ended` drops after this, waking whoever waits.
+        self.uploads.running().remove(&self.id);
+    }
+}
+
+impl Uploads {
+    /// Opens the store in the library directory `library`, making `uploads/` (readable
+    /// by this user only) if it is missing.
+    pub fn open(library: &Path) -> io::Result<Uploads> {
+        let directory = library.join(DIRECTORY);
+        DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&directory)?;
+        Ok(Uploads {
+            inner: Arc::new(Inner {
+                directory,
+                running: Mutex::new(HashMap::new()),
+            }),
+        })
+    }
+
+    fn running(&self) -> std::sync::MutexGuard<'_, HashMap<UploadId, Running>> {
+        self.inner
+            .running
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Where an upload's bytes are, for the commit that adopts them into the blob store.
+    pub fn path(&self, id: &UploadId) -> PathBuf {
+        self.inner.directory.join(id.as_str())
+    }
+
+    /// The bytes the library's disk has room for.
+    pub fn free_space(&self) -> io::Result<u64> {
+        let stat = rustix::fs::statvfs(&self.inner.directory)?;
+        Ok(stat.f_bavail.saturating_mul(stat.f_frsize))
+    }
+
+    /// Makes the empty file of a new upload. Blocks briefly.
+    pub fn create(&self, id: &UploadId) -> io::Result<()> {
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(self.path(id))
+            .map(drop)
+    }
+
+    /// How many bytes the upload holds: its offset.
+    pub fn offset(&self, id: &UploadId) -> io::Result<u64> {
+        fs::metadata(self.path(id)).map(|metadata| metadata.len())
+    }
+
+    /// Deletes an upload's file. One already gone is not an error. Blocks briefly.
+    pub fn remove(&self, id: &UploadId) -> io::Result<()> {
+        match fs::remove_file(self.path(id)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
+
+    /// Takes the right to write `id`. A request that holds it is told to stop, and this
+    /// waits until it has ended, so that what the next read of [`Uploads::offset`] says
+    /// is final.
+    pub async fn claim(&self, id: &UploadId) -> Claim {
+        self.claim_for(id, false).await
+    }
+
+    /// Takes the right to write `id` in order to delete it: the same as [`Uploads::claim`],
+    /// and the request it stops is told ([`Claim::was_deleted`]).
+    pub async fn claim_to_delete(&self, id: &UploadId) -> Claim {
+        self.claim_for(id, true).await
+    }
+
+    /// Whether a request is writing `id` now. An upload being written is not expired.
+    pub fn is_claimed(&self, id: &UploadId) -> bool {
+        self.running().contains_key(id)
+    }
+
+    async fn claim_for(&self, id: &UploadId, deleting: bool) -> Claim {
+        loop {
+            let mut ended = {
+                let mut running = self.running();
+                match running.get(id) {
+                    Some(earlier) => {
+                        if deleting {
+                            earlier.deleted.store(true, Ordering::SeqCst);
+                        }
+                        earlier.stop.send_replace(true);
+                        earlier.ended.clone()
+                    }
+                    None => {
+                        let (stop, stopped) = watch::channel(false);
+                        let (ended_by, ended) = watch::channel(());
+                        let deleted = Arc::new(AtomicBool::new(false));
+                        running.insert(
+                            id.clone(),
+                            Running {
+                                stop,
+                                deleted: deleted.clone(),
+                                ended,
+                            },
+                        );
+                        return Claim {
+                            uploads: self.clone(),
+                            id: id.clone(),
+                            stop: stopped,
+                            deleted,
+                            _ended: ended_by,
+                        };
+                    }
+                }
+            };
+            // Nothing is ever sent: this returns when the sender is dropped.
+            while ended.changed().await.is_ok() {}
+        }
+    }
+
+    /// Writes `body`'s bytes into the upload from offset `from`, until the body ends, `stop`
+    /// becomes true, or the upload's `length` is reached and the body goes on. Then the
+    /// file is synced, so that the offset it reports is on disk.
+    ///
+    /// A body that ends early, as when the connection drops, keeps what arrived. Bytes
+    /// past `length` are not kept ([`Appended::overflowed`]). The caller holds the
+    /// upload's [`Claim`] and has checked that `from` is its offset.
+    pub async fn append<B>(
+        &self,
+        id: &UploadId,
+        from: u64,
+        length: u64,
+        mut body: B,
+        mut stop: watch::Receiver<bool>,
+    ) -> io::Result<Appended>
+    where
+        B: Body<Data = Bytes> + Unpin,
+    {
+        let path = self.path(id);
+        let file = Arc::new(blocking(move || OpenOptions::new().write(true).open(path)).await?);
+        let mut offset = from;
+        let mut overflowed = false;
+        let written: io::Result<()> = loop {
+            let frame = tokio::select! {
+                biased;
+                () = stopped(&mut stop) => break Ok(()),
+                frame = body.frame() => frame,
+            };
+            // The body's end, or the connection breaking: keep what has come.
+            let Some(Ok(frame)) = frame else { break Ok(()) };
+            let Ok(data) = frame.into_data() else {
+                continue;
+            };
+            if data.is_empty() {
+                continue;
+            }
+            let room = length - offset;
+            let take = usize::try_from(room).map_or(data.len(), |room| room.min(data.len()));
+            if take < data.len() {
+                overflowed = true;
+            }
+            if take > 0 {
+                let file = file.clone();
+                let at = offset;
+                if let Err(error) = blocking(move || file.write_all_at(&data[..take], at)).await {
+                    break Err(error);
+                }
+                offset += take as u64;
+            }
+            if overflowed {
+                break Ok(());
+            }
+        };
+        let synced = blocking(move || file.sync_data()).await;
+        written?;
+        synced?;
+        Ok(Appended { offset, overflowed })
+    }
+
+    /// Deletes the uploads whose time is `now` or past, rows and files, and any file in
+    /// `uploads/` that no row names, as one left by an upload whose row was never written.
+    /// Runs as one write, so that an upload being made is never mistaken for one without
+    /// a row.
+    pub async fn sweep(&self, database: &Database, now: i64) -> Result<(), Error> {
+        let uploads = self.clone();
+        database
+            .write(move |tx| {
+                for id in rows::expired(tx, now)? {
+                    // One being written is live, whatever its row says.
+                    if !uploads.is_claimed(&id) {
+                        rows::delete_any(tx, &id)?;
+                        uploads.remove(&id)?;
+                    }
+                }
+                for entry in fs::read_dir(&uploads.inner.directory)? {
+                    let entry = entry?;
+                    let named = entry
+                        .file_name()
+                        .to_str()
+                        .and_then(UploadId::parse)
+                        .is_some_and(|id| rows::exists(tx, &id).unwrap_or(true));
+                    if !named {
+                        let path = entry.path();
+                        if let Err(error) = fs::remove_file(&path) {
+                            tracing::warn!("could not delete {}: {error}", path.display());
+                        }
+                    }
+                }
+                Ok::<_, Error>(())
+            })
+            .await
+    }
+}
+
+/// Completes when `stop` is true.
+async fn stopped(stop: &mut watch::Receiver<bool>) {
+    if stop.wait_for(|stop| *stop).await.is_err() {
+        // Its sender is gone: nobody will ask this to stop.
+        std::future::pending::<()>().await;
+    }
+}
+
+/// Runs file work on tokio's blocking threads.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> io::Result<T> + Send + 'static,
+) -> io::Result<T> {
+    match tokio::task::spawn_blocking(work).await {
+        Ok(result) => result,
+        Err(error) => Err(io::Error::other(error)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+
+    use hyper::body::Frame;
+    use tokio::sync::mpsc;
+
+    use super::*;
+    use crate::scratch::Scratch;
+
+    /// A body whose chunks the test sends one at a time; it ends when the sender drops.
+    struct Chunks(mpsc::Receiver<Bytes>);
+
+    impl Body for Chunks {
+        type Data = Bytes;
+        type Error = io::Error;
+
+        fn poll_frame(
+            mut self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+        ) -> Poll<Option<Result<Frame<Bytes>, io::Error>>> {
+            self.0
+                .poll_recv(cx)
+                .map(|chunk| chunk.map(|chunk| Ok(Frame::data(chunk))))
+        }
+    }
+
+    fn chunks() -> (mpsc::Sender<Bytes>, Chunks) {
+        let (sender, receiver) = mpsc::channel(8);
+        (sender, Chunks(receiver))
+    }
+
+    fn store() -> (Scratch, Uploads, UploadId) {
+        let scratch = Scratch::new();
+        let uploads = Uploads::open(scratch.path()).unwrap();
+        let id = UploadId::generate().unwrap();
+        uploads.create(&id).unwrap();
+        (scratch, uploads, id)
+    }
+
+    #[test]
+    fn an_id_is_32_lowercase_hex_characters() {
+        let id = UploadId::generate().unwrap();
+        assert_eq!(UploadId::parse(id.as_str()), Some(id));
+        for bad in [
+            "",
+            "abc",
+            &"A".repeat(32),
+            &"g".repeat(32),
+            &"a".repeat(33),
+            "../etc/passwd",
+        ] {
+            assert_eq!(UploadId::parse(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn opening_makes_the_directory_for_this_user_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let scratch = Scratch::new();
+        Uploads::open(scratch.path()).unwrap();
+        let mode = fs::metadata(scratch.path().join("uploads"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o700);
+    }
+
+    #[test]
+    fn free_space_is_what_the_disk_has() {
+        let (_scratch, uploads, _) = store();
+        assert!(uploads.free_space().unwrap() > 0);
+    }
+
+    #[tokio::test]
+    async fn append_writes_the_chunks_from_the_offset_and_syncs() {
+        let (_scratch, uploads, id) = store();
+        let (sender, body) = chunks();
+        let (_stop, stopped) = watch::channel(false);
+        sender.send(Bytes::from_static(b"hello ")).await.unwrap();
+        sender.send(Bytes::from_static(b"world")).await.unwrap();
+        drop(sender);
+        let done = uploads.append(&id, 0, 20, body, stopped).await.unwrap();
+        assert_eq!(
+            done,
+            Appended {
+                offset: 11,
+                overflowed: false
+            }
+        );
+        assert_eq!(fs::read(uploads.path(&id)).unwrap(), b"hello world");
+        assert_eq!(uploads.offset(&id).unwrap(), 11);
+        // A second request goes on from there.
+        let (sender, body) = chunks();
+        let (_stop, stopped) = watch::channel(false);
+        sender.send(Bytes::from_static(b"!")).await.unwrap();
+        drop(sender);
+        let done = uploads.append(&id, 11, 20, body, stopped).await.unwrap();
+        assert_eq!(done.offset, 12);
+        assert_eq!(fs::read(uploads.path(&id)).unwrap(), b"hello world!");
+    }
+
+    #[tokio::test]
+    async fn append_keeps_nothing_past_the_length() {
+        let (_scratch, uploads, id) = store();
+        let (sender, body) = chunks();
+        let (_stop, stopped) = watch::channel(false);
+        sender.send(Bytes::from_static(b"abcdefgh")).await.unwrap();
+        drop(sender);
+        let done = uploads.append(&id, 0, 5, body, stopped).await.unwrap();
+        assert_eq!(
+            done,
+            Appended {
+                offset: 5,
+                overflowed: true
+            }
+        );
+        assert_eq!(fs::read(uploads.path(&id)).unwrap(), b"abcde");
+    }
+
+    #[tokio::test]
+    async fn append_to_exactly_the_length_is_not_an_overflow() {
+        let (_scratch, uploads, id) = store();
+        let (sender, body) = chunks();
+        let (_stop, stopped) = watch::channel(false);
+        sender.send(Bytes::from_static(b"abcde")).await.unwrap();
+        drop(sender);
+        let done = uploads.append(&id, 0, 5, body, stopped).await.unwrap();
+        assert_eq!(
+            done,
+            Appended {
+                offset: 5,
+                overflowed: false
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn append_stops_when_told_and_keeps_what_came() {
+        let (_scratch, uploads, id) = store();
+        let (sender, body) = chunks();
+        let (stop, stopped) = watch::channel(false);
+        sender.send(Bytes::from_static(b"abc")).await.unwrap();
+        let running = tokio::spawn({
+            let (uploads, id) = (uploads.clone(), id.clone());
+            async move { uploads.append(&id, 0, 100, body, stopped).await }
+        });
+        while uploads.offset(&id).unwrap() < 3 {
+            tokio::task::yield_now().await;
+        }
+        stop.send_replace(true);
+        // The sender is still open: only the stop ends it.
+        let done = running.await.unwrap().unwrap();
+        assert_eq!(
+            done,
+            Appended {
+                offset: 3,
+                overflowed: false
+            }
+        );
+        drop(sender);
+    }
+
+    #[tokio::test]
+    async fn a_claim_stops_the_earlier_one_and_waits_for_it() {
+        let (_scratch, uploads, id) = store();
+        let first = uploads.claim(&id).await;
+        let mut stop = first.stop();
+        let second = tokio::spawn({
+            let (uploads, id) = (uploads.clone(), id.clone());
+            async move { uploads.claim(&id).await }
+        });
+        stop.wait_for(|stop| *stop).await.unwrap();
+        // It has been told, but cannot have the upload before the first lets go.
+        tokio::task::yield_now().await;
+        assert!(!second.is_finished());
+        drop(first);
+        let second = second.await.unwrap();
+        assert!(!*second.stop().borrow());
+    }
+
+    #[tokio::test]
+    async fn a_sweep_deletes_the_expired_and_the_files_no_row_names() {
+        use crate::db::Database;
+        let scratch = Scratch::new();
+        let database = Database::open(&scratch.path().join("hoard.db")).unwrap();
+        let uploads = Uploads::open(scratch.path()).unwrap();
+        let (old, fresh) = (UploadId::generate().unwrap(), UploadId::generate().unwrap());
+        let orphan = UploadId::generate().unwrap();
+        for id in [&old, &fresh, &orphan] {
+            uploads.create(id).unwrap();
+        }
+        let user = database
+            .read(|connection| {
+                connection.query_row("SELECT id FROM users LIMIT 1", [], |row| {
+                    row.get::<_, i64>(0)
+                })
+            })
+            .await
+            .unwrap();
+        database
+            .write({
+                let (old, fresh) = (old.clone(), fresh.clone());
+                move |tx| {
+                    rows::insert(tx, &old, user, 0, "", 1_000)?;
+                    rows::insert(tx, &fresh, user, 0, "", 1_000_000_000)?;
+                    Ok::<_, rusqlite::Error>(())
+                }
+            })
+            .await
+            .unwrap();
+        fs::write(scratch.path().join("uploads").join("stray"), b"x").unwrap();
+        uploads
+            .sweep(&database, 1_000 + rows::LIFETIME_MS)
+            .await
+            .unwrap();
+        assert!(!uploads.path(&old).exists());
+        assert!(!uploads.path(&orphan).exists());
+        assert!(!scratch.path().join("uploads").join("stray").exists());
+        assert!(uploads.path(&fresh).exists());
+        let left = database
+            .read(|connection| {
+                connection.query_row("SELECT count(*) FROM uploads", [], |row| {
+                    row.get::<_, i64>(0)
+                })
+            })
+            .await
+            .unwrap();
+        assert_eq!(left, 1);
+        database.close().await;
+    }
+}

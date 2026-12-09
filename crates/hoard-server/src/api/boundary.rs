@@ -82,15 +82,15 @@ impl Requirements {
     }
 
     /// What the operation at `path` (as the router matched it) with `method` requires.
-    /// HEAD is answered by GET's handler, so it requires what GET does.
+    /// HEAD requires what its own operation declares, or else what GET's does, which
+    /// answers it.
     pub fn of(&self, method: &Method, path: &str) -> Result<Requirement, String> {
-        let method = if method == Method::HEAD {
-            &Method::GET
-        } else {
-            method
+        let own = self.operations.get(&(method.clone(), path.to_owned()));
+        let declared = match own {
+            None if method == Method::HEAD => self.operations.get(&(Method::GET, path.to_owned())),
+            declared => declared,
         };
-        self.operations
-            .get(&(method.clone(), path.to_owned()))
+        declared
             .cloned()
             .unwrap_or_else(|| Err("it is not in the API's document".into()))
     }

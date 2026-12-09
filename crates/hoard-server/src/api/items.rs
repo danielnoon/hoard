@@ -137,6 +137,7 @@ pub async fn get(
 #[utoipa::path(
     patch,
     path = "/items/{id}",
+    operation_id = "change_item",
     tag = "items",
     security(("device" = ["triage"])),
     params(("id" = ItemId, Path, description = "The item")),

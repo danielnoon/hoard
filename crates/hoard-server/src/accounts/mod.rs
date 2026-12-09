@@ -1,6 +1,7 @@
 //! Users and their devices in the database (docs/design/auth.md). The queries run inside
 //! `Database::read` and `Database::write`, as docs/design/server.md describes.
 
+pub mod codes;
 pub mod devices;
 pub mod users;
 
@@ -22,7 +23,11 @@ pub enum Error {
     Permanent(&'static str),
     /// The change is not valid, as the message says.
     Invalid(String),
-    /// The operating system gave no random bytes for a token.
+    /// The pairing code was used already.
+    CodeUsed,
+    /// The pairing code is past its time.
+    CodeExpired,
+    /// The operating system gave no random bytes for a token or a code.
     Random(getrandom::Error),
     Database(rusqlite::Error),
 }
@@ -40,6 +45,8 @@ impl fmt::Display for Error {
             Error::NameTaken => f.write_str("another user has that name"),
             Error::Permanent(what) => f.write_str(what),
             Error::Invalid(why) => f.write_str(why),
+            Error::CodeUsed => f.write_str("that code was used already"),
+            Error::CodeExpired => f.write_str("that code has expired"),
             Error::Random(error) => write!(f, "no random bytes for a token: {error}"),
             Error::Database(error) => error.fmt(f),
         }
@@ -53,6 +60,8 @@ impl From<Error> for ApiFailure {
         match error {
             Error::NotFound => ApiFailure::new(ErrorCode::NotFound, error.to_string()),
             Error::NameTaken => ApiFailure::new(ErrorCode::NameTaken, error.to_string()),
+            Error::CodeUsed => ApiFailure::new(ErrorCode::CodeUsed, error.to_string()),
+            Error::CodeExpired => ApiFailure::new(ErrorCode::CodeExpired, error.to_string()),
             Error::Permanent(_) => ApiFailure::new(ErrorCode::Permanent, error.to_string()),
             Error::Invalid(_) => ApiFailure::new(ErrorCode::InvalidRequest, error.to_string()),
             Error::Random(error) => {

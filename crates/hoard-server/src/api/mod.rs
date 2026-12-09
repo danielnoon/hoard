@@ -7,11 +7,15 @@
 
 mod account;
 pub mod boundary;
+mod codes;
 mod error;
 mod events;
 pub mod extract;
 mod items;
 mod server_info;
+mod sharing;
+pub mod tus;
+mod uploads;
 mod users;
 
 use std::sync::Arc;
@@ -19,6 +23,8 @@ use std::sync::Arc;
 use crate::blobs::BlobStore;
 use crate::db::Database;
 use crate::events::Events;
+use crate::network::Sharing;
+use crate::uploads::Uploads;
 use axum::Router;
 use axum::http::{Method, Uri};
 use hoard_api::ErrorCode;
@@ -38,6 +44,12 @@ pub const PREFIX: &str = "/api";
 pub struct AppState {
     pub database: Database,
     pub blobs: BlobStore,
+    /// The uploads in progress.
+    pub uploads: Uploads,
+    /// The network listener.
+    pub sharing: Sharing,
+    /// The library's name, read when the server opened it.
+    pub library_name: Arc<str>,
     /// The event hub, which handlers that change something publish to.
     pub events: Events,
 }
@@ -85,6 +97,14 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(items::get, items::change))
         .routes(routes!(users::devices_of))
         .routes(routes!(users::revoke_device))
+        .routes(routes!(sharing::state, sharing::change))
+        .routes(routes!(codes::invite))
+        .routes(routes!(codes::for_device))
+        .routes(routes!(codes::read))
+        .routes(routes!(codes::use_code))
+        .routes(routes!(codes::state, codes::withdraw))
+        .routes(routes!(uploads::options, uploads::create))
+        .routes(routes!(uploads::head, uploads::patch, uploads::remove))
         .routes(routes!(events::events));
     OpenApiRouter::with_openapi(document_base()).nest(PREFIX, api)
 }
@@ -109,6 +129,7 @@ fn serve(routes: OpenApiRouter<AppState>, state: AppState) -> Router {
         ))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
+        .layer(axum::middleware::from_fn(uploads::tus_resumable))
         .with_state(state)
 }
 
@@ -201,6 +222,21 @@ mod tests {
         assert!(operations > 0);
     }
 
+    #[test]
+    fn every_operation_id_is_unique() {
+        let document = document();
+        let mut seen = std::collections::HashSet::new();
+        for (path, item) in document["paths"].as_object().unwrap() {
+            for (method, operation) in item.as_object().unwrap() {
+                let id = operation["operationId"].as_str().unwrap_or_default();
+                assert!(
+                    seen.insert(id.to_owned()),
+                    "{id} (at {method} {path}) is used twice"
+                );
+            }
+        }
+    }
+
     /// A handler whose annotation leaves out its requirement.
     #[utoipa::path(get, path = "/forgotten", responses((status = 200)))]
     async fn forgotten() -> &'static str {
@@ -221,6 +257,9 @@ mod tests {
             AppState {
                 database: database.clone(),
                 blobs: crate::blobs::BlobStore::open(scratch.path()).unwrap(),
+                uploads: Uploads::open(scratch.path()).unwrap(),
+                sharing: Sharing::new(0),
+                library_name: "Test".into(),
                 events: Events::new(),
             },
         );
@@ -247,6 +286,9 @@ mod tests {
             database: database.clone(),
             blobs: crate::blobs::BlobStore::open(scratch.path()).unwrap(),
             events: Events::new(),
+            uploads: Uploads::open(scratch.path()).unwrap(),
+            sharing: Sharing::new(0),
+            library_name: "Test".into(),
         };
         let mut subscription = state.events.subscribe(None);
         let (started, has_started) = std::sync::mpsc::channel();

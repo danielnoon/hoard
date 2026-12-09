@@ -389,8 +389,8 @@ Share With Other Devices, from the main menu
 - **Share on the Network**, off in a new library (1). On, the bundled server opens its
   network listener and a row says where it can be reached (2, 3). Off closes it again;
   paired devices stay paired. If the listener cannot be opened, the switch returns to
-  off and a row says why (7). Which address is shown and put in the code when the
-  computer has several is [open](server.md#listening).
+  off and a row says why (7). Each address the library can be reached at is shown,
+  Tailscale's first, and the first is put in the code ([server.md](server.md#listening)).
 - **Add a Device**, shown while sharing is on: a code as a QR and, by Copy Link, as a
   link (4, 5). It pairs one new device to the same user, works once and for a short
   time, and is replaced when used or expired. The dialog stays open and names the
@@ -648,8 +648,9 @@ The view-model slices on the [roadmap](../ROADMAP.md#core) are cut from this fil
 
 | Of | What |
 |---|---|
-| `pairing` | A request reads a code without consuming it: the library's name, the user and the role it carries. An unreachable server does not consume it. The device that made a code can learn when it runs out, that it was used, and the name of the device that used it, or that it has expired. A listener that cannot be opened reports why. The link form is one Android can hand to the app: a verified web link needs a domain the project controls, which a self-hosted server does not have, so the link uses a scheme of the app's own; any installed app can claim such a scheme, which the slice weighs against the code being single-use and short-lived. The bundled server's listener can be opened and closed while it runs |
-| `pairing` | A library has a name a person recognises, reported with the server's information (owner, 2026-12-08: this slice's, not `server-skeleton`'s). Until Library Settings (M3) can change it, it is taken from the host's name |
+| `sharing` | The bundled server's listener can be opened and closed while it runs. A listener that cannot be opened reports why |
+| `pairing` | A request reads a code without consuming it: the library's name, the user and the role it carries. An unreachable server does not consume it. The device that made a code can learn when it runs out, that it was used, and the name of the device that used it, or that it has expired. The link form is one Android can hand to the app: a verified web link needs a domain the project controls, which a self-hosted server does not have, so the link uses a scheme of the app's own; any installed app can claim such a scheme, which the slice weighs against the code being single-use and short-lived. |
+| `sharing` | A library has a name a person recognises, reported with the server's information (owner, 2026-12-08: this slice's, not `server-skeleton`'s). Until Library Settings (M3) can change it, it is taken from the host's name |
 | `items-api` | A place's children with their item counts, by position, apart from its items; the item count; items by position in a given order, each with kind, thumbnail, badge data and the value it is sorted by; one item by its id; the orders a place offers. A grid that is reloaded keeps its place, and ranges fetched after the library changed do not shift what is already shown: built as the snapshot in [server.md](server.md#grids), for items; children come with `tags` and `collections` |
 | `item-model` | An item in the Trash records when it was trashed, which the Trash's order needs |
 | `search-execution` | A query that fails against the schema (an unknown key, a value of the wrong type) is reported with the span of text and a typed reason. A query runs within a scope: a collection or tag and everything beneath it, the Inbox, or everywhere. The scope can be written as query text, which saving a search needs; the Trash has no key yet ([search-and-viewing.md](search-and-viewing.md#query-language)). A random order repeats from a seed, or a grid fetched by position cannot use it |

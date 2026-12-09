@@ -20,7 +20,7 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<User> {
     })
 }
 
-fn role_from_column(role: &str) -> Role {
+pub(super) fn role_from_column(role: &str) -> Role {
     match role {
         "viewer" => Role::Viewer,
         "editor" => Role::Editor,
@@ -30,7 +30,7 @@ fn role_from_column(role: &str) -> Role {
     }
 }
 
-fn role_column(role: Role) -> Result<&'static str, Error> {
+pub(super) fn role_column(role: Role) -> Result<&'static str, Error> {
     match role {
         Role::Viewer => Ok("viewer"),
         Role::Editor => Ok("editor"),
@@ -121,7 +121,11 @@ pub fn remove(tx: &Transaction<'_>, id: i64) -> Result<(), Error> {
 }
 
 /// Refuses `name` when a user other than `except` has it, ignoring case.
-fn refuse_taken(tx: &Transaction<'_>, name: &str, except: Option<i64>) -> Result<(), Error> {
+pub(super) fn refuse_taken(
+    tx: &Transaction<'_>,
+    name: &str,
+    except: Option<i64>,
+) -> Result<(), Error> {
     let taken: bool = tx.query_row(
         "SELECT EXISTS (SELECT 1 FROM users WHERE name = ?1 AND id IS NOT ?2)",
         params![name, except],

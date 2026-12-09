@@ -6,6 +6,185 @@
     "version": "1"
   },
   "paths": {
+    "/api/codes/read": {
+      "post": {
+        "tags": [
+          "pairing"
+        ],
+        "summary": "What a code carries, without using it: the library's name, the user the device would\nbelong to and their role. No credential is needed, since the new device has none.",
+        "operationId": "read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What the code carries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeContents"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed; `not_found`, `code_used` or `code_expired` for a code that cannot be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/codes/use": {
+      "post": {
+        "tags": [
+          "pairing"
+        ],
+        "summary": "Uses a code once: makes the invited user, for an invite, and a device with its token,\nwhich is shown only in this answer. No credential is needed.",
+        "operationId": "use_code",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UseCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The new device and its token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairedDevice"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed, and the code is as it was; `not_found`, `code_used` or `code_expired` for a code that cannot be used, `name_taken` for an invite whose name another user has taken since",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/codes/{id}": {
+      "get": {
+        "tags": [
+          "pairing"
+        ],
+        "summary": "Where a code the asking user made stands: waiting, used (when, and by which device's\nname) or expired. Another user's code is not found.",
+        "operationId": "code_state",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The code",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The code's state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeState"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "own_account"
+            ]
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "pairing"
+        ],
+        "summary": "Withdraws an unused code the asking user made; read and use then find nothing. A code\nthat was used stays as the record of it, and answers `code_used`. Another user's code\nis not found.",
+        "operationId": "withdraw",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The code",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The code is withdrawn"
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "own_account"
+            ]
+          }
+        ]
+      }
+    },
     "/api/devices": {
       "get": {
         "tags": [
@@ -143,6 +322,54 @@
         ]
       }
     },
+    "/api/invites": {
+      "post": {
+        "tags": [
+          "pairing"
+        ],
+        "summary": "Makes an invite for a new user, valid for 24 hours. The code is shown only in this\nanswer. The network listener must be open, since the link carries its address.",
+        "operationId": "invite",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The invite",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeMade"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed; `name_taken` when another user has the name, `not_sharing` when the network listener is closed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "administer"
+            ]
+          }
+        ]
+      }
+    },
     "/api/items/{id}": {
       "get": {
         "tags": [
@@ -196,7 +423,7 @@
           "items"
         ],
         "summary": "Changes an item's state: puts it in the Inbox or takes it out, marks it sensitive or\nnot, moves it to the Trash or restores it. Every change given is made, or none. A\nchange that changes something is told to every event stream that may see the item.",
-        "operationId": "change",
+        "operationId": "change_item",
         "parameters": [
           {
             "name": "id",
@@ -262,6 +489,44 @@
           },
           "default": {
             "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "own_account"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/me/codes": {
+      "post": {
+        "tags": [
+          "pairing"
+        ],
+        "summary": "Makes a code that adds a device to the asking user, valid for 10 minutes. The code is\nshown only in this answer. The network listener must be open.",
+        "operationId": "for_device",
+        "responses": {
+          "200": {
+            "description": "The add-a-device code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeMade"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed; `not_sharing` when the network listener is closed",
             "content": {
               "application/json": {
                 "schema": {
@@ -577,7 +842,7 @@
         "tags": [
           "server"
         ],
-        "summary": "Which API version and server build this is.",
+        "summary": "Which API version and server build this is, and the library's name.",
         "description": "A client compares `api_version` with its own to tell the user whether the app or the\nserver needs updating. Anyone may ask, before pairing too.",
         "operationId": "server_info",
         "responses": {
@@ -604,6 +869,365 @@
         },
         "security": [
           {}
+        ]
+      }
+    },
+    "/api/sharing": {
+      "get": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Whether the network listener is open, and the addresses it can be reached at,\nTailscale's first.",
+        "operationId": "sharing_state",
+        "responses": {
+          "200": {
+            "description": "The network listener",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sharing"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "administer"
+            ]
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Opens or closes the network listener. Asking for the state it is in changes nothing.\nClosing it answers over a connection to it too; the connections it had finish, and\nnew ones are refused.",
+        "operationId": "change_sharing",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharingChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The network listener as it is now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sharing"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed; `port_in_use` when another program has the port",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "administer"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/uploads": {
+      "post": {
+        "tags": [
+          "uploads"
+        ],
+        "summary": "Starts an upload of `Upload-Length` bytes, with `Upload-Metadata` kept as sent. It\nexpires 24 hours later, until bytes arrive. A length over the library disk's free\nspace is `upload_too_large`.",
+        "operationId": "create_upload",
+        "parameters": [
+          {
+            "name": "Tus-Resumable",
+            "in": "header",
+            "description": "Must be `1.0.0`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Upload-Length",
+            "in": "header",
+            "description": "The upload's length in bytes",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "Upload-Metadata",
+            "in": "header",
+            "description": "Comma-separated `key base64(value)` pairs, kept as sent",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The upload is made; `Location` is its path and `Upload-Expires` when it is deleted if nothing arrives"
+          },
+          "default": {
+            "description": "The request failed; `upload_too_large` when the length exceeds the free space, `unsupported_version` without `Tus-Resumable: 1.0.0`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "edit_items"
+            ]
+          }
+        ]
+      },
+      "options": {
+        "tags": [
+          "uploads"
+        ],
+        "summary": "What the server speaks, for a client to find out before it starts. Needs no credential.",
+        "operationId": "upload_options",
+        "responses": {
+          "204": {
+            "description": "The tus version and extensions the server speaks, in `Tus-Resumable`, `Tus-Version` and `Tus-Extension`"
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/uploads/{id}": {
+      "delete": {
+        "tags": [
+          "uploads"
+        ],
+        "summary": "Deletes the upload and its bytes. Another user's is `not_found`.",
+        "operationId": "terminate_upload",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The upload",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Tus-Resumable",
+            "in": "header",
+            "description": "Must be `1.0.0`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The upload is deleted"
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "edit_items"
+            ]
+          }
+        ]
+      },
+      "head": {
+        "tags": [
+          "uploads"
+        ],
+        "summary": "How much of an upload has arrived: `Upload-Offset`, with its `Upload-Length`,\n`Upload-Metadata` as given and `Upload-Expires`. Another user's upload is `not_found`;\none past its time is `upload_expired`.",
+        "operationId": "upload_state",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The upload",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Tus-Resumable",
+            "in": "header",
+            "description": "Must be `1.0.0`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The upload's state, in `Upload-Offset`, `Upload-Length`, `Upload-Metadata` and `Upload-Expires`"
+          },
+          "default": {
+            "description": "The request failed; `upload_expired` when it is past its time",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "edit_items"
+            ]
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "uploads"
+        ],
+        "summary": "Appends the body to the upload at `Upload-Offset`, which must be where the upload is.\nA body that stops part-way, as when the connection drops, keeps what arrived. A newer\nrequest for the same upload stops this one, then goes on from where it had got to. A\nbody past `Upload-Length` is refused, and nothing past the length is kept. Each\nrequest that brings bytes moves the upload's expiry to 24 hours on.",
+        "operationId": "upload_bytes",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The upload",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Tus-Resumable",
+            "in": "header",
+            "description": "Must be `1.0.0`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Upload-Offset",
+            "in": "header",
+            "description": "The upload's current offset",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "Content-Type",
+            "in": "header",
+            "description": "Must be `application/offset+octet-stream`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The bytes, with no size limit",
+          "content": {
+            "application/offset+octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The bytes are kept; `Upload-Offset` is the new offset and `Upload-Expires` the new expiry"
+          },
+          "default": {
+            "description": "The request failed; `offset_mismatch`, `unsupported_media_type`, `upload_expired`, and `invalid_request` for a body past the length",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "edit_items"
+            ]
+          }
         ]
       }
     },
@@ -945,6 +1569,142 @@
           "own_account"
         ]
       },
+      "CodeContents": {
+        "type": "object",
+        "description": "What a pairing code carries, which `POST /api/codes/read` returns without using the\ncode.",
+        "required": [
+          "kind",
+          "library_name",
+          "user_name",
+          "role",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Milliseconds since the Unix epoch, UTC."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CodeKind"
+          },
+          "library_name": {
+            "type": "string",
+            "description": "The library's name."
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role",
+            "description": "That user's role."
+          },
+          "user_name": {
+            "type": "string",
+            "description": "The user the device will belong to: the invitee's name for an invite, the maker's\nfor a device code."
+          }
+        }
+      },
+      "CodeKind": {
+        "type": "string",
+        "description": "What a pairing code is for.",
+        "enum": [
+          "invite",
+          "device"
+        ]
+      },
+      "CodeMade": {
+        "type": "object",
+        "description": "A pairing code just made, which `POST /api/invites` and `POST /api/me/codes` return.\nThis is the only time the code is shown.",
+        "required": [
+          "id",
+          "code",
+          "link",
+          "expires_at"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The code: 32 lowercase hex characters."
+          },
+          "expires_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Milliseconds since the Unix epoch, UTC."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The code's id, for asking its state or withdrawing it."
+          },
+          "link": {
+            "type": "string",
+            "description": "What a QR code holds and a person opens:\n`hoard://pair?at=<server's base URL, percent-encoded>&code=<code>`."
+          }
+        }
+      },
+      "CodeRequest": {
+        "type": "object",
+        "description": "What `POST /api/codes/read` and `POST /api/codes/use` take to name a code.",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The code: 32 hex characters."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CodeState": {
+        "type": "object",
+        "description": "What `GET /api/codes/{id}` returns to the code's maker.",
+        "required": [
+          "id",
+          "kind",
+          "expires_at",
+          "state"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Milliseconds since the Unix epoch, UTC."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CodeKind"
+          },
+          "state": {
+            "$ref": "#/components/schemas/CodeStatus"
+          },
+          "used_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it was used, if it was; milliseconds since the Unix epoch, UTC."
+          },
+          "used_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name the device that used it was given, if it was used."
+          }
+        }
+      },
+      "CodeStatus": {
+        "type": "string",
+        "description": "Where a pairing code stands.",
+        "enum": [
+          "waiting",
+          "used",
+          "expired"
+        ]
+      },
       "Device": {
         "type": "object",
         "description": "One client installation, belonging to a user.",
@@ -1023,7 +1783,16 @@
           "forbidden",
           "invalid_request",
           "name_taken",
-          "permanent"
+          "permanent",
+          "port_in_use",
+          "code_used",
+          "code_expired",
+          "not_sharing",
+          "offset_mismatch",
+          "upload_expired",
+          "upload_too_large",
+          "unsupported_media_type",
+          "unsupported_version"
         ]
       },
       "GridItem": {
@@ -1126,6 +1895,25 @@
             "description": "The snapshot: the newest sort value in the place when the grid was first read, or\nthe one the request sent. Send it back with every later range of the same grid;\na reload leaves it out. Null when the place was empty."
           }
         }
+      },
+      "InviteRequest": {
+        "type": "object",
+        "description": "What `POST /api/invites` asks for: an invite for a new user.",
+        "required": [
+          "name",
+          "role"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The new user's name, unique in the library ignoring ASCII case."
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role",
+            "description": "The new user's role."
+          }
+        },
+        "additionalProperties": false
       },
       "Item": {
         "type": "object",
@@ -1481,6 +2269,32 @@
           }
         }
       },
+      "PairedDevice": {
+        "type": "object",
+        "description": "What `POST /api/codes/use` returns: the new device and its token, shown once.",
+        "required": [
+          "token",
+          "user",
+          "device",
+          "library_name"
+        ],
+        "properties": {
+          "device": {
+            "$ref": "#/components/schemas/Device"
+          },
+          "library_name": {
+            "type": "string",
+            "description": "The library's name."
+          },
+          "token": {
+            "type": "string",
+            "description": "The device's bearer credential."
+          },
+          "user": {
+            "$ref": "#/components/schemas/User"
+          }
+        }
+      },
       "Place": {
         "type": "string",
         "description": "A place a change notice names: a grid that may have changed.",
@@ -1591,7 +2405,8 @@
         "description": "What `GET /api/server-info` returns: which API and which build a server speaks.",
         "required": [
           "api_version",
-          "server_version"
+          "server_version",
+          "library_name"
         ],
         "properties": {
           "api_version": {
@@ -1600,11 +2415,69 @@
             "description": "The server's [`API_VERSION`].",
             "minimum": 0
           },
+          "library_name": {
+            "type": "string",
+            "description": "The library's name, for a person to recognise it by: the server's host name\nuntil the library can be renamed."
+          },
           "server_version": {
             "type": "string",
             "description": "The server's own version, for display and bug reports. Clients do not compare\nit."
           }
         }
+      },
+      "Sharing": {
+        "type": "object",
+        "description": "What `GET` and `PUT /api/sharing` return: whether the server's network listener is\nopen, and where it can be reached.",
+        "required": [
+          "on",
+          "addresses"
+        ],
+        "properties": {
+          "addresses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The base URLs the listener can be reached at, such as\n`http://100.101.102.103:4673`, a Tailscale address first. Empty when it is off."
+          },
+          "on": {
+            "type": "boolean",
+            "description": "Whether the network listener is open."
+          }
+        }
+      },
+      "SharingChange": {
+        "type": "object",
+        "description": "What `PUT /api/sharing` asks for.",
+        "required": [
+          "on"
+        ],
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "Open the network listener, or close it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "UseCode": {
+        "type": "object",
+        "description": "What `POST /api/codes/use` asks for.",
+        "required": [
+          "code",
+          "device_name"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The code: 32 hex characters."
+          },
+          "device_name": {
+            "type": "string",
+            "description": "A name for the new device."
+          }
+        },
+        "additionalProperties": false
       },
       "User": {
         "type": "object",

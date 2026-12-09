@@ -14,6 +14,7 @@ directly; the Android app calls it through generated Kotlin bindings.
 | `hoard-gnome` | The GNOME app |
 | `hoard-import-wtag` | The wtag importer |
 | `hoard-uniffi-bindgen` | UniFFI's binding generator, built from the same UniFFI version as `hoard-core`; the Android build runs it |
+| `hoard-dev` | The developer command-line client: drives the core's API client against a server, over the local socket or as a paired device. Never shipped |
 | `xtask` | Repository tasks: the check command, the Android build, string generation |
 
 The Hoard crates live under `crates/` and `xtask` at the repository root. The Android
@@ -25,7 +26,13 @@ and CI are described in [tooling.md](tooling.md).
 The core is of medium thickness: it owns state that would otherwise be rewritten per
 platform, and leaves rendering and navigation to each toolkit.
 
-- The API client, speaking `hoard-api` types.
+- The API client, speaking `hoard-api` types (`hoard_core::api`), and pairing from a
+  link (`hoard_core::pairing`). They are Rust API: the GNOME app and the developer
+  client call them directly, and Kotlin reaches the server only through view-models.
+  How `hoard-api` types cross the bindings is settled by `vm-libraries`, the first slice
+  that exports one (owner's choice, 2026-12-09). A call names its `operationId`; the
+  client reads a refusal as its `ErrorCode`, and an error body it cannot read as
+  `unknown` with the status kept.
 - Query editing: parsing, validation, autocomplete suggestions, text-to-chips and back.
 - View-models, with state owned outside the widgets. What each one holds is set by
   the interaction model both apps share
@@ -57,7 +64,13 @@ platform, and leaves rendering and navigation to each toolkit.
   trait covers plain requests, bounded upload chunks, and a streamed response for the
   event stream, which the core pulls chunk by chunk
   ([decision 0012](../decisions/0012-streamed-responses-are-pulled.md)).
-- **Secure storage** for device tokens is supplied by the platform.
+- **Secure storage** for device tokens is supplied by the platform, behind the
+  `SecretStore` trait (`get`, `set`, `remove` by a string key), which Kotlin can
+  implement. The core keeps a library's token under `pairing::token_key(base URL)`.
+  `MemorySecretStore` serves tests; the developer client keeps its tokens in a JSON
+  file readable by the user only (mode 0600) in its own configuration directory
+  (owner's choice, 2026-12-09). The GNOME app's store and Android's come with the M2
+  slices that pair from each app.
 - **A per-device store** for what is kept between uses and is not secret (the place
   last shown, the order chosen per place, recent searches, the list of paired
   libraries) is a directory the platform supplies
@@ -347,8 +360,10 @@ impl Core {
 
 - The work ran on the core's threads. The calling coroutine resumed on its own
   dispatcher, which was the main thread in the spike.
-- The spike's wrapper panics if the task panicked. What a panic in a core task should
-  become for the caller is for the real core to decide.
+- A task that panics gives its caller a typed error, `Internal`, carrying the panic's
+  message, and the core goes on (owner's choice, 2026-12-09, over resuming the panic in
+  the caller, which Kotlin would see as an unchecked `InternalException`). A task whose
+  runtime stopped under it gives the same error.
 - Cancelling the calling coroutine drops the Rust future; the task was gone 2 ms later.
   When the task was waiting on HTTP, the Kotlin implementation's coroutine was cancelled
   in turn and the OkHttp call with it, 14 ms after the cancel, and the server saw the
@@ -419,8 +434,6 @@ also be passed as a value, as `on_end` does.
 - **`on_end` carrying an error** ran only in the spike's Rust tests, and there only the
   clean end. It belongs to `core-events`.
 - **A listener method that throws** in Kotlin, and what that does to the core's task.
-- **A core task that panics**, and what the caller receives
-  ([above](#async-functions-and-the-runtime)).
 
 ## Strings
 

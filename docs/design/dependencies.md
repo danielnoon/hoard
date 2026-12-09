@@ -52,6 +52,7 @@ before it is added.
 | Desktop HTTP client | reqwest, default features off, behind `hoard-core`'s `reqwest` feature | 0.13.5 | Owner's choice, 2026-12-08. Plain HTTP/1.1: no TLS, no HTTP/2, no system proxy lookup, no charset decoding. With tokio and async-trait about 69 crates, all under MIT, Apache-2.0 or Unicode-3.0 |
 | Desktop TLS | Not chosen | | Owner's choice, 2026-12-08: nothing in M1 speaks HTTPS, so the first slice that needs it chooses, against a real HTTPS server (issue #31) |
 | Event-stream parsing | A transport-agnostic parser plus own reconnect logic | | The popular reqwest add-on is stuck on reqwest 0.12 |
+| Query strings and links | serde_urlencoded | 0.7.1 | Owner's choice, 2026-12-09, with `core-api-client`, over form_urlencoded alone and hand-written encoding: writes a grid's query string from `hoard_api::GridQuery`'s serde derive and reads a pairing link's query. Already in `Cargo.lock` through axum; brings form_urlencoded, itoa and ryu, all in the tree. MIT OR Apache-2.0. Checked against crates.io 2026-12-09: 0.7.1 is the latest release, from January 2022 |
 
 ## GNOME
 

@@ -16,6 +16,7 @@ mod tree;
 
 pub use lexer::{Token, TokenKind, lex};
 pub use parser::{MAX_DEPTH, Parsed, SyntaxError, SyntaxErrorKind, parse};
+pub use printer::{is_valid_key, needs_quotes_as_tag, needs_quotes_as_value, to_text};
 pub use tree::{CompareOp, Expr, ExprKind, Text};
 
 /// A range of bytes in the query text, `start..end`, with `start <= end`.

@@ -6,3 +6,8 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
+
+[dev-dependencies]
+# Property tests: no input panics, spans tile the text, printing round-trips. Default
+# features off: no forking or timeouts are needed (docs/design/dependencies.md).
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }

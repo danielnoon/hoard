@@ -27,10 +27,10 @@ permission ([below](#the-bundled-servers-lifetime)). Not yet in it: AppStream me
 The server runs `ffmpeg` and `ffprobe` from the runtime. Read in freedesktop-sdk
 26.08.6, which GNOME 51 is built on, on 2026-12-09: its `ffmpeg` element builds the
 programs as well as the libraries, but with the H.264, HEVC, VC-1 and VVC decoders
-disabled. Not yet observed: whether the programs are on the Platform runtime's path, and
-whether the automatically installed codecs extension gives them those decoders.
-The owner's check of the `gnome-app` track's bundle, where the server first runs inside
-the Flatpak, finds out.
+disabled. Observed in the installed Flatpak on the owner's desktop on 2026-12-10, with
+the runtime's extensions as Flatpak installed them by itself: `ffmpeg` and `ffprobe` are
+`/usr/bin/ffmpeg` and `/usr/bin/ffprobe`, and `ffmpeg -decoders` lists `h264` and `hevc`.
+VC-1 and VVC were not checked.
 
 ## The bundled server's lifetime
 

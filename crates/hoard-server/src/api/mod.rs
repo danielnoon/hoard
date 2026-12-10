@@ -104,6 +104,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(fields::list, fields::define))
         .routes(routes!(fields::change, fields::remove))
         .routes(routes!(tags::list, tags::make))
+        .routes(routes!(tags::suggest))
         .routes(routes!(tags::get, tags::change, tags::remove))
         .routes(routes!(tags::items))
         .routes(routes!(search::search))

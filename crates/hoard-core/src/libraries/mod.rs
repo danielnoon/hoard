@@ -5,18 +5,21 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 
-use hoard_api::DeviceChange;
+use hoard_api::{DeviceChange, ErrorCode};
 
 use crate::api::ApiClient;
 use crate::api::ClientError;
 use crate::http::{HttpClient, HttpError};
+use crate::kept::Kept;
 use crate::listener::{ListenerError, Listeners};
 use crate::pairing;
+use crate::query::{QueryEditor, TextUnits};
 use crate::runtime::{Core, Task};
 use crate::secrets::SecretStore;
 use crate::sharing::{SharingError, SharingModel};
+use crate::shell::ShellModel;
 
 mod records;
 mod store;
@@ -77,18 +80,43 @@ impl State {
                     user_name: e.record.user_name.clone(),
                     device_name: e.record.device_name.clone(),
                     device_id: e.device_id,
+                    role: e.record.role.map(|r| r.stored().to_owned()),
                 })
                 .collect(),
         }
     }
 }
 
-struct Shared {
+/// The active library as the follower of it needs it.
+pub(crate) struct Active {
+    pub id: String,
+    pub device_id: i64,
+    pub name: String,
+    pub user_name: String,
+    /// `None` when no token is kept for it.
+    pub client: Option<ApiClient>,
+}
+
+/// Which library is active, and as which device: a change of either is a change of
+/// whom the follower talks to.
+type ActiveKey = Option<(String, i64)>;
+
+impl State {
+    fn active_key(&self) -> ActiveKey {
+        let entry = self.entry(self.active.as_deref()?)?;
+        Some((entry.record.id.clone(), entry.device_id))
+    }
+}
+
+pub(crate) struct Shared {
     http: Arc<dyn HttpClient>,
     secrets: Arc<dyn SecretStore>,
     bundled: Option<Arc<dyn HttpClient>>,
     store: Store,
+    pub(crate) kept: Kept,
     state: Mutex<State>,
+    /// The key of the active library, sent at each change of it.
+    active_key: watch::Sender<ActiveKey>,
     /// Held, never across an await or a listener call, by each step that changes the
     /// secret store and the state together, so that a token and its entry agree.
     commit_lock: Mutex<()>,
@@ -113,7 +141,13 @@ impl Shared {
             self.store
                 .save(&next.stored())
                 .map_err(|error| format!("the libraries could not be saved: {error}"))?;
+            let key = next.active_key();
             *state = next;
+            self.active_key.send_if_modified(|current| {
+                let changed = *current != key;
+                *current = key;
+                changed
+            });
             result
         };
         self.wake.notify_one();
@@ -134,6 +168,25 @@ impl Shared {
         }
     }
 
+    /// Keeps `role`, as the shell read it, for the library `key` names, if it differs from
+    /// the one kept. An entry that is gone, or paired again as another device, is left
+    /// alone. A failure to save is ignored: the next read tries again.
+    pub(crate) fn note_role(&self, key: &(String, i64), role: LibraryRole) {
+        let _ = self.commit(|state| {
+            let entry = state
+                .entries
+                .iter_mut()
+                .find(|e| e.record.id == key.0 && e.device_id == key.1);
+            match entry {
+                Some(entry) if entry.record.role != Some(role) => {
+                    entry.record.role = Some(role);
+                    (true, ())
+                }
+                _ => (false, ()),
+            }
+        });
+    }
+
     fn entry(&self, id: &str) -> Result<Entry, LibraryError> {
         self.state
             .lock()
@@ -141,6 +194,29 @@ impl Shared {
             .entry(id)
             .cloned()
             .ok_or(LibraryError::NotFound)
+    }
+
+    /// A receiver told when the active library, or the device it is used as, changes.
+    pub(crate) fn watch_active(&self) -> watch::Receiver<ActiveKey> {
+        self.active_key.subscribe()
+    }
+
+    /// The `id` of the active library, if there is one.
+    pub(crate) fn active_id(&self) -> Option<String> {
+        self.state.lock().expect("libraries lock").active.clone()
+    }
+
+    /// The active library, if there is one.
+    pub(crate) fn active(&self) -> Option<Active> {
+        let state = self.state.lock().expect("libraries lock");
+        let entry = state.entry(state.active.as_deref()?)?;
+        Some(Active {
+            id: entry.record.id.clone(),
+            device_id: entry.device_id,
+            name: entry.record.name.clone(),
+            user_name: entry.record.user_name.clone(),
+            client: self.client(entry).ok(),
+        })
     }
 
     fn client(&self, entry: &Entry) -> Result<ApiClient, ClientError> {
@@ -165,6 +241,7 @@ pub struct HoardCore {
     shared: Arc<Shared>,
     /// The bundled library's sharing, when there is one.
     sharing: Option<Arc<SharingModel>>,
+    shell: Arc<ShellModel>,
 }
 
 #[uniffi::export]
@@ -183,6 +260,9 @@ impl HoardCore {
             .map_err(|error| LibraryError::Failed {
                 detail: format!("the core's runtime did not start: {error}"),
             })?;
+        let kept = Kept::load(PathBuf::from(&store_dir)).map_err(|error| LibraryError::Failed {
+            detail: format!("what the device keeps could not be read: {error}"),
+        })?;
         let store = Store::new(PathBuf::from(store_dir));
         let stored = store.load().map_err(|error| LibraryError::Failed {
             detail: format!("the libraries could not be read: {error}"),
@@ -208,6 +288,7 @@ impl HoardCore {
                     user_name: me.user.name,
                     device_name: me.device.name,
                     bundled: true,
+                    role: Some(me.user.role.into()),
                 },
                 device_id: me.device.id,
             });
@@ -220,6 +301,7 @@ impl HoardCore {
                 user_name: library.user_name,
                 device_name: library.device_name,
                 bundled: false,
+                role: library.role.as_deref().map(LibraryRole::from_stored),
             },
             device_id: library.device_id,
         }));
@@ -228,16 +310,19 @@ impl HoardCore {
             .filter(|id| entries.iter().any(|e| &e.record.id == id))
             .or_else(|| entries.first().map(|e| e.record.id.clone()));
 
+        let state = State {
+            entries,
+            active,
+            version: 1,
+        };
         let shared = Arc::new(Shared {
             http,
             secrets,
             bundled,
             store,
-            state: Mutex::new(State {
-                entries,
-                active,
-                version: 1,
-            }),
+            kept,
+            active_key: watch::channel(state.active_key()).0,
+            state: Mutex::new(state),
             commit_lock: Mutex::new(()),
             listeners: Listeners::default(),
             wake: Notify::new(),
@@ -247,11 +332,13 @@ impl HoardCore {
             .bundled
             .clone()
             .map(|local| SharingModel::new(core.clone(), ApiClient::local(local)));
+        let shell = ShellModel::new(core.clone(), shared.clone());
         Ok(Arc::new(HoardCore {
             _announcer: announcer,
             core,
             shared,
             sharing,
+            shell,
         }))
     }
 
@@ -316,6 +403,7 @@ impl HoardCore {
                         user_name: paired.user.name,
                         device_name: paired.device.name,
                         bundled: false,
+                        role: Some(paired.user.role.into()),
                     },
                     device_id: paired.device.id,
                 };
@@ -364,6 +452,18 @@ impl HoardCore {
         self.sharing.clone().ok_or(SharingError::NotBundled)
     }
 
+    /// The shell: the active library's name, user, abilities, Inbox count and
+    /// top-level collections, and the place last shown. The same model each time.
+    pub fn shell(&self) -> Arc<ShellModel> {
+        self.shell.clone()
+    }
+
+    /// An editor of query texts whose positions are in `units`: the app's string unit.
+    /// It follows the active library with no state of its own.
+    pub fn query_editor(&self, units: TextUnits) -> Arc<QueryEditor> {
+        QueryEditor::new(self.core.clone(), self.shared.clone(), units)
+    }
+
     /// Makes another library the active one.
     pub fn switch(&self, id: String) -> Result<(), LibraryError> {
         self.shared
@@ -394,7 +494,14 @@ impl HoardCore {
                         name: Some(name),
                         shows_sensitive: None,
                     })
-                    .await?;
+                    .await
+                    .map_err(|error| match error {
+                        ClientError::Refused {
+                            code: ErrorCode::InvalidRequest | ErrorCode::NameTaken,
+                            ..
+                        } => LibraryError::NameRefused,
+                        other => other.into(),
+                    })?;
                 shared
                     .commit(
                         |state| match state.entries.iter_mut().find(|e| e.record.id == id) {
@@ -455,6 +562,9 @@ impl HoardCore {
                     })
                     .map_err(saving)?;
                 if removed {
+                    // A failure is no error here: the entry is harmless, and is
+                    // overwritten if the library is paired again.
+                    let _ = shared.kept.forget(&id);
                     shared
                         .secrets
                         .remove(pairing::token_key(&id))

@@ -6,7 +6,7 @@ use hoard_api::{
     DeviceChange, Field, FieldChange, FieldId, GridQuery, GridRange, InviteRequest, Item,
     ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, Me, NewCollection, NewField, NewTag,
     PairedDevice, SearchQuery, ServerInfo, Sharing, SharingChange, Tag, TagChange, TagId, TagRange,
-    TagRef, TagsQuery, UseCode, User, UserChange,
+    TagRef, TagSuggestion, TagSuggestionsQuery, TagsQuery, UseCode, User, UserChange,
 };
 use serde::Serialize;
 
@@ -45,6 +45,7 @@ pub const OPERATIONS: &[&str] = &[
     "trash",
     "events",
     "list_tags",
+    "suggest_tags",
     "make_tag",
     "get_tag",
     "change_tag",
@@ -230,6 +231,15 @@ impl ApiClient {
     /// `list_tags`: a range of the top-level tags, or of one tag's children.
     pub async fn tags(&self, query: TagsQuery) -> Result<TagRange, ClientError> {
         self.call(Get, &with_query("/api/tags", &query)?, None)
+            .await
+    }
+
+    /// `suggest_tags`: the tags whose name or alias, or a word in one, starts with the text.
+    pub async fn tag_suggestions(
+        &self,
+        query: TagSuggestionsQuery,
+    ) -> Result<Vec<TagSuggestion>, ClientError> {
+        self.call(Get, &with_query("/api/tags/suggestions", &query)?, None)
             .await
     }
 

@@ -4,7 +4,8 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use hoard_api::{
-    ApiError, GridQuery, GridRange, NewTag, Tag, TagChange, TagId, TagRange, TagsQuery,
+    ApiError, GridQuery, GridRange, NewTag, Tag, TagChange, TagId, TagRange, TagSuggestion,
+    TagSuggestionsQuery, TagsQuery,
 };
 
 use super::extract::{Body, Params, Query};
@@ -49,6 +50,36 @@ pub async fn list(
         .read(move |connection| tags::children(connection, &request, actor))
         .await?;
     Ok(Json(range))
+}
+
+/// Tags that complete the text typed: each tag whose name or an alias, or any word in one,
+/// starts with it, ignoring case. Best first: an exact name, then a start of the name
+/// before a start of a later word, a name before an alias, then by item count and name.
+/// One entry per tag, with its parent, item count and the matched run in the name or alias
+/// matched. Blank text answers an empty list.
+#[utoipa::path(
+    get,
+    path = "/tags/suggestions",
+    operation_id = "suggest_tags",
+    tag = "tags",
+    security(("device" = ["view"])),
+    params(TagSuggestionsQuery),
+    responses(
+        (status = 200, description = "The tags, best first", body = Vec<TagSuggestion>),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn suggest(
+    State(state): State<AppState>,
+    principal: Principal,
+    Query(query): Query<TagSuggestionsQuery>,
+) -> Result<Json<Vec<TagSuggestion>>, ApiFailure> {
+    let actor = Actor::from(&principal);
+    let found = state
+        .database
+        .read(move |connection| tags::suggestions(connection, &query.text, query.limit, actor))
+        .await?;
+    Ok(Json(found))
 }
 
 /// Makes a tag at the root, or under a parent.

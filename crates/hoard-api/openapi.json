@@ -1915,6 +1915,69 @@
         ]
       }
     },
+    "/api/tags/suggestions": {
+      "get": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Tags that complete the text typed: each tag whose name or an alias, or any word in one,\nstarts with it, ignoring case. Best first: an exact name, then a start of the name\nbefore a start of a later word, a name before an alias, then by item count and name.\nOne entry per tag, with its parent, item count and the matched run in the name or alias\nmatched. Blank text answers an empty list.",
+        "operationId": "suggest_tags",
+        "parameters": [
+          {
+            "name": "text",
+            "in": "query",
+            "description": "The text typed: a tag matches when its name or an alias, or any word in one,\nstarts with it, ignoring case. At most 128 characters; blank answers nothing.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "How many tags to return, 1 to 50. Defaults to 8.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tags, best first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TagSuggestion"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "view"
+            ]
+          }
+        ]
+      }
+    },
     "/api/tags/{id}": {
       "get": {
         "tags": [
@@ -3939,6 +4002,28 @@
           "other"
         ]
       },
+      "MatchedRun": {
+        "type": "object",
+        "description": "A run of bytes in a tag's name or alias.",
+        "required": [
+          "start",
+          "end"
+        ],
+        "properties": {
+          "end": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Where it ends, a byte offset.",
+            "minimum": 0
+          },
+          "start": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Where it starts: a byte offset into the UTF-8 text.",
+            "minimum": 0
+          }
+        }
+      },
       "Me": {
         "type": "object",
         "description": "What `GET /api/me` returns: who is asking, from which device, and what they may do.",
@@ -4529,6 +4614,52 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "TagSuggestion": {
+        "type": "object",
+        "description": "A tag that matches the text typed.",
+        "required": [
+          "id",
+          "name",
+          "item_count",
+          "matched"
+        ],
+        "properties": {
+          "alias": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The alias that matched, when the match was on an alias rather than the name."
+          },
+          "id": {
+            "$ref": "#/components/schemas/TagId"
+          },
+          "item_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "As `Tag::item_count`.",
+            "minimum": 0
+          },
+          "matched": {
+            "$ref": "#/components/schemas/MatchedRun",
+            "description": "The run the text matched: in `alias` when one matched, else in `name`."
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TagRef",
+                "description": "The tag it is under; null at the root."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

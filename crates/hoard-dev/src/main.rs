@@ -12,7 +12,8 @@ use hoard_api::{
     CollectionChange, CollectionId, CollectionItemsChange, CollectionItemsQuery, CollectionsQuery,
     DeviceChange, FieldChange, FieldId, GridQuery, InviteRequest, ItemFieldsChange, ItemId,
     ItemStateChange, ItemTagsChange, NewCollection, NewField, NewTag, Role, SearchQuery,
-    SearchScope, ServerEvent, SmartQuery, Sort, TagChange, TagChoice, TagId, TagsQuery, UserChange,
+    SearchScope, ServerEvent, SmartQuery, Sort, TagChange, TagChoice, TagId, TagSuggestionsQuery,
+    TagsQuery, UserChange,
 };
 use hoard_core::api::{ApiClient, ClientError, GridPlace};
 use hoard_core::events::{Connection, EventStream, Update};
@@ -140,6 +141,12 @@ enum Command {
         limit: u32,
         #[arg(long)]
         until: Option<i64>,
+    },
+    /// The tags that complete TEXT: by name or alias, or a word in one.
+    TagSuggestions {
+        text: String,
+        #[arg(long, default_value_t = 8)]
+        limit: u32,
     },
     TagMake {
         name: String,
@@ -518,6 +525,11 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
                     limit,
                     until,
                 })
+                .await?,
+        ),
+        Command::TagSuggestions { text, limit } => value(
+            &client
+                .tag_suggestions(TagSuggestionsQuery { text, limit })
                 .await?,
         ),
         Command::TagMake { name, parent } => value(

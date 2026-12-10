@@ -555,6 +555,7 @@ dependencies = [
  "async-trait",
  "hoard-api",
  "hoard-core",
+ "hoard-query",
  "hoard-server",
  "reqwest",
  "serde",

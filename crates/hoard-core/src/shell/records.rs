@@ -1,0 +1,354 @@
+//! What the shell view-model gives a platform: records and errors of its own, converted
+//! from `hoard-api` types (docs/design/core.md, "What lives in the core").
+
+use std::fmt;
+
+use hoard_api::{Capability, CollectionKind, ErrorCode};
+use serde::{Deserialize, Serialize};
+
+use crate::api::ClientError;
+use crate::events::Connection;
+use crate::http::HttpError;
+use crate::libraries::LibraryRole;
+use crate::runtime::TaskFailed;
+
+/// What the shell shows of the active library.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ShellState {
+    /// The active library's `id`, as `LibrariesState` names it; none without a library.
+    pub library: Option<String>,
+    /// The server's library name; the entry's name until it is read.
+    pub name: String,
+    pub user_name: String,
+    /// The server's version; `None` until read.
+    pub server_version: Option<String>,
+    /// `None` until read.
+    pub role: Option<LibraryRole>,
+    /// All false until the user is read.
+    pub abilities: Abilities,
+    /// The Inbox's item count; `None` until read.
+    pub inbox_count: Option<u64>,
+    /// The top-level collections in their manual order; `None` until read.
+    pub collections: Option<Vec<ShellCollection>>,
+    pub connection: ShellConnection,
+}
+
+impl ShellState {
+    /// A library whose data is not read yet; with none, all empty.
+    pub(super) fn unread(library: Option<(String, String, String)>) -> ShellState {
+        let (library, name, user_name, connection) = match library {
+            Some((id, name, user_name)) => (Some(id), name, user_name, ShellConnection::Connecting),
+            None => (
+                None,
+                String::new(),
+                String::new(),
+                ShellConnection::NoLibrary,
+            ),
+        };
+        ShellState {
+            library,
+            name,
+            user_name,
+            server_version: None,
+            role: None,
+            abilities: Abilities::none(),
+            inbox_count: None,
+            collections: None,
+            connection,
+        }
+    }
+}
+
+/// What the user's role lets the app offer, as the server's capabilities say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct Abilities {
+    /// Add items: `edit_items`.
+    pub add: bool,
+    /// Make collections: `create_tags_and_collections`.
+    pub make_collection: bool,
+    /// See the Trash and triage: `triage`.
+    pub see_trash: bool,
+    /// Administer the library: `administer`.
+    pub administer: bool,
+}
+
+impl Abilities {
+    pub(super) fn none() -> Abilities {
+        Abilities {
+            add: false,
+            make_collection: false,
+            see_trash: false,
+            administer: false,
+        }
+    }
+
+    pub(super) fn of(capabilities: &[Capability]) -> Abilities {
+        let has = |capability| capabilities.contains(&capability);
+        Abilities {
+            add: has(Capability::EditItems),
+            make_collection: has(Capability::CreateTagsAndCollections),
+            see_trash: has(Capability::Triage),
+            administer: has(Capability::Administer),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ShellCollection {
+    pub id: i64,
+    pub name: String,
+    pub kind: ShellCollectionKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ShellCollectionKind {
+    Regular,
+    Smart,
+    /// A kind this build does not know.
+    Other,
+}
+
+impl From<CollectionKind> for ShellCollectionKind {
+    fn from(kind: CollectionKind) -> Self {
+        match kind {
+            CollectionKind::Regular => ShellCollectionKind::Regular,
+            CollectionKind::Smart => ShellCollectionKind::Smart,
+            CollectionKind::Unknown => ShellCollectionKind::Other,
+        }
+    }
+}
+
+/// The state of the connection to the active library.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum ShellConnection {
+    NoLibrary,
+    Connecting,
+    Connected,
+    /// Lost or not opened; another attempt comes after the wait.
+    Retrying {
+        next_attempt_in_ms: u64,
+    },
+    /// The server refused the connection for good: no further attempt is made.
+    Ended {
+        reason: ConnectionEnd,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum ConnectionEnd {
+    /// The server no longer knows this device (a 401).
+    DeviceRevoked,
+    /// Any other refusal with a 4xx.
+    Refused { status: u16, detail: String },
+}
+
+impl From<Connection> for ShellConnection {
+    fn from(connection: Connection) -> Self {
+        match connection {
+            Connection::Connecting => ShellConnection::Connecting,
+            Connection::Connected => ShellConnection::Connected,
+            Connection::Retrying {
+                next_attempt_in, ..
+            } => ShellConnection::Retrying {
+                next_attempt_in_ms: next_attempt_in.as_millis() as u64,
+            },
+            Connection::Ended { error } => ShellConnection::Ended {
+                reason: match error {
+                    ClientError::Refused { status: 401, .. } => ConnectionEnd::DeviceRevoked,
+                    ClientError::Refused { status, .. } => ConnectionEnd::Refused {
+                        status,
+                        detail: error.to_string(),
+                    },
+                    other => ConnectionEnd::Refused {
+                        status: 0,
+                        detail: other.to_string(),
+                    },
+                },
+            },
+        }
+    }
+}
+
+/// A place the app can be in, for keeping where it was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+pub enum Place {
+    All,
+    Inbox,
+    Trash,
+    /// The top level of the collections.
+    Collections,
+    /// The top level of the tags.
+    Tags,
+    Collection {
+        id: i64,
+    },
+    Tag {
+        id: i64,
+    },
+}
+
+/// The place and scroll position last shown in a library.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct LastShown {
+    pub place: Place,
+    /// The first tile shown, as the app counts its grid.
+    pub position: u64,
+}
+
+/// Why a collection was not made.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Error)]
+pub enum MakeCollectionError {
+    NoLibrary,
+    /// The name is refused as the server would refuse it; nothing was sent.
+    InvalidName {
+        problem: NameProblem,
+    },
+    /// A collection in the same parent has the name, ignoring case.
+    NameTaken,
+    /// The parent is no collection, or no longer.
+    ParentGone,
+    NotAllowed,
+    NoAnswer {
+        detail: String,
+    },
+    Failed {
+        detail: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum NameProblem {
+    Empty,
+    TooLong,
+    ControlCharacter,
+    Slash,
+}
+
+impl fmt::Display for MakeCollectionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            MakeCollectionError::NoLibrary => write!(f, "there is no library"),
+            MakeCollectionError::InvalidName { problem } => {
+                write!(f, "not a valid name: {problem:?}")
+            }
+            MakeCollectionError::NameTaken => write!(f, "the name is taken"),
+            MakeCollectionError::ParentGone => write!(f, "the parent is gone"),
+            MakeCollectionError::NotAllowed => write!(f, "not allowed"),
+            MakeCollectionError::NoAnswer { detail } => write!(f, "no answer: {detail}"),
+            MakeCollectionError::Failed { detail } => write!(f, "failed: {detail}"),
+        }
+    }
+}
+
+impl std::error::Error for MakeCollectionError {}
+
+impl From<ClientError> for MakeCollectionError {
+    fn from(error: ClientError) -> Self {
+        match error {
+            ClientError::Refused {
+                code: ErrorCode::NameTaken,
+                ..
+            } => MakeCollectionError::NameTaken,
+            // The name was checked before it was sent, so the parent is what is invalid.
+            ClientError::Refused {
+                code: ErrorCode::InvalidRequest,
+                ..
+            } => MakeCollectionError::ParentGone,
+            ClientError::Refused {
+                code: ErrorCode::Forbidden,
+                ..
+            } => MakeCollectionError::NotAllowed,
+            ClientError::Http(
+                error @ (HttpError::Connect { .. }
+                | HttpError::Timeout { .. }
+                | HttpError::ConnectionLost { .. }),
+            ) => MakeCollectionError::NoAnswer {
+                detail: error.to_string(),
+            },
+            other => MakeCollectionError::Failed {
+                detail: other.to_string(),
+            },
+        }
+    }
+}
+
+impl From<TaskFailed> for MakeCollectionError {
+    fn from(failed: TaskFailed) -> Self {
+        MakeCollectionError::Failed {
+            detail: failed.to_string(),
+        }
+    }
+}
+
+/// Why a command on the shell failed.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Error)]
+pub enum ShellError {
+    NoLibrary,
+    Failed { detail: String },
+}
+
+impl fmt::Display for ShellError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ShellError::NoLibrary => write!(f, "there is no library"),
+            ShellError::Failed { detail } => write!(f, "failed: {detail}"),
+        }
+    }
+}
+
+impl std::error::Error for ShellError {}
+
+impl From<TaskFailed> for ShellError {
+    fn from(failed: TaskFailed) -> Self {
+        ShellError::Failed {
+            detail: failed.to_string(),
+        }
+    }
+}
+
+/// Checks a collection's name as the server does, and answers it as it is kept: trimmed.
+pub(super) fn checked_name(text: &str) -> Result<String, NameProblem> {
+    let name = text.trim();
+    if name.is_empty() {
+        return Err(NameProblem::Empty);
+    }
+    if name.chars().count() > 128 {
+        return Err(NameProblem::TooLong);
+    }
+    if name.chars().any(char::is_control) {
+        return Err(NameProblem::ControlCharacter);
+    }
+    if name.contains('/') {
+        return Err(NameProblem::Slash);
+    }
+    Ok(name.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_is_trimmed_and_checked_in_the_servers_order() {
+        assert_eq!(checked_name("  Hands "), Ok("Hands".to_owned()));
+        assert_eq!(checked_name("   "), Err(NameProblem::Empty));
+        assert_eq!(checked_name(&"é".repeat(128)), Ok("é".repeat(128)));
+        assert_eq!(checked_name(&"x".repeat(129)), Err(NameProblem::TooLong));
+        assert_eq!(checked_name("a\tb"), Err(NameProblem::ControlCharacter));
+        assert_eq!(checked_name("a/b"), Err(NameProblem::Slash));
+    }
+
+    #[test]
+    fn capabilities_make_the_four_abilities() {
+        assert_eq!(Abilities::of(&[Capability::View]), Abilities::none());
+        assert_eq!(
+            Abilities::of(&[Capability::EditItems, Capability::Administer]),
+            Abilities {
+                add: true,
+                make_collection: false,
+                see_trash: false,
+                administer: true
+            }
+        );
+    }
+}

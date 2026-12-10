@@ -619,6 +619,7 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
 | Operation | Requires | Answers |
 |---|---|---|
 | `GET /api/tags` | `view` | A range of the top-level tags, or with `?parent={id}` of that tag's children, by `offset` and `limit` (1 to 500, default 100): `total`, `offset`, `until` and the `tags`, each with its aliases and item count. `not_found` for a parent that is no tag |
+| `GET /api/tags/suggestions` | `view` | The tags that complete `?text=`, as an array of `TagSuggestion` (`id`, `name`, `alias` when an alias matched, `parent` as `{id, name}` or null, `item_count`, `matched`: the run's start and end in bytes in the alias or name matched), at most `limit` (1 to 50, default 8). Blank text is an empty list; `invalid_request` for a `limit` outside 1 to 50, no `text` or one over 128 characters |
 | `POST /api/tags` | `create_tags_and_collections` | 201 with the `Tag` made at the root, or under `parent`; `name_taken` for a name or alias any tag has; `invalid_request` for an empty, over-long or control-character name, or a parent that is no tag |
 | `GET /api/tags/{id}` | `view` | The `Tag`: name, aliases (by lowercase), parent, path from the root (ancestors, nearest last) and item count |
 | `PATCH /api/tags/{id}` | `manage_tags` | Renames (`name`), moves (`parent`: an ID, or null for the root) and adds and removes aliases, all or none, applied in the order aliases removed, name, aliases added, parent; the `Tag`. A parent that is the tag itself, beneath it, or no tag is `invalid_request`; a name or alias another tag has is `name_taken` |
@@ -631,6 +632,20 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
   a count never betrays a sensitive item. Each is a query of its own, so a range of 500
   tags is 500 of them; how long that takes at the full library size is not measured
   (issue if a client finds it slow).
+- **Suggestions** (`tags::suggestions`, owner's choice, 2026-12-09). The text is folded
+  as names are (`names::fold`, trimmed). A name or alias matches when its folded form
+  starts with the text at its start or at the start of a word: after a character that is
+  not alphanumeric (`char::is_alphanumeric`). A tag is answered once, by its best
+  match, ranked by an exact name, then a start of the name or alias before a start of
+  a later word, a name before an alias at each; ties go to the tag with more items (the
+  item counts above, read for the tags that could be answered), then to the folded name.
+  Matching reads a final sigma `ς` as `σ` on both sides, so that a typed prefix ending in
+  a sigma matches (folding gives `ς` only at the end of a word); the stored folded names are
+  unchanged. The text's length (at most 128 characters) is counted after trimming.
+  The matched run is found on the name or alias as shown: from the start of the word,
+  the shortest run whose fold equals the folded text, or the rest of the word where
+  folding changes length (`ß` and `ss`). The read is every `tag_names` row that contains
+  the folded text (`instr`), ranked in Rust; it is not measured at the full library size.
 - **Children's snapshot.** `until` is the greatest tag ID among the children when the list
   was first read; a later range sends it back and tags with a greater ID are left out of
   the range and the total. IDs are never given again (`AUTOINCREMENT`), so a deleted
@@ -1165,7 +1180,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::auth` | Roles and their capabilities, `Peer`, `Principal`, `Token`, `Code` |
 | `hoard_server::items` | Items in the database: `create`, `find` and `state` (through the sensitive filter, taking an `Actor`), the state operations `set_inbox`, `set_sensitive`, `trash` and `restore`, `State::places` (which places an item is in), and their `items::Error`. `items::grid` has the [grids](#grids): `Place`, `GridRequest` and `grid`. `api::items` has the handlers of both |
 | `hoard_server::names` | How a tag's or collection's name is checked (`valid_name`) and compared (`fold`), and `names::Invalid` |
-| `hoard_server::tags` | Tags in the database: `create`, `find`, `children`, `change` and `delete` of the tree, `change_item` and `of_item` for an item's tags, `resolve` for names, `subtree` and `carries_sql` for matching, and their `tags::Error`. `api::tags` has the handlers; `PATCH /api/items/{id}/tags` is in `api::items` |
+| `hoard_server::tags` | Tags in the database: `create`, `find`, `children`, `change` and `delete` of the tree, `change_item` and `of_item` for an item's tags, `suggestions` for completing a typed word, `resolve` for names, `subtree` and `carries_sql` for matching, and their `tags::Error`. `api::tags` has the handlers; `PATCH /api/items/{id}/tags` is in `api::items` |
 | `hoard_server::fields` | Custom fields in the database: `define`, `find`, `list`, `by_key`, `change` and `delete` of the definitions, `change_item` (the one edit of an item's fields, built-in ones included) and `of_item` for an item's custom values, `valid_key`, and their `fields::Error`. `api::fields` has the handlers; `PATCH /api/items/{id}/fields` is in `api::items` |
 | `hoard_server::search` | [Search](#search): `check`, `search` and `count`, with `search::values` (reading dates, sizes, durations, numbers, ranges and lists), `search::validate` (a parsed query against the library) and `search::compile` (a checked query to SQL). `api::search` has the handler |
 | `hoard_server::collections` | Collections in the database: `create`, `find`, `children`, `change` and `delete` of the tree, `change_items` and `of_item` for a collection's items and an item's collections, `subtree` and `holds_sql` for matching, the order's helpers, and their `collections::Error`. `api::collections` has the handlers |

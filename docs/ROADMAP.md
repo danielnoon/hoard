@@ -60,10 +60,13 @@ each in its own session; how many run at once is the owner's call.
 | `ingest` | `ingest-commit`, `probe-and-metadata`, `derivatives` | `organising`, `pairing-and-uploads` |
 | `serving-and-purge` | `media-serving`, `trash-purge` | `ingest` |
 | `core-uploads` | `core-uploads`, `vm-upload-queue` | `core-client`, `ingest` |
-| `view-models` | `vm-shell`, `core-query-editing`, `vm-library`, `vm-item` | `organising`, `core-client`, `serving-and-purge` |
+| `shell-and-query` | `vm-shell`, `core-query-editing`, `vm-shell-android` | `organising`, `core-client`, `design-android` |
+| `view-models` | `vm-library`, `vm-item` | `shell-and-query`, `serving-and-purge` |
 
 - The table follows from the "after" on each slice's line. When a track merged only in
   part, those lines decide what may start.
+- `shell-and-query` was split from `view-models` so that its slices, which do not
+  need `media-serving`, run before `serving-and-purge` merges (owner, 2026-12-09).
 
 - The slices ticked below ran before tracks, each as its own pull request.
 - Tracks meet each other in `Cargo.lock`, `docs/design/dependencies.md`, the checked-in
@@ -180,24 +183,29 @@ each in its own session; how many run at once is the owner's call.
   client uploads in bounded chunks, resumes an interrupted upload and commits it. It is
   protocol code that holds nothing a screen shows; the queue around it is
   `vm-upload-queue`.
-- [ ] `vm-shell` (medium; after `collections`, `core-events`): what is true of the
+- [x] `vm-shell` (medium; after `collections`, `core-events`): what is true of the
   whole library: its name, what the user's role can do, the Inbox's count, the
   top-level collections, and the connection's state, a library that no longer accepts
-  this device told from one that does not answer; the library's server version; the
-  role in each paired library; a device name the library refuses on renaming
-  ([android-screens.md](design/android-screens.md#what-this-adds-to-what-the-core-and-the-server-are-asked-for));
-  the command that makes a
+  this device told from one that does not answer; the command that makes a
   collection ([decision 0031](decisions/0031-gnome-design-changes-three-points.md));
   and the per-device store for what is kept between uses.
+- [x] `vm-shell-android` (medium; after `vm-shell`, `design-android`): what the
+  Android design adds to the shell and the paired libraries: the library's server
+  version; the user's role in each paired library, kept with its entry; a device name
+  the library refuses on renaming, told from no answer
+  ([android-screens.md](design/android-screens.md#what-this-adds-to-what-the-core-and-the-server-are-asked-for)).
+  Split from `vm-shell`, which `design-android` widened while it was built, and kept in
+  its track as a third slice (owner, 2026-12-09).
 - [ ] `vm-library` (medium; after `vm-shell`, `core-query-editing`, `sorting`,
   `media-serving`): a grid: its place, a search with its scope, the order, the
   children, ranges loaded with the visible ones first, the last good result kept while
   a query is not good, whether the result may have changed, and a library's last ten
   searches.
-- [ ] `core-query-editing` (medium; after `query-parser`, `tags`, `custom-fields`,
+- [x] `core-query-editing` (medium; after `query-parser`, `tags`, `custom-fields`,
   `core-api-client`): a
   query text is validated with the span and reason of a mistake, an incomplete query is
-  told from a wrong one, and suggestions complete the word at the cursor.
+  told from a wrong one, and suggestions complete the word at the cursor, with the
+  server's lookup of tags by what is typed.
 - [ ] `vm-item` (medium; after `vm-library`, `tags`, `custom-fields`): the viewer and
   details: the current item of a grid, where its file loads from, its tags,
   collections, fields and files, and the name of a file's kind.

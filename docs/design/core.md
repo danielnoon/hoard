@@ -92,10 +92,21 @@ platform, and leaves rendering and navigation to each toolkit.
   libraries) is a directory the platform supplies
   ([interaction.md](interaction.md#a-grid)). The paired libraries are
   `libraries.json` in it: a version, the active library's id and, per library, its base
-  URL, its name, the user's and the device's names and the device's id. It is written
+  URL, its name, the user's and the device's names, the device's id and the user's role
+  there (as last read; a file written before roles were kept has none, and its version
+  stays 1). It is written
   to a temporary file and renamed over the old one; a file that does not parse is
   moved aside to `libraries.json.damaged` and the device starts with no libraries. A file
   of another version is moved aside the same way, so nothing is lost.
+  What the view-models keep per library is `kept.json` beside it: a version (1) and, per
+  library id, an entry whose fields all default, so that a later slice adds one without a
+  new version. The shell keeps there the place and scroll position last shown
+  (`last_shown`: a `Place` and the position of the first tile shown; owner's choice,
+  2026-12-09, with `vm-shell`). It is read when the core is made and written whole at
+  each change, to a temporary file renamed over the old one; a file that does not parse
+  or is of another version is moved aside to `kept.json.damaged` and nothing is kept.
+  Forgetting a library removes its entry; a failure to do so is not an error. Both
+  files use one private helper for the load and the write.
 - **State updates** go to the UI through listener callbacks. Kotlin wraps them as Flows;
   the GTK app receives them over channels on the main loop.
 
@@ -122,11 +133,15 @@ libraries, and the view-models that follow hang off it. The exported surface so 
 `core_version()`, which the app shows to prove the path end to end, and `HoardCore`:
 
 - `state()` is a `LibrariesState`: `libraries` (`LibraryEntry`: `id`, `name`, `address`,
-  `user_name`, `device_name`, `bundled`) and the `active` id. A paired library's `id`
+  `user_name`, `device_name`, `bundled`, `role`: the user's role there, `None` for a
+  library kept before roles were) and the `active` id. A paired library's `id`
   is its base URL; the bundled one's is `"bundled"`, it is listed first, read from the
   server's information and `me` when the core is made, never stored and never
   forgotten (`LibraryError::CannotForget`). With no active library stored, the bundled
-  one, or the first, is active.
+  one, or the first, is active. The role is set at pairing from the code's user, for the
+  bundled library when the core is made, and refreshed whenever the shell reads `me` for
+  the active library (a change is saved and announced to the listeners); a library
+  never shown since pairing keeps the role it was paired with.
 - `watch_libraries(listener)` and `unwatch_libraries(id)`; the listener is told the
   current state at once, then each change, as below.
 - `look(link)` gives a `CodeLook` (library name, address, user's name, role, kind,
@@ -136,7 +151,9 @@ libraries, and the view-models that follow hang off it. The exported surface so 
   and text that is no link), `NoAnswer`, `UpdateApp`, `UpdateServer`, `NameTaken`,
   `InvalidDeviceName`, `Failed`.
 - `switch(id)`, `rename_this_device(id, name)` and `forget(id)`; they fail with a
-  `LibraryError`. `forget` revokes the device when the library can be reached (a 401
+  `LibraryError`: `NotFound`, `CannotForget`, `NameRefused` (renaming a device: the
+  library answered `invalid_request` or `name_taken`; the core checks nothing before
+  sending), `NoAnswer`, `Failed`. `forget` revokes the device when the library can be reached (a 401
   counts, the device being gone already) and returns whether it did; it forgets either
   way. Any other refusal forgets nothing.
 - `sharing()` is the `SharingModel` of the bundled library, the same one each time, or
@@ -157,6 +174,80 @@ libraries, and the view-models that follow hang off it. The exported surface so 
   made in flight, and stops the stream; `new_code()` with nobody watching makes none
   ([auth.md](auth.md#pairing)).
 - Rust-only, `active_client()`: an `ApiClient` for the active library.
+- `shell()` is the `ShellModel`: one for the core's life, following the active library,
+  so an app keeps one listener across a switch (owner's choice, 2026-12-09, with
+  `vm-shell`). Its `state()` is a `ShellState`: `library` (the active library's `id`, or
+  none), `name` (the server's library name, the entry's until read), `user_name`,
+  `server_version` (the server's, `None` until read, and again after a switch), `role`
+  (`None` until read), `abilities`, `inbox_count` and `collections` (the top-level ones,
+  in their manual order: `ShellCollection` with `id`, `name` and `kind`, regular, smart
+  or `Other`; each `None` until read) and `connection`. `Abilities` are four booleans,
+  all false until read: `add` (`edit_items`), `make_collection`
+  (`create_tags_and_collections`), `see_trash` (`triage`) and `administer`
+  (`administer`). `ShellConnection` is `NoLibrary`, `Connecting`, `Connected`, `Retrying
+  { next_attempt_in_ms }` or `Ended { reason }`, the reason `DeviceRevoked` (a 401) or
+  `Refused { status, detail }`: an end reaches Kotlin as a state, not as an error.
+  `watch(listener)` and `unwatch(id)` take a `ShellListener`; while at least one
+  listener watches, one task holds the active library's event stream, reads the
+  library's name, the user (`GET /api/me`), the Inbox's count and every page of the
+  top-level collections at each (re)connection and `reset`, and the Inbox's count again
+  at each `items_changed` naming the Inbox or a place this build does not know (a burst
+  of notices costs one read in flight and one after it). A read that fails keeps what
+  was known, to be tried at the next (re)connection, `reset` or notice. When the active
+  library changes (a switch, a forget, a pairing) the stream is dropped, the state
+  starts over for the new library (its entry's names, the rest unknown, `Connecting`, or
+  `NoLibrary` with none; a library with no token kept is `Ended { DeviceRevoked }` and
+  opens no stream) and a new stream opens; what an older library's request answers
+  later is dropped. An `Ended` stays so until the library changes, and the last
+  `unwatch` leaves the connection as it was. The last listener to go closes the stream.
+  `make_collection(name, parent)` checks the name as the server does (trimmed; not
+  empty; at most 128 characters; no control character; no `/`: `InvalidName` with a
+  `NameProblem`, sent to no server) and makes a regular collection. It answers the
+  `ShellCollection`, which a top-level one is already in the state, at the end; the
+  state then reads the top-level collections again, after the answer, and drops that
+  read, or a reload's, if another collection was made meanwhile or the active library
+  changed. Failures are a
+  `MakeCollectionError`: `NoLibrary`, `InvalidName`, `NameTaken`, `ParentGone`,
+  `NotAllowed`, `NoAnswer`, `Failed`. `last_shown()` and `keep_last_shown(place,
+  position)` read and save, at once, the place and position last shown for the active
+  library; `Place` is `All`, `Inbox`, `Trash`, `Collections`, `Tags`, `Collection { id }`
+  or `Tag { id }`, and the app calls `keep_last_shown` when it wants the place kept
+  (GNOME as it closes, Android in `onStop`), not on every scroll. The collections' own
+  changes made by another device, and a changed role, are not announced yet: the shell
+  reads them again at the next (re)connection or `reset`.
+
+- `query_editor(units)` is the `QueryEditor` (`hoard_core::query`). Every position in a
+  query text that crosses the bindings (a cursor, a mistake's span, what a suggestion
+  replaces, a bold run) is in the unit the app names when it gets one, `TextUnits`:
+  `Utf8` bytes, `Utf16` code units or `Chars` (owner's choice, 2026-12-09, with
+  `core-query-editing`). A position inside a character, or between the two units of a
+  UTF-16 pair, is moved back to its start; one past the end is the end. The editor has
+  no state: it reads the active library at each call, so it follows a switch. It checks
+  and suggests:
+  - `check(text)` is a `QueryCheck`: the `mistakes` (`Mistake`: a `TextSpan`, a
+    `MistakeKind`, `unfinished`) of `hoard_query::parse`, and a `state`: `Wrong` when any
+    mistake is not unfinished, else `Incomplete` when any is, else `Good`. `MistakeKind`
+    is the syntax's seven reasons and the library's, as `hoard_api::MistakeReason`, and
+    `Other` for a reason this build does not know. Syntax only: the library's mistakes
+    come with a search, and the Rust-only `check_answer(text, mistakes)` turns those of
+    an `invalid_query` (byte spans) into the same `QueryCheck`, for the view-model that
+    runs searches.
+  - `suggest(text, cursor, limit)` completes the word at the cursor, from
+    `hoard_query::expected_at`. Nothing is suggested when nothing is typed, or when neither
+    a tag nor a key may be typed there; a value is never suggested yet. Tags come first
+    (`GET /api/tags/suggestions`), then keys, `limit` in all: the built-in keys, the
+    keywords and the custom fields' keys (`GET /api/fields`, read with each suggestion
+    that may hold a key, the two requests made together) whose folded form starts with
+    what is typed. A `Suggestion` has `shown` (a tag's name, its alias when one matched,
+    or the key), `bold` (the run of `shown` that matched), `replacement`, `replaces` (the
+    word's whole token, else what was typed of it) and a `SuggestionKind`: `Tag { id,
+    name, parent, item_count, alias }` or `Field { key, name }`. A tag's replacement is
+    its name, never the alias, quoted and escaped when the language needs it or the
+    typed word was quoted; a key's is `key:`. Inside quotes only tags are suggested.
+  - `suggest_tags(text, limit)` is the tag lookup alone, for a field that takes one
+    tag's name (Add With Options): the replacement is the plain name and `replaces` the
+    whole text.
+  - Both `suggest`s fail with a `QueryEditingError`: `NoLibrary`, `NoAnswer`, `Failed`.
 
 Every record and error a view-model exports is its own type, converted from `hoard-api`
 in Rust, and a role or kind this build does not know is `Other`.
@@ -164,8 +255,7 @@ in Rust, and a role or kind this build does not know is `Other`.
 The HTTP trait below is the one in `hoard-core`, in its module `http`. The other shapes
 are the ones the `spike-android-bindings` spike ran on the owner's phone (Pixel 11 Pro,
 Android 17, UniFFI 0.33.0, 2026-12-07), simplified: they fix the form, and the slice
-that builds each writes its exact fields and methods. What the phone did not exercise
-is listed [at the end](#not-settled-by-the-spike). How the library gets into the app is
+that builds each writes its exact fields and methods. How the library gets into the app is
 in [android.md](android.md#building-the-core-in).
 
 ### The HTTP trait
@@ -495,30 +585,18 @@ its changes and wakes one notifier task on the core's runtime, started when the 
 is made. The task reads the latest state and calls the listeners: always on a core
 thread, one call at a time, in order. The core coalesces: a listener may miss an
 intermediate state, but never sees an older one after a newer. A listener just added
-is told the current state through the same task. The event stream's
-listener below is still a sketch, for `vm-shell`.
-
-```rust
-#[uniffi::export(foreign)]
-pub trait EventListener: Send + Sync {
-    fn on_event(&self, event: ServerEvent);
-    /// The stream ended by itself, cleanly or with an error. Not called when the
-    /// subscription is cancelled.
-    fn on_end(&self, error: Option<HttpError>);
-}
-
-// On the core object. Cancelling or dropping the subscription stops the task.
-pub fn watch_events(&self, listener: Arc<dyn EventListener>) -> Arc<Subscription>;
-```
+is told the current state through the same task. The listener
+of the shell is `ShellListener`, with the same shape as `LibrariesListener`
+(`on_change(state: ShellState)`); a Kotlin app wraps it as a Flow, conflating, since a
+view-model's state is sent when it changes:
 
 ```kotlin
-fun Core.events(): Flow<ServerEvent> = callbackFlow {
-    val subscription = watchEvents(object : EventListener {
-        override fun onEvent(event: ServerEvent) { trySend(event) }
-        override fun onEnd(error: HttpException?) { close(error) }
+fun ShellModel.states(): Flow<ShellState> = callbackFlow {
+    val id = watch(object : ShellListener {
+        override fun onChange(state: ShellState) { trySend(state) }
     })
-    awaitClose { subscription.cancel(); subscription.close() }
-}.buffer(Channel.UNLIMITED) // conflate() instead for a view-model's state
+    awaitClose { unwatch(id) }
+}.conflate()
 ```
 
 - A listener's methods are synchronous and are called on a core runtime thread. They
@@ -546,8 +624,7 @@ Found by compiling, 2026-12-06:
 - An error variant's field named `message` shadows `Throwable.message` in Kotlin, which
   then reads `message=...`. Hence `detail`.
 
-A Rust error named `HttpError` is the sealed class `HttpException` in Kotlin. It can
-also be passed as a value, as `on_end` does.
+A Rust error named `HttpError` is the sealed class `HttpException` in Kotlin.
 
 ### A listener that throws
 
@@ -564,12 +641,6 @@ So every listener method Kotlin implements returns `Result<(), ListenerError>`, 
 listener that returns an error, a Kotlin exception included, is dropped: the core stops
 calling it and goes on (owner's choice, 2026-12-09, with `vm-libraries`). `LibrariesTest`,
 in the app's host-JVM tests, shows it from Kotlin.
-
-### Not settled by the spike
-
-- **`on_end` carrying an error** to Kotlin: it ran only in the spike's Rust tests, and
-  there only the clean end. The Rust subscription's `Ended` carries a `ClientError`;
-  the first view-model that passes an end to Kotlin settles its shape.
 
 ## Strings
 

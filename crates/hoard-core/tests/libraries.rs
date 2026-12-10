@@ -130,6 +130,7 @@ async fn look_uses_nothing_up_and_pair_adds_the_library_and_survives_a_restart()
     assert_eq!(entry.user_name, me.user.name);
     assert_eq!(entry.device_name, "Laptop");
     assert!(!entry.bundled);
+    assert_eq!(entry.role, Some(LibraryRole::Admin));
     let state = core.state();
     assert_eq!(state.libraries, std::slice::from_ref(&entry));
     assert_eq!(state.active.as_deref(), Some(entry.id.as_str()));
@@ -405,6 +406,7 @@ async fn the_bundled_library_is_first_has_no_token_and_cannot_be_forgotten() {
     assert_eq!(bundled.name, info.library_name);
     assert_eq!(bundled.user_name, me.user.name);
     assert_eq!(bundled.device_name, me.device.name);
+    assert_eq!(bundled.role, Some(LibraryRole::Admin));
     assert_eq!(state.active.as_deref(), Some(BUNDLED_ID));
     assert!(
         secrets
@@ -438,6 +440,89 @@ async fn the_bundled_library_is_first_has_no_token_and_cannot_be_forgotten() {
     assert_eq!(state.libraries[1], paired);
     let kept = std::fs::read_to_string(dir.path().join("device/libraries.json")).unwrap();
     assert!(!kept.contains(BUNDLED_ID), "{kept}");
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_library_paired_with_an_invite_has_its_role_at_once() {
+    let harness = Harness::start().await;
+    let dir = Scratch::new();
+    let secrets = Arc::new(MemorySecretStore::new());
+    let core = core_in(&dir, harness.tcp(), &secrets);
+    let link = harness
+        .owner()
+        .invite(hoard_api::InviteRequest {
+            name: "Ada".into(),
+            role: hoard_api::Role::Viewer,
+        })
+        .await
+        .unwrap()
+        .link;
+    let entry = core.pair(link, "Phone".into()).await.unwrap();
+    assert_eq!(entry.role, Some(LibraryRole::Viewer));
+    let kept = std::fs::read_to_string(dir.path().join("device/libraries.json")).unwrap();
+    assert!(kept.contains("\"viewer\""), "{kept}");
+    assert_eq!(
+        core_in(&dir, harness.tcp(), &secrets).state().libraries,
+        [entry]
+    );
+    harness.stop().await;
+}
+
+#[test]
+fn a_file_written_before_roles_were_kept_loads_with_none_and_stays_in_place() {
+    let dir = Scratch::new();
+    let device = dir.path().join("device");
+    std::fs::create_dir_all(&device).unwrap();
+    std::fs::write(
+        device.join("libraries.json"),
+        r#"{"version":1,"active":"http://a:1","libraries":[{"base":"http://a:1","name":"lounge","user_name":"ann","device_name":"Phone","device_id":7}]}"#,
+    )
+    .unwrap();
+    let core = core_in(
+        &dir,
+        Arc::new(MemoryHttpClient::new()),
+        &Arc::new(MemorySecretStore::new()),
+    );
+    let libraries = core.state().libraries;
+    assert_eq!(libraries.len(), 1);
+    assert_eq!(libraries[0].role, None);
+    assert_eq!(libraries[0].user_name, "ann");
+    assert!(device.join("libraries.json").exists());
+    assert!(!device.join("libraries.json.damaged").exists());
+}
+
+#[tokio::test]
+async fn a_name_the_library_refuses_is_told_from_no_answer() {
+    let mut harness = Harness::start().await;
+    let dir = Scratch::new();
+    let secrets = Arc::new(MemorySecretStore::new());
+    let core = core_in(&dir, harness.tcp(), &secrets);
+    let entry = core
+        .pair(device_link(&harness).await, "Phone".into())
+        .await
+        .unwrap();
+    for name in ["", "   ", &"x".repeat(65)] {
+        assert_eq!(
+            core.rename_this_device(entry.id.clone(), name.to_owned())
+                .await,
+            Err(LibraryError::NameRefused),
+            "{name:?}"
+        );
+    }
+    assert_eq!(core.state().libraries[0].device_name, "Phone");
+    let good = core
+        .rename_this_device(entry.id.clone(), "x".repeat(64))
+        .await
+        .unwrap();
+    assert_eq!(good.device_name, "x".repeat(64));
+
+    harness.pause().await;
+    assert!(matches!(
+        core.rename_this_device(entry.id, "Tablet".into()).await,
+        Err(LibraryError::NoAnswer { .. })
+    ));
+    harness.resume().await;
     harness.stop().await;
 }
 

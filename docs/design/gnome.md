@@ -71,8 +71,8 @@ keep running but be invisible to Background Apps and unstoppable from it. See
 
 ### Starting and watching the server
 
-What the app does today; background running is not built yet, so closing the window
-quits (`gnome-background` builds the rest of the list above).
+What the app does today. Of the list above, the sharing line of Background Apps is not
+built yet (`gnome-share-dialog`), nor is "Adding 5 files" (`gnome-add-progress`).
 
 - **Where things are** (`paths.rs`). The library is `hoard/library` in GLib's user data
   directory; the core's store (the paired libraries and what the device keeps) is
@@ -123,9 +123,27 @@ quits (`gnome-background` builds the rest of the list above).
   back by themselves ([core.md](core.md)). A core made after its server exited is kept;
   one that could not be made leaves the next start to try. A failure is kept for Copy
   Details only while its server is the one running.
-- **Quitting.** The `app.quit` action, on Ctrl+Q, and the window's close button, hide
-  the window, hold the application and let the supervisor stop the server; the app
-  quits when it says so. A launch meanwhile does nothing: the window stays hidden.
+- **Closing and quitting** (`application.rs`, `background.rs`). The window's close
+  request, from its close button and Ctrl+W, keeps the window's size, hides the window
+  and holds the application. With Run in Background off it quits at once. Otherwise it
+  asks the portal ([below](#background-permission)) with the stored Start at Login and
+  then does what `on_close` says: hide (set the status line "Library running" through
+  `SetStatus`) when the system allows it or there is no portal, quit when it refuses.
+  A launch that shows the window while the portal is being asked cancels the quit.
+  The `app.quit` action, on Ctrl+Q and from Background Apps, hides the window, holds the
+  application and lets the supervisor stop the server; the app quits when it says so. A
+  launch while it stops does nothing: the window stays hidden. Launching while the app
+  is windowless presents the window and drops the hold.
+- **Starting windowless.** `hoard-gnome --background` (the command the portal is given
+  for starting at login) registers the application first. If another instance holds the
+  name it exits 0 and changes nothing; otherwise it starts the library with no window,
+  holds the application and sets the status line. A later launch builds the window over
+  the running library.
+- **Preferences** (`preferences.rs`). An `AdwPreferencesDialog` the app keeps while it
+  is open, so that the library's state (`Action::Draw`) and the portal's answers redraw
+  it. Flipping Run in Background stores it (turning it off also turns Start at Login
+  off) and asks the portal again; flipping Start at Login stores it and asks, and keeps
+  it on only if the answer is granted with `autostart` true.
 
 ### Background permission
 
@@ -135,6 +153,15 @@ the server cleanly and quits the app instead of hiding it, and the preferences s
 background running is off
 ([decision 0010](../decisions/0010-quit-on-close-when-background-refused.md)).
 
+- **Called over gio's D-Bus by hand** (`portal.rs`), not through ashpd (owner's choice,
+  2026-12-10, [dependencies.md](dependencies.md)). The Request's `Response` signal is
+  subscribed on its path (`/org/freedesktop/portal/desktop/request/<sender>/<token>`,
+  the connection's unique name with `.` as `_`) before `RequestBackground` is called,
+  so that a quick answer is not missed; the returned handle is subscribed too if it
+  differs. The request carries a reason, `commandline` `hoard-gnome --background` and
+  `autostart`; response 0 with `background` true is allowed, `background` false or
+  response 1 is refused, and an error or any other response is "no portal".
+  `SetStatus` is called the same way and its errors only logged.
 - Every request passes the current "start windowless at login" setting as `autostart`.
   The portal rewrites the app's autostart entry on every granted request, so a request
   without it turns the setting off.
@@ -191,7 +218,7 @@ The app's own settings are a GLib key file, `hoard/settings.ini` in GLib's user 
 directory (inside the Flatpak `~/.var/app/dev.beaw.Hoard/config/hoard/settings.ini`),
 not GSettings: no schema to install or compile, and the same file under cargo, in tests
 and in the Flatpak (owner's choice, 2026-12-10, with `gnome-window`). The window's size
-is written when the app quits (Ctrl+Q, the close button, Ctrl+W); a width or height
+is written when the window closes or the app quits (Ctrl+Q, the close button, Ctrl+W); a width or height
 under the window's minimum (360 × 294) in the file is taken as the default. It is read
 once at start; a file that cannot be read or parsed gives the defaults. It is written whole at
 each change, to a temporary file renamed over the old one. What the core keeps per
@@ -201,6 +228,11 @@ library (`kept.json`, [core.md](core.md)) is the core's, not here.
 |---|---|---|
 | `window` | `width`, `height` | The window's last unmaximised size, in application pixels |
 | `window` | `maximized` | Whether it was maximised |
+| `background` | `run-in-background` | Run in Background, on in a new install |
+| `background` | `start-at-login` | Start at Login, off in a new install; kept on only while the portal granted autostart |
+
+Each group is read on its own: a missing or unparsable key gives its default whatever
+the other group holds. Writing one group keeps the other.
 
 ## Resources
 

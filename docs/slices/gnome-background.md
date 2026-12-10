@@ -211,8 +211,10 @@ the shared notes folder.
 
 ## State
 
-Approved by the owner, 2026-12-10.
+Approved by the owner, 2026-12-10. Steps 1 to 9 built and committed; Broadway checks
+run (close with Run on and off, relaunch, `--background`, Preferences, copy toast);
+`cargo xtask check` last.
 
 ## Next step
 
-The implementer builds steps 1 to 9 in order.
+Run `cargo xtask check` and report to the orchestrator.

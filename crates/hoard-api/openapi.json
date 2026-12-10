@@ -4116,8 +4116,7 @@
         "description": "A collection an item is in, with where it is in the tree.",
         "required": [
           "id",
-          "name",
-          "path"
+          "name"
         ],
         "properties": {
           "id": {
@@ -4131,7 +4130,7 @@
             "items": {
               "$ref": "#/components/schemas/CollectionRef"
             },
-            "description": "Its ancestors from the top level, nearest last; empty at the top level."
+            "description": "Its ancestors from the top level, nearest last; empty at the top level. Absent from\na server that answered before it was added."
           }
         }
       },
@@ -4227,8 +4226,7 @@
         "description": "A tag an item carries, with where it is in the tree.",
         "required": [
           "id",
-          "name",
-          "path"
+          "name"
         ],
         "properties": {
           "id": {
@@ -4242,7 +4240,7 @@
             "items": {
               "$ref": "#/components/schemas/TagRef"
             },
-            "description": "Its ancestors from the root, nearest last; empty at the root."
+            "description": "Its ancestors from the root, nearest last; empty at the root. Absent from a server\nthat answered before it was added."
           }
         }
       },

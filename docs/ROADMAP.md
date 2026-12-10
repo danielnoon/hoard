@@ -397,7 +397,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
 Built to [android-screens.md](design/android-screens.md), on the platform in
 [android.md](design/android.md). The first slice replaces the skeleton's one screen.
 
-- [ ] `android-foundation` (large; after `vm-libraries`): the app makes the core with
+- [x] `android-foundation` (large; after `vm-libraries`): the app makes the core with
   its OkHttp client, a store for device tokens backed by the Keystore and its own
   directory, and wraps the core's listeners as Flows; with it come the theme,
   Navigation 3, the network configuration ([android.md](design/android.md#network))

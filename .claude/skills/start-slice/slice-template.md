@@ -2,6 +2,7 @@
 
 - Track: <track slug>, milestone <M1 | ...>
 - Design areas: <links to the docs/design files this touches>
+- Issues taken: <each open issue this slice closes, as #N; "none" otherwise>
 - Model: <medium | large | extra large for a design slice, and the hardest decision left to the implementer that sets it>
 
 ## Goal

@@ -23,8 +23,28 @@ closing out: move what matters into design files or issues, then delete it.
 
 ## 3. Issues
 
-Go through every open issue. Close those that are done or overtaken, merge duplicates,
-and flag any that should become slices in the next milestone.
+Every open issue leaves this pass with an **outcome**. Note how many are open. Give
+each one that lacks it its `area:` label (`gh label list` describes them). Then read
+every open issue and give it one of these:
+
+- **Closed**: it is done, overtaken, or a duplicate, whose content moves into the one
+  kept.
+- **Given to a slice**: a slice already on the roadmap changes the same code. Add
+  "Takes issue #N" to that slice's line.
+- **Grouped** for a backlog track: issues in the same modules, which one implementer
+  could close together in one context, make one group. Step 8 cuts the groups into
+  tracks.
+
+Two more outcomes are the owner's to give. Put them to the owner as lists, each issue
+with its reason:
+
+- **Closed as not worth doing.**
+- **Parked**: it waits for a later milestone or a named event. It gets the `parked`
+  label and a comment saying what it waits for. Every pass reads the parked issues
+  again.
+
+Done when every open issue is named on a roadmap line, sits in a group, or carries the
+`parked` label.
 
 ## 4. Design drift
 
@@ -76,7 +96,17 @@ by decision 0047) is checked against what the finished milestone built instead: 
 slice lines and tracks are corrected, and the finished milestone's slices and tracks are
 taken off its "after" lists and "Starts after" column.
 
+With the owner, cut step 3's groups into **backlog tracks** in the milestone now
+current: a track `backlog-<slug>` of four slices at most, each slice one group, with a
+one-line goal, its "Takes issues" list and a proposed size. They go in that milestone's
+track table, their slice lines under a Backlog heading. Each one's "Starts after" keeps
+it from running beside a feature track that changes the same code. A group the owner
+leaves out of this milestone has its issues parked, as step 3 describes.
+
+Done when every open issue is named on a roadmap line or carries the `parked` label.
+
 ## Report
 
-Tell the owner what was removed, what was fixed, what drift was found, and what needs
-their decision.
+Tell the owner what was removed, what was fixed, what drift was found, how many issues
+were open before the pass and how many each outcome took, and what needs their
+decision.

@@ -12,10 +12,11 @@ use std::path::PathBuf;
 use std::pin::pin;
 use std::sync::{Arc, Mutex};
 use std::task::Poll;
+use std::time::Duration;
 use std::time::Instant;
 
 use hoard_api::{CollectionId, CollectionKind, CollectionSummary, CollectionsQuery, CommitRequest};
-use tokio::sync::{Notify, mpsc};
+use tokio::sync::{Notify, mpsc, oneshot};
 
 use crate::api::{ApiClient, ClientError};
 use crate::libraries::Shared;
@@ -29,13 +30,13 @@ mod estimate;
 mod records;
 mod walk;
 
-use estimate::Estimator;
+use estimate::{Carried, Estimator};
 pub use records::{
     AddError, AddOptions, BatchProgress, BatchSummary, CollectionNode, CollectionTreeError,
     TagToAdd, UploadFailure, UploadListState, UploadRow, UploadRowState,
 };
 use records::{
-    commit_may_have_arrived, failure_of_client, failure_of_upload, state_of_commit,
+    commit_may_have_arrived, failure_of_commit, failure_of_upload, state_of_commit,
     upload_not_found,
 };
 
@@ -97,6 +98,9 @@ struct Row {
     upload: Option<UploadId>,
     /// A commit of it may have reached the server, though its answer did not.
     commit_lost: bool,
+    /// Its upload was gone when it was tried again, so a lost commit used it up: the item
+    /// the commit finds is that commit's own.
+    reuploaded: bool,
     /// Its place in the queue: the first waiting row with the least goes first.
     order: u64,
     /// The batch it counts in.
@@ -140,7 +144,14 @@ struct Data {
     batch_no: u64,
     batch: Batch,
     estimator: Estimator,
-    last_sent: u64,
+    /// Bytes PATCHes carried in this batch, which the estimate is made from.
+    wire: u64,
+    /// What `seconds_left` was when last announced.
+    last_left: Option<u64>,
+    /// Calls of `add` whose rows are not appended yet.
+    pending_adds: u32,
+    /// Waits before each add's rows are appended, for tests.
+    walk_delay: Duration,
     /// Batches ended, not yet told.
     pending: Vec<BatchSummary>,
     settings: UploadSettings,
@@ -150,7 +161,23 @@ struct Data {
 
 impl Data {
     fn busy(&self) -> bool {
-        self.rows.iter().any(Row::unfinished)
+        self.pending_adds > 0 || self.rows.iter().any(Row::unfinished)
+    }
+
+    /// Starts a batch unless one is running.
+    fn begin(&mut self) {
+        if self.batch.announced {
+            self.start_batch();
+        }
+    }
+
+    /// The seconds left in the batch now.
+    fn left(&self) -> Option<u64> {
+        if !self.busy() {
+            return None;
+        }
+        self.estimator
+            .seconds_left(Instant::now(), self.batch.bytes.saturating_sub(self.sent()))
     }
 
     fn row_mut(&mut self, id: u64) -> Option<&mut Row> {
@@ -176,7 +203,7 @@ impl Data {
         self.batch_no += 1;
         self.batch = Batch::default();
         self.estimator.reset();
-        self.last_sent = 0;
+        self.wire = 0;
         self.estimator.record(Instant::now(), 0);
     }
 
@@ -203,6 +230,7 @@ impl Data {
         if !matches!(state, UploadRowState::Failed { .. }) {
             row.upload = None;
             row.commit_lost = false;
+            row.reuploaded = false;
         }
         self.count_done(size, &state);
         true
@@ -228,35 +256,24 @@ impl Data {
                 failed: self.batch.failed,
                 bytes: self.batch.bytes,
                 sent,
-                seconds_left: busy
-                    .then(|| {
-                        self.estimator
-                            .seconds_left(self.batch.bytes.saturating_sub(sent))
-                    })
-                    .flatten(),
+                seconds_left: self.left(),
             },
             busy,
         }
     }
 
-    /// After any change: counts it, feeds the estimate, and queues the end of the batch.
+    /// After any change: counts it and queues the end of the batch.
     fn changed(&mut self) {
         self.version += 1;
-        let sent = self.sent();
-        if sent != self.last_sent {
-            self.last_sent = sent;
-            self.estimator.record(Instant::now(), sent);
-        }
+        self.last_left = self.left();
         if !self.busy() && !self.batch.announced {
             self.batch.announced = true;
-            if self.batch.files > 0 {
-                self.pending.push(BatchSummary {
-                    added: self.batch.added,
-                    already_held: self.batch.already_held,
-                    failed: self.batch.failed,
-                    cancelled: self.batch.cancelled,
-                });
-            }
+            self.pending.push(BatchSummary {
+                added: self.batch.added,
+                already_held: self.batch.already_held,
+                failed: self.batch.failed,
+                cancelled: self.batch.cancelled,
+            });
         }
     }
 }
@@ -293,6 +310,7 @@ struct Job {
     client: ApiClient,
     upload: Option<UploadId>,
     commit_lost: bool,
+    reuploaded: bool,
     settings: UploadSettings,
 }
 
@@ -337,13 +355,9 @@ impl Inner {
 
     /// Appends rows for what `request` gave, in one change.
     fn append(&self, client: &ApiClient, options: &Arc<AddOptions>, new: Vec<NewRow>) {
-        if new.is_empty() {
-            return;
-        }
         self.change(|data| {
-            if !data.busy() {
-                data.start_batch();
-            }
+            data.pending_adds = data.pending_adds.saturating_sub(1);
+            data.begin();
             for new in new {
                 let id = data.next_row;
                 data.next_row += 1;
@@ -372,12 +386,36 @@ impl Inner {
                     client: client.clone(),
                     upload: None,
                     commit_lost: false,
+                    reuploaded: false,
                     order,
                     batch,
                 });
             }
         });
         self.work.notify_one();
+    }
+
+    /// The wait a test asks for before rows are appended.
+    async fn delay(&self) {
+        let wait = self.data.lock().expect("upload lock").walk_delay;
+        if !wait.is_zero() {
+            tokio::time::sleep(wait).await;
+        }
+    }
+
+    /// Once a second, announces `seconds_left` when it changed with no other change,
+    /// which is what happens when sending stalls.
+    async fn tick(self: Arc<Self>) {
+        let mut every = tokio::time::interval(Duration::from_secs(1));
+        loop {
+            every.tick().await;
+            let mut data = self.data.lock().expect("upload lock");
+            if data.busy() && data.left() != data.last_left {
+                data.changed();
+                drop(data);
+                self.wake.notify_one();
+            }
+        }
     }
 
     /// Takes the first waiting row to work on.
@@ -398,6 +436,7 @@ impl Inner {
             client: row.client.clone(),
             upload: row.upload.clone(),
             commit_lost: row.commit_lost,
+            reuploaded: row.reuploaded,
             settings,
         };
         let cancel = Arc::new(Notify::new());
@@ -423,20 +462,32 @@ impl Inner {
         self.on_row(id, |row| row.upload = upload)
     }
 
-    fn note_sent(&self, id: u64, sent: u64) {
-        self.on_row(id, |row| {
-            if matches!(row.state, UploadRowState::Uploading { .. }) {
+    /// Notes how far a row has sent; `carried` bytes went over the wire since the last.
+    fn note_sent(&self, id: u64, sent: u64, carried: u64) {
+        self.change(|data| {
+            if carried > 0 {
+                data.wire += carried;
+                data.estimator.record(Instant::now(), data.wire);
+            }
+            if let Some(row) = data.row_mut(id)
+                && matches!(row.state, UploadRowState::Uploading { .. })
+            {
                 row.state = UploadRowState::Uploading { sent };
             }
         });
     }
 
-    fn start_processing(&self, id: u64) -> bool {
-        self.on_row(id, |row| row.state = UploadRowState::Processing)
+    /// The upload is gone from the server: the row starts again with a new one.
+    fn restart(&self, id: u64) -> bool {
+        self.on_row(id, |row| {
+            row.upload = None;
+            row.reuploaded = true;
+            row.state = UploadRowState::Uploading { sent: 0 };
+        })
     }
 
-    fn start_again(&self, id: u64) -> bool {
-        self.on_row(id, |row| row.state = UploadRowState::Uploading { sent: 0 })
+    fn start_processing(&self, id: u64) -> bool {
+        self.on_row(id, |row| row.state = UploadRowState::Processing)
     }
 
     fn finish(&self, id: u64, state: UploadRowState) {
@@ -519,9 +570,52 @@ async fn work(inner: Arc<Inner>) {
     }
 }
 
+/// A source that only has a length, which is all making an upload asks of it.
+struct Length(u64);
+
+#[async_trait::async_trait]
+impl UploadSource for Length {
+    fn length(&self) -> u64 {
+        self.0
+    }
+
+    async fn read(&self, _: u64, _: usize) -> std::io::Result<Vec<u8>> {
+        Err(std::io::Error::other("only a length"))
+    }
+}
+
+/// Makes the upload for a row on a task of its own, which a cancel does not stop: when
+/// the row was cancelled meanwhile, the upload it made is deleted.
+async fn make_upload(
+    inner: &Arc<Inner>,
+    job: &Job,
+    length: u64,
+    metadata: UploadMetadata,
+) -> Result<UploadId, UploadError> {
+    let (answer, answered) = oneshot::channel();
+    let (inner, client, settings, id) = (inner.clone(), job.client.clone(), job.settings, job.id);
+    inner.core.clone().spawn_detached(async move {
+        let uploader = Uploader::with_settings(client.clone(), settings);
+        match uploader.create(&Length(length), &metadata).await {
+            Ok(made) => {
+                if inner.keep_upload(id, Some(made.clone())) {
+                    let _ = answer.send(Ok(made));
+                } else {
+                    let _ = client.terminate_upload(&made).await;
+                }
+            }
+            Err(error) => {
+                let _ = answer.send(Err(error));
+            }
+        }
+    });
+    // Dropped when the row is cancelled: the task above goes on.
+    answered.await.unwrap_or_else(|_| Err(UploadError::Gone))
+}
+
 /// Sends a row's file and commits it, noting each step on the row. Each step is dropped
 /// when the row is gone, which is how a cancel ends it.
-async fn process(inner: &Inner, job: Job) {
+async fn process(inner: &Arc<Inner>, job: Job) {
     let id = job.id;
     let source: Box<dyn UploadSource> = match &job.source {
         Source::Path(path) => match FileSource::open(path) {
@@ -535,37 +629,36 @@ async fn process(inner: &Inner, job: Job) {
         filetype: matches!(job.source, Source::Image(_)).then(|| "image/png".to_owned()),
     };
     let uploader = Uploader::with_settings(job.client.clone(), job.settings);
-    let mut upload = job.upload;
+    let mut upload = job.upload.clone();
     let after_lost_commit = job.commit_lost;
+    // Whether the upload a lost commit used was found gone, and a new one made.
+    let mut reuploaded = job.reuploaded;
     let mut restarted = false;
     loop {
         let upload_id = match upload.take() {
             Some(upload_id) => upload_id,
-            None => match uploader.create(&*source, &metadata).await {
-                Ok(upload_id) => {
-                    if !inner.keep_upload(id, Some(upload_id.clone())) {
-                        return;
-                    }
-                    upload_id
-                }
+            None => match make_upload(inner, &job, source.length(), metadata.clone()).await {
+                Ok(upload_id) => upload_id,
                 Err(error) => {
                     let (reason, can_retry) = failure_of_upload(&error);
                     return inner.fail(id, reason, can_retry);
                 }
             },
         };
+        let carried = Mutex::new(Carried::default());
         let sent = uploader
             .send(&upload_id, &*source, &|progress| {
-                inner.note_sent(id, progress.sent)
+                let bytes = carried.lock().expect("carried lock").report(progress.sent);
+                inner.note_sent(id, progress.sent, bytes)
             })
             .await;
         match sent {
             Ok(()) => {}
-            // The commit that was lost made the upload into its item: upload again, to
-            // find that item.
+            // The commit that was lost used the upload up: upload again.
             Err(UploadError::Gone) if after_lost_commit && !restarted => {
                 restarted = true;
-                if !inner.keep_upload(id, None) || !inner.start_again(id) {
+                reuploaded = true;
+                if !inner.restart(id) {
                     return;
                 }
                 continue;
@@ -594,12 +687,14 @@ async fn process(inner: &Inner, job: Job) {
         };
         match job.client.commit(request).await {
             Ok(committed) => {
-                return inner.finish(id, state_of_commit(&committed, after_lost_commit));
+                let own = after_lost_commit && reuploaded;
+                return inner.finish(id, state_of_commit(&committed, own));
             }
             Err(error) if upload_not_found(&error) => {
                 if after_lost_commit && !restarted {
                     restarted = true;
-                    if !inner.keep_upload(id, None) || !inner.start_again(id) {
+                    reuploaded = true;
+                    if !inner.restart(id) {
                         return;
                     }
                     continue;
@@ -611,7 +706,7 @@ async fn process(inner: &Inner, job: Job) {
                 if commit_may_have_arrived(&error) {
                     inner.on_row(id, |row| row.commit_lost = true);
                 }
-                let (reason, can_retry) = failure_of_client(&error);
+                let (reason, can_retry) = failure_of_commit(&error);
                 return inner.fail(id, reason, can_retry);
             }
         }
@@ -630,6 +725,7 @@ async fn adding(inner: Arc<Inner>, mut requests: mpsc::UnboundedReceiver<Request
                 let found = tokio::task::spawn_blocking(move || walk::walk(&paths))
                     .await
                     .unwrap_or_default();
+                inner.delay().await;
                 let rows = found
                     .into_iter()
                     .map(|found| NewRow {
@@ -646,6 +742,7 @@ async fn adding(inner: Arc<Inner>, mut requests: mpsc::UnboundedReceiver<Request
                 png,
                 options,
             } => {
+                inner.delay().await;
                 let row = NewRow {
                     name,
                     size: png.len() as u64,
@@ -664,6 +761,7 @@ pub struct UploadQueue {
     _announcer: Task,
     _worker: Task,
     _adder: Task,
+    _ticker: Task,
     inner: Arc<Inner>,
     requests: mpsc::UnboundedSender<Request>,
 }
@@ -678,7 +776,10 @@ impl UploadQueue {
             batch_no: 0,
             batch: Batch::default(),
             estimator: Estimator::default(),
-            last_sent: 0,
+            wire: 0,
+            last_left: None,
+            pending_adds: 0,
+            walk_delay: Duration::ZERO,
             pending: Vec::new(),
             settings: UploadSettings::default(),
             current: None,
@@ -697,6 +798,7 @@ impl UploadQueue {
             _announcer: core.spawn(inner.clone().announce()),
             _worker: core.spawn(work(inner.clone())),
             _adder: core.spawn(adding(inner.clone(), receiver)),
+            _ticker: core.spawn(inner.clone().tick()),
             inner,
             requests,
         })
@@ -706,6 +808,19 @@ impl UploadQueue {
     /// from the next file.
     pub fn set_upload_settings(&self, settings: UploadSettings) {
         self.inner.data.lock().expect("upload lock").settings = settings;
+    }
+
+    /// Makes each add wait this long before its rows appear, for tests.
+    pub fn set_add_delay(&self, wait: Duration) {
+        self.inner.data.lock().expect("upload lock").walk_delay = wait;
+    }
+
+    /// Notes an add, which is busy until its rows are appended.
+    fn pend(&self) {
+        self.inner.change(|data| {
+            data.begin();
+            data.pending_adds += 1;
+        });
     }
 
     fn client(&self) -> Result<ApiClient, AddError> {
@@ -740,6 +855,7 @@ impl UploadQueue {
     /// names start with a dot left out. Files go to the library active now.
     pub fn add(&self, paths: Vec<String>, options: AddOptions) -> Result<(), AddError> {
         let client = self.client()?;
+        self.pend();
         let _ = self.requests.send(Request::Paths {
             client,
             paths,
@@ -756,6 +872,7 @@ impl UploadQueue {
         options: AddOptions,
     ) -> Result<(), AddError> {
         let client = self.client()?;
+        self.pend();
         let _ = self.requests.send(Request::Image {
             client,
             name,
@@ -791,9 +908,7 @@ impl UploadQueue {
             }) else {
                 return false;
             };
-            if !data.busy() {
-                data.start_batch();
-            }
+            data.begin();
             let order = data.next_order;
             data.next_order += 1;
             let batch_no = data.batch_no;
@@ -868,7 +983,7 @@ async fn children(
 }
 
 /// Adds the regular collections under `parent`, and theirs, to `out`. A smart collection
-/// is read through but left out.
+/// is left out, and its children are not read: the server makes none there.
 fn read_level<'a>(
     client: &'a ApiClient,
     parent: Option<CollectionId>,
@@ -884,8 +999,8 @@ fn read_level<'a>(
                     parent: parent.map(|p| p.0),
                     path: path.clone(),
                 }),
-                CollectionKind::Smart => {}
-                CollectionKind::Unknown => continue,
+                // A smart collection holds none, and is not one to choose.
+                CollectionKind::Smart | CollectionKind::Unknown => continue,
             }
             path.push(child.name);
             read_level(client, Some(child.id), path, out).await?;
@@ -893,4 +1008,54 @@ fn read_level<'a>(
         }
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn data() -> Data {
+        let mut data = Data {
+            rows: Vec::new(),
+            next_row: 1,
+            next_order: 0,
+            version: 1,
+            batch_no: 0,
+            batch: Batch::default(),
+            estimator: Estimator::default(),
+            wire: 0,
+            last_left: None,
+            pending_adds: 0,
+            walk_delay: Duration::ZERO,
+            pending: Vec::new(),
+            settings: UploadSettings::default(),
+            current: None,
+        };
+        data.batch.announced = true;
+        data
+    }
+
+    #[test]
+    fn rows_failing_or_leaving_change_the_bytes_to_send_not_the_rate() {
+        let mut data = data();
+        data.begin();
+        data.batch.files = 1;
+        data.batch.bytes = 1000;
+        data.wire = 100;
+        data.estimator.record(Instant::now(), 100);
+        let wire = data.wire;
+        // A failure counts its whole size as done, which is no bytes over the wire.
+        data.count_done(
+            1000,
+            &UploadRowState::Failed {
+                reason: UploadFailure::NoAnswer,
+                can_retry: true,
+            },
+        );
+        assert_eq!(data.sent(), 1000);
+        assert_eq!(data.wire, wire);
+        // A cancel takes the row's bytes from the batch and feeds nothing.
+        data.batch.bytes -= 1000;
+        assert_eq!(data.wire, wire);
+    }
 }

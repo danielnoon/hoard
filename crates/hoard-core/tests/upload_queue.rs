@@ -39,8 +39,16 @@ struct Tap {
     lose_commit: AtomicBool,
     /// Each PATCH: its URL and its `upload-offset`.
     log: Mutex<Vec<(String, u64)>>,
-    /// How many uploads were made.
+    /// How many uploads were asked for.
     created: AtomicUsize,
+    /// Making an upload waits while this is set.
+    hold_create: AtomicBool,
+    /// The ids of the uploads made.
+    made: Mutex<Vec<String>>,
+    /// The next commit is answered 503 without being sent.
+    unavailable_commit: AtomicBool,
+    /// The next commit is lost without being sent.
+    drop_commit: AtomicBool,
 }
 
 impl Tap {
@@ -53,6 +61,10 @@ impl Tap {
             lose_commit: AtomicBool::new(false),
             log: Mutex::default(),
             created: AtomicUsize::new(0),
+            hold_create: AtomicBool::new(false),
+            made: Mutex::default(),
+            unavailable_commit: AtomicBool::new(false),
+            drop_commit: AtomicBool::new(false),
         })
     }
 
@@ -94,6 +106,35 @@ impl HttpClient for Shared {
             }
             HttpMethod::Post if path.ends_with("/api/uploads") => {
                 tap.created.fetch_add(1, Ordering::SeqCst);
+                while tap.hold_create.load(Ordering::SeqCst) {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                let answer = tap.inner.send(request, timeout).await?;
+                if let Some(location) = answer.head.headers.iter().find(|h| h.name == "location") {
+                    let id = location.value.rsplit('/').next().unwrap().to_owned();
+                    tap.made.lock().unwrap().push(id);
+                }
+                return Ok(answer);
+            }
+            HttpMethod::Post
+                if path.ends_with("/api/items")
+                    && tap.drop_commit.swap(false, Ordering::SeqCst) =>
+            {
+                return Err(HttpError::ConnectionLost {
+                    detail: "lost before sending".into(),
+                });
+            }
+            HttpMethod::Post
+                if path.ends_with("/api/items")
+                    && tap.unavailable_commit.swap(false, Ordering::SeqCst) =>
+            {
+                return Ok(HttpResponse {
+                    head: hoard_core::http::HttpResponseHead {
+                        status: 503,
+                        headers: Vec::new(),
+                    },
+                    body: Vec::new(),
+                });
             }
             HttpMethod::Post
                 if path.ends_with("/api/items")
@@ -738,5 +779,157 @@ async fn without_a_library_adding_and_the_tree_say_so() {
         Err(CollectionTreeError::NoLibrary)
     );
     assert!(queue.state().rows.is_empty());
+    harness.stop().await;
+}
+
+async fn until_batches(recorder: &Recorder, n: usize) {
+    let until = tokio::time::Instant::now() + SOON;
+    while recorder.batches.lock().unwrap().len() < n {
+        assert!(tokio::time::Instant::now() < until, "no batch {n}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_batch_of_cancelled_rows_still_ends_once() {
+    let harness = Harness::local_only(0).await;
+    let desk = desktop(&harness).await;
+    let recorder = Arc::new(Recorder::default());
+    desk.queue.watch(recorder.clone());
+    desk.tap.hold.store(true, Ordering::SeqCst);
+    desk.queue
+        .add(vec![desk.file("a.bin", 1, 100)], AddOptions::default())
+        .unwrap();
+    desk.until("a is uploading", |s| uploading(s, "a.bin"))
+        .await;
+    desk.queue.cancel_all();
+    until_batches(&recorder, 1).await;
+    assert_eq!(
+        *recorder.batches.lock().unwrap(),
+        [BatchSummary {
+            cancelled: 1,
+            ..Default::default()
+        }]
+    );
+    desk.tap.hold.store(false, Ordering::SeqCst);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_commit_refused_with_a_5xx_may_have_arrived_and_is_tried_again() {
+    let harness = Harness::local_only(0).await;
+    let desk = desktop(&harness).await;
+    desk.tap.unavailable_commit.store(true, Ordering::SeqCst);
+    desk.queue
+        .add(vec![desk.file("a.bin", 1, 100)], AddOptions::default())
+        .unwrap();
+    let state = desk.settled(1).await;
+    assert_eq!(
+        state.rows[0].state,
+        UploadRowState::Failed {
+            reason: UploadFailure::NoAnswer,
+            can_retry: true
+        }
+    );
+    desk.queue.retry(state.rows[0].id);
+    let state = desk.settled(1).await;
+    added(&state.rows[0].state);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn existing_after_a_lost_commit_is_added_only_if_the_upload_was_used_up() {
+    let harness = Harness::local_only(0).await;
+    let desk = desktop(&harness).await;
+    let first = desk.file("a.bin", 1, 100);
+    let copy = desk.path("copy.bin");
+    std::fs::copy(&first, &copy).unwrap();
+    desk.queue.add(vec![first], AddOptions::default()).unwrap();
+    let state = desk.settled(1).await;
+    let item = added(&state.rows[0].state).to_owned();
+
+    // The commit never reached the server: the upload is still there, and the item the
+    // file is in is another's.
+    desk.tap.drop_commit.store(true, Ordering::SeqCst);
+    desk.queue.add(vec![copy], AddOptions::default()).unwrap();
+    let state = desk.settled(2).await;
+    assert!(matches!(
+        state.rows[1].state,
+        UploadRowState::Failed {
+            reason: UploadFailure::NoAnswer,
+            ..
+        }
+    ));
+    desk.queue.retry(state.rows[1].id);
+    let state = desk.settled(2).await;
+    assert_eq!(
+        state.rows[1].state,
+        UploadRowState::AlreadyHeld { item: Some(item) }
+    );
+    assert_eq!(desk.tap.created.load(Ordering::SeqCst), 2);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn an_add_being_read_is_busy_and_joins_the_batch() {
+    let harness = Harness::local_only(0).await;
+    let desk = desktop(&harness).await;
+    desk.queue.set_add_delay(Duration::from_millis(400));
+    desk.file("pics/b.bin", 2, 100);
+    desk.file("pics/c.bin", 3, 100);
+    let a = desk.file("a.bin", 1, 100);
+    let pics = desk.path("pics");
+    let recorder = Arc::new(Recorder::default());
+    desk.queue.add(vec![a], AddOptions::default()).unwrap();
+    assert!(desk.queue.state().busy);
+    desk.queue.watch(recorder.clone());
+    desk.queue.add(vec![pics], AddOptions::default()).unwrap();
+    let state = desk
+        .until("all three done", |s| s.rows.len() == 3 && !s.busy)
+        .await;
+    assert_eq!(state.batch.files, 3);
+    until_batches(&recorder, 1).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(
+        *recorder.batches.lock().unwrap(),
+        [BatchSummary {
+            added: 3,
+            ..Default::default()
+        }]
+    );
+    // Busy from the first call to the end.
+    let states = recorder.states.lock().unwrap();
+    let (last, before) = states.split_last().unwrap();
+    assert!(before.iter().all(|s| s.busy), "{before:#?}");
+    assert!(!last.busy);
+    drop(states);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_cancel_while_the_upload_is_being_made_deletes_it() {
+    let harness = Harness::local_only(0).await;
+    let desk = desktop(&harness).await;
+    desk.tap.hold_create.store(true, Ordering::SeqCst);
+    desk.queue
+        .add(vec![desk.file("a.bin", 1, 100)], AddOptions::default())
+        .unwrap();
+    let state = desk
+        .until("a is uploading", |s| uploading(s, "a.bin"))
+        .await;
+    desk.until("the upload is asked for", |_| {
+        desk.tap.created.load(Ordering::SeqCst) == 1
+    })
+    .await;
+    desk.queue.cancel(state.rows[0].id);
+    assert!(desk.queue.state().rows.is_empty());
+    desk.tap.hold_create.store(false, Ordering::SeqCst);
+    desk.until("the upload is made", |_| {
+        !desk.tap.made.lock().unwrap().is_empty()
+    })
+    .await;
+    let made = UploadId::parse(&desk.tap.made.lock().unwrap()[0]).unwrap();
+    assert!(gone(&desk.owner, &made).await, "the upload is still there");
+    assert!(desk.tap.patched().is_empty());
     harness.stop().await;
 }

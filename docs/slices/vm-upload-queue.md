@@ -278,43 +278,6 @@ finish-slice (orchestrator, 2026-12-09):
 
 ## Next step
 
-The implementer fixes these review defects, each with a test where one can show it, in
-`crates/hoard-core/src/upload_queue/`, `crates/hoard-core/tests/upload_queue.rs` and
-`docs/design/core.md`, then runs `cargo xtask check`:
-
-1. **A commit refused with a 5xx may have arrived** (the server deletes the uploads'
-   rows when its write fails after the claim, and a proxy's 502/504 may follow a
-   commit that was made). Treat it as a commit whose answer was lost: `NoAnswer`,
-   `can_retry: true`, the row noting that its commit may have arrived.
-2. **`existing` is `Added` only when the lost commit consumed the upload.** After a
-   commit that may have arrived, the retry's `existing` is `Added` only if the row had
-   to upload again (its upload was gone: `Gone` from `send`, or the commit answered
-   `not_found`). If the upload was still there, the lost commit made nothing, and
-   `existing` stays `AlreadyHeld`. Test both. Reword core.md's "after a commit whose
-   answer was lost, the upload is gone from the server" to match.
-3. **An add still being read is busy and joins the batch.** From the call of `add` or
-   `add_image` until its rows are appended, the queue counts it as pending: `busy` is
-   true, the batch does not finish, and its rows join the batch that is running (or
-   start one if none is). Test: `add([a])` then `add([folder])` whose walk is still
-   running when `a` finishes (a test hook may slow the walk, or use a folder large
-   enough), giving one `on_batch_finished` counting both, and `busy` true throughout.
-4. **The estimate is fed only bytes sent.** The estimator takes the bytes each accepted
-   PATCH carried (the increase of `Progress::sent` within one `send`, the first report,
-   which is the server's offset on resuming, not counted). A row failing, cancelled,
-   retried or restarted changes the batch's unsent bytes, not the rate. Unit tests for
-   a failure's jump, a resume and a cancel.
-5. **The estimate falls to `None` when sending stalls.** The rate is the bytes of the
-   ten seconds before now; while a row uploads, the queue recomputes `seconds_left`
-   once a second and announces it when it changes, so with no bytes for ten seconds it
-   is `None`. Unit test with given instants.
-6. **A cancel during `create` deletes the upload it makes.** Let `create` finish rather
-   than dropping it, then, the row having been cancelled meanwhile, send
-   `terminate_upload` for the new upload on a detached task. Test with the wrapper
-   holding the POST.
-7. **`on_batch_finished` once per batch, even when every row was cancelled**, as the
-   approved plan says (`BatchSummary::cancelled` carries it; the app shows no toast for
-   it). Put core.md back to that.
-8. **`collection_tree` does not read a smart collection's children**: the server makes
-   none there.
-
-Then return with a report. The orchestrator closes the slice.
+The eight review defects are fixed (2026-12-10), each with a test (items 4 and 5 with
+unit tests of the estimator with given instants and of the bytes a send carried; item 8
+by the tree test, which holds a smart collection). The orchestrator closes the slice.

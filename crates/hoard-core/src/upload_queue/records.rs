@@ -220,14 +220,26 @@ pub(super) fn failure_of_client(error: &ClientError) -> (UploadFailure, bool) {
     }
 }
 
-/// Whether a commit that failed with `error` may have reached the server.
+/// Whether a commit that failed with `error` may have reached the server: its answer
+/// was lost, or a 5xx (the server may have failed after the claim, and a proxy's 502
+/// or 504 may follow a commit that was made).
 pub(super) fn commit_may_have_arrived(error: &ClientError) -> bool {
     matches!(
         error,
         ClientError::Http(
             HttpError::Cancelled | HttpError::ConnectionLost { .. } | HttpError::Timeout { .. }
         )
-    )
+    ) || matches!(error, ClientError::Refused { status, .. } if (500..600).contains(status))
+}
+
+/// Why a commit ended, and whether trying again may help. What may have arrived is
+/// `NoAnswer`.
+pub(super) fn failure_of_commit(error: &ClientError) -> (UploadFailure, bool) {
+    if commit_may_have_arrived(error) {
+        (UploadFailure::NoAnswer, true)
+    } else {
+        failure_of_client(error)
+    }
 }
 
 /// The state a commit's answer leaves a row in. After a commit whose answer was lost, the
@@ -334,15 +346,17 @@ mod tests {
         assert!(commit_may_have_arrived(&lost));
         let refused_to_connect = ClientError::Http(HttpError::Connect { detail: "x".into() });
         assert!(!commit_may_have_arrived(&refused_to_connect));
+        // A 5xx may have followed a commit that was made.
         assert_eq!(
-            failure_of_client(&refused(503)),
-            (
-                UploadFailure::Refused {
-                    status: 503,
-                    detail: "no".into()
-                },
-                true
-            )
+            failure_of_commit(&refused(503)),
+            (UploadFailure::NoAnswer, true)
+        );
+        assert!(commit_may_have_arrived(&refused(502)));
+        assert!(!commit_may_have_arrived(&refused(409)));
+        assert_eq!(failure_of_commit(&lost), (UploadFailure::NoAnswer, true));
+        assert_eq!(
+            failure_of_commit(&refused(403)),
+            (UploadFailure::NotAllowed, false)
         );
         assert_eq!(
             failure_of_client(&refused(409)),

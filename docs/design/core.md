@@ -273,20 +273,24 @@ libraries, and the view-models that follow hang off it. The exported surface so 
   `UploadListState`: `rows` (`UploadRow` with `id`, `name`, `size` and a state:
   `Waiting`, `Uploading { sent }`, `Processing`, `Added { item }`, `AlreadyHeld { item }`
   (`None`: an item the user cannot see) or `Failed { reason, can_retry }`), `batch` and
-  `busy` (anything waiting, uploading or processing). A commit's `added` is `Added`;
+  `busy` (anything waiting, uploading or processing, and any call of `add` or `add_image`
+  whose rows are not appended yet; such a call joins the running batch, or starts one). A commit's `added` is `Added`;
   `existing` and `restored` are `AlreadyHeld`; `hidden` is `AlreadyHeld { None }`;
   an outcome this build does not know is `Added` with its item, else `AlreadyHeld
   { None }`. `UploadFailure` is `Unreadable`, `NoAnswer` (the send gave up, or a commit's
   answer was lost), `Interrupted` (the library no longer has the upload), `TooLarge`
   (413), `NotAllowed` (403), `DeviceRevoked` (401), `Refused { status, detail }`
-  (another refusal; a 5xx may be tried again, the rest not) and `Failed { detail }`;
-  `NoAnswer`, `Interrupted`, a 5xx `Refused`, `Failed` and an `Unreadable` file that
-  failed while sending can be retried; a path that could not be read at all, and the
-  other refusals, cannot. `retry(row)` puts a
+  (another refusal) and `Failed { detail }`; `NoAnswer`, `Interrupted`, `Failed` and an
+  `Unreadable` file that failed while sending can be retried; a path that could not be
+  read at all, and the refusals, cannot. A commit refused with a 5xx is treated as one
+  whose answer was lost: `NoAnswer`, since the server may have failed after it made the
+  item and a proxy's 502 or 504 may follow a commit that was made. `retry(row)` puts a
   failed row that can be tried again at the end of the queue: it resumes its upload if
-  the server has it. After a commit whose answer was lost, the upload is gone from the
-  server, so the row uploads again, and the commit's `existing` is then `Added`, the
-  item the lost commit made. `cancel(row)` removes a waiting row, or one being sent,
+  the server has it. After a commit that may have arrived, the retry finds the upload
+  still there (the commit never arrived: it commits again) or gone (the commit used it
+  up: `Gone` from the send, or the commit answers `not_found`; the row uploads again).
+  Only in the second case is the commit's `existing` shown as `Added`, the item the
+  lost commit made; in the first it is `AlreadyHeld`, the item being another's. `cancel(row)` removes a waiting row, or one being sent,
   which stops the worker on it, starts the next and deletes the partial upload from the
   server, best effort; a row being processed has no Cancel. `cancel_all()` does so to
   every waiting and uploading row; `forget_finished()` removes the added, already-held
@@ -295,16 +299,21 @@ libraries, and the view-models that follow hang off it. The exported surface so 
   processed; a row added or retried while nothing is busy starts a new one.
   `BatchProgress` is `files` (cancelled rows not counted), `finished`, `failed`,
   `bytes`, `sent` (a finished or failed row counts its size) and `seconds_left`: the
-  unsent bytes over the rate of the last ten seconds, rounded up, `None` until two
-  seconds of sending were seen and at a rate of zero. Its figures stay after the batch
+  unsent bytes over the rate of the ten seconds before now, rounded up. The rate is of the
+  bytes PATCHes carried, not of rows finishing, failing or leaving (those change the
+  unsent bytes, not the rate; the first progress report of a send, the server's offset
+  on resuming, carries none). It is `None` until two seconds of sending were seen and at
+  a rate of zero, so it falls to `None` when sending stalls: while busy the core
+  recomputes it once a second and announces it when it changes. Its figures stay after the batch
   ends, until the next starts. When nothing is left to do, `on_batch_finished` of
   every `UploadListener` is called once with a `BatchSummary` (`added`, `already_held`,
-  `failed`, `cancelled`), after the state that shows it, if the batch had any file left
-  in it. `collection_tree()` reads the active library's regular collections whole, every
+  `failed`, `cancelled`), after the state that shows it; a batch in which every row was
+  cancelled ends too, with `cancelled` counted. `collection_tree()` reads the active library's regular collections whole, every
   page of each level, depth first in manual order, as `CollectionNode` with `id`,
-  `name`, `parent` and `path` (the names above it); smart collections are left out
-  (`CollectionTreeError`: `NoLibrary`, `NoAnswer`, `Failed`). Rust-only,
-  `set_upload_settings`, for tests.
+  `name`, `parent` and `path` (the names above it); smart collections are left out, and
+  their children not read (the server makes none there) (`CollectionTreeError`: `NoLibrary`, `NoAnswer`, `Failed`). Rust-only,
+  `set_upload_settings` and `set_add_delay`, for tests. A cancel while a row's upload is
+  being made lets the call finish and then deletes the upload it made.
 
 - `query_editor(units)` is the `QueryEditor` (`hoard_core::query`). Every position in a
   query text that crosses the bindings (a cursor, a mistake's span, what a suggestion

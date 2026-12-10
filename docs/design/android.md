@@ -159,7 +159,16 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   ends with the sharing activity.
 - **Uploads:** run under WorkManager as a foreground data-sync task so they survive the
   app leaving the screen. The worker drives the core's upload queue.
-- **Token storage:** the platform keystore.
+- **Token storage:** `KeystoreSecretStore` implements the core's `SecretStore`: one
+  AES-GCM key generated in the Android Keystore, which never leaves it, encrypts each
+  token, and the encrypted tokens are kept in one file in the app's no-backup
+  directory (owner's choice, 2026-12-10, over Tink; EncryptedSharedPreferences is
+  deprecated). A token that cannot be decrypted, as after the key is lost, reads as
+  none, so its library is no longer paired.
+- **Navigation:** Navigation 3, with the back stack saved by `rememberNavBackStack`:
+  each screen's key is a `@Serializable` `NavKey`, which brings the Kotlin
+  serialization compiler plugin, the build's third (owner's choice, 2026-12-10, over a
+  hand-written saver).
 
 ### The HTTP trait in Kotlin
 

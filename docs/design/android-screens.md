@@ -891,7 +891,7 @@ Beyond [interaction.md](interaction.md#what-each-screen-needs-from-the-core):
 | `vm-search` | The recent searches it already keeps are the last ten submitted in each library, each with its scope, the same text listed once, with a command that forgets them |
 | `vm-item` | For a file the viewer cannot show, its kind's name ([the desktop asks the same](gnome-screens.md#what-this-adds-to-what-the-core-and-the-server-are-asked-for)) |
 | `vm-libraries` | Nothing new for pairing: looking at a code gives its address, which the app compares with the paired libraries to say "already paired". What Settings needs beyond it is `vm-shell`'s row, since this slice is built |
-| The strings catalog | A form for Android where its capitals differ from the desktop's ([strings.md](strings.md#open)) |
+| The strings catalog | A text in sentence case, GNOME's capitals derived from it, with an override where the rule is wrong ([strings.md](strings.md#capitals); settled in `android-foundation`) |
 | The Android app | Tile size, whether the details are open and Repeat belong to the app and are kept in Android's own preferences, which need no library. A slice that wants one for it asks, as for any dependency |
 | `android-release-build` | Google Play asks for a declaration for `ACCESS_LOCAL_NETWORK` from apps that target Android 17 |
 

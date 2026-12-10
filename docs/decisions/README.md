@@ -95,3 +95,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0051](0051-the-flatpak-builds-offline-with-the-pinned-toolchain.md) | The Flatpak builds offline, with the pinned Rust and crate sources generated from `Cargo.lock` | Accepted |
 | [0052](0052-a-smart-collections-search-combines-its-query.md) | A search in a smart collection combines its saved query with the typed one | Accepted |
 | [0053](0053-every-open-issue-gets-an-outcome.md) | Every open issue gets an outcome at each hygiene pass, and slices file fewer | Accepted |
+| [0052](0052-strings-are-written-in-sentence-case.md) | Strings are written in sentence case; GNOME's title case is derived by rule, with overrides | Accepted |

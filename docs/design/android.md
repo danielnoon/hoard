@@ -212,6 +212,12 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   each screen's key is a `@Serializable` `NavKey`, which brings the Kotlin
   serialization compiler plugin, the build's third (owner's choice, 2026-12-10, over a
   hand-written saver).
+- **Screen state:** a screen with state of its own (text typed, a request in flight)
+  keeps it in an AndroidX `ViewModel` scoped to its Navigation 3 entry
+  (`lifecycle-viewmodel-navigation3`), so it survives rotation and resizing and is
+  cleared when the entry leaves the back stack. The logic is in a plain class the
+  `ViewModel` wraps, so host tests need no Android main thread (owner's choice,
+  2026-12-10, over holders kept by the application).
 
 ### The HTTP trait in Kotlin
 

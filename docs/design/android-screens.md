@@ -274,6 +274,10 @@ a title, a body and buttons. Nothing was paired in any of them.
   another link" and returns to that screen with the field as it was.
 - No answer does not use the code up, so Try again can succeed. Its body names the
   address because that is the one thing the person can check.
+- "The reason in a sentence" is, until the core gives typed reasons for a pairing
+  that fails (issue #159), one sentence for every such failure: "The library answered
+  in a way Hoard didn’t understand", with the core's detail written to the log (owner,
+  2026-12-10).
 - A scanned code or a pasted text that is not a pairing link never reaches these
   pages: the scanner and the field say so in place. An address where something other
   than Hoard answers is "Couldn’t pair", with its [reason](#reasons-in-words).

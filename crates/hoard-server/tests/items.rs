@@ -137,6 +137,7 @@ async fn a_grid_item_carries_what_a_tile_shows() {
             kind: Kind::Video,
             pages: 2,
             added_at: Some(1234),
+            bytes: Some(b"clip".to_vec()),
             ..ItemSpec::default()
         })
         .await;
@@ -149,6 +150,7 @@ async fn a_grid_item_carries_what_a_tile_shows() {
             "title": "clip",
             "file_name": "clip.mp4",
             "duration_ms": null,
+            "file": hoard_server::blobs::BlobId::of(b"clip").to_string(),
             "page_count": 2,
             "sort_value": 1234,
         })

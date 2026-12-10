@@ -25,12 +25,12 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use axum::extract::ConnectInfo;
-use hoard_api::{Device, ItemId, Kind, Role, User};
+use hoard_api::{AttachmentRole, Device, ItemId, Kind, Role, User};
 use hoard_server::accounts::{devices, users};
 use hoard_server::api::{self, AppState};
 use hoard_server::auth::Peer;
 use hoard_server::events::Events;
-use hoard_server::items::{self, Actor, NewItem, NewVersion};
+use hoard_server::items::{self, Actor, NewAttachment, NewItem, NewVersion};
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
 use hyper::{Method, Request};
@@ -89,7 +89,28 @@ impl TestServer {
         TestServer::open(local_only, port, None).await
     }
 
+    /// Opens a library, serves it, and waits until the reconcile that opening enqueues
+    /// has finished, so that its job events and its removals are not in the test's way.
     async fn open(local_only: bool, port: u16, events: Option<Events>) -> TestServer {
+        let server = TestServer::serve(local_only, port, events).await;
+        let reconciled = async {
+            while server
+                .sql_integer(
+                    "SELECT count(*) FROM jobs WHERE kind = 'reconcile' AND state != 'failed'",
+                )
+                .await
+                > 0
+            {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(20), reconciled)
+            .await
+            .expect("the reconcile at the start finished");
+        server
+    }
+
+    async fn serve(local_only: bool, port: u16, events: Option<Events>) -> TestServer {
         let scratch = Scratch::new();
         let mut server = Server::open(&ServeOptions {
             library: scratch.path().join("library"),
@@ -121,12 +142,41 @@ impl TestServer {
         &self.socket
     }
 
+    /// What the server's handlers share: its database, blob store and the rest.
+    pub fn state(&self) -> &AppState {
+        &self.state
+    }
+
     pub fn library(&self) -> PathBuf {
         self.scratch.path().join("library")
     }
 
     pub async fn get(&self, path: &str) -> Reply {
         request(&self.socket, Method::GET, path, None).await
+    }
+
+    /// Stores `bytes` as the thumbnail of `blob` at `size`.
+    pub fn write_thumbnail(
+        &self,
+        blob: &hoard_server::blobs::BlobId,
+        size: hoard_server::thumbnails::Size,
+        bytes: &[u8],
+    ) {
+        self.state
+            .thumbnails
+            .write(blob, size, bytes)
+            .expect("a thumbnail is written");
+    }
+
+    /// Sends a request over the socket with these headers.
+    pub async fn request_with(
+        &self,
+        method: Method,
+        path: &str,
+        headers: &[(&str, &str)],
+    ) -> Reply {
+        let stream = UnixStream::connect(&self.socket).await.unwrap();
+        exchange_with(stream, method, path, None, headers, None).await
     }
 
     /// Opens the event stream over the socket, as the owner, sending `last` as
@@ -195,22 +245,37 @@ impl TestServer {
     /// item, then the state `spec` asks for through the item operations.
     pub async fn add_item(&self, spec: ItemSpec) -> ItemId {
         static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        // As a commit does: nothing is removed from the store until the rows are written.
+        let pin = self.state.blobs.pin().await;
         let mut pages = Vec::new();
         for _ in 0..spec.pages.max(1) {
             let mut writer = self.state.blobs.writer().await.expect("a blob is written");
             let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            writer
-                .write_all(format!("test blob {n}").as_bytes())
-                .await
-                .unwrap();
+            let bytes = spec
+                .bytes
+                .clone()
+                .unwrap_or_else(|| format!("test blob {n}").into_bytes());
+            writer.write_all(&bytes).await.unwrap();
             pages.push(NewVersion {
                 blob: writer.finish().await.expect("a blob is stored"),
                 file_name: spec.file_name.clone(),
-                media_type: None,
+                media_type: spec.media_type.clone(),
                 kind: spec.kind,
             });
         }
-        self.state
+        let mut attachments = Vec::new();
+        for (bytes, media_type) in &spec.attachments {
+            let mut writer = self.state.blobs.writer().await.expect("a blob is written");
+            writer.write_all(bytes).await.unwrap();
+            attachments.push(NewAttachment {
+                role: AttachmentRole::Other,
+                blob: writer.finish().await.expect("a blob is stored"),
+                file_name: None,
+                media_type: media_type.clone(),
+            });
+        }
+        let added = self
+            .state
             .database
             .write(move |tx| {
                 let owner = hoard_server::accounts::users::owner(tx)?;
@@ -218,15 +283,8 @@ impl TestServer {
                     user: owner.id,
                     sees_sensitive: true,
                 };
-                let id = items::create(
-                    tx,
-                    &NewItem {
-                        pages,
-                        attachments: vec![],
-                    },
-                    owner.id,
-                )
-                .expect("an item is created");
+                let id = items::create(tx, &NewItem { pages, attachments }, owner.id)
+                    .expect("an item is created");
                 tx.execute(
                     "UPDATE items SET title = ?2, added_at = coalesce(?3, added_at) WHERE id = ?1",
                     rusqlite::params![id.as_bytes().as_slice(), spec.title, spec.added_at],
@@ -247,7 +305,9 @@ impl TestServer {
                 Ok::<_, rusqlite::Error>(id)
             })
             .await
-            .expect("an item is added")
+            .expect("an item is added");
+        drop(pin);
+        added
     }
 
     /// Sets when an item was added, so that orders and snapshots can be tested without
@@ -470,6 +530,11 @@ pub struct ItemSpec {
     pub inbox: bool,
     pub sensitive: bool,
     pub trashed_at: Option<i64>,
+    /// The bytes of every page; each page's own text when `None`.
+    pub bytes: Option<Vec<u8>>,
+    pub media_type: Option<String>,
+    /// Attachments: their bytes and media type.
+    pub attachments: Vec<(Vec<u8>, Option<String>)>,
 }
 
 impl Default for ItemSpec {
@@ -483,6 +548,9 @@ impl Default for ItemSpec {
             inbox: true,
             sensitive: false,
             trashed_at: None,
+            bytes: None,
+            media_type: None,
+            attachments: vec![],
         }
     }
 }
@@ -514,6 +582,21 @@ impl ItemSpec {
             inbox: false,
             ..self
         }
+    }
+
+    /// The bytes of its page, and the media type it is served as.
+    pub fn bytes(self, bytes: &[u8], media_type: Option<&str>) -> ItemSpec {
+        ItemSpec {
+            bytes: Some(bytes.to_vec()),
+            media_type: media_type.map(str::to_owned),
+            ..self
+        }
+    }
+
+    pub fn attachment(mut self, bytes: &[u8], media_type: Option<&str>) -> ItemSpec {
+        self.attachments
+            .push((bytes.to_vec(), media_type.map(str::to_owned)));
+        self
     }
 
     pub fn trashed_at(self, at: i64) -> ItemSpec {
@@ -570,6 +653,34 @@ pub struct Network {
 impl Network {
     pub async fn get(&self, path: &str) -> Reply {
         self.send(Method::GET, path, None).await
+    }
+
+    /// A request with these headers.
+    pub async fn request_with(
+        &self,
+        method: Method,
+        path: &str,
+        headers: &[(&str, &str)],
+    ) -> Reply {
+        let mut request = self.request(method, path, None);
+        for (name, value) in headers {
+            request.headers_mut().insert(
+                hyper::header::HeaderName::from_bytes(name.as_bytes()).unwrap(),
+                value.parse().unwrap(),
+            );
+        }
+        let response = api::router(self.state.clone())
+            .oneshot(request)
+            .await
+            .unwrap();
+        let status = response.status().as_u16();
+        let headers = response.headers().clone();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        Reply {
+            status,
+            headers,
+            body,
+        }
     }
 
     /// Opens the event stream, sending `last` as `Last-Event-ID` if given.
@@ -781,6 +892,18 @@ pub async fn exchange(
     authorization: Option<&str>,
     body: Option<serde_json::Value>,
 ) -> Reply {
+    exchange_with(stream, method, path, authorization, &[], body).await
+}
+
+/// [`exchange`] with more headers.
+pub async fn exchange_with(
+    stream: impl AsyncRead + AsyncWrite + Send + Unpin + 'static,
+    method: Method,
+    path: &str,
+    authorization: Option<&str>,
+    headers: &[(&str, &str)],
+    body: Option<serde_json::Value>,
+) -> Reply {
     let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
         .await
         .unwrap();
@@ -791,6 +914,9 @@ pub async fn exchange(
         .header(hyper::header::HOST, "localhost");
     if let Some(authorization) = authorization {
         request = request.header(hyper::header::AUTHORIZATION, authorization);
+    }
+    for (name, value) in headers {
+        request = request.header(*name, *value);
     }
     if body.is_some() {
         request = request.header(hyper::header::CONTENT_TYPE, "application/json");

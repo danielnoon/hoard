@@ -307,6 +307,9 @@ pub struct GridItem {
     pub file_name: Option<String>,
     /// The duration of the default version of the first page.
     pub duration_ms: Option<u64>,
+    /// The blob of the default version of the first page, as `b3:` and 64 hex digits: the
+    /// one the item's thumbnail is made from. Null for an item with no page.
+    pub file: Option<String>,
     pub page_count: u32,
     /// The item's value for the sort's key, as a field's value is written (a date in
     /// milliseconds, a choice's or a user's name, a kind's name), or in a collection's
@@ -643,6 +646,14 @@ pub struct Committed {
     pub outcome: CommitOutcome,
     /// The item made or found; none for `hidden`.
     pub item: Option<ItemId>,
+}
+
+/// The answer to emptying the Trash: the `purge` job that empties it, whose progress the
+/// event stream carries as `job` events.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct TrashEmptying {
+    /// The job's ID, as its `job` events name it.
+    pub job: i64,
 }
 
 /// A collection's ID. Never given again once the collection is gone.
@@ -1610,6 +1621,8 @@ pub enum ErrorCode {
     UnsupportedVersion,
     /// The query has mistakes, which the error's `mistakes` list.
     InvalidQuery,
+    /// A byte range lies outside the file.
+    RangeNotSatisfiable,
     /// A code this build does not know; a newer server sent it. Never sent by a server,
     /// and left out of the OpenAPI document.
     #[serde(other, skip_serializing)]

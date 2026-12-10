@@ -7,14 +7,14 @@ use hoard_api::{
     InviteRequest, Item, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, Me,
     NewCollection, NewField, NewTag, PairedDevice, SearchQuery, ServerInfo, Sharing, SharingChange,
     Tag, TagChange, TagId, TagRange, TagRef, TagSuggestion, TagSuggestionsQuery, TagsQuery,
-    UseCode, User, UserChange,
+    TrashEmptying, UseCode, User, UserChange,
 };
 use serde::Serialize;
 
 use super::{ApiClient, ClientError, json_body};
 use crate::events::{EVENTS_HEAD_TIMEOUT, EVENTS_IDLE_TIMEOUT};
 use crate::http::HttpMethod::{Delete, Get, Patch, Post, Put};
-use crate::http::{Body, HttpHeader, StreamTimeouts};
+use crate::http::{Body, HttpHeader, HttpRequest, StreamTimeouts};
 
 /// The most of a failed `events` answer that is read for its `ApiError`.
 const ERROR_BODY_LIMIT: usize = 64 * 1024;
@@ -67,6 +67,9 @@ pub const OPERATIONS: &[&str] = &[
     "delete_field",
     "change_item_fields",
     "search",
+    "item_file",
+    "item_thumbnail",
+    "empty_trash",
 ];
 
 /// The operations `ApiClient` does not call, each with the slice that owns it.
@@ -92,6 +95,25 @@ impl GridPlace {
             GridPlace::All => "all",
             GridPlace::Inbox => "inbox",
             GridPlace::Trash => "trash",
+        }
+    }
+}
+
+/// The size of a thumbnail the server makes: the only two it serves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThumbnailSize {
+    /// 256 pixels.
+    Small,
+    /// 512 pixels.
+    Large,
+}
+
+impl ThumbnailSize {
+    /// The size as the address writes it.
+    pub fn pixels(self) -> u32 {
+        match self {
+            ThumbnailSize::Small => 256,
+            ThumbnailSize::Large => 512,
         }
     }
 }
@@ -398,6 +420,38 @@ impl ApiClient {
     pub async fn search(&self, query: SearchQuery) -> Result<GridRange, ClientError> {
         self.call(Get, &with_query("/api/search", &query)?, None)
             .await
+    }
+
+    /// `empty_trash`: starts the `purge` job that empties the Trash; answers its ID, whose
+    /// progress the event stream carries.
+    pub async fn empty_trash(&self) -> Result<TrashEmptying, ClientError> {
+        self.call(Post, "/api/trash/empty", None).await
+    }
+
+    /// `item_file`: the request for the bytes of the item's file `blob`, which sends
+    /// nothing. Media bytes do not pass through the core: the platform's loader sends
+    /// this request, adding a `Range` header if it wants part of the file.
+    pub fn file_request(&self, item: ItemId, blob: &str) -> HttpRequest {
+        self.request(
+            Get,
+            &format!("/api/items/{item}/files/{blob}"),
+            None,
+            Vec::new(),
+        )
+    }
+
+    /// `item_thumbnail`: the request for a thumbnail of the item's file `blob`, which
+    /// sends nothing; the answer is `image/avif`.
+    pub fn thumbnail_request(&self, item: ItemId, blob: &str, size: ThumbnailSize) -> HttpRequest {
+        self.request(
+            Get,
+            &format!(
+                "/api/items/{item}/files/{blob}/thumbnails/{}",
+                size.pixels()
+            ),
+            None,
+            Vec::new(),
+        )
     }
 
     /// `events`: opens the event stream, resuming after `last_event_id` when given, and

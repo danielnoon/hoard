@@ -45,6 +45,14 @@ platform, and leaves rendering and navigation to each toolkit.
   request's optional `time_zone` is the client's IANA zone, in which the server reads a
   photo's zoneless date. The upload itself waits for
   `core-uploads`, so a developer makes the upload with another client first.
+  `empty_trash` (`POST /api/trash/empty`) answers the `purge` job's ID, and `hoard-dev
+  empty-trash` prints it. The two media operations are not calls: `file_request` and
+  `thumbnail_request` (`ThumbnailSize::Small` or `Large`, 256 or 512 pixels) build the
+  `GET` request, with the `Authorization` header when the client holds a token, and send
+  nothing, because the platform's image and video loaders fetch the bytes
+  ([What stays out](#what-stays-out)). `hoard-dev file <item> <blob> [--thumbnail 256|512]
+  [--range <a-b | a- | -n>] --output <path>` sends one itself, to look at what a server
+  serves, and streams the body into the file.
   The calls of the organising endpoints (tags, collections, fields, an item's tags and
   fields, search) follow the same pattern: a tag's items and a collection's items are
   `tag_items` and `collection_items`, not places of `grid`, since a collection's items

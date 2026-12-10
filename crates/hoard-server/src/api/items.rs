@@ -347,7 +347,10 @@ async fn run(
     // Looked at again now that nothing is writing them.
     let rows_found = verify(&state, user, &ids).await?;
 
-    // The bytes are stored before the row that names them commits.
+    // The bytes are stored before the row that names them commits, and no blob is
+    // removed from the first adopt until that write has committed: a blob found already
+    // stored is about to be named again.
+    let pin = state.blobs.pin().await;
     let mut pages = Vec::new();
     for (id, row) in ids.iter().zip(&rows_found) {
         let (file_name, media_type) = ingest::file_of(&row.metadata);
@@ -416,6 +419,7 @@ async fn run(
             },
         )
         .await;
+    drop(pin);
     drop(claims);
     if written.is_err() {
         // Their files are in the store now, so the rows name nothing.

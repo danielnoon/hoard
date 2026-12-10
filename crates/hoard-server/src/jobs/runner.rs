@@ -267,7 +267,10 @@ impl Scheduler {
                     }
                 } => {
                     // Waits until the job has been dropped, so nothing it does lands
-                    // after its end is written down.
+                    // after its end is written down, except in a task it spawned:
+                    // `purge` and `reconcile` finish the batch or folder they began in
+                    // one, which is safe since each kind's work is the same when run
+                    // again and reconcile clears what a cut-off batch leaves.
                     job.0.abort();
                     (&mut job.0).await
                 }

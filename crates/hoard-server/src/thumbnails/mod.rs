@@ -126,6 +126,42 @@ impl Thumbnails {
             }
         }
     }
+
+    /// Removes both thumbnails of `blob`; one that is not there is fine.
+    pub fn remove(&self, blob: &BlobId) -> io::Result<()> {
+        for size in Size::ALL {
+            match fs::remove_file(self.file(blob, size)) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// The blobs with at least one thumbnail in folder `folder`, each once. A name that is
+    /// no thumbnail of that folder is skipped.
+    pub fn list(&self, folder: u8) -> io::Result<Vec<BlobId>> {
+        let prefix = format!("{folder:02x}");
+        let mut blobs = Vec::new();
+        for entry in fs::read_dir(self.inner.root.join(THUMBNAILS_DIR).join(&prefix))? {
+            let name = entry?.file_name();
+            let blob = name
+                .to_str()
+                .filter(|name| name.starts_with(&prefix))
+                .and_then(|name| {
+                    Size::ALL
+                        .iter()
+                        .find_map(|size| name.strip_suffix(&format!("-{}.avif", size.pixels())))
+                })
+                .and_then(|hex| format!("b3:{hex}").parse::<BlobId>().ok());
+            if let Some(blob) = blob {
+                blobs.push(blob);
+            }
+        }
+        blobs.sort();
+        blobs.dedup();
+        Ok(blobs)
+    }
 }
 
 /// The job: make the thumbnails of the first page of one item. Named apart from the
@@ -161,11 +197,15 @@ impl Job for MakeThumbnails {
         {
             return Ok(());
         }
+        // A purge may have taken the item, and its file, since it was read.
         let Some(path) = context.blobs().local_path(&blob) else {
-            return Err(Failure::permanent(format!("the blob {blob} is not stored")));
+            let failure = Failure::permanent(format!("the blob {blob} is not stored"));
+            return unless_gone(&context, item, failure).await;
         };
-        let Some(picture) = decode::decode(&path, decode::FFMPEG).await? else {
-            return Ok(());
+        let picture = match decode::decode(&path, decode::FFMPEG).await {
+            Ok(Some(picture)) => picture,
+            Ok(None) => return Ok(()),
+            Err(failure) => return unless_gone(&context, item, failure).await,
         };
 
         let stopping = context.clone();
@@ -214,6 +254,19 @@ impl Job for MakeThumbnails {
     }
 }
 
+/// `failure`, unless the item is gone: an item purged while its thumbnails were being
+/// made has none to make, which is success.
+async fn unless_gone(context: &Context, item: ItemId, failure: Failure) -> Result<(), Failure> {
+    let state = context
+        .database()
+        .read(move |connection| items::state(connection, item, SEES_ALL))
+        .await?;
+    match state {
+        None => Ok(()),
+        Some(_) => Err(failure),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
@@ -258,6 +311,115 @@ mod tests {
                 .count(),
             0
         );
+    }
+
+    #[test]
+    fn removing_takes_both_sizes_and_an_absent_one_is_fine() {
+        let scratch = Scratch::new();
+        let store = Thumbnails::open(scratch.path()).unwrap();
+        let (gone, kept) = (BlobId::of(b"gone"), BlobId::of(b"kept"));
+        for size in Size::ALL {
+            store.write(&gone, size, b"x").unwrap();
+            store.write(&kept, size, b"x").unwrap();
+        }
+        store.remove(&gone).unwrap();
+        for size in Size::ALL {
+            assert_eq!(store.path(&gone, size), None);
+            assert!(store.path(&kept, size).is_some());
+        }
+        store.remove(&gone).unwrap();
+        let half = BlobId::of(b"half");
+        store.write(&half, Size::Large, b"x").unwrap();
+        store.remove(&half).unwrap();
+        assert_eq!(store.path(&half, Size::Large), None);
+    }
+
+    #[test]
+    fn listing_a_folder_gives_each_blob_with_a_thumbnail_once() {
+        let scratch = Scratch::new();
+        let store = Thumbnails::open(scratch.path()).unwrap();
+        let blobs: Vec<BlobId> = (0..40u32).map(|n| BlobId::of(&n.to_le_bytes())).collect();
+        let first = blobs[0];
+        let folder = u8::from_str_radix(&first.hex()[..2], 16).unwrap();
+        let mut expected = Vec::new();
+        for (n, blob) in blobs.iter().enumerate() {
+            store.write(blob, Size::Small, b"x").unwrap();
+            if n % 2 == 0 {
+                store.write(blob, Size::Large, b"x").unwrap();
+            }
+            if blob.hex()[..2] == first.hex()[..2] {
+                expected.push(*blob);
+            }
+        }
+        let shard = scratch
+            .path()
+            .join("derivatives/thumbnails")
+            .join(&first.hex()[..2]);
+        fs::write(shard.join("stray.avif"), b"x").unwrap();
+        expected.sort();
+        let mut listed = store.list(folder).unwrap();
+        listed.sort();
+        assert_eq!(listed, expected);
+    }
+
+    /// A library with one item whose only page's blob is not stored, and a job context.
+    async fn item_without_its_file() -> (Scratch, crate::db::Database, ItemId, Context) {
+        let scratch = Scratch::new();
+        let database = crate::db::Database::open(&scratch.path().join(crate::db::FILE)).unwrap();
+        let item = database
+            .write(|tx| {
+                items::create(
+                    tx,
+                    &items::NewItem {
+                        pages: vec![items::NewVersion {
+                            blob: crate::blobs::Stored {
+                                id: BlobId::of(b"never stored"),
+                                size: 12,
+                            },
+                            file_name: None,
+                            media_type: None,
+                            kind: hoard_api::Kind::Image,
+                        }],
+                        attachments: vec![],
+                    },
+                    1,
+                )
+            })
+            .await
+            .unwrap();
+        let (context, _events, _stop) = Context::for_test(
+            database.clone(),
+            crate::blobs::BlobStore::open(scratch.path()).unwrap(),
+            Thumbnails::open(scratch.path()).unwrap(),
+            crate::events::Events::new(),
+        );
+        (scratch, database, item, context)
+    }
+
+    #[tokio::test]
+    async fn an_item_whose_file_is_not_stored_fails_for_good() {
+        let (_scratch, _database, item, context) = item_without_its_file().await;
+        let failure = MakeThumbnails { item }.run(context).await.unwrap_err();
+        assert!(failure.is_permanent(), "{failure}");
+    }
+
+    #[tokio::test]
+    async fn a_failure_on_an_item_purged_meanwhile_is_success() {
+        let (_scratch, database, item, context) = item_without_its_file().await;
+        let failure = || Failure::permanent("the blob is not stored");
+        let kept = unless_gone(&context, item, failure()).await.unwrap_err();
+        assert!(kept.is_permanent(), "{kept}");
+        // Purged under the job.
+        database
+            .write(move |tx| {
+                tx.execute(
+                    "DELETE FROM items WHERE id = ?1",
+                    [item.as_bytes().as_slice()],
+                )
+            })
+            .await
+            .unwrap();
+        unless_gone(&context, item, failure()).await.unwrap();
     }
 
     #[test]

@@ -62,6 +62,8 @@ pub fn kinds() -> Kinds {
     Kinds::new()
         .add::<crate::probe::Probe>()
         .add::<crate::thumbnails::MakeThumbnails>()
+        .add::<crate::purge::Purge>()
+        .add::<crate::reconcile::Reconcile>()
 }
 
 /// Enqueues `job` in the caller's transaction. It becomes due when the transaction
@@ -74,6 +76,24 @@ pub fn enqueue<J: Job>(tx: &Transaction, job: &J) -> Result<JobId, db::Error> {
         (J::KIND, payload, now_ms()),
     )?;
     Ok(tx.last_insert_rowid())
+}
+
+/// Enqueues `job` as [`enqueue`] does, unless a job of its kind is queued or running
+/// already: then nothing is written and this is `None`. One that failed for good is not in
+/// the way.
+pub fn enqueue_unless_pending<J: Job>(
+    tx: &Transaction,
+    job: &J,
+) -> Result<Option<JobId>, db::Error> {
+    let pending: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM jobs WHERE kind = ?1 AND state IN ('queued', 'running'))",
+        [J::KIND],
+        |row| row.get(0),
+    )?;
+    if pending {
+        return Ok(None);
+    }
+    enqueue(tx, job).map(Some)
 }
 
 /// Why an attempt failed.
@@ -178,7 +198,8 @@ impl Context {
     }
 
     /// The server's event hub, for a job that changes what clients show. Such a change is
-    /// published with `device: None`.
+    /// published with `device: None`, unless the job acts for a device, as `purge` does
+    /// for the one that asked.
     pub fn events(&self) -> &Events {
         &self.hub
     }
@@ -205,6 +226,38 @@ impl Context {
         let mut stop = self.stop.clone();
         // An error means the runner is gone, which stops the job anyway.
         let _ = stop.wait_for(Option::is_some).await;
+    }
+}
+
+#[cfg(test)]
+impl Context {
+    /// A context for running one job directly in a unit test, as job 1 at its first
+    /// attempt: what it reports arrives on the receiver, and sending `Some` on the sender
+    /// tells it the server is stopping.
+    pub(crate) fn for_test(
+        database: Database,
+        blobs: BlobStore,
+        thumbnails: Thumbnails,
+        hub: Events,
+    ) -> (
+        Context,
+        broadcast::Receiver<Event>,
+        watch::Sender<Option<Instant>>,
+    ) {
+        let (events, received) = broadcast::channel(4096);
+        let (stop, stopping) = watch::channel(None);
+        let context = Context {
+            id: 1,
+            kind: "test",
+            attempt: 1,
+            database,
+            blobs,
+            thumbnails,
+            hub,
+            events,
+            stop: stopping,
+        };
+        (context, received, stop)
     }
 }
 

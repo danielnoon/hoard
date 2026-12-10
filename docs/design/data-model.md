@@ -227,8 +227,10 @@ included.
   [auth.md](auth.md#sensitive-items).
 - **Trash**: deleting moves an item to the Trash, which records when, for the Trash's
   order. Trashed items are hidden everywhere
-  else and can be restored. Nothing is purged until an admin empties the Trash; only then
-  are blobs with no remaining references removed, by a background job.
+  else and can be restored. Nothing is purged until an admin empties the Trash: then a
+  background job deletes the items trashed up to that moment, with everything that
+  belongs to them, and removes the blobs nothing else refers to. An item restored before
+  the job reaches it is kept ([server.md](server.md#jobs)).
 
 ## Attribution
 

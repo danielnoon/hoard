@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Only the httpTesting variant: the contract suite's scripted server listens on
-     plain HTTP on 127.0.0.1, inside the app's own process. The main manifest's network
-     security config permits it. -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-
-    <uses-permission android:name="android.permission.INTERNET" />
-</manifest>

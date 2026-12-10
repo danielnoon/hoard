@@ -2,6 +2,7 @@ package dev.beaw.hoard.secrets
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import java.security.GeneralSecurityException
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -12,12 +13,21 @@ import javax.crypto.spec.GCMParameterSpec
  * AES-256-GCM with a key kept in the Android Keystore, which never leaves it; the key is
  * made on first use. Sealed: the IV's length in one byte, the IV, then the ciphertext
  * with its 128-bit tag (docs/design/android.md, "Platform pieces").
+ *
+ * A key that is there but cannot encrypt is deleted and made again: what it sealed could
+ * not be opened anyway. A failure to decrypt leaves the key as it is.
  */
 class KeystoreCipher(private val alias: String = "hoard-device-tokens") : TokenCipher {
 
     override fun encrypt(plain: ByteArray): ByteArray {
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, key())
+        try {
+            cipher.init(Cipher.ENCRYPT_MODE, key())
+        } catch (_: GeneralSecurityException) {
+            // Unrecoverable, permanently invalidated or otherwise unusable.
+            synchronized(lock) { keyStore().deleteEntry(alias) }
+            cipher.init(Cipher.ENCRYPT_MODE, key())
+        }
         val iv = cipher.iv
         return byteArrayOf(iv.size.toByte()) + iv + cipher.doFinal(plain)
     }
@@ -33,8 +43,7 @@ class KeystoreCipher(private val alias: String = "hoard-device-tokens") : TokenC
 
     /** The Keystore's key under [alias], made if there is none. */
     private fun key(): SecretKey = synchronized(lock) {
-        val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-        (keyStore.getKey(alias, null) as SecretKey?)?.let { return it }
+        (keyStore().getKey(alias, null) as SecretKey?)?.let { return it }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
         generator.init(
             KeyGenParameterSpec.Builder(
@@ -50,6 +59,8 @@ class KeystoreCipher(private val alias: String = "hoard-device-tokens") : TokenC
         )
         generator.generateKey()
     }
+
+    private fun keyStore(): KeyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
 
     private companion object {
         const val KEYSTORE = "AndroidKeyStore"

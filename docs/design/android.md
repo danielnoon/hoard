@@ -200,9 +200,14 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   read once when the store is made and held in memory; each change writes the whole
   file to `device-tokens.tmp` and renames it over the old one. A file that does not
   parse is moved aside to `device-tokens.damaged` and the store starts empty. A token
-  that cannot be decrypted, as after the key is lost, reads as none and is logged once,
-  so its library is no longer paired; a write that fails is `SecretStoreException.Failed`.
-  The cipher is an interface, `TokenCipher`, so the host's tests use a software one.
+  that cannot be decrypted, as after the key is lost, reads as none and is logged once;
+  its library stays listed, so the app opens on it, not on the first pairing screen,
+  and the shell, finding no token, reports the device revoked (`Ended { DeviceRevoked }`,
+  [core.md](core.md#bindings)). A key that is there but cannot encrypt (unrecoverable,
+  permanently invalidated) is deleted and made again before the token is sealed: what
+  it sealed could not be read anyway. A failure to decrypt leaves the key as it is. A
+  write that fails is `SecretStoreException.Failed`. The cipher is an interface,
+  `TokenCipher`, so the host's tests use a software one.
 - **Navigation:** Navigation 3, with the back stack saved by `rememberNavBackStack`:
   each screen's key is a `@Serializable` `NavKey`, which brings the Kotlin
   serialization compiler plugin, the build's third (owner's choice, 2026-12-10, over a
@@ -287,9 +292,9 @@ A third build type, `httpTesting`, is `debug` with the core built with
 `--features http-testing` and its bindings generated from that build, so they include
 `httpContractCases()` and `runHttpContractCase()`. `debug` and `release` are built
 without the feature. The build type installs as `dev.beaw.Hoard.httptesting`, beside
-the debug app, and its own manifest (`src/httpTesting/`) grants `INTERNET` for the
-suite's scripted server, which runs in the app's process on `127.0.0.1`; the app's own
-[network security config](#network) permits its plain HTTP.
+the debug app. It has no manifest of its own: the suite's scripted server runs in the
+app's process on `127.0.0.1`, reached with the `INTERNET` permission OkHttp's manifest
+brings and the plain HTTP the app's own [network security config](#network) permits.
 
 One JUnit 4 test class, `HttpContractTest` in `src/contractTest/kotlin`, runs each case
 as its own test against one shared `OkHttpHttpClient`, and fails if the core reports no

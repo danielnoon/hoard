@@ -258,42 +258,17 @@ Finish-slice (orchestrator, 2026-12-10):
   on the main thread); "strings.rs against main is not empty" is dropped (it has only
   the five new keys' additions, which the check's intent allows).
 
+Review fixes (implementer, 2026-12-10):
+- R3, R4, R5 in 6081708: a `label` with a line break is refused; punctuation around a
+  word is ignored for the small-word list; the `app_name` and `core_version` notes
+  corrected. Tests added; strings.md updated.
+- R1, R2, R6, R7 in the next commit: the first screen scrolls, bottom-aligned when it
+  fits (seen at 2400x1080 with font 1.3, and scrolling at 2400x700); `KeystoreCipher`
+  remakes a key that cannot encrypt (`KeystoreCipherTest`, 4 cases on the emulator);
+  android.md's Token storage and contract-suite text corrected; the `httpTesting`
+  manifest removed (37 contract cases pass on the host and on the emulator without it;
+  both APKs still hold `INTERNET` from OkHttp).
+
 ## Next step
 
-The implementer fixes the review's defects, test-first where there is logic, reruns
-`cargo xtask check`, and rechecks the first screen on `emulator-5554` (light, and a
-short landscape window, e.g. `adb shell wm size 2400x1080` and font scale 1.3 with
-`adb shell settings put system font_scale 1.3`, putting both back after):
-
-- **R1. Buttons lost in a short window** (`ui/pairing/FirstPairingScreen.kt`): the
-  bottom-aligned `Column` has no scroll, so in a short window (220 dp split screen, a
-  phone on its side at a large font) the buttons are measured last and shrink or
-  vanish. Make the content scroll vertically while still bottom-aligned when it fits
-  (for example a `verticalScroll` column with `heightIn(min = …)` of the available
-  height, or `BoxWithConstraints`). Screenshot it in the short window.
-- **R2. A Keystore key that exists but cannot be used** (`secrets/KeystoreCipher.kt`):
-  only a missing alias makes a new key. When `getKey` or `Cipher.init` for encryption
-  throws (`UnrecoverableKeyException`, `KeyPermanentlyInvalidatedException`,
-  `InvalidKeyException`), delete the alias and make a new key, then encrypt with it:
-  tokens sealed with the old key are unreadable anyway and already read as `null`.
-  Decryption failing still reads as `null` and does not replace the key. Say in
-  android.md's Token storage.
-- **R3. A line break in a `label`** (`xtask/src/strings/catalog.rs`): `title_case`
-  splits on spaces only. Refuse a `label` whose text holds a line break, with a test;
-  add the rule to strings.md.
-- **R4. A small word with punctuation attached** (`xtask/src/strings/capitals.rs`):
-  `"turn it on, then off"` gives "On," capitalised; `"(and"` is not matched. Look a
-  word up in the small-word list with leading and trailing punctuation removed; tests
-  for both. strings.md: say punctuation around a word is ignored for the list.
-- **R5. Stale note** (`strings/catalog.toml`, `core_version`, and `app_name` if it
-  says the same): the notes still describe the Android start screen. Correct them,
-  then `cargo xtask strings`.
-- **R6. android.md, Token storage**: a token that cannot be decrypted leaves its
-  library listed; the core then gets 401 and the shell reports the device revoked
-  (core.md, the shell's `Ended`), so the app opens on `Library`, not the first screen.
-  Say that, not "no longer paired" as if it were forgotten.
-- **R7. android.md, "The contract suite from Kotlin"**: it says the `httpTesting`
-  manifest grants `INTERNET`, which the app already holds from OkHttp. Remove the
-  redundant declaration from `src/httpTesting/AndroidManifest.xml` if the contract
-  suite still passes on the host without it (the device run needs it only through the
-  merged manifest, which keeps OkHttp's), and correct the sentence.
+`cargo xtask check` on the fixes, then the orchestrator rechecks and closes the slice.

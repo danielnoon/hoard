@@ -1,0 +1,8 @@
+[Desktop Entry]
+# The name repeats the catalog's `app_name` (strings/catalog.toml).
+Name=Hoard
+Exec=hoard-gnome
+Icon=dev.beaw.Hoard
+Type=Application
+Categories=GTK;GNOME;Graphics;AudioVideo;
+StartupNotify=true

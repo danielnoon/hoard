@@ -11,6 +11,132 @@ note = "Android start screen, under the title: the version the Rust core reports
 args = { version = "text" }
 text = "hoard-core {version}"
 
+# Starting the bundled library (GNOME; docs/design/gnome-screens.md, Starting).
+
+[library_starting]
+note = "GNOME window, a status page's title while the bundled library takes more than a second to start"
+text = "Starting the Library…"
+
+[library_could_not_start]
+note = "GNOME window, a status page's title when the bundled library could not start; its description is one of the reasons below"
+text = "The Library Could Not Start"
+
+[library_in_use]
+note = "Why the bundled library could not start: another server holds it. One sentence, no full stop"
+text = "Another copy of Hoard is using this library"
+
+[library_not_writable]
+note = "Why the bundled library could not start: its directory cannot be created or written. One sentence, no full stop"
+text = "The folder it is kept in cannot be written to"
+
+[library_newer]
+note = "Why the bundled library could not start: its database was written by a newer Hoard. One sentence, no full stop"
+text = "It was last opened by a newer version of Hoard"
+
+[library_server_failed]
+note = "Why the bundled library could not start, for any reason without a sentence of its own. One sentence, no full stop"
+text = "Hoard's server could not start"
+
+[library_stopped]
+note = "GNOME window, a status page's title when the bundled library's server exited four times in a row"
+text = "The Library Stopped"
+
+[library_stopped_description]
+note = "GNOME window, under \"The Library Stopped\""
+text = "Hoard's server closed unexpectedly"
+
+[try_again]
+note = "GNOME window, the suggested button under \"The Library Could Not Start\""
+text = "Try Again"
+
+[start_again]
+note = "GNOME window, the suggested button under \"The Library Stopped\""
+text = "Start Again"
+
+[copy_details]
+note = "GNOME window, the button beside Try Again and Start Again that copies the versions and the server's last lines"
+text = "Copy Details"
+
+[details_copied]
+note = "GNOME toast after Copy Details"
+text = "Details copied to clipboard"
+
+[details_app_version]
+note = "First line of what Copy Details copies: the app's version"
+args = { version = "text" }
+text = "Hoard {version}"
+
+[details_server_version]
+note = "Second line of what Copy Details copies: the server's version, or why it could not be read"
+args = { version = "text" }
+text = "hoard-server {version}"
+
+# The window's frame (GNOME; docs/design/gnome-screens.md, The window).
+
+[place_all]
+note = "GNOME sidebar, the first row, and the content header's title while it is chosen: every item in the library"
+text = "All"
+
+[place_inbox]
+note = "GNOME sidebar, the second row, and the content header's title while it is chosen: items waiting to be put away"
+text = "Inbox"
+
+[place_tags]
+note = "GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags"
+text = "Tags"
+
+[collections_heading]
+note = "GNOME sidebar, the heading above the top-level collections"
+text = "Collections"
+
+[main_menu]
+note = "GNOME sidebar header, tooltip of the main menu button"
+text = "Main Menu"
+
+[show_sidebar]
+note = "GNOME content header, tooltip of the button that slides the sidebar over the content in a narrow window"
+text = "Show Sidebar"
+
+[keyboard_shortcuts]
+note = "GNOME main menu item that opens the Keyboard Shortcuts dialog, and that dialog's title"
+text = "Keyboard Shortcuts"
+
+[about_hoard]
+note = "GNOME main menu item that opens the About dialog"
+text = "About Hoard"
+
+[shortcuts_general]
+note = "GNOME Keyboard Shortcuts dialog, the title of the section of keys that work everywhere in the window"
+text = "General"
+
+[shortcut_main_menu]
+note = "GNOME Keyboard Shortcuts dialog, what F10 does"
+text = "Main Menu"
+
+[shortcut_sidebar]
+note = "GNOME Keyboard Shortcuts dialog, what F9 does in a narrow window"
+text = "Show or Hide the Sidebar"
+
+[shortcut_shortcuts]
+note = "GNOME Keyboard Shortcuts dialog, what Ctrl+? does"
+text = "Keyboard Shortcuts"
+
+[shortcut_close_window]
+note = "GNOME Keyboard Shortcuts dialog, what Ctrl+W does"
+text = "Close the Window"
+
+[shortcut_quit]
+note = "GNOME Keyboard Shortcuts dialog, what Ctrl+Q does"
+text = "Quit"
+
+[about_developers]
+note = "GNOME About dialog, the developer name under the app's name"
+text = "The Hoard contributors"
+
+[about_licence]
+note = "GNOME About dialog, the licence text: Hoard is dual-licensed"
+text = "Hoard is free software, licensed under either the MIT licence or the Apache License 2.0, at your option."
+
 # Not shown yet. These are kept to exercise placeholders, plurals and escaping until
 # the screens that use them arrive.
 

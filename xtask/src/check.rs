@@ -6,7 +6,7 @@ use std::process::Command;
 
 use clap::{Args, ValueEnum};
 
-use crate::{android, openapi, slices, strings};
+use crate::{android, flatpak, openapi, slices, strings};
 
 /// The version of cargo-deny the project is checked with.
 const CARGO_DENY_VERSION: &str = "0.22.3";
@@ -31,6 +31,10 @@ pub enum Step {
     Strings,
     /// The checked-in OpenAPI document matches the server's code: `cargo xtask openapi`
     Openapi,
+    /// The Flatpak's files are consistent: flatpak/rust-toolchain.json is for the
+    /// channel in rust-toolchain.toml, and Cargo.lock holds only crates.io packages:
+    /// `cargo xtask flatpak-toolchain`, `cargo xtask flatpak-sources`
+    Flatpak,
     /// Formatting: `cargo fmt --all --check`
     Fmt,
     /// Lints, warnings as errors: `cargo clippy`
@@ -48,9 +52,10 @@ pub enum Step {
 }
 
 impl Step {
-    const ALL: [Step; 8] = [
+    const ALL: [Step; 9] = [
         Step::Strings,
         Step::Openapi,
+        Step::Flatpak,
         Step::Fmt,
         Step::Clippy,
         Step::Test,
@@ -65,6 +70,7 @@ impl fmt::Display for Step {
         f.write_str(match self {
             Step::Strings => "strings",
             Step::Openapi => "openapi",
+            Step::Flatpak => "flatpak",
             Step::Fmt => "fmt",
             Step::Clippy => "clippy",
             Step::Test => "test",
@@ -104,6 +110,7 @@ fn run_step(step: Step, root: &Path, for_main: bool) -> Result<Outcome, String> 
     match step {
         Step::Strings => strings::check(root).map(|()| Outcome::Passed),
         Step::Openapi => openapi::check(root).map(|()| Outcome::Passed),
+        Step::Flatpak => flatpak::check(root).map(|()| Outcome::Passed),
         Step::Fmt => cargo(root, &["fmt", "--all", "--check"]),
         Step::Clippy => cargo(
             root,

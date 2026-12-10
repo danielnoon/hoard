@@ -55,7 +55,7 @@ The library page is an `AdwOverlaySplitView`: the sidebar, and the content, each
 |---|---|
 | A new install opens at | 1200 × 760 sp |
 | Smallest | 360 × 294 sp (`width-request`, `height-request`), which is Files' minimum |
-| Remembered | Width, height and whether it was maximised, in the app's settings; fullscreen is not remembered |
+| Remembered | Width, height and whether it was maximised, in the app's settings file ([gnome.md](gnome.md#settings)); fullscreen is not remembered |
 | Sidebar | A quarter of the window, never under 180 sp or over 280 sp (`AdwOverlaySplitView`'s defaults) |
 
 ### What changes with width
@@ -94,6 +94,9 @@ An `AdwSidebar` ([library](mockups/gnome/library.png)).
   flat button, `list-add-symbolic`, tooltip "New Collection" (9), absent for a role that
   cannot make one. The section and its heading stay when there are no collections, so
   the plus is always reachable.
+  `AdwSidebar` draws no heading for a section with no items (seen in `gnome-window`,
+  2026-12-10), so today a library with no collections shows no "Collections";
+  `gnome-new-collection` keeps the plus reachable another way (owner, 2026-12-10).
 - The sidebar scrolls as a whole when the collections outgrow it. A name too long for
   its row is cut with an ellipsis and shown whole in a tooltip.
 - A row is chosen with a click, or with the arrow keys and Enter. The row of the
@@ -148,10 +151,10 @@ the place and scroll position last open. Nothing is asked and nothing is set up.
 
 | State | The content shows |
 |---|---|
-| The server is starting | Nothing for the first second. After that an `AdwStatusPage` with an `AdwSpinner` and "Starting the Library…" (1). The sidebar and header are there from the start; add, search and view options are unavailable until the library answers |
+| The server is starting | Nothing for the first second. After that an `AdwStatusPage` with an `AdwSpinnerPaintable` as its paintable and "Starting the Library…" (1). The sidebar and header are there from the start; add, search and view options are unavailable until the library answers |
 | A new, empty library | `AdwStatusPage`, `image-symbolic`: "Add Your First Files", "Drop files or folders here, paste them, or choose them", a suggested pill button "Add Files…" (2) |
 | The server could not be started | `AdwStatusPage`, `dialog-warning-symbolic`: "The Library Could Not Start", the reason in a sentence, a suggested pill "Try Again" and "Copy Details" (3) |
-| The server stopped while the app ran | The app starts it again by itself, up to three times in a row. With a grid on screen, the grid stays under an `AdwBanner`: "The library stopped. Starting it again…" ([grid-states-more](mockups/gnome/grid-states-more.png) (2)). After the third failure the banner reads "The library stopped" with the button "Start Again"; with nothing on screen, the page "The Library Stopped", "Hoard's server closed unexpectedly", "Start Again" and "Copy Details" (4) |
+| The server stopped while the app ran | The app starts it again by itself, up to three times in a row. With a grid on screen, the grid stays under an `AdwBanner`: "The library stopped. Starting it again…" ([grid-states-more](mockups/gnome/grid-states-more.png) (2)). After the third failure the banner reads "The library stopped" with the button "Start Again"; with nothing on screen, the page (`AdwStatusPage`, `dialog-warning-symbolic`) "The Library Stopped", "Hoard's server closed unexpectedly", "Start Again" and "Copy Details" (4) |
 
 - Copy Details copies the versions of the app and the server and the server's last
   lines of output, and a toast says "Details copied to clipboard".
@@ -909,8 +912,10 @@ M3 adds whether sensitive items are shown on this computer.
 ([menus](mockups/gnome/menus.png) (4, 5))
 
 - **Keyboard Shortcuts** is the stock `AdwShortcutsDialog`, with its own search, built
-  from the app's `shortcuts-dialog.ui` so that Ctrl+? and the menu item open it without
-  more code. Its sections are Library, Search, Viewer, Video and Sound, and General,
+  in code from the strings catalog and opened by the app's `app.shortcuts` action, on
+  Ctrl+? and from the menu (owner's choice, 2026-12-10, with `gnome-window`, over the
+  `shortcuts-dialog.ui` libadwaita opens by itself, whose titles would be outside the
+  catalog). Its sections are Library, Search, Viewer, Video and Sound, and General,
   and it lists every key in this file and in
   [interaction.md](interaction.md#gnome-the-m2-flows).
 - **About Hoard** is the stock `AdwAboutDialog`: the icon, "Hoard", the version, links
@@ -945,8 +950,10 @@ and `-muted`, `media-view-subtitles`, `view-fullscreen`, `view-restore`, `zoom-i
 `zoom-out`, `edit-copy`, `dialog-warning`, `emblem-system`, `phone`; each with
 `-symbolic`.
 
-Bundled with the app, from GNOME's Icon Development Kit, because the theme has none:
-`tag-symbolic`, `inbox-symbolic`, `upload-symbolic`, `image-symbolic`.
+Bundled with the app, from GNOME's Icon Development Kit (CC0-1.0), because the theme
+has none: `tag-symbolic`, `inbox-symbolic`, `upload-symbolic`, `image-symbolic`. They are
+in the app's GResource ([gnome.md](gnome.md#resources)), each added by the slice that
+first draws it.
 
 To be chosen from the kit, or drawn, by the slice that first needs it: the glyph on a
 tile's badge for an item of several pages; the progress ring of the narrow header's

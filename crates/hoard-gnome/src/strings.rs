@@ -14,6 +14,156 @@ pub fn core_version(version: &str) -> String {
     format!("hoard-core {version}")
 }
 
+/// GNOME window, a status page's title while the bundled library takes more than a second to start
+pub fn library_starting() -> &'static str {
+    "Starting the Library…"
+}
+
+/// GNOME window, a status page's title when the bundled library could not start; its description is one of the reasons below
+pub fn library_could_not_start() -> &'static str {
+    "The Library Could Not Start"
+}
+
+/// Why the bundled library could not start: another server holds it. One sentence, no full stop
+pub fn library_in_use() -> &'static str {
+    "Another copy of Hoard is using this library"
+}
+
+/// Why the bundled library could not start: its directory cannot be created or written. One sentence, no full stop
+pub fn library_not_writable() -> &'static str {
+    "The folder it is kept in cannot be written to"
+}
+
+/// Why the bundled library could not start: its database was written by a newer Hoard. One sentence, no full stop
+pub fn library_newer() -> &'static str {
+    "It was last opened by a newer version of Hoard"
+}
+
+/// Why the bundled library could not start, for any reason without a sentence of its own. One sentence, no full stop
+pub fn library_server_failed() -> &'static str {
+    "Hoard's server could not start"
+}
+
+/// GNOME window, a status page's title when the bundled library's server exited four times in a row
+pub fn library_stopped() -> &'static str {
+    "The Library Stopped"
+}
+
+/// GNOME window, under "The Library Stopped"
+pub fn library_stopped_description() -> &'static str {
+    "Hoard's server closed unexpectedly"
+}
+
+/// GNOME window, the suggested button under "The Library Could Not Start"
+pub fn try_again() -> &'static str {
+    "Try Again"
+}
+
+/// GNOME window, the suggested button under "The Library Stopped"
+pub fn start_again() -> &'static str {
+    "Start Again"
+}
+
+/// GNOME window, the button beside Try Again and Start Again that copies the versions and the server's last lines
+pub fn copy_details() -> &'static str {
+    "Copy Details"
+}
+
+/// GNOME toast after Copy Details
+pub fn details_copied() -> &'static str {
+    "Details copied to clipboard"
+}
+
+/// First line of what Copy Details copies: the app's version
+pub fn details_app_version(version: &str) -> String {
+    format!("Hoard {version}")
+}
+
+/// Second line of what Copy Details copies: the server's version, or why it could not be read
+pub fn details_server_version(version: &str) -> String {
+    format!("hoard-server {version}")
+}
+
+/// GNOME sidebar, the first row, and the content header's title while it is chosen: every item in the library
+pub fn place_all() -> &'static str {
+    "All"
+}
+
+/// GNOME sidebar, the second row, and the content header's title while it is chosen: items waiting to be put away
+pub fn place_inbox() -> &'static str {
+    "Inbox"
+}
+
+/// GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags
+pub fn place_tags() -> &'static str {
+    "Tags"
+}
+
+/// GNOME sidebar, the heading above the top-level collections
+pub fn collections_heading() -> &'static str {
+    "Collections"
+}
+
+/// GNOME sidebar header, tooltip of the main menu button
+pub fn main_menu() -> &'static str {
+    "Main Menu"
+}
+
+/// GNOME content header, tooltip of the button that slides the sidebar over the content in a narrow window
+pub fn show_sidebar() -> &'static str {
+    "Show Sidebar"
+}
+
+/// GNOME main menu item that opens the Keyboard Shortcuts dialog, and that dialog's title
+pub fn keyboard_shortcuts() -> &'static str {
+    "Keyboard Shortcuts"
+}
+
+/// GNOME main menu item that opens the About dialog
+pub fn about_hoard() -> &'static str {
+    "About Hoard"
+}
+
+/// GNOME Keyboard Shortcuts dialog, the title of the section of keys that work everywhere in the window
+pub fn shortcuts_general() -> &'static str {
+    "General"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what F10 does
+pub fn shortcut_main_menu() -> &'static str {
+    "Main Menu"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what F9 does in a narrow window
+pub fn shortcut_sidebar() -> &'static str {
+    "Show or Hide the Sidebar"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Ctrl+? does
+pub fn shortcut_shortcuts() -> &'static str {
+    "Keyboard Shortcuts"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Ctrl+W does
+pub fn shortcut_close_window() -> &'static str {
+    "Close the Window"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Ctrl+Q does
+pub fn shortcut_quit() -> &'static str {
+    "Quit"
+}
+
+/// GNOME About dialog, the developer name under the app's name
+pub fn about_developers() -> &'static str {
+    "The Hoard contributors"
+}
+
+/// GNOME About dialog, the licence text: Hoard is dual-licensed
+pub fn about_licence() -> &'static str {
+    "Hoard is free software, licensed under either the MIT licence or the Apache License 2.0, at your option."
+}
+
 /// Not shown yet. Header bar subtitle while items are selected in the grid
 pub fn items_selected(count: u64) -> String {
     if count == 1 {

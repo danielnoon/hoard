@@ -13,7 +13,24 @@ This file is the engineering. What a person sees, screen by screen, is in
 One Flatpak contains the app and the `hoard-server` binary. Nothing is installed on the
 host, which matters on an immutable system like Bazzite. The Flatpak needs network
 access so the server can listen for other devices. It is built in CI
-([tooling.md](tooling.md#build-environment)).
+([tooling.md](tooling.md#flatpak)).
+
+The manifest is `flatpak/dev.beaw.Hoard.yml`, app id `dev.beaw.Hoard`, on the GNOME 51
+platform and SDK, with the pinned Rust in a build-only module and the crates from a sources
+file generated before the build. It installs `hoard-gnome` and `hoard-server` to
+`/app/bin`, a desktop file and a placeholder icon (issue #46). It grants network access
+(the server's listener), IPC, Wayland with an X11 fallback, and DRI; nothing else yet. The
+bundled library is in the app's own data directory, which needs no filesystem
+permission ([below](#the-bundled-servers-lifetime)). Not yet in it: AppStream metainfo
+(issue #126) and an aarch64 build (issue #127).
+
+The server runs `ffmpeg` and `ffprobe` from the runtime. Read in freedesktop-sdk
+26.08.6, which GNOME 51 is built on, on 2026-12-09: its `ffmpeg` element builds the
+programs as well as the libraries, but with the H.264, HEVC, VC-1 and VVC decoders
+disabled. Observed in the installed Flatpak on the owner's desktop on 2026-12-10, with
+the runtime's extensions as Flatpak installed them by itself: `ffmpeg` and `ffprobe` are
+`/usr/bin/ffmpeg` and `/usr/bin/ffprobe`, and `ffmpeg -decoders` lists `h264` and `hevc`.
+VC-1 and VVC were not checked.
 
 ## The bundled server's lifetime
 
@@ -30,6 +47,13 @@ The user never manages the server.
   activates the app's `quit` action, so the app must export one; it stops the server
   cleanly and exits. Without that action the Shell falls back to killing the instance.
 - Reopening the app reattaches to the running instance.
+- The library is `hoard/library` in the app's own data directory (GLib's user data
+  directory; inside the Flatpak `~/.var/app/dev.beaw.Hoard/data/hoard/library`), which
+  needs no filesystem permission and is removed with the app's data (owner's choice,
+  2026-12-09).
+- When the server cannot start, its exit status names the reason the app puts into words
+  ([server.md](server.md), owner's choice, 2026-12-09).
+- The server is started with a parent-death signal, so it stops if the app dies.
 - An optional setting starts the app windowless at login. It needs Run in Background:
   turning Run in Background off turns it off too, and the app asks the portal again
   with `autostart` off so that no entry is left behind.
@@ -44,6 +68,64 @@ The user never manages the server.
 The server must remain a child of the process Flatpak launched. A detached server would
 keep running but be invisible to Background Apps and unstoppable from it. See
 [decision 0002](../decisions/0002-app-supervises-bundled-server.md).
+
+### Starting and watching the server
+
+What the app does today; background running is not built yet, so closing the window
+quits (`gnome-background` builds the rest of the list above).
+
+- **Where things are** (`paths.rs`). The library is `hoard/library` in GLib's user data
+  directory; the core's store (the paired libraries and what the device keeps) is
+  `hoard` in GLib's user state directory; the socket is the server's default,
+  `server.sock` in the library. The server program is `hoard-server` beside the app's
+  own executable: `/app/bin` in the Flatpak, `target/<profile>` under cargo, so
+  `cargo run -p hoard-gnome` needs `cargo build -p hoard-server` first.
+- **The process** (`server_process.rs`). A `gio::Subprocess` running
+  `hoard-server serve --library <dir> --local-only`, with standard error piped. A child
+  setup sets `PR_SET_PDEATHSIG` to SIGTERM (rustix), so the server stops if the app dies,
+  even by SIGKILL; the main thread spawns it, which is the thread the signal follows.
+  Each line the server writes is passed on to the app's own standard error and the last
+  50 are kept, across restarts, for Copy Details. Its exit is reported once its standard
+  error is read to the end, with its status (none when a signal killed it) and how long
+  it ran.
+- **The supervisor** (`supervisor.rs`). A state machine with no GTK and no processes:
+  the app feeds it what happened and does what it answers. Its states are what the
+  window draws: starting (the page shown once a second has passed), ready, could not
+  start (with the reason), stopped, quitting. Its rules:
+  - The first start, Try Again and Start Again are fresh starts: the count of exits in
+    a row is zero.
+  - On a fresh start, a server that exits, or cannot be run, before it answers could
+    not start; the reason is its exit status's ([server.md](server.md)), and anything
+    else is "Hoard's server could not start". An exit whose status names a reason is
+    could not start on a fresh start even if the core was made: only a server that never
+    served exits with one, so what answered on the socket was another server holding
+    the library (the app does not check whose the socket is).
+  - A server that exits after it answered, or while it is being started again, is an
+    exit in a row: it is started again while the count is at most 3, and the fourth
+    is "The Library Stopped". A run of 60 seconds before the exit resets the count.
+  - A core that cannot be made (below) could not start too: the server is sent
+    SIGTERM, and killed if it has not gone in 15 seconds. Try Again meanwhile is a
+    fresh start drawn as starting at once, whose server runs once that one has exited.
+  - Quitting sends a running server SIGTERM and quits once it has exited; one still
+    running after 15 seconds (it drains for up to 10) is killed and the app quits. With
+    no server running it quits at once. An exit while quitting is not a failure.
+  - Try Again while a server runs does nothing. A result for an earlier server than
+    the current one, which each start numbers, is ignored.
+- **Making the core.** Once the server runs, a plain thread asks it for
+  `server_info` over the socket every 100 ms, on a small runtime of its own (the
+  core's `Core`), and gives up when that server exits. The first time it answers, the
+  same thread makes `HoardCore` with the reqwest client, `MemorySecretStore` (issue
+  #72), the store directory and a client bound to the socket; the result crosses to the
+  main loop over a oneshot channel, and the app logs the library's name. The core is
+  made once: the threads share a locked slot for it, and the one holding the lock makes
+  it if the slot is empty, so one `HoardCore` is made at a time on the store
+  directory. After a restart only the wait runs, and the core's own connections come
+  back by themselves ([core.md](core.md)). A core made after its server exited is kept;
+  one that could not be made leaves the next start to try. A failure is kept for Copy
+  Details only while its server is the one running.
+- **Quitting.** The `app.quit` action, on Ctrl+Q, and the window's close button, hide
+  the window, hold the application and let the supervisor stop the server; the app
+  quits when it says so. A launch meanwhile does nothing: the window stays hidden.
 
 ### Background permission
 
@@ -98,6 +180,32 @@ permission while the app runs, and starting windowless at login.
 
 The core owns a tokio runtime off the main thread. Results and state updates cross to
 the GLib main loop over channels. Core futures are never spawned on the GLib context.
+
+## Settings
+
+The app's own settings are a GLib key file, `hoard/settings.ini` in GLib's user config
+directory (inside the Flatpak `~/.var/app/dev.beaw.Hoard/config/hoard/settings.ini`),
+not GSettings: no schema to install or compile, and the same file under cargo, in tests
+and in the Flatpak (owner's choice, 2026-12-10, with `gnome-window`). The window's size
+is written when the app quits (Ctrl+Q, the close button, Ctrl+W); a width or height
+under the window's minimum (360 × 294) in the file is taken as the default. It is read
+once at start; a file that cannot be read or parsed gives the defaults. It is written whole at
+each change, to a temporary file renamed over the old one. What the core keeps per
+library (`kept.json`, [core.md](core.md)) is the core's, not here.
+
+| Group | Key | Is |
+|---|---|---|
+| `window` | `width`, `height` | The window's last unmaximised size, in application pixels |
+| `window` | `maximized` | Whether it was maximised |
+
+## Resources
+
+What the app bundles (icons, for now) is one GResource, compiled by `build.rs` with
+glib-build-tools from `crates/hoard-gnome/resources/resources.gresource.xml` and
+registered at start. Its base path is the application's, `/dev/beaw/Hoard`, so the
+icons under `/dev/beaw/Hoard/icons/scalable/actions/` are found by the icon theme with
+no code (owner's choice, 2026-12-10, with `gnome-window`). `glib-compile-resources` is
+in the dev container, CI's image and the GNOME SDK.
 
 ## Images
 

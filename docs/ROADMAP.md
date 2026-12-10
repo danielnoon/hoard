@@ -303,23 +303,23 @@ named there too.
 Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
 [gnome.md](design/gnome.md).
 
-- [ ] `gnome-flatpak` (medium): `hoard-gnome` is a libadwaita application that opens an
+- [x] `gnome-flatpak` (medium): `hoard-gnome` is a libadwaita application that opens an
   empty window, and CI builds it and `hoard-server` into one Flatpak from a manifest and
   uploads the bundle ([decision 0009](decisions/0009-flatpak-built-in-ci.md)). It
   settles how the check command, CI and the Flatpak SDK each compile the app, how the
   SDK's Rust is kept compatible with the pinned toolchain, and whether the CI image is
   pinned by digest ([tooling.md](design/tooling.md#flatpak)). The app's icon is a
   placeholder (issue #46).
-- [ ] `gnome-bundled-server` (large; after `gnome-flatpak`): opening the app starts the
+- [x] `gnome-bundled-server` (large; after `gnome-flatpak`): opening the app starts the
   bundled server on the library's directory as its child and makes the core over its
   local socket; a server that exits is started again, up to three times in a row; Ctrl+Q
   stops it cleanly. The starting, could-not-start and stopped pages, with Try Again and
   Copy Details ([Starting](design/gnome-screens.md#starting),
   [decision 0002](decisions/0002-app-supervises-bundled-server.md)).
-- [ ] `gnome-window` (medium; after `gnome-bundled-server`, `vm-shell`):
+- [x] `gnome-window` (medium; after `gnome-bundled-server`, `vm-shell`):
   [the window](design/gnome-screens.md#the-window): the sidebar with All, the Inbox and
-  its count, Tags and the top-level collections; the content header; the two
-  breakpoints; the main menu, Keyboard Shortcuts and About; the window's size
+  its count, Tags and the top-level collections; the content header; the 700 sp
+  breakpoint; the main menu, Keyboard Shortcuts and About; the window's size
   remembered. The content is empty until `gnome-grid`.
 - [ ] `gnome-background` (medium; after `gnome-window`): closing the window hides the
   app when background running is allowed and quits it otherwise
@@ -348,8 +348,9 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
 - [ ] `gnome-search` (medium; after `gnome-places`, `core-query-editing`):
   [search](design/gnome-screens.md#search): the entry, typing in the grid, the scope
   switch, suggestions, the line above the results, a mistake underlined with its reason
-  in words, the search bar of a narrow window, and a search as an entry in back and
-  forward. Takes issue #88.
+  in words, the search bar of a narrow window, the 500 sp breakpoint (owner's choice,
+  2026-12-10: the first slice with something to move there), and a search as an entry
+  in back and forward. Takes issue #88.
 - [ ] `gnome-viewer` (medium; after `gnome-grid`, `vm-item`):
   [the viewer](design/gnome-screens.md#the-viewer) for pictures: the page over the
   library, always dark; the file replacing the enlarged thumbnail; zoom and pan;

@@ -58,10 +58,15 @@ before it is added.
 
 | Slot | Choice | Version seen | Why |
 |---|---|---|---|
-| Toolkit | gtk4, libadwaita | 0.11.5, 0.9.2 | Tracks GTK 4.24 and libadwaita 1.10; GNOME Platform runtime 51 |
+| Toolkit | gtk4 (`v4_24`), libadwaita (`v1_10`), used directly; in `hoard-gnome` since `gnome-flatpak` | 0.11.5, 0.9.2 | Tracks GTK 4.24 and libadwaita 1.10; GNOME Platform runtime 51. Owner's choice, 2026-12-09, in `gnome-flatpak`, over Relm4 0.11.0 on top: the design names libadwaita's widgets, and no layer stands between them and the code. gio is used through gtk4's re-exports; glib 0.22.11, the same crate gtk4 re-exports, is also named directly for its `v2_72` feature, which `user_state_dir` needs (2026-12-10, `gnome-bundled-server`). MIT; gtk4's MSRV is 1.92 |
 | Images | glycin | 4.0.5 | Sandboxed; handles GIF, APNG, WebP, AVIF, HEIF, JXL; MPL/LGPL used as a library |
 | Playback | gstreamer-rs, gst-plugin-gtk4 | 0.25.4, 0.15.2 | Custom HTTP headers, seeking, hardware decoding |
 | Background portal | ashpd | 0.14.3 | Request background running and autostart |
+| Bundled resources | glib-build-tools, a build dependency | 0.22.8 | Owner's choice, 2026-12-10, in `gnome-window`, over `build.rs` running `glib-compile-resources` by hand and over icons installed as files: compiles the app's GResource ([gnome.md](gnome.md#resources)). gtk-rs's own helper, released with glib 0.22; runs `glib-compile-resources`. MIT; MSRV 1.92 |
+| Bundled icons | GNOME Icon Development Kit, `icons/<name>.svg` copied as `<name>-symbolic.svg` | commit `ec29596a6ed363cbad1f6b36ac64f76f30d41ea0` (main, 2026-12-01) | The icons the theme lacks ([gnome-screens.md](gnome-screens.md#icons)). CC0-1.0 (its `COPYING.md`, read 2026-12-10) |
+| Results from threads to the main loop | futures-channel | 0.3.34 | A oneshot carries the core, made on a thread, to the GLib main loop (2026-12-10, `gnome-bundled-server`). Already in `Cargo.lock` through glib. MIT OR Apache-2.0 |
+| Receiving on the main loop | futures-util, default features off | 0.3.34 | `StreamExt::next`, to receive the shell's states from `futures-channel`'s unbounded channel in a future on the GLib main loop (owner's choice, 2026-12-10, in `gnome-window`, over futures-core with `poll_fn` and over async-channel 2.5.0: `futures-channel` alone has no async receive). Already in `Cargo.lock`, and a dependency of `hoard-server`. MIT OR Apache-2.0 |
+| The server's death signal | rustix (`process`) | 1.1.6 | Owner's choice, 2026-12-09, in `gnome-bundled-server`, over libc and over none: sets `PR_SET_PDEATHSIG` in the child so a crashed app leaves no server holding the library's lock. Already in `Cargo.lock` through `hoard-server`. Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT; released 2026-10-27 |
 
 ## Android
 
@@ -98,7 +103,8 @@ the hygiene pass checks against upstream:
 - in the CI workflow: cargo-ndk's version, the JDK's major version, and the Android SDK
   packages (which repeat `compileSdk`, `buildToolsVersion` and `ndkVersion` from
   `android/app/build.gradle.kts`, also not followed);
-- the Flatpak build image, once `gnome-flatpak` adds it.
+- the digests of CI's two container images, the check job's Ubuntu and the Flatpak
+  build's GNOME image (rows below).
 
 | Slot | Choice | Version seen | Why |
 |---|---|---|---|
@@ -106,6 +112,7 @@ the hygiene pass checks against upstream:
 | Dependency check | cargo-deny | 0.22.3 | Licences as an allow-list with per-crate exceptions, bans and sources in the check; advisories in the hygiene pass ([tooling.md](tooling.md#dependency-checks)) |
 | Property tests | proptest, default features off, as a dev-dependency | 1.12.0 | Owner's choice, 2026-12-08, first in `hoard-query`. Generates inputs and shrinks a failure to a minimal case, kept in a checked-in `*.proptest-regressions` file. MIT OR Apache-2.0; released 2026-10-10. Without its default features it does without forking and timeouts |
 | xtask arguments | clap (derive) | 4.6.10 | Owner's choice. Subcommands and help for a task runner that will grow |
+| xtask: Flatpak files | serde_json (workspace dependency) | 1.0.157 | Writes `flatpak/cargo-sources.json` and `rust-toolchain.json` from serde structs, so key order is fixed whatever other crates enable, and reads the toolchain file for the check. Already in `Cargo.lock`; MIT OR Apache-2.0. Taken in `gnome-flatpak`; no checksum crate, curl fetches the toolchain's sums |
 | xtask: strings catalog | toml (`preserve_order`), serde (derive) | 1.2.3, 1.0.228 | Owner's choice, 2026-12-08. Reads `strings/catalog.toml` ([strings.md](strings.md)); both were already in `Cargo.lock` through UniFFI. All MIT OR Apache-2.0 |
 | JDK for the Android build | OpenJDK, from the container's packages | 21 | Owner's choice. Long-term support; the Android Gradle Plugin needs 17 or later |
 | CI: JDK | actions/setup-java, Temurin 21 | v6.3.0 | Owner's choice, 2026-12-08. GitHub's own; the JDK version is stated in the workflow rather than taken from whatever the runner image ships |
@@ -120,8 +127,11 @@ the hygiene pass checks against upstream:
 | CI: cargo-deny | EmbarkStudios/cargo-deny-action | v2.1.5 | Owner's choice. Bundles cargo-deny 0.22.2 |
 | CI: build cache | Swatinem/rust-cache | v2.9.3 | The usual Rust cache action. LGPL-3.0 itself, run as a separate program |
 | CI: checkout | actions/checkout | v7.0.1 | GitHub's own |
+| CI: run artifacts | actions/upload-artifact, actions/download-artifact | v7.0.2 (commit `cf430e030ddbb5b0abf93d22962f4752f3646cd9`), v8.0.2 (commit `9000827ccba6bdab643e8b6fd33ac0654aef8333`), seen 2026-12-09 | GitHub's own. Carry the generated `cargo-sources.json` from its job to the Flatpak job, which runs in a container with no Rust |
 | CI: path filters | A shell script over `git diff` | | No third-party action for a dozen lines |
-| CI: Flatpak build | flatpak/flatpak-github-actions (`flatpak-builder`), in `ghcr.io/flathub-infra/flatpak-github-actions:gnome-51` | v6.8 (commit `79327416609af08178ad73b352877e51450790b3`, 2026-08-30) | Owner's choice, 2026-12-06. The Flatpak project's own action; MIT. Added to CI by `gnome-flatpak` ([decision 0009](../decisions/0009-flatpak-built-in-ci.md)); the image is a moving tag, so that slice decides whether to pin its digest |
+| CI: Flatpak build | flatpak/flatpak-github-actions (`flatpak-builder`), in `ghcr.io/flathub-infra/flatpak-github-actions:gnome-51` pinned by digest | v6.8 (commit `79327416609af08178ad73b352877e51450790b3`, 2026-08-30); image index `sha256:c9ef2bd7f2458a5c9066ad991017f3b7545f8ba6cffdac262f0785f952ff682f` (2026-12-09) | Owner's choice, 2026-12-06. The Flatpak project's own action; MIT ([decision 0009](../decisions/0009-flatpak-built-in-ci.md)). The image's tag is republished about twice a week; pinned by digest, owner's choice, 2026-12-09 ([decision 0051](../decisions/0051-the-flatpak-builds-offline-with-the-pinned-toolchain.md)) |
+| CI: check job's image | `ubuntu:26.10`, pinned by digest | `sha256:29ac5e68db830ab61b7d77c1ffdb78c73f0631de88a5d77bf4399868f64f38dd` (tag updated 2026-11-23, seen 2026-12-09) | Owner's choice, 2026-12-09: the dev container's distribution, with GNOME 51's GTK 4.24 and libadwaita 1.10; the runners' Ubuntu 26.04 has 4.22 and 1.9. Support ends July 2027 |
+| Flatpak build: Rust | The pinned toolchain's `rustc`, `cargo` and `rust-std` from static.rust-lang.org, in a build-only module | 1.100.1 | Owner's choice, 2026-12-09, over the SDK's rust-stable extension (1.98.0 for GNOME 51). Kept equal to `rust-toolchain.toml` by the check ([tooling.md](tooling.md#flatpak)) |
 
 ## Ruled out
 

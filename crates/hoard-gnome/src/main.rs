@@ -1,9 +1,49 @@
 //! The Hoard GNOME app.
 
+use adw::prelude::*;
+
+/// The app: the supervisor driven on the main loop, the core made over the socket.
+mod application;
+
+/// The bundled server's supervisor.
+mod supervisor;
+
+/// Where the library, the store and the server program are.
+mod paths;
+
+/// Keyboard Shortcuts and About.
+mod dialogs;
+
+/// The bundled server as a child process.
+mod server_process;
+
+/// The app's own settings.
+mod settings;
+
+/// The window's sidebar.
+mod sidebar;
+
 /// User-facing text, generated from `strings/catalog.toml` by `cargo xtask strings`.
 mod strings;
 
-fn main() {}
+/// The window.
+mod window;
+
+/// The application's id: the Flatpak's app id, the desktop file's name and the D-Bus name
+/// that makes a second launch present the running window.
+pub const APP_ID: &str = "dev.beaw.Hoard";
+
+fn main() -> gtk::glib::ExitCode {
+    gtk::gio::resources_register_include!("hoard.gresource").expect("the app's resources");
+    let application = adw::Application::builder().application_id(APP_ID).build();
+    let app = application::App::new(&application);
+    application.connect_startup({
+        let app = app.clone();
+        move |_| app.install_actions()
+    });
+    application.connect_activate(move |_| app.activate());
+    application.run()
+}
 
 #[cfg(test)]
 mod tests {

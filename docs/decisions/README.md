@@ -92,3 +92,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0048](0048-media-is-addressed-by-item-and-blob.md) | An item's files and thumbnails are addressed by the item and the blob, and cached as immutable | Accepted |
 | [0049](0049-the-trash-is-emptied-by-a-job-behind-a-gate.md) | The Trash is emptied by a `purge` job in batches; blob removals wait at a gate commits hold; reconcile runs at start and daily | Accepted |
 | [0050](0050-the-http-trait-carries-options.md) | The HTTP trait carries OPTIONS, so the core calls tus's discovery request | Accepted |
+| [0051](0051-the-flatpak-builds-offline-with-the-pinned-toolchain.md) | The Flatpak builds offline, with the pinned Rust and crate sources generated from `Cargo.lock` | Accepted |

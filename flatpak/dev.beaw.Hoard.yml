@@ -1,0 +1,50 @@
+# The Hoard Flatpak: the GNOME app and hoard-server in one bundle.
+# Design: docs/design/tooling.md#flatpak and docs/design/gnome.md#packaging.
+#
+# Built offline. Before building, run `cargo xtask flatpak-sources`, which writes
+# cargo-sources.json from Cargo.lock; CI does the same.
+app-id: dev.beaw.Hoard
+runtime: org.gnome.Platform
+runtime-version: "51"
+sdk: org.gnome.Sdk
+command: hoard-gnome
+finish-args:
+  # The network is for the server's listener, so other devices can reach it.
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+modules:
+  # The pinned Rust toolchain, written by `cargo xtask flatpak-toolchain`.
+  - rust-toolchain.json
+  - name: hoard
+    buildsystem: simple
+    build-options:
+      append-path: /app/toolchain/bin
+      env:
+        CARGO_HOME: /run/build/hoard/cargo
+    build-commands:
+      - cargo build --offline --release --locked -p hoard-gnome -p hoard-server
+      - install -Dm755 target/release/hoard-gnome /app/bin/hoard-gnome
+      - install -Dm755 target/release/hoard-server /app/bin/hoard-server
+      - install -Dm644 dev.beaw.Hoard.desktop /app/share/applications/dev.beaw.Hoard.desktop
+      - install -Dm644 dev.beaw.Hoard.svg /app/share/icons/hicolor/scalable/apps/dev.beaw.Hoard.svg
+    sources:
+      - type: dir
+        path: ..
+        skip:
+          - target
+          - .git
+          - .claude
+          - android
+          - flatpak
+          - repo
+          - docs
+      # The desktop file and icon live in flatpak/, which the source above leaves out.
+      - type: file
+        path: dev.beaw.Hoard.desktop
+      - type: file
+        path: dev.beaw.Hoard.svg
+      # The crates, written by `cargo xtask flatpak-sources`.
+      - cargo-sources.json

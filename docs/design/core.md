@@ -292,7 +292,8 @@ libraries, and the view-models that follow hang off it. The exported surface so 
   }`, `hoard_api::Sort` in the core's own type; `own_order` is true in a regular
   collection and `trashed_order` in the Trash, and `set_order` refuses the order a place
   does not offer, or a field not in `sortable` (ignoring case), as
-  `GridError::OrderNotOffered`.
+  `GridError::OrderNotOffered`: `Collection` only once a regular collection's kind has
+  been read, as a custom field only once the fields have.
   - **Tiles are one space, the children first, then the items.** `show(first, count)`
     says which are on screen and `tiles(first, count)` reads them from what is loaded:
     `Waiting`, `Child { child }` (`id`, `name`, `kind`, `item_count`) or `Item { item }`
@@ -314,22 +315,33 @@ libraries, and the view-models that follow hang off it. The exported surface so 
     asked for twice and a newer `show` replacing what was not started. An answer asked
     in an earlier generation is dropped. A reload keeps the old tiles shown until the
     list's first read answers, drops the old pages outside the shown ones then, and keeps
-    those until their new page replaces them; `set_order` clears the tiles. The cache
-    holds 40 pages of items, and past that drops the page farthest from the shown ones.
+    those until their new page replaces them; `set_order` clears the tiles. Reads of an
+    earlier generation still out count toward the two in flight until they answer. A
+    later page whose answer has another count than the list's sets `may_have_changed`,
+    and an empty later page is asked for again only at the next `show`. The cache holds
+    40 pages of items, and past that drops the page farthest from the first shown tile,
+    never one that the last `show` would read again (the shown pages and the one either
+    side), so a `show` wider than the bound holds what it shows.
   - **What may have changed.** The grid holds a `Subscription` to the library's shared
     stream for its life. An `items_changed` that names `all` or a place this build does
     not know touches All, a collection, a tag and the two top levels; one naming `inbox`
     touches the Inbox and `trash` the Trash; any other is ignored. One made by the
-    grid's own device reloads at once, keeping what is shown in place. Another's, or the
-    server's own, whose items are all loaded in this generation, makes the pages holding
-    them be read again with the same snapshot, so they change in place and `tiles_version`
-    rises. Any other that touches the place, and `reset`, set `may_have_changed`, which
+    grid's own device reloads at once, keeping what is shown in place; while a generation's
+    first reads are out it starts no new one but marks one more reload, begun when they
+    have answered or failed, so a burst of notices costs one reload in flight and one
+    after it. Another's, or the server's own, whose items are all loaded in this
+    generation, makes the pages holding them be read again with the same snapshot; the
+    page is applied in place (`tiles_version` rises) only if its count and its items,
+    in order, are the stored page's, so a title or thumbnail changes in place and an item
+    that left or moved sets `may_have_changed` instead. Any other that touches the place,
+    and `reset` (`react_to_reset`), set `may_have_changed`, which
     `reload()` clears; counts and tiles stay as they were until then. A collection's own
     changes and the tag tree's are not announced (issues #75, #68), and the grid shows
     them at its next reload.
   - `watch(listener)` and `unwatch(id)` take a `GridListener` (`on_change(state:
     GridState)`), with the notifier of the shell. Dropping the model stops its tasks and
-    its share of the stream.
+    its share of the stream, and an answer that arrives after it stores nothing and
+    starts no read.
 
 - `uploads()` is the `UploadQueue` (`hoard_core::upload_queue`): one for the core's life,
   kept in memory only, never resumed after the app quits. `add(paths, options)` takes

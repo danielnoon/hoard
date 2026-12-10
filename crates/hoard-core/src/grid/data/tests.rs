@@ -368,3 +368,140 @@ fn the_state_follows_the_reads_a_library_that_has_nothing_is_empty() {
     inbox.derive();
     assert_eq!(inbox.state.status, GridStatus::Loading);
 }
+
+fn answer(
+    total: u64,
+    offset: u64,
+    tiles: Vec<Tile>,
+) -> Result<crate::grid::Answer, crate::api::ClientError> {
+    Ok(crate::grid::Answer {
+        total,
+        until: Some(9),
+        offset,
+        tiles,
+        orders: None,
+    })
+}
+
+#[test]
+fn a_later_page_that_disagrees_with_the_count_or_is_empty_is_not_asked_for_in_a_loop() {
+    let mut data = learned(250);
+    data.shown = Some((200, 20));
+    data.items.in_flight.insert(2);
+    data.answered(1, ListKind::Items, 2, answer(250, 200, page(200, 50)));
+    assert!(!data.state.may_have_changed);
+    // The place shrank under the snapshot: the page is empty and the count differs.
+    data.items.in_flight.insert(1);
+    data.answered(1, ListKind::Items, 1, answer(120, 100, vec![]));
+    assert!(data.state.may_have_changed);
+    assert!(data.items.failed.contains(&1));
+    // An empty page whatever the total is asked for again only at the next show.
+    data.items.in_flight.insert(3);
+    data.answered(1, ListKind::Items, 3, answer(250, 300, vec![]));
+    assert!(data.items.failed.contains(&3));
+    assert!(pages(&data.plan()).is_empty());
+}
+
+#[test]
+fn a_refresh_is_not_lost_to_a_children_answer_of_the_same_page_number() {
+    let mut data = Data::new(Place::Tag { id: 1 }, None);
+    data.info = Step::Done;
+    data.fields = Step::Done;
+    data.children.learned = true;
+    data.children.total = Some(1);
+    data.items.learned = true;
+    data.items.total = Some(1);
+    data.store(ListKind::Items, 0, page(0, 1));
+    data.refresh.insert(0);
+    data.children.in_flight.insert(0);
+    data.answered(1, ListKind::Children, 0, answer(1, 0, vec![child(1)]));
+    assert!(data.refresh.contains(&0));
+}
+
+#[test]
+fn a_refreshed_page_changes_in_place_only_if_no_item_moved() {
+    let mut data = learned(3);
+    data.store(ListKind::Items, 0, page(0, 3));
+    let mut renamed = page(0, 3);
+    if let Tile::Item { item } = &mut renamed[1] {
+        item.title = Some("new".into());
+    }
+    data.refresh.insert(0);
+    data.items.in_flight.insert(0);
+    data.answered(1, ListKind::Items, 0, answer(3, 0, renamed.clone()));
+    assert_eq!(data.items.pages[&0].tiles, renamed);
+    assert!(!data.state.may_have_changed);
+    assert!(data.state.tiles_version > 0);
+
+    // An item that left, moved, or a different count: nothing is stored and the grid
+    // says it may have changed.
+    for (total, tiles) in [
+        (2, page(0, 2)),
+        (3, vec![item(1), item(0), item(2)]),
+        (4, page(0, 3)),
+    ] {
+        data.refresh.insert(0);
+        data.items.in_flight.insert(0);
+        data.state.may_have_changed = false;
+        data.answered(1, ListKind::Items, 0, answer(total, 0, tiles));
+        assert_eq!(data.items.pages[&0].tiles, renamed, "{total}");
+        assert!(data.state.may_have_changed, "{total}");
+    }
+}
+
+#[test]
+fn reads_of_an_earlier_generation_count_toward_the_limit_until_they_answer() {
+    let mut data = learned(1000);
+    data.shown = Some((250, 20));
+    assert_eq!(pages(&data.plan()).len(), 2);
+    data.begin_generation(true);
+    assert_eq!(data.orphans, 2);
+    data.items.learned = true;
+    data.items.until = Some(9);
+    assert!(pages(&data.plan()).is_empty());
+    data.answered(1, ListKind::Items, 2, answer(1000, 200, page(200, 100)));
+    assert_eq!(pages(&data.plan()).len(), 1);
+    data.answered(1, ListKind::Items, 1, answer(1000, 100, page(100, 100)));
+    assert_eq!(data.orphans, 0);
+    // The old answers stored nothing.
+    assert!(data.items.pages.is_empty());
+}
+
+#[test]
+fn a_grid_is_learning_until_each_list_answered_or_the_grid_failed() {
+    let mut data = Data::new(Place::Tag { id: 1 }, None);
+    assert!(data.learning());
+    data.children.learned = true;
+    assert!(data.learning());
+    data.items.learned = true;
+    assert!(!data.learning());
+    data.reload_pending = true;
+    data.begin_generation(true);
+    assert!(!data.reload_pending);
+    assert!(data.learning());
+    data.failure = Some(GridFailure::NoAnswer);
+    assert!(!data.learning());
+}
+
+#[test]
+fn eviction_keeps_the_pages_a_read_would_ask_for_at_the_last_show() {
+    let mut data = learned(100_000);
+    // A show wider than the bound: 45 pages on screen.
+    data.shown = Some((0, 4500));
+    for page_index in 0..60 {
+        data.store(
+            ListKind::Items,
+            page_index,
+            page(u128::from(page_index) * 100, 1),
+        );
+    }
+    data.evict();
+    // Pages 0 to 45 are shown or beside what is shown; the rest went.
+    assert_eq!(data.items.pages.len(), 46);
+    assert!((0..46).all(|p| data.items.pages.contains_key(&p)));
+}
+
+#[test]
+fn a_reset_means_the_place_may_have_changed() {
+    assert_eq!(react_to_reset(), Reaction::MayHaveChanged);
+}

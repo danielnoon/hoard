@@ -100,6 +100,11 @@ pub(super) struct Data {
     pub failure: Option<GridFailure>,
     /// Pages of items to read again with the same snapshot.
     pub refresh: BTreeSet<u32>,
+    /// A reload of this device's own change is wanted once this generation's first
+    /// reads have answered.
+    pub reload_pending: bool,
+    /// Reads of earlier generations not yet answered; they count toward the limit.
+    pub orphans: usize,
 }
 
 impl Data {
@@ -141,6 +146,8 @@ impl Data {
             fields: Step::Todo,
             failure: None,
             refresh: BTreeSet::new(),
+            reload_pending: false,
+            orphans: 0,
         };
         data.derive();
         data
@@ -168,6 +175,8 @@ impl Data {
     /// unless `keep_tiles` is false, which clears the tiles.
     pub(super) fn begin_generation(&mut self, keep_tiles: bool) {
         self.generation += 1;
+        self.reload_pending = false;
+        self.orphans += self.children.in_flight.len() + self.items.in_flight.len();
         for list in [&mut self.children, &mut self.items] {
             list.learned = false;
             list.until = None;
@@ -298,8 +307,9 @@ impl Data {
         if self.shown.is_none() && (self.info != Step::Done || self.fields != Step::Done) {
             return jobs;
         }
-        let mut room =
-            IN_FLIGHT.saturating_sub(self.children.in_flight.len() + self.items.in_flight.len());
+        let mut room = IN_FLIGHT.saturating_sub(
+            self.children.in_flight.len() + self.items.in_flight.len() + self.orphans,
+        );
         let (children_first, children_near) = self.wanted(ListKind::Children);
         let (items_first, items_near) = self.wanted(ListKind::Items);
         let refresh: Vec<u32> = if self.items.learned {
@@ -339,6 +349,14 @@ impl Data {
             }
         }
         jobs
+    }
+
+    /// Whether a list of this generation has yet to answer its first read, and nothing
+    /// has failed.
+    pub(super) fn learning(&self) -> bool {
+        self.failure.is_none()
+            && ((self.has_children && !self.children.learned)
+                || (self.has_items && !self.items.learned))
     }
 
     /// Whether this generation has read what the state is made of.
@@ -414,14 +432,22 @@ impl Data {
     }
 
     /// Drops pages of items past [`MAX_ITEM_PAGES`], the farthest from the shown ones
-    /// first. Returns whether any went.
+    /// first, never one that a read would ask for again at the last `show` (the shown
+    /// pages and those beside). Returns whether any went.
     pub(super) fn evict(&mut self) -> bool {
-        let center = self
-            .span(ListKind::Items)
-            .map_or(0, |(lo, _)| (lo / PAGE) as u32);
+        let span = self.span(ListKind::Items);
+        let center = span.map_or(0, |(lo, _)| (lo / PAGE) as u32);
+        let (covering, near) = pages_wanted(span, self.items.total, true);
+        let wanted: BTreeSet<u32> = covering.into_iter().chain(near).collect();
         let mut dropped = false;
         while self.items.pages.len() > MAX_ITEM_PAGES {
-            let Some(far) = farthest(self.items.pages.keys().copied(), center) else {
+            let others = self
+                .items
+                .pages
+                .keys()
+                .copied()
+                .filter(|page| !wanted.contains(page));
+            let Some(far) = farthest(others, center) else {
                 break;
             };
             self.items.pages.remove(&far);
@@ -530,6 +556,22 @@ pub(super) fn react(
     } else {
         Reaction::MayHaveChanged
     }
+}
+
+/// The reaction of every grid to a `reset`: events were missed, so anything may have
+/// changed.
+pub(super) fn react_to_reset() -> Reaction {
+    Reaction::MayHaveChanged
+}
+
+/// Whether `new` holds the same items as `old`, in the same order: what a refreshed
+/// page must do for the tiles on screen to stay where they are.
+pub(super) fn same_items(old: &[Tile], new: &[Tile]) -> bool {
+    old.len() == new.len()
+        && old.iter().zip(new).all(|pair| match pair {
+            (Tile::Item { item: a }, Tile::Item { item: b }) => a.id == b.id,
+            _ => false,
+        })
 }
 
 #[cfg(test)]

@@ -8,6 +8,7 @@
 //! new order is dropped. The grid subscribes to the library's shared event stream and
 //! reads again, or says the place may have changed, as [`data::react`] decides.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use hoard_api::{
@@ -26,7 +27,7 @@ use crate::shell::{Place, ShellCollectionKind};
 mod data;
 mod records;
 
-use data::{Data, Job, ListKind, PAGE, Reaction, Step, react};
+use data::{Data, Job, ListKind, PAGE, Reaction, Step, react, react_to_reset, same_items};
 pub use records::{
     ChildKind, EmptyKind, GridChild, GridError, GridFailure, GridItem, GridOrder, GridState,
     GridStatus, ItemKind, PathStep, SortField, SortKind, SortValue, Thumbnails, Tile,
@@ -53,6 +54,8 @@ struct Inner {
     listeners: Listeners<dyn GridListener>,
     /// Wakes the notifier.
     wake: Notify,
+    /// The model was dropped: no answer is kept and no read is started.
+    stopped: AtomicBool,
 }
 
 /// What a read of a page answered.
@@ -80,6 +83,9 @@ impl Inner {
             let mut data = self.data.lock().expect("grid lock");
             let before = data.state.clone();
             let result = change(&mut data);
+            if data.reload_pending && !data.learning() {
+                data.begin_generation(true);
+            }
             data.derive();
             if data.state != before {
                 data.version += 1;
@@ -93,6 +99,9 @@ impl Inner {
 
     /// Starts the reads the data wants.
     fn pump(self: &Arc<Self>) {
+        if self.stopped.load(Ordering::SeqCst) {
+            return;
+        }
         let (generation, jobs, sort) = {
             let mut data = self.data.lock().expect("grid lock");
             let jobs = data.plan();
@@ -111,9 +120,15 @@ impl Inner {
     }
 
     async fn run(self: Arc<Self>, generation: u64, job: Job, sort: Option<String>) {
+        if self.stopped.load(Ordering::SeqCst) {
+            return;
+        }
         match job {
             Job::Info => {
                 let info = self.read_info().await;
+                if self.stopped.load(Ordering::SeqCst) {
+                    return;
+                }
                 self.mutate(|data| {
                     if data.generation != generation {
                         return;
@@ -137,6 +152,9 @@ impl Inner {
             }
             Job::Fields => {
                 let fields = self.client.fields().await;
+                if self.stopped.load(Ordering::SeqCst) {
+                    return;
+                }
                 self.mutate(|data| {
                     if data.generation != generation {
                         return;
@@ -150,6 +168,9 @@ impl Inner {
             }
             Job::Page { list, page, until } => {
                 let answer = self.read_page(list, page, until, sort).await;
+                if self.stopped.load(Ordering::SeqCst) {
+                    return;
+                }
                 self.mutate(|data| data.answered(generation, list, page, answer));
             }
         }
@@ -326,6 +347,8 @@ impl Inner {
             let holding = data.pages_holding(items);
             match react(data.place(), places, device, self.device, holding.is_some()) {
                 Reaction::Ignore => {}
+                // While the first reads are out, one more reload waits for them.
+                Reaction::ReloadNow if data.learning() => data.reload_pending = true,
                 Reaction::ReloadNow => data.begin_generation(true),
                 Reaction::RefreshLoaded => {
                     if let Some(pages) = holding {
@@ -349,18 +372,20 @@ impl Data {
         answer: Result<Answer, ClientError>,
     ) {
         if self.generation != generation {
+            self.orphans = self.orphans.saturating_sub(1);
             return;
         }
-        let list = self.list_mut(kind);
-        list.in_flight.remove(&page);
-        let refreshing = self.refresh.remove(&page) && kind == ListKind::Items;
+        self.list_mut(kind).in_flight.remove(&page);
+        let refreshing = kind == ListKind::Items && self.refresh.remove(&page);
         let answer = match answer {
             Ok(answer) => answer,
             Err(error) => {
                 // The read that learns the count fails the grid; a later one leaves its
                 // tiles waiting.
                 if self.list_mut(kind).learned {
-                    self.list_mut(kind).failed.insert(page);
+                    if !refreshing {
+                        self.list_mut(kind).failed.insert(page);
+                    }
                 } else {
                     self.failure = Some(error.into());
                 }
@@ -368,7 +393,8 @@ impl Data {
             }
         };
         let mut changed = false;
-        if !self.list_mut(kind).learned && !refreshing {
+        let first_read = !self.list_mut(kind).learned;
+        if first_read {
             let list = self.list_mut(kind);
             list.learned = true;
             list.until = answer.until;
@@ -381,12 +407,23 @@ impl Data {
                 self.state.default_order = parse(default);
             }
             changed |= self.drop_stale(kind);
+        } else if self.list_mut(kind).total != Some(answer.total) {
+            // The place changed under the snapshot: what is on screen stays.
+            self.state.may_have_changed = true;
         }
         let page = (answer.offset / PAGE) as u32;
-        if answer.tiles.is_empty() {
-            if answer.total > answer.offset {
-                self.list_mut(kind).failed.insert(page);
+        if refreshing && !first_read {
+            // A refreshed page changes in place only if nothing moved.
+            let same = self.items.pages.get(&page).is_some_and(|old| {
+                same_items(&old.tiles, &answer.tiles) && self.items.total == Some(answer.total)
+            });
+            if same {
+                changed |= self.store(kind, page, answer.tiles);
+            } else {
+                self.state.may_have_changed = true;
             }
+        } else if answer.tiles.is_empty() {
+            self.list_mut(kind).failed.insert(page);
         } else {
             changed |= self.store(kind, page, answer.tiles);
         }
@@ -428,9 +465,11 @@ async fn follow_events(
                 places,
                 device,
             }) => inner.items_changed(&items, &places, device),
-            Update::Event(ServerEvent::Reset) => {
-                inner.mutate(|data| data.state.may_have_changed = true)
-            }
+            Update::Event(ServerEvent::Reset) => inner.mutate(|data| {
+                if react_to_reset() == Reaction::MayHaveChanged {
+                    data.state.may_have_changed = true;
+                }
+            }),
             _ => {}
         }
     }
@@ -476,6 +515,7 @@ impl GridModel {
             data: Mutex::new(Data::new(place, requested)),
             listeners: Listeners::default(),
             wake: Notify::new(),
+            stopped: AtomicBool::new(false),
         });
         let announcer = core.spawn(inner.clone().announce());
         let events = core.spawn(follow_events(inner.clone(), stream, updates));
@@ -485,6 +525,12 @@ impl GridModel {
             _events: events,
             inner,
         })
+    }
+}
+
+impl Drop for GridModel {
+    fn drop(&mut self) {
+        self.inner.stopped.store(true, Ordering::SeqCst);
     }
 }
 
@@ -533,11 +579,7 @@ impl GridModel {
             let data = self.inner.data.lock().expect("grid lock");
             let state = &data.state;
             let offered = match &order {
-                GridOrder::Collection => {
-                    state.own_order
-                        || (matches!(state.place, Place::Collection { .. })
-                            && state.collection_kind.is_none())
-                }
+                GridOrder::Collection => state.own_order,
                 GridOrder::Trashed { .. } => state.trashed_order,
                 GridOrder::Field { key, .. } => state
                     .sortable

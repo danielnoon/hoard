@@ -791,3 +791,19 @@ async fn two_grids_of_a_library_share_one_event_stream_closed_with_the_last() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
+
+#[tokio::test]
+async fn a_grid_dropped_with_a_read_out_starts_no_read_when_it_answers() {
+    let harness = Harness::local_only(0).await;
+    harness.add_item().await;
+    let desktop = desktop(&harness).await;
+    let grid = desktop.core.grid(Place::All, 0).unwrap();
+    // The fields are being read; the first page is read once they answer.
+    drop(grid);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let urls = desktop.urls.lock().unwrap().clone();
+    assert!(
+        !urls.iter().any(|url| url.contains("/api/places/all/items")),
+        "{urls:?}"
+    );
+}

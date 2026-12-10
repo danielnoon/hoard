@@ -259,41 +259,6 @@ review on Opus, ran once (2026-12-10). Its findings, sorted:
 
 ## Next step
 
-The implementer fixes these review findings, test-first, each with a unit test in
-`grid/data/tests.rs` (or `tests/grid.rs` where only a server shows it), then runs
-`cargo xtask check` and brings core.md to the code:
-
-1. **A later page past a shrunken count, or short.** In `Data::answered`
-   (`grid/mod.rs`), an answer whose `total` differs from the list's learned total
-   (outside the first read) sets `may_have_changed`; an empty later page is put in
-   `failed` whatever its total, so it is asked again only at the next `show`. Nothing
-   asks for one page in a loop.
-2. **A refresh lost to a children answer.** `self.refresh.remove(&page)` runs only for
-   an items answer: check `kind == ListKind::Items` first.
-3. **A refresh that moves tiles.** interaction.md, "A library that changes": what is on
-   screen moves only when the user reloads. A refreshed page is applied in place only
-   when its answer's `total` equals the list's and its item ids are the stored page's,
-   in the same order; otherwise nothing of it is stored and `may_have_changed` is set.
-   So a title or thumbnail changes in place, and an item that left or moved gives the
-   pill.
-4. **`Collection` before the kind is known.** `set_order(Collection)` is offered only
-   when `own_order` is true (a regular collection whose kind has been read); before
-   that it is `OrderNotOffered`, as a custom field is before the fields are read.
-5. **Own-device notices during a reload.** A `ReloadNow` while the current
-   generation's lists have not learned their counts starts no new generation: it marks
-   one more reload, begun once the first read answers (or fails). A burst of notices
-   costs one reload in flight and one after it, as the shell does with the Inbox's
-   count. Reads of an old generation still in flight count toward the two-in-flight
-   limit until they answer, or the limit is documented as per generation; choose the
-   first if it is a small change.
-6. **Reads outliving the model.** Dropping the `GridModel` sets a stopped flag on
-   `Inner` (or the jobs hold a `Weak<Inner>`); an answer arriving after it stores
-   nothing and starts no read, so core.md's "Dropping the model stops its tasks" is
-   true. Test: drop a grid with a read in flight; no further request is made after it
-   answers (a `Counting` client in `tests/grid.rs`, or a unit test of the flag).
-7. **Eviction of pages still wanted.** `evict` never drops a page that `plan` would
-   ask for at the last `show` (the shown pages and their neighbours); the bound of 40
-   applies to the others. A `show` wider than the bound then holds what it shows. Make
-   core.md say where eviction measures from.
-8. **`reset`** is decided by the pure `react` (or a function beside it) and
-   unit-tested.
+The review's eight fixes are made and tested (unit tests in `grid/data/tests.rs`;
+`tests/grid.rs` for the collection order before its kind and the dropped grid). The
+orchestrator checks and reviews the diff again.

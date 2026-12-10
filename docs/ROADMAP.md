@@ -318,8 +318,8 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   [decision 0002](decisions/0002-app-supervises-bundled-server.md)).
 - [ ] `gnome-window` (medium; after `gnome-bundled-server`, `vm-shell`):
   [the window](design/gnome-screens.md#the-window): the sidebar with All, the Inbox and
-  its count, Tags and the top-level collections; the content header; the two
-  breakpoints; the main menu, Keyboard Shortcuts and About; the window's size
+  its count, Tags and the top-level collections; the content header; the 700 sp
+  breakpoint; the main menu, Keyboard Shortcuts and About; the window's size
   remembered. The content is empty until `gnome-grid`.
 - [ ] `gnome-background` (medium; after `gnome-window`): closing the window hides the
   app when background running is allowed and quits it otherwise
@@ -348,8 +348,9 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
 - [ ] `gnome-search` (medium; after `gnome-places`, `core-query-editing`):
   [search](design/gnome-screens.md#search): the entry, typing in the grid, the scope
   switch, suggestions, the line above the results, a mistake underlined with its reason
-  in words, the search bar of a narrow window, and a search as an entry in back and
-  forward. Takes issue #88.
+  in words, the search bar of a narrow window, the 500 sp breakpoint (owner's choice,
+  2026-12-10: the first slice with something to move there), and a search as an entry
+  in back and forward. Takes issue #88.
 - [ ] `gnome-viewer` (medium; after `gnome-grid`, `vm-item`):
   [the viewer](design/gnome-screens.md#the-viewer) for pictures: the page over the
   library, always dark; the file replacing the enlarged thumbnail; zoom and pan;

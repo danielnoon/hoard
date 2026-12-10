@@ -55,7 +55,7 @@ The library page is an `AdwOverlaySplitView`: the sidebar, and the content, each
 |---|---|
 | A new install opens at | 1200 × 760 sp |
 | Smallest | 360 × 294 sp (`width-request`, `height-request`), which is Files' minimum |
-| Remembered | Width, height and whether it was maximised, in the app's settings; fullscreen is not remembered |
+| Remembered | Width, height and whether it was maximised, in the app's settings file ([gnome.md](gnome.md#settings)); fullscreen is not remembered |
 | Sidebar | A quarter of the window, never under 180 sp or over 280 sp (`AdwOverlaySplitView`'s defaults) |
 
 ### What changes with width
@@ -909,8 +909,10 @@ M3 adds whether sensitive items are shown on this computer.
 ([menus](mockups/gnome/menus.png) (4, 5))
 
 - **Keyboard Shortcuts** is the stock `AdwShortcutsDialog`, with its own search, built
-  from the app's `shortcuts-dialog.ui` so that Ctrl+? and the menu item open it without
-  more code. Its sections are Library, Search, Viewer, Video and Sound, and General,
+  in code from the strings catalog and opened by the app's `app.shortcuts` action, on
+  Ctrl+? and from the menu (owner's choice, 2026-12-10, with `gnome-window`, over the
+  `shortcuts-dialog.ui` libadwaita opens by itself, whose titles would be outside the
+  catalog). Its sections are Library, Search, Viewer, Video and Sound, and General,
   and it lists every key in this file and in
   [interaction.md](interaction.md#gnome-the-m2-flows).
 - **About Hoard** is the stock `AdwAboutDialog`: the icon, "Hoard", the version, links
@@ -945,8 +947,10 @@ and `-muted`, `media-view-subtitles`, `view-fullscreen`, `view-restore`, `zoom-i
 `zoom-out`, `edit-copy`, `dialog-warning`, `emblem-system`, `phone`; each with
 `-symbolic`.
 
-Bundled with the app, from GNOME's Icon Development Kit, because the theme has none:
-`tag-symbolic`, `inbox-symbolic`, `upload-symbolic`, `image-symbolic`.
+Bundled with the app, from GNOME's Icon Development Kit (CC0-1.0), because the theme
+has none: `tag-symbolic`, `inbox-symbolic`, `upload-symbolic`, `image-symbolic`. They are
+in the app's GResource ([gnome.md](gnome.md#resources)), each added by the slice that
+first draws it.
 
 To be chosen from the kit, or drawn, by the slice that first needs it: the glyph on a
 tile's badge for an item of several pages; the progress ring of the narrow header's

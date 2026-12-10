@@ -181,6 +181,30 @@ permission while the app runs, and starting windowless at login.
 The core owns a tokio runtime off the main thread. Results and state updates cross to
 the GLib main loop over channels. Core futures are never spawned on the GLib context.
 
+## Settings
+
+The app's own settings are a GLib key file, `hoard/settings.ini` in GLib's user config
+directory (inside the Flatpak `~/.var/app/dev.beaw.Hoard/config/hoard/settings.ini`),
+not GSettings: no schema to install or compile, and the same file under cargo, in tests
+and in the Flatpak (owner's choice, 2026-12-10, with `gnome-window`). It is read once at
+start; a file that cannot be read or parsed gives the defaults. It is written whole at
+each change, to a temporary file renamed over the old one. What the core keeps per
+library (`kept.json`, [core.md](core.md)) is the core's, not here.
+
+| Group | Key | Is |
+|---|---|---|
+| `window` | `width`, `height` | The window's last unmaximised size, in application pixels |
+| `window` | `maximized` | Whether it was maximised |
+
+## Resources
+
+What the app bundles (icons, for now) is one GResource, compiled by `build.rs` with
+glib-build-tools from `crates/hoard-gnome/resources/resources.gresource.xml` and
+registered at start. Its base path is the application's, `/dev/beaw/Hoard`, so the
+icons under `/dev/beaw/Hoard/icons/scalable/actions/` are found by the icon theme with
+no code (owner's choice, 2026-12-10, with `gnome-window`). `glib-compile-resources` is
+in the dev container, CI's image and the GNOME SDK.
+
 ## Images
 
 - Full-size and animated images are decoded by glycin, the sandboxed loader GNOME's own

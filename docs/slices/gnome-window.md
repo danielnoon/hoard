@@ -1,0 +1,203 @@
+# Slice: gnome-window
+
+- Track: gnome-app, milestone M2
+- Design areas: [gnome-screens.md](../design/gnome-screens.md#the-window) (The window:
+  Size, What changes with width, The sidebar, The content header, Keys that work
+  everywhere; The main menu; Keyboard Shortcuts and About; Starting; Icons),
+  [gnome.md](../design/gnome.md) (Settings, Resources, Async),
+  [core.md](../design/core.md) (`shell()`, the `ShellModel`), [strings.md](../design/strings.md)
+- Model: medium (Sonnet). The plan follows established widgets and the pattern
+  `gnome-bundled-server` set for crossing from the core to the main loop; the hardest
+  decision left is keeping the sidebar's selection by place while the shell's state
+  replaces its collections.
+
+## Goal
+
+The GNOME app opens to the library's window as gnome-screens.md draws it: a sidebar with
+All, the Inbox and its count, Tags and the top-level collections from the shell; a
+content header with the place's name; the sidebar over the content below 700 sp; the
+main menu with Keyboard Shortcuts and About; and the window's size kept across starts.
+
+## Acceptance checks
+
+- [ ] Settings (`settings.rs`), unit tests: a missing, unreadable or garbled file gives
+      the defaults (1200 × 760, not maximised); what is written reads back; writing
+      replaces the file through a temporary one and leaves no temporary behind.
+- [ ] The sidebar's rows (`sidebar.rs`), unit tests over a pure function of
+      `ShellState` and the chosen place, no GTK: the Inbox's count is shown only above
+      zero; collections come in the state's order, regular with `folder-symbolic`,
+      smart with `folder-saved-search-symbolic`, `Other` with `folder-symbolic`; unread
+      collections (`None`) are none; the chosen place stays chosen when the collections
+      change; a chosen collection that is gone gives All.
+- [ ] Under Broadway (orchestrator), a fresh settings file: the window opens at
+      1200 × 760 (or as large as Broadway's screen allows); the sidebar's header says
+      "Hoard" with the main menu button (`open-menu-symbolic`, tooltip "Main Menu");
+      All (chosen), Inbox and Tags with their icons, the tag and inbox icons drawn from
+      the app's resource, not the missing-image icon; a "Collections" heading with no
+      rows in a new library; the content header's title is "All", and choosing another
+      row changes it to that place's name.
+- [ ] Under Broadway, a library with two top-level collections (one regular, one smart,
+      made with `hoard-dev --socket <library>/server.sock collection-make` while the app
+      is not running) and one item in the Inbox: the collections show in order with their
+      icons, a name too long for the row is cut with an ellipsis and whole in its
+      tooltip, and the Inbox shows its count; an item added to the Inbox while the app
+      runs raises the count.
+- [ ] Under Broadway, with the window under 700 sp wide (`width=600` in the settings
+      file): the sidebar is hidden and the header has the sidebar button
+      (`sidebar-show-symbolic`, "Show Sidebar"); the button and F9 slide it over the
+      content; choosing a place, and Escape, put it away. Over 700 sp the button is gone
+      and F9 does nothing.
+- [ ] Under Broadway: F10 opens the main menu with Keyboard Shortcuts and About Hoard;
+      Ctrl+? and the menu item open Keyboard Shortcuts listing F10, F9, Ctrl+?, Ctrl+W
+      and Ctrl+Q; About shows the icon, "Hoard", the version, the website and issue
+      links, and a Troubleshooting page holding what Copy Details copies.
+- [ ] Under Broadway: after a resize, then Ctrl+Q, the next start opens at that size;
+      maximised, then closed with the close button or Ctrl+W, the next start opens
+      maximised; `settings.ini` shows the values.
+- [ ] Under Broadway: the starting, could-not-start and stopped pages show in the
+      content pane with the sidebar beside them (the in-use check of
+      `gnome-bundled-server` repeated).
+- [ ] CI's Flatpak builds with the resource compiled in the SDK, and on the owner's
+      desktop the window opens at its default size, the icons are drawn, the sidebar
+      folds under 700 sp, and the size is remembered.
+- [ ] `cargo xtask check` passes.
+
+## Out of scope
+
+- The New Collection button in the Collections heading: `gnome-new-collection`.
+- Add, search and view options in the content header: `gnome-add`, `gnome-search`,
+  `gnome-view-options`. The 500 sp breakpoint: `gnome-search` (owner's choice,
+  2026-12-10). Until search, the header's title is the place's name at every width.
+- Upload progress at the sidebar's foot and in the narrow header: `gnome-add-progress`.
+- Share With Other Devices and Preferences in the main menu, and Ctrl+comma:
+  `gnome-share-dialog`, `gnome-background`.
+- The viewer page of the navigation view: `gnome-viewer`. Here the navigation view holds
+  the library page only.
+- What each place shows, focus in the grid, and the banner over a grid while the library
+  starts again: `gnome-grid`. The place and scroll position last open
+  (`keep_last_shown`), choosing the row already chosen to go to the top level, the path
+  bar and Alt+Left: `gnome-places`.
+- Closing the window hiding the app: `gnome-background`. Here closing quits, as now.
+- Dropping files on the window: `gnome-add`.
+
+## Plan
+
+1. **Resources.** `crates/hoard-gnome/build.rs` calls
+   `glib_build_tools::compile_resources(&["resources"],
+   "resources/resources.gresource.xml", "hoard.gresource")`; `glib-build-tools =
+   "0.22.8"` under `[build-dependencies]` (owner's choice, 2026-12-10). The XML has prefix
+   `/dev/beaw/Hoard` and the files `icons/scalable/actions/tag-symbolic.svg` and
+   `icons/scalable/actions/inbox-symbolic.svg`, copied from the GNOME Icon Development
+   Kit at commit `ec29596a6ed363cbad1f6b36ac64f76f30d41ea0`
+   (`https://gitlab.gnome.org/api/v4/projects/Teams%2FDesign%2Ficon-development-kit/repository/files/icons%2Ftag.svg/raw?ref=ec29596a6ed363cbad1f6b36ac64f76f30d41ea0`,
+   and `inbox.svg` the same way), unchanged, with a line in a `README` beside them
+   naming the source, commit and CC0-1.0. `main` registers it with
+   `gio::resources_register_include!("hoard.gresource")` before `run()`;
+   GtkApplication adds `<base>/icons` to the icon theme itself. If `cargo xtask
+   flatpak-sources` output or the manifest needs anything for the build script, add it.
+
+2. **Settings** (`settings.rs`), as gnome.md's Settings section says: `pub struct
+   WindowSize { pub width: i32, pub height: i32, pub maximized: bool }` with `Default`
+   1200 × 760 not maximised; `pub struct Settings` with `pub fn load(path: PathBuf) ->
+   Settings`, `pub fn window(&self) -> WindowSize`, `pub fn set_window(&mut self, size:
+   WindowSize) -> std::io::Result<()>`, over a `glib::KeyFile` (group `window`, keys
+   `width`, `height`, `maximized`); written to `settings.ini.tmp` and renamed. A width or
+   height under the window's minimum (360 × 294) is taken as the default. The path is
+   `paths.rs`'s new `settings: glib::user_config_dir()/hoard/settings.ini`, the
+   directory made when writing. Tests in a temporary directory under
+   `std::env::temp_dir()` named for the test (no new crate).
+
+3. **The window's frame** (`window.rs`), plain builders as now:
+   `adw::ApplicationWindow` (default size from the settings, maximised if it was;
+   `width-request` 360, `height-request` 294) → `adw::ToastOverlay` →
+   `adw::NavigationView` with one `adw::NavigationPage` (tag `library`, title "Hoard")
+   → `adw::OverlaySplitView` whose sidebar and content are each an `adw::ToolbarView`
+   with an `adw::HeaderBar`. The content's toolbar view holds today's stack of status
+   pages; the "nothing" page stays empty when the library is ready.
+   - One `adw::Breakpoint` on the window, condition `max-width: 700sp`, setting the
+     split view's `collapsed` to true and the sidebar button's `visible` to true.
+   - The content header: a `gtk::ToggleButton` (`sidebar-show-symbolic`, tooltip "Show
+     Sidebar", hidden over 700 sp) bound both ways to the split view's `show-sidebar`;
+     an `adw::WindowTitle` as the title widget, its title the chosen place's name.
+   - F9: a `win.toggle-sidebar` action that flips `show-sidebar` only while collapsed.
+     Ctrl+W: the window's own `window.close`, which is `close-request`, which quits as
+     now. Escape while the overlaid sidebar shows puts it away (an
+     `gtk::EventControllerKey` or the split view's own handling, whichever works).
+     Choosing a place while collapsed puts it away.
+
+4. **The sidebar** (`sidebar.rs`): `pub enum Place { All, Inbox, Tags, Collection { id:
+   i64, name: String } }` with `fn title(&self) -> String`. A pure `pub fn rows(state:
+   &ShellState) -> Rows` (`inbox_count: Option<u64>`, `Some` only above zero;
+   `collections: Vec<CollectionRow { id, name, icon: &'static str }>`) and `pub fn
+   keep(chosen: &Place, rows: &Rows) -> Place`, both tested. The widget: an
+   `adw::Sidebar` in the sidebar's toolbar view; its header bar's title is "Hoard"
+   (`adw::WindowTitle`) with a `gtk::MenuButton` at its end (`open-menu-symbolic`,
+   tooltip "Main Menu", `primary` so F10 opens it). A first section with no title: All
+   (`view-grid-symbolic`), Inbox (`inbox-symbolic`, its count a `gtk::Label` with the
+   `dim-label` style as the item's suffix, hidden at zero or unread) and Tags
+   (`tag-symbolic`). A second section titled "Collections", its items rebuilt from
+   `rows` at each state, the chosen one selected again by `keep`; each item's tooltip is
+   its name and its title ellipsizes. `drag-motion-activate` off on every item.
+   Activating an item sets the place, the content title and, collapsed, hides the
+   sidebar.
+
+5. **The shell on the main loop** (`application.rs`): when the core is kept (the
+   first `CoreMade`), `core.shell().watch(listener)` with a `ShellListener` whose
+   `on_change` sends the `ShellState` on a `futures_channel::mpsc::unbounded` channel;
+   a future spawned with `glib::spawn_future_local` receives each state and gives it to
+   the sidebar (gnome.md, Async). The listener lives as long as the app; nothing
+   unwatches it before quitting.
+
+6. **The main menu, Keyboard Shortcuts and About.** A `gio::Menu` with "Keyboard
+   Shortcuts" (`app.shortcuts`) and "About Hoard" (`app.about`). `app.shortcuts` on
+   `<Control>question` builds an `adw::ShortcutsDialog` in code (owner's choice,
+   2026-12-10): one `adw::ShortcutsSection` "General" with `adw::ShortcutsItem`s for the
+   main menu (F10), show or hide the sidebar (F9), Keyboard Shortcuts (Ctrl+?), close the
+   window (Ctrl+W) and quit (Ctrl+Q), every title from the catalog, in one function a
+   later slice adds its keys to. `app.about` builds an `adw::AboutDialog`: application
+   icon `APP_ID`, name "Hoard", version `CARGO_PKG_VERSION`, developer name "The Hoard
+   contributors", website `https://github.com/danielnoon/hoard`, issue URL
+   `https://github.com/danielnoon/hoard/issues`, licence MIT or Apache-2.0
+   (`gtk::License::MitX11` with an `add_legal_section` for Apache-2.0, or a custom
+   licence line, whichever the dialog shows plainly), and `debug_info` the text Copy
+   Details copies (the same `details()`, with the server's version read as Copy Details
+   reads it).
+
+7. **Keeping the size.** Before the window hides on quitting (Ctrl+Q, the close button,
+   Ctrl+W, `app.quit` from outside), the app writes the window's `default-width`,
+   `default-height` (its unmaximised size) and `maximized` to the settings; a failure to
+   write is logged and does not stop the quit.
+
+8. **Strings**: every new text enters `strings/catalog.toml` with a note: "All", "Inbox",
+   "Tags", "Collections", "Main Menu", "Show Sidebar", "Keyboard Shortcuts", "About
+   Hoard", "General", the five shortcut titles ("Main Menu", "Show or Hide the Sidebar",
+   "Keyboard Shortcuts", "Close the Window", "Quit"), "The Hoard contributors", and the
+   licence line if one is used; the Inbox count is a number formatted by the app, not a
+   string. `cargo xtask strings` regenerates.
+
+9. **Docs**: gnome-screens.md only where a widget differs from what it names; gnome.md's
+   Settings and Resources sections to what was built; dependencies.md's glib-build-tools
+   and icon rows already say what this plan uses.
+
+## Decisions made here
+
+Owner's choices, 2026-12-10:
+
+- The app's settings are a GLib key file, `hoard/settings.ini` in the user config
+  directory, not GSettings ([gnome.md](../design/gnome.md#settings)).
+- Keyboard Shortcuts is built in code from the strings catalog, not from a
+  `shortcuts-dialog.ui` ([gnome-screens.md](../design/gnome-screens.md#keyboard-shortcuts-and-about)).
+- The bundled icons are in a GResource compiled by glib-build-tools 0.22.8
+  ([gnome.md](../design/gnome.md#resources),
+  [dependencies.md](../design/dependencies.md#gnome)); the icons are the Icon
+  Development Kit's, CC0-1.0.
+- The 500 sp breakpoint comes with `gnome-search`, the first slice with something to
+  move there ([ROADMAP.md](../ROADMAP.md)).
+
+## State
+
+Planned 2026-12-10, waiting for the owner's approval.
+
+## Next step
+
+The owner approves the plan; then the implementer builds steps 1 to 9.

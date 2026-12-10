@@ -62,6 +62,8 @@ before it is added.
 | Images | glycin | 4.0.5 | Sandboxed; handles GIF, APNG, WebP, AVIF, HEIF, JXL; MPL/LGPL used as a library |
 | Playback | gstreamer-rs, gst-plugin-gtk4 | 0.25.4, 0.15.2 | Custom HTTP headers, seeking, hardware decoding |
 | Background portal | ashpd | 0.14.3 | Request background running and autostart |
+| Bundled resources | glib-build-tools, a build dependency | 0.22.8 | Owner's choice, 2026-12-10, in `gnome-window`, over `build.rs` running `glib-compile-resources` by hand and over icons installed as files: compiles the app's GResource ([gnome.md](gnome.md#resources)). gtk-rs's own helper, released with glib 0.22; runs `glib-compile-resources`. MIT; MSRV 1.92 |
+| Bundled icons | GNOME Icon Development Kit, `icons/<name>.svg` copied as `<name>-symbolic.svg` | commit `ec29596a6ed363cbad1f6b36ac64f76f30d41ea0` (main, 2026-12-01) | The icons the theme lacks ([gnome-screens.md](gnome-screens.md#icons)). CC0-1.0 (its `COPYING.md`, read 2026-12-10) |
 | Results from threads to the main loop | futures-channel | 0.3.34 | A oneshot carries the core, made on a thread, to the GLib main loop (2026-12-10, `gnome-bundled-server`). Already in `Cargo.lock` through glib. MIT OR Apache-2.0 |
 | The server's death signal | rustix (`process`) | 1.1.6 | Owner's choice, 2026-12-09, in `gnome-bundled-server`, over libc and over none: sets `PR_SET_PDEATHSIG` in the child so a crashed app leaves no server holding the library's lock. Already in `Cargo.lock` through `hoard-server`. Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT; released 2026-10-27 |
 

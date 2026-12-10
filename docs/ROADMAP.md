@@ -217,7 +217,7 @@ each in its own session; how many run at once is the owner's call.
 - [ ] `vm-item` (medium; after `vm-library`, `tags`, `custom-fields`): the viewer and
   details: the current item of a grid, where its file loads from, its tags,
   collections, fields and files, and the name of a file's kind.
-- [ ] `vm-upload-queue` (medium; after `core-uploads`, `core-events`): the upload
+- [x] `vm-upload-queue` (medium; after `core-uploads`, `core-events`): the upload
   list: files and folders accepted with their collection and options, each file's
   state, the whole's progress, cancel and retry. It keeps nothing on disk: an upload is
   not resumed after the app was quit

@@ -130,8 +130,8 @@ fn a_learned_list_reads_what_is_shown_then_its_neighbours_two_at_a_time() {
     assert_eq!(pages(&data.plan()), vec![(ListKind::Items, 3)]);
     // A page that failed is asked for again at the next show.
     data.items.in_flight.clear();
-    data.items.failed.insert(1);
-    data.items.failed.insert(3);
+    data.items.failed.insert(1, GridFailure::NoAnswer);
+    data.items.failed.insert(3, GridFailure::NoAnswer);
     assert!(data.plan().is_empty());
     data.items.failed.clear();
     assert_eq!(
@@ -394,11 +394,11 @@ fn a_later_page_that_disagrees_with_the_count_or_is_empty_is_not_asked_for_in_a_
     data.items.in_flight.insert(1);
     data.answered(1, ListKind::Items, 1, answer(120, 100, vec![]));
     assert!(data.state.may_have_changed);
-    assert!(data.items.failed.contains(&1));
+    assert!(data.items.failed.contains_key(&1));
     // An empty page whatever the total is asked for again only at the next show.
     data.items.in_flight.insert(3);
     data.answered(1, ListKind::Items, 3, answer(250, 300, vec![]));
-    assert!(data.items.failed.contains(&3));
+    assert!(data.items.failed.contains_key(&3));
     assert!(pages(&data.plan()).is_empty());
 }
 
@@ -504,4 +504,40 @@ fn eviction_keeps_the_pages_a_read_would_ask_for_at_the_last_show() {
 #[test]
 fn a_reset_means_the_place_may_have_changed() {
     assert_eq!(react_to_reset(), Reaction::MayHaveChanged);
+}
+
+#[test]
+fn each_viewer_keeps_its_own_tile_wanted_and_a_dropped_ones_goes() {
+    let mut data = learned(1000);
+    data.shown = Some((0, 10));
+    data.viewing.insert(1, 450);
+    data.viewing.insert(2, 850);
+    // The shown page, then the viewers' (and the neighbours after).
+    assert_eq!(
+        wanted_pages(&data),
+        vec![(vec![0, 4, 8], vec![1, 3, 5, 7, 9])]
+    );
+    // One viewer's step moves its own tile only.
+    data.viewing.insert(1, 150);
+    assert_eq!(wanted_pages(&data), vec![(vec![0, 1, 8], vec![2, 7, 9])]);
+    // One dropped: the other's stays.
+    data.viewing.remove(&1);
+    assert_eq!(wanted_pages(&data), vec![(vec![0, 8], vec![1, 7, 9])]);
+}
+
+#[test]
+fn a_viewers_tile_is_kept_from_eviction_without_a_show_on_it() {
+    let mut data = learned(10_000);
+    data.shown = Some((0, 10));
+    data.viewing.insert(1, 5_000);
+    for n in 0..=(MAX_ITEM_PAGES as u32 + 5) {
+        data.store(ListKind::Items, n, page(u128::from(n) * 100, 100));
+    }
+    data.store(ListKind::Items, 50, page(5_000, 100));
+    data.evict();
+    assert!(data.items.pages.contains_key(&50));
+}
+
+fn wanted_pages(data: &Data) -> Vec<(Vec<u32>, Vec<u32>)> {
+    vec![data.wanted(ListKind::Items)]
 }

@@ -365,7 +365,9 @@ pub struct Item {
 pub struct ItemTag {
     pub id: TagId,
     pub name: String,
-    /// Its ancestors from the root, nearest last; empty at the root.
+    /// Its ancestors from the root, nearest last; empty at the root. Absent from a server
+    /// that answered before it was added.
+    #[serde(default)]
     pub path: Vec<TagRef>,
 }
 
@@ -374,7 +376,9 @@ pub struct ItemTag {
 pub struct ItemCollection {
     pub id: CollectionId,
     pub name: String,
-    /// Its ancestors from the top level, nearest last; empty at the top level.
+    /// Its ancestors from the top level, nearest last; empty at the top level. Absent from
+    /// a server that answered before it was added.
+    #[serde(default)]
     pub path: Vec<CollectionRef>,
 }
 

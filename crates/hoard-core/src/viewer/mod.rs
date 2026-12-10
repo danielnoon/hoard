@@ -95,6 +95,8 @@ struct Inner {
     client: ApiClient,
     /// The grid it follows; `None` for one item.
     grid: Option<Arc<grid::Inner>>,
+    /// This viewer's id on the grid.
+    viewer: u64,
     data: Mutex<Data>,
     listeners: Listeners<dyn ViewerListener>,
     /// Wakes the notifier.
@@ -136,6 +138,7 @@ impl Inner {
     /// answers the read to start, if any.
     fn settle(&self, data: &mut Data) -> Option<Job> {
         let mut grid_failure = None;
+        let mut tile_failure = None;
         if let Some(grid) = &self.grid {
             let counts = grid.peek(None);
             if let (Target::Tile(tile), Some(children)) = (data.target, counts.children) {
@@ -145,6 +148,12 @@ impl Inner {
                 }
                 data.target = Target::Position(position);
             }
+            // Past the last item, once the count is known: the last item.
+            if let (Target::Position(position), Some(items)) = (data.target, counts.items) {
+                if items > 0 && position >= items {
+                    data.target = Target::Position(items - 1);
+                }
+            }
             data.state.count = counts.items;
             data.state.tile = None;
             if let Target::Position(position) = data.target {
@@ -152,19 +161,27 @@ impl Inner {
                 data.state.tile = counts.children.map(|children| children + position);
                 data.state.has_previous = position > 0;
                 data.state.has_next = counts.items.is_some_and(|items| position + 1 < items);
+                // The viewer's tile is always wanted, loaded or not: its page's
+                // neighbours are read ahead and it is kept from eviction.
+                if let Some(tile) = data.state.tile {
+                    grid.want(self.viewer, Some(tile));
+                }
                 if data.state.item.is_none() && !data.gone {
-                    if counts.items.is_some_and(|items| position >= items) {
+                    if counts.items == Some(0) {
                         data.gone = true;
-                    } else if let Some(Tile::Item { item }) = grid.peek(Some(position)).tile {
-                        data.state.item = Some(from_tile(&item));
-                        data.read = ReadStep::Needed;
-                    } else if let Some(tile) = data.state.tile {
-                        grid.want(Some(tile));
+                    } else {
+                        let peek = grid.peek(Some(position));
+                        if let Some(Tile::Item { item }) = peek.tile {
+                            data.state.item = Some(from_tile(&item));
+                            data.read = ReadStep::Needed;
+                        } else {
+                            tile_failure = peek.tile_failure;
+                        }
                     }
                 }
             }
             if data.state.item.is_none() {
-                grid_failure = counts.failure;
+                grid_failure = counts.failure.or(tile_failure);
             }
         }
         let job_id = match (&data.state.item, data.target) {
@@ -173,7 +190,7 @@ impl Inner {
             _ => None,
         };
         let job = match job_id {
-            Some(id) if !data.gone && (data.read == ReadStep::Needed || data.reread) => {
+            Some(id) if data.reread || (!data.gone && data.read == ReadStep::Needed) => {
                 if data.read == ReadStep::Needed {
                     data.read = ReadStep::Out;
                 }
@@ -223,6 +240,7 @@ impl Inner {
                         data.gone = true;
                         return;
                     }
+                    data.gone = false;
                     let read = records::read(&item, &self.client, &fields);
                     let shown = data.state.item.take();
                     data.state.item = Some(ViewerItem {
@@ -261,11 +279,10 @@ impl Inner {
         let item = self.client.item(id).await?;
         let mut fields = known.unwrap_or_default();
         if records::lacks_a_field(&item, &fields) {
-            match self.client.fields().await {
-                Ok(read) => fields = read,
-                // The values stay untyped, and are left out, until the fields are read.
-                Err(ClientError::Http(_)) => {}
-                Err(error) => return Err(error),
+            // If they cannot be read the values are typed from their JSON, and the
+            // fields are asked for again with the next read of the item.
+            if let Ok(read) = self.client.fields().await {
+                fields = read;
             }
         }
         Ok(Answer { item, fields })
@@ -415,6 +432,7 @@ impl ItemViewer {
         let inner = Arc::new(Inner {
             core: core.clone(),
             client,
+            viewer: grid.as_ref().map_or(0, |grid| grid.open_viewer()),
             grid,
             data: Mutex::new(Data {
                 state: ViewerState {
@@ -458,7 +476,7 @@ impl Drop for ItemViewer {
     fn drop(&mut self) {
         self.inner.stopped.store(true, Ordering::SeqCst);
         if let Some(grid) = &self.inner.grid {
-            grid.want(None);
+            grid.close_viewer(self.inner.viewer);
         }
     }
 }
@@ -504,10 +522,11 @@ impl ItemViewer {
 
     /// Reads again what failed, the grid's tiles included.
     pub fn retry(&self) {
-        if let Some(grid) = &self.inner.grid
-            && grid.peek(None).failure.is_some()
-        {
-            grid.reload();
+        if let Some(grid) = &self.inner.grid {
+            if grid.peek(None).failure.is_some() {
+                grid.reload();
+            }
+            grid.retry_viewers();
         }
         self.inner.update(|data| {
             data.read_failure = None;

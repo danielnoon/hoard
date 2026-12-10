@@ -274,7 +274,37 @@ fn a_built_in_field_with_no_value_is_left_out_and_a_missing_custom_field_is_noti
         .into_iter()
         .map(|f| f.key)
         .collect();
-    assert_eq!(keys, ["added", "changed"]);
+    // Values of fields that could not be read are typed from their JSON, with no name.
+    assert_eq!(
+        keys,
+        [
+            "added", "changed", "mood", "weight", "seen", "shot", "note", "home"
+        ]
+    );
+    let listed = records::read(&bare, &client, &[]).details.fields;
+    assert!(listed[2..].iter().all(|f| f.name.is_none()));
+    assert_eq!(
+        listed[2].value,
+        DetailsValue::Text {
+            value: "calm".into()
+        }
+    );
+    assert_eq!(listed[3].value, DetailsValue::Number { value: 1.5 });
+    assert_eq!(listed[4].value, DetailsValue::YesNo { value: true });
+    assert_eq!(listed[5].value, DetailsValue::Number { value: 77.0 });
     assert!(records::lacks_a_field(&bare, &[]));
     assert!(!records::lacks_a_field(&bare, &fields()));
+}
+
+#[test]
+fn an_item_from_a_server_that_sends_no_paths_is_read() {
+    let mut value = serde_json::to_value(item()).unwrap();
+    for tag in value["tags"].as_array_mut().unwrap() {
+        tag.as_object_mut().unwrap().remove("path");
+    }
+    for collection in value["collections"].as_array_mut().unwrap() {
+        collection.as_object_mut().unwrap().remove("path");
+    }
+    let read: Item = serde_json::from_value(value).expect("an item without paths");
+    assert!(read.tags[0].path.is_empty() && read.collections[0].path.is_empty());
 }

@@ -8,7 +8,7 @@
 //! new order is dropped. The grid subscribes to the library's shared event stream and
 //! reads again, or says the place may have changed, as [`data::react`] decides.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use hoard_api::{
@@ -63,8 +63,11 @@ pub(crate) struct Inner {
     wake: Notify,
     /// The model was dropped: no answer is kept and no read is started.
     stopped: AtomicBool,
-    /// The version of the state, sent whenever it changes: what a viewer follows.
+    /// The version of the state, sent whenever it changes, and when a read fails: what a
+    /// viewer follows.
     changes: watch::Sender<u64>,
+    /// Counts the viewers opened, for their ids.
+    next_viewer: AtomicU64,
 }
 
 /// What a viewer sees of a grid.
@@ -78,6 +81,8 @@ pub(crate) struct Peek {
     /// The tile asked for, `Waiting` while it is not loaded; `None` while the children's
     /// count is not known.
     pub tile: Option<Tile>,
+    /// Why the read of the page holding the tile failed, until asked for again.
+    pub tile_failure: Option<GridFailure>,
 }
 
 /// What a read of a page answered.
@@ -115,7 +120,10 @@ impl Inner {
                 data.version += 1;
                 self.wake.notify_one();
                 self.changes.send_replace(data.version);
+            } else if data.nudge {
+                self.changes.send_replace(data.version);
             }
+            data.nudge = false;
             result
         };
         self.pump();
@@ -254,18 +262,49 @@ impl Inner {
             tile: position
                 .zip(children)
                 .map(|(position, children)| data.tile_at(children + position)),
+            tile_failure: position
+                .and_then(|position| data.items.failed.get(&((position / PAGE) as u32)).cloned()),
         }
     }
 
-    /// Asks for the tile at `tile` to be read, besides the ones shown; `None` asks for
-    /// nothing.
-    pub(crate) fn want(self: &Arc<Self>, tile: Option<u64>) {
+    /// Counts a viewer in: while one is open on the grid, a notice made by this device
+    /// does not reload it. The id is for `want` and `close_viewer`.
+    pub(crate) fn open_viewer(self: &Arc<Self>) -> u64 {
+        let id = self.next_viewer.fetch_add(1, Ordering::SeqCst);
+        self.data.lock().expect("grid lock").viewers.insert(id);
+        id
+    }
+
+    /// Counts a viewer out and forgets the tile it wanted.
+    pub(crate) fn close_viewer(self: &Arc<Self>, viewer: u64) {
         self.mutate(|data| {
-            if data.viewing != tile {
-                data.viewing = tile;
-                data.children.failed.clear();
-                data.items.failed.clear();
+            data.viewers.remove(&viewer);
+            data.viewing.remove(&viewer);
+        });
+    }
+
+    /// Asks for the tile at `tile` to be read for `viewer`, besides the ones shown and
+    /// those other viewers want; `None` asks for nothing. A failed page is asked for
+    /// again by [`Inner::retry_viewers`].
+    pub(crate) fn want(self: &Arc<Self>, viewer: u64, tile: Option<u64>) {
+        self.mutate(|data| match tile {
+            Some(tile) => {
+                if data.viewing.insert(viewer, tile) != Some(tile) {
+                    data.children.failed.clear();
+                    data.items.failed.clear();
+                }
             }
+            None => {
+                data.viewing.remove(&viewer);
+            }
+        });
+    }
+
+    /// Lets the pages that failed be asked for again.
+    pub(crate) fn retry_viewers(self: &Arc<Self>) {
+        self.mutate(|data| {
+            data.children.failed.clear();
+            data.items.failed.clear();
         });
     }
 
@@ -560,6 +599,10 @@ impl Inner {
             match react(place, places, device, self.device, holding.is_some()) {
                 Reaction::Ignore => {}
                 // While the first reads are out, one more reload waits for them.
+                // With a viewer open nothing moves: this device's change is another's.
+                Reaction::ReloadNow if !data.viewers.is_empty() => {
+                    data.state.may_have_changed = true;
+                }
                 Reaction::ReloadNow if data.learning() => data.reload_pending = true,
                 Reaction::ReloadNow => data.begin_generation(true),
                 Reaction::RefreshLoaded => {
@@ -596,7 +639,8 @@ impl Data {
                 // tiles waiting.
                 if self.list_mut(kind).learned {
                     if !refreshing {
-                        self.list_mut(kind).failed.insert(page);
+                        self.list_mut(kind).failed.insert(page, error.into());
+                        self.nudge = true;
                     }
                 } else {
                     self.failure = Some(error.into());
@@ -635,7 +679,13 @@ impl Data {
                 self.state.may_have_changed = true;
             }
         } else if answer.tiles.is_empty() {
-            self.list_mut(kind).failed.insert(page);
+            self.list_mut(kind).failed.insert(
+                page,
+                GridFailure::Failed {
+                    detail: "the page had no tiles".to_owned(),
+                },
+            );
+            self.nudge = true;
         } else {
             changed |= self.store(kind, page, answer.tiles);
         }
@@ -731,6 +781,7 @@ impl GridModel {
             wake: Notify::new(),
             stopped: AtomicBool::new(false),
             changes: watch::channel(0).0,
+            next_viewer: AtomicU64::new(1),
         });
         let announcer = core.spawn(inner.clone().announce());
         let events = core.spawn(follow_events(inner.clone(), stream, updates));

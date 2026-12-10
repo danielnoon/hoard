@@ -414,21 +414,37 @@ fn fields_of(item: &Item, fields: &[Field]) -> Vec<DetailsField> {
         },
     ));
     for value in &item.fields {
-        let Some(field) = fields
+        let field = fields
             .iter()
-            .find(|field| field.key.eq_ignore_ascii_case(&value.key))
-        else {
-            continue;
+            .find(|field| field.key.eq_ignore_ascii_case(&value.key));
+        // A field not known, because the fields could not be read, is typed by its JSON.
+        let typed = match field {
+            Some(field) => typed(field.r#type, &value.value),
+            None => Some(untyped(&value.value)),
         };
-        if let Some(typed) = typed(field.r#type, &value.value) {
+        if let Some(typed) = typed {
             out.push(DetailsField {
-                key: field.key.clone(),
-                name: Some(field.name.clone()),
+                key: field.map_or_else(|| value.key.clone(), |field| field.key.clone()),
+                name: field.map(|field| field.name.clone()),
                 value: typed,
             });
         }
     }
     out
+}
+
+/// A value of a field not known, as its JSON says.
+fn untyped(value: &FieldValue) -> DetailsValue {
+    match value {
+        FieldValue::Text(value) => DetailsValue::Text {
+            value: value.clone(),
+        },
+        FieldValue::Number(value) => DetailsValue::Number { value: *value },
+        FieldValue::Integer(value) => DetailsValue::Number {
+            value: *value as f64,
+        },
+        FieldValue::Bool(value) => DetailsValue::YesNo { value: *value },
+    }
 }
 
 /// A custom field's value as its type says; `None` for a value that is not of it.

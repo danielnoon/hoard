@@ -604,3 +604,121 @@ async fn a_viewer_whose_server_is_stopped_fails_and_reads_again_on_retry() {
     let state = ready(&viewer).await;
     assert!(state.item.unwrap().file.is_some());
 }
+
+#[tokio::test]
+async fn a_failed_read_of_the_viewers_page_fails_it_and_retry_asks_again() {
+    let mut harness = Harness::local_only(0).await;
+    for _ in 0..250 {
+        harness.add_item().await;
+    }
+    let desktop = desktop(&harness).await;
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    grid_ready(&grid).await;
+    harness.pause().await;
+    let viewer = grid.open(230);
+    let state = until(&viewer, "a failure", |s| {
+        matches!(s.status, ViewerStatus::Failed { .. })
+    })
+    .await;
+    assert_eq!(
+        state.status,
+        ViewerStatus::Failed {
+            reason: GridFailure::NoAnswer,
+            can_retry: true
+        }
+    );
+    harness.resume().await;
+    viewer.retry();
+    let state = ready(&viewer).await;
+    assert_eq!(state.position, Some(230));
+}
+
+#[tokio::test]
+async fn nothing_moves_under_an_open_viewer_and_gone_is_undone_by_a_restore() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let [_, image, video] = three(&harness).await;
+    let desktop = desktop(&harness).await;
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    grid_ready(&grid).await;
+    grid.show(0, 3);
+    loaded(&grid, 0, 3).await;
+    let viewer = grid.open(1);
+    ready(&viewer).await;
+    wait_for_stream(&desktop).await;
+
+    // This device's own change: the grid does not reload, it may have changed.
+    owner
+        .change_item(
+            image,
+            ItemStateChange {
+                trashed: Some(true),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let state = until(&viewer, "gone", |s| s.status == ViewerStatus::Gone).await;
+    assert_eq!(state.position, Some(1));
+    assert_eq!(current(&state), image.to_string());
+    assert!(grid.state().may_have_changed);
+    assert_eq!(grid.state().item_count, Some(3));
+
+    // Restored, the item is shown again.
+    owner
+        .change_item(
+            image,
+            ItemStateChange {
+                trashed: Some(false),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let state = ready(&viewer).await;
+    assert_eq!(current(&state), image.to_string());
+
+    // And after a trash, next() reaches the item that followed.
+    owner
+        .change_item(
+            image,
+            ItemStateChange {
+                trashed: Some(true),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    until(&viewer, "gone again", |s| s.status == ViewerStatus::Gone).await;
+    viewer.next();
+    let state = until(&viewer, "the video", |s| {
+        s.item.as_ref().is_some_and(|i| i.id == video.to_string())
+            && s.status == ViewerStatus::Ready
+    })
+    .await;
+    assert_eq!(state.position, Some(2));
+}
+
+#[tokio::test]
+async fn a_tile_past_the_end_opens_at_the_last_item_once_the_count_arrives() {
+    let harness = Harness::local_only(0).await;
+    for _ in 0..3 {
+        harness.add_item().await;
+    }
+    let desktop = desktop(&harness).await;
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    let viewer = grid.open(999);
+    let state = until(&viewer, "ready", |s| {
+        s.status == ViewerStatus::Ready || s.status == ViewerStatus::Gone
+    })
+    .await;
+    assert_eq!(state.status, ViewerStatus::Ready);
+    assert_eq!((state.position, state.count), (Some(2), Some(3)));
+    let other = grid.open(0);
+    other.go(999);
+    let state = until(&other, "the last", |s| {
+        s.position == Some(2) && s.status == ViewerStatus::Ready
+    })
+    .await;
+    assert!(!state.has_next);
+}

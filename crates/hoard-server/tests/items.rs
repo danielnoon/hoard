@@ -375,6 +375,11 @@ async fn an_item_names_its_tags_and_collections_with_their_paths_and_its_users()
         )
         .await;
 
+    assert_eq!(
+        hoard_api::API_VERSION,
+        1,
+        "the item's new fields are additive"
+    );
     let item = server.get(&item_path(id)).await.json();
     assert_eq!(
         item["tags"],

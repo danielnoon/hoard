@@ -52,7 +52,7 @@ pub(super) struct List {
     pub pages: BTreeMap<u32, Loaded>,
     pub in_flight: BTreeSet<u32>,
     /// Asked for and not answered, until the next `show`.
-    pub failed: BTreeSet<u32>,
+    pub failed: BTreeMap<u32, GridFailure>,
 }
 
 impl List {
@@ -89,9 +89,13 @@ pub(super) struct Data {
     pub generation: u64,
     /// The tiles on screen, as the app said.
     pub shown: Option<(u64, u64)>,
-    /// The tile a viewer wants loaded, one tile at a position of the one space the tiles
-    /// are. It adds to what is shown and never replaces it.
-    pub viewing: Option<u64>,
+    /// The tile each open viewer wants loaded, by the viewer: one tile at a position of
+    /// the one space the tiles are. They add to what is shown and never replace it.
+    pub viewing: BTreeMap<u64, u64>,
+    /// The viewers open on the grid: while there is one, nothing moves.
+    pub viewers: BTreeSet<u64>,
+    /// Something a viewer follows changed that the state does not show.
+    pub nudge: bool,
     /// The order asked for, sent with each read; `None` is the place's default.
     pub requested: Option<Sort>,
     pub has_children: bool,
@@ -169,7 +173,9 @@ impl Data {
             version: 1,
             generation: 1,
             shown: None,
-            viewing: None,
+            viewing: BTreeMap::new(),
+            viewers: BTreeSet::new(),
+            nudge: false,
             requested,
             has_children: matches!(
                 place,
@@ -304,7 +310,7 @@ impl Data {
     fn foci(&self) -> Vec<(u64, u64)> {
         self.shown
             .into_iter()
-            .chain(self.viewing.map(|tile| (tile, 1)))
+            .chain(self.viewing.values().map(|tile| (*tile, 1)))
             .collect()
     }
 
@@ -414,7 +420,7 @@ impl Data {
                 let list = self.list(kind);
                 if list.in_flight.contains(&page)
                     || (!list.learned && !list.in_flight.is_empty())
-                    || list.failed.contains(&page)
+                    || list.failed.contains_key(&page)
                     || (list.fresh(page) && !refreshing)
                 {
                     continue;

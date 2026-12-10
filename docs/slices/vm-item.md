@@ -164,40 +164,5 @@ unused `ViewerError::Failed` is the plan's own variant, and `NotAnItem` is docum
 
 ## Next step
 
-The implementer fixes these review findings, test-first, each with its test
-(`viewer/tests.rs`, `grid/data/tests.rs`, or `tests/viewer.rs` where only a server shows
-it), runs `cargo xtask check` and brings core.md to the code:
-
-1. **A failed read of the viewer's page.** When the page holding the viewer's tile
-   fails, the viewer is `Failed { NoAnswer, can_retry: true }` (the reason as the
-   grid's failures are read), and `retry()` asks for that page again (the failed mark
-   for the viewer's pages is cleared). Test: in `tests/viewer.rs`, a grid with its count,
-   the server paused, `open` at an unloaded tile, `Failed`; resumed, `retry()`, `Ready`.
-2. **Nothing moves while a viewer is open** (interaction.md, "A library that changes":
-   "with the viewer open, nothing moves"). While at least one viewer is open on a grid,
-   a notice made by this device does not reload the grid: it sets `may_have_changed`,
-   as another's does, so the viewer's position keeps naming its item. A reload, a new
-   order or a search the app asks for still moves the grid, and the viewer then shows
-   whatever is at its position (say so in core.md). Test: this device's item added while
-   a viewer is open leaves the viewer's position and item as they were and sets
-   `may_have_changed`; after `Gone`, `next()` reaches the item that followed.
-3. **Several viewers on one grid.** The grid keeps one wanted tile per viewer (keyed by
-   the viewer, removed when it is dropped), so one viewer's step or drop never clears
-   another's.
-4. **The viewer's tile is always wanted.** Each step sets the viewer's current tile as
-   wanted, loaded or not, so its page's neighbours are read ahead and it is kept from
-   eviction; a dropped viewer's goes.
-5. **A tile past the end before the count is known** is clamped to the last item once
-   the count arrives (or the first item at or after a child), as when it is known; only
-   an empty grid is nothing to show. The same for `go(n)`.
-6. **Compatibility.** `ItemTag::path` and `ItemCollection::path` have
-   `#[serde(default)]`, so a core reads an item from a server of API version 1 that
-   sends no paths. `tests/items.rs` asserts the API version is still 1. A unit test
-   decodes an item without paths.
-7. **The fields read.** Its failure, of any kind, never fails or ends the viewer: the
-   item is `Ready`, each custom field's value is typed from its JSON (`Text`, `Number`,
-   `YesNo`) with no name, and the fields are read again with the next read of the item.
-8. **`Gone` undone.** A notice naming a gone item reads it again; if it is there and
-   not trashed (or the grid is the Trash), the viewer is `Ready` again.
-9. **core.md**: `count` is `None` until the grid's count is known (and for one item);
-   `tile`, `has_previous` and `has_next` follow the position.
+The review's nine fixes are built and `cargo xtask check` is being run. The orchestrator
+checks them, then closes the slice.

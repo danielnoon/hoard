@@ -433,25 +433,37 @@ libraries, and the view-models that follow hang off it. The exported surface so 
   name) and then the custom ones with their `name`, each a `DetailsValue` typed by the
   field's type (`Text`, `Url`, `Number`, `Rating`, `Date`, `YesNo`, `Choice { name }`,
   `Moment`); the custom fields are read once per viewer and again when an item has a
-  value for a key they lack. `files` is kind, type name, size, dimensions and length of
+  value for a key they lack. If they cannot be read, for any reason, the viewer is still
+  `Ready`: each custom value is typed from its JSON (`Text`, `Number`, `YesNo`) with no
+  `name`, and they are asked for again with the next read of the item. `files` is kind, type name, size, dimensions and length of
   that file, and how many pages, versions (all pages') and attachments the item has.
   - **Following the grid.** The viewer holds the grid's inner state, not its
     `GridModel`: the app keeps the model while it uses the viewer, since a dropped model
     stops the grid's reads. It reads the tile at its position; while that is `Waiting` it
-    asks the grid to read it (`viewing`, one tile beside the tiles the app shows, which
-    adds its page and the pages either side to the reads and the cache's keep list and
-    never replaces the app's `show`) and looks again at each change of the grid. The item
-    shown is fixed by the tile found, not by the position: a grid that reloads or moves
-    under it does not change the item, and only `count` and `has_next` follow.
-    `next()`, `previous()` and `go(position)` (clamped to the last item; nothing for one
-    item) begin a step: the item is the new tile's at once and its read starts. Each step
-    counts, an answer to an earlier step is dropped, and so is one to an earlier read of
-    the same step.
+    looks again at each change of the grid. Each open viewer has one tile wanted on the
+    grid, set at every step and loaded or not (`viewing`, by the viewer, removed when it
+    is dropped): its page and the pages either side are read besides what the app shows,
+    kept from eviction, and never replace the app's `show`; one viewer's step or drop
+    leaves another's. A read of that page that fails makes the viewer `Failed` with the
+    grid's reason (`NoAnswer`, can be retried), and `retry()` asks for the page again.
+    The item shown is fixed by the tile found, not by the position: while a viewer is
+    open **nothing moves**, so a notice made by this device does not reload the grid but
+    sets `may_have_changed`, as another device's does, and only `count` and `has_next`
+    follow the grid. A reload, a new order or a search the app asks for still moves the
+    grid, and the viewer then shows whatever is at its position. `count` is `None` until
+    the grid's count is known (and for one item); `tile`, `has_previous` and `has_next`
+    follow the position. A position past the last item, as a tile opened or a `go(n)`
+    given before the count is known, becomes the last item once it is (only an empty
+    grid is `Gone`). `next()`, `previous()` and `go(position)` (clamped likewise; nothing
+    for one item) begin a step: the item is the new tile's at once and its read starts.
+    Each step counts, an answer to an earlier step is dropped, and so is one to an
+    earlier read of the same step.
   - **What may have changed.** The viewer holds its own `Subscription` to the library's
     shared stream. An `items_changed` naming the current item, and `reset`, read it again
     and replace its file and details in place; a failure of that read leaves what is
     shown. A 404, or an item in the Trash, is `Gone`, and `next()` and `previous()` still
-    move on. Other notices are the grid's. `retry()` clears a failure, reads the item
+    move on; a notice naming a gone item reads it again, and if it is there and not
+    trashed (or the grid is the Trash) the viewer is `Ready` again. Other notices are the grid's. `retry()` clears a failure, reads the item
     again and reloads the grid if its first read failed.
   - `watch(listener)` and `unwatch(id)` take a `ViewerListener` as the grid's do. Dropping
     the viewer stops its tasks and starts no read.

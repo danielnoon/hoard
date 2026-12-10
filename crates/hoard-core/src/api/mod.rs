@@ -20,7 +20,7 @@ use crate::secrets::{SecretStore, SecretStoreError};
 
 mod calls;
 
-pub use calls::{GridPlace, NOT_HERE, OPERATIONS};
+pub use calls::{GridPlace, NOT_HERE, OPERATIONS, ThumbnailSize};
 
 /// The limit on every request the client sends.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -277,6 +277,11 @@ impl ApiClient {
         body: Option<Vec<u8>>,
     ) -> Result<HttpResponse, ClientError> {
         let request = self.request(method, path, body, Vec::new());
+        self.exchange_request(request).await
+    }
+
+    /// Sends `request` and returns the response if its status is a success.
+    async fn exchange_request(&self, request: HttpRequest) -> Result<HttpResponse, ClientError> {
         let response = self.http.send(request, REQUEST_TIMEOUT).await?;
         if (200..300).contains(&response.head.status) {
             return Ok(response);

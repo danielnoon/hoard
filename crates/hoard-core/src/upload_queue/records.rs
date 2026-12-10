@@ -1,0 +1,423 @@
+//! What the upload list gives a platform: records and errors of its own, converted from
+//! the core's and `hoard-api`'s types (docs/design/core.md, "Bindings").
+
+use std::fmt;
+
+use hoard_api::{CommitOutcome, Committed, ErrorCode, TagChoice, TagId};
+
+use crate::api::ClientError;
+use crate::http::HttpError;
+use crate::uploads::{Failure, UploadError, classify};
+
+/// What is chosen for the files of one `add`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
+pub struct AddOptions {
+    /// The regular collection shown, and those chosen in Add With Options.
+    pub collections: Vec<i64>,
+    pub tags: Vec<TagToAdd>,
+    /// The client's IANA zone (GLib's identifier on GNOME), sent with each commit.
+    pub time_zone: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum TagToAdd {
+    Existing {
+        id: i64,
+    },
+    /// A name no tag has makes a tag; a name one has is that tag.
+    New {
+        name: String,
+    },
+}
+
+impl TagToAdd {
+    pub(super) fn choice(&self) -> TagChoice {
+        match self {
+            TagToAdd::Existing { id } => TagChoice::Id(TagId(*id)),
+            TagToAdd::New { name } => TagChoice::Name(name.clone()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Error)]
+pub enum AddError {
+    /// There is no active library, or no token is kept for it.
+    NoLibrary,
+}
+
+impl fmt::Display for AddError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            AddError::NoLibrary => write!(f, "there is no library to add to"),
+        }
+    }
+}
+
+impl std::error::Error for AddError {}
+
+/// The upload list.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct UploadListState {
+    pub rows: Vec<UploadRow>,
+    pub batch: BatchProgress,
+    /// Anything waiting, uploading or being processed; the app asks before a quit.
+    pub busy: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct UploadRow {
+    pub id: u64,
+    pub name: String,
+    pub size: u64,
+    pub state: UploadRowState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum UploadRowState {
+    Waiting,
+    Uploading {
+        sent: u64,
+    },
+    /// Sent, and being committed.
+    Processing,
+    Added {
+        item: String,
+    },
+    AlreadyHeld {
+        /// `None`: an item the user cannot see.
+        item: Option<String>,
+    },
+    Failed {
+        reason: UploadFailure,
+        can_retry: bool,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum UploadFailure {
+    /// The file cannot be read.
+    Unreadable,
+    /// No answer from the server, after trying again.
+    NoAnswer,
+    /// The library no longer has the upload.
+    Interrupted,
+    TooLarge,
+    NotAllowed,
+    DeviceRevoked,
+    Refused {
+        status: u16,
+        detail: String,
+    },
+    Failed {
+        detail: String,
+    },
+}
+
+/// How far the batch has come.
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
+pub struct BatchProgress {
+    /// Rows of the batch, cancelled ones not counted.
+    pub files: u32,
+    /// Added, already held or failed.
+    pub finished: u32,
+    pub failed: u32,
+    /// Their sizes.
+    pub bytes: u64,
+    /// A finished or failed row counts its size.
+    pub sent: u64,
+    pub seconds_left: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, uniffi::Record)]
+pub struct BatchSummary {
+    pub added: u32,
+    pub already_held: u32,
+    pub failed: u32,
+    pub cancelled: u32,
+}
+
+/// A regular collection, for choosing where files go.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CollectionNode {
+    pub id: i64,
+    pub name: String,
+    pub parent: Option<i64>,
+    /// The names of the collections above it, from the top.
+    pub path: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Error)]
+pub enum CollectionTreeError {
+    NoLibrary,
+    NoAnswer { detail: String },
+    Failed { detail: String },
+}
+
+impl fmt::Display for CollectionTreeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CollectionTreeError::NoLibrary => write!(f, "there is no library"),
+            CollectionTreeError::NoAnswer { detail } => write!(f, "no answer: {detail}"),
+            CollectionTreeError::Failed { detail } => write!(f, "failed: {detail}"),
+        }
+    }
+}
+
+impl std::error::Error for CollectionTreeError {}
+
+impl From<ClientError> for CollectionTreeError {
+    fn from(error: ClientError) -> Self {
+        match error {
+            ClientError::Http(error) => CollectionTreeError::NoAnswer {
+                detail: error.to_string(),
+            },
+            other => CollectionTreeError::Failed {
+                detail: other.to_string(),
+            },
+        }
+    }
+}
+
+/// Why a send ended, and whether trying again may help.
+pub(super) fn failure_of_upload(error: &UploadError) -> (UploadFailure, bool) {
+    match error {
+        UploadError::Source { .. } => (UploadFailure::Unreadable, true),
+        UploadError::GaveUp(_) => (UploadFailure::NoAnswer, true),
+        UploadError::Gone => (UploadFailure::Interrupted, true),
+        UploadError::Ended(error) => failure_of_client(error),
+    }
+}
+
+/// Why a call ended, and whether trying again may help. A commit's failure: a lost answer
+/// is [`UploadFailure::NoAnswer`].
+pub(super) fn failure_of_client(error: &ClientError) -> (UploadFailure, bool) {
+    match error {
+        ClientError::Http(_) if matches!(classify(error), Failure::Passing) => {
+            (UploadFailure::NoAnswer, true)
+        }
+        ClientError::Refused { status: 413, .. } => (UploadFailure::TooLarge, false),
+        ClientError::Refused { status: 403, .. } => (UploadFailure::NotAllowed, false),
+        ClientError::Refused { status: 401, .. } => (UploadFailure::DeviceRevoked, false),
+        ClientError::Refused {
+            status, message, ..
+        } => (
+            UploadFailure::Refused {
+                status: *status,
+                detail: if message.is_empty() {
+                    error.to_string()
+                } else {
+                    message.clone()
+                },
+            },
+            (500..600).contains(status),
+        ),
+        other => (
+            UploadFailure::Failed {
+                detail: other.to_string(),
+            },
+            true,
+        ),
+    }
+}
+
+/// Whether a commit that failed with `error` may have reached the server: its answer
+/// was lost, or a 5xx (the server may have failed after the claim, and a proxy's 502
+/// or 504 may follow a commit that was made).
+pub(super) fn commit_may_have_arrived(error: &ClientError) -> bool {
+    matches!(
+        error,
+        ClientError::Http(
+            HttpError::Cancelled | HttpError::ConnectionLost { .. } | HttpError::Timeout { .. }
+        )
+    ) || matches!(error, ClientError::Refused { status, .. } if (500..600).contains(status))
+}
+
+/// Why a commit ended, and whether trying again may help. What may have arrived is
+/// `NoAnswer`.
+pub(super) fn failure_of_commit(error: &ClientError) -> (UploadFailure, bool) {
+    if commit_may_have_arrived(error) {
+        (UploadFailure::NoAnswer, true)
+    } else {
+        failure_of_client(error)
+    }
+}
+
+/// The state a commit's answer leaves a row in. After a commit whose answer was lost, the
+/// item `existing` holds is the one that commit made.
+pub(super) fn state_of_commit(committed: &Committed, after_lost_commit: bool) -> UploadRowState {
+    let item = committed.item.map(|item| item.to_string());
+    match (committed.outcome, item) {
+        (CommitOutcome::Added, Some(item)) => UploadRowState::Added { item },
+        (CommitOutcome::Existing, Some(item)) if after_lost_commit => {
+            UploadRowState::Added { item }
+        }
+        (CommitOutcome::Hidden, _) => UploadRowState::AlreadyHeld { item: None },
+        (CommitOutcome::Unknown, None) => UploadRowState::AlreadyHeld { item: None },
+        (CommitOutcome::Unknown, Some(item)) => UploadRowState::Added { item },
+        (_, item) => UploadRowState::AlreadyHeld { item },
+    }
+}
+
+/// Whether a commit's refusal says the upload is gone from the server.
+pub(super) fn upload_not_found(error: &ClientError) -> bool {
+    matches!(
+        error,
+        ClientError::Refused {
+            status: 404,
+            code: ErrorCode::NotFound | ErrorCode::Unknown,
+            ..
+        }
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use hoard_api::ItemId;
+
+    use super::*;
+
+    fn refused(status: u16) -> ClientError {
+        ClientError::Refused {
+            status,
+            code: ErrorCode::Unknown,
+            message: "no".into(),
+            mistakes: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn every_upload_error_has_a_failure_and_a_retry() {
+        let lost = || ClientError::Http(HttpError::ConnectionLost { detail: "x".into() });
+        let cases = [
+            (
+                UploadError::Source {
+                    detail: "gone".into(),
+                },
+                UploadFailure::Unreadable,
+                true,
+            ),
+            (UploadError::GaveUp(lost()), UploadFailure::NoAnswer, true),
+            (UploadError::Gone, UploadFailure::Interrupted, true),
+            (
+                UploadError::Ended(refused(413)),
+                UploadFailure::TooLarge,
+                false,
+            ),
+            (
+                UploadError::Ended(refused(403)),
+                UploadFailure::NotAllowed,
+                false,
+            ),
+            (
+                UploadError::Ended(refused(401)),
+                UploadFailure::DeviceRevoked,
+                false,
+            ),
+            (
+                UploadError::Ended(refused(400)),
+                UploadFailure::Refused {
+                    status: 400,
+                    detail: "no".into(),
+                },
+                false,
+            ),
+            (
+                UploadError::Ended(ClientError::Protocol {
+                    detail: "odd".into(),
+                }),
+                UploadFailure::Failed {
+                    detail: ClientError::Protocol {
+                        detail: "odd".into(),
+                    }
+                    .to_string(),
+                },
+                true,
+            ),
+        ];
+        for (error, failure, retry) in cases {
+            assert_eq!(failure_of_upload(&error), (failure, retry), "{error:?}");
+        }
+    }
+
+    #[test]
+    fn a_commits_failures_may_be_tried_again_when_they_may_pass() {
+        let lost = ClientError::Http(HttpError::Timeout { detail: "x".into() });
+        assert_eq!(failure_of_client(&lost), (UploadFailure::NoAnswer, true));
+        assert!(commit_may_have_arrived(&lost));
+        let refused_to_connect = ClientError::Http(HttpError::Connect { detail: "x".into() });
+        assert!(!commit_may_have_arrived(&refused_to_connect));
+        // A 5xx may have followed a commit that was made.
+        assert_eq!(
+            failure_of_commit(&refused(503)),
+            (UploadFailure::NoAnswer, true)
+        );
+        assert!(commit_may_have_arrived(&refused(502)));
+        assert!(!commit_may_have_arrived(&refused(409)));
+        assert_eq!(failure_of_commit(&lost), (UploadFailure::NoAnswer, true));
+        assert_eq!(
+            failure_of_commit(&refused(403)),
+            (UploadFailure::NotAllowed, false)
+        );
+        assert_eq!(
+            failure_of_client(&refused(409)),
+            (
+                UploadFailure::Refused {
+                    status: 409,
+                    detail: "no".into()
+                },
+                false
+            )
+        );
+    }
+
+    #[test]
+    fn every_commit_outcome_is_a_row_state() {
+        let item = ItemId::new_v7(1, [0; 10]);
+        let text = item.to_string();
+        let committed = |outcome, item| Committed { outcome, item };
+        let cases = [
+            (
+                committed(CommitOutcome::Added, Some(item)),
+                false,
+                UploadRowState::Added { item: text.clone() },
+            ),
+            (
+                committed(CommitOutcome::Existing, Some(item)),
+                false,
+                UploadRowState::AlreadyHeld {
+                    item: Some(text.clone()),
+                },
+            ),
+            (
+                committed(CommitOutcome::Existing, Some(item)),
+                true,
+                UploadRowState::Added { item: text.clone() },
+            ),
+            (
+                committed(CommitOutcome::Restored, Some(item)),
+                false,
+                UploadRowState::AlreadyHeld {
+                    item: Some(text.clone()),
+                },
+            ),
+            (
+                committed(CommitOutcome::Hidden, None),
+                false,
+                UploadRowState::AlreadyHeld { item: None },
+            ),
+            (
+                committed(CommitOutcome::Unknown, Some(item)),
+                false,
+                UploadRowState::Added { item: text.clone() },
+            ),
+            (
+                committed(CommitOutcome::Unknown, None),
+                false,
+                UploadRowState::AlreadyHeld { item: None },
+            ),
+        ];
+        for (answer, lost, state) in cases {
+            assert_eq!(state_of_commit(&answer, lost), state, "{answer:?}");
+        }
+    }
+}

@@ -7,14 +7,15 @@ use hoard_api::{
     InviteRequest, Item, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, Me,
     NewCollection, NewField, NewTag, PairedDevice, SearchQuery, ServerInfo, Sharing, SharingChange,
     Tag, TagChange, TagId, TagRange, TagRef, TagSuggestion, TagSuggestionsQuery, TagsQuery,
-    UseCode, User, UserChange,
+    TrashEmptying, UseCode, User, UserChange,
 };
 use serde::Serialize;
 
 use super::{ApiClient, ClientError, json_body};
 use crate::events::{EVENTS_HEAD_TIMEOUT, EVENTS_IDLE_TIMEOUT};
-use crate::http::HttpMethod::{Delete, Get, Patch, Post, Put};
-use crate::http::{Body, HttpHeader, StreamTimeouts};
+use crate::http::HttpMethod::{Delete, Get, Head, Options, Patch, Post, Put};
+use crate::http::{Body, HttpHeader, HttpRequest, HttpResponse, StreamTimeouts};
+use crate::uploads::{TusOptions, UploadId, UploadMetadata, UploadState};
 
 /// The most of a failed `events` answer that is read for its `ApiError`.
 const ERROR_BODY_LIMIT: usize = 64 * 1024;
@@ -67,16 +68,18 @@ pub const OPERATIONS: &[&str] = &[
     "delete_field",
     "change_item_fields",
     "search",
+    "upload_options",
+    "create_upload",
+    "upload_state",
+    "upload_bytes",
+    "terminate_upload",
+    "item_file",
+    "item_thumbnail",
+    "empty_trash",
 ];
 
 /// The operations `ApiClient` does not call, each with the slice that owns it.
-pub const NOT_HERE: &[(&str, &str)] = &[
-    ("create_upload", "core-uploads"),
-    ("upload_options", "core-uploads"),
-    ("terminate_upload", "core-uploads"),
-    ("upload_state", "core-uploads"),
-    ("upload_bytes", "core-uploads"),
-];
+pub const NOT_HERE: &[(&str, &str)] = &[];
 
 /// A place whose items a grid shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +95,60 @@ impl GridPlace {
             GridPlace::All => "all",
             GridPlace::Inbox => "inbox",
             GridPlace::Trash => "trash",
+        }
+    }
+}
+
+/// The version of the tus protocol the client speaks.
+const TUS_VERSION: &str = "1.0.0";
+
+/// The header's text, or `Protocol` when the response has none.
+fn header_text<'a>(response: &'a HttpResponse, name: &'a str) -> Result<&'a str, ClientError> {
+    response
+        .head
+        .header_values(name)
+        .next()
+        .ok_or_else(|| ClientError::Protocol {
+            detail: format!("the answer has no {name} header"),
+        })
+}
+
+/// The header's number, or `Protocol` when the response has none or it is not one.
+fn header_number(response: &HttpResponse, name: &str) -> Result<u64, ClientError> {
+    header_text(response, name)?
+        .trim()
+        .parse()
+        .map_err(|_| ClientError::Protocol {
+            detail: format!("the {name} header is not a number"),
+        })
+}
+
+/// The values of a comma-separated header, none when it is absent.
+fn header_list(response: &HttpResponse, name: &str) -> Vec<String> {
+    response
+        .head
+        .header_values(name)
+        .flat_map(|value| value.split(','))
+        .map(|item| item.trim().to_owned())
+        .filter(|item| !item.is_empty())
+        .collect()
+}
+
+/// The size of a thumbnail the server makes: the only two it serves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThumbnailSize {
+    /// 256 pixels.
+    Small,
+    /// 512 pixels.
+    Large,
+}
+
+impl ThumbnailSize {
+    /// The size as the address writes it.
+    pub fn pixels(self) -> u32 {
+        match self {
+            ThumbnailSize::Small => 256,
+            ThumbnailSize::Large => 512,
         }
     }
 }
@@ -400,6 +457,38 @@ impl ApiClient {
             .await
     }
 
+    /// `empty_trash`: starts the `purge` job that empties the Trash; answers its ID, whose
+    /// progress the event stream carries.
+    pub async fn empty_trash(&self) -> Result<TrashEmptying, ClientError> {
+        self.call(Post, "/api/trash/empty", None).await
+    }
+
+    /// `item_file`: the request for the bytes of the item's file `blob`, which sends
+    /// nothing. Media bytes do not pass through the core: the platform's loader sends
+    /// this request, adding a `Range` header if it wants part of the file.
+    pub fn file_request(&self, item: ItemId, blob: &str) -> HttpRequest {
+        self.request(
+            Get,
+            &format!("/api/items/{item}/files/{blob}"),
+            None,
+            Vec::new(),
+        )
+    }
+
+    /// `item_thumbnail`: the request for a thumbnail of the item's file `blob`, which
+    /// sends nothing; the answer is `image/avif`.
+    pub fn thumbnail_request(&self, item: ItemId, blob: &str, size: ThumbnailSize) -> HttpRequest {
+        self.request(
+            Get,
+            &format!(
+                "/api/items/{item}/files/{blob}/thumbnails/{}",
+                size.pixels()
+            ),
+            None,
+            Vec::new(),
+        )
+    }
+
     /// `events`: opens the event stream, resuming after `last_event_id` when given, and
     /// returns its body for the caller to read. Any other answer than a stream is an
     /// error, and its body is released.
@@ -444,5 +533,89 @@ impl ApiClient {
         body.release();
         read.truncate(ERROR_BODY_LIMIT);
         Err(Self::refusal(status, &read))
+    }
+
+    /// A tus request: `Tus-Resumable` and `headers`, the token, and `body` as given.
+    async fn tus(
+        &self,
+        method: crate::http::HttpMethod,
+        path: &str,
+        headers: Vec<HttpHeader>,
+        body: Option<Vec<u8>>,
+    ) -> Result<HttpResponse, ClientError> {
+        let mut all = vec![HttpHeader::new("tus-resumable", TUS_VERSION)];
+        all.extend(headers);
+        let mut request = self.request(method, path, body, all);
+        if request.method == Patch {
+            for header in &mut request.headers {
+                if header.name == "content-type" {
+                    header.value = "application/offset+octet-stream".to_owned();
+                }
+            }
+        }
+        self.exchange_request(request).await
+    }
+
+    /// `upload_options`: the tus version and extensions the server speaks.
+    pub async fn upload_options(&self) -> Result<TusOptions, ClientError> {
+        let response = self.tus(Options, "/api/uploads", Vec::new(), None).await?;
+        Ok(TusOptions {
+            resumable: header_text(&response, "tus-resumable")?.to_owned(),
+            versions: header_list(&response, "tus-version"),
+            extensions: header_list(&response, "tus-extension"),
+        })
+    }
+
+    /// `create_upload`: makes an upload of `length` bytes.
+    pub async fn create_upload(
+        &self,
+        length: u64,
+        metadata: &UploadMetadata,
+    ) -> Result<UploadId, ClientError> {
+        let mut headers = vec![HttpHeader::new("upload-length", length.to_string())];
+        if let Some(metadata) = metadata.header() {
+            headers.push(HttpHeader::new("upload-metadata", metadata));
+        }
+        let response = self.tus(Post, "/api/uploads", headers, None).await?;
+        let location = header_text(&response, "location")?;
+        location
+            .rsplit('/')
+            .next()
+            .and_then(UploadId::parse)
+            .ok_or_else(|| ClientError::Protocol {
+                detail: "the Location header does not name an upload".to_owned(),
+            })
+    }
+
+    /// `upload_state`: what the server holds of an upload.
+    pub async fn upload_state(&self, id: &UploadId) -> Result<UploadState, ClientError> {
+        let response = self
+            .tus(Head, &format!("/api/uploads/{id}"), Vec::new(), None)
+            .await?;
+        Ok(UploadState {
+            offset: header_number(&response, "upload-offset")?,
+            length: header_number(&response, "upload-length")?,
+        })
+    }
+
+    /// `upload_bytes`: appends `bytes` at `offset`; answers the new offset.
+    pub async fn upload_bytes(
+        &self,
+        id: &UploadId,
+        offset: u64,
+        bytes: Vec<u8>,
+    ) -> Result<u64, ClientError> {
+        let headers = vec![HttpHeader::new("upload-offset", offset.to_string())];
+        let response = self
+            .tus(Patch, &format!("/api/uploads/{id}"), headers, Some(bytes))
+            .await?;
+        header_number(&response, "upload-offset")
+    }
+
+    /// `terminate_upload`: deletes the upload and what it holds.
+    pub async fn terminate_upload(&self, id: &UploadId) -> Result<(), ClientError> {
+        self.tus(Delete, &format!("/api/uploads/{id}"), Vec::new(), None)
+            .await
+            .map(|_| ())
     }
 }

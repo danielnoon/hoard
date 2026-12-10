@@ -257,3 +257,69 @@ fn no_debug_form_shows_a_token() {
         "{shown}"
     );
 }
+
+#[test]
+fn a_file_request_is_a_get_with_the_token_and_sends_nothing() {
+    let item = ItemId::new_v7(1, [0; 10]);
+    let paired = ApiClient::with_token(
+        Arc::new(MemoryHttpClient::new()),
+        "http://h:1/".into(),
+        DeviceToken::new("sekrit-token".into()),
+    );
+    let request = paired.file_request(item, "abc123");
+    assert_eq!(request.method, HttpMethod::Get);
+    assert_eq!(
+        request.url,
+        format!("http://h:1/api/items/{item}/files/abc123")
+    );
+    assert_eq!(
+        request.headers,
+        [HttpHeader::new("authorization", "Bearer sekrit-token")]
+    );
+    assert!(request.body.is_empty());
+
+    let local = ApiClient::local(Arc::new(MemoryHttpClient::new()));
+    let request = local.file_request(item, "abc123");
+    assert_eq!(
+        request.url,
+        format!("http://localhost/api/items/{item}/files/abc123")
+    );
+    assert!(request.headers.is_empty());
+}
+
+#[test]
+fn a_thumbnail_request_names_its_size_in_pixels() {
+    let item = ItemId::new_v7(1, [0; 10]);
+    let paired = ApiClient::with_token(
+        Arc::new(MemoryHttpClient::new()),
+        "http://h:1".into(),
+        DeviceToken::new("sekrit-token".into()),
+    );
+    for (size, pixels) in [(ThumbnailSize::Small, 256), (ThumbnailSize::Large, 512)] {
+        let request = paired.thumbnail_request(item, "abc123", size);
+        assert_eq!(request.method, HttpMethod::Get);
+        assert_eq!(
+            request.url,
+            format!("http://h:1/api/items/{item}/files/abc123/thumbnails/{pixels}")
+        );
+        assert_eq!(
+            request.headers,
+            [HttpHeader::new("authorization", "Bearer sekrit-token")]
+        );
+    }
+    let local = ApiClient::local(Arc::new(MemoryHttpClient::new()));
+    let request = local.thumbnail_request(item, "abc123", ThumbnailSize::Small);
+    assert!(request.url.starts_with("http://localhost/api/items/"));
+    assert!(request.headers.is_empty());
+}
+
+#[tokio::test]
+async fn emptying_the_trash_posts_with_no_body_and_decodes_the_job() {
+    let (server, client) =
+        client_for(vec![json_route("/api/trash/empty", 202, r#"{"job":7}"#)]).await;
+    assert_eq!(client.empty_trash().await.unwrap().job, 7);
+    let request = &server.requests()[0];
+    assert_eq!(request.method, "POST");
+    assert!(request.body.is_empty());
+    assert!(request.header_values("content-type").next().is_none());
+}

@@ -32,10 +32,12 @@ platform, and leaves rendering and navigation to each toolkit.
   `hoard-api` types do not cross the bindings: each view-model defines its own records
   for what its screen needs, converted in Rust (owner's choice, 2026-12-09, with
   `vm-libraries`). One method per operation of the
-  OpenAPI document, except the tus uploads, which a later slice adds; the event stream
+  OpenAPI document, the tus uploads included; the event stream
   is `ApiClient::events`, read by `hoard_core::events`; a test fails when the document
-  disagrees with `api::OPERATIONS` and `api::NOT_HERE`.
-  Every request has a 30-second limit and none is retried. A success is decoded as the
+  disagrees with `api::OPERATIONS` and `api::NOT_HERE` (empty now, kept for an operation
+  a later slice owns).
+  Every request has a 30-second limit and the `ApiClient` retries none (the `Uploader`
+  retries as the tus client's bullet says). A success is decoded as the
   operation's type; any other status is `ClientError::Refused` with the body's
   `ErrorCode` and message, or `unknown` and no message, the status kept, when the body
   is not an `ApiError`; for `invalid_query` it also carries the body's `mistakes`.
@@ -43,8 +45,18 @@ platform, and leaves rendering and navigation to each toolkit.
   with the uploads ([server.md](server.md#the-commit)); `hoard-dev commit <upload-id>...
   [--tag <name or id>]... [--collection <id>]... [--time-zone <name>]` prints it; the
   request's optional `time_zone` is the client's IANA zone, in which the server reads a
-  photo's zoneless date. The upload itself waits for
-  `core-uploads`, so a developer makes the upload with another client first.
+  photo's zoneless date. `hoard-dev add <file>... [--tag ...] [--collection <id>]...
+  [--time-zone <name>]` uploads each file and commits it as an item of its own;
+  `upload <file> [--resume <id>]`, `upload-options`, `upload-state <id>` and
+  `upload-cancel <id>` are the tus calls and the uploader.
+  `empty_trash` (`POST /api/trash/empty`) answers the `purge` job's ID, and `hoard-dev
+  empty-trash` prints it. The two media operations are not calls: `file_request` and
+  `thumbnail_request` (`ThumbnailSize::Small` or `Large`, 256 or 512 pixels) build the
+  `GET` request, with the `Authorization` header when the client holds a token, and send
+  nothing, because the platform's image and video loaders fetch the bytes
+  ([What stays out](#what-stays-out)). `hoard-dev file <item> <blob> [--thumbnail 256|512]
+  [--range <a-b | a- | -n>] --output <path>` sends one itself, to look at what a server
+  serves, and streams the body into the file.
   The calls of the organising endpoints (tags, collections, fields, an item's tags and
   fields, search) follow the same pattern: a tag's items and a collection's items are
   `tag_items` and `collection_items`, not places of `grid`, since a collection's items
@@ -62,12 +74,39 @@ platform, and leaves rendering and navigation to each toolkit.
     top-level collections, the connection) and a grid (place, search and scope, order,
     ranges loaded, whether it may have changed);
   - the viewer and details (the current item of a grid, its files, tags and fields);
-  - the upload list;
+  - the upload list (built, `uploads()`);
   - the paired libraries and the active one, pairing, and sharing the bundled library.
 
   Selection, the tag editor, and slideshow sequencing and timing are added in M3, each
   after its design slice ([decision 0016](../decisions/0016-app-design-before-app-code.md)).
-- The tus client the upload queue drives: bounded chunks, resuming.
+- The tus client the upload queue drives (`hoard_core::uploads`): bounded chunks,
+  resuming. The five calls are `ApiClient::upload_options`, `create_upload` (answers the
+  `UploadId` from `Location`), `upload_state` (HEAD: offset and length), `upload_bytes`
+  (PATCH, `application/offset+octet-stream`, answers the new offset) and
+  `terminate_upload`; each sends `Tus-Resumable: 1.0.0`, and a success that lacks a
+  header it needs is `ClientError::Protocol`. `Upload-Metadata` is `filename` and
+  `filetype`, each base64 of its UTF-8, left out when unknown; the developer client
+  sends no `filetype`, since the server falls back on the file name's extension. The
+  `Uploader` takes an `UploadSource` (`length`, `read(offset, max)`; `FileSource` is a
+  file) and has `create` and `send`; `send` starts by asking the server's offset, so it
+  starts and resumes alike, reports `Progress` and ends with `UploadError`: `Source`
+  (unreadable, or not the length the upload was made for), `Gone` (404 or 410 from
+  `send`; `create` ends on them as `Ended`),
+  `GaveUp` (the last failure that may pass) or `Ended` (any other). Dropping the
+  future stops it and leaves the upload on the server, which deletes it 24 hours after
+  its last bytes; `terminate_upload` is for the caller to use. Each PATCH carries
+  at most 4 MiB, under the core's usual 30-second limit (owner's choice, 2026-12-09,
+  with `core-uploads`). A failure that may pass (no connection, a time limit, a lost
+  connection, a cancelled one, a 5xx, `offset_mismatch`) is followed by a wait of 1 second doubling to
+  30, each within ±20 %, then by asking the server's offset and sending on from it
+  (`hoard-dev upload` and `add` print the upload's ID to stderr when it is made, so
+  `--resume` has it after a failure; `add` prints each commit as it is made); five such failures in a row give up, and a try that moved the server's offset resets
+  the count. An upload that gave up resumes from the server's offset when it is sent
+  again (owner's choice, 2026-12-09, with `core-uploads`). The count of failures
+  starts at zero and resets whenever the server's offset is larger than at the last
+  reset, an accepted PATCH or a HEAD after a fault that shows bytes arrived; the wait
+  starts over with it. The offset query is itself a try. `create` retries the same way.
+  The wait's jitter is `crate::backoff`, shared with the event stream.
 - Consumption of the server's event stream (`hoard_core::events`), turned into
   view-model updates by the view-models.
 
@@ -224,6 +263,66 @@ libraries, and the view-models that follow hang off it. The exported surface so 
   changes made by another device, and a changed role, are not announced yet: the shell
   reads them again at the next (re)connection or `reset`.
 
+- `uploads()` is the `UploadQueue` (`hoard_core::upload_queue`): one for the core's life,
+  kept in memory only, never resumed after the app quits. `add(paths, options)` takes
+  files and folders in any mix and `add_image(name, png, options)` a pasted picture
+  (its name is the app's text); both answer at once, `AddError::NoLibrary` with no
+  active library or no token. Folders are read through on a blocking thread before
+  their rows appear: a folder's entries by the bytes of their names, folders read where
+  they stand, names starting with `.` and symlinked folders passed over, symlinked
+  files taken; a path that cannot be read is a row `Failed { Unreadable, can_retry:
+  false }`. Calls are handled in the order made. `AddOptions` is the regular collections
+  (ids), the tags (`TagToAdd::Existing { id }` or `New { name }`, which the server
+  makes) and the client's time zone, sent with each commit. A row keeps the library's
+  client it was added to and goes on after a switch.
+  One worker takes the first waiting row, makes its upload (metadata `filename`, and
+  `filetype` `image/png` for a picture), sends it with the core's `Uploader` and commits
+  it; the files go up one at a time, in the order added. The state is an
+  `UploadListState`: `rows` (`UploadRow` with `id`, `name`, `size` and a state:
+  `Waiting`, `Uploading { sent }`, `Processing`, `Added { item }`, `AlreadyHeld { item }`
+  (`None`: an item the user cannot see) or `Failed { reason, can_retry }`), `batch` and
+  `busy` (anything waiting, uploading or processing, and any call of `add` or `add_image`
+  whose rows are not appended yet; such a call joins the running batch, or starts one). A commit's `added` is `Added`;
+  `existing` and `restored` are `AlreadyHeld`; `hidden` is `AlreadyHeld { None }`;
+  an outcome this build does not know is `Added` with its item, else `AlreadyHeld
+  { None }`. `UploadFailure` is `Unreadable`, `NoAnswer` (the send gave up, or a commit's
+  answer was lost), `Interrupted` (the library no longer has the upload), `TooLarge`
+  (413), `NotAllowed` (403), `DeviceRevoked` (401), `Refused { status, detail }`
+  (another refusal) and `Failed { detail }`; `NoAnswer`, `Interrupted`, `Failed` and an
+  `Unreadable` file that failed while sending can be retried; a path that could not be
+  read at all, and the refusals, cannot. A commit refused with a 5xx is treated as one
+  whose answer was lost: `NoAnswer`, since the server may have failed after it made the
+  item and a proxy's 502 or 504 may follow a commit that was made. `retry(row)` puts a
+  failed row that can be tried again at the end of the queue: it resumes its upload if
+  the server has it. After a commit that may have arrived, the retry finds the upload
+  still there (the commit never arrived: it commits again) or gone (the commit used it
+  up: `Gone` from the send, or the commit answers `not_found`; the row uploads again).
+  Only in the second case is the commit's `existing` shown as `Added`, the item the
+  lost commit made; in the first it is `AlreadyHeld`, the item being another's. `cancel(row)` removes a waiting row, or one being sent,
+  which stops the worker on it, starts the next and deletes the partial upload from the
+  server, best effort; a row being processed has no Cancel. `cancel_all()` does so to
+  every waiting and uploading row; `forget_finished()` removes the added, already-held
+  and failed rows.
+  A **batch** is everything added while anything was waiting, uploading or being
+  processed; a row added or retried while nothing is busy starts a new one.
+  `BatchProgress` is `files` (cancelled rows not counted), `finished`, `failed`,
+  `bytes`, `sent` (a finished or failed row counts its size) and `seconds_left`: the
+  unsent bytes over the rate of the ten seconds before now, rounded up. The rate is of the
+  bytes PATCHes carried, not of rows finishing, failing or leaving (those change the
+  unsent bytes, not the rate; the first progress report of a send, the server's offset
+  on resuming, carries none). It is `None` until two seconds of sending were seen and at
+  a rate of zero, so it falls to `None` when sending stalls: while busy the core
+  recomputes it once a second and announces it when it changes. Its figures stay after the batch
+  ends, until the next starts. When nothing is left to do, `on_batch_finished` of
+  every `UploadListener` is called once with a `BatchSummary` (`added`, `already_held`,
+  `failed`, `cancelled`), after the state that shows it; a batch in which every row was
+  cancelled ends too, with `cancelled` counted. `collection_tree()` reads the active library's regular collections whole, every
+  page of each level, depth first in manual order, as `CollectionNode` with `id`,
+  `name`, `parent` and `path` (the names above it); smart collections are left out, and
+  their children not read (the server makes none there) (`CollectionTreeError`: `NoLibrary`, `NoAnswer`, `Failed`). Rust-only,
+  `set_upload_settings` and `set_add_delay`, for tests. A cancel while a row's upload is
+  being made lets the call finish and then deletes the upload it made.
+
 - `query_editor(units)` is the `QueryEditor` (`hoard_core::query`). Every position in a
   query text that crosses the bindings (a cursor, a mistake's span, what a suggestion
   replaces, a bold run) is in the unit the app names when it gets one, `TextUnits`:
@@ -281,7 +380,7 @@ pub trait HttpClient: Send + Sync {
 }
 
 pub struct HttpRequest {            // uniffi::Record, as are the other structs
-    pub method: HttpMethod,         // Get, Head, Post, Put, Patch, Delete
+    pub method: HttpMethod,         // Get, Head, Post, Put, Patch, Delete, Options
     pub url: String,
     pub headers: Vec<HttpHeader>,   // { name, value }, in order, repeats kept
     pub body: Vec<u8>,              // empty: no body
@@ -331,6 +430,8 @@ and cancellation on 2026-12-08
 
 **Requests and responses.**
 
+- The methods are the six the API uses and `OPTIONS`, which tus's discovery request
+  needs ([decision 0050](../decisions/0050-the-http-trait-carries-options.md)).
 - A status such as 404 or 302 is a response, not an error.
 - The request's method, headers and body reach the server as given; header names
   compare without regard to case, and a repeated name keeps its values' order. The

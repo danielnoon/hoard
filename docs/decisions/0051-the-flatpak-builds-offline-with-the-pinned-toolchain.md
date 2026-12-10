@@ -1,4 +1,4 @@
-# 0048: The Flatpak builds offline, with the pinned Rust and generated crate sources
+# 0051: The Flatpak builds offline, with the pinned Rust and generated crate sources
 
 - Date: 2026-12-09
 - Status: Accepted

@@ -106,7 +106,7 @@ and run the binary inside the platform runtime:
 The runtime is named in full because it is installed both system-wide and per user.
 
 How the app is compiled in each place (owner's choices, 2026-12-09,
-[decision 0048](../decisions/0048-the-flatpak-builds-offline-with-the-pinned-toolchain.md)):
+[decision 0051](../decisions/0051-the-flatpak-builds-offline-with-the-pinned-toolchain.md)):
 
 - **The check command** compiles `hoard-gnome` like any crate, against the dev
   container's GTK and libadwaita development packages. Ubuntu 26.10 carries GTK 4.24.1

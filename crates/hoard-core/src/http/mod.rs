@@ -60,6 +60,7 @@ pub enum HttpMethod {
     Put,
     Patch,
     Delete,
+    Options,
 }
 
 impl HttpMethod {
@@ -72,6 +73,7 @@ impl HttpMethod {
             HttpMethod::Put => "PUT",
             HttpMethod::Patch => "PATCH",
             HttpMethod::Delete => "DELETE",
+            HttpMethod::Options => "OPTIONS",
         }
     }
 }

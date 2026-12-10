@@ -628,7 +628,13 @@ Selection is not here in M2. It is added in M3, with the
   item's id; failed, with the reason and whether trying again can help.
 - For the whole: how many of how many, overall progress, whether anything failed.
 - Commands: cancel all, cancel one, try one again, forget the finished ones.
-- An event per finished batch (how many were added) for the toast.
+- An event per finished batch (how many were added) for the toast. A batch is
+  everything added while anything was waiting, uploading or being processed: files
+  added while a batch runs join it, and it ends when nothing is left unfinished
+  (owner, 2026-12-09, with `vm-upload-queue`).
+- Files go up one at a time, in the order they were added (owner, 2026-12-09).
+- Cancelling a file that has started uploading deletes what the library holds of it at
+  once (owner, 2026-12-09).
 
 Nothing of the list is kept on disk. An upload interrupted by the app being quit is
 not resumed when it is next opened (owner, 2026-12-08); the app warns before a quit

@@ -18,6 +18,8 @@ pub mod local_endpoint;
 pub mod names;
 pub mod network;
 pub mod probe;
+pub mod purge;
+pub mod reconcile;
 pub mod search;
 pub mod tags;
 pub mod thumbnails;
@@ -63,6 +65,10 @@ pub const DRAIN_DEADLINE: Duration = Duration::from_secs(10);
 
 /// How often the expired uploads are swept while the server runs.
 pub const SWEEP_EVERY: Duration = Duration::from_secs(60 * 60);
+
+/// How often the blob store is reconciled with the database while the server runs
+/// ([`reconcile`]), besides when it opens a library.
+pub const RECONCILE_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// A server that holds its library and is listening, but not yet answering.
 #[derive(Debug)]
@@ -125,6 +131,7 @@ impl Server {
         )
         .await
         .map_err(in_database)?;
+        enqueue_reconcile(&database).await.map_err(in_database)?;
         let uploads = Uploads::open(library.root()).map_err(StartError::Uploads)?;
         if let Err(error) = uploads.sweep(&database, accounts::now()).await {
             tracing::warn!("could not sweep the expired uploads: {error}");
@@ -284,6 +291,25 @@ impl Server {
                 }
             }
         });
+        // The blob store is reconciled every day, until the server stops.
+        let reconciling = tokio::spawn({
+            let database = database.clone();
+            let mut stopped = stopped.clone();
+            async move {
+                let mut daily = tokio::time::interval(RECONCILE_EVERY);
+                // The first tick is at once, and opening has just enqueued one.
+                daily.tick().await;
+                loop {
+                    tokio::select! {
+                        _ = daily.tick() => {}
+                        _ = stopped.wait_for(|stopping| *stopping) => break,
+                    }
+                    if let Err(error) = enqueue_reconcile(&database).await {
+                        tracing::warn!("could not enqueue reconciling the blob store: {error}");
+                    }
+                }
+            }
+        });
         let gave_up = {
             let mut stopped = stopped;
             async move {
@@ -316,6 +342,9 @@ impl Server {
         if let Err(error) = sweeping.await {
             std::panic::resume_unwind(error.into_panic());
         }
+        if let Err(error) = reconciling.await {
+            std::panic::resume_unwind(error.into_panic());
+        }
         if let Err(error) = network_stopped.await {
             std::panic::resume_unwind(error.into_panic());
         }
@@ -328,6 +357,13 @@ impl Server {
         drop(library);
         Ok(())
     }
+}
+
+/// Enqueues reconciling the blob store, unless it is queued or running already.
+async fn enqueue_reconcile(database: &Database) -> Result<(), rusqlite::Error> {
+    database
+        .write(|tx| jobs::enqueue_unless_pending(tx, &reconcile::Reconcile).map(drop))
+        .await
 }
 
 /// Why the server could not start.

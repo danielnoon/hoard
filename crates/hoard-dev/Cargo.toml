@@ -13,3 +13,6 @@ hoard-api.workspace = true
 hoard-core = { path = "../hoard-core", features = ["reqwest"] }
 serde.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+hoard-core = { path = "../hoard-core", features = ["reqwest", "http-testing"] }

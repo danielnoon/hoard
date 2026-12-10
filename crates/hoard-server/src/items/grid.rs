@@ -271,15 +271,15 @@ pub fn grid(
 }
 
 /// The grid's items for `rows` of an item's ID, title and sort value, in their order:
-/// each with its page count and its first page's default version's kind, file name and
-/// duration.
+/// each with its page count and its first page's default version's kind, file name,
+/// duration and blob.
 pub(crate) fn grid_items(
     connection: &Connection,
     rows: Vec<(ItemId, Option<String>, Option<FieldValue>)>,
 ) -> rusqlite::Result<Vec<GridItem>> {
     let mut count = connection.prepare_cached("SELECT count(*) FROM pages WHERE item_id = ?1")?;
     let mut first = connection.prepare_cached(
-        "SELECT versions.kind, versions.file_name, versions.duration_ms \
+        "SELECT versions.kind, versions.file_name, versions.duration_ms, versions.blob_id \
          FROM pages JOIN versions ON versions.page_id = pages.id AND versions.is_default = 1 \
          WHERE pages.item_id = ?1 ORDER BY pages.position LIMIT 1",
     )?;
@@ -287,24 +287,26 @@ pub(crate) fn grid_items(
     for (id, title, sort_value) in rows {
         let key = id.as_bytes().as_slice();
         let page_count: i64 = count.query_row([key], |row| row.get(0))?;
-        let (kind, file_name, duration_ms) = first
+        let (kind, file_name, duration_ms, file) = first
             .query_row([key], |row| {
                 let kind: String = row.get(0)?;
                 Ok((
                     kind_from_column(&kind),
                     row.get::<_, Option<String>>(1)?,
                     optional_unsigned::<u64>(row, 2)?,
+                    Some(row.get::<_, String>(3)?),
                 ))
             })
             // An item always has a page with a default version; one that does not shows
             // as a bare file rather than failing the whole range.
-            .unwrap_or((Kind::Other, None, None));
+            .unwrap_or((Kind::Other, None, None, None));
         items.push(GridItem {
             id,
             kind,
             title,
             file_name,
             duration_ms,
+            file,
             page_count: u32::try_from(page_count).unwrap_or(u32::MAX),
             sort_value,
         });
@@ -442,6 +444,16 @@ mod tests {
             (item.duration_ms, item.page_count, item.sort_value.clone()),
             (Some(4500), 2, int(10))
         );
+        assert_eq!(item.file, Some(BlobId::of(b"a").to_string()));
+    }
+
+    #[test]
+    fn a_grid_item_names_no_file_when_it_has_no_page() {
+        let mut db = new_database();
+        add(&mut db, "a", 10);
+        db.execute("DELETE FROM pages", []).unwrap();
+        let range = grid(&db, &ask(Place::All, "added:desc", 0, 10, None), SEES).unwrap();
+        assert_eq!(range.items[0].file, None);
     }
 
     #[test]

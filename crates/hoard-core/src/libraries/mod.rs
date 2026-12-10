@@ -20,6 +20,7 @@ use crate::runtime::{Core, Task};
 use crate::secrets::SecretStore;
 use crate::sharing::{SharingError, SharingModel};
 use crate::shell::ShellModel;
+use crate::upload_queue::UploadQueue;
 
 mod records;
 mod store;
@@ -242,6 +243,7 @@ pub struct HoardCore {
     /// The bundled library's sharing, when there is one.
     sharing: Option<Arc<SharingModel>>,
     shell: Arc<ShellModel>,
+    uploads: Arc<UploadQueue>,
 }
 
 #[uniffi::export]
@@ -333,12 +335,14 @@ impl HoardCore {
             .clone()
             .map(|local| SharingModel::new(core.clone(), ApiClient::local(local)));
         let shell = ShellModel::new(core.clone(), shared.clone());
+        let uploads = UploadQueue::new(core.clone(), shared.clone());
         Ok(Arc::new(HoardCore {
             _announcer: announcer,
             core,
             shared,
             sharing,
             shell,
+            uploads,
         }))
     }
 
@@ -456,6 +460,11 @@ impl HoardCore {
     /// top-level collections, and the place last shown. The same model each time.
     pub fn shell(&self) -> Arc<ShellModel> {
         self.shell.clone()
+    }
+
+    /// The upload list: files going up and committed as items. The same model each time.
+    pub fn uploads(&self) -> Arc<UploadQueue> {
+        self.uploads.clone()
     }
 
     /// An editor of query texts whose positions are in `units`: the app's string unit.

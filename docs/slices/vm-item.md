@@ -144,12 +144,12 @@ Patterns: `hoard_core::grid` (records converted from `hoard-api`, `Inner` with i
 
 ## State
 
-Approved by the owner, 2026-12-10. Built: the server's item (tag and collection paths,
-user names, OpenAPI regenerated), the viewer view-model (`hoard_core::viewer`, with the
-grid's `viewing` tile and `open`, `HoardCore::viewer`), their tests (`items.rs`,
-`tests/viewer.rs`, unit tests) and core.md and server.md. `cargo xtask check` is being
-run.
+Approved by the owner, 2026-12-10. Built and checked: the server's item (tag and
+collection paths, user names, OpenAPI regenerated), the viewer view-model
+(`hoard_core::viewer`, with the grid's `viewing` tile, `GridModel::open`,
+`HoardCore::viewer`), their tests (`items.rs`, `tests/viewer.rs`, unit tests), core.md and
+server.md. `cargo xtask check` passes.
 
 ## Next step
 
-Run `cargo xtask check` until it passes, then report.
+The orchestrator checks and reviews the slice, then closes it.

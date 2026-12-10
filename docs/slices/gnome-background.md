@@ -229,7 +229,7 @@ finish-slice, by the orchestrator, 2026-12-10:
    note, Starting and Stopped rows beyond unit tests; everything in check 7.
 2. `cargo xtask check`: first run failed on hoard-core
    `events::tests::the_stream_resumes_after_the_body_ends_and_after_it_is_lost`
-   (flaky, issue #138; no core change here); rerun under way.
+   (flaky, issue #125; no core change here); the rerun passed (`check: passed`).
 3. Scope: every changed file is one the plan names.
 4. Docs: gnome.md matches the code; dependencies.md and gnome-screens.md were written
    with the plan.

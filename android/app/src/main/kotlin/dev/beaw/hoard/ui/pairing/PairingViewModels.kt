@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.beaw.hoard.core.HoardCore
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private const val TAG = "Pairing"
@@ -30,16 +31,26 @@ open class Attempt<T : Any> : ViewModel() {
         outcome = null
     }
 
-    protected fun run(request: suspend () -> T) {
-        if (working) return
+    private var job: Job? = null
+
+    /**
+     * Starts [request]. While one is in flight a second is ignored, unless [replace]: the
+     * newest wins, and the one in flight is cancelled.
+     */
+    protected fun run(replace: Boolean = false, request: suspend () -> T) {
+        if (working && !replace) return
+        job?.cancel()
         working = true
-        viewModelScope.launch {
-            try {
-                outcome = request()
-            } finally {
-                working = false
-            }
-        }
+        val mine = viewModelScope.launch { outcome = request() }
+        job = mine
+        mine.invokeOnCompletion { if (job === mine) working = false }
+    }
+
+    /** Gives up the request in flight, leaving no outcome. */
+    fun cancel() {
+        job?.cancel()
+        job = null
+        working = false
     }
 }
 
@@ -52,6 +63,9 @@ class PairWithLinkViewModel(private val pairing: Pairing) : Attempt<Pair<String,
 class ConfirmPairingViewModel(private val pairing: Pairing) : Attempt<Paired>() {
     /** The library refused the name last tried; cleared by the next edit. */
     var nameRefused by mutableStateOf(false)
+
+    /** The edit that cleared the error a retried pairing arrived with. */
+    var refusedCleared by mutableStateOf(false)
 
     /** The name last tried, for the page if the pairing fails. */
     var attempted = ""
@@ -72,16 +86,16 @@ class PairingProblemViewModel(private val pairing: Pairing) : Attempt<PairingPro
         data class Paired(val paired: dev.beaw.hoard.ui.pairing.Paired) : Result
     }
 
-    fun again(link: String, deviceName: String?) = run {
+    fun again(link: String, deviceName: String?, look: LookedCode?) = run {
         if (deviceName == null) {
             Result.Looked(pairing.look(link))
         } else {
-            Result.Paired(pairing.pair(link, null, deviceName))
+            Result.Paired(pairing.pair(link, look, deviceName))
         }
     }
 }
 
 /** A link opened from another app, checked for the whole activity. */
 class LinkViewModel(private val pairing: Pairing) : Attempt<Pair<String, Looked>>() {
-    fun open(link: String) = run { link to pairing.look(link) }
+    fun open(link: String) = run(replace = true) { link to pairing.look(link) }
 }

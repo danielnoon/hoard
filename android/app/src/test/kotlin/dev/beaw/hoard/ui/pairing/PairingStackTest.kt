@@ -1,0 +1,71 @@
+package dev.beaw.hoard.ui.pairing
+
+import androidx.navigation3.runtime.NavKey
+import dev.beaw.hoard.ui.ConfirmPairing
+import dev.beaw.hoard.ui.FirstPairing
+import dev.beaw.hoard.ui.Library
+import dev.beaw.hoard.ui.PairWithLink
+import dev.beaw.hoard.ui.PairingProblem
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** What pairing does to the back stack. */
+class PairingStackTest {
+    private fun code(name: String) = LookedCode(name, "http://h:1", "ann", LookedRole.Editor, LookedKind.Device)
+    private fun confirm(link: String, origin: PairingOrigin, name: String = "lib") =
+        ConfirmPairing(link, code(name), origin)
+
+    @Test
+    fun the_same_link_twice_leaves_one_entry() {
+        val stack = mutableListOf<NavKey>(Library)
+        stack.showLook("a", Looked.Code(code("lib")), PairingOrigin.External, replace = false)
+        stack.showLook("a", Looked.Code(code("lib")), PairingOrigin.External, replace = false)
+        assertEquals(listOf(Library, confirm("a", PairingOrigin.External)), stack)
+        stack.leavePairing(PairingOrigin.External)
+        assertEquals(listOf<NavKey>(Library), stack)
+    }
+
+    @Test
+    fun a_newer_link_replaces_what_the_previous_one_pushed() {
+        val stack = mutableListOf<NavKey>(Library)
+        stack.showLook("a", Looked.Code(code("one")), PairingOrigin.External, replace = false)
+        stack.showLook("b", Looked.Failed(Problem.Used), PairingOrigin.External, replace = false)
+        assertEquals(listOf(Library, PairingProblem(Problem.Used, "b", PairingOrigin.External)), stack)
+    }
+
+    @Test
+    fun back_from_a_link_page_pops_only_the_links_entries() {
+        val first = confirm("p", PairingOrigin.Link)
+        val stack = mutableListOf<NavKey>(FirstPairing, PairWithLink, first)
+        stack.showLook("x", Looked.Failed(Problem.Used), PairingOrigin.External, replace = false)
+        stack.leavePairing(PairingOrigin.External)
+        assertEquals(listOf(FirstPairing, PairWithLink, first), stack)
+    }
+
+    @Test
+    fun back_from_a_link_origin_page_goes_to_pair_with_a_link() {
+        val stack = mutableListOf<NavKey>(
+            FirstPairing,
+            PairWithLink,
+            PairingProblem(Problem.Failed, "p", PairingOrigin.Link),
+        )
+        stack.leavePairing(PairingOrigin.Link)
+        assertEquals(listOf(FirstPairing, PairWithLink), stack)
+    }
+
+    @Test
+    fun a_failed_pairing_page_carries_the_code_and_a_retried_refused_name_returns_to_the_confirmation() {
+        val c = confirm("p", PairingOrigin.Link)
+        val stack = mutableListOf<NavKey>(FirstPairing, PairWithLink, c)
+        stack.afterPairing(Paired.Failed(Problem.Failed), "p", c.look, PairingOrigin.Link, "Phone")
+        val page = PairingProblem(Problem.Failed, "p", PairingOrigin.Link, "Phone", c.look)
+        assertEquals(listOf(FirstPairing, PairWithLink, page), stack)
+        stack.afterPairing(Paired.NameRefused, "p", c.look, PairingOrigin.Link, "Phone")
+        assertEquals(
+            listOf(FirstPairing, PairWithLink, ConfirmPairing("p", c.look, PairingOrigin.Link, "Phone")),
+            stack,
+        )
+        stack.afterPairing(Paired.Done, "p", c.look, PairingOrigin.Link, "Phone")
+        assertEquals(listOf<NavKey>(Library), stack)
+    }
+}

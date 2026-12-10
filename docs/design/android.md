@@ -161,7 +161,9 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   (`LookedCode`), so the confirmation needs no second look; `problem` is one row of
   [the pages' table](android-screens.md#when-pairing-does-not-work) (`Problem`);
   `deviceName` is set when the failure came while pairing, so Try again repeats the
-  pairing, not the look; `origin` is where pairing was started (`PairingOrigin`: `Link`,
+  pairing, not the look, and `look` is what the code said then, so a retried pairing
+  has its facts (a name the library refuses on a retry returns to the confirmation, its
+  key carrying `refusedName`); `origin` is where pairing was started (`PairingOrigin`: `Link`,
   `FirstScreen`, `External`). `HoardNavigation` holds them on `rememberNavBackStack`,
   starting at `FirstPairing` when the core's state lists no library and at `Library`
   otherwise, in a `NavDisplay` with the saveable-state and ViewModel-store entry
@@ -174,9 +176,11 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `InvalidDeviceName` stays on the confirmation with the error under the field; any
   other failure replaces the confirmation with `PairingProblem`. A page's back arrow and
   Android's back leave pairing to where it was started: to the `PairWithLink` entry for
-  `Link`, else off every pairing entry, to whatever was under them. Try again repeats the
+  `Link`; for the others, off the entries of that origin only, to what was under them (a
+  link's page over a Link-origin confirmation returns to that confirmation). While a
+  pairing is in flight back and the arrow do nothing, so the code is not lost. Try again repeats the
   look or the pairing in the page's ViewModel and goes on as the first attempt would
-  have, replacing the page. The logic (the error-to-page mapping, "already paired", an
+  have, replacing the page. The back-stack rules are plain functions over a list of keys (`ui/pairing/PairingStack.kt`, tested by `PairingStackTest`). The logic (the error-to-page mapping, "already paired", an
   address in words, the look and pair calls) is `ui/pairing/Pairing.kt`, with no Android
   types, so `PairingTest` runs it on the host's JVM over the real core with canned HTTP.
   `pairing_link_address(text)` from the core tells a pairing link from other text and
@@ -189,7 +193,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   link to `LinkViewModel`, scoped to the activity, which looks at the code; while it
   does, `HoardNavigation` draws a scrim with a ring and "Checking the code…" over the
   current screen, and then pushes `ConfirmPairing` or `PairingProblem` with origin
-  `External`. A text that is not a pairing link is the not-Hoard's page.
+  `External`. A text that is not a pairing link is the not-Hoard's page. The newest link wins: it cancels a check in flight and replaces the entries an earlier link pushed (never two equal keys), and back during the check cancels it and leaves the screen as it was. A relaunch from Recents (`FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`) ignores the link it carries.
 - **Widths**: `windowWidthDp()` reads the window's width from `LocalWindowInfo`, and
   `PairingColumn` gives a pairing screen the whole width under 600 dp and a 480 dp
   column in the middle from 600 dp ([android-screens.md](android-screens.md#what-changes-with-width)).

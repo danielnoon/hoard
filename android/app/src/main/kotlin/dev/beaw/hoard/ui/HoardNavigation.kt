@@ -1,6 +1,8 @@
 package dev.beaw.hoard.ui
 
 import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +26,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
-import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
@@ -36,10 +37,11 @@ import dev.beaw.hoard.ui.pairing.ConfirmPairingScreen
 import dev.beaw.hoard.ui.pairing.ConfirmPairingViewModel
 import dev.beaw.hoard.ui.pairing.FirstPairingScreen
 import dev.beaw.hoard.ui.pairing.LinkViewModel
-import dev.beaw.hoard.ui.pairing.Looked
+import dev.beaw.hoard.ui.pairing.afterPairing
+import dev.beaw.hoard.ui.pairing.leavePairing
+import dev.beaw.hoard.ui.pairing.showLook
 import dev.beaw.hoard.ui.pairing.PairWithLinkScreen
 import dev.beaw.hoard.ui.pairing.PairWithLinkViewModel
-import dev.beaw.hoard.ui.pairing.Paired
 import dev.beaw.hoard.ui.pairing.PairingOrigin
 import dev.beaw.hoard.ui.pairing.PairingProblemScreen
 import dev.beaw.hoard.ui.pairing.PairingProblemViewModel
@@ -108,7 +110,7 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
                     val model = viewModel { ConfirmPairingViewModel(pairingOver(core)) }
                     model.outcome?.let { paired ->
                         LaunchedEffect(paired) {
-                            backStack.afterPairing(paired, key.link, key.origin, model.attempted)
+                            backStack.afterPairing(paired, key.link, key.look, key.origin, model.attempted)
                             model.consume()
                         }
                     }
@@ -116,8 +118,9 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
                         look = key.look,
                         alreadyPaired = remember(key) { model.alreadyPaired(key.look.address) },
                         working = model.working,
-                        nameRefused = model.nameRefused,
-                        onNameEdited = { model.nameRefused = false },
+                        nameRefused = model.nameRefused || (key.refusedName != null && !model.refusedCleared),
+                        initialName = key.refusedName ?: Build.MODEL,
+                        onNameEdited = { model.nameRefused = false; model.refusedCleared = true },
                         onPair = { model.pair(key.link, key.look, it) },
                         onBack = { backStack.removeLastOrNull() },
                     )
@@ -130,7 +133,7 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
                                 is PairingProblemViewModel.Result.Looked ->
                                     backStack.showLook(key.link, result.looked, key.origin, replace = true)
                                 is PairingProblemViewModel.Result.Paired ->
-                                    backStack.afterPairing(result.paired, key.link, key.origin, key.deviceName.orEmpty())
+                                    backStack.afterPairing(result.paired, key.link, key.look, key.origin, key.deviceName.orEmpty())
                             }
                             model.consume()
                         }
@@ -140,8 +143,9 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
                         problem = key.problem,
                         origin = key.origin,
                         retrying = model.working,
+                        blockBack = model.working && key.deviceName != null,
                         onTryAgain = if (key.problem is Problem.NoAnswer || key.problem is Problem.Failed) {
-                            { model.again(key.link, key.deviceName) }
+                            { model.again(key.link, key.deviceName, key.look) }
                         } else {
                             null
                         },
@@ -152,44 +156,11 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
                 entry<Library> { LibraryStandIn(core) }
             },
         )
-        if (link.working) CheckingTheCode()
-    }
-}
-
-/** What a look at a code leads to: its confirmation, or the page for why not. */
-private fun MutableList<NavKey>.showLook(link: String, looked: Looked, origin: PairingOrigin, replace: Boolean) {
-    val key: NavKey = when (looked) {
-        is Looked.Code -> ConfirmPairing(link, looked.code, origin)
-        is Looked.Failed -> PairingProblem(looked.problem, link, origin)
-    }
-    if (replace && isNotEmpty()) removeLast()
-    add(key)
-}
-
-/** What pairing leads to: the library, a page for why not, or nothing when the name was refused. */
-private fun MutableList<NavKey>.afterPairing(paired: Paired, link: String, origin: PairingOrigin, deviceName: String) {
-    when (paired) {
-        Paired.Done -> {
-            clear()
-            add(Library)
+        if (link.working) {
+            // Back gives up the check and leaves what is beneath as it was.
+            BackHandler { link.cancel() }
+            CheckingTheCode()
         }
-        Paired.NameRefused -> Unit
-        is Paired.Failed -> {
-            if (isNotEmpty()) removeLast()
-            add(PairingProblem(paired.problem, link, origin, deviceName))
-        }
-    }
-}
-
-/**
- * Back from a page to where pairing was started: Pair with a link, or what a link from
- * another app, or the first screen, was opened over.
- */
-private fun MutableList<NavKey>.leavePairing(origin: PairingOrigin) {
-    if (origin == PairingOrigin.Link && any { it is PairWithLink }) {
-        while (last() !is PairWithLink) removeLast()
-    } else {
-        while (size > 1 && (last() is ConfirmPairing || last() is PairingProblem)) removeLast()
     }
 }
 

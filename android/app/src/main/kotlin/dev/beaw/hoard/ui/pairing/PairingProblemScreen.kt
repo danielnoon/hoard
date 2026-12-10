@@ -1,5 +1,6 @@
 package dev.beaw.hoard.ui.pairing
 
+import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
@@ -39,10 +40,12 @@ fun PairingProblemScreen(
     problem: Problem,
     origin: PairingOrigin,
     retrying: Boolean,
+    blockBack: Boolean,
     onTryAgain: (() -> Unit)?,
     onElsewhere: () -> Unit,
     onBack: () -> Unit,
 ) {
+    BackHandler(enabled = blockBack) {}
     @DrawableRes val icon: Int
     val title: String
     val body: String
@@ -94,7 +97,7 @@ fun PairingProblemScreen(
     @StringRes val elsewhere =
         if (origin == PairingOrigin.Link) R.string.try_another_link else R.string.scan_another_code
 
-    Scaffold(topBar = { PairingTopBar(null, onBack) }) { padding ->
+    Scaffold(topBar = { PairingTopBar(null, onBack, backEnabled = !blockBack) }) { padding ->
         PairingColumn(Modifier.padding(padding)) {
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),

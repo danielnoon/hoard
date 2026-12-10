@@ -70,6 +70,28 @@ class PairingTest {
     }
 
     @Test
+    fun an_address_the_uri_class_cannot_read_is_still_said_in_words() {
+        assertEquals(AddressInWords("my_host", 4673), addressInWords("http://my_host:4673"))
+        assertEquals(AddressInWords("[::1]", 4673), addressInWords("http://[::1]:4673"))
+        assertEquals(AddressInWords("[fe80::1]", 443), addressInWords("https://[fe80::1]"))
+        assertEquals(AddressInWords("my_host", 443), addressInWords("https://my_host"))
+    }
+
+    @Test
+    fun a_retried_pairing_keeps_the_codes_facts() = runBlocking {
+        val http = CannedHttp()
+        val pairing = Pairing(core(http))
+        http.refusals["/api/codes/use"] = 409 to "name_taken"
+        assertEquals(
+            Paired.Failed(Problem.NameTaken("lounge", "ann")),
+            pairing.pair(PAIRING_LINK, looked, "Phone"),
+        )
+        // Retried with what the code said: the same page, and a refused name is a refused name.
+        http.refusals["/api/codes/use"] = 400 to "invalid_request"
+        assertEquals(Paired.NameRefused, pairing.pair(PAIRING_LINK, looked, "Phone"))
+    }
+
+    @Test
     fun already_paired_is_said_when_a_listed_library_has_the_address() = runBlocking {
         val pairing = Pairing(core(CannedHttp()))
         assertNull(pairing.alreadyPaired(address))

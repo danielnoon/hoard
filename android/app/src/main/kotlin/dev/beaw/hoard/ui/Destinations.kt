@@ -26,6 +26,8 @@ data class ConfirmPairing(
     val link: String,
     val look: LookedCode,
     val origin: PairingOrigin,
+    /** The name the library refused on a retried pairing: the field starts with it, with its error. */
+    val refusedName: String? = null,
 ) : NavKey
 
 /**
@@ -38,4 +40,6 @@ data class PairingProblem(
     val link: String,
     val origin: PairingOrigin,
     val deviceName: String? = null,
+    /** What the code said, once the look had succeeded: a retried pairing needs it. */
+    val look: LookedCode? = null,
 ) : NavKey

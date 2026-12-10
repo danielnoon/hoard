@@ -43,6 +43,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun open(intent: Intent) {
+        // A relaunch from Recents carries the link it was first opened with.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         if (intent.action == Intent.ACTION_VIEW) intent.dataString?.let(link::open)
     }
 }

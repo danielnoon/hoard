@@ -48,11 +48,11 @@ import kotlinx.coroutines.launch
 /** A pairing screen's top bar: the back arrow and, when there is one, a title. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PairingTopBar(title: String?, onBack: () -> Unit) {
+fun PairingTopBar(title: String?, onBack: () -> Unit, backEnabled: Boolean = true) {
     TopAppBar(
         title = { if (title != null) Text(title) },
         navigationIcon = {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = onBack, enabled = backEnabled) {
                 Icon(painterResource(R.drawable.arrow_back), stringResource(R.string.back))
             }
         },

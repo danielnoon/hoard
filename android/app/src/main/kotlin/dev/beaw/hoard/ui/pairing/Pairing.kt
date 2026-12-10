@@ -58,16 +58,27 @@ sealed interface Problem {
 
 data class AddressInWords(val host: String, val port: Int)
 
-/** `http://100.101.12.7:4673` as host `100.101.12.7` and port `4673`; a URL without a port has its scheme's. */
+/**
+ * `http://100.101.12.7:4673` as host `100.101.12.7` and port `4673`; a URL without a port
+ * has its scheme's. A host [URI] cannot read (an underscore) is taken from the authority
+ * by hand.
+ */
 fun addressInWords(address: String): AddressInWords {
+    val scheme = address.substringBefore("://", "").lowercase()
+    val authority = address.substringAfter("://", "").substringBefore('/').substringAfterLast('@')
     val uri = runCatching { URI(address) }.getOrNull()
-    val host = uri?.host ?: return AddressInWords(address, 0)
-    val port = when {
-        uri.port != -1 -> uri.port
-        uri.scheme.equals("https", ignoreCase = true) -> 443
-        else -> 80
+    val (host, explicit) = if (uri?.host != null) {
+        uri.host to uri.port.takeIf { it != -1 }
+    } else {
+        if (authority.startsWith("[")) {
+            val end = authority.indexOf(']') + 1
+            authority.substring(0, end) to authority.substring(end).removePrefix(":").toIntOrNull()
+        } else {
+            authority.substringBefore(':') to authority.substringAfter(':', "").toIntOrNull()
+        }
     }
-    return AddressInWords(host, port)
+    if (host.isEmpty()) return AddressInWords(address, 0)
+    return AddressInWords(host, explicit ?: if (scheme == "https") 443 else 80)
 }
 
 /** The library already listed at [address], if any. */

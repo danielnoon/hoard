@@ -212,44 +212,4 @@ Finish-slice (orchestrator, 2026-12-10):
 
 ## Next step
 
-The implementer fixes R1–R7, test-first where there is logic (extend `PairingTest`,
-and test the back-stack rules as plain functions over a list of keys if they are not
-already), reruns `cargo xtask check`, rechecks on `emulator-5554` (a server on a free
-port, as before) the sequences named below, updates android.md, keeps State current
-and reports.
-
-- **R1. Try again after a failure while pairing loses the code's facts**
-  (`PairingViewModels.kt` retry, `Pairing.kt` `problemFor`): the `PairingProblem` key
-  does not carry the `LookedCode`, so a retried pairing names the host for the library
-  and "" for the user, and a refused name becomes "Couldn't pair". Carry
-  `look: LookedCode?` in `PairingProblem` (set when the look had succeeded) and use it
-  on a retry; a name refused on a retry returns to the confirmation with the field's
-  error. Test a retried pairing.
-- **R2. The same link opened twice pushes an equal key** (`HoardNavigation.kt`
-  `showLook`): two equal entries share a content key and saved state, and back seems
-  to do nothing. A link from another app replaces whatever entries the previous link
-  from another app pushed (newest wins), and never pushes a key equal to the top one.
-- **R3. Back from a link-from-another-app page pops too far** (`HoardNavigation.kt`
-  `leavePairing`): it pops every pairing entry, not only the link's. Back from an
-  `External` page pops only the entries with origin `External`, returning to what the
-  link was opened over. Correct android.md's sentence.
-- **R4. A second link during a check is dropped** (`PairingViewModels.kt`, `if
-  (working) return`): the newest link wins: cancel the check in flight and start the
-  new one.
-- **R5. Reopening from Recents checks the old link again** (`MainActivity.kt`): ignore
-  the intent's data when `intent.flags` has `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`, as
-  well as when restored.
-- **R6. An address `java.net.URI` cannot read** (`Pairing.kt` `addressInWords`): a host
-  with an underscore gives `getHost() == null`, shown as "http://my_host:4673, port 0".
-  Fall back to taking the host and port from the URL's authority by hand. Tests: an
-  underscore host, IPv6 with brackets, https without a port.
-- **R7. Back while pairing loses the code** (`ConfirmPairingScreen`): leaving cancels
-  the pairing, and if the server had already used the code the token is lost. While
-  pairing, back and the arrow do nothing (a `BackHandler` that consumes it, the arrow
-  disabled). While "Checking the code…" shows over a screen, back cancels the check
-  and leaves the screen beneath as it was.
-
-Recheck on the emulator: the same link from another app twice (one back leaves); a
-failing link over a Link-origin confirmation (back returns to that confirmation);
-back during a pairing (nothing happens); a second link during a check (the second
-wins).
+R1 to R7 are fixed (tests in `PairingTest` and `PairingStackTest`) and rechecked on the emulator. The orchestrator finishes the slice.

@@ -1,6 +1,6 @@
 package dev.beaw.hoard.ui.pairing
 
-import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -48,13 +48,16 @@ fun ConfirmPairingScreen(
     alreadyPaired: LibraryEntry?,
     working: Boolean,
     nameRefused: Boolean,
+    initialName: String,
     onNameEdited: () -> Unit,
     onPair: (String) -> Unit,
     onBack: () -> Unit,
 ) {
-    var name by rememberSaveable { mutableStateOf(Build.MODEL) }
+    var name by rememberSaveable { mutableStateOf(initialName) }
     val address = addressInWords(look.address)
-    Scaffold(topBar = { PairingTopBar(stringResource(R.string.confirm_pairing_title), onBack) }) { padding ->
+    // Leaving would cancel the pairing, and a code already used would be lost.
+    BackHandler(enabled = working) {}
+    Scaffold(topBar = { PairingTopBar(stringResource(R.string.confirm_pairing_title), onBack, backEnabled = !working) }) { padding ->
         PairingColumn(Modifier.padding(padding)) {
             Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Column(

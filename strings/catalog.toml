@@ -33,7 +33,7 @@ text = "Paste a link instead"
 label = true
 
 [pair_with_a_link]
-note = "Android first pairing screen on a device with no camera, the filled button that opens Pair with a link"
+note = "Android first pairing screen on a device with no camera, the filled button that opens Pair with a link; also Pair with a link's top bar title"
 text = "Pair with a link"
 label = true
 
@@ -75,7 +75,7 @@ note = "GNOME window, under \"The Library Stopped\""
 text = "Hoard's server closed unexpectedly"
 
 [try_again]
-note = "GNOME window, the suggested button under \"The Library Could Not Start\""
+note = "GNOME window, the suggested button under \"The Library Could Not Start\"; Android's button on the pages for a pairing that did not work and could succeed later"
 text = "Try again"
 label = true
 
@@ -207,3 +207,168 @@ other = "Added {tag} to {count} items"
 note = "Not shown yet. Warning when the server's disk is nearly full"
 args = { percent = "number" }
 text = "The server's disk is {percent}% full"
+
+# Pair with a link, the confirmation and the pages for a pairing that does not work
+# (Android; docs/design/android-screens.md, Pairing).
+
+[back]
+note = "Android, the content description and tooltip of a top bar's back arrow"
+text = "Back"
+label = true
+
+[pairing_link_label]
+note = "Android Pair with a link, the field's label"
+text = "Pairing link"
+
+[pairing_link_hint]
+note = "Android Pair with a link, the field's supporting text"
+text = "The link that came with the invite, or Copy link on a paired device"
+
+[pairing_link_error]
+note = "Android Pair with a link, the field's error, in place of the supporting text"
+text = "This isn’t a Hoard pairing link"
+
+[paste]
+note = "Android Pair with a link, the content description and tooltip of the field's trailing button"
+text = "Paste"
+label = true
+
+[continue_pairing]
+note = "Android Pair with a link, the filled button under the field"
+text = "Continue"
+label = true
+
+[checking_the_code]
+note = "Android, beside a progress ring over the screen while a pairing link opened from another app is checked"
+text = "Checking the code…"
+
+[confirm_pairing_title]
+note = "Android confirmation, the top bar's title"
+text = "Pair with this library?"
+label = true
+
+[library_address]
+note = "Android confirmation, under the library's name: its address as the person reads it"
+args = { host = "text", port = "number" }
+text = "{host}, port {port}"
+
+[user_of_device_code]
+note = "Android confirmation, under the user's name, for a code from a paired device"
+args = { user = "text" }
+text = "This device becomes one of {user}’s devices"
+
+[user_of_invite_viewer]
+note = "Android confirmation, under the user's name, for an invite that makes a viewer"
+text = "You’ll join as a new user, a viewer"
+
+[user_of_invite_editor]
+note = "Android confirmation, under the user's name, for an invite that makes an editor"
+text = "You’ll join as a new user, an editor"
+
+[user_of_invite_admin]
+note = "Android confirmation, under the user's name, for an invite that makes an admin"
+text = "You’ll join as a new user, an admin"
+
+[user_of_invite_other]
+note = "Android confirmation, under the user's name, for an invite whose role this app does not know"
+text = "You’ll join as a new user"
+
+[already_paired]
+note = "Android confirmation, beside an info icon, when this device is already paired with a library at that address"
+args = { library = "text", user = "text" }
+text = "This device is already paired with {library} as {user}. Pairing again replaces that."
+
+[device_name_label]
+note = "Android confirmation, the device name field's label"
+text = "Name of this device"
+
+[device_name_hint]
+note = "Android confirmation, the device name field's supporting text"
+text = "How this device is listed among the library’s devices"
+
+[device_name_refused]
+note = "Android confirmation, the device name field's error when the library refuses the name"
+args = { library = "text" }
+text = "{library} can’t use that name. Try another."
+
+[pair]
+note = "Android confirmation, the full-width button at the bottom"
+text = "Pair"
+label = true
+
+[scan_another_code]
+note = "Android, a button on the pages for a pairing that does not work: it returns to where pairing was started, which is the scanner once there is one"
+text = "Scan another code"
+label = true
+
+[try_another_link]
+note = "Android, the button that replaces Scan another code on those pages when pairing was started from Pair with a link"
+text = "Try another link"
+label = true
+
+[code_unusable_title]
+note = "Android pairing page's title: the code was used, has expired, or is not a Hoard pairing code"
+text = "This code can’t be used"
+label = true
+
+[code_used_body]
+note = "Android pairing page's body: the code was used"
+text = "It was used already. A code works once."
+
+[code_expired_body]
+note = "Android pairing page's body: the code has expired"
+text = "It has expired. A code works for a short time."
+
+[code_not_hoards_body]
+note = "Android pairing page's body: a link from another app that is not Hoard's, or a code the library does not know"
+text = "This isn’t a Hoard pairing code"
+
+[no_answer_title]
+note = "Android pairing page's title: nothing answered at the library's address"
+text = "No answer from the library"
+label = true
+
+[no_answer_body]
+note = "Android pairing page's body: nothing answered, with the address the person can check"
+args = { host = "text", port = "number" }
+text = "Nothing answered at {host}, port {port}. Check that the library is running and shared, and that this device is on its network."
+
+[update_app_title]
+note = "Android pairing page's title: the library is newer than the app"
+text = "Update Hoard to pair"
+label = true
+
+[update_app_body]
+note = "Android pairing page's body: the library, by its name or else its address, is newer than the app"
+args = { library = "text" }
+text = "{library} is newer than this app"
+
+[update_server_title]
+note = "Android pairing page's title: the library is older than the app works with"
+args = { library = "text" }
+text = "{library} needs updating"
+label = true
+
+[update_server_body]
+note = "Android pairing page's body: the library is older than the app works with"
+text = "It runs an older version of Hoard than this app works with"
+
+[name_taken_title]
+note = "Android pairing page's title: an invite's user name was taken since the invite was made"
+args = { user = "text" }
+text = "{user} is already taken"
+label = true
+
+[name_taken_body]
+note = "Android pairing page's body: an invite's user name was taken since the invite was made"
+args = { library = "text" }
+text = "Someone in {library} already has that name. Ask whoever invited you for a new invite."
+
+[couldnt_pair_title]
+note = "Android pairing page's title: pairing failed for a reason without a page of its own"
+text = "Couldn’t pair"
+label = true
+
+[couldnt_pair_body]
+note = "Android pairing page's body: the one sentence for every such failure until the core gives typed reasons (issue #159)"
+text = "The library answered in a way Hoard didn’t understand"

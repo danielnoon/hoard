@@ -13,7 +13,7 @@
     <string name="scan_a_code">Scan a code</string>
     <!-- Android first pairing screen, the text button under Scan a code that opens Pair with a link -->
     <string name="paste_a_link_instead">Paste a link instead</string>
-    <!-- Android first pairing screen on a device with no camera, the filled button that opens Pair with a link -->
+    <!-- Android first pairing screen on a device with no camera, the filled button that opens Pair with a link; also Pair with a link's top bar title -->
     <string name="pair_with_a_link">Pair with a link</string>
     <!-- GNOME window, a status page's title while the bundled library takes more than a second to start -->
     <string name="library_starting">Starting the library…</string>
@@ -31,7 +31,7 @@
     <string name="library_stopped">The library stopped</string>
     <!-- GNOME window, under "The Library Stopped" -->
     <string name="library_stopped_description">Hoard\'s server closed unexpectedly</string>
-    <!-- GNOME window, the suggested button under "The Library Could Not Start" -->
+    <!-- GNOME window, the suggested button under "The Library Could Not Start"; Android's button on the pages for a pairing that did not work and could succeed later -->
     <string name="try_again">Try again</string>
     <!-- GNOME window, the suggested button under "The Library Stopped" -->
     <string name="start_again">Start again</string>
@@ -89,4 +89,74 @@
     </plurals>
     <!-- Not shown yet. Warning when the server's disk is nearly full -->
     <string name="server_disk_full">The server\'s disk is %1$d%% full</string>
+    <!-- Android, the content description and tooltip of a top bar's back arrow -->
+    <string name="back">Back</string>
+    <!-- Android Pair with a link, the field's label -->
+    <string name="pairing_link_label">Pairing link</string>
+    <!-- Android Pair with a link, the field's supporting text -->
+    <string name="pairing_link_hint">The link that came with the invite, or Copy link on a paired device</string>
+    <!-- Android Pair with a link, the field's error, in place of the supporting text -->
+    <string name="pairing_link_error">This isn’t a Hoard pairing link</string>
+    <!-- Android Pair with a link, the content description and tooltip of the field's trailing button -->
+    <string name="paste">Paste</string>
+    <!-- Android Pair with a link, the filled button under the field -->
+    <string name="continue_pairing">Continue</string>
+    <!-- Android, beside a progress ring over the screen while a pairing link opened from another app is checked -->
+    <string name="checking_the_code">Checking the code…</string>
+    <!-- Android confirmation, the top bar's title -->
+    <string name="confirm_pairing_title">Pair with this library?</string>
+    <!-- Android confirmation, under the library's name: its address as the person reads it -->
+    <string name="library_address">%1$s, port %2$d</string>
+    <!-- Android confirmation, under the user's name, for a code from a paired device -->
+    <string name="user_of_device_code">This device becomes one of %1$s’s devices</string>
+    <!-- Android confirmation, under the user's name, for an invite that makes a viewer -->
+    <string name="user_of_invite_viewer">You’ll join as a new user, a viewer</string>
+    <!-- Android confirmation, under the user's name, for an invite that makes an editor -->
+    <string name="user_of_invite_editor">You’ll join as a new user, an editor</string>
+    <!-- Android confirmation, under the user's name, for an invite that makes an admin -->
+    <string name="user_of_invite_admin">You’ll join as a new user, an admin</string>
+    <!-- Android confirmation, under the user's name, for an invite whose role this app does not know -->
+    <string name="user_of_invite_other">You’ll join as a new user</string>
+    <!-- Android confirmation, beside an info icon, when this device is already paired with a library at that address -->
+    <string name="already_paired">This device is already paired with %1$s as %2$s. Pairing again replaces that.</string>
+    <!-- Android confirmation, the device name field's label -->
+    <string name="device_name_label">Name of this device</string>
+    <!-- Android confirmation, the device name field's supporting text -->
+    <string name="device_name_hint">How this device is listed among the library’s devices</string>
+    <!-- Android confirmation, the device name field's error when the library refuses the name -->
+    <string name="device_name_refused">%1$s can’t use that name. Try another.</string>
+    <!-- Android confirmation, the full-width button at the bottom -->
+    <string name="pair">Pair</string>
+    <!-- Android, a button on the pages for a pairing that does not work: it returns to where pairing was started, which is the scanner once there is one -->
+    <string name="scan_another_code">Scan another code</string>
+    <!-- Android, the button that replaces Scan another code on those pages when pairing was started from Pair with a link -->
+    <string name="try_another_link">Try another link</string>
+    <!-- Android pairing page's title: the code was used, has expired, or is not a Hoard pairing code -->
+    <string name="code_unusable_title">This code can’t be used</string>
+    <!-- Android pairing page's body: the code was used -->
+    <string name="code_used_body">It was used already. A code works once.</string>
+    <!-- Android pairing page's body: the code has expired -->
+    <string name="code_expired_body">It has expired. A code works for a short time.</string>
+    <!-- Android pairing page's body: a link from another app that is not Hoard's, or a code the library does not know -->
+    <string name="code_not_hoards_body">This isn’t a Hoard pairing code</string>
+    <!-- Android pairing page's title: nothing answered at the library's address -->
+    <string name="no_answer_title">No answer from the library</string>
+    <!-- Android pairing page's body: nothing answered, with the address the person can check -->
+    <string name="no_answer_body">Nothing answered at %1$s, port %2$d. Check that the library is running and shared, and that this device is on its network.</string>
+    <!-- Android pairing page's title: the library is newer than the app -->
+    <string name="update_app_title">Update Hoard to pair</string>
+    <!-- Android pairing page's body: the library, by its name or else its address, is newer than the app -->
+    <string name="update_app_body">%1$s is newer than this app</string>
+    <!-- Android pairing page's title: the library is older than the app works with -->
+    <string name="update_server_title">%1$s needs updating</string>
+    <!-- Android pairing page's body: the library is older than the app works with -->
+    <string name="update_server_body">It runs an older version of Hoard than this app works with</string>
+    <!-- Android pairing page's title: an invite's user name was taken since the invite was made -->
+    <string name="name_taken_title">%1$s is already taken</string>
+    <!-- Android pairing page's body: an invite's user name was taken since the invite was made -->
+    <string name="name_taken_body">Someone in %1$s already has that name. Ask whoever invited you for a new invite.</string>
+    <!-- Android pairing page's title: pairing failed for a reason without a page of its own -->
+    <string name="couldnt_pair_title">Couldn’t pair</string>
+    <!-- Android pairing page's body: the one sentence for every such failure until the core gives typed reasons (issue #159) -->
+    <string name="couldnt_pair_body">The library answered in a way Hoard didn’t understand</string>
 </resources>

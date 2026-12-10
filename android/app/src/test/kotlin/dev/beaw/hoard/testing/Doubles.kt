@@ -1,6 +1,7 @@
 package dev.beaw.hoard.testing
 
 import dev.beaw.hoard.core.HttpClient
+import dev.beaw.hoard.core.HttpException
 import dev.beaw.hoard.core.HttpHeader
 import dev.beaw.hoard.core.HttpRequest
 import dev.beaw.hoard.core.HttpResponse
@@ -21,6 +22,15 @@ val PAIRING_LINK = "hoard://pair?at=http%3A%2F%2F10.0.0.5%3A4673&code=${"ab".rep
 class CannedHttp : HttpClient {
     val paths = CopyOnWriteArrayList<String>()
 
+    /** Refusals by path, in place of the answer: the status and the error's code. */
+    val refusals = java.util.concurrent.ConcurrentHashMap<String, Pair<Int, String>>()
+
+    /** Nothing answers: every request fails to connect. */
+    @Volatile var down = false
+
+    /** What `/api/server-info` answers with, to make the server newer or older. */
+    @Volatile var apiVersion = 1
+
     private val answers = mapOf(
         "/api/server-info" to
             """{"api_version":1,"server_version":"9","library_name":"lounge"}""",
@@ -33,7 +43,11 @@ class CannedHttp : HttpClient {
     override suspend fun send(request: HttpRequest, timeout: Duration): HttpResponse {
         val path = request.url.substringAfter("://").substringAfter('/').let { "/$it" }
         paths.add(path)
-        val body = answers[path]
+        if (down) throw HttpException.Connect("refused")
+        refusals[path]?.let { (status, code) ->
+            return reply(status, """{"code":"$code","message":"canned"}""")
+        }
+        val body = answers[path]?.replace("\"api_version\":1", "\"api_version\":$apiVersion")
         return if (body == null) {
             reply(404, """{"code":"not_found","message":"no"}""")
         } else {

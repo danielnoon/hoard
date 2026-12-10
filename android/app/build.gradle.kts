@@ -60,6 +60,9 @@ dependencies {
     implementation("androidx.navigation3:navigation3-runtime:1.2.2")
     implementation("androidx.navigation3:navigation3-ui:1.2.2")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-core:1.13.0")
+    // A screen's state lives in a ViewModel scoped to its Navigation 3 entry.
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-navigation3:2.11.1")
     // The generated bindings call the Rust library through JNA. The AAR carries
     // libjnidispatch.so for Android.
     implementation("net.java.dev.jna:jna:5.19.1@aar")

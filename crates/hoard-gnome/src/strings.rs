@@ -34,7 +34,7 @@ pub fn paste_a_link_instead() -> &'static str {
     "Paste a Link Instead"
 }
 
-/// Android first pairing screen on a device with no camera, the filled button that opens Pair with a link
+/// Android first pairing screen on a device with no camera, the filled button that opens Pair with a link; also Pair with a link's top bar title
 pub fn pair_with_a_link() -> &'static str {
     "Pair With a Link"
 }
@@ -79,7 +79,7 @@ pub fn library_stopped_description() -> &'static str {
     "Hoard's server closed unexpectedly"
 }
 
-/// GNOME window, the suggested button under "The Library Could Not Start"
+/// GNOME window, the suggested button under "The Library Could Not Start"; Android's button on the pages for a pairing that did not work and could succeed later
 pub fn try_again() -> &'static str {
     "Try Again"
 }
@@ -215,4 +215,181 @@ pub fn tag_added(tag: &str, count: u64) -> String {
 /// Not shown yet. Warning when the server's disk is nearly full
 pub fn server_disk_full(percent: u64) -> String {
     format!("The server's disk is {percent}% full")
+}
+
+/// Android, the content description and tooltip of a top bar's back arrow
+pub fn back() -> &'static str {
+    "Back"
+}
+
+/// Android Pair with a link, the field's label
+pub fn pairing_link_label() -> &'static str {
+    "Pairing link"
+}
+
+/// Android Pair with a link, the field's supporting text
+pub fn pairing_link_hint() -> &'static str {
+    "The link that came with the invite, or Copy link on a paired device"
+}
+
+/// Android Pair with a link, the field's error, in place of the supporting text
+pub fn pairing_link_error() -> &'static str {
+    "This isn’t a Hoard pairing link"
+}
+
+/// Android Pair with a link, the content description and tooltip of the field's trailing button
+pub fn paste() -> &'static str {
+    "Paste"
+}
+
+/// Android Pair with a link, the filled button under the field
+pub fn continue_pairing() -> &'static str {
+    "Continue"
+}
+
+/// Android, beside a progress ring over the screen while a pairing link opened from another app is checked
+pub fn checking_the_code() -> &'static str {
+    "Checking the code…"
+}
+
+/// Android confirmation, the top bar's title
+pub fn confirm_pairing_title() -> &'static str {
+    "Pair With This Library?"
+}
+
+/// Android confirmation, under the library's name: its address as the person reads it
+pub fn library_address(host: &str, port: u64) -> String {
+    format!("{host}, port {port}")
+}
+
+/// Android confirmation, under the user's name, for a code from a paired device
+pub fn user_of_device_code(user: &str) -> String {
+    format!("This device becomes one of {user}’s devices")
+}
+
+/// Android confirmation, under the user's name, for an invite that makes a viewer
+pub fn user_of_invite_viewer() -> &'static str {
+    "You’ll join as a new user, a viewer"
+}
+
+/// Android confirmation, under the user's name, for an invite that makes an editor
+pub fn user_of_invite_editor() -> &'static str {
+    "You’ll join as a new user, an editor"
+}
+
+/// Android confirmation, under the user's name, for an invite that makes an admin
+pub fn user_of_invite_admin() -> &'static str {
+    "You’ll join as a new user, an admin"
+}
+
+/// Android confirmation, under the user's name, for an invite whose role this app does not know
+pub fn user_of_invite_other() -> &'static str {
+    "You’ll join as a new user"
+}
+
+/// Android confirmation, beside an info icon, when this device is already paired with a library at that address
+pub fn already_paired(library: &str, user: &str) -> String {
+    format!("This device is already paired with {library} as {user}. Pairing again replaces that.")
+}
+
+/// Android confirmation, the device name field's label
+pub fn device_name_label() -> &'static str {
+    "Name of this device"
+}
+
+/// Android confirmation, the device name field's supporting text
+pub fn device_name_hint() -> &'static str {
+    "How this device is listed among the library’s devices"
+}
+
+/// Android confirmation, the device name field's error when the library refuses the name
+pub fn device_name_refused(library: &str) -> String {
+    format!("{library} can’t use that name. Try another.")
+}
+
+/// Android confirmation, the full-width button at the bottom
+pub fn pair() -> &'static str {
+    "Pair"
+}
+
+/// Android, a button on the pages for a pairing that does not work: it returns to where pairing was started, which is the scanner once there is one
+pub fn scan_another_code() -> &'static str {
+    "Scan Another Code"
+}
+
+/// Android, the button that replaces Scan another code on those pages when pairing was started from Pair with a link
+pub fn try_another_link() -> &'static str {
+    "Try Another Link"
+}
+
+/// Android pairing page's title: the code was used, has expired, or is not a Hoard pairing code
+pub fn code_unusable_title() -> &'static str {
+    "This Code Can’t Be Used"
+}
+
+/// Android pairing page's body: the code was used
+pub fn code_used_body() -> &'static str {
+    "It was used already. A code works once."
+}
+
+/// Android pairing page's body: the code has expired
+pub fn code_expired_body() -> &'static str {
+    "It has expired. A code works for a short time."
+}
+
+/// Android pairing page's body: a link from another app that is not Hoard's, or a code the library does not know
+pub fn code_not_hoards_body() -> &'static str {
+    "This isn’t a Hoard pairing code"
+}
+
+/// Android pairing page's title: nothing answered at the library's address
+pub fn no_answer_title() -> &'static str {
+    "No Answer From the Library"
+}
+
+/// Android pairing page's body: nothing answered, with the address the person can check
+pub fn no_answer_body(host: &str, port: u64) -> String {
+    format!(
+        "Nothing answered at {host}, port {port}. Check that the library is running and shared, and that this device is on its network."
+    )
+}
+
+/// Android pairing page's title: the library is newer than the app
+pub fn update_app_title() -> &'static str {
+    "Update Hoard to Pair"
+}
+
+/// Android pairing page's body: the library, by its name or else its address, is newer than the app
+pub fn update_app_body(library: &str) -> String {
+    format!("{library} is newer than this app")
+}
+
+/// Android pairing page's title: the library is older than the app works with
+pub fn update_server_title(library: &str) -> String {
+    format!("{library} Needs Updating")
+}
+
+/// Android pairing page's body: the library is older than the app works with
+pub fn update_server_body() -> &'static str {
+    "It runs an older version of Hoard than this app works with"
+}
+
+/// Android pairing page's title: an invite's user name was taken since the invite was made
+pub fn name_taken_title(user: &str) -> String {
+    format!("{user} Is Already Taken")
+}
+
+/// Android pairing page's body: an invite's user name was taken since the invite was made
+pub fn name_taken_body(library: &str) -> String {
+    format!("Someone in {library} already has that name. Ask whoever invited you for a new invite.")
+}
+
+/// Android pairing page's title: pairing failed for a reason without a page of its own
+pub fn couldnt_pair_title() -> &'static str {
+    "Couldn’t Pair"
+}
+
+/// Android pairing page's body: the one sentence for every such failure until the core gives typed reasons (issue #159)
+pub fn couldnt_pair_body() -> &'static str {
+    "The library answered in a way Hoard didn’t understand"
 }

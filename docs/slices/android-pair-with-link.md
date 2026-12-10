@@ -198,4 +198,4 @@ and Gradle `connected…` command, and never install on the phone. Screenshots g
 
 ## Next step
 
-The implementer starts at step 1.
+Steps 1 to 13 are built and the host tests pass. Left: the emulator checks and screenshots, android.md and tooling.md, `cargo xtask check`.

@@ -14,6 +14,7 @@ use hoard_core::grid::{
     SortValue, Tile,
 };
 use hoard_core::libraries::HoardCore;
+use hoard_core::query::{MistakeKind, QueryState, TextUnits};
 use hoard_core::secrets::MemorySecretStore;
 use hoard_core::shell::{Place, ShellCollectionKind};
 
@@ -189,7 +190,7 @@ async fn all_of_three_items_gives_them_newest_first_with_their_thumbnails() {
         tokio::time::sleep(Duration::from_millis(3)).await;
     }
     let desktop = desktop(&harness).await;
-    let grid = desktop.core.grid(Place::All, 0).unwrap();
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
     assert_eq!(grid.state().status, GridStatus::Loading);
     let state = ready(&grid).await;
     assert_eq!(state.status, GridStatus::Ready);
@@ -237,7 +238,7 @@ async fn the_range_holding_the_first_shown_position_is_asked_for_first() {
         harness.add_item().await;
     }
     let desktop = desktop(&harness).await;
-    let grid = desktop.core.grid(Place::All, 0).unwrap();
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
     grid.show(200, 20);
     let tiles = loaded(&grid, 200, 20).await;
     assert_eq!(tiles.len(), 20);
@@ -282,7 +283,7 @@ async fn a_collection_gives_its_children_then_its_items_and_a_tag_likewise() {
 
     let grid = desktop
         .core
-        .grid(Place::Collection { id: hands }, 0)
+        .grid(Place::Collection { id: hands }, 0, TextUnits::Utf8)
         .unwrap();
     let state = ready(&grid).await;
     assert_eq!(state.name.as_deref(), Some("Hands"));
@@ -309,7 +310,7 @@ async fn a_collection_gives_its_children_then_its_items_and_a_tag_likewise() {
 
     let nested = desktop
         .core
-        .grid(Place::Collection { id: left }, 0)
+        .grid(Place::Collection { id: left }, 0, TextUnits::Utf8)
         .unwrap();
     let state = ready(&nested).await;
     assert_eq!(state.name.as_deref(), Some("Left"));
@@ -322,7 +323,7 @@ async fn a_collection_gives_its_children_then_its_items_and_a_tag_likewise() {
         vec![(hands, "Hands")]
     );
 
-    let top = desktop.core.grid(Place::Collections, 0).unwrap();
+    let top = desktop.core.grid(Place::Collections, 0, TextUnits::Utf8).unwrap();
     let state = ready(&top).await;
     assert_eq!((state.children_count, state.item_count), (Some(1), Some(0)));
     top.show(0, 5);
@@ -345,7 +346,7 @@ async fn a_collection_gives_its_children_then_its_items_and_a_tag_likewise() {
         .await
         .unwrap()
         .id;
-    let tag = desktop.core.grid(Place::Tag { id: parent.0 }, 0).unwrap();
+    let tag = desktop.core.grid(Place::Tag { id: parent.0 }, 0, TextUnits::Utf8).unwrap();
     let state = ready(&tag).await;
     assert_eq!(state.name.as_deref(), Some("Animals"));
     assert_eq!((state.children_count, state.item_count), (Some(1), Some(0)));
@@ -357,10 +358,10 @@ async fn a_collection_gives_its_children_then_its_items_and_a_tag_likewise() {
     };
     assert_eq!((child.id, child.name.as_str()), (cat.0, "Cats"));
     assert_eq!(format!("{:?}", child.kind), "Tag");
-    let leaf = desktop.core.grid(Place::Tag { id: cat.0 }, 0).unwrap();
+    let leaf = desktop.core.grid(Place::Tag { id: cat.0 }, 0, TextUnits::Utf8).unwrap();
     let state = until(&leaf, "a path", |s| !s.path.is_empty()).await;
     assert_eq!(state.path[0].name, "Animals");
-    let tags = desktop.core.grid(Place::Tags, 0).unwrap();
+    let tags = desktop.core.grid(Place::Tags, 0, TextUnits::Utf8).unwrap();
     let state = ready(&tags).await;
     assert_eq!((state.children_count, state.item_count), (Some(1), Some(0)));
 }
@@ -394,7 +395,7 @@ async fn the_orders_offered_are_every_key_and_custom_field_and_own_and_trashed_i
         .0;
     let desktop = desktop(&harness).await;
 
-    let all = desktop.core.grid(Place::All, 0).unwrap();
+    let all = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
     let state = ready(&all).await;
     let keys: Vec<&str> = state.sortable.iter().map(|f| f.key.as_str()).collect();
     let mut expected = hoard_api::BUILT_IN_KEYS.to_vec();
@@ -411,7 +412,7 @@ async fn the_orders_offered_are_every_key_and_custom_field_and_own_and_trashed_i
     let own = |place| {
         let core = desktop.core.clone();
         async move {
-            let grid = core.grid(place, 0).unwrap();
+            let grid = core.grid(place, 0, TextUnits::Utf8).unwrap();
             let state = ready(&grid).await;
             (state.own_order, state.trashed_order)
         }
@@ -434,7 +435,7 @@ async fn an_order_is_kept_for_its_place_and_only_offered_where_it_applies() {
         tokio::time::sleep(Duration::from_millis(3)).await;
     }
     let desktop = desktop(&harness).await;
-    let grid = desktop.core.grid(Place::All, 0).unwrap();
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
     ready(&grid).await;
     grid.show(0, 3);
     let titles = |tiles: Vec<Tile>| tiles.iter().map(item_title).collect::<Vec<_>>();
@@ -487,11 +488,11 @@ async fn an_order_is_kept_for_its_place_and_only_offered_where_it_applies() {
         Some(Counting::new(&harness.socket)),
     )
     .await;
-    let restarted = again.grid(Place::All, 0).unwrap();
+    let restarted = again.grid(Place::All, 0, TextUnits::Utf8).unwrap();
     assert_eq!(restarted.state().order, Some(by_title.clone()));
     restarted.show(0, 3);
     assert_eq!(titles(loaded(&restarted, 0, 3).await), want);
-    let inbox = again.grid(Place::Inbox, 0).unwrap();
+    let inbox = again.grid(Place::Inbox, 0, TextUnits::Utf8).unwrap();
     let state = ready(&inbox).await;
     assert_eq!(
         state.order,
@@ -517,7 +518,7 @@ async fn an_order_is_kept_for_its_place_and_only_offered_where_it_applies() {
         }),
         Err(hoard_core::grid::GridError::OrderNotOffered)
     );
-    let trash = again.grid(Place::Trash, 0).unwrap();
+    let trash = again.grid(Place::Trash, 0, TextUnits::Utf8).unwrap();
     ready(&trash).await;
     trash
         .set_order(GridOrder::Trashed { descending: false })
@@ -525,10 +526,10 @@ async fn an_order_is_kept_for_its_place_and_only_offered_where_it_applies() {
 
     // A random order is the same in two grids.
     grid.set_order(GridOrder::Random { seed: 5 }).unwrap();
-    let a = desktop.core.grid(Place::All, 0).unwrap();
+    let a = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
     assert_eq!(a.state().order, Some(GridOrder::Random { seed: 5 }));
     a.show(0, 3);
-    let b = again.grid(Place::All, 0).unwrap();
+    let b = again.grid(Place::All, 0, TextUnits::Utf8).unwrap();
     b.set_order(GridOrder::Random { seed: 5 }).unwrap();
     b.show(0, 3);
     let tiles_a = loaded(&a, 0, 3).await;
@@ -575,7 +576,7 @@ async fn a_smart_collection_starts_in_its_saved_sort_and_fails_once_its_query_is
     let desktop = desktop(&harness).await;
     let grid = desktop
         .core
-        .grid(Place::Collection { id: smart }, 60)
+        .grid(Place::Collection { id: smart }, 60, TextUnits::Utf8)
         .unwrap();
     let state = ready(&grid).await;
     let saved = Some(GridOrder::Field {
@@ -614,7 +615,7 @@ async fn an_item_another_device_added_may_have_changed_the_grid_until_it_reloads
         harness.add_item().await;
     }
     let desktop = desktop(&harness).await;
-    let grid = desktop.core.grid(Place::All, 0).unwrap();
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
     ready(&grid).await;
     wait_for_stream(&desktop).await;
 
@@ -648,7 +649,7 @@ async fn an_item_this_device_added_reloads_the_grid_at_once() {
         harness.add_item().await;
     }
     let desktop = desktop(&harness).await;
-    let grid = desktop.core.grid(Place::All, 0).unwrap();
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
     ready(&grid).await;
     wait_for_stream(&desktop).await;
 
@@ -674,7 +675,7 @@ async fn another_devices_change_to_an_item_on_screen_updates_its_tile_in_place()
     harness.add_item().await;
     let desktop = desktop(&harness).await;
     let (_editor, client) = paired(&harness, "Ada", Role::Editor).await;
-    let grid = desktop.core.grid(Place::All, 0).unwrap();
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
     ready(&grid).await;
     grid.show(0, 2);
     let tiles = loaded(&grid, 0, 2).await;
@@ -704,7 +705,7 @@ async fn a_place_that_is_gone_fails_for_good_and_a_server_that_is_down_may_be_tr
     let desktop = desktop(&harness).await;
     let grid = desktop
         .core
-        .grid(Place::Collection { id: doomed }, 0)
+        .grid(Place::Collection { id: doomed }, 0, TextUnits::Utf8)
         .unwrap();
     ready(&grid).await;
     owner.delete_collection(CollectionId(doomed)).await.unwrap();
@@ -722,7 +723,7 @@ async fn a_place_that_is_gone_fails_for_good_and_a_server_that_is_down_may_be_tr
     );
 
     harness.pause().await;
-    let grid = desktop.core.grid(Place::All, 0).unwrap();
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
     let state = until(&grid, "a failure", |s| {
         matches!(s.status, GridStatus::Failed { .. })
     })
@@ -751,14 +752,14 @@ async fn a_place_that_is_gone_fails_for_good_and_a_server_that_is_down_may_be_tr
 async fn nothing_in_all_is_an_empty_library_and_nothing_in_the_inbox_an_empty_place() {
     let harness = Harness::local_only(0).await;
     let desktop = desktop(&harness).await;
-    let all = desktop.core.grid(Place::All, 0).unwrap();
+    let all = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
     assert_eq!(
         ready(&all).await.status,
         GridStatus::Empty {
             kind: EmptyKind::Library
         }
     );
-    let inbox = desktop.core.grid(Place::Inbox, 0).unwrap();
+    let inbox = desktop.core.grid(Place::Inbox, 0, TextUnits::Utf8).unwrap();
     assert_eq!(
         ready(&inbox).await.status,
         GridStatus::Empty {
@@ -772,8 +773,8 @@ async fn nothing_in_all_is_an_empty_library_and_nothing_in_the_inbox_an_empty_pl
 async fn two_grids_of_a_library_share_one_event_stream_closed_with_the_last() {
     let harness = Harness::local_only(0).await;
     let desktop = desktop(&harness).await;
-    let one = desktop.core.grid(Place::All, 0).unwrap();
-    let two = desktop.core.grid(Place::Inbox, 0).unwrap();
+    let one = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    let two = desktop.core.grid(Place::Inbox, 0, TextUnits::Utf8).unwrap();
     ready(&one).await;
     ready(&two).await;
     wait_for_stream(&desktop).await;
@@ -797,7 +798,7 @@ async fn a_grid_dropped_with_a_read_out_starts_no_read_when_it_answers() {
     let harness = Harness::local_only(0).await;
     harness.add_item().await;
     let desktop = desktop(&harness).await;
-    let grid = desktop.core.grid(Place::All, 0).unwrap();
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
     // The fields are being read; the first page is read once they answer.
     drop(grid);
     tokio::time::sleep(Duration::from_millis(500)).await;

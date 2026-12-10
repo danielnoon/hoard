@@ -9,6 +9,7 @@ use hoard_api::{
 
 use crate::api::{ApiClient, ClientError, ThumbnailSize};
 use crate::http::{HttpError, HttpRequest};
+use crate::query::QueryCheck;
 use crate::runtime::TaskFailed;
 use crate::shell::{Place, ShellCollectionKind};
 
@@ -140,6 +141,8 @@ pub enum EmptyKind {
     Library,
     /// Any other place has nothing.
     Place,
+    /// A search matches nothing; `scoped` when it was limited to the place.
+    NoMatches { scoped: bool },
 }
 
 /// Why a place could not be read.
@@ -346,6 +349,43 @@ pub struct GridState {
     pub may_have_changed: bool,
     /// Rises whenever a loaded tile changes.
     pub tiles_version: u64,
+    /// Whether the place can be searched: not the Trash.
+    pub searchable: bool,
+    /// Whether a search here may be limited to the place, with a switch to widen it: in
+    /// the Inbox, a collection and a tag. Elsewhere a search is of the whole library.
+    pub scoped_search: bool,
+    /// The search last set; `None` while the grid shows its place.
+    pub search: Option<SearchView>,
+}
+
+/// A search to run: the query text and where to run it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct GridSearch {
+    pub text: String,
+    /// The whole library rather than the place and everything beneath it. Ignored where
+    /// the place has no scope switch.
+    pub everywhere: bool,
+}
+
+/// The search a grid was set to.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SearchView {
+    pub text: String,
+    /// As in force: true wherever the place has no scope switch.
+    pub everywhere: bool,
+    /// The mistakes of `text`, the last text set. While it is not `Good` the tiles are
+    /// those of the last good result.
+    pub check: QueryCheck,
+}
+
+/// A search a library kept, to offer again.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct RecentSearch {
+    pub text: String,
+    /// The place it was made in.
+    pub place: Place,
+    /// Whether it was of the whole library, as in force.
+    pub everywhere: bool,
 }
 
 /// Why a command on a grid failed.
@@ -354,6 +394,8 @@ pub enum GridError {
     NoLibrary,
     /// The order is not one this place offers.
     OrderNotOffered,
+    /// The place cannot be searched: the Trash.
+    SearchNotOffered,
     Failed {
         detail: String,
     },
@@ -364,6 +406,7 @@ impl fmt::Display for GridError {
         match self {
             GridError::NoLibrary => write!(f, "there is no library"),
             GridError::OrderNotOffered => write!(f, "the place does not offer that order"),
+            GridError::SearchNotOffered => write!(f, "the place cannot be searched"),
             GridError::Failed { detail } => write!(f, "failed: {detail}"),
         }
     }

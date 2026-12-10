@@ -12,8 +12,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use hoard_api::{
-    CollectionId, CollectionItemsQuery, CollectionsQuery, GridQuery, ItemId, Place as ApiPlace,
-    ServerEvent, Sort, TagId, TagsQuery,
+    CollectionId, CollectionItemsQuery, CollectionsQuery, ErrorCode, GridQuery, ItemId,
+    Place as ApiPlace, SearchQuery, SearchScope, ServerEvent, Sort, TagId, TagsQuery,
 };
 use tokio::sync::Notify;
 
@@ -21,16 +21,20 @@ use crate::api::{ApiClient, ClientError, GridPlace};
 use crate::events::{EventStream, Update};
 use crate::libraries::Shared;
 use crate::listener::{ListenerError, Listeners};
+use crate::query::{QueryState, TextUnits};
 use crate::runtime::{Core, Task};
 use crate::shell::{Place, ShellCollectionKind};
 
 mod data;
 mod records;
+mod search;
 
 use data::{Data, Job, ListKind, PAGE, Reaction, Step, react, react_to_reset, same_items};
+use search::{SearchJob, SearchOutcome, SearchRead, MAX_QUERY};
 pub use records::{
-    ChildKind, EmptyKind, GridChild, GridError, GridFailure, GridItem, GridOrder, GridState,
-    GridStatus, ItemKind, PathStep, SortField, SortKind, SortValue, Thumbnails, Tile,
+    ChildKind, EmptyKind, GridChild, GridError, GridFailure, GridItem, GridOrder, GridSearch,
+    GridState, GridStatus, ItemKind, PathStep, RecentSearch, SearchView, SortField, SortKind,
+    SortValue, Thumbnails, Tile,
 };
 
 /// Told the state when it is first watched and after each change. Called on a core
@@ -50,6 +54,8 @@ struct Inner {
     library: String,
     device: i64,
     utc_offset: i32,
+    /// What positions in a query text count, as the app's strings do.
+    units: TextUnits,
     data: Mutex<Data>,
     listeners: Listeners<dyn GridListener>,
     /// Wakes the notifier.
@@ -73,6 +79,8 @@ struct Info {
     name: String,
     path: Vec<PathStep>,
     kind: Option<ShellCollectionKind>,
+    /// A smart collection's saved query.
+    saved_query: Option<String>,
 }
 
 impl Inner {
@@ -108,7 +116,7 @@ impl Inner {
             (
                 data.generation,
                 jobs,
-                data.requested.as_ref().map(ToString::to_string),
+                data.read_sort().as_ref().map(ToString::to_string),
             )
         };
         for job in jobs {
@@ -140,6 +148,7 @@ impl Inner {
                             data.state.path = info.path;
                             if let Some(kind) = info.kind {
                                 data.state.collection_kind = Some(kind);
+                                data.saved_query = info.saved_query;
                                 if kind == ShellCollectionKind::Smart {
                                     data.has_children = false;
                                     data.children = Default::default();
@@ -191,6 +200,7 @@ impl Inner {
                         })
                         .collect(),
                     kind: Some(collection.kind.into()),
+                    saved_query: collection.query,
                 })
             }
             Place::Tag { id } => {
@@ -206,6 +216,7 @@ impl Inner {
                         })
                         .collect(),
                     kind: None,
+                    saved_query: None,
                 })
             }
             _ => Err(ClientError::Internal {
@@ -233,6 +244,21 @@ impl Inner {
             until,
         };
         let client = &self.client;
+        let reading = self.data.lock().expect("grid lock").reading.clone();
+        if let (ListKind::Items, Some(read)) = (list, reading) {
+            let range = client
+                .search(SearchQuery {
+                    q: read.q,
+                    scope: read.scope,
+                    utc_offset: self.utc_offset.clamp(-1080, 1080),
+                    sort,
+                    offset,
+                    limit,
+                    until,
+                })
+                .await?;
+            return items_answer(range, client);
+        }
         match (list, self.place()) {
             (ListKind::Items, place @ (Place::All | Place::Inbox | Place::Trash)) => {
                 let place = match place {
@@ -328,6 +354,97 @@ impl Inner {
         }
     }
 
+    /// Reads the search set again from its first read, apart from the generation; what
+    /// is on screen stays until it answers. Nothing is read where its text is not good.
+    fn start_search(self: &Arc<Self>) {
+        let job = self.mutate(Data::begin_search_read);
+        if let Some(job) = job {
+            let inner = self.clone();
+            self.core
+                .spawn_detached(async move { inner.run_search(job).await });
+        }
+    }
+
+    async fn run_search(self: Arc<Self>, job: SearchJob) {
+        let seq = job.seq;
+        let outcome = self.search_first(job).await;
+        if self.stopped.load(Ordering::SeqCst) {
+            return;
+        }
+        self.mutate(|data| data.search_answered(seq, outcome));
+    }
+
+    /// The first page of a search, with the query and scope it is read with.
+    async fn search_first(&self, job: SearchJob) -> SearchOutcome {
+        let SearchJob {
+            place,
+            text,
+            everywhere,
+            scoped,
+            sort,
+            kind,
+            saved,
+            ..
+        } = job;
+        let mut composed = None;
+        let scope = match place {
+            Place::Inbox if !everywhere => SearchScope::Inbox,
+            Place::Tag { id } if !everywhere => SearchScope::Tag(TagId(id)),
+            Place::Collection { id } if !everywhere => {
+                let (kind, saved) = match kind {
+                    Some(kind) => (kind, saved),
+                    None => match self.client.collection(CollectionId(id)).await {
+                        Ok(collection) => (collection.kind.into(), collection.query),
+                        Err(error) => return SearchOutcome::Failed(error.into()),
+                    },
+                };
+                if kind == ShellCollectionKind::Smart {
+                    // The server has no scope for a smart collection: its saved query
+                    // is part of the query sent.
+                    composed = Some(search::compose(&saved.unwrap_or_default(), &text));
+                    SearchScope::All
+                } else {
+                    SearchScope::Collection(CollectionId(id))
+                }
+            }
+            _ => SearchScope::All,
+        };
+        let q = composed.as_ref().map_or_else(|| text.clone(), |c| c.q.clone());
+        if q.len() > MAX_QUERY {
+            return SearchOutcome::Check(search::too_long(self.units, &text));
+        }
+        let query = SearchQuery {
+            q: q.clone(),
+            scope,
+            utc_offset: self.utc_offset.clamp(-1080, 1080),
+            sort: Some(sort),
+            offset: 0,
+            limit: PAGE as u32,
+            until: None,
+        };
+        match self.client.search(query).await {
+            Ok(range) => match items_answer(range, &self.client) {
+                Ok(answer) => SearchOutcome::Found(SearchRead { q, scope, scoped }, answer),
+                Err(error) => SearchOutcome::Failed(error.into()),
+            },
+            Err(error) => {
+                if let ClientError::Refused {
+                    code: ErrorCode::InvalidQuery,
+                    mistakes,
+                    ..
+                } = &error
+                {
+                    match search::refusal(self.units, &text, composed.as_ref(), mistakes) {
+                        Some(Ok(check)) => return SearchOutcome::Check(check),
+                        Some(Err(failure)) => return SearchOutcome::Failed(failure),
+                        None => {}
+                    }
+                }
+                SearchOutcome::Failed(error.into())
+            }
+        }
+    }
+
     /// Tells the listeners, one call at a time, for as long as the model lives.
     async fn announce(self: Arc<Self>) {
         loop {
@@ -345,7 +462,13 @@ impl Inner {
     fn items_changed(self: &Arc<Self>, items: &[ItemId], places: &[ApiPlace], device: Option<i64>) {
         self.mutate(|data| {
             let holding = data.pages_holding(items);
-            match react(data.place(), places, device, self.device, holding.is_some()) {
+            // A search is touched by what touches All.
+            let place = if data.reading.is_some() {
+                Place::All
+            } else {
+                data.place()
+            };
+            match react(place, places, device, self.device, holding.is_some()) {
                 Reaction::Ignore => {}
                 // While the first reads are out, one more reload waits for them.
                 Reaction::ReloadNow if data.learning() => data.reload_pending = true,
@@ -496,6 +619,7 @@ impl GridModel {
         client: ApiClient,
         place: Place,
         utc_offset: i32,
+        units: TextUnits,
     ) -> Arc<GridModel> {
         let requested = shared
             .kept
@@ -512,6 +636,7 @@ impl GridModel {
             library,
             device,
             utc_offset,
+            units,
             data: Mutex::new(Data::new(place, requested)),
             listeners: Listeners::default(),
             wake: Notify::new(),
@@ -525,6 +650,12 @@ impl GridModel {
             _events: events,
             inner,
         })
+    }
+}
+
+fn saving(error: std::io::Error) -> GridError {
+    GridError::Failed {
+        detail: format!("what the device keeps could not be saved: {error}"),
     }
 }
 
@@ -575,7 +706,7 @@ impl GridModel {
     /// Orders the grid, keeps the order for this place on this device, and reads again
     /// in it.
     pub fn set_order(&self, order: GridOrder) -> Result<(), GridError> {
-        let place = {
+        let (place, searching) = {
             let data = self.inner.data.lock().expect("grid lock");
             let state = &data.state;
             let offered = match &order {
@@ -590,16 +721,20 @@ impl GridModel {
             if !offered {
                 return Err(GridError::OrderNotOffered);
             }
-            state.place
+            (state.place, state.search.is_some())
         };
         let sort = Sort::from(order.clone());
+        if searching {
+            // A search's order lasts for that search and is kept nowhere.
+            self.inner.mutate(|data| data.search_order = Some(sort));
+            self.inner.start_search();
+            return Ok(());
+        }
         self.inner
             .shared
             .kept
             .keep_order(&self.inner.library, place, &sort.to_string())
-            .map_err(|error| GridError::Failed {
-                detail: format!("what the device keeps could not be saved: {error}"),
-            })?;
+            .map_err(saving)?;
         self.inner.mutate(|data| {
             data.requested = Some(sort);
             data.state.order = Some(order);
@@ -608,9 +743,72 @@ impl GridModel {
         Ok(())
     }
 
-    /// Reads the place, the fields and the shown tiles again, and clears
+    /// Reads the place or the search, the fields and the shown tiles again, and clears
     /// `may_have_changed`. What is on screen stays until its new tile answers.
     pub fn reload(&self) {
-        self.inner.mutate(|data| data.begin_generation(true));
+        let rerun = self.inner.mutate(|data| {
+            // A search whose first read failed has no results of its own to read again.
+            let rerun = data.reading.is_none() && data.state.search.is_some();
+            if !rerun {
+                data.begin_generation(true);
+            }
+            rerun
+        });
+        if rerun {
+            self.inner.start_search();
+        }
+    }
+
+    /// Shows the items a query matches in place of the place's own, or with `None` the
+    /// place again, in its kept order. The query is checked at once: while it is
+    /// `Incomplete` or `Wrong` (see the state's `search`) the last good result stays on
+    /// screen. A good one is run in the place and everything beneath it, or with
+    /// `everywhere` the whole library, and its results replace what is shown when they
+    /// answer; one set later drops the answer to an older one. The results are flat,
+    /// newest added first until `set_order`.
+    pub fn set_search(&self, search: Option<GridSearch>) -> Result<(), GridError> {
+        self.inner
+            .mutate(|data| data.set_search(search, self.inner.units))?;
+        self.inner.start_search();
+        Ok(())
+    }
+
+    /// Adds the search set to the library's recent searches, if its text is good and
+    /// not blank. Saved at once.
+    pub fn keep_search(&self) -> Result<(), GridError> {
+        let recent = {
+            let data = self.inner.data.lock().expect("grid lock");
+            data.state.search.as_ref().and_then(|view| {
+                (view.check.state == QueryState::Good && !view.text.trim().is_empty()).then(|| {
+                    RecentSearch {
+                        text: view.text.clone(),
+                        place: data.state.place,
+                        everywhere: view.everywhere,
+                    }
+                })
+            })
+        };
+        let Some(recent) = recent else {
+            return Ok(());
+        };
+        self.inner
+            .shared
+            .kept
+            .keep_search(&self.inner.library, &recent)
+            .map_err(saving)
+    }
+
+    /// The library's recent searches, newest first, at most ten.
+    pub fn recent_searches(&self) -> Vec<RecentSearch> {
+        self.inner.shared.kept.recent_searches(&self.inner.library)
+    }
+
+    /// Empties the library's recent searches.
+    pub fn forget_searches(&self) -> Result<(), GridError> {
+        self.inner
+            .shared
+            .kept
+            .forget_searches(&self.inner.library)
+            .map_err(saving)
     }
 }

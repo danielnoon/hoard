@@ -8,6 +8,7 @@ use hoard_api::{ItemId, Place as ApiPlace, Sort};
 use super::records::{
     EmptyKind, GridFailure, GridOrder, GridState, GridStatus, Tile, sortable as sortable_fields,
 };
+use super::search::SearchRead;
 use crate::shell::{Place, ShellCollectionKind};
 
 /// The positions one request covers.
@@ -105,6 +106,18 @@ pub(super) struct Data {
     pub reload_pending: bool,
     /// Reads of earlier generations not yet answered; they count toward the limit.
     pub orphans: usize,
+    /// The search this generation's items are, while the grid shows one; `None` while it
+    /// shows its place, which a search that is incomplete or wrong, or whose first read
+    /// is out, leaves it doing.
+    pub reading: Option<SearchRead>,
+    /// Counts the searches set; an answer to an older one is dropped.
+    pub search_seq: u64,
+    /// The order of the search set, from `added:desc`; never kept.
+    pub search_order: Option<Sort>,
+    /// A smart collection's saved query, once its place was read.
+    pub saved_query: Option<String>,
+    /// `failure` is a search's: a new search or a leaving of it clears it.
+    pub failure_is_search: bool,
 }
 
 impl Data {
@@ -124,6 +137,12 @@ impl Data {
             trashed_order: place == Place::Trash,
             may_have_changed: false,
             tiles_version: 0,
+            searchable: place != Place::Trash,
+            scoped_search: matches!(
+                place,
+                Place::Inbox | Place::Collection { .. } | Place::Tag { .. }
+            ),
+            search: None,
         };
         let mut data = Data {
             state,
@@ -148,6 +167,11 @@ impl Data {
             refresh: BTreeSet::new(),
             reload_pending: false,
             orphans: 0,
+            reading: None,
+            search_seq: 0,
+            search_order: None,
+            saved_query: None,
+            failure_is_search: false,
         };
         data.derive();
         data
@@ -199,7 +223,17 @@ impl Data {
         }
         self.fields = Step::Todo;
         self.failure = None;
+        self.failure_is_search = false;
         self.state.may_have_changed = false;
+    }
+
+    /// The order the reads ask for: the search's while the grid shows one.
+    pub(super) fn read_sort(&self) -> Option<Sort> {
+        if self.reading.is_some() {
+            self.search_order.clone()
+        } else {
+            self.requested.clone()
+        }
     }
 
     /// The children's count, as tiles are placed by it: unknown while the place has
@@ -377,7 +411,8 @@ impl Data {
             Some(0)
         };
         self.state.own_order = self.place().is_collection()
-            && self.state.collection_kind == Some(ShellCollectionKind::Regular);
+            && self.state.collection_kind == Some(ShellCollectionKind::Regular)
+            && self.state.search.is_none();
         self.state.status = if let Some(reason) = &self.failure {
             GridStatus::Failed {
                 can_retry: reason.can_retry(),
@@ -386,7 +421,11 @@ impl Data {
         } else if self.settled() {
             if self.state.children_count == Some(0) && self.state.item_count == Some(0) {
                 GridStatus::Empty {
-                    kind: if self.place() == Place::All {
+                    kind: if let Some(read) = &self.reading {
+                        EmptyKind::NoMatches {
+                            scoped: read.scoped,
+                        }
+                    } else if self.place() == Place::All {
                         EmptyKind::Library
                     } else {
                         EmptyKind::Place

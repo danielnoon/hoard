@@ -469,8 +469,15 @@ impl HoardCore {
 
     /// A grid of `place` in the active library, which it keeps for its life: it does not
     /// follow a switch, so the app makes a new one. `utc_offset_minutes` is where the
-    /// device is, for the dates of a smart collection's query. It starts reading at once.
-    pub fn grid(&self, place: Place, utc_offset_minutes: i32) -> Result<Arc<GridModel>, GridError> {
+    /// device is, for the dates of a smart collection's query and of a search. Every
+    /// position in a query text that the grid reports is in `units`, the app's string
+    /// unit. It starts reading at once.
+    pub fn grid(
+        &self,
+        place: Place,
+        utc_offset_minutes: i32,
+        units: TextUnits,
+    ) -> Result<Arc<GridModel>, GridError> {
         let active = self.shared.active().ok_or(GridError::NoLibrary)?;
         let client = active.client.ok_or(GridError::NoLibrary)?;
         Ok(GridModel::new(
@@ -481,6 +488,7 @@ impl HoardCore {
             client,
             place,
             utc_offset_minutes,
+            units,
         ))
     }
 

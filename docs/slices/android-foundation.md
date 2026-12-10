@@ -223,8 +223,8 @@ client `dev.beaw.hoard.http`).
 
 ## State
 
-Planned; waiting for the owner's approval.
+Approved by the owner, 2026-12-10.
 
 ## Next step
 
-The owner approves the plan; then the implementer starts at A.1.
+The implementer starts at A.1.

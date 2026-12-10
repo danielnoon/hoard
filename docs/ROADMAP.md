@@ -273,7 +273,7 @@ named there too.
 | Track | Slices, in order | Starts after |
 |---|---|---|
 | `gnome-app` | `gnome-flatpak`, `gnome-bundled-server`, `gnome-window` | `shell-and-query` |
-| `gnome-background-and-sharing` | `gnome-background`, `gnome-share-dialog` | `gnome-app` |
+| `gnome-background-and-sharing` | `gnome-background`, `gnome-share-dialog`, `gnome-share-dialog-fit` | `gnome-app` |
 | `gnome-library` | `gnome-grid`, `gnome-places`, `gnome-view-options`, `gnome-search` | `gnome-app`, `view-models` |
 | `gnome-viewer` | `gnome-viewer`, `gnome-details`, `gnome-playback`, `gnome-item-actions` | `gnome-library` |
 | `gnome-adding` | `gnome-add`, `gnome-add-progress`, `gnome-add-with-options`, `gnome-new-collection` | `gnome-viewer`, `gnome-background-and-sharing`, `core-uploads` |
@@ -333,6 +333,10 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   switch, the addresses, the add-a-device code as a QR code and a link, its countdown
   and renewal, and the toast naming a device that used it; its row in Preferences, and
   "Shared on the network" in Background Apps.
+- [ ] `gnome-share-dialog-fit` (medium; after `gnome-share-dialog`): the owner's review
+  of #169 (2026-12-10): Share With Other Devices as tall as its content, 520 wide, the
+  QR code about 260 across on a white rounded square in a card that follows the light
+  or dark style.
 - [ ] `gnome-grid` (large; after `gnome-window`, `vm-library`): All and the Inbox are
   [grids](design/gnome-screens.md#a-grid): the list model over the core's grid, tiles
   with thumbnails and badges at the four sizes' columns, the visible tiles loaded first,

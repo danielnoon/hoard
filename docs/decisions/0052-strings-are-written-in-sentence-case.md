@@ -31,7 +31,7 @@ capitalised word.
   title case for GNOME by a rule close to the HIG's: every word is capitalised except
   short function words, unless first or last. `dialog = true` adds GNOME's ellipsis.
 - A `gnome` or `android` field overrides that platform's form where the rule is wrong
-  (a verb particle, as in "Set Up", or a name).
+  (a short word that is part of a verb, as in "Turn On Sharing", or a name).
 - The rule lives in the generator, so a platform added later that uses title case takes
   the same marks.
 

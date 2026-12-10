@@ -319,29 +319,43 @@ libraries, and the view-models that follow hang off it. The exported surface so 
     and snapshot), and loads the shown pages as any list does; the old tiles go. When the
     server refuses it as `invalid_query` its mistakes become `search.check` through
     `check_answer` and nothing else changes; any other failure fails the grid as a first
-    read does (`Failed`), and `reload()` runs the search again (a reload while search
-    results are shown reads them again as any generation). A search with no matches is
+    read does (`Failed`), and `reload()` runs that search again, never an older search's
+    results under its text; a reload while a good search's results are shown reads them
+    again as any generation, and one while the text is not good reads the generation on
+    screen again (the place, or the last good search) and starts no search. Installing
+    a search's results, and ending a search, keep the place's read and the fields
+    already read, so the status follows the answer at once; what a search had to read of
+    a collection (its kind and saved query) is kept with the place's. A notice that
+    touches the place while a search's first read is out is met once the read is
+    installed: another device's sets `may_have_changed`, this device's reloads the
+    installed search once. A search with no matches is
     `Empty { kind: NoMatches { scoped } }`, `scoped` when it was limited to the place.
     What may have changed is decided for a search as for All.
     A search starts newest added first (`added:desc`) with each `set_search` from
     `None`; while one is set `set_order` offers the field sorts and random only (`own_order`
     false, `Collection` and `Trashed` are `OrderNotOffered`), keeps nothing in `kept.json`,
-    and lasts until `set_search(None)`.
+    and lasts until `set_search(None)`. Each generation reads its pages in the order it
+    was installed with, so a `set_order` during a search changes nothing on screen until
+    its first read answers; with a text that is not good it sets only the order the next
+    good search starts in.
   - **A smart collection's search.** The server has no scope for one (issue #84), so a
     search in one that is not `everywhere` sends the saved query and the typed one
     together as `(saved) (typed)` with the scope `all`, the saved query being the
     `query` of the place's read (read with the search's first read if not yet known); a
-    blank typed text sends the saved query alone. A mistake the server reports wholly
+    blank typed text sends the saved query alone, and a blank saved query sends the typed
+    text alone. A mistake the server reports wholly
     inside the typed part moves back by the length of `(saved) (` in bytes, then into the
     grid's units; one wholly inside the saved part fails the grid as `SavedQueryWrong`;
-    one across both spans the whole typed text. A closing parenthesis added after the
+    one across both, and any `TooDeep` (the parentheses add a level), spans the whole
+    typed text. A closing parenthesis added after the
     typed text counts as part of it, so a quote left open runs to the end of the text. A
     query over the server's 4096 bytes (a smart collection's saved one and the typed
     text together, or the typed text alone) is not sent: its check is `Wrong` with one
     `MistakeKind::TooLong` spanning the whole typed text.
   - **Recent searches.** `keep_search()` adds the grid's search to its library's last ten
     when the check is `Good` and the text is not blank, and does nothing otherwise:
-    newest first, a `RecentSearch { text, place, everywhere }`, the same text once (the
+    newest first, a `RecentSearch { text, place, everywhere }`, the text trimmed and
+    the same text once (the
     newest kept, with its place and scope). `recent_searches()` reads them on any grid of
     the library and `forget_searches()` empties them; each save is at once, and one that
     fails is `GridError::Failed`. They are `recent_searches` in `kept.json`, an entry
@@ -467,8 +481,8 @@ libraries, and the view-models that follow hang off it. The exported surface so 
   - `check(text)` is a `QueryCheck`: the `mistakes` (`Mistake`: a `TextSpan`, a
     `MistakeKind`, `unfinished`) of `hoard_query::parse`, and a `state`: `Wrong` when any
     mistake is not unfinished, else `Incomplete` when any is, else `Good`. `MistakeKind`
-    is the syntax's seven reasons and the library's, as `hoard_api::MistakeReason`, and
-    `Other` for a reason this build does not know. Syntax only: the library's mistakes
+    is the syntax's seven reasons and the library's, as `hoard_api::MistakeReason`,
+    `TooLong` (a grid's search over the server's 4096 bytes), and `Other` for a reason this build does not know. Syntax only: the library's mistakes
     come with a search, and the Rust-only `check_answer(text, mistakes)` turns those of
     an `invalid_query` (byte spans) into the same `QueryCheck`, for the view-model that
     runs searches.

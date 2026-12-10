@@ -208,7 +208,7 @@ each in its own session; how many run at once is the owner's call.
   grid: its place, the order, the children, ranges loaded with the visible ones first,
   and whether the result may have changed, over one event stream per library that the
   grids share.
-- [ ] `vm-search` (medium; after `vm-library`, `core-query-editing`): a search on a
+- [x] `vm-search` (medium; after `vm-library`, `core-query-editing`): a search on a
   grid: its query and scope (a smart collection's search combined with its saved
   query), the last good result kept while a query is not good, and a library's last
   ten searches. Split from `vm-library` (owner, 2026-12-10).

@@ -6,11 +6,11 @@
 //! screen stays until it answers. The answer installs a generation of the search's items.
 //! Each search set counts, and an answer to an older one is dropped.
 
-use hoard_api::{QueryMistake, SearchScope, Sort};
+use hoard_api::{MistakeReason, QueryMistake, SearchScope, Sort};
 use hoard_query::Span;
 
 use super::Answer;
-use super::data::{Data, List, ListKind};
+use super::data::{AfterInstall, Data, List, ListKind, Reaction, Step};
 use super::records::{GridError, GridFailure, GridOrder, GridSearch, SearchView};
 use crate::query::{self, Mistake, MistakeKind, QueryCheck, QueryState, TextUnits};
 use crate::shell::{Place, ShellCollectionKind};
@@ -26,6 +26,8 @@ pub(super) struct SearchRead {
     pub scope: SearchScope,
     /// The search is limited to the place.
     pub scoped: bool,
+    /// The order this generation's pages are read in.
+    pub sort: Sort,
 }
 
 /// Everything the first read of a search needs, taken from the data when it began.
@@ -37,7 +39,7 @@ pub(super) struct SearchJob {
     /// As in force.
     pub everywhere: bool,
     pub scoped: bool,
-    pub sort: String,
+    pub sort: Sort,
     /// The place's kind and saved query, when its read has answered.
     pub kind: Option<ShellCollectionKind>,
     pub saved: Option<String>,
@@ -56,24 +58,32 @@ pub(super) enum SearchOutcome {
 pub(super) struct Composed {
     pub q: String,
     /// Where the saved query is in `q`, in bytes.
-    saved: std::ops::Range<usize>,
+    saved: Option<std::ops::Range<usize>>,
     /// Where the typed text is; none when it is blank and only the saved query is sent.
     typed: Option<std::ops::Range<usize>>,
 }
 
-/// `(saved) (typed)`. A blank `typed` adds nothing: `saved` alone.
+/// `(saved) (typed)`. A blank `typed` adds nothing: `saved` alone; a blank `saved` adds
+/// nothing either: `typed` alone.
 pub(super) fn compose(saved: &str, typed: &str) -> Composed {
     if typed.trim().is_empty() {
         return Composed {
             q: saved.to_owned(),
-            saved: 0..saved.len(),
+            saved: Some(0..saved.len()),
             typed: None,
+        };
+    }
+    if saved.trim().is_empty() {
+        return Composed {
+            q: typed.to_owned(),
+            saved: None,
+            typed: Some(0..typed.len()),
         };
     }
     let start = saved.len() + 4;
     Composed {
         q: format!("({saved}) ({typed})"),
-        saved: 1..1 + saved.len(),
+        saved: Some(1..1 + saved.len()),
         typed: Some(start..start + typed.len()),
     }
 }
@@ -97,7 +107,11 @@ pub(super) fn map_back(composed: &Composed, mistakes: &[QueryMistake]) -> Mapped
     let within = |range: &std::ops::Range<usize>, m: &QueryMistake| {
         m.start as usize >= range.start && m.end as usize <= range.end
     };
-    if mistakes.iter().any(|m| within(&composed.saved, m)) {
+    // Nesting too deep is the two parts' together: the wrapping adds two levels.
+    let own = |m: &&QueryMistake| m.reason != MistakeReason::TooDeep;
+    if let Some(saved) = &composed.saved
+        && mistakes.iter().filter(own).any(|m| within(saved, m))
+    {
         return Mapped::Saved;
     }
     let length = (typed.end - typed.start) as u32;
@@ -108,7 +122,10 @@ pub(super) fn map_back(composed: &Composed, mistakes: &[QueryMistake]) -> Mapped
                 let (start, end) = (m.start as usize, m.end as usize);
                 // The closing parenthesis after the typed text belongs to it: a quote
                 // left open runs through it.
-                let inside = start >= typed.start && start <= typed.end && end <= typed.end + 1;
+                let inside = m.reason != MistakeReason::TooDeep
+                    && start >= typed.start
+                    && start <= typed.end
+                    && end <= typed.end + 1;
                 let (start, end) = if inside {
                     (
                         (start - typed.start) as u32,
@@ -199,12 +216,16 @@ impl Data {
         self.search_seq += 1;
         self.state.search = None;
         self.search_order = None;
+        self.good_seq = None;
+        self.installed_seq = None;
+        self.search_out = false;
+        self.after_install = AfterInstall::default();
         if self.failure_is_search {
             self.failure = None;
             self.failure_is_search = false;
         }
         if self.reading.take().is_some() {
-            self.begin_generation(false);
+            self.begin_generation_keeping_place(false);
             self.children = List::default();
             self.items = List::default();
             self.apply_mode();
@@ -228,10 +249,65 @@ impl Data {
         }
     }
 
+    /// Begins a generation of the search's results or of the place again, without
+    /// reading what the place and the fields already told.
+    fn begin_generation_keeping_place(&mut self, keep_tiles: bool) {
+        let (info, fields) = (self.info, self.fields);
+        self.begin_generation(keep_tiles);
+        if info == Step::Done {
+            self.info = Step::Done;
+        }
+        if fields == Step::Done {
+            self.fields = Step::Done;
+        }
+    }
+
+    /// Keeps what a search had to read of the place: a collection's kind and, for a
+    /// smart one, its saved query.
+    pub(super) fn learn_collection(&mut self, kind: ShellCollectionKind, saved: Option<String>) {
+        self.state.collection_kind = Some(kind);
+        self.saved_query = saved;
+        if kind == ShellCollectionKind::Smart {
+            self.has_children = false;
+            self.children = List::default();
+        }
+    }
+
+    /// A notice that touched the places `places` while a search's first read is out:
+    /// what the generation it installs is to do about it.
+    pub(super) fn note_during_search(
+        &mut self,
+        places: &[hoard_api::Place],
+        device: Option<i64>,
+        mine: i64,
+    ) {
+        if !self.search_out {
+            return;
+        }
+        match super::data::react(Place::All, places, device, mine, false) {
+            Reaction::ReloadNow => self.after_install.reload = true,
+            Reaction::MayHaveChanged => self.after_install.changed = true,
+            _ => {}
+        }
+    }
+
+    /// Reads again what a reload reads: the search whose first read failed or has not
+    /// answered, which is returned to be read, else the generation on screen.
+    pub(super) fn reload(&mut self) -> Option<SearchJob> {
+        if self.good_seq.is_some() && self.good_seq != self.installed_seq {
+            self.state.may_have_changed = false;
+            return self.begin_search_read();
+        }
+        self.begin_generation(true);
+        None
+    }
+
     /// Counts a new first read of the search set, which drops any older one that is out.
     /// `None` where the text is not good and nothing is to be read.
     pub(super) fn begin_search_read(&mut self) -> Option<SearchJob> {
         self.search_seq += 1;
+        self.good_seq = None;
+        self.search_out = false;
         if self.failure_is_search {
             self.failure = None;
             self.failure_is_search = false;
@@ -240,13 +316,16 @@ impl Data {
         if view.check.state != QueryState::Good {
             return None;
         }
+        let sort = self.search_order.clone()?;
+        self.good_seq = Some(self.search_seq);
+        self.search_out = true;
         Some(SearchJob {
             seq: self.search_seq,
             place: self.place(),
             text: view.text.clone(),
             everywhere: view.everywhere,
             scoped: self.state.scoped_search && !view.everywhere,
-            sort: self.search_order.as_ref()?.to_string(),
+            sort,
             kind: self.state.collection_kind,
             saved: self.saved_query.clone(),
         })
@@ -259,20 +338,32 @@ impl Data {
         }
         match outcome {
             SearchOutcome::Found(read, answer) => {
+                self.search_out = false;
+                self.installed_seq = Some(seq);
                 self.reading = Some(read);
-                self.begin_generation(false);
+                self.begin_generation_keeping_place(false);
                 self.children = List::default();
                 self.items = List::default();
                 self.apply_mode();
                 let generation = self.generation;
                 self.answered(generation, ListKind::Items, 0, Ok(answer));
+                // What touched the search while its first read was out.
+                let after = std::mem::take(&mut self.after_install);
+                if after.reload {
+                    self.begin_generation(true);
+                } else if after.changed {
+                    self.state.may_have_changed = true;
+                }
             }
             SearchOutcome::Check(check) => {
+                self.search_out = false;
+                self.good_seq = None;
                 if let Some(view) = self.state.search.as_mut() {
                     view.check = check;
                 }
             }
             SearchOutcome::Failed(reason) => {
+                self.search_out = false;
                 self.failure = Some(reason);
                 self.failure_is_search = true;
             }

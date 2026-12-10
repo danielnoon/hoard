@@ -147,12 +147,7 @@ impl Inner {
                             data.state.name = Some(info.name);
                             data.state.path = info.path;
                             if let Some(kind) = info.kind {
-                                data.state.collection_kind = Some(kind);
-                                data.saved_query = info.saved_query;
-                                if kind == ShellCollectionKind::Smart {
-                                    data.has_children = false;
-                                    data.children = Default::default();
-                                }
+                                data.learn_collection(kind, info.saved_query);
                             }
                         }
                         Err(error) => data.failure = Some(error.into()),
@@ -358,6 +353,10 @@ impl Inner {
     /// is on screen stays until it answers. Nothing is read where its text is not good.
     fn start_search(self: &Arc<Self>) {
         let job = self.mutate(Data::begin_search_read);
+        self.spawn_search(job);
+    }
+
+    fn spawn_search(self: &Arc<Self>, job: Option<SearchJob>) {
         if let Some(job) = job {
             let inner = self.clone();
             self.core
@@ -367,15 +366,34 @@ impl Inner {
 
     async fn run_search(self: Arc<Self>, job: SearchJob) {
         let seq = job.seq;
-        let outcome = self.search_first(job).await;
+        let (outcome, learned) = self.search_first(job).await;
         if self.stopped.load(Ordering::SeqCst) {
             return;
         }
-        self.mutate(|data| data.search_answered(seq, outcome));
+        self.mutate(|data| {
+            if let Some((kind, saved)) = learned {
+                data.learn_collection(kind, saved);
+            }
+            data.search_answered(seq, outcome);
+        });
     }
 
     /// The first page of a search, with the query and scope it is read with.
-    async fn search_first(&self, job: SearchJob) -> SearchOutcome {
+    async fn search_first(
+        &self,
+        job: SearchJob,
+    ) -> (SearchOutcome, Option<(ShellCollectionKind, Option<String>)>) {
+        let mut learned = None;
+        let outcome = self.search_page(job, &mut learned).await;
+        (outcome, learned)
+    }
+
+    /// As [`Inner::search_first`]; `learned` is what had to be read of the place.
+    async fn search_page(
+        &self,
+        job: SearchJob,
+        learned: &mut Option<(ShellCollectionKind, Option<String>)>,
+    ) -> SearchOutcome {
         let SearchJob {
             place,
             text,
@@ -394,7 +412,11 @@ impl Inner {
                 let (kind, saved) = match kind {
                     Some(kind) => (kind, saved),
                     None => match self.client.collection(CollectionId(id)).await {
-                        Ok(collection) => (collection.kind.into(), collection.query),
+                        Ok(collection) => {
+                            let kind: ShellCollectionKind = collection.kind.into();
+                            *learned = Some((kind, collection.query.clone()));
+                            (kind, collection.query)
+                        }
                         Err(error) => return SearchOutcome::Failed(error.into()),
                     },
                 };
@@ -419,14 +441,22 @@ impl Inner {
             q: q.clone(),
             scope,
             utc_offset: self.utc_offset.clamp(-1080, 1080),
-            sort: Some(sort),
+            sort: Some(sort.to_string()),
             offset: 0,
             limit: PAGE as u32,
             until: None,
         };
         match self.client.search(query).await {
             Ok(range) => match items_answer(range, &self.client) {
-                Ok(answer) => SearchOutcome::Found(SearchRead { q, scope, scoped }, answer),
+                Ok(answer) => SearchOutcome::Found(
+                    SearchRead {
+                        q,
+                        scope,
+                        scoped,
+                        sort,
+                    },
+                    answer,
+                ),
                 Err(error) => SearchOutcome::Failed(error.into()),
             },
             Err(error) => {
@@ -463,6 +493,7 @@ impl Inner {
     /// What a notice of changed items asks, done.
     fn items_changed(self: &Arc<Self>, items: &[ItemId], places: &[ApiPlace], device: Option<i64>) {
         self.mutate(|data| {
+            data.note_during_search(places, device, self.device);
             let holding = data.pages_holding(items);
             // A search is touched by what touches All.
             let place = if data.reading.is_some() {
@@ -748,17 +779,10 @@ impl GridModel {
     /// Reads the place or the search, the fields and the shown tiles again, and clears
     /// `may_have_changed`. What is on screen stays until its new tile answers.
     pub fn reload(&self) {
-        let rerun = self.inner.mutate(|data| {
-            // A search whose first read failed has no results of its own to read again.
-            let rerun = data.reading.is_none() && data.state.search.is_some();
-            if !rerun {
-                data.begin_generation(true);
-            }
-            rerun
-        });
-        if rerun {
-            self.inner.start_search();
-        }
+        // A search whose first read failed or is out has no results of its own to read
+        // again: its first read is made again.
+        let job = self.inner.mutate(Data::reload);
+        self.inner.spawn_search(job);
     }
 
     /// Shows the items a query matches in place of the place's own, or with `None` the

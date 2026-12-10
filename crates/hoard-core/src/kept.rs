@@ -43,8 +43,9 @@ struct StoredSearch {
 /// Puts `search` first in `list`, with no other of the same text and at most
 /// [`MOST_RECENT`] in all.
 fn add_recent(list: &mut Vec<StoredSearch>, search: StoredSearch) {
-    list.retain(|kept| kept.text != search.text);
-    list.insert(0, search);
+    let text = search.text.trim().to_owned();
+    list.retain(|kept| kept.text.trim() != text);
+    list.insert(0, StoredSearch { text, ..search });
     list.truncate(MOST_RECENT);
 }
 
@@ -418,6 +419,23 @@ mod tests {
                 .is_empty()
         );
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_text_is_kept_and_compared_trimmed() {
+        let mut list = Vec::new();
+        for text in ["red", " red ", "blue"] {
+            add_recent(
+                &mut list,
+                StoredSearch {
+                    text: text.into(),
+                    place: "all".into(),
+                    everywhere: true,
+                },
+            );
+        }
+        let texts: Vec<_> = list.iter().map(|s| s.text.as_str()).collect();
+        assert_eq!(texts, ["blue", "red"]);
     }
 
     #[test]

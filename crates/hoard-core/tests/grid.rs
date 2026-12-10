@@ -1350,3 +1350,75 @@ async fn another_librarys_recent_searches_are_its_own() {
     assert_eq!(first.recent_searches()[0].text, "title:red");
     other.stop().await;
 }
+
+#[tokio::test]
+async fn a_smart_collection_with_no_saved_query_searches_the_typed_text_alone() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let red = titled(&harness, "red").await;
+    titled(&harness, "blue").await;
+    let smart = owner
+        .make_collection(NewCollection {
+            name: "Everything".into(),
+            parent: None,
+            smart: Some(SmartQuery {
+                query: String::new(),
+                sort: None,
+            }),
+        })
+        .await
+        .unwrap()
+        .id
+        .0;
+    let desktop = desktop(&harness).await;
+    let grid = desktop
+        .core
+        .grid(Place::Collection { id: smart }, 0, TextUnits::Utf8)
+        .unwrap();
+    ready(&grid).await;
+    grid.set_search(search("title:red", false)).unwrap();
+    shows(&grid, &[red]).await;
+    grid.set_search(search("title:red nokey:x", false)).unwrap();
+    let state = until(&grid, "a wrong query", |s| {
+        s.search
+            .as_ref()
+            .is_some_and(|v| v.check.state == QueryState::Wrong)
+    })
+    .await;
+    let span = state.search.unwrap().check.mistakes[0].span;
+    assert_eq!((span.start, span.end), (10, 17));
+}
+
+#[tokio::test]
+async fn a_search_over_a_place_already_read_costs_one_request_and_is_empty_at_once() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let item = titled(&harness, "red").await;
+    let hands = make(&owner, "Hands", None).await;
+    add_to(&owner, hands, vec![item]).await;
+    let desktop = desktop(&harness).await;
+    let grid = desktop
+        .core
+        .grid(Place::Collection { id: hands }, 0, TextUnits::Utf8)
+        .unwrap();
+    ready(&grid).await;
+    grid.show(0, 4);
+    loaded(&grid, 0, 1).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let before = desktop.urls.lock().unwrap().len();
+    grid.set_search(search("title:none", false)).unwrap();
+    let state = until(&grid, "no matches", |s| {
+        matches!(
+            s.status,
+            GridStatus::Empty {
+                kind: EmptyKind::NoMatches { .. }
+            }
+        )
+    })
+    .await;
+    assert_eq!(state.item_count, Some(0));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let urls = desktop.urls.lock().unwrap()[before..].to_vec();
+    assert_eq!(urls.len(), 1, "{urls:?}");
+    assert!(urls[0].starts_with("GET /api/search"), "{urls:?}");
+}

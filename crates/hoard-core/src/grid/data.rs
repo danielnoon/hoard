@@ -118,6 +118,23 @@ pub(super) struct Data {
     pub saved_query: Option<String>,
     /// `failure` is a search's: a new search or a leaving of it clears it.
     pub failure_is_search: bool,
+    /// The search whose first read was last started, while its text is good.
+    pub good_seq: Option<u64>,
+    /// The search whose results are installed.
+    pub installed_seq: Option<u64>,
+    /// A search's first read is out.
+    pub search_out: bool,
+    /// What notices that came while it was out ask of the generation it installs.
+    pub after_install: AfterInstall,
+}
+
+/// What the notices that touched a search while its first read was out ask for.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(super) struct AfterInstall {
+    /// This device's: read the installed search again once.
+    pub reload: bool,
+    /// Another's: the installed search may have changed.
+    pub changed: bool,
 }
 
 impl Data {
@@ -172,6 +189,10 @@ impl Data {
             search_order: None,
             saved_query: None,
             failure_is_search: false,
+            good_seq: None,
+            installed_seq: None,
+            search_out: false,
+            after_install: AfterInstall::default(),
         };
         data.derive();
         data
@@ -227,10 +248,11 @@ impl Data {
         self.state.may_have_changed = false;
     }
 
-    /// The order the reads ask for: the search's while the grid shows one.
+    /// The order the reads ask for: that of the search installed while the grid shows
+    /// one, whatever order a newer search was set to start in.
     pub(super) fn read_sort(&self) -> Option<Sort> {
-        if self.reading.is_some() {
-            self.search_order.clone()
+        if let Some(read) = &self.reading {
+            Some(read.sort.clone())
         } else {
             self.requested.clone()
         }

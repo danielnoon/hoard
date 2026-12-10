@@ -94,6 +94,9 @@ An `AdwSidebar` ([library](mockups/gnome/library.png)).
   flat button, `list-add-symbolic`, tooltip "New Collection" (9), absent for a role that
   cannot make one. The section and its heading stay when there are no collections, so
   the plus is always reachable.
+  *As built (`gnome-window`):* `AdwSidebar` draws no heading for a section with no
+  items, so in a library with no collections "Collections" is not shown. The plus
+  (`gnome-new-collection`) will need a placeholder or a row of its own to stay reachable.
 - The sidebar scrolls as a whole when the collections outgrow it. A name too long for
   its row is cut with an ellipsis and shown whole in a tooltip.
 - A row is chosen with a click, or with the arrow keys and Enter. The row of the

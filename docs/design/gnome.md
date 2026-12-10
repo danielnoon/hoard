@@ -186,7 +186,9 @@ the GLib main loop over channels. Core futures are never spawned on the GLib con
 The app's own settings are a GLib key file, `hoard/settings.ini` in GLib's user config
 directory (inside the Flatpak `~/.var/app/dev.beaw.Hoard/config/hoard/settings.ini`),
 not GSettings: no schema to install or compile, and the same file under cargo, in tests
-and in the Flatpak (owner's choice, 2026-12-10, with `gnome-window`). It is read once at
+and in the Flatpak (owner's choice, 2026-12-10, with `gnome-window`). The window's size is written when the app quits (Ctrl+Q, the close button, Ctrl+W);
+a width or height under the window's minimum (360 × 294) in the file is taken as the
+default. It is read once at
 start; a file that cannot be read or parsed gives the defaults. It is written whole at
 each change, to a temporary file renamed over the old one. What the core keeps per
 library (`kept.json`, [core.md](core.md)) is the core's, not here.

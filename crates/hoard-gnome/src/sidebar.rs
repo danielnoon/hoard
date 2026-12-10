@@ -313,10 +313,7 @@ mod tests {
         assert_eq!(keep(&Place::Inbox, &rows), Place::Inbox);
         assert_eq!(keep(&Place::Tags, &rows), Place::Tags);
         // A collection stays by its id, under the name it has now.
-        assert_eq!(
-            keep(&named(7, "Trips"), &rows),
-            named(7, "Trips 2026")
-        );
+        assert_eq!(keep(&named(7, "Trips"), &rows), named(7, "Trips 2026"));
     }
 
     #[test]

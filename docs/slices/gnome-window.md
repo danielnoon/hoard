@@ -196,8 +196,57 @@ Owner's choices, 2026-12-10:
 
 ## State
 
-Approved by the owner, 2026-12-10.
+Approved by the owner, 2026-12-10. Built by the implementer, 2026-12-10, steps 1 to 9.
+
+**Built:** `build.rs`, `resources/` (two icons, README, gresource XML), `settings.rs`,
+`sidebar.rs`, `dialogs.rs`, the new `window.rs` frame, the shell watch, menu, actions and
+size-keeping in `application.rs`, strings in the catalog (regenerated), docs.
+`cargo xtask check` passed.
+
+**Shown under Broadway (1024 px screen):**
+
+- Fresh settings: window opens (clamped to Broadway's 1024 width; `settings.ini` then
+  read `width=1024`); sidebar header "Hoard" with the menu button; All (chosen), Inbox,
+  Tags with their icons drawn (tag and inbox from the resource); content title "All";
+  choosing Tags retitles it. F10 opens the menu with Keyboard Shortcuts and About Hoard.
+- Keyboard Shortcuts opened from the menu: F10, F9, Ctrl+?, Ctrl+W, Ctrl+Q under
+  "General". About opened: icon (placeholder, no app icon installed), "Hoard", "0.0.0",
+  Website, Report an Issue, Troubleshooting, Legal.
+- Library with two collections (regular, long name; smart) and one Inbox item: both
+  rows with icons, long name ellipsized with the whole name in its tooltip, Inbox count
+  1; an item committed while the app ran raised it to 2 with the chosen collection kept.
+- `width=600`: sidebar hidden, sidebar button shown; F9 slid the sidebar over; Escape put
+  it away; the button showed it; choosing Inbox put it away and retitled. Over 700 sp
+  (1000 wide) the button was absent.
+- After Ctrl+Q the file held the size; opened with `width=1000` the window took it.
+  Maximised, then Ctrl+W: `maximized=true` written, no `.tmp` left.
+- With another server holding the library: "The Library Could Not Start" showed in the
+  content with the sidebar beside it.
+
+**Not shown:** Ctrl+? opening the dialog by key under Broadway (the synthesised key did
+not arrive; the menu item opened it); a resize by dragging (Broadway's size is clamped);
+F9 doing nothing over 700 sp (the action is disabled there; not seen); the starting
+page and the stopped page beside the sidebar (only could-not-start); that a maximised
+start restores maximised (the file was written; the second start was not made); the
+Troubleshooting page's text (page opened mid-transition); the Flatpak build and the
+owner's desktop.
+
+**Departures and findings:**
+
+- `adw::Sidebar` does not draw the heading of a section with no items, so a new library
+  shows no "Collections" heading (the acceptance line says it should). Closest the plan
+  allows: left as it is, noted in gnome-screens.md; `gnome-new-collection` needs a
+  placeholder or its own row to keep the plus reachable.
+- `futures-util` (no default features) added to `hoard-gnome` for `StreamExt::next`;
+  `futures-channel` alone has no async receive. Needs the owner's yes; row added to
+  dependencies.md.
+- `Rows` has `collections_known`, so a chosen collection is kept while the shell's
+  collections are unread (`None`), rather than falling to All on every reconnect.
+- The About licence is `gtk::License::Custom` with a catalog line, not MIT with an
+  Apache legal section.
+- A place change forced by a vanished collection also puts the overlaid sidebar away.
 
 ## Next step
 
-The implementer builds steps 1 to 9.
+The orchestrator checks and reviews the slice, then closes it. The owner checks the
+Flatpak build and the window on the desktop.

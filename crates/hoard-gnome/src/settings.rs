@@ -88,7 +88,8 @@ mod tests {
 
     /// An empty directory for the test `name`.
     fn dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("hoard-settings-{name}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("hoard-settings-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

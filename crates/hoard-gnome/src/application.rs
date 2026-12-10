@@ -16,8 +16,8 @@ use gtk::{gio, glib};
 use hoard_core::api::ApiClient;
 use hoard_core::http::ReqwestHttpClient;
 use hoard_core::libraries::HoardCore;
-use hoard_core::runtime::Core;
 use hoard_core::listener::ListenerError;
+use hoard_core::runtime::Core;
 use hoard_core::secrets::MemorySecretStore;
 use hoard_core::shell::{ShellListener, ShellState};
 

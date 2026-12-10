@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Android 17 blocks local addresses until the person allows this (decision 0013). -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+
     <!-- The launcher icon is a placeholder until the app's own (issue #46). -->
     <application
         android:name=".HoardApplication"

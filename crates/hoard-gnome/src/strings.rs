@@ -354,6 +354,28 @@ pub fn no_answer_body(host: &str, port: u64) -> String {
     )
 }
 
+/// Android pairing page's title: Android has not allowed the app to reach the local network
+pub fn local_network_title() -> &'static str {
+    "Hoard Can’t Reach Your Network"
+}
+
+/// Android pairing page's body: the library's name, or its address as the person reads it when the name is not known yet
+pub fn local_network_body(library: &str) -> String {
+    format!(
+        "{library} is on the local network, and Android lets Hoard reach it only with your permission"
+    )
+}
+
+/// Android local-network page's filled button: shows Android's permission prompt again
+pub fn allow() -> &'static str {
+    "Allow"
+}
+
+/// Android local-network page's filled button once Android no longer shows the prompt: opens the app's page in settings
+pub fn open_settings() -> &'static str {
+    "Open Settings"
+}
+
 /// Android pairing page's title: the library is newer than the app
 pub fn update_app_title() -> &'static str {
     "Update Hoard to Pair"

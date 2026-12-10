@@ -1,6 +1,10 @@
 package dev.beaw.hoard.ui
 
+import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
@@ -17,6 +21,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,13 +30,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import dev.beaw.hoard.HoardApplication
 import dev.beaw.hoard.R
+import dev.beaw.hoard.net.ACCESS_LOCAL_NETWORK
+import dev.beaw.hoard.net.holdsLocalNetwork
 import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.flows.libraries
 import dev.beaw.hoard.ui.pairing.ConfirmPairingScreen
@@ -56,9 +67,11 @@ import dev.beaw.hoard.ui.pairing.pairingOver
  */
 @Composable
 fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
+    val context = LocalContext.current
+    val asker = (context.applicationContext as HoardApplication).localNetworkAsker
+    val ask = asker::ask
     val start = remember { if (core.state().libraries.isEmpty()) FirstPairing else Library }
     val backStack = rememberNavBackStack(start)
-    val context = LocalContext.current
     val hasCamera = remember {
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
     }
@@ -93,7 +106,7 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
                     )
                 }
                 entry<PairWithLink> {
-                    val model = viewModel { PairWithLinkViewModel(pairingOver(core)) }
+                    val model = viewModel { PairWithLinkViewModel(pairingOver(core, context)) }
                     model.outcome?.let { (text, looked) ->
                         LaunchedEffect(looked) {
                             backStack.showLook(text, looked, PairingOrigin.Link, replace = false)
@@ -102,12 +115,12 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
                     }
                     PairWithLinkScreen(
                         looking = model.working,
-                        onContinue = model::look,
+                        onContinue = { model.look(it, ask) },
                         onBack = { backStack.removeLastOrNull() },
                     )
                 }
                 entry<ConfirmPairing> { key ->
-                    val model = viewModel { ConfirmPairingViewModel(pairingOver(core)) }
+                    val model = viewModel { ConfirmPairingViewModel(pairingOver(core, context)) }
                     model.outcome?.let { paired ->
                         LaunchedEffect(paired) {
                             backStack.afterPairing(paired, key.link, key.look, key.origin, model.attempted)
@@ -121,12 +134,12 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
                         nameRefused = model.nameRefused || (key.refusedName != null && !model.refusedCleared),
                         initialName = key.refusedName ?: Build.MODEL,
                         onNameEdited = { model.nameRefused = false; model.refusedCleared = true },
-                        onPair = { model.pair(key.link, key.look, it) },
+                        onPair = { model.pair(key.link, key.look, it, ask) },
                         onBack = { backStack.removeLastOrNull() },
                     )
                 }
                 entry<PairingProblem> { key ->
-                    val model = viewModel { PairingProblemViewModel(pairingOver(core)) }
+                    val model = viewModel { PairingProblemViewModel(pairingOver(core, context)) }
                     model.outcome?.let { result ->
                         LaunchedEffect(result) {
                             when (result) {
@@ -139,13 +152,38 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
                         }
                     }
                     val leave = { backStack.leavePairing(key.origin) }
+                    val again = { model.again(key.link, key.deviceName, key.look, ask) }
+                    // After a second refusal Android shows no prompt; then Allow is the
+                    // app's page in settings, and returning with the permission carries on.
+                    var settings by remember(key) { mutableStateOf(false) }
+                    if (key.problem is Problem.LocalNetwork) {
+                        val activity = context as Activity
+                        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                            if (holdsLocalNetwork(context)) {
+                                again()
+                            } else {
+                                settings = !activity.shouldShowRequestPermissionRationale(ACCESS_LOCAL_NETWORK)
+                            }
+                        }
+                    }
                     PairingProblemScreen(
                         problem = key.problem,
                         origin = key.origin,
                         retrying = model.working,
                         blockBack = model.working && key.deviceName != null,
-                        onTryAgain = if (key.problem is Problem.NoAnswer || key.problem is Problem.Failed) {
-                            { model.again(key.link, key.deviceName, key.look) }
+                        openSettings = settings,
+                        onTryAgain = if (key.problem is Problem.LocalNetwork) {
+                            {
+                                if (settings) {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
+                                    )
+                                } else {
+                                    again()
+                                }
+                            }
+                        } else if (key.problem is Problem.NoAnswer || key.problem is Problem.Failed) {
+                            again
                         } else {
                             null
                         },

@@ -333,6 +333,26 @@ note = "Android pairing page's body: nothing answered, with the address the pers
 args = { host = "text", port = "number" }
 text = "Nothing answered at {host}, port {port}. Check that the library is running and shared, and that this device is on its network."
 
+[local_network_title]
+note = "Android pairing page's title: Android has not allowed the app to reach the local network"
+text = "Hoard can’t reach your network"
+label = true
+
+[local_network_body]
+note = "Android pairing page's body: the library's name, or its address as the person reads it when the name is not known yet"
+args = { library = "text" }
+text = "{library} is on the local network, and Android lets Hoard reach it only with your permission"
+
+[allow]
+note = "Android local-network page's filled button: shows Android's permission prompt again"
+text = "Allow"
+label = true
+
+[open_settings]
+note = "Android local-network page's filled button once Android no longer shows the prompt: opens the app's page in settings"
+text = "Open settings"
+label = true
+
 [update_app_title]
 note = "Android pairing page's title: the library is newer than the app"
 text = "Update Hoard to pair"

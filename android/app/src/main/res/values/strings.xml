@@ -143,6 +143,14 @@
     <string name="no_answer_title">No answer from the library</string>
     <!-- Android pairing page's body: nothing answered, with the address the person can check -->
     <string name="no_answer_body">Nothing answered at %1$s, port %2$d. Check that the library is running and shared, and that this device is on its network.</string>
+    <!-- Android pairing page's title: Android has not allowed the app to reach the local network -->
+    <string name="local_network_title">Hoard can’t reach your network</string>
+    <!-- Android pairing page's body: the library's name, or its address as the person reads it when the name is not known yet -->
+    <string name="local_network_body">%1$s is on the local network, and Android lets Hoard reach it only with your permission</string>
+    <!-- Android local-network page's filled button: shows Android's permission prompt again -->
+    <string name="allow">Allow</string>
+    <!-- Android local-network page's filled button once Android no longer shows the prompt: opens the app's page in settings -->
+    <string name="open_settings">Open settings</string>
     <!-- Android pairing page's title: the library is newer than the app -->
     <string name="update_app_title">Update Hoard to pair</string>
     <!-- Android pairing page's body: the library, by its name or else its address, is newer than the app -->

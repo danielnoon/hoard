@@ -17,6 +17,9 @@ class HoardApplication : Application() {
     /** The app's OkHttp client, kept here so the image loader and player can share its pool. */
     val okHttp: OkHttpClient by lazy { OkHttpClient() }
 
+    /** Asks for the local-network permission on behalf of whichever activity is showing. */
+    val localNetworkAsker = dev.beaw.hoard.net.LocalNetworkAsker()
+
     val core: HoardCore by lazy {
         HoardCore(
             OkHttpHttpClient(okHttp),

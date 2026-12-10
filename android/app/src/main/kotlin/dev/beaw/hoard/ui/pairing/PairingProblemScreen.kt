@@ -40,6 +40,7 @@ fun PairingProblemScreen(
     problem: Problem,
     origin: PairingOrigin,
     retrying: Boolean,
+    openSettings: Boolean,
     blockBack: Boolean,
     onTryAgain: (() -> Unit)?,
     onElsewhere: () -> Unit,
@@ -51,6 +52,7 @@ fun PairingProblemScreen(
     val body: String
     // A page whose only button is no way forward has it as a text button.
     var elsewhereFilled = false
+    @StringRes var tryAgain = R.string.try_again
     when (problem) {
         Problem.Used -> {
             icon = R.drawable.warning; elsewhereFilled = true
@@ -72,6 +74,16 @@ fun PairingProblemScreen(
             icon = R.drawable.cloud_off
             title = stringResource(R.string.no_answer_title)
             body = stringResource(R.string.no_answer_body, where.host, where.port)
+        }
+        is Problem.LocalNetwork -> {
+            val where = addressInWords(problem.address)
+            icon = R.drawable.cloud_off
+            title = stringResource(R.string.local_network_title)
+            body = stringResource(
+                R.string.local_network_body,
+                problem.library ?: stringResource(R.string.library_address, where.host, where.port),
+            )
+            tryAgain = if (openSettings) R.string.open_settings else R.string.allow
         }
         is Problem.UpdateApp -> {
             icon = R.drawable.update
@@ -115,7 +127,7 @@ fun PairingProblemScreen(
                         if (retrying) {
                             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                         } else {
-                            Text(stringResource(R.string.try_again))
+                            Text(stringResource(tryAgain))
                         }
                     }
                     TextButton(onClick = onElsewhere, enabled = !retrying) { Text(stringResource(elsewhere)) }

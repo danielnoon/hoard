@@ -50,6 +50,8 @@ sealed interface Problem {
     @Serializable data object Expired : Problem
     @Serializable data object NotHoards : Problem
     @Serializable data class NoAnswer(val address: String) : Problem
+    /** The library is at a local address and Android has not been given the permission. */
+    @Serializable data class LocalNetwork(val library: String?, val address: String) : Problem
     @Serializable data class UpdateApp(val library: String) : Problem
     @Serializable data class UpdateServer(val library: String) : Problem
     @Serializable data class NameTaken(val library: String, val userName: String) : Problem
@@ -104,6 +106,27 @@ fun problemFor(error: PairingException, address: String, look: LookedCode?): Pro
     }
 }
 
+/** The pairing flow asks for the local-network permission before a request that needs it. */
+fun mustAskFirst(local: Boolean, holds: Boolean): Boolean = local && !holds
+
+/** A no-answer at a local address without the permission is the permission's page. */
+fun problemAfterFailure(problem: Problem, local: Boolean, holds: Boolean, library: String?): Problem =
+    if (problem is Problem.NoAnswer && local && !holds) Problem.LocalNetwork(library, problem.address) else problem
+
+/** The two checks the decision needs, passed in so host tests need no Android. */
+class LocalNetworkGate(
+    private val isLocal: suspend (String) -> Boolean = { false },
+    private val holds: () -> Boolean = { true },
+) {
+    suspend fun mustAsk(address: String): Boolean = !holds() && mustAskFirst(isLocal(address), holds = false)
+
+    suspend fun refine(problem: Problem, address: String, library: String?): Problem {
+        if (problem !is Problem.NoAnswer) return problem
+        val holds = holds()
+        return problemAfterFailure(problem, local = !holds && isLocal(address), holds = holds, library = library)
+    }
+}
+
 fun CodeLook.toLooked(): LookedCode? = LookedCode(
     libraryName = libraryName,
     address = address,
@@ -135,18 +158,26 @@ sealed interface Paired {
 }
 
 /** The look and pair calls over the core. [log] gets the detail of a failure with no page of its own. */
-class Pairing(private val core: HoardCore, private val log: (String) -> Unit = {}) {
+class Pairing(
+    private val core: HoardCore,
+    private val log: (String) -> Unit = {},
+    private val gate: LocalNetworkGate = LocalNetworkGate(),
+) {
 
-    /** Looks at the code in [link]; uses nothing up. */
-    suspend fun look(link: String): Looked {
+    /**
+     * Looks at the code in [link]; uses nothing up. At a local address without the
+     * permission, [ask] runs first; false is a refusal.
+     */
+    suspend fun look(link: String, ask: suspend () -> Boolean = { true }): Looked {
         val address = dev.beaw.hoard.core.pairingLinkAddress(link) ?: link
         return try {
+            if (gate.mustAsk(address) && !ask()) return Looked.Failed(Problem.LocalNetwork(null, address))
             val look = core.look(link)
             val code = look.toLooked()
                 ?: return Looked.Failed(Problem.UpdateApp(look.libraryName))
             Looked.Code(code)
         } catch (e: PairingException) {
-            Looked.Failed(problemFor(e, address, null).also { note(e, it) })
+            Looked.Failed(gate.refine(problemFor(e, address, null), address, null).also { note(e, it) })
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             log("looking at a code failed: $e")
@@ -155,15 +186,23 @@ class Pairing(private val core: HoardCore, private val log: (String) -> Unit = {
     }
 
     /** Pairs with the code in [link] under [deviceName]. [look] is what it said, if known. */
-    suspend fun pair(link: String, look: LookedCode?, deviceName: String): Paired {
+    suspend fun pair(
+        link: String,
+        look: LookedCode?,
+        deviceName: String,
+        ask: suspend () -> Boolean = { true },
+    ): Paired {
         val address = look?.address ?: dev.beaw.hoard.core.pairingLinkAddress(link) ?: link
         return try {
+            if (gate.mustAsk(address) && !ask()) {
+                return Paired.Failed(Problem.LocalNetwork(look?.libraryName, address))
+            }
             core.pair(link, deviceName)
             Paired.Done
         } catch (e: PairingException.InvalidDeviceName) {
             if (look != null) Paired.NameRefused else Paired.Failed(Problem.Failed)
         } catch (e: PairingException) {
-            Paired.Failed(problemFor(e, address, look).also { note(e, it) })
+            Paired.Failed(gate.refine(problemFor(e, address, look), address, look?.libraryName).also { note(e, it) })
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             log("pairing failed: $e")

@@ -5,10 +5,12 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.beaw.hoard.HoardApplication
+import dev.beaw.hoard.net.ACCESS_LOCAL_NETWORK
 import dev.beaw.hoard.ui.pairing.LinkViewModel
 import dev.beaw.hoard.ui.pairing.pairingOver
 import dev.beaw.hoard.ui.theme.HoardTheme
@@ -21,19 +23,30 @@ import dev.beaw.hoard.ui.theme.HoardTheme
 class MainActivity : ComponentActivity() {
     private val link: LinkViewModel by viewModels {
         viewModelFactory {
-            initializer { LinkViewModel(pairingOver((application as HoardApplication).core)) }
+            initializer { LinkViewModel(pairingOver((application as HoardApplication).core, applicationContext)) }
         }
     }
+
+    private val asker get() = (application as HoardApplication).localNetworkAsker
+
+    private val permission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission(), { asker.onResult(it) })
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        asker.attach { permission.launch(ACCESS_LOCAL_NETWORK) }
         val core = (application as HoardApplication).core
         // A restored activity was handed its link already.
         if (savedInstanceState == null) open(intent)
         setContent {
             HoardTheme { HoardNavigation(core, link) }
         }
+    }
+
+    override fun onDestroy() {
+        asker.detach()
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -45,6 +58,6 @@ class MainActivity : ComponentActivity() {
     private fun open(intent: Intent) {
         // A relaunch from Recents carries the link it was first opened with.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-        if (intent.action == Intent.ACTION_VIEW) intent.dataString?.let(link::open)
+        if (intent.action == Intent.ACTION_VIEW) intent.dataString?.let { link.open(it, asker::ask) }
     }
 }

@@ -140,4 +140,58 @@ class PairingTest {
         http.refusals["/api/codes/use"] = 400 to "invalid_request"
         assertEquals(Paired.NameRefused, pairing.pair(PAIRING_LINK, looked, "Phone"))
     }
+
+    @Test
+    fun the_decision_asks_only_for_a_local_address_without_the_permission() {
+        assertEquals(true, mustAskFirst(local = true, holds = false))
+        assertEquals(false, mustAskFirst(local = true, holds = true))
+        assertEquals(false, mustAskFirst(local = false, holds = false))
+        val noAnswer = Problem.NoAnswer(address)
+        assertEquals(
+            Problem.LocalNetwork("lounge", address),
+            problemAfterFailure(noAnswer, local = true, holds = false, library = "lounge"),
+        )
+        assertEquals(noAnswer, problemAfterFailure(noAnswer, local = true, holds = true, library = null))
+        assertEquals(noAnswer, problemAfterFailure(noAnswer, local = false, holds = false, library = null))
+        assertEquals(Problem.Used, problemAfterFailure(Problem.Used, local = true, holds = false, library = null))
+    }
+
+    @Test
+    fun the_flow_asks_before_any_request_and_a_refusal_is_the_page() = runBlocking {
+        val http = CannedHttp()
+        var holds = false
+        val pairing = Pairing(core(http), gate = LocalNetworkGate({ true }, { holds }))
+        var asked = 0
+        // Refused: no request is made.
+        val refused = pairing.look(PAIRING_LINK) { asked++; false }
+        assertEquals(Looked.Failed(Problem.LocalNetwork(null, address)), refused)
+        assertEquals(1, asked)
+        assertEquals(Paired.Failed(Problem.LocalNetwork("lounge", address)), pairing.pair(PAIRING_LINK, looked, "Phone") { false })
+        // Granted: the request goes on.
+        assertEquals(true, pairing.look(PAIRING_LINK) { asked++; true } is Looked.Code)
+        assertEquals(2, asked)
+        // Held: never asked.
+        holds = true
+        assertEquals(true, pairing.look(PAIRING_LINK) { error("asked") } is Looked.Code)
+    }
+
+    @Test
+    fun a_non_local_address_goes_straight_on() = runBlocking {
+        val pairing = Pairing(core(CannedHttp()), gate = LocalNetworkGate({ false }, { false }))
+        assertEquals(true, pairing.look(PAIRING_LINK) { error("asked") } is Looked.Code)
+    }
+
+    @Test
+    fun no_answer_without_the_permission_at_a_local_address_is_the_permission_page() = runBlocking {
+        val http = CannedHttp()
+        http.down = true
+        var holds = false
+        val pairing = Pairing(core(http), gate = LocalNetworkGate({ true }, { holds }))
+        assertEquals(
+            Looked.Failed(Problem.LocalNetwork(null, address)),
+            pairing.look(PAIRING_LINK) { true },
+        )
+        holds = true
+        assertEquals(Looked.Failed(Problem.NoAnswer(address)), pairing.look(PAIRING_LINK))
+    }
 }

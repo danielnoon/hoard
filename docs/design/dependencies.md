@@ -58,10 +58,11 @@ before it is added.
 
 | Slot | Choice | Version seen | Why |
 |---|---|---|---|
-| Toolkit | gtk4 (`v4_24`), libadwaita (`v1_10`), used directly; in `hoard-gnome` since `gnome-flatpak` | 0.11.5, 0.9.2 | Tracks GTK 4.24 and libadwaita 1.10; GNOME Platform runtime 51. Owner's choice, 2026-12-09, in `gnome-flatpak`, over Relm4 0.11.0 on top: the design names libadwaita's widgets, and no layer stands between them and the code. glib and gio are used through gtk4's re-exports. MIT; gtk4's MSRV is 1.92 |
+| Toolkit | gtk4 (`v4_24`), libadwaita (`v1_10`), used directly; in `hoard-gnome` since `gnome-flatpak` | 0.11.5, 0.9.2 | Tracks GTK 4.24 and libadwaita 1.10; GNOME Platform runtime 51. Owner's choice, 2026-12-09, in `gnome-flatpak`, over Relm4 0.11.0 on top: the design names libadwaita's widgets, and no layer stands between them and the code. gio is used through gtk4's re-exports; glib 0.22.11, the same crate gtk4 re-exports, is also named directly for its `v2_72` feature, which `user_state_dir` needs (2026-12-10, `gnome-bundled-server`). MIT; gtk4's MSRV is 1.92 |
 | Images | glycin | 4.0.5 | Sandboxed; handles GIF, APNG, WebP, AVIF, HEIF, JXL; MPL/LGPL used as a library |
 | Playback | gstreamer-rs, gst-plugin-gtk4 | 0.25.4, 0.15.2 | Custom HTTP headers, seeking, hardware decoding |
 | Background portal | ashpd | 0.14.3 | Request background running and autostart |
+| Results from threads to the main loop | futures-channel | 0.3.34 | A oneshot carries the core, made on a thread, to the GLib main loop (2026-12-10, `gnome-bundled-server`). Already in `Cargo.lock` through glib. MIT OR Apache-2.0 |
 | The server's death signal | rustix (`process`) | 1.1.6 | Owner's choice, 2026-12-09, in `gnome-bundled-server`, over libc and over none: sets `PR_SET_PDEATHSIG` in the child so a crashed app leaves no server holding the library's lock. Already in `Cargo.lock` through `hoard-server`. Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT; released 2026-10-27 |
 
 ## Android

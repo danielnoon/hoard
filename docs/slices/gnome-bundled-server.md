@@ -215,8 +215,36 @@ reason is now "could not start" on a fresh start even after the core was made.
 
 `cargo xtask check` passed on 2026-12-10 (e912b04).
 
+## Finishing (orchestrator, 2026-12-10)
+
+- Step 1, acceptance checks, done. Shown under Broadway (`:8`, scratch `XDG_*`
+  directories): the server on `<data>/hoard/library` with `--local-only`, its lines on
+  the app's standard error, "the library \"bazzite\" answered"; four kills give three
+  restarts (four "listening" lines) and "The Library Stopped", whose Start Again brings
+  it back; Copy Details shows its toast; a hand-started server gives "The Library Could
+  Not Start" with the in-use reason, Try Again with it still running shows the page again,
+  and Try Again after it stopped starts the library; Ctrl+Q and the close button log
+  "stopping"/"stopped" and the app exits 0, `gapplication action dev.beaw.Hoard quit`
+  likewise, nothing left running; SIGKILL of the app: the server stops (socket removed,
+  no WAL left). The starting page seen live, with a stand-in `hoard-server` that sleeps
+  10 s before the real one. Exit statuses 3/4/5/1 asserted in `tests/binary.rs`; all
+  37 `hoard-gnome` tests and the `serve` and `failure` tests pass.
+  For "Not verified": the clipboard's contents (unit test only); the server's own exit
+  status on quit (seen as its "stopped" line); the 15 s kill and the 60 s reset (unit
+  tests only); everything in the Flatpak and on the owner's desktop.
+- Seen in passing: a quit while starting did not finish until the stand-in's grandchild
+  `sleep`, which held standard error open, ended: the exit is reported only once standard
+  error reaches its end. The server's own children use `Stdio::null()` for standard
+  error, so no present case; an issue.
+- Step 3, scope: every changed file is in the plan; the direct `glib` dependency (the
+  same crate, for `v2_72`) is recorded.
+- Step 4, docs: compared gnome.md, gnome-screens.md, server.md, README; dependencies.md
+  gains the direct glib and futures-channel. The runtime's `ffmpeg` waits for the
+  owner's Flatpak check, which needs CI's bundle: the slice closes first, and the answer
+  goes into gnome.md after it.
+- Step 2 (`cargo xtask check`) and step 5 (review on Fable) running.
+
 ## Next step
 
-The orchestrator's review, and the owner's checks in the Flatpak: `flatpak ps`, the
-library under `~/.var/app/dev.beaw.Hoard/data/hoard/library`, nothing left after Ctrl+Q,
-and the runtime's `ffmpeg` (the answer goes into gnome.md, Packaging).
+Finish steps 2 and 5, fix any defects, close the slice, push, and ask the owner for the
+Flatpak check.

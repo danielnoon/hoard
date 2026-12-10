@@ -196,8 +196,8 @@ Owner's choices, 2026-12-10:
 
 ## State
 
-Planned 2026-12-10, waiting for the owner's approval.
+Approved by the owner, 2026-12-10.
 
 ## Next step
 
-The owner approves the plan; then the implementer builds steps 1 to 9.
+The implementer builds steps 1 to 9.

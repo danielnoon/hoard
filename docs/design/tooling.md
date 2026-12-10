@@ -119,7 +119,11 @@ How the app is compiled in each place (owner's choices, 2026-12-09,
   2026-12-09, behind the pin). A build-only module installs the pinned toolchain's
   `rustc`, `cargo` and `rust-std` from static.rust-lang.org, checked by sha256. The check
   fails when its version differs from `rust-toolchain.toml`, and `cargo xtask
-  flatpak-toolchain` rewrites it.
+  flatpak-toolchain` rewrites it. The module turns off flatpak-builder's stripping and
+  debug-information extraction: in CI's first build (2026-12-09) they broke
+  `libLLVM.so`, and rustc would not load. The module is removed from the finished app
+  (`cleanup`); the bundle is about 5 MB. The SDK has `nasm`,
+  which rav1e's assembly needs.
 - **Crates** reach the Flatpak build, which has no network, through a sources file that
   `cargo xtask flatpak-sources` writes from `Cargo.lock` just before the build, in CI
   and before a local build. It is not committed. Every crate comes from crates.io

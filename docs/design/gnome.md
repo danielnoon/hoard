@@ -20,8 +20,8 @@ platform and SDK, with the pinned Rust in a build-only module and the crates fro
 file generated before the build. It installs `hoard-gnome` and `hoard-server` to
 `/app/bin`, a desktop file and a placeholder icon (issue #46). It grants network access
 (the server's listener), IPC, Wayland with an X11 fallback, and DRI; nothing else yet. Not
-yet in it: AppStream metainfo, an aarch64 build, and the library's directory, which come
-with the slices that need them.
+yet in it: AppStream metainfo (issue #126), an aarch64 build (issue #127), and the
+library's directory, which come with the slices that need them.
 
 The server runs `ffmpeg` and `ffprobe` from the runtime. Read in freedesktop-sdk
 26.08.6, which GNOME 51 is built on, on 2026-12-09: its `ffmpeg` element builds the

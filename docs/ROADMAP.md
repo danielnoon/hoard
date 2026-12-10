@@ -303,7 +303,7 @@ named there too.
 Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
 [gnome.md](design/gnome.md).
 
-- [ ] `gnome-flatpak` (medium): `hoard-gnome` is a libadwaita application that opens an
+- [x] `gnome-flatpak` (medium): `hoard-gnome` is a libadwaita application that opens an
   empty window, and CI builds it and `hoard-server` into one Flatpak from a manifest and
   uploads the bundle ([decision 0009](decisions/0009-flatpak-built-in-ci.md)). It
   settles how the check command, CI and the Flatpak SDK each compile the app, how the

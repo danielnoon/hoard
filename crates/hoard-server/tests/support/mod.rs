@@ -95,7 +95,9 @@ impl TestServer {
         let server = TestServer::serve(local_only, port, events).await;
         let reconciled = async {
             while server
-                .sql_integer("SELECT count(*) FROM jobs WHERE kind = 'reconcile' AND state != 'failed'")
+                .sql_integer(
+                    "SELECT count(*) FROM jobs WHERE kind = 'reconcile' AND state != 'failed'",
+                )
                 .await
                 > 0
             {

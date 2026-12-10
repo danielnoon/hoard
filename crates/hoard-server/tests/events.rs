@@ -214,7 +214,9 @@ async fn a_resume_that_cannot_be_served_gets_a_reset_first() {
     let mut first = server.events(None).await;
     notice(&server, id, false);
     let seen = first.next().await.unwrap();
-    let (instance, _) = seen.id.rsplit_once('-').unwrap();
+    // Not 1: the start's reconcile job has published its events before.
+    let (instance, sequence) = seen.id.rsplit_once('-').unwrap();
+    let sequence: usize = sequence.parse().unwrap();
 
     let mut another_start = server.events(Some("0123456789abcdef-1")).await;
     reset_then_live(&server, &mut another_start, id).await;
@@ -228,7 +230,7 @@ async fn a_resume_that_cannot_be_served_gets_a_reset_first() {
     let reset = reset_then_live(&server, &mut too_old, id).await;
     // A reset carries the ID of the latest event it covers, so resuming from it misses
     // nothing after.
-    let latest = 3 + BUFFER;
+    let latest = sequence + 2 + BUFFER;
     assert_eq!(reset, format!("{instance}-{latest}"));
     let mut again = server.events(Some(&reset)).await;
     let replayed = again.next().await.unwrap();

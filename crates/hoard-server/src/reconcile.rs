@@ -85,7 +85,9 @@ async fn reconcile(context: &Context, folder: u8) -> Result<(), Failure> {
             .blobs()
             .remove(blob, &removal)
             .await
-            .map_err(|error| Failure::retry(format!("could not remove the blob {blob}: {error}")))?;
+            .map_err(|error| {
+                Failure::retry(format!("could not remove the blob {blob}: {error}"))
+            })?;
         tracing::info!("removed the stored file of {blob}, which no row names");
     }
     let orphans: Vec<BlobId> = thumbnailed
@@ -93,10 +95,12 @@ async fn reconcile(context: &Context, folder: u8) -> Result<(), Failure> {
         .filter(|blob| !rows.contains(blob))
         .collect();
     let thumbnails = context.thumbnails().clone();
-    tokio::task::spawn_blocking(move || orphans.iter().try_for_each(|blob| thumbnails.remove(blob)))
-        .await
-        .unwrap_or_else(|error| std::panic::resume_unwind(error.into_panic()))
-        .map_err(|error| Failure::retry(format!("could not remove a thumbnail: {error}")))?;
+    tokio::task::spawn_blocking(move || {
+        orphans.iter().try_for_each(|blob| thumbnails.remove(blob))
+    })
+    .await
+    .unwrap_or_else(|error| std::panic::resume_unwind(error.into_panic()))
+    .map_err(|error| Failure::retry(format!("could not remove a thumbnail: {error}")))?;
     for blob in rows.difference(&stored) {
         tracing::error!("the blob {blob} has a row but its file is missing");
     }
@@ -186,7 +190,9 @@ mod tests {
         }
     }
 
-    fn progress(events: &mut tokio::sync::broadcast::Receiver<crate::jobs::Event>) -> Vec<(u64, u64)> {
+    fn progress(
+        events: &mut tokio::sync::broadcast::Receiver<crate::jobs::Event>,
+    ) -> Vec<(u64, u64)> {
         let mut seen = Vec::new();
         while let Ok(event) = events.try_recv() {
             if let Happened::Progress { done, total } = event.happened {

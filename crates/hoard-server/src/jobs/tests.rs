@@ -709,18 +709,15 @@ async fn a_kind_is_enqueued_unless_one_is_queued_or_running() {
     let scratch = Scratch::new();
     let database = open(&scratch);
     let script = Scripted::new([]);
-    let unless_pending = |job: Plain| {
-        database.write(move |tx| super::enqueue_unless_pending(tx, &job))
-    };
+    let unless_pending =
+        |job: Plain| database.write(move |tx| super::enqueue_unless_pending(tx, &job));
     let first = unless_pending(script.job("first")).await.unwrap();
     assert!(first.is_some());
     assert_eq!(unless_pending(script.job("second")).await.unwrap(), None);
     // Another kind is not in the way.
     enqueue(&database, script.job::<Wide>("wide")).await;
     database
-        .write(move |tx| {
-            tx.execute("UPDATE jobs SET state = 'running' WHERE id = ?1", [first])
-        })
+        .write(move |tx| tx.execute("UPDATE jobs SET state = 'running' WHERE id = ?1", [first]))
         .await
         .unwrap();
     assert_eq!(unless_pending(script.job("third")).await.unwrap(), None);
@@ -736,6 +733,10 @@ async fn a_kind_is_enqueued_unless_one_is_queued_or_running() {
     // A failed one is not pending.
     let fourth = unless_pending(script.job("fourth")).await.unwrap();
     assert!(fourth.is_some());
-    let kinds: Vec<String> = rows(&database).await.into_iter().map(|row| row.kind).collect();
+    let kinds: Vec<String> = rows(&database)
+        .await
+        .into_iter()
+        .map(|row| row.kind)
+        .collect();
     assert_eq!(kinds, ["plain", "wide", "plain"]);
 }

@@ -206,7 +206,10 @@ async fn each_batch_is_announced_with_the_device_that_asked_sensitive_items_apar
     let mut seen = Vec::new();
     loop {
         let event = stream.data().await;
-        if event["type"] == "job" && event["job"] == job && event["happened"]["state"] == "succeeded" {
+        if event["type"] == "job"
+            && event["job"] == job
+            && event["happened"]["state"] == "succeeded"
+        {
             break;
         }
         if event["type"] == "items_changed" {
@@ -227,7 +230,11 @@ async fn a_blob_a_commit_adopts_again_is_not_removed_under_it() {
     let bytes = b"named again while the Trash is emptied";
     let blob = BlobId::of(bytes);
     let old = server
-        .add_item(ItemSpec::default().bytes(bytes, Some("text/plain")).trashed_at(1))
+        .add_item(
+            ItemSpec::default()
+                .bytes(bytes, Some("text/plain"))
+                .trashed_at(1),
+        )
         .await;
     let state = server.state().clone();
     let mut hub = server.hub().subscribe(None);
@@ -294,9 +301,7 @@ async fn a_blob_a_commit_adopts_again_is_not_removed_under_it() {
     assert_eq!(server.get(&format!("/api/items/{old}")).await.status, 404);
     assert!(state.blobs.local_path(&blob).is_some());
     assert_eq!(server.sql_integer("SELECT count(*) FROM blobs").await, 1);
-    let reply = server
-        .get(&format!("/api/items/{new}/files/{blob}"))
-        .await;
+    let reply = server.get(&format!("/api/items/{new}/files/{blob}")).await;
     assert_eq!(reply.status, 200, "{reply:?}");
     assert_eq!(reply.body.as_ref(), bytes);
 }

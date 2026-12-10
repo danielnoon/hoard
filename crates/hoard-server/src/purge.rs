@@ -298,7 +298,13 @@ mod tests {
     fn a_batch_deletes_the_items_trashed_by_the_cutoff_with_everything_theirs() {
         let mut connection = new_database();
         let tx = connection.transaction().unwrap();
-        let first = add(&tx, &[stored("a1"), stored("a2")], &[stored("a3")], Some(10), false);
+        let first = add(
+            &tx,
+            &[stored("a1"), stored("a2")],
+            &[stored("a3")],
+            Some(10),
+            false,
+        );
         let second = add(&tx, &[stored("b")], &[], Some(20), true);
         let later = add(&tx, &[stored("c")], &[], Some(30), false);
         let kept = add(&tx, &[stored("d")], &[], None, false);
@@ -437,7 +443,10 @@ mod tests {
 
         assert_eq!(batch(&tx, 100, 1).unwrap().removed, vec![stored("only").id]);
         assert_eq!(batch(&tx, 100, 1).unwrap().removed, vec![]);
-        assert_eq!(batch(&tx, 100, 1).unwrap().removed, vec![stored("twice").id]);
+        assert_eq!(
+            batch(&tx, 100, 1).unwrap().removed,
+            vec![stored("twice").id]
+        );
         assert_eq!(batch(&tx, 100, 2).unwrap().removed, vec![stored("pair").id]);
         let mut left = vec![
             stored("as version").id.to_string(),
@@ -538,7 +547,9 @@ mod tests {
 
         async fn items(&self) -> i64 {
             self.database
-                .read(|connection| Ok::<_, db::Error>(count(connection, "SELECT count(*) FROM items")))
+                .read(|connection| {
+                    Ok::<_, db::Error>(count(connection, "SELECT count(*) FROM items"))
+                })
                 .await
                 .unwrap()
         }
@@ -557,7 +568,9 @@ mod tests {
         seen
     }
 
-    fn progress(events: &mut tokio::sync::broadcast::Receiver<crate::jobs::Event>) -> Vec<(u64, u64)> {
+    fn progress(
+        events: &mut tokio::sync::broadcast::Receiver<crate::jobs::Event>,
+    ) -> Vec<(u64, u64)> {
         let mut seen = Vec::new();
         while let Ok(event) = events.try_recv() {
             if let Happened::Progress { done, total } = event.happened {
@@ -578,7 +591,9 @@ mod tests {
             .await;
         let hidden = library.add(vec![only], vec![], Some(11), true).await;
         library.add(vec![as_attachment], vec![], None, false).await;
-        library.add(vec![stored("x")], vec![as_version], None, false).await;
+        library
+            .add(vec![stored("x")], vec![as_version], None, false)
+            .await;
         let mut subscription = library.hub.subscribe(None);
         let (context, mut events, _stop) = library.context();
 

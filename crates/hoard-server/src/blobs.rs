@@ -440,7 +440,11 @@ impl BlobStore {
     /// The blobs stored in folder `folder` (`blobs/b3/<folder as two hex digits>/`). A
     /// name that is not a blob of that folder is skipped, and logged.
     pub async fn list(&self, folder: u8) -> Result<Vec<BlobId>, Error> {
-        let dir = self.inner.root.join(ALGORITHM).join(format!("{folder:02x}"));
+        let dir = self
+            .inner
+            .root
+            .join(ALGORITHM)
+            .join(format!("{folder:02x}"));
         blocking(move || {
             let prefix = format!("{folder:02x}");
             let mut ids = Vec::new();
@@ -584,7 +588,10 @@ impl AsyncWrite for BlobWriter {
         written
     }
 
-    fn poll_flush(mut self: std::pin::Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+    fn poll_flush(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<io::Result<()>> {
         let file = self
             .file
             .as_mut()
@@ -592,7 +599,10 @@ impl AsyncWrite for BlobWriter {
         std::pin::Pin::new(file).poll_flush(cx)
     }
 
-    fn poll_shutdown(mut self: std::pin::Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+    fn poll_shutdown(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<io::Result<()>> {
         let file = self
             .file
             .as_mut()
@@ -1051,8 +1061,14 @@ mod tests {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         assert!(!removal.is_finished(), "a pin still holds the gate");
         drop(second);
-        let removal = completes(removal).await.expect("the pins are gone").unwrap();
-        assert!(completes(store.pin()).await.is_none(), "a removal holds the gate");
+        let removal = completes(removal)
+            .await
+            .expect("the pins are gone")
+            .unwrap();
+        assert!(
+            completes(store.pin()).await.is_none(),
+            "a removal holds the gate"
+        );
         drop(removal);
         assert!(completes(store.pin()).await.is_some());
     }
@@ -1092,7 +1108,10 @@ mod tests {
         let shard = scratch.path().join("blobs/b3").join(&id.hex()[..2]);
         // Names that are no blob of this folder: skipped.
         fs::write(shard.join("not-a-blob"), b"x").unwrap();
-        let elsewhere = ids.iter().find(|other| other.hex()[..2] != id.hex()[..2]).unwrap();
+        let elsewhere = ids
+            .iter()
+            .find(|other| other.hex()[..2] != id.hex()[..2])
+            .unwrap();
         fs::write(shard.join(elsewhere.hex()), b"x").unwrap();
         let mut expected: Vec<BlobId> = ids
             .iter()
@@ -1104,7 +1123,10 @@ mod tests {
         listed.sort();
         assert_eq!(listed, expected);
         let empty = (0..=255u8)
-            .find(|folder| ids.iter().all(|id| id.hex()[..2] != format!("{folder:02x}")))
+            .find(|folder| {
+                ids.iter()
+                    .all(|id| id.hex()[..2] != format!("{folder:02x}"))
+            })
             .unwrap();
         assert_eq!(store.list(empty).await.unwrap(), Vec::<BlobId>::new());
     }

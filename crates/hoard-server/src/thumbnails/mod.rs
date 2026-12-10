@@ -151,9 +151,9 @@ impl Thumbnails {
                 .to_str()
                 .filter(|name| name.starts_with(&prefix))
                 .and_then(|name| {
-                    Size::ALL.iter().find_map(|size| {
-                        name.strip_suffix(&format!("-{}.avif", size.pixels()))
-                    })
+                    Size::ALL
+                        .iter()
+                        .find_map(|size| name.strip_suffix(&format!("-{}.avif", size.pixels())))
                 })
                 .and_then(|hex| format!("b3:{hex}").parse::<BlobId>().ok());
             if let Some(blob) = blob {

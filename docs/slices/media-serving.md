@@ -25,10 +25,12 @@ names the blob its thumbnail is made from.
 - [ ] With `Range: bytes=a-b`, `bytes=a-` or `bytes=-n` it answers 206 with exactly
   those bytes and `Content-Range: bytes a-b/size`; an end past the last byte is clamped
   to it, and a suffix longer than the file is the whole file as 206 (`tests/media.rs`).
-- [ ] A range that starts at or past the end, a suffix of 0, or any range of an empty
-  file answers 416 `range_not_satisfiable` with `Content-Range: bytes */size` and the
+- [ ] A range that starts at or past the end, a suffix of 0, or a range of an empty
+  file that is not a suffix answers 416 `range_not_satisfiable` with `Content-Range: bytes */size` and the
   one error shape; a `Range` that does not parse, names another unit or holds more than
-  one range is ignored and answered 200 with the whole file (`tests/media.rs`).
+  one range is ignored and answered 200 with the whole file; so is a suffix of more
+  than 0 on an empty file, which RFC 9110 §14.1.1 counts as satisfiable and a 206
+  cannot express (owner, 2026-12-09, after review) (`tests/media.rs`).
 - [ ] `GET /api/items/{id}/files/{blob}/thumbnails/{size}`, `size` 256 or 512, answers
   the thumbnail made from that blob as `image/avif` with the same headers (ETag
   `"<blob>-<size>"`) and the same range handling; 404 `not_found` while it has not been
@@ -38,8 +40,10 @@ names the blob its thumbnail is made from.
   blob the item does not refer to (one another item does refer to included). A blob ID
   that does not parse is `invalid_request`. No token is 401; a viewer is allowed
   (`tests/media.rs`).
-- [ ] `HEAD` on both answers the same status and headers as `GET`, `Content-Length`
-  included, and no body (`tests/media.rs`).
+- [ ] `HEAD` on both answers the same status and headers as a `GET` without `Range`,
+  `Content-Length` included, and no body; it ignores `Range`, which RFC 9110 §14.2
+  defines for `GET` only, so it is never 206 or 416 (owner, 2026-12-09, after review)
+  (`tests/media.rs`).
 - [ ] Every grid item (All, Inbox, Trash, a tag's, a collection's, search results)
   carries `file`: the blob of its first page's default version, as `b3:` and 64 hex
   digits, or null for an item with no page (`tests/items.rs` or the grid's unit tests).
@@ -151,4 +155,15 @@ finish-slice, by the orchestrator:
 
 ## Next step
 
-Read the check's result and the review's findings; fix, file or drop each.
+The implementer fixes the review's two findings, as the amended acceptance checks say:
+
+1. `api::media::byte_range`: a suffix of more than 0 on a file of size 0 is `Ok(None)`
+   (200, empty body), not `Err`; `bytes=-0`, `bytes=0-` and `bytes=0-0` on it stay 416.
+   Update the unit table and `tests/media.rs`'s empty-file test.
+2. Both handlers ignore `Range` when the request's method is `HEAD` (take the method,
+   `axum::http::Method`, and skip `select`'s reading of the header): 200 with the whole
+   length, no `Content-Range`. Change the HEAD test to assert that, with `bytes=1-3` and
+   `bytes=5000-`.
+3. server.md's Ranges bullet and the `range_not_satisfiable` row of the Errors table say
+   both rules.
+4. `cargo xtask check` passes; commit.

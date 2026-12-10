@@ -149,10 +149,11 @@ impl Inner {
                 data.target = Target::Position(position);
             }
             // Past the last item, once the count is known: the last item.
-            if let (Target::Position(position), Some(items)) = (data.target, counts.items) {
-                if items > 0 && position >= items {
-                    data.target = Target::Position(items - 1);
-                }
+            if let (Target::Position(position), Some(items)) = (data.target, counts.items)
+                && items > 0
+                && position >= items
+            {
+                data.target = Target::Position(items - 1);
             }
             data.state.count = counts.items;
             data.state.tile = None;

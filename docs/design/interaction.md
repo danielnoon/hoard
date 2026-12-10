@@ -81,7 +81,8 @@ view-models and in both apps.
   together, `(saved) (typed)`, since the server has no scope for one (issue #84); a
   mistake is marked in the typed text, and one in the saved part is the collection's
   own. The Trash offers no search until it has a query key: the Trash place arrives in
-  M3, whose design slice decides (owner, 2026-12-10, with `vm-library`).
+  M3, whose design slice decides (owner, 2026-12-10, with `vm-library`;
+  [decision 0052](../decisions/0052-a-smart-collections-search-combines-its-query.md)).
 - The grid follows the query as it is typed (GNOME) or when it is submitted (Android).
   While a query is incomplete or wrong, the last good result stays on screen, and the
   mistake is marked in the entry with its reason close by, where each app's design

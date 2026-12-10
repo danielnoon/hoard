@@ -464,11 +464,24 @@ likely trigger; not looked into.
 included (`cancelling_send_while_body_arrives_closes`, `release_ends_a_waiting_read`).
 No margin had to change. Gradle uninstalled the test packages afterwards.
 
+2026-12-10, `android-local-network`, the same phone, Tailscale connected: the debug APK
+of this build, installed with `adb` over wireless debugging; each pairing link opened
+with `adb shell am start` or typed into Pair with a link, the app's data cleared with
+`pm clear` between runs (which also resets the permission), the permission read with
+`dumpsys package`, the screen read from screenshots and the view hierarchy. The server
+was plain HTTP on the owner's desktop.
+
+| Case | Observed |
+|---|---|
+| The LAN address (`192.168.0.x`), on Wi-Fi | Android's prompt appeared over the link, with no page of Hoard's before it, in the Nearby devices wording seen on the emulator. Allow went on to the confirmation and Pair to the library. Don't allow gave the page with the address in words and Allow; its Allow prompted again, and allowing went on to the confirmation with the same code |
+| The Tailscale address (`100.x`), on Wi-Fi | No prompt; looked up and paired with the permission not granted |
+| The MagicDNS name, on Wi-Fi | No prompt; looked up and paired with the permission not granted. The phone resolves the name to the `100.x` address only: `ping6` found no IPv6 address, so Tailscale's `fd7a:115c:a1e0::/48`, inside fc00::/7, is not reached through the name |
+| The MagicDNS name, on mobile data with Wi-Fi off | No prompt; Continue and Pair both went through, ending on the library, with the permission not granted (the owner drove the phone, wireless debugging being down) |
+| A tailnet subnet router | Not tried: no device of the owner's tailnet advertises a route (`tailscale status --json`, 2026-12-10) |
+
 Not observed:
 
 - the app on a 16 KB system;
-- a MagicDNS name in place of the `100.x` address;
-- mobile data with Wi-Fi off;
 - a tailnet subnet router in front of a LAN address;
 - Android 16 or earlier;
 - a minified release build;
@@ -483,5 +496,3 @@ Not observed:
   rules they need.
 - **A run on a 16 KB system**, on an emulator image that boots or a device set to 16 KB.
 - **Which ABIs ship** besides `arm64-v8a`, and **release signing**.
-- **MagicDNS names.** A tailnet name resolves to a `100.x` address, which worked; the
-  name itself was not tried.

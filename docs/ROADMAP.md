@@ -410,7 +410,7 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   [Pair with a link](design/android-screens.md#pair-with-a-link), the confirmation,
   the pages for when pairing does not work, and `hoard://pair` links from other apps
   ([decision 0036](decisions/0036-pairing-links-use-the-apps-own-scheme.md)).
-- [ ] `android-local-network` (medium; after `android-pair-with-link`): the rule for
+- [x] `android-local-network` (medium; after `android-pair-with-link`): the rule for
   which addresses are local; the permission asked before the first request to one, its
   refused page, and the check when a local address times out
   ([the local network](design/android-screens.md#the-local-network),

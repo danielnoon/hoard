@@ -65,6 +65,14 @@ pub fn parse(text: &str) -> Result<PairingLink, ClientError> {
     })
 }
 
+/// The address a pairing link names, as [`parse`] normalizes it, or `None` for text that
+/// is not a pairing link. How an app tells a pairing link from other text, and learns
+/// where it points before any request.
+#[uniffi::export]
+pub fn pairing_link_address(text: String) -> Option<String> {
+    parse(&text).ok().map(|link| link.at)
+}
+
 /// An `http://` or `https://` URL with a host and no query or fragment, its trailing
 /// `/` removed and its scheme and authority (the host) in lower case, its path as is.
 fn normalize_at(at: &str) -> Option<String> {
@@ -212,6 +220,18 @@ mod tests {
         ] {
             assert_eq!(parse(&text), Err(ClientError::NotAPairingLink), "{text}");
         }
+    }
+
+    #[test]
+    fn a_links_address_is_normalized_and_other_text_has_none() {
+        let text = format!("  \n{}  ", link("HTTP%3A%2F%2FMy-Host%3A4673%2F", CODE));
+        assert_eq!(
+            pairing_link_address(text),
+            Some("http://my-host:4673".to_owned())
+        );
+        assert_eq!(pairing_link_address("hello".to_owned()), None);
+        assert_eq!(pairing_link_address(String::new()), None);
+        assert_eq!(pairing_link_address(link("http%3A%2F%2Fx", "0123")), None);
     }
 
     #[test]

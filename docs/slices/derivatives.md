@@ -23,33 +23,33 @@ they came from.
 Unit tests in the new modules and `crates/hoard-server/tests/thumbnails.rs` (through the
 API, media made by ffmpeg at test time), unless a check says otherwise.
 
-- [ ] A commit that makes an item enqueues one `thumbnails` job beside its `probe`, in
+- [x] A commit that makes an item enqueues one `thumbnails` job beside its `probe`, in
       the same write; other outcomes enqueue none (the `ingest` unit test extended).
-- [ ] After the job, a 640×480 PNG has `derivatives/thumbnails/<2 hex>/<64 hex>-256.avif`
+- [x] After the job, a 640×480 PNG has `derivatives/thumbnails/<2 hex>/<64 hex>-256.avif`
       and `-512.avif`, which decode (with ffmpeg, or ffprobe reports `av1` in an AVIF)
       to 256×192 and 512×384.
-- [ ] Never upscaled: a 100×50 PNG gives both files at 100×50.
-- [ ] Cut to 2:1: a 1000×200 PNG gives 256×128 and 512×256, from the middle (a test
+- [x] Never upscaled: a 100×50 PNG gives both files at 100×50.
+- [x] Cut to 2:1: a 1000×200 PNG gives 256×128 and 512×256, from the middle (a test
       picture whose left and right fifths are another colour shows none of it at the
       thumbnail's edges); a 200×1000 gives 128×256 and 256×512.
-- [ ] EXIF orientation is applied: a JPEG of 64×48 with orientation 6 gives a 48×64
+- [x] EXIF orientation is applied: a JPEG of 64×48 with orientation 6 gives a 48×64
       thumbnail.
-- [ ] A video gets a poster frame: a 2 s MP4 at 320×240 gives 256×192 and 320×240 (not
+- [x] A video gets a poster frame: a 2 s MP4 at 320×240 gives 256×192 and 320×240 (not
       upscaled); a video shorter than the poster's moment still gets one.
-- [ ] An AVIF original (made by ffmpeg) gets thumbnails through ffmpeg, as `image` here
+- [x] An AVIF original (made by ffmpeg) gets thumbnails through ffmpeg, as `image` here
       cannot decode it; an Ogg or MP3 with cover art gets thumbnails of the cover; one
       without has none and the job succeeds; random bytes have none and the job
       succeeds.
-- [ ] Transparency is kept: an RGBA PNG's thumbnail has an alpha plane (ffprobe's
+- [x] Transparency is kept: an RGBA PNG's thumbnail has an alpha plane (ffprobe's
       `pix_fmt` or decoding shows alpha).
-- [ ] Running the job again leaves the files as they were and publishes nothing;
+- [x] Running the job again leaves the files as they were and publishes nothing;
       `ffmpeg` missing fails the job permanently, saying so, only when the file needed it
       (a unit test with a program name that does not exist).
-- [ ] When the job made files it publishes one `items_changed` with `device` null, the
+- [x] When the job made files it publishes one `items_changed` with `device` null, the
       item's places and its sensitivity as `hidden`.
-- [ ] `Thumbnails::path(blob, size)` answers the file for `media-serving` when it exists,
+- [x] `Thumbnails::path(blob, size)` answers the file for `media-serving` when it exists,
       `None` otherwise (unit test). A stale temporary file is removed when the store opens.
-- [ ] `nasm` is installed by CI's check job (read in `ci.yml`); `cargo xtask check`
+- [x] `nasm` is installed by CI's check job (read in `ci.yml`); `cargo xtask check`
       passes (deny included).
 
 ## Out of scope
@@ -155,6 +155,54 @@ The orchestrator's, for the owner to approve with this plan:
 Approved by the owner, 2026-12-09, with the orchestrator's choices above as written.
 Built and checked: all seven plan steps, tests and docs; `cargo xtask check` passes.
 
+Owner's settlement, 2026-12-09, after the build: the plan's step 3 ("never upscaled")
+and its 2:1 check (1000×200 gives 512×256) disagreed. The owner chose the check: a 2:1
+cut-out may be enlarged so its long edge reaches the size, capped by the original's long
+edge. server.md says so.
+
+finish-slice (orchestrator, 2026-12-09):
+1. Acceptance checks: each shown by its test in the orchestrator's `cargo xtask check`
+   (10 in `tests/thumbnails.rs`, unit tests in `thumbnails`, the `ingest` enqueue test);
+   `nasm` in `ci.yml` read. For "Not verified": CI not run; HEIC and JPEG XL not tried;
+   no hostile or huge pictures before the review's fixes.
+2. `cargo xtask check` passes (exit 0, every step).
+3. Scope: every changed file is in the plan. Departures accepted: cover art read with
+   no `-ss` on the second try (ffmpeg gives no attached picture after any seek); the job
+   type named `MakeThumbnails` (kind `thumbnails`); `decode` applies orientation;
+   `Jobs::recover` takes the store; `BlobId::hex` and `probe::SEES_ALL` `pub(crate)`;
+   the Ogg cover fixture as a `METADATA_BLOCK_PICTURE` comment.
+4. Documentation compared; server.md's first Derivatives bullet ("never upscaled") and
+   the Jobs list's "make derivatives" still to come are the orchestrator's to fix at
+   close.
+5. Review (Opus, one pass): five defects to fix, one filed.
+   - D1. `image`'s 512 MiB allocation limit is not applied: `into_decoder` and
+     `from_decoder` skip `Limits::reserve`, so a JPEG, WebP or BMP whose header claims
+     65535×65535 allocates gigabytes (or aborts the server). Fix: reserve
+     `decoder.total_bytes()` against `Limits::default()` before decoding; a refusal falls
+     through to ffmpeg (which scales down). A unit test with a tiny JPEG or BMP whose
+     header claims a huge size: no huge allocation, the file goes to ffmpeg (or is no
+     picture).
+   - D2. A picture with a zero width or height panics `make` (division by the long edge),
+     e.g. a GIF with a 0×0 logical screen; and a panic inside an `image` decoder does not
+     fall through to ffmpeg (`.expect` on the join). Fix: a decoded picture with a zero
+     dimension is no picture from `image` and goes to ffmpeg; a panic in the `image`
+     decode is caught and also goes to ffmpeg; `make` refuses a zero dimension without
+     panicking. Unit tests.
+   - D3. The ffmpeg path scales the whole frame to 1024 px before the 2:1 cut, so an
+     8000×1000 panorama becomes 1024×128, cut to 256×128 and enlarged 2× for the 512
+     size. Fix: in the ffmpeg filter, cut to 2:1 from the middle first (when longer), then
+     scale to at most 1024; `make` then finds nothing to cut. A test with a long AVIF.
+   - D4. The encoder is not one thread per encode (design and measurements): ravif uses
+     the global rayon pool. Fix: `AvifEncoder::with_num_threads(Some(1))`.
+   - D5. Anamorphic video (sample aspect ratio not 1) gets the stored shape: a 720×480
+     at SAR 32:27 gives a 3:2 thumbnail instead of 16:9. Fix: in the ffmpeg filter,
+     square the pixels first (`scale=iw*sar:ih,setsar=1`). A test with `-vf setsar=32/27`.
+   - Filed, not fixed: an item whose first page shares a blob with another item's (only
+     possible for multi-page items) can miss its `items_changed` when the other's job
+     made the files first; low impact, M3 makes multi-page items in the apps.
+
 ## Next step
 
-The orchestrator reviews the diff and closes the slice.
+The implementer fixes D1 to D5 above, brings server.md's thumbnail bullets to match,
+runs `cargo xtask check` and reports; the orchestrator then reruns the check and closes
+the slice.

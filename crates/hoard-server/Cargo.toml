@@ -11,11 +11,13 @@ publish.workspace = true
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "matched-path", "query", "tokio"] }
 blake3 = "1.8.9"
 clap.workspace = true
+fast_image_resize = { version = "6.2.0", features = ["image"] }
 futures-util = { version = "0.3.34", default-features = false }
 getrandom = "0.4.4"
 hoard-api.workspace = true
 hoard-query.workspace = true
 http-body-util = "0.1.5"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp", "tiff", "bmp", "avif", "nasm"] }
 hyper = { version = "1.13.1", features = ["client", "http1"] }
 hyper-util = { version = "0.1.21", features = ["tokio"] }
 jiff = "1.1.1"

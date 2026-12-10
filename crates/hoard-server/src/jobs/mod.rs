@@ -25,6 +25,7 @@ use tokio::sync::{broadcast, watch};
 use crate::blobs::BlobStore;
 use crate::db::{self, Database};
 use crate::events::Events;
+use crate::thumbnails::Thumbnails;
 
 pub use runner::{Jobs, Runner};
 
@@ -58,7 +59,9 @@ pub trait Job: Serialize + DeserializeOwned + Send + 'static {
 /// Every kind of job the server works, one line each. A kind that is not here is never
 /// run: its jobs are failed.
 pub fn kinds() -> Kinds {
-    Kinds::new().add::<crate::probe::Probe>()
+    Kinds::new()
+        .add::<crate::probe::Probe>()
+        .add::<crate::thumbnails::MakeThumbnails>()
 }
 
 /// Enqueues `job` in the caller's transaction. It becomes due when the transaction
@@ -143,6 +146,7 @@ pub struct Context {
     attempt: u32,
     database: Database,
     blobs: BlobStore,
+    thumbnails: Thumbnails,
     hub: Events,
     events: broadcast::Sender<Event>,
     /// When the runner must be done by, once it is stopping.
@@ -166,6 +170,11 @@ impl Context {
     /// The library's blob store.
     pub fn blobs(&self) -> &BlobStore {
         &self.blobs
+    }
+
+    /// The library's thumbnails.
+    pub fn thumbnails(&self) -> &Thumbnails {
+        &self.thumbnails
     }
 
     /// The server's event hub, for a job that changes what clients show. Such a change is

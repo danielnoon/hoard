@@ -15,6 +15,7 @@ use super::*;
 use crate::db::{self, Database};
 use crate::events::Events;
 use crate::scratch::Scratch;
+use crate::thumbnails::Thumbnails;
 
 /// What one attempt of a scripted job does.
 #[derive(Clone, Debug)]
@@ -203,16 +204,17 @@ fn open(scratch: &Scratch) -> Database {
 
 /// What jobs are given besides the database: a blob store in the scratch directory and a
 /// hub nobody listens to.
-fn services(scratch: &Scratch) -> (crate::blobs::BlobStore, Events) {
+fn services(scratch: &Scratch) -> (crate::blobs::BlobStore, Thumbnails, Events) {
     (
         crate::blobs::BlobStore::open(scratch.path()).unwrap(),
+        Thumbnails::open(scratch.path()).unwrap(),
         Events::new(),
     )
 }
 
 async fn start(scratch: &Scratch, database: &Database) -> Jobs {
-    let (blobs, events) = services(scratch);
-    Jobs::recover(database.clone(), kinds(), blobs, events)
+    let (blobs, thumbnails, events) = services(scratch);
+    Jobs::recover(database.clone(), kinds(), blobs, thumbnails, events)
         .await
         .unwrap()
         .start()
@@ -639,11 +641,17 @@ async fn a_job_of_a_kind_no_one_registered_is_failed() {
 async fn a_job_of_a_kind_no_one_registered_is_failed_while_every_kind_is_busy() {
     let scratch = Scratch::new();
     let database = open(&scratch);
-    let (blobs, events) = services(&scratch);
-    let _jobs = Jobs::recover(database.clone(), Kinds::new().add::<Plain>(), blobs, events)
-        .await
-        .unwrap()
-        .start();
+    let (blobs, thumbnails, events) = services(&scratch);
+    let _jobs = Jobs::recover(
+        database.clone(),
+        Kinds::new().add::<Plain>(),
+        blobs,
+        thumbnails,
+        events,
+    )
+    .await
+    .unwrap()
+    .start();
     let mut busy = Scripted::new([Step::Hang]);
     enqueue(&database, busy.job::<Plain>("busy")).await;
     busy.next_run().await;

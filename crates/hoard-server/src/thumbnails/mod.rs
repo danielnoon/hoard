@@ -1,0 +1,275 @@
+//! Thumbnails: AVIF pictures of 256 and 512 px kept as files named by the blob they came
+//! from, and the `thumbnails` job that makes them (docs/design/server.md#derivatives).
+//!
+//! There is no table: a file that exists is a thumbnail made. Duplicates share them.
+
+mod decode;
+mod make;
+
+use std::fs::{self, DirBuilder};
+use std::io::{self, Write};
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use hoard_api::ItemId;
+use serde::{Deserialize, Serialize};
+
+use crate::blobs::BlobId;
+use crate::events::ItemsChange;
+use crate::items;
+use crate::jobs::{Context, Failure, Job};
+use crate::probe::SEES_ALL;
+
+/// The derivatives directory inside the library directory.
+const DERIVATIVES_DIR: &str = "derivatives";
+const THUMBNAILS_DIR: &str = "thumbnails";
+/// Where writes are staged, beside `thumbnails/` so a move into place stays on one
+/// filesystem.
+const TMP_DIR: &str = "tmp";
+/// Folders are for this user only, like the library directory.
+const DIR_MODE: u32 = 0o700;
+
+/// A thumbnail's size: the length of its long edge, at most.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Size {
+    Small,
+    Large,
+}
+
+impl Size {
+    pub const ALL: [Size; 2] = [Size::Small, Size::Large];
+
+    /// The long edge in pixels.
+    pub fn pixels(self) -> u32 {
+        match self {
+            Size::Small => 256,
+            Size::Large => 512,
+        }
+    }
+}
+
+/// The thumbnails of one library. Cheap to clone; every clone is the same store.
+#[derive(Clone, Debug)]
+pub struct Thumbnails {
+    inner: Arc<Inner>,
+}
+
+#[derive(Debug)]
+struct Inner {
+    /// `<library>/derivatives`.
+    root: PathBuf,
+    next_temp: AtomicU64,
+}
+
+impl Thumbnails {
+    /// Opens the store in the library directory `library`, making its folders and
+    /// removing what an earlier run left half-written. The library's lock must be held,
+    /// which is what makes the second safe.
+    pub fn open(library: &Path) -> io::Result<Thumbnails> {
+        let root = library.join(DERIVATIVES_DIR);
+        let make = |path: &Path| {
+            DirBuilder::new()
+                .recursive(true)
+                .mode(DIR_MODE)
+                .create(path)
+        };
+        let temp = root.join(TMP_DIR);
+        make(&temp)?;
+        let thumbnails = root.join(THUMBNAILS_DIR);
+        for shard in 0..=255u8 {
+            make(&thumbnails.join(format!("{shard:02x}")))?;
+        }
+        for entry in fs::read_dir(&temp)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                fs::remove_dir_all(&path)?;
+            } else {
+                fs::remove_file(&path)?;
+            }
+        }
+        Ok(Thumbnails {
+            inner: Arc::new(Inner {
+                root,
+                next_temp: AtomicU64::new(0),
+            }),
+        })
+    }
+
+    fn file(&self, blob: &BlobId, size: Size) -> PathBuf {
+        let hex = blob.hex();
+        self.inner
+            .root
+            .join(THUMBNAILS_DIR)
+            .join(&hex[..2])
+            .join(format!("{hex}-{}.avif", size.pixels()))
+    }
+
+    /// The thumbnail of `blob` at `size`, when it has been made. The caller only reads it.
+    pub fn path(&self, blob: &BlobId, size: Size) -> Option<PathBuf> {
+        let path = self.file(blob, size);
+        path.is_file().then_some(path)
+    }
+
+    /// Stores `bytes` as the thumbnail of `blob` at `size`: written to a staging file,
+    /// then moved into place. Not synced: a thumbnail lost is made again.
+    pub fn write(&self, blob: &BlobId, size: Size, bytes: &[u8]) -> io::Result<()> {
+        let n = self.inner.next_temp.fetch_add(1, Ordering::Relaxed);
+        let temp = self.inner.root.join(TMP_DIR).join(n.to_string());
+        let written = fs::File::create(&temp).and_then(|mut file| file.write_all(bytes));
+        match written.and_then(|()| fs::rename(&temp, self.file(blob, size))) {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                let _ = fs::remove_file(&temp);
+                Err(error)
+            }
+        }
+    }
+}
+
+/// The job: make the thumbnails of the first page of one item. Named apart from the
+/// store, which the plan and the design call `Thumbnails` too.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct MakeThumbnails {
+    pub item: ItemId,
+}
+
+impl Job for MakeThumbnails {
+    const KIND: &'static str = "thumbnails";
+    const CONCURRENCY: usize = 2;
+
+    async fn run(self, context: Context) -> Result<(), Failure> {
+        let item = self.item;
+        let Some(found) = context
+            .database()
+            .read(move |connection| items::find(connection, item, SEES_ALL))
+            .await?
+        else {
+            // Deleted since: nothing to make.
+            return Ok(());
+        };
+        // The default version comes first.
+        let Some(version) = found.pages.first().and_then(|page| page.versions.first()) else {
+            return Ok(());
+        };
+        let blob = version.blob;
+        let store = context.thumbnails().clone();
+        if Size::ALL
+            .iter()
+            .all(|size| store.path(&blob, *size).is_some())
+        {
+            return Ok(());
+        }
+        let Some(path) = context.blobs().local_path(&blob) else {
+            return Err(Failure::permanent(format!("the blob {blob} is not stored")));
+        };
+        let Some(picture) = decode::decode(&path, decode::FFMPEG).await? else {
+            return Ok(());
+        };
+
+        let stopping = context.clone();
+        let made = tokio::task::spawn_blocking(move || {
+            let prepared = make::Prepared::new(picture);
+            for size in Size::ALL {
+                if stopping.is_stopping() {
+                    return Err(Failure::stopped());
+                }
+                let bytes = prepared.encode(size).map_err(Failure::permanent)?;
+                store.write(&blob, size, &bytes).map_err(|error| {
+                    Failure::retry(format!("could not write a thumbnail: {error}"))
+                })?;
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|error| match error.try_into_panic() {
+            Ok(panic) => std::panic::resume_unwind(panic),
+            Err(_) => Failure::stopped(),
+        })?;
+        made?;
+
+        // The notice runs in a task of its own, as the probe's does, so that a job
+        // dropped at the stop deadline still announces what it made.
+        let (database, events) = (context.database().clone(), context.events().clone());
+        let task = tokio::spawn(async move {
+            let state = database
+                .read(move |connection| items::state(connection, item, SEES_ALL))
+                .await?;
+            if let Some(state) = state {
+                events.items_changed(ItemsChange {
+                    items: vec![item],
+                    places: state.places(),
+                    device: None,
+                    hidden: state.sensitive,
+                });
+            }
+            Ok(())
+        });
+        match task.await {
+            Ok(result) => result,
+            Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+            Err(_) => Err(Failure::stopped()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+    use crate::scratch::Scratch;
+
+    #[test]
+    fn opening_makes_the_folders_for_this_user_only() {
+        let scratch = Scratch::new();
+        Thumbnails::open(scratch.path()).unwrap();
+        let root = scratch.path().join("derivatives");
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&root.join("tmp")), 0o700);
+        assert_eq!(mode(&root.join("thumbnails")), 0o700);
+        assert_eq!(fs::read_dir(root.join("thumbnails")).unwrap().count(), 256);
+        assert_eq!(mode(&root.join("thumbnails/ff")), 0o700);
+    }
+
+    #[test]
+    fn a_thumbnail_is_found_by_its_blob_and_size_once_written() {
+        let scratch = Scratch::new();
+        let store = Thumbnails::open(scratch.path()).unwrap();
+        let blob = BlobId::of(b"a picture");
+        assert_eq!(store.path(&blob, Size::Small), None);
+        store.write(&blob, Size::Small, b"small").unwrap();
+        let path = store.path(&blob, Size::Small).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"small");
+        let hex = blob.hex();
+        assert!(path.ends_with(format!("thumbnails/{}/{hex}-256.avif", &hex[..2])));
+        assert_eq!(store.path(&blob, Size::Large), None);
+        store.write(&blob, Size::Large, b"large").unwrap();
+        assert!(
+            store
+                .path(&blob, Size::Large)
+                .unwrap()
+                .ends_with(format!("{hex}-512.avif"))
+        );
+        assert_eq!(
+            fs::read_dir(scratch.path().join("derivatives/tmp"))
+                .unwrap()
+                .count(),
+            0
+        );
+    }
+
+    #[test]
+    fn opening_removes_a_stale_temporary_file_and_keeps_the_thumbnails() {
+        let scratch = Scratch::new();
+        let store = Thumbnails::open(scratch.path()).unwrap();
+        let blob = BlobId::of(b"kept");
+        store.write(&blob, Size::Small, b"x").unwrap();
+        let stale = scratch.path().join("derivatives/tmp/7");
+        fs::write(&stale, b"half").unwrap();
+        let store = Thumbnails::open(scratch.path()).unwrap();
+        assert!(!stale.exists());
+        assert!(store.path(&blob, Size::Small).is_some());
+    }
+}

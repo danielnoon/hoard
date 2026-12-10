@@ -49,8 +49,8 @@ allow = [
     # foldhash, reached through rusqlite's statement cache (hashlink, hashbrown).
     # Permissive: notice only.
     "Zlib",
-    # kamadak-exif, which reads a photo's EXIF (the probe job). Permissive: notice only.
-    # rav1e, for AVIF thumbnails, follows in the derivatives slice.
+    # kamadak-exif, which reads a photo's EXIF (the probe job), and rav1e, which encodes
+    # AVIF thumbnails. Permissive: notice only.
     "BSD-2-Clause",
 ]
 confidence-threshold = 0.93

@@ -153,7 +153,8 @@ The orchestrator's, for the owner to approve with this plan:
 ## State
 
 Approved by the owner, 2026-12-09, with the orchestrator's choices above as written.
+Built and checked: all seven plan steps, tests and docs; `cargo xtask check` passes.
 
 ## Next step
 
-The implementer starts at plan step 1.
+The orchestrator reviews the diff and closes the slice.

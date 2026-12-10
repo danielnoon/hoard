@@ -17,6 +17,7 @@ use crate::items::{self, Actor, NewItem, NewVersion, State};
 use crate::jobs;
 use crate::names::valid_name;
 use crate::probe::Probe;
+use crate::thumbnails::MakeThumbnails;
 use crate::uploads::{UploadId, rows};
 use crate::{collections, tags};
 
@@ -356,7 +357,8 @@ fn apply(
 }
 
 /// Queues the background jobs of a new item, each a line, in the write that makes the
-/// item: the probe, which reads its files. The job slices add their kinds here.
+/// item: the probe, which reads its files, and the thumbnails of its first page. The job
+/// slices add their kinds here.
 pub fn enqueue_jobs(
     tx: &Transaction<'_>,
     item: ItemId,
@@ -369,6 +371,7 @@ pub fn enqueue_jobs(
             time_zone: time_zone.map(str::to_owned),
         },
     )?;
+    jobs::enqueue(tx, &MakeThumbnails { item })?;
     Ok(())
 }
 
@@ -463,19 +466,20 @@ mod tests {
         }
     }
 
-    /// The `probe` jobs in the queue, as their payloads.
-    fn probes(connection: &Connection) -> Vec<serde_json::Value> {
+    /// The jobs of `kind` in the queue, as their payloads.
+    fn queued(connection: &Connection, kind: &str) -> Vec<serde_json::Value> {
         connection
-            .prepare("SELECT payload FROM jobs WHERE kind = 'probe' ORDER BY id")
+            .prepare("SELECT payload FROM jobs WHERE kind = ?1 ORDER BY id")
             .unwrap()
-            .query_map([], |row| row.get::<_, String>(0))
+            .query_map([kind], |row| row.get::<_, String>(0))
             .unwrap()
             .map(|payload| serde_json::from_str(&payload.unwrap()).unwrap())
             .collect()
     }
 
     #[test]
-    fn a_commit_that_makes_an_item_enqueues_one_probe_and_no_other_commit_does() {
+    fn a_commit_that_makes_an_item_enqueues_one_probe_and_one_thumbnails_job_and_no_other_commit_does()
+     {
         let mut connection = new_database();
         let tx = connection.transaction().unwrap();
         let mut made = request(vec![page(1)], &[], false);
@@ -484,10 +488,13 @@ mod tests {
         assert_eq!(done.committed.outcome, CommitOutcome::Added);
         let item = done.committed.item.unwrap();
         tx.commit().unwrap();
-        let payloads = probes(&connection);
+        let payloads = queued(&connection, "probe");
         assert_eq!(payloads.len(), 1);
         assert_eq!(payloads[0]["item"], serde_json::to_value(item).unwrap());
         assert_eq!(payloads[0]["time_zone"], "Europe/Berlin");
+        let thumbnails = queued(&connection, "thumbnails");
+        assert_eq!(thumbnails.len(), 1);
+        assert_eq!(thumbnails[0]["item"], serde_json::to_value(item).unwrap());
 
         // The same bytes again: existing, then restored, then hidden. None enqueues.
         let tx = connection.transaction().unwrap();
@@ -503,13 +510,15 @@ mod tests {
         items::set_sensitive(&tx, item, true, SEES).unwrap();
         assert_eq!(outcome(&tx, BLIND), CommitOutcome::Hidden);
         tx.commit().unwrap();
-        assert_eq!(probes(&connection).len(), 1);
+        assert_eq!(queued(&connection, "probe").len(), 1);
+        assert_eq!(queued(&connection, "thumbnails").len(), 1);
 
         // A commit that rolls back leaves no job.
         let tx = connection.transaction().unwrap();
         commit(&tx, request(vec![page(2)], &[], false), SEES).unwrap();
         drop(tx);
-        assert_eq!(probes(&connection).len(), 1);
+        assert_eq!(queued(&connection, "probe").len(), 1);
+        assert_eq!(queued(&connection, "thumbnails").len(), 1);
     }
 
     #[test]

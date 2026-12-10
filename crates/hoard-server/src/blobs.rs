@@ -48,7 +48,7 @@ impl BlobId {
         BlobId::from(blake3::hash(bytes))
     }
 
-    fn hex(&self) -> String {
+    pub(crate) fn hex(&self) -> String {
         blake3::Hash::from_bytes(self.0).to_hex().to_string()
     }
 }

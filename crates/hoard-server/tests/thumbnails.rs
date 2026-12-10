@@ -1,0 +1,663 @@
+//! The `thumbnails` job through the API: a committed file's first page gets AVIF
+//! thumbnails of 256 and 512 px (docs/design/server.md#derivatives). The media is made at
+//! test time with `ffmpeg`, which these tests need; ffprobe and ffmpeg read the results.
+
+mod support;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+use http_body_util::{BodyExt, Full};
+use hyper::body::Bytes;
+use hyper::{Method, Request};
+use hyper_util::rt::TokioIo;
+use rusqlite::types::Value as Sql;
+use serde_json::{Value, json};
+use support::{Reply, Scratch, TestServer};
+use tokio::net::UnixStream;
+
+const OFFSET_TYPE: &str = "application/offset+octet-stream";
+
+/// How long a test waits for a job.
+const JOB_WAIT: Duration = Duration::from_secs(20);
+
+/// Makes a file with `ffmpeg` in `dir` and returns its bytes. `args` come before the
+/// output's name.
+fn make(dir: &Scratch, name: &str, args: &[&str]) -> Vec<u8> {
+    let path: PathBuf = dir.path().join(name);
+    let status = Command::new("ffmpeg")
+        .args(["-v", "error", "-y"])
+        .args(args)
+        .arg(&path)
+        .status()
+        .expect("ffmpeg is installed: these tests need it");
+    assert!(status.success(), "ffmpeg made {name}");
+    std::fs::read(path).unwrap()
+}
+
+fn picture(dir: &Scratch, name: &str, frames: u32) -> Vec<u8> {
+    let frames = frames.to_string();
+    make(
+        dir,
+        name,
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=64x48:rate=5:duration=1",
+            "-frames:v",
+            &frames,
+        ],
+    )
+}
+
+/// A JPEG whose EXIF holds `fields`, put in an APP1 segment after the start of image.
+fn jpeg_with_exif(dir: &Scratch, name: &str, fields: Vec<(exif::Tag, exif::Value)>) -> Vec<u8> {
+    let jpeg = picture(dir, name, 1);
+    let fields: Vec<_> = fields
+        .into_iter()
+        .map(|(tag, value)| exif::Field {
+            tag,
+            ifd_num: exif::In::PRIMARY,
+            value,
+        })
+        .collect();
+    let mut writer = exif::experimental::Writer::new();
+    for field in &fields {
+        writer.push_field(field);
+    }
+    let mut tiff = std::io::Cursor::new(Vec::new());
+    writer.write(&mut tiff, false).unwrap();
+    let tiff = tiff.into_inner();
+    let length = u16::try_from(2 + 6 + tiff.len()).unwrap().to_be_bytes();
+    let mut out = jpeg[..2].to_vec();
+    out.extend([0xFF, 0xE1, length[0], length[1]]);
+    out.extend(b"Exif\0\0");
+    out.extend(&tiff);
+    out.extend(&jpeg[2..]);
+    out
+}
+
+/// A raw HTTP request over the server's socket.
+async fn raw(
+    server: &TestServer,
+    method: Method,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: Vec<u8>,
+) -> Reply {
+    let stream = UnixStream::connect(server.socket()).await.unwrap();
+    let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
+        .await
+        .unwrap();
+    tokio::spawn(connection);
+    let mut request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("host", "localhost");
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    let response = sender
+        .send_request(request.body(Full::new(Bytes::from(body))).unwrap())
+        .await
+        .unwrap();
+    let status = response.status().as_u16();
+    let headers = response.headers().clone();
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    Reply {
+        status,
+        headers,
+        body,
+    }
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut text = String::new();
+    for chunk in bytes.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, byte)| n | u32::from(*byte) << (16 - 8 * i));
+        for i in 0..4 {
+            if i <= chunk.len() {
+                text.push(ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                text.push('=');
+            }
+        }
+    }
+    text
+}
+
+/// Uploads `bytes`, with `metadata` as the upload's pairs in plain text; its ID.
+async fn upload(server: &TestServer, bytes: &[u8], metadata: &[(&str, &str)]) -> String {
+    let length = bytes.len().to_string();
+    let metadata = metadata
+        .iter()
+        .map(|(key, value)| format!("{key} {}", base64(value.as_bytes())))
+        .collect::<Vec<_>>()
+        .join(",");
+    let mut headers = vec![("tus-resumable", "1.0.0"), ("upload-length", &length)];
+    if !metadata.is_empty() {
+        headers.push(("upload-metadata", &metadata));
+    }
+    let made = raw(server, Method::POST, "/api/uploads", &headers, Vec::new()).await;
+    assert_eq!(made.status, 201, "{made:?}");
+    let id = made
+        .header("location")
+        .unwrap()
+        .strip_prefix("/api/uploads/")
+        .unwrap()
+        .to_owned();
+    let sent = raw(
+        server,
+        Method::PATCH,
+        &format!("/api/uploads/{id}"),
+        &[
+            ("tus-resumable", "1.0.0"),
+            ("upload-offset", "0"),
+            ("content-type", OFFSET_TYPE),
+        ],
+        bytes.to_vec(),
+    )
+    .await;
+    assert_eq!(sent.status, 204, "{sent:?}");
+    id
+}
+
+async fn commit_body(server: &TestServer, body: Value) -> Reply {
+    server.send(Method::POST, "/api/items", body).await
+}
+
+/// Uploads `bytes` without a name or type, commits them in `zone`, waits for the probe,
+/// and returns the item's ID.
+async fn commit(server: &TestServer, bytes: &[u8], zone: Option<&str>) -> String {
+    commit_as(server, bytes, &[], zone).await
+}
+
+async fn commit_as(
+    server: &TestServer,
+    bytes: &[u8],
+    metadata: &[(&str, &str)],
+    zone: Option<&str>,
+) -> String {
+    let id = upload(server, bytes, metadata).await;
+    let reply = commit_body(server, json!({"uploads": [id], "time_zone": zone})).await;
+    assert_eq!(reply.status, 201, "{reply:?}");
+    let item = reply.json()["item"].as_str().unwrap().to_owned();
+    probed(server).await;
+    item
+}
+
+/// Waits until no job is left, which is when each has succeeded; a failed one fails the
+/// test.
+async fn probed(server: &TestServer) {
+    let waiting = async {
+        loop {
+            let failed = server
+                .sql_integer("SELECT count(*) FROM jobs WHERE state = 'failed'")
+                .await;
+            assert_eq!(failed, 0, "a job failed");
+            if server.sql_integer("SELECT count(*) FROM jobs").await == 0 {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(JOB_WAIT, waiting)
+        .await
+        .expect("the job finished");
+}
+
+/// The thumbnails of the blob the item's first page holds, if made: (256, 512).
+fn thumbnail_files(server: &TestServer, blob: &str) -> [PathBuf; 2] {
+    let hex = blob.strip_prefix("b3:").expect("a b3 blob");
+    let dir = server
+        .library()
+        .join("derivatives/thumbnails")
+        .join(&hex[..2]);
+    [256, 512].map(|size| dir.join(format!("{hex}-{size}.avif")))
+}
+
+/// Every blob in the store, as `b3:<hex>`.
+fn all_blobs(server: &TestServer) -> Vec<String> {
+    let root = server.library().join("blobs/b3");
+    let mut found = Vec::new();
+    for shard in std::fs::read_dir(root).unwrap() {
+        for file in std::fs::read_dir(shard.unwrap().path()).unwrap() {
+            found.push(format!(
+                "b3:{}",
+                file.unwrap().file_name().to_str().unwrap()
+            ));
+        }
+    }
+    found
+}
+
+/// What ffprobe says of the streams of `path`: a list of (codec, width, height, pix_fmt).
+fn streams(path: &Path) -> Vec<(String, u64, u64, String)> {
+    let out = Command::new("ffprobe")
+        .args(["-v", "error", "-show_streams", "-of", "json"])
+        .arg(path)
+        .output()
+        .expect("ffprobe is installed");
+    assert!(out.status.success(), "ffprobe read {}", path.display());
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    report["streams"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            (
+                s["codec_name"].as_str().unwrap().to_owned(),
+                s["width"].as_u64().unwrap(),
+                s["height"].as_u64().unwrap(),
+                s["pix_fmt"].as_str().unwrap_or("").to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// The size of the AVIF at `path`, which has to be AV1.
+fn size_of(path: &Path) -> (u64, u64) {
+    let streams = streams(path);
+    let (codec, width, height, _) = &streams[0];
+    assert_eq!(codec, "av1", "{}", path.display());
+    (*width, *height)
+}
+
+/// Commits `bytes` and returns (the item's ID, its first blob).
+async fn committed(server: &TestServer, bytes: &[u8]) -> (String, String) {
+    let before = all_blobs(server);
+    let id = commit(server, bytes, None).await;
+    let blob = all_blobs(server)
+        .into_iter()
+        .find(|blob| !before.contains(blob))
+        .unwrap_or_else(|| all_blobs(server).pop().unwrap());
+    (id, blob)
+}
+
+fn png(dir: &Scratch, name: &str, size: &str) -> Vec<u8> {
+    make(
+        dir,
+        name,
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            &format!("testsrc=size={size}:rate=1:duration=1"),
+            "-frames:v",
+            "1",
+        ],
+    )
+}
+
+async fn sizes_of_thumbnails(server: &TestServer, bytes: &[u8]) -> [(u64, u64); 2] {
+    let (_, blob) = committed(server, bytes).await;
+    thumbnail_files(server, &blob).map(|file| {
+        assert!(file.is_file(), "{} exists", file.display());
+        size_of(&file)
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picture_gets_both_sizes_scaled_down_keeping_its_shape() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    assert_eq!(
+        sizes_of_thumbnails(&server, &png(&dir, "a.png", "640x480")).await,
+        [(256, 192), (512, 384)]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_small_picture_is_never_scaled_up() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    assert_eq!(
+        sizes_of_thumbnails(&server, &png(&dir, "a.png", "100x50")).await,
+        [(100, 50), (100, 50)]
+    );
+}
+
+/// The red, green, blue of the pixel at (x, y) of the AVIF at `path`.
+fn pixel(path: &Path, x: u64, y: u64) -> [u8; 3] {
+    let (width, _) = size_of(path);
+    let out = Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(path)
+        .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let at = usize::try_from((y * width + x) * 3).unwrap();
+    [out.stdout[at], out.stdout[at + 1], out.stdout[at + 2]]
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picture_longer_than_two_to_one_is_cut_from_the_middle() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    // Green, with the left and right fifths (the longer side's) red.
+    let wide = make(
+        &dir,
+        "w.png",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=green:s=1000x200:d=1",
+            "-vf",
+            "drawbox=x=0:y=0:w=200:h=200:color=red:t=fill,drawbox=x=800:y=0:w=200:h=200:color=red:t=fill",
+            "-frames:v",
+            "1",
+        ],
+    );
+    let (_, blob) = committed(&server, &wide).await;
+    let files = thumbnail_files(&server, &blob);
+    assert_eq!(
+        [size_of(&files[0]), size_of(&files[1])],
+        [(256, 128), (512, 256)]
+    );
+    for (file, edge) in files.iter().zip([255, 511]) {
+        for x in [0, edge] {
+            let [r, g, _] = pixel(file, x, 64);
+            assert!(
+                g > 100 && r < 60,
+                "{x} of {} shows the middle",
+                file.display()
+            );
+        }
+    }
+
+    let tall = make(
+        &dir,
+        "t.png",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=green:s=200x1000:d=1",
+            "-vf",
+            "drawbox=x=0:y=0:w=200:h=200:color=red:t=fill,drawbox=x=0:y=800:w=200:h=200:color=red:t=fill",
+            "-frames:v",
+            "1",
+        ],
+    );
+    let (_, blob) = committed(&server, &tall).await;
+    let files = thumbnail_files(&server, &blob);
+    assert_eq!(
+        [size_of(&files[0]), size_of(&files[1])],
+        [(128, 256), (256, 512)]
+    );
+    let [r, g, _] = pixel(&files[0], 64, 0);
+    assert!(g > 100 && r < 60, "the top shows the middle");
+    let [r, g, _] = pixel(&files[0], 64, 255);
+    assert!(g > 100 && r < 60, "the bottom shows the middle");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn exif_orientation_is_applied() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let turned = jpeg_with_exif(
+        &dir,
+        "o.jpg",
+        vec![(exif::Tag::Orientation, exif::Value::Short(vec![6]))],
+    );
+    assert_eq!(
+        sizes_of_thumbnails(&server, &turned).await,
+        [(48, 64), (48, 64)]
+    );
+}
+
+fn video(dir: &Scratch, name: &str, seconds: &str) -> Vec<u8> {
+    make(
+        dir,
+        name,
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            &format!("testsrc=size=320x240:rate=10:duration={seconds}"),
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+        ],
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_video_gets_a_poster_frame_even_when_shorter_than_the_moment_it_is_taken() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    assert_eq!(
+        sizes_of_thumbnails(&server, &video(&dir, "a.mp4", "2")).await,
+        [(256, 192), (320, 240)]
+    );
+    assert_eq!(
+        sizes_of_thumbnails(&server, &video(&dir, "b.mp4", "0.5")).await,
+        [(256, 192), (320, 240)]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_avif_original_is_decoded_by_ffmpeg() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let avif = make(
+        &dir,
+        "a.avif",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=320x240:rate=1:duration=1",
+            "-frames:v",
+            "1",
+        ],
+    );
+    assert_eq!(
+        sizes_of_thumbnails(&server, &avif).await,
+        [(256, 192), (320, 240)]
+    );
+}
+
+/// A FLAC picture block holding `png`, which is how an Ogg file carries cover art (as
+/// the base64 of this in a METADATA_BLOCK_PICTURE comment).
+fn picture_block(png: &[u8], width: u32, height: u32) -> Vec<u8> {
+    let mut block = Vec::new();
+    block.extend(3u32.to_be_bytes()); // front cover
+    block.extend(9u32.to_be_bytes());
+    block.extend(b"image/png");
+    block.extend(0u32.to_be_bytes()); // no description
+    for value in [width, height, 24, 0] {
+        block.extend(value.to_be_bytes());
+    }
+    block.extend(u32::try_from(png.len()).unwrap().to_be_bytes());
+    block.extend(png);
+    block
+}
+
+fn ogg_with_cover(dir: &Scratch, name: &str) -> Vec<u8> {
+    let cover = png(dir, &format!("{name}.cover.png"), "300x300");
+    let comment = format!(
+        "METADATA_BLOCK_PICTURE={}",
+        base64(&picture_block(&cover, 300, 300))
+    );
+    make(
+        dir,
+        name,
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=d=1",
+            "-c:a",
+            "libvorbis",
+            "-metadata",
+            &comment,
+        ],
+    )
+}
+
+fn mp3_with_cover(dir: &Scratch, name: &str) -> Vec<u8> {
+    png(dir, &format!("{name}.cover.png"), "300x300");
+    let cover = dir.path().join(format!("{name}.cover.png"));
+    make(
+        dir,
+        name,
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=d=1",
+            "-i",
+            cover.to_str().unwrap(),
+            "-map",
+            "0:a",
+            "-map",
+            "1:v",
+            "-c:a",
+            "libmp3lame",
+            "-c:v",
+            "png",
+            "-disposition:v",
+            "attached_pic",
+        ],
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn audio_gets_its_cover_art_and_without_cover_nothing() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    assert_eq!(
+        sizes_of_thumbnails(&server, &mp3_with_cover(&dir, "c.mp3")).await,
+        [(256, 256), (300, 300)]
+    );
+    assert_eq!(
+        sizes_of_thumbnails(&server, &ogg_with_cover(&dir, "c.ogg")).await,
+        [(256, 256), (300, 300)]
+    );
+
+    let plain = make(
+        &dir,
+        "p.ogg",
+        &["-f", "lavfi", "-i", "sine=d=1", "-c:a", "libvorbis"],
+    );
+    let (_, blob) = committed(&server, &plain).await;
+    assert!(thumbnail_files(&server, &blob).iter().all(|f| !f.exists()));
+    let noise: Vec<u8> = (0..4000u32).map(|i| (i * 7919 % 251) as u8).collect();
+    let (_, blob) = committed(&server, &noise).await;
+    assert!(thumbnail_files(&server, &blob).iter().all(|f| !f.exists()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn transparency_is_kept() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let rgba = make(
+        &dir,
+        "t.png",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=red@0.5:s=64x64:d=1,format=rgba",
+            "-frames:v",
+            "1",
+        ],
+    );
+    let (_, blob) = committed(&server, &rgba).await;
+    let files = thumbnail_files(&server, &blob);
+    let found = streams(&files[0]);
+    // ffprobe shows the alpha plane of an AVIF as a stream of its own, or in the format.
+    assert!(
+        found.len() > 1 || found[0].3.contains('a'),
+        "an alpha plane: {found:?}"
+    );
+}
+
+/// Queues a `thumbnails` job for `item` and waits for it.
+async fn thumbnails_again(server: &TestServer, item: &str) {
+    server
+        .sql(
+            "INSERT INTO jobs (kind, payload, run_at, enqueued_at) VALUES ('thumbnails', ?1, 0, 0)",
+            vec![Sql::Text(json!({"item": item}).to_string())],
+        )
+        .await;
+    probed(server).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn running_again_leaves_the_files_and_says_nothing() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let (id, blob) = committed(&server, &png(&dir, "r.png", "320x240")).await;
+    let files = thumbnail_files(&server, &blob);
+    let before: Vec<_> = files
+        .iter()
+        .map(|f| std::fs::metadata(f).unwrap().modified().unwrap())
+        .collect();
+    let mut events = server.events(None).await;
+    thumbnails_again(&server, &id).await;
+    let after: Vec<_> = files
+        .iter()
+        .map(|f| std::fs::metadata(f).unwrap().modified().unwrap())
+        .collect();
+    assert_eq!(before, after);
+    loop {
+        let event = events.data().await;
+        if event["type"] == "job" && event["happened"]["state"] == "succeeded" {
+            break;
+        }
+        assert!(
+            !(event["type"] == "items_changed" && event["device"] == Value::Null),
+            "{event}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn making_files_publishes_one_notice_with_the_items_places_and_sensitivity() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let (id, blob) = committed(&server, &png(&dir, "n.png", "320x240")).await;
+    server
+        .sql("UPDATE items SET sensitive = 1", Vec::new())
+        .await;
+    for file in thumbnail_files(&server, &blob) {
+        std::fs::remove_file(file).unwrap();
+    }
+    // Through the hub: an owner's stream does not carry a sensitive item's notice.
+    let mut events = server.hub().subscribe(None);
+    thumbnails_again(&server, &id).await;
+    // The job's end and the notice travel on different paths: read on for a moment past
+    // the job's end.
+    let mut notices = Vec::new();
+    while let Ok(Some(next)) = tokio::time::timeout(Duration::from_millis(500), events.next()).await
+    {
+        let hoard_server::events::Next::Event(published) = next else {
+            continue;
+        };
+        let event = serde_json::to_value(&published.event).unwrap();
+        if event["type"] == "items_changed" && event["device"] == Value::Null {
+            notices.push((event, published.hidden));
+        }
+    }
+    assert_eq!(
+        notices,
+        vec![(
+            json!({
+                "type": "items_changed", "items": [id], "places": ["all", "inbox"],
+                "device": null,
+            }),
+            true
+        )]
+    );
+}

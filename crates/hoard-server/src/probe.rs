@@ -130,7 +130,7 @@ impl Job for Probe {
 }
 
 /// The probe sees every item, whoever may see it: it is the library's own work.
-const SEES_ALL: Actor = Actor {
+pub(crate) const SEES_ALL: Actor = Actor {
     user: 0,
     sees_sensitive: true,
 };

@@ -28,6 +28,7 @@ use crate::blobs::BlobStore;
 use crate::db::Database;
 use crate::events::Events;
 use crate::network::Sharing;
+use crate::thumbnails::Thumbnails;
 use crate::uploads::Uploads;
 use axum::Router;
 use axum::http::{Method, Uri};
@@ -48,6 +49,8 @@ pub const PREFIX: &str = "/api";
 pub struct AppState {
     pub database: Database,
     pub blobs: BlobStore,
+    /// The thumbnails made.
+    pub thumbnails: Thumbnails,
     /// The uploads in progress.
     pub uploads: Uploads,
     /// The network listener.
@@ -278,6 +281,7 @@ mod tests {
             AppState {
                 database: database.clone(),
                 blobs: crate::blobs::BlobStore::open(scratch.path()).unwrap(),
+                thumbnails: Thumbnails::open(scratch.path()).unwrap(),
                 uploads: Uploads::open(scratch.path()).unwrap(),
                 sharing: Sharing::new(0),
                 library_name: "Test".into(),
@@ -306,6 +310,7 @@ mod tests {
         let state = AppState {
             database: database.clone(),
             blobs: crate::blobs::BlobStore::open(scratch.path()).unwrap(),
+            thumbnails: Thumbnails::open(scratch.path()).unwrap(),
             events: Events::new(),
             uploads: Uploads::open(scratch.path()).unwrap(),
             sharing: Sharing::new(0),

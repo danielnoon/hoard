@@ -207,7 +207,8 @@ the hygiene pass checks against upstream:
   tailnet's admin console and one terminal command on the host.
 - `image`'s `nasm` feature builds rav1e's assembly and needs the `nasm` program wherever
   the server is built (dev container, CI, the Flatpak build); without it AVIF encoding
-  is 2.5× slower. Seen 2026-12-06.
+  is 2.5× slower. The dev container and CI's check job have it since `derivatives`
+  (2026-12-09); the Flatpak build's is for M2 packaging. Seen 2026-12-06.
 - `image`'s `avif-native` feature (AVIF decoding through dav1d) needs the libdav1d
   system library and pulls mp4parse 0.17.0, which is MPL-2.0 (allowed since
   2026-12-08). Seen 2026-12-06.

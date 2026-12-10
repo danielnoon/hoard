@@ -32,8 +32,10 @@ its mode.
   `hoard.db-shm` beside it while the server runs.
 - `blobs/`, the [blob store](#blob-store): originals, byte-exact, addressed by
   `b3:<hash>` (BLAKE3, with the algorithm in the ID so another can be added).
-- `derivatives/`, the thumbnails, named by the blob they were made from. Disposable; can be
-  deleted and regenerated.
+- `derivatives/`, mode 0700, made when the library opens (`hoard_server::thumbnails`):
+  `thumbnails/<2 hex>/<64 hex>-256.avif` and `-512.avif`, named by the blob they were made
+  from, in 256 folders as the blob store's, and `tmp/`, where a write is staged and which
+  opening empties. Disposable; can be deleted and regenerated.
 - `uploads/`, mode 0700, made when the library opens: one file per [upload](#uploads),
   named by its ID, holding the bytes that have arrived. A finished upload stays until it
   expires; the commit adopts its file into the blob store.
@@ -214,7 +216,7 @@ in the server (`hoard_server::jobs`). A job is enqueued in the same transaction 
 change that needs it, so the two cannot disagree. No whole-library work ever runs inside
 an HTTP request. New kinds of analysis are added as new job kinds.
 
-Job kinds built: `probe` (below, [Derivatives](#derivatives)). To come, each with its
+Job kinds built: `probe` and `thumbnails` (below, [Derivatives](#derivatives)). To come, each with its
 slice: make derivatives, fetch a URL, apply an image edit, import, export, purge the
 Trash, reconcile the blob store. How a slice adds one:
 [adding a job kind](#adding-a-job-kind).
@@ -226,6 +228,11 @@ Trash, reconcile the blob store. How a slice adds one:
   content date, title and artist where they are empty, then publishes `items_changed`
   with `device: null` when it changed anything. Details under
   [Derivatives](#derivatives).
+- **`thumbnails`** (`hoard_server::thumbnails::MakeThumbnails`, `derivatives`): one job
+  per new item, enqueued by the commit beside `probe` and independent of it, payload
+  `{item}`; concurrency 2, the other settings the defaults. It makes the thumbnails of
+  the first page's default version, and publishes `items_changed` with `device: null`
+  when it made files. Details under [Derivatives](#derivatives).
 
 - **Enqueuing.** `jobs::enqueue(tx, &job)` inserts the row in the caller's transaction.
   A write that inserts into `jobs` wakes the runner once it commits, through SQLite's
@@ -247,7 +254,8 @@ Trash, reconcile the blob store. How a slice adds one:
   otherwise. A permanent failure, or the last attempt's, fails it (owner's choice,
   2026-12-08).
 - **What a job is given.** Its context ([`jobs::Context`]) has the database, the blob
-  store (`blobs()`) and the server's event hub (`events()`), which `Jobs::recover` takes
+  store (`blobs()`), the thumbnails (`thumbnails()`) and the server's event hub
+  (`events()`), which `Jobs::recover` takes
   from `Server::open`, so a job reads a file through `BlobStore::local_path` and
   announces its change with `items_changed` and `device: None`. Scheduling does not
   depend on them.
@@ -343,6 +351,39 @@ it); priorities and a cap across kinds (issue #42).
     does not touch the item's changed date or changed by. Running it again changes
     nothing.
 
+
+- **Thumbnails, as built** (`derivatives`). `hoard_server::thumbnails` has the store, the
+  picture pipeline and the job.
+  - *The store.* `Thumbnails::open(library)` makes `derivatives/` as above, after the
+    blob store; `Server::open` holds it and `AppState` and the jobs' `Context` carry it.
+    `path(&BlobId, Size)` is the file when it exists, `None` otherwise (what
+    `media-serving` reads); `write` stages the bytes in `derivatives/tmp/` and renames
+    them into place, with no fsync. There is no table: a file that exists is a thumbnail
+    made, and duplicate items share it.
+  - *The job* reads the first page's default version. An item gone, or with no page, is
+    success. If both files exist it is done and publishes nothing. A blob not stored is a
+    permanent failure. Otherwise the picture is decoded, both sizes are made and written
+    (the server stopping is checked between them), and `items_changed` is published
+    (`device: null`, the item's places, `hidden` its sensitivity) in a task of its own,
+    as the probe's is. A file with no picture (an audio file without cover art, random
+    bytes) is success with nothing made.
+  - *The source.* The file is decoded by `image` first, with its EXIF orientation applied;
+    a file `image` cannot decode, or fails on, goes to ffmpeg: `ffmpeg -ss 1 -i <file>
+    -map 0:v:0 -frames:v 1`, scaled down to at most 1024 px, as a PNG on stdout (at most
+    64 MiB, 120 seconds, then a retry), and when that gives no frame the same without
+    `-ss`. (A video shorter than a second has no frame at 1 s; cover art has none
+    after any seek.) A non-zero exit or no output at the second try is no picture. ffmpeg
+    missing is a permanent failure, saying so, and only when the file needed it. ffmpeg
+    applies a video's rotation itself.
+  - *The pipeline.* A picture longer than 2:1 is cropped to 2:1 from its middle. Each
+    size is resized with fast_image_resize (Lanczos3) so that the long edge is the
+    size or the original's long edge if that is less (so a 2:1 crop of a long picture
+    may be scaled up a little, never a picture as a whole), the short edge rounded and
+    at least 1, then encoded with `AvifEncoder` at speed 8, quality 70: RGBA when the
+    picture has alpha, else RGB. `image`'s allocation limit (512 MiB) bounds a hostile
+    picture.
+  - Debug builds compile rav1e and ravif optimised (`[profile.dev.package]` in the
+    workspace `Cargo.toml`), so tests encode in reasonable time.
 
 ### Measured thumbnail cost
 
@@ -1200,7 +1241,8 @@ before and after; `hidden` publishes nothing.
 
 `ingest::enqueue_jobs(tx, item, time_zone)` is called in the write that makes an item,
 and only there: an `existing`, `restored` or `hidden` commit enqueues nothing. It
-enqueues `Probe { item, time_zone }`; `derivatives` adds its kind and its line there.
+enqueues `Probe { item, time_zone }`, then `MakeThumbnails { item }`; a later job slice
+adds its kind and its line there.
 
 ## Listening
 
@@ -1298,16 +1340,17 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 |---|---|
 | `hoard-api` | Every request and response type, deriving `Serialize`, `Deserialize` and `ToSchema`; `API_VERSION`; `ApiError` and `ErrorCode`. Nothing server-only, since the core compiles it too |
 | `hoard-server`, `main.rs` | The command line only: parse, set up logging and signals, call the library |
-| `hoard_server::Server` (`lib.rs`) | Opening a library, its database (recovering its jobs), its blob store, its socket and, unless `local_only`, its network listener (`Server::open`, async), then serving and working jobs until a shutdown future completes (`Server::run`) |
+| `hoard_server::Server` (`lib.rs`) | Opening a library, its database (recovering its jobs), its blob store, its thumbnails, its socket and, unless `local_only`, its network listener (`Server::open`, async), then serving and working jobs until a shutdown future completes (`Server::run`) |
 | `hoard_server::library` | The library directory and its lock; the `library` row; the library's name (`library::name`) |
 | `hoard_server::blobs` | The [blob store](#blob-store) and its [seam](#the-seam): `BlobId`, `BlobStore`, `BlobWriter`, `BlobReader` |
 | `hoard_server::db` | The [database](#database-access): `Database` with its writer and readers, `db::Error`, `db::add_functions` (the SQL functions every connection has: `hoard_fold`), and `db::migrations` with the runner and the list |
 | `crates/hoard-server/migrations/` | The numbered migrations |
+| `hoard_server::thumbnails` | The [thumbnails](#derivatives): `Thumbnails` (the files in `derivatives/`: `open`, `path`, `write`; `AppState` and the jobs' `Context` hold one), `Size`, and the `MakeThumbnails` job with its pipeline in `thumbnails::make` and its sources in `thumbnails::decode` |
 | `hoard_server::jobs` | The [jobs](#jobs): the `Job` trait, `enqueue`, `kinds()` (every kind the server works) and the runner, `Jobs` |
 | `hoard_server::events` | The [event hub](#events), `Events`: publishing, the ring, subscriptions, the keep-alive interval. `api::events` serves it as `GET /api/events` |
 | `hoard_server::local_endpoint` | The local socket, the [seam](#listening) |
 | `hoard_server::network` | The network listener, its [seam](#listening): `Sharing`, which opens and closes it, `OpenError`, `DEFAULT_PORT`, and the addresses it reports |
-| `hoard_server::api` | The routes: one module per resource, each handler beside its OpenAPI annotation, all registered in `api::routes()`; `AppState`, what handlers share, holding the database, the blob store, the uploads, the network listener's `Sharing`, the library's name and the event hub, with `write_and_publish` for a write whose change is announced; `ApiFailure`, the error a handler returns |
+| `hoard_server::api` | The routes: one module per resource, each handler beside its OpenAPI annotation, all registered in `api::routes()`; `AppState`, what handlers share, holding the database, the blob store, the thumbnails, the uploads, the network listener's `Sharing`, the library's name and the event hub, with `write_and_publish` for a write whose change is announced; `ApiFailure`, the error a handler returns |
 | `hoard_server::api::sharing` | `GET` and `PUT /api/sharing` |
 | `hoard_server::uploads` | The [upload](#uploads) store: `Uploads` (the files in `uploads/`, `claim`, `append`, `sweep`; `AppState` holds one), `UploadId`, and `uploads::rows`, the queries on the `uploads` table |
 | `hoard_server::api::uploads`, `api::tus` | The upload endpoints and the layer that puts `Tus-Resumable` on their responses; the protocol's header parsing, base64 and date |

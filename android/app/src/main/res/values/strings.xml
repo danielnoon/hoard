@@ -79,4 +79,42 @@
     </plurals>
     <!-- Not shown yet. Warning when the server's disk is nearly full -->
     <string name="server_disk_full">The server\'s disk is %1$d%% full</string>
+    <!-- GNOME main menu item that opens Preferences, and the dialog's title -->
+    <string name="preferences">Preferences</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+comma does -->
+    <string name="shortcut_preferences">Preferences</string>
+    <!-- GNOME Preferences, the title of the group of the two background switches -->
+    <string name="preferences_background">Background</string>
+    <!-- GNOME Preferences, the switch that decides whether closing the window hides Hoard -->
+    <string name="run_in_background">Run in Background</string>
+    <!-- GNOME Preferences, under Run in Background -->
+    <string name="run_in_background_subtitle">Keep the library reachable and finish adding files when the window is closed</string>
+    <!-- GNOME Preferences, the switch that starts Hoard without a window at login -->
+    <string name="start_at_login">Start at Login</string>
+    <!-- GNOME Preferences, under Start at Login -->
+    <string name="start_at_login_subtitle">Start Hoard without a window when you log in</string>
+    <!-- GNOME Preferences, the note under the background switches when the system refuses background running -->
+    <string name="background_refused">Background running is turned off for Hoard in Settings › Apps. Closing the window quits Hoard, and other devices cannot reach the library until it is opened again.</string>
+    <!-- GNOME Preferences, the title of the group about the library -->
+    <string name="preferences_library">Library</string>
+    <!-- GNOME Preferences, the row that says whether the library runs -->
+    <string name="library_status">Status</string>
+    <!-- GNOME Preferences, the library's status while it starts -->
+    <string name="status_starting">Starting</string>
+    <!-- GNOME Preferences, the library's status while it answers -->
+    <string name="status_running">Running</string>
+    <!-- GNOME Preferences, the library's status when it stopped or could not start; Start Again sits beside it -->
+    <string name="status_stopped">Stopped</string>
+    <!-- GNOME Preferences, the row that says where the library is kept -->
+    <string name="library_location">Location</string>
+    <!-- GNOME Preferences, the tooltip of the button that copies the library's location -->
+    <string name="copy">Copy</string>
+    <!-- GNOME Preferences, the toast after the library's location is copied -->
+    <string name="location_copied">Location copied to clipboard</string>
+    <!-- Background Apps, the line shown under Hoard's name while it has no window and nothing else to say -->
+    <string name="background_library_running">Library running</string>
+    <!-- Shown by the system when Hoard asks to run in the background: why it asks -->
+    <string name="background_reason">Keep the library reachable while the window is closed</string>
+    <!-- The description of hoard-gnome's - -background option in - -help -->
+    <string name="option_background">Start without a window</string>
 </resources>

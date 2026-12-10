@@ -21,10 +21,13 @@ use hoard_core::runtime::Core;
 use hoard_core::secrets::MemorySecretStore;
 use hoard_core::shell::{ShellListener, ShellState};
 
+use crate::background::{self, Close};
 use crate::dialogs;
 use crate::paths::Paths;
+use crate::portal::{self, System};
+use crate::preferences::Preferences;
 use crate::server_process::{Lines, ServerProcess};
-use crate::settings::Settings;
+use crate::settings::{Background, Settings};
 use crate::strings;
 use crate::supervisor::{Action, Event, LibraryState, Supervisor};
 use crate::window::Window;
@@ -70,6 +73,20 @@ pub struct App {
     /// exited is kept.
     made: Arc<Mutex<Option<Arc<HoardCore>>>>,
     window: RefCell<Option<Window>>,
+    /// What the system last said about background running; none has answered yet at
+    /// first, which counts as no portal.
+    system: Cell<System>,
+    /// Started with `--background`: the first activation builds no window.
+    windowless: Cell<bool>,
+    /// Whether the library has been started: it is, once, at the first activation.
+    started: Cell<bool>,
+    /// How many times the window has been shown: a close that finds it changed knows the
+    /// window came back meanwhile.
+    shown: Cell<u64>,
+    /// Keeps the app running while there is no visible window and the library runs.
+    background_hold: RefCell<Option<gio::ApplicationHoldGuard>>,
+    /// The open Preferences.
+    preferences: RefCell<Option<Rc<Preferences>>>,
     /// Keeps the app running while the server stops, with its window hidden.
     hold: RefCell<Option<gio::ApplicationHoldGuard>>,
     /// Events that arrived while others were being handled.
@@ -92,20 +109,42 @@ impl App {
             core: RefCell::new(None),
             made: Arc::new(Mutex::new(None)),
             window: RefCell::new(None),
+            system: Cell::new(System::NoPortal),
+            windowless: Cell::new(false),
+            started: Cell::new(false),
+            shown: Cell::new(0),
+            background_hold: RefCell::new(None),
+            preferences: RefCell::new(None),
             hold: RefCell::new(None),
             queue: RefCell::new(VecDeque::new()),
             busy: Cell::new(false),
         })
     }
 
-    /// Gives the application its `quit`, `shortcuts` and `about` actions and the keys of
-    /// the window's actions: Ctrl+Q, Ctrl+?, F10, F9 and Ctrl+W.
+    /// Starts without a window, for `--background`.
+    pub fn set_windowless(&self) {
+        self.windowless.set(true);
+    }
+
+    /// Gives the application its `quit`, `preferences`, `shortcuts` and `about` actions
+    /// and the keys of the window's actions: Ctrl+Q, Ctrl+comma, Ctrl+?, F10, F9 and
+    /// Ctrl+W.
     pub fn install_actions(self: &Rc<Self>) {
         let app = Rc::downgrade(self);
         let quit = gio::ActionEntry::builder("quit")
             .activate(move |_: &adw::Application, _, _| {
                 if let Some(app) = app.upgrade() {
                     app.quit();
+                }
+            })
+            .build();
+        let preferences = gio::ActionEntry::builder("preferences")
+            .activate({
+                let app = Rc::downgrade(self);
+                move |_: &adw::Application, _, _| {
+                    if let Some(app) = app.upgrade() {
+                        app.show_preferences();
+                    }
                 }
             })
             .build();
@@ -130,9 +169,10 @@ impl App {
             })
             .build();
         self.application
-            .add_action_entries([quit, shortcuts, about]);
+            .add_action_entries([quit, preferences, shortcuts, about]);
         for (action, keys) in [
             ("app.quit", "<Control>q"),
+            ("app.preferences", "<Control>comma"),
             ("app.shortcuts", "<Control>question"),
             ("win.main-menu", "F10"),
             ("win.toggle-sidebar", "F9"),
@@ -142,14 +182,37 @@ impl App {
         }
     }
 
-    /// Presents the window, building it and starting the library on the first
-    /// activation.
+    /// Presents the window, building it on the first windowed activation, and starts
+    /// the library on the first activation of all. A windowless first activation starts
+    /// the library and builds no window.
     pub fn activate(self: &Rc<Self>) {
         // A launch while the server stops for quitting changes nothing: the window
         // stays hidden and the app quits as it was told.
         if *self.supervisor.borrow().state() == LibraryState::Quitting {
             return;
         }
+        let first = !self.started.replace(true);
+        if first {
+            self.ask_portal(|_, _| {});
+        }
+        if first && self.windowless.get() {
+            self.hide_into_background();
+            let actions = self.supervisor.borrow_mut().start();
+            self.perform_all(actions);
+            return;
+        }
+        self.show_window();
+        if first {
+            let actions = self.supervisor.borrow_mut().start();
+            self.perform_all(actions);
+        }
+    }
+
+    /// Presents the window, building it if there is none, and lets go of the hold that
+    /// kept the app running without one.
+    fn show_window(self: &Rc<Self>) {
+        self.shown.set(self.shown.get() + 1);
+        self.background_hold.borrow_mut().take();
         if let Some(window) = &*self.window.borrow() {
             window.present();
             return;
@@ -170,7 +233,16 @@ impl App {
                 }
             }
         };
+        let on_close = {
+            let app = Rc::downgrade(self);
+            move || {
+                if let Some(app) = app.upgrade() {
+                    app.close_window();
+                }
+            }
+        };
         let menu = gio::Menu::new();
+        menu.append(Some(strings::preferences()), Some("app.preferences"));
         menu.append(Some(strings::keyboard_shortcuts()), Some("app.shortcuts"));
         menu.append(Some(strings::about_hoard()), Some("app.about"));
         let size = self.settings.borrow().window();
@@ -180,12 +252,166 @@ impl App {
             menu.upcast_ref(),
             try_again,
             copy_details,
+            on_close,
         );
         window.draw(self.supervisor.borrow().state());
         window.present();
         *self.window.borrow_mut() = Some(window);
-        let actions = self.supervisor.borrow_mut().start();
-        self.perform_all(actions);
+    }
+
+    /// Keeps the app running without a window and says so in Background Apps.
+    fn hide_into_background(self: &Rc<Self>) {
+        self.background_hold
+            .borrow_mut()
+            .get_or_insert_with(|| self.application.hold());
+        glib::spawn_future_local(portal::set_status(background::status_line()));
+    }
+
+    /// The window was asked to close: hides it and, unless the system or the preference
+    /// says otherwise, keeps the library running; otherwise quits.
+    fn close_window(self: &Rc<Self>) {
+        if let Some(window) = &*self.window.borrow() {
+            if let Err(error) = self.settings.borrow_mut().set_window(window.size()) {
+                eprintln!("hoard-gnome: could not keep the window's size: {error}");
+            }
+            window.hide();
+        }
+        self.background_hold
+            .borrow_mut()
+            .get_or_insert_with(|| self.application.hold());
+        if !self.settings.borrow().background().run {
+            self.quit();
+            return;
+        }
+        let shown = self.shown.get();
+        let app = self.clone();
+        glib::spawn_future_local(async move {
+            let at_login = app.settings.borrow().background().at_login;
+            let system = portal::request_background(at_login).await;
+            app.apply(system);
+            // Opened again while the portal answered: nothing to hide or quit.
+            if app.shown.get() != shown {
+                return;
+            }
+            match background::on_close(app.settings.borrow().background().run, &system) {
+                Close::Quit => app.quit(),
+                Close::Hide => app.hide_into_background(),
+            }
+        });
+    }
+
+    /// Keeps what the system said and shows it in an open Preferences.
+    fn apply(&self, system: System) {
+        self.system.set(system);
+        self.show_switches();
+    }
+
+    /// Asks the Background portal with the stored Start at Login, keeps its answer and
+    /// then calls `then` with it.
+    fn ask_portal(self: &Rc<Self>, then: impl FnOnce(&Rc<App>, &System) + 'static) {
+        let app = self.clone();
+        glib::spawn_future_local(async move {
+            let at_login = app.settings.borrow().background().at_login;
+            let system = portal::request_background(at_login).await;
+            then(&app, &system);
+            app.apply(system);
+        });
+    }
+
+    /// Keeps `background` in the settings file.
+    fn store(&self, background: Background) {
+        if let Err(error) = self.settings.borrow_mut().set_background(background) {
+            eprintln!("hoard-gnome: could not keep the settings: {error}");
+        }
+    }
+
+    /// Shows the stored settings and the system's answer in an open Preferences.
+    fn show_switches(&self) {
+        if let Some(preferences) = &*self.preferences.borrow() {
+            let shown =
+                background::switches(self.settings.borrow().background(), &self.system.get());
+            preferences.show_switches(&shown);
+        }
+    }
+
+    /// Run in Background was flipped in Preferences.
+    fn run_in_background_changed(self: &Rc<Self>, on: bool) {
+        let mut background = self.settings.borrow().background();
+        background.run = on;
+        // Starting at login needs running in the background; the request that follows
+        // takes the entry away.
+        if !on {
+            background.at_login = false;
+        }
+        self.store(background);
+        self.show_switches();
+        self.ask_portal(|_, _| {});
+    }
+
+    /// Start at Login was flipped in Preferences.
+    fn start_at_login_changed(self: &Rc<Self>, on: bool) {
+        let mut background = self.settings.borrow().background();
+        background.at_login = on;
+        self.store(background);
+        self.ask_portal(move |app, system| {
+            // Stored as on only when the portal set the entry up.
+            if on && *system != (System::Allowed { autostart: true }) {
+                let mut background = app.settings.borrow().background();
+                background.at_login = false;
+                app.store(background);
+            }
+        });
+    }
+
+    /// Opens Preferences over the window.
+    fn show_preferences(self: &Rc<Self>) {
+        if self.preferences.borrow().is_some() {
+            return;
+        }
+        let window = self.window.borrow();
+        let Some(window) = window.as_ref() else {
+            return;
+        };
+        let weak = Rc::downgrade(self);
+        let preferences = Rc::new(Preferences::new(
+            {
+                let app = weak.clone();
+                move |on| {
+                    if let Some(app) = app.upgrade() {
+                        app.run_in_background_changed(on);
+                    }
+                }
+            },
+            {
+                let app = weak.clone();
+                move |on| {
+                    if let Some(app) = app.upgrade() {
+                        app.start_at_login_changed(on);
+                    }
+                }
+            },
+            {
+                let app = weak.clone();
+                move || {
+                    if let Some(app) = app.upgrade() {
+                        app.handle(Event::TryAgain);
+                    }
+                }
+            },
+            &self.paths.library,
+        ));
+        preferences.draw(self.supervisor.borrow().state());
+        preferences.dialog().connect_closed({
+            let app = weak;
+            move |_| {
+                if let Some(app) = app.upgrade() {
+                    app.preferences.borrow_mut().take();
+                }
+            }
+        });
+        preferences.dialog().present(Some(window.widget()));
+        *self.preferences.borrow_mut() = Some(preferences);
+        self.show_switches();
     }
 
     /// Keeps the window's size, hides the window and stops the server, then quits.
@@ -262,6 +488,9 @@ impl App {
             Action::Draw(state) => {
                 if let Some(window) = &*self.window.borrow() {
                     window.draw(&state);
+                }
+                if let Some(preferences) = &*self.preferences.borrow() {
+                    preferences.draw(&state);
                 }
             }
         }

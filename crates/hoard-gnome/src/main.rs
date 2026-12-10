@@ -1,5 +1,7 @@
 //! The Hoard GNOME app.
 
+use std::ops::ControlFlow;
+
 use adw::prelude::*;
 
 /// The app: the supervisor driven on the main loop, the core made over the socket.
@@ -8,11 +10,20 @@ mod application;
 /// The bundled server's supervisor.
 mod supervisor;
 
+/// The rules of background running.
+mod background;
+
 /// Where the library, the store and the server program are.
 mod paths;
 
 /// Keyboard Shortcuts and About.
 mod dialogs;
+
+/// The Background portal.
+mod portal;
+
+/// Preferences.
+mod preferences;
 
 /// The bundled server as a child process.
 mod server_process;
@@ -36,7 +47,30 @@ pub const APP_ID: &str = "dev.beaw.Hoard";
 fn main() -> gtk::glib::ExitCode {
     gtk::gio::resources_register_include!("hoard.gresource").expect("the app's resources");
     let application = adw::Application::builder().application_id(APP_ID).build();
+    application.add_main_option(
+        "background",
+        gtk::glib::Char::from(0u8),
+        gtk::glib::OptionFlags::NONE,
+        gtk::glib::OptionArg::None,
+        strings::option_background(),
+        None,
+    );
     let app = application::App::new(&application);
+    // A running Hoard is left as it is; otherwise this one starts without a window.
+    application.connect_handle_local_options({
+        let app = app.clone();
+        move |application, options| {
+            if !options.contains("background") {
+                return ControlFlow::Continue(());
+            }
+            if application.register(gtk::gio::Cancellable::NONE).is_ok() && application.is_remote()
+            {
+                return ControlFlow::Break(gtk::glib::ExitCode::SUCCESS);
+            }
+            app.set_windowless();
+            ControlFlow::Continue(())
+        }
+    });
     application.connect_startup({
         let app = app.clone();
         move |_| app.install_actions()

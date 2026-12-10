@@ -191,3 +191,98 @@ pub fn tag_added(tag: &str, count: u64) -> String {
 pub fn server_disk_full(percent: u64) -> String {
     format!("The server's disk is {percent}% full")
 }
+
+/// GNOME main menu item that opens Preferences, and the dialog's title
+pub fn preferences() -> &'static str {
+    "Preferences"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Ctrl+comma does
+pub fn shortcut_preferences() -> &'static str {
+    "Preferences"
+}
+
+/// GNOME Preferences, the title of the group of the two background switches
+pub fn preferences_background() -> &'static str {
+    "Background"
+}
+
+/// GNOME Preferences, the switch that decides whether closing the window hides Hoard
+pub fn run_in_background() -> &'static str {
+    "Run in Background"
+}
+
+/// GNOME Preferences, under Run in Background
+pub fn run_in_background_subtitle() -> &'static str {
+    "Keep the library reachable and finish adding files when the window is closed"
+}
+
+/// GNOME Preferences, the switch that starts Hoard without a window at login
+pub fn start_at_login() -> &'static str {
+    "Start at Login"
+}
+
+/// GNOME Preferences, under Start at Login
+pub fn start_at_login_subtitle() -> &'static str {
+    "Start Hoard without a window when you log in"
+}
+
+/// GNOME Preferences, the note under the background switches when the system refuses background running
+pub fn background_refused() -> &'static str {
+    "Background running is turned off for Hoard in Settings › Apps. Closing the window quits Hoard, and other devices cannot reach the library until it is opened again."
+}
+
+/// GNOME Preferences, the title of the group about the library
+pub fn preferences_library() -> &'static str {
+    "Library"
+}
+
+/// GNOME Preferences, the row that says whether the library runs
+pub fn library_status() -> &'static str {
+    "Status"
+}
+
+/// GNOME Preferences, the library's status while it starts
+pub fn status_starting() -> &'static str {
+    "Starting"
+}
+
+/// GNOME Preferences, the library's status while it answers
+pub fn status_running() -> &'static str {
+    "Running"
+}
+
+/// GNOME Preferences, the library's status when it stopped or could not start; Start Again sits beside it
+pub fn status_stopped() -> &'static str {
+    "Stopped"
+}
+
+/// GNOME Preferences, the row that says where the library is kept
+pub fn library_location() -> &'static str {
+    "Location"
+}
+
+/// GNOME Preferences, the tooltip of the button that copies the library's location
+pub fn copy() -> &'static str {
+    "Copy"
+}
+
+/// GNOME Preferences, the toast after the library's location is copied
+pub fn location_copied() -> &'static str {
+    "Location copied to clipboard"
+}
+
+/// Background Apps, the line shown under Hoard's name while it has no window and nothing else to say
+pub fn background_library_running() -> &'static str {
+    "Library running"
+}
+
+/// Shown by the system when Hoard asks to run in the background: why it asks
+pub fn background_reason() -> &'static str {
+    "Keep the library reachable while the window is closed"
+}
+
+/// The description of hoard-gnome's --background option in --help
+pub fn option_background() -> &'static str {
+    "Start without a window"
+}

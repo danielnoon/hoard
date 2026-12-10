@@ -9,6 +9,7 @@ const MIN_WIDTH: i32 = 360;
 const MIN_HEIGHT: i32 = 294;
 
 const GROUP: &str = "window";
+const BACKGROUND: &str = "background";
 
 /// The window's size and whether it was maximised.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,10 +29,29 @@ impl Default for WindowSize {
     }
 }
 
+/// Whether the app keeps running with its window closed, and starts at login.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Background {
+    /// Run in Background: closing the window hides the app.
+    pub run: bool,
+    /// Start at Login: the app starts without a window when the user logs in.
+    pub at_login: bool,
+}
+
+impl Default for Background {
+    fn default() -> Background {
+        Background {
+            run: true,
+            at_login: false,
+        }
+    }
+}
+
 /// The settings file, read once and written whole at each change.
 pub struct Settings {
     path: PathBuf,
     window: WindowSize,
+    background: Background,
 }
 
 impl Settings {
@@ -39,20 +59,42 @@ impl Settings {
     /// defaults.
     pub fn load(path: PathBuf) -> Settings {
         let window = read_window(&path).unwrap_or_default();
-        Settings { path, window }
+        let background = read_background(&path);
+        Settings {
+            path,
+            window,
+            background,
+        }
+    }
+
+    pub fn background(&self) -> Background {
+        self.background
+    }
+
+    /// Keeps `background` and writes the file.
+    pub fn set_background(&mut self, background: Background) -> std::io::Result<()> {
+        self.background = background;
+        self.write()
     }
 
     pub fn window(&self) -> WindowSize {
         self.window
     }
 
-    /// Keeps `size` and writes the file, through a temporary file renamed over it.
+    /// Keeps `size` and writes the file.
     pub fn set_window(&mut self, size: WindowSize) -> std::io::Result<()> {
         self.window = size;
+        self.write()
+    }
+
+    /// Writes both groups, through a temporary file renamed over the file.
+    fn write(&self) -> std::io::Result<()> {
         let keys = glib::KeyFile::new();
-        keys.set_integer(GROUP, "width", size.width);
-        keys.set_integer(GROUP, "height", size.height);
-        keys.set_boolean(GROUP, "maximized", size.maximized);
+        keys.set_integer(GROUP, "width", self.window.width);
+        keys.set_integer(GROUP, "height", self.window.height);
+        keys.set_boolean(GROUP, "maximized", self.window.maximized);
+        keys.set_boolean(BACKGROUND, "run-in-background", self.background.run);
+        keys.set_boolean(BACKGROUND, "start-at-login", self.background.at_login);
         if let Some(dir) = self.path.parent() {
             std::fs::create_dir_all(dir)?;
         }
@@ -63,6 +105,23 @@ impl Settings {
         std::fs::rename(&temporary, &self.path).inspect_err(|_| {
             let _ = std::fs::remove_file(&temporary);
         })
+    }
+}
+
+/// Each key that is missing or cannot be parsed gives its default.
+fn read_background(path: &std::path::Path) -> Background {
+    let default = Background::default();
+    let keys = glib::KeyFile::new();
+    if keys.load_from_file(path, glib::KeyFileFlags::NONE).is_err() {
+        return default;
+    }
+    Background {
+        run: keys
+            .boolean(BACKGROUND, "run-in-background")
+            .unwrap_or(default.run),
+        at_login: keys
+            .boolean(BACKGROUND, "start-at-login")
+            .unwrap_or(default.at_login),
     }
 }
 
@@ -157,5 +216,48 @@ mod tests {
             .map(|e| e.unwrap().file_name())
             .collect();
         assert_eq!(names, ["settings.ini"]);
+    }
+
+    #[test]
+    fn the_background_keys_default_to_run_on_and_login_off() {
+        let dir = dir("background-defaults");
+        let path = dir.join("settings.ini");
+        let expected = Background {
+            run: true,
+            at_login: false,
+        };
+        assert_eq!(Settings::load(path.clone()).background(), expected);
+        std::fs::write(&path, "[background]\nrun-in-background=maybe\n").unwrap();
+        assert_eq!(Settings::load(path.clone()).background(), expected);
+        std::fs::write(&path, "[background]\nstart-at-login=true\n").unwrap();
+        let read = Settings::load(path).background();
+        assert!(read.run && read.at_login);
+    }
+
+    #[test]
+    fn the_background_keys_read_back_and_each_group_keeps_the_other() {
+        let dir = dir("background-roundtrip");
+        let path = dir.join("settings.ini");
+        let background = Background {
+            run: false,
+            at_login: true,
+        };
+        let size = WindowSize {
+            width: 900,
+            height: 500,
+            maximized: true,
+        };
+        let mut settings = Settings::load(path.clone());
+        settings.set_background(background).unwrap();
+        assert_eq!(Settings::load(path.clone()).window(), WindowSize::default());
+        settings.set_window(size).unwrap();
+        let read = Settings::load(path.clone());
+        assert_eq!(read.background(), background);
+        assert_eq!(read.window(), size);
+        let mut settings = Settings::load(path.clone());
+        settings.set_background(Background::default()).unwrap();
+        let read = Settings::load(path);
+        assert_eq!(read.window(), size);
+        assert_eq!(read.background(), Background::default());
     }
 }

@@ -161,3 +161,81 @@ other = "Added {tag} to {count} items"
 note = "Not shown yet. Warning when the server's disk is nearly full"
 args = { percent = "number" }
 text = "The server's disk is {percent}% full"
+
+# Preferences and background running (GNOME; docs/design/gnome-screens.md, Preferences).
+
+[preferences]
+note = "GNOME main menu item that opens Preferences, and the dialog's title"
+text = "Preferences"
+
+[shortcut_preferences]
+note = "GNOME Keyboard Shortcuts dialog, what Ctrl+comma does"
+text = "Preferences"
+
+[preferences_background]
+note = "GNOME Preferences, the title of the group of the two background switches"
+text = "Background"
+
+[run_in_background]
+note = "GNOME Preferences, the switch that decides whether closing the window hides Hoard"
+text = "Run in Background"
+
+[run_in_background_subtitle]
+note = "GNOME Preferences, under Run in Background"
+text = "Keep the library reachable and finish adding files when the window is closed"
+
+[start_at_login]
+note = "GNOME Preferences, the switch that starts Hoard without a window at login"
+text = "Start at Login"
+
+[start_at_login_subtitle]
+note = "GNOME Preferences, under Start at Login"
+text = "Start Hoard without a window when you log in"
+
+[background_refused]
+note = "GNOME Preferences, the note under the background switches when the system refuses background running"
+text = "Background running is turned off for Hoard in Settings › Apps. Closing the window quits Hoard, and other devices cannot reach the library until it is opened again."
+
+[preferences_library]
+note = "GNOME Preferences, the title of the group about the library"
+text = "Library"
+
+[library_status]
+note = "GNOME Preferences, the row that says whether the library runs"
+text = "Status"
+
+[status_starting]
+note = "GNOME Preferences, the library's status while it starts"
+text = "Starting"
+
+[status_running]
+note = "GNOME Preferences, the library's status while it answers"
+text = "Running"
+
+[status_stopped]
+note = "GNOME Preferences, the library's status when it stopped or could not start; Start Again sits beside it"
+text = "Stopped"
+
+[library_location]
+note = "GNOME Preferences, the row that says where the library is kept"
+text = "Location"
+
+[copy]
+note = "GNOME Preferences, the tooltip of the button that copies the library's location"
+text = "Copy"
+
+[location_copied]
+note = "GNOME Preferences, the toast after the library's location is copied"
+text = "Location copied to clipboard"
+
+[background_library_running]
+note = "Background Apps, the line shown under Hoard's name while it has no window and nothing else to say"
+text = "Library running"
+
+[background_reason]
+note = "Shown by the system when Hoard asks to run in the background: why it asks"
+text = "Keep the library reachable while the window is closed"
+
+[option_background]
+note = "The description of hoard-gnome's --background option in --help"
+text = "Start without a window"

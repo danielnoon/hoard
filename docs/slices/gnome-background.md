@@ -211,8 +211,8 @@ the shared notes folder.
 
 ## State
 
-Planned; waiting for the owner's approval.
+Approved by the owner, 2026-12-10.
 
 ## Next step
 
-Owner approves the plan; then dispatch the implementer on Sonnet.
+The implementer builds steps 1 to 9 in order.

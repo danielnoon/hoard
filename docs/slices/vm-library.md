@@ -230,8 +230,8 @@ file), `tests/shell.rs` with `tests/support` (a real server, `Counting`).
 
 ## State
 
-Planned, awaiting the owner's approval.
+Approved by the owner, 2026-12-10. Nothing built yet.
 
 ## Next step
 
-The owner approves the plan; then the orchestrator hands it to a medium implementer.
+Build step 1, the shared stream, test-first.

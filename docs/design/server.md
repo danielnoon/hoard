@@ -216,8 +216,8 @@ in the server (`hoard_server::jobs`). A job is enqueued in the same transaction 
 change that needs it, so the two cannot disagree. No whole-library work ever runs inside
 an HTTP request. New kinds of analysis are added as new job kinds.
 
-Job kinds built: `probe` and `thumbnails` (below, [Derivatives](#derivatives)). To come, each with its
-slice: make derivatives, fetch a URL, apply an image edit, import, export, purge the
+Job kinds built: `probe` and `thumbnails` (below, [Derivatives](#derivatives)). To
+come, each with its slice: fetch a URL, apply an image edit, import, export, purge the
 Trash, reconcile the blob store. How a slice adds one:
 [adding a job kind](#adding-a-job-kind).
 
@@ -291,9 +291,11 @@ it); priorities and a cap across kinds (issue #42).
 - A thumbnail is the whole picture, cut to 2:1 from its middle when it is longer than
   that, so that a grid can show pictures whole in square tiles
   ([interaction.md](interaction.md#grids)).
-- Thumbnails are AVIF in two sizes, 256 and 512 pixels on the long edge, never
-  upscaled: 256 for dense grids and lists, 512 for larger and HiDPI tiles. A 2:1 picture
-  keeps 128 or 256 pixels on its short edge. The full-screen viewer shows
+- Thumbnails are AVIF in two sizes, 256 and 512 pixels on the long edge: 256 for dense
+  grids and lists, 512 for larger and HiDPI tiles. A 2:1 picture keeps 128 or 256 pixels
+  on its short edge. A picture is never made larger than its original's long edge; the
+  2:1 cut-out of a longer picture may be enlarged up to that (owner's choice,
+  2026-12-09). The full-screen viewer shows
   originals, so there is no screen-size preview; one can be added later as its own
   derivative if viewing huge originals remotely is slow.
 - Thumbnails are encoded with ravif (through `image`, which fixes 8-bit output) at speed

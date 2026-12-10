@@ -140,7 +140,7 @@ each in its own session; how many run at once is the owner's call.
   `probe-and-metadata` and `derivatives` fill with their kinds.
 - [x] `probe-and-metadata` (medium; after `ingest-commit`): jobs probe a file with
   `ffprobe` and map its embedded metadata onto built-in fields.
-- [ ] `derivatives` (medium; after `ingest-commit`): a job makes the AVIF thumbnails at
+- [x] `derivatives` (medium; after `ingest-commit`): a job makes the AVIF thumbnails at
   256 and 512 px, from a poster frame for video, and the format of short video previews
   is settled. Takes issue #10.
 - [x] `query-parser` (large): `hoard-query` turns any input, half-typed included, into a

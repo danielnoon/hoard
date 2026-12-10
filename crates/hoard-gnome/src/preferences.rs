@@ -8,6 +8,7 @@ use std::rc::Rc;
 use adw::prelude::*;
 
 use crate::background::Switches;
+use crate::sharing;
 use crate::strings;
 use crate::supervisor::LibraryState;
 
@@ -46,6 +47,7 @@ pub struct Preferences {
     run: adw::SwitchRow,
     at_login: adw::SwitchRow,
     status: adw::ActionRow,
+    share: adw::ActionRow,
     start_again: gtk::Button,
     /// True while the app sets the switches, so that their handlers stay quiet.
     setting: Rc<Cell<bool>>,
@@ -53,11 +55,13 @@ pub struct Preferences {
 
 impl Preferences {
     /// Builds the dialog. `on_run` and `on_at_login` are called when a person flips the
-    /// switch, `try_again` by Start Again; `location` is the library's directory.
+    /// switch, `try_again` by Start Again, `on_share` by the Share With Other Devices
+    /// row; `location` is the library's directory.
     pub fn new(
         on_run: impl Fn(bool) + 'static,
         on_at_login: impl Fn(bool) + 'static,
         try_again: impl Fn() + 'static,
+        on_share: impl Fn() + 'static,
         location: &Path,
     ) -> Preferences {
         let setting = Rc::new(Cell::new(false));
@@ -128,11 +132,20 @@ impl Preferences {
             .build();
         location_row.add_suffix(&copy);
 
+        let share = adw::ActionRow::builder()
+            .title(strings::share_with_other_devices())
+            .subtitle(sharing::row_subtitle(false, &[]))
+            .activatable(true)
+            .build();
+        share.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+        share.connect_activated(move |_| on_share());
+
         let library = adw::PreferencesGroup::builder()
             .title(strings::preferences_library())
             .build();
         library.add(&status);
         library.add(&location_row);
+        library.add(&share);
 
         let page = adw::PreferencesPage::new();
         page.add(&background);
@@ -144,6 +157,7 @@ impl Preferences {
             run,
             at_login,
             status,
+            share,
             start_again,
             setting,
         }
@@ -166,6 +180,19 @@ impl Preferences {
         self.setting.set(false);
         self.background
             .set_description(switches.refused_note.then(strings::background_refused));
+    }
+
+    /// Shows whether sharing is `on` and where, in the Share With Other Devices row.
+    pub fn show_sharing(&self, on: bool, addresses: &[String]) {
+        self.share
+            .set_subtitle(&gtk::glib::markup_escape_text(&sharing::row_subtitle(
+                on, addresses,
+            )));
+    }
+
+    /// Shows the Share With Other Devices row only while it can be used.
+    pub fn show_share_row(&self, available: bool) {
+        self.share.set_visible(available);
     }
 
     /// Shows the library's status for `state`.

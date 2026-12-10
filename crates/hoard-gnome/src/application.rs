@@ -19,6 +19,7 @@ use hoard_core::libraries::HoardCore;
 use hoard_core::listener::ListenerError;
 use hoard_core::runtime::Core;
 use hoard_core::secrets::MemorySecretStore;
+use hoard_core::sharing::SharingFailure;
 use hoard_core::shell::{ShellListener, ShellState};
 
 use crate::background::{self, Close};
@@ -28,6 +29,7 @@ use crate::portal::{self, System};
 use crate::preferences::Preferences;
 use crate::server_process::{Lines, ServerProcess};
 use crate::settings::{Background, Settings};
+use crate::share_dialog::ShareDialog;
 use crate::strings;
 use crate::supervisor::{Action, Event, LibraryState, Supervisor};
 use crate::window::Window;
@@ -90,6 +92,15 @@ pub struct App {
     login_requests: Cell<u64>,
     /// The open Preferences.
     preferences: RefCell<Option<Rc<Preferences>>>,
+    /// The open Share With Other Devices.
+    share: RefCell<Option<Rc<ShareDialog>>>,
+    /// What the app knows of sharing: whether it is on, and the addresses.
+    sharing: RefCell<(bool, Vec<String>)>,
+    /// Why the listener could not be reopened when the library last became ready; the
+    /// dialog shows it when it next opens.
+    start_failure: RefCell<Option<SharingFailure>>,
+    /// Whether the shell says the user may administer the library.
+    administer: Cell<bool>,
     /// Keeps the app running while the server stops, with its window hidden.
     hold: RefCell<Option<gio::ApplicationHoldGuard>>,
     /// Events that arrived while others were being handled.
@@ -119,6 +130,10 @@ impl App {
             background_hold: RefCell::new(None),
             login_requests: Cell::new(0),
             preferences: RefCell::new(None),
+            share: RefCell::new(None),
+            sharing: RefCell::new((false, Vec::new())),
+            start_failure: RefCell::new(None),
+            administer: Cell::new(false),
             hold: RefCell::new(None),
             queue: RefCell::new(VecDeque::new()),
             busy: Cell::new(false),
@@ -172,8 +187,20 @@ impl App {
                 }
             })
             .build();
+        let share = gio::ActionEntry::builder("share")
+            .activate({
+                let app = Rc::downgrade(self);
+                move |_: &adw::Application, _, _| {
+                    if let Some(app) = app.upgrade() {
+                        app.show_share();
+                    }
+                }
+            })
+            .build();
         self.application
-            .add_action_entries([quit, preferences, shortcuts, about]);
+            .add_action_entries([quit, preferences, shortcuts, about, share]);
+        // Off until the core is made and the shell says the user administers.
+        self.set_share_enabled(false);
         for (action, keys) in [
             ("app.quit", "<Control>q"),
             ("app.preferences", "<Control>comma"),
@@ -258,6 +285,11 @@ impl App {
             }
         };
         let menu = gio::Menu::new();
+        // Only an admin sees it: the action is disabled for anyone else.
+        let share =
+            gio::MenuItem::new(Some(strings::share_with_other_devices()), Some("app.share"));
+        share.set_attribute_value("hidden-when", Some(&"action-disabled".to_variant()));
+        menu.append_item(&share);
         menu.append(Some(strings::preferences()), Some("app.preferences"));
         menu.append(Some(strings::keyboard_shortcuts()), Some("app.shortcuts"));
         menu.append(Some(strings::about_hoard()), Some("app.about"));
@@ -280,7 +312,9 @@ impl App {
         self.background_hold
             .borrow_mut()
             .get_or_insert_with(|| self.application.hold());
-        glib::spawn_future_local(portal::set_status(background::status_line()));
+        glib::spawn_future_local(portal::set_status(background::status_line(
+            self.sharing.borrow().0,
+        )));
     }
 
     /// The window was asked to close: hides it and, unless the system or the preference
@@ -419,9 +453,22 @@ impl App {
                     }
                 }
             },
+            {
+                let app = weak.clone();
+                move || {
+                    if let Some(app) = app.upgrade() {
+                        app.application.activate_action("share", None);
+                    }
+                }
+            },
             &self.paths.library,
         ));
         preferences.draw(self.supervisor.borrow().state());
+        preferences.show_share_row(self.share_enabled());
+        {
+            let (on, addresses) = &*self.sharing.borrow();
+            preferences.show_sharing(*on, addresses);
+        }
         preferences.dialog().connect_closed({
             let app = weak;
             move |_| {
@@ -507,6 +554,9 @@ impl App {
                 self.application.quit();
             }
             Action::Draw(state) => {
+                if state == LibraryState::Ready {
+                    self.reopen_sharing();
+                }
                 if let Some(window) = &*self.window.borrow() {
                     window.draw(&state);
                 }
@@ -586,6 +636,8 @@ impl App {
                             eprintln!("hoard-gnome: the library \"{name}\" answered");
                             app.watch_shell(&core);
                             *kept = Some(core);
+                            drop(kept);
+                            app.update_share_enabled();
                         }
                     }
                     app.handle(Event::CoreMade { generation });
@@ -613,9 +665,131 @@ impl App {
                 if let Some(window) = &*app.window.borrow() {
                     window.shell_changed(&state);
                 }
+                app.administer.set(state.abilities.administer);
+                app.update_share_enabled();
             }
         });
         core.shell().watch(Arc::new(ShellStates(send)));
+    }
+
+    fn share_enabled(&self) -> bool {
+        self.core.borrow().is_some() && self.administer.get()
+    }
+
+    fn set_share_enabled(&self, enabled: bool) {
+        if let Some(action) = self.application.lookup_action("share")
+            && let Ok(action) = action.downcast::<gio::SimpleAction>()
+        {
+            action.set_enabled(enabled);
+        }
+        if let Some(preferences) = &*self.preferences.borrow() {
+            preferences.show_share_row(enabled);
+        }
+    }
+
+    fn update_share_enabled(&self) {
+        self.set_share_enabled(self.share_enabled());
+    }
+
+    /// Keeps what is known of sharing, and shows it in an open Preferences and, while
+    /// there is no window, in Background Apps.
+    fn set_known_sharing(&self, on: bool, addresses: &[String]) {
+        {
+            let mut known = self.sharing.borrow_mut();
+            if known.0 == on && known.1 == addresses {
+                return;
+            }
+            *known = (on, addresses.to_vec());
+        }
+        if let Some(preferences) = &*self.preferences.borrow() {
+            preferences.show_sharing(on, addresses);
+        }
+        if self.background_hold.borrow().is_some() {
+            glib::spawn_future_local(portal::set_status(background::status_line(on)));
+        }
+    }
+
+    /// The library is ready, and its server always starts closed to the network: opens
+    /// the listener when the switch is remembered on. A failure leaves the library
+    /// running locally and the stored switch as it is.
+    fn reopen_sharing(self: &Rc<Self>) {
+        self.set_known_sharing(false, &[]);
+        let Some(core) = self.core.borrow().clone() else {
+            return;
+        };
+        if !self.settings.borrow().sharing() {
+            return;
+        }
+        let Ok(model) = core.sharing() else {
+            return;
+        };
+        let app = self.clone();
+        glib::spawn_future_local(async move {
+            let failure = match model.set_sharing(true).await {
+                Ok(state) => {
+                    app.set_known_sharing(state.on, &state.addresses);
+                    state.failure
+                }
+                Err(error) => Some(SharingFailure::Failed {
+                    detail: error.to_string(),
+                }),
+            };
+            if let Some(failure) = failure {
+                eprintln!("hoard-gnome: sharing could not be turned on again: {failure:?}");
+                *app.start_failure.borrow_mut() = Some(failure);
+            }
+        });
+    }
+
+    /// Opens Share With Other Devices over Preferences if it is open, else the window.
+    fn show_share(self: &Rc<Self>) {
+        if self.share.borrow().is_some() || !self.share_enabled() {
+            return;
+        }
+        let Some(core) = self.core.borrow().clone() else {
+            return;
+        };
+        let Ok(model) = core.sharing() else {
+            return;
+        };
+        let weak = Rc::downgrade(self);
+        let share = Rc::new(ShareDialog::new(
+            model,
+            self.start_failure.borrow().clone(),
+            {
+                let app = weak.clone();
+                move |state| {
+                    if let Some(app) = app.upgrade() {
+                        app.set_known_sharing(state.on, &state.addresses);
+                    }
+                }
+            },
+            {
+                let app = weak.clone();
+                move |state| {
+                    if let Some(app) = app.upgrade()
+                        && let Err(error) = app.settings.borrow_mut().set_sharing(state.on)
+                    {
+                        eprintln!("hoard-gnome: could not keep the settings: {error}");
+                    }
+                }
+            },
+        ));
+        share.dialog().connect_closed(move |_| {
+            if let Some(app) = weak.upgrade() {
+                app.share.borrow_mut().take();
+                app.start_failure.borrow_mut().take();
+            }
+        });
+        let parent: gtk::Widget = match &*self.preferences.borrow() {
+            Some(preferences) => preferences.dialog().clone().upcast(),
+            None => match &*self.window.borrow() {
+                Some(window) => window.widget().clone().upcast(),
+                None => return,
+            },
+        };
+        share.dialog().present(Some(&parent));
+        *self.share.borrow_mut() = Some(share);
     }
 
     /// Opens Keyboard Shortcuts over the window.

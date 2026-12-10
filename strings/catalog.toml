@@ -239,3 +239,97 @@ text = "Keep the library reachable while the window is closed"
 [option_background]
 note = "The description of hoard-gnome's --background option in --help"
 text = "Start without a window"
+
+# Share With Other Devices (GNOME; docs/design/gnome-screens.md, Share With Other Devices).
+
+[share_with_other_devices]
+note = "GNOME main menu item that opens Share With Other Devices, the dialog's title, and the Preferences row that opens it"
+text = "Share With Other Devices"
+
+[share_on_network]
+note = "GNOME Share With Other Devices, the switch that opens the library to the network"
+text = "Share on the Network"
+
+[share_on_network_subtitle]
+note = "GNOME Share With Other Devices, under Share on the Network"
+text = "Other devices can reach this library while Hoard is running"
+
+[only_this_computer]
+note = "GNOME Share With Other Devices, the status page's title while sharing is off"
+text = "Only This Computer"
+
+[only_this_computer_description]
+note = "GNOME Share With Other Devices, the status page's description while sharing is off"
+text = "The library cannot be reached from the network. Turn sharing on to add a phone or another computer."
+
+[address]
+note = "GNOME Share With Other Devices, the title of a row that gives where the library can be reached; its subtitle is the address"
+text = "Address"
+
+[address_copied]
+note = "GNOME Share With Other Devices, the toast after an address is copied"
+text = "Address copied to clipboard"
+
+[sharing_failed]
+note = "GNOME Share With Other Devices, the title of the row shown when the listener could not be opened; its subtitle is the reason"
+text = "Sharing could not be turned on"
+
+[sharing_port_in_use]
+note = "Why sharing could not be turned on: another program has the port. One sentence, no full stop"
+args = { port = "number" }
+text = "Port {port} is being used by another app"
+
+[sharing_failed_other]
+note = "Why sharing could not be turned on, for any reason without a sentence of its own. One sentence, no full stop"
+text = "The library could not be opened to the network"
+
+[add_a_device]
+note = "GNOME Share With Other Devices, the title of the group that shows the code"
+text = "Add a Device"
+
+[add_a_device_description]
+note = "GNOME Share With Other Devices, under Add a Device"
+text = "Scan this with Hoard on the device. It becomes one of your devices."
+
+[code_expires]
+note = "GNOME Share With Other Devices, under the QR code: how long the code works"
+args = { count = "number" }
+one = "Works once, for the next minute"
+other = "Works once, for the next {count} minutes"
+
+[copy_link]
+note = "GNOME Share With Other Devices, the button that copies the pairing link"
+text = "Copy Link"
+
+[link_copied]
+note = "GNOME Share With Other Devices, the toast after the link is copied"
+text = "Link copied to clipboard"
+
+[new_code]
+note = "GNOME Share With Other Devices, the button that replaces the code with a fresh one"
+text = "New Code"
+
+[code_failed]
+note = "GNOME Share With Other Devices, the card's title when a code could not be made"
+text = "Couldn't make a code"
+
+[code_failed_reason]
+note = "GNOME Share With Other Devices, why a code could not be made. One sentence, no full stop"
+text = "The library did not answer"
+
+[device_added]
+note = "GNOME Share With Other Devices, the toast when a device used the code: its name"
+args = { name = "text" }
+text = "“{name}” was added"
+
+[sharing_off]
+note = "GNOME Preferences, the subtitle of the Share With Other Devices row while sharing is off"
+text = "Off"
+
+[sharing_on]
+note = "GNOME Preferences, the subtitle of the Share With Other Devices row while sharing is on and no address is known"
+text = "On"
+
+[background_shared]
+note = "Background Apps, the line shown under Hoard's name while the library is shared on the network"
+text = "Shared on the network"

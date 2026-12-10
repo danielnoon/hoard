@@ -117,4 +117,51 @@
     <string name="background_reason">Keep the library reachable while the window is closed</string>
     <!-- The description of hoard-gnome's - -background option in - -help -->
     <string name="option_background">Start without a window</string>
+    <!-- GNOME main menu item that opens Share With Other Devices, the dialog's title, and the Preferences row that opens it -->
+    <string name="share_with_other_devices">Share With Other Devices</string>
+    <!-- GNOME Share With Other Devices, the switch that opens the library to the network -->
+    <string name="share_on_network">Share on the Network</string>
+    <!-- GNOME Share With Other Devices, under Share on the Network -->
+    <string name="share_on_network_subtitle">Other devices can reach this library while Hoard is running</string>
+    <!-- GNOME Share With Other Devices, the status page's title while sharing is off -->
+    <string name="only_this_computer">Only This Computer</string>
+    <!-- GNOME Share With Other Devices, the status page's description while sharing is off -->
+    <string name="only_this_computer_description">The library cannot be reached from the network. Turn sharing on to add a phone or another computer.</string>
+    <!-- GNOME Share With Other Devices, the title of a row that gives where the library can be reached; its subtitle is the address -->
+    <string name="address">Address</string>
+    <!-- GNOME Share With Other Devices, the toast after an address is copied -->
+    <string name="address_copied">Address copied to clipboard</string>
+    <!-- GNOME Share With Other Devices, the title of the row shown when the listener could not be opened; its subtitle is the reason -->
+    <string name="sharing_failed">Sharing could not be turned on</string>
+    <!-- Why sharing could not be turned on: another program has the port. One sentence, no full stop -->
+    <string name="sharing_port_in_use">Port %1$d is being used by another app</string>
+    <!-- Why sharing could not be turned on, for any reason without a sentence of its own. One sentence, no full stop -->
+    <string name="sharing_failed_other">The library could not be opened to the network</string>
+    <!-- GNOME Share With Other Devices, the title of the group that shows the code -->
+    <string name="add_a_device">Add a Device</string>
+    <!-- GNOME Share With Other Devices, under Add a Device -->
+    <string name="add_a_device_description">Scan this with Hoard on the device. It becomes one of your devices.</string>
+    <!-- GNOME Share With Other Devices, under the QR code: how long the code works -->
+    <plurals name="code_expires">
+        <item quantity="one">Works once, for the next minute</item>
+        <item quantity="other">Works once, for the next %1$d minutes</item>
+    </plurals>
+    <!-- GNOME Share With Other Devices, the button that copies the pairing link -->
+    <string name="copy_link">Copy Link</string>
+    <!-- GNOME Share With Other Devices, the toast after the link is copied -->
+    <string name="link_copied">Link copied to clipboard</string>
+    <!-- GNOME Share With Other Devices, the button that replaces the code with a fresh one -->
+    <string name="new_code">New Code</string>
+    <!-- GNOME Share With Other Devices, the card's title when a code could not be made -->
+    <string name="code_failed">Couldn\'t make a code</string>
+    <!-- GNOME Share With Other Devices, why a code could not be made. One sentence, no full stop -->
+    <string name="code_failed_reason">The library did not answer</string>
+    <!-- GNOME Share With Other Devices, the toast when a device used the code: its name -->
+    <string name="device_added">“%1$s” was added</string>
+    <!-- GNOME Preferences, the subtitle of the Share With Other Devices row while sharing is off -->
+    <string name="sharing_off">Off</string>
+    <!-- GNOME Preferences, the subtitle of the Share With Other Devices row while sharing is on and no address is known -->
+    <string name="sharing_on">On</string>
+    <!-- Background Apps, the line shown under Hoard's name while the library is shared on the network -->
+    <string name="background_shared">Shared on the network</string>
 </resources>

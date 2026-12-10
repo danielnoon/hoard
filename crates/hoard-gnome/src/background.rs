@@ -82,8 +82,12 @@ pub fn switches(settings: Background, system: &System) -> Switches {
 }
 
 /// The line Background Apps shows while Hoard has no window.
-pub fn status_line() -> &'static str {
-    strings::background_library_running()
+pub fn status_line(shared: bool) -> &'static str {
+    if shared {
+        strings::background_shared()
+    } else {
+        strings::background_library_running()
+    }
 }
 
 #[cfg(test)]
@@ -192,7 +196,8 @@ mod tests {
     }
 
     #[test]
-    fn the_status_line_says_the_library_runs() {
-        assert_eq!(status_line(), "Library running");
+    fn the_status_line_says_the_library_runs_and_whether_it_is_shared() {
+        assert_eq!(status_line(false), "Library running");
+        assert_eq!(status_line(true), "Shared on the network");
     }
 }

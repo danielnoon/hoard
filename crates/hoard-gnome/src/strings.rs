@@ -286,3 +286,117 @@ pub fn background_reason() -> &'static str {
 pub fn option_background() -> &'static str {
     "Start without a window"
 }
+
+/// GNOME main menu item that opens Share With Other Devices, the dialog's title, and the Preferences row that opens it
+pub fn share_with_other_devices() -> &'static str {
+    "Share With Other Devices"
+}
+
+/// GNOME Share With Other Devices, the switch that opens the library to the network
+pub fn share_on_network() -> &'static str {
+    "Share on the Network"
+}
+
+/// GNOME Share With Other Devices, under Share on the Network
+pub fn share_on_network_subtitle() -> &'static str {
+    "Other devices can reach this library while Hoard is running"
+}
+
+/// GNOME Share With Other Devices, the status page's title while sharing is off
+pub fn only_this_computer() -> &'static str {
+    "Only This Computer"
+}
+
+/// GNOME Share With Other Devices, the status page's description while sharing is off
+pub fn only_this_computer_description() -> &'static str {
+    "The library cannot be reached from the network. Turn sharing on to add a phone or another computer."
+}
+
+/// GNOME Share With Other Devices, the title of a row that gives where the library can be reached; its subtitle is the address
+pub fn address() -> &'static str {
+    "Address"
+}
+
+/// GNOME Share With Other Devices, the toast after an address is copied
+pub fn address_copied() -> &'static str {
+    "Address copied to clipboard"
+}
+
+/// GNOME Share With Other Devices, the title of the row shown when the listener could not be opened; its subtitle is the reason
+pub fn sharing_failed() -> &'static str {
+    "Sharing could not be turned on"
+}
+
+/// Why sharing could not be turned on: another program has the port. One sentence, no full stop
+pub fn sharing_port_in_use(port: u64) -> String {
+    format!("Port {port} is being used by another app")
+}
+
+/// Why sharing could not be turned on, for any reason without a sentence of its own. One sentence, no full stop
+pub fn sharing_failed_other() -> &'static str {
+    "The library could not be opened to the network"
+}
+
+/// GNOME Share With Other Devices, the title of the group that shows the code
+pub fn add_a_device() -> &'static str {
+    "Add a Device"
+}
+
+/// GNOME Share With Other Devices, under Add a Device
+pub fn add_a_device_description() -> &'static str {
+    "Scan this with Hoard on the device. It becomes one of your devices."
+}
+
+/// GNOME Share With Other Devices, under the QR code: how long the code works
+pub fn code_expires(count: u64) -> String {
+    if count == 1 {
+        "Works once, for the next minute".to_owned()
+    } else {
+        format!("Works once, for the next {count} minutes")
+    }
+}
+
+/// GNOME Share With Other Devices, the button that copies the pairing link
+pub fn copy_link() -> &'static str {
+    "Copy Link"
+}
+
+/// GNOME Share With Other Devices, the toast after the link is copied
+pub fn link_copied() -> &'static str {
+    "Link copied to clipboard"
+}
+
+/// GNOME Share With Other Devices, the button that replaces the code with a fresh one
+pub fn new_code() -> &'static str {
+    "New Code"
+}
+
+/// GNOME Share With Other Devices, the card's title when a code could not be made
+pub fn code_failed() -> &'static str {
+    "Couldn't make a code"
+}
+
+/// GNOME Share With Other Devices, why a code could not be made. One sentence, no full stop
+pub fn code_failed_reason() -> &'static str {
+    "The library did not answer"
+}
+
+/// GNOME Share With Other Devices, the toast when a device used the code: its name
+pub fn device_added(name: &str) -> String {
+    format!("“{name}” was added")
+}
+
+/// GNOME Preferences, the subtitle of the Share With Other Devices row while sharing is off
+pub fn sharing_off() -> &'static str {
+    "Off"
+}
+
+/// GNOME Preferences, the subtitle of the Share With Other Devices row while sharing is on and no address is known
+pub fn sharing_on() -> &'static str {
+    "On"
+}
+
+/// Background Apps, the line shown under Hoard's name while the library is shared on the network
+pub fn background_shared() -> &'static str {
+    "Shared on the network"
+}

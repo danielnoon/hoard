@@ -25,6 +25,15 @@ mod portal;
 /// Preferences.
 mod preferences;
 
+/// The add-a-device link as a QR code.
+mod qr;
+
+/// The rules and texts of sharing.
+mod sharing;
+
+/// Share With Other Devices.
+mod share_dialog;
+
 /// The bundled server as a child process.
 mod server_process;
 

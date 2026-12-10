@@ -1009,6 +1009,19 @@ Originals and derivatives are served with range requests. Clients' image and vid
 libraries fetch them directly with the device token; these bytes do not pass through the
 core.
 
+- A file is addressed by its item and its blob: `GET /api/items/{id}/files/{blob}` for
+  a version of one of the item's pages or one of its attachments, and
+  `GET /api/items/{id}/files/{blob}/thumbnails/{size}` for a thumbnail made from it.
+  Both are checked as `GET /api/items/{id}` is: `view`, the sensitive filter, and a
+  trashed item only for `triage`. The bytes at an address never change, so clients may
+  cache them for good (owner's choice, 2026-12-09, over addressing by the item alone,
+  whose bytes change when a page's default version does, and by the blob alone, which
+  needs a check across every item that refers to it).
+- A grid item names the blob its thumbnail is made from, as `file` ([Grids](#grids)).
+- A thumbnail that has not been made, or never will be (an audio file without cover
+  art), answers 404 `not_found`; the grid does not say whether one exists, and
+  `items_changed` tells a client when to ask again (owner's choice, 2026-12-09).
+
 ### Events
 
 Each client holds one server-sent event stream, `GET /api/events` (`view`). It carries job

@@ -418,23 +418,7 @@ pub fn find(
     let Some((parent, name, smart, query, sort)) = found else {
         return Ok(None);
     };
-    let path = connection
-        .prepare(
-            "WITH RECURSIVE up(id, parent_id, depth) AS ( \
-                 SELECT id, parent_id, 0 FROM collections WHERE id = ?1 \
-                 UNION ALL SELECT collections.id, collections.parent_id, up.depth + 1 \
-                 FROM collections JOIN up ON collections.id = up.parent_id) \
-             SELECT up.id, collections.name FROM up \
-             JOIN collections ON collections.id = up.id \
-             WHERE up.depth > 0 ORDER BY up.depth DESC",
-        )?
-        .query_map([id.0], |row| {
-            Ok(CollectionRef {
-                id: CollectionId(row.get(0)?),
-                name: row.get(1)?,
-            })
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
+    let path = path_of(connection, id)?;
     Ok(Some(Collection {
         id,
         name,
@@ -674,6 +658,27 @@ pub fn delete(tx: &Transaction<'_>, id: CollectionId) -> Result<(), Error> {
     Ok(())
 }
 
+/// The collection's ancestors from the top level, nearest last; empty at the top level.
+fn path_of(connection: &Connection, id: CollectionId) -> rusqlite::Result<Vec<CollectionRef>> {
+    connection
+        .prepare(
+            "WITH RECURSIVE up(id, parent_id, depth) AS ( \
+                 SELECT id, parent_id, 0 FROM collections WHERE id = ?1 \
+                 UNION ALL SELECT collections.id, collections.parent_id, up.depth + 1 \
+                 FROM collections JOIN up ON collections.id = up.parent_id) \
+             SELECT up.id, collections.name FROM up \
+             JOIN collections ON collections.id = up.id \
+             WHERE up.depth > 0 ORDER BY up.depth DESC",
+        )?
+        .query_map([id.0], |row| {
+            Ok(CollectionRef {
+                id: CollectionId(row.get(0)?),
+                name: row.get(1)?,
+            })
+        })?
+        .collect()
+}
+
 /// The regular collections an item is in, ordered by lowercase name.
 pub fn of_item(connection: &Connection, item: ItemId) -> rusqlite::Result<Vec<CollectionRef>> {
     connection
@@ -688,6 +693,23 @@ pub fn of_item(connection: &Connection, item: ItemId) -> rusqlite::Result<Vec<Co
                 name: row.get(1)?,
             })
         })?
+        .collect()
+}
+
+/// The regular collections an item is in, each with its path, ordered by lowercase name.
+pub fn of_item_with_paths(
+    connection: &Connection,
+    item: ItemId,
+) -> rusqlite::Result<Vec<hoard_api::ItemCollection>> {
+    of_item(connection, item)?
+        .into_iter()
+        .map(|collection| {
+            Ok(hoard_api::ItemCollection {
+                path: path_of(connection, collection.id)?,
+                id: collection.id,
+                name: collection.name,
+            })
+        })
         .collect()
 }
 

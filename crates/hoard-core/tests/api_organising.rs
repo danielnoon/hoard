@@ -109,7 +109,15 @@ async fn tags_are_made_listed_changed_and_deleted() {
         .unwrap();
     assert_eq!(tags.len(), 1);
     assert_eq!(tags[0].id, cats.id);
-    assert_eq!(client.item(item).await.unwrap().tags, tags);
+    let read = client.item(item).await.unwrap().tags;
+    assert_eq!(
+        read.iter()
+            .map(|t| (t.id, t.name.as_str()))
+            .collect::<Vec<_>>(),
+        tags.iter()
+            .map(|t| (t.id, t.name.as_str()))
+            .collect::<Vec<_>>()
+    );
     let items = client.tag_items(cats.id, first_page()).await.unwrap();
     assert_eq!((items.total, items.items[0].id), (1, item));
 

@@ -11,6 +11,8 @@ use hoard_api::{DeviceChange, ErrorCode};
 
 use crate::api::ApiClient;
 use crate::api::ClientError;
+use crate::events::shared::Streams;
+use crate::grid::{GridError, GridModel};
 use crate::http::{HttpClient, HttpError};
 use crate::kept::Kept;
 use crate::listener::{ListenerError, Listeners};
@@ -19,8 +21,9 @@ use crate::query::{QueryEditor, TextUnits};
 use crate::runtime::{Core, Task};
 use crate::secrets::SecretStore;
 use crate::sharing::{SharingError, SharingModel};
-use crate::shell::ShellModel;
+use crate::shell::{Place, ShellModel};
 use crate::upload_queue::UploadQueue;
+use crate::viewer::{ItemViewer, ViewerError};
 
 mod records;
 mod store;
@@ -115,6 +118,8 @@ pub(crate) struct Shared {
     bundled: Option<Arc<dyn HttpClient>>,
     store: Store,
     pub(crate) kept: Kept,
+    /// The event streams the grids share.
+    pub(crate) streams: Streams,
     state: Mutex<State>,
     /// The key of the active library, sent at each change of it.
     active_key: watch::Sender<ActiveKey>,
@@ -323,6 +328,7 @@ impl HoardCore {
             bundled,
             store,
             kept,
+            streams: Streams::default(),
             active_key: watch::channel(state.active_key()).0,
             state: Mutex::new(state),
             commit_lock: Mutex::new(()),
@@ -460,6 +466,45 @@ impl HoardCore {
     /// top-level collections, and the place last shown. The same model each time.
     pub fn shell(&self) -> Arc<ShellModel> {
         self.shell.clone()
+    }
+
+    /// A grid of `place` in the active library, which it keeps for its life: it does not
+    /// follow a switch, so the app makes a new one. `utc_offset_minutes` is where the
+    /// device is, for the dates of a smart collection's query and of a search. Every
+    /// position in a query text that the grid reports is in `units`, the app's string
+    /// unit. It starts reading at once.
+    pub fn grid(
+        &self,
+        place: Place,
+        utc_offset_minutes: i32,
+        units: TextUnits,
+    ) -> Result<Arc<GridModel>, GridError> {
+        let active = self.shared.active().ok_or(GridError::NoLibrary)?;
+        let client = active.client.ok_or(GridError::NoLibrary)?;
+        Ok(GridModel::new(
+            self.core.clone(),
+            self.shared.clone(),
+            active.id,
+            active.device_id,
+            client,
+            place,
+            (utc_offset_minutes, units),
+        ))
+    }
+
+    /// A viewer of one item of the active library, by its id: no grid, so no position and
+    /// no previous or next. It starts reading at once.
+    pub fn viewer(&self, item: String) -> Result<Arc<ItemViewer>, ViewerError> {
+        let id = item.parse().map_err(|_| ViewerError::NotAnItem)?;
+        let active = self.shared.active().ok_or(ViewerError::NoLibrary)?;
+        let client = active.client.ok_or(ViewerError::NoLibrary)?;
+        Ok(ItemViewer::of(
+            self.core.clone(),
+            self.shared.clone(),
+            (active.id, active.device_id),
+            client,
+            id,
+        ))
     }
 
     /// The upload list: files going up and committed as items. The same model each time.

@@ -54,7 +54,7 @@ impl QueryEditor {
     }
 }
 
-fn check_answer(units: TextUnits, text: &str, mistakes: &[QueryMistake]) -> QueryCheck {
+pub(crate) fn check_answer(units: TextUnits, text: &str, mistakes: &[QueryMistake]) -> QueryCheck {
     QueryCheck::of(
         mistakes
             .iter()
@@ -63,7 +63,7 @@ fn check_answer(units: TextUnits, text: &str, mistakes: &[QueryMistake]) -> Quer
     )
 }
 
-fn check(units: TextUnits, text: &str) -> QueryCheck {
+pub(crate) fn check(units: TextUnits, text: &str) -> QueryCheck {
     QueryCheck::of(
         parse(text)
             .errors

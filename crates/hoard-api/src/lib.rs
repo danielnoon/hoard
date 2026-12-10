@@ -343,17 +343,43 @@ pub struct Item {
     pub added_at: i64,
     /// The user who added it; null once that user is removed.
     pub added_by: Option<i64>,
+    /// The name of `added_by`; null once that user is removed.
+    pub added_by_name: Option<String>,
     /// Milliseconds since the Unix epoch, UTC.
     pub changed_at: i64,
     pub changed_by: Option<i64>,
+    /// The name of `changed_by`; null once that user is removed.
+    pub changed_by_name: Option<String>,
     /// The tags the item carries itself, not those they imply, ordered by lowercase name.
-    pub tags: Vec<TagRef>,
+    pub tags: Vec<ItemTag>,
     /// The regular collections the item is in, ordered by lowercase name.
-    pub collections: Vec<CollectionRef>,
+    pub collections: Vec<ItemCollection>,
     /// The custom fields the item has a value for, ordered by the field's lowercase name.
     pub fields: Vec<ItemField>,
     pub pages: Vec<Page>,
     pub attachments: Vec<Attachment>,
+}
+
+/// A tag an item carries, with where it is in the tree.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ItemTag {
+    pub id: TagId,
+    pub name: String,
+    /// Its ancestors from the root, nearest last; empty at the root. Absent from a server
+    /// that answered before it was added.
+    #[serde(default)]
+    pub path: Vec<TagRef>,
+}
+
+/// A collection an item is in, with where it is in the tree.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ItemCollection {
+    pub id: CollectionId,
+    pub name: String,
+    /// Its ancestors from the top level, nearest last; empty at the top level. Absent from
+    /// a server that answered before it was added.
+    #[serde(default)]
+    pub path: Vec<CollectionRef>,
 }
 
 /// One page of an item.

@@ -278,6 +278,6 @@ finish-slice (orchestrator, 2026-12-09):
 
 ## Next step
 
-The eight review defects are fixed (2026-12-10), each with a test (items 4 and 5 with
+The eight review defects are fixed (2026-12-10), `cargo xtask check` passed, each with a test (items 4 and 5 with
 unit tests of the estimator with given instants and of the bytes a send carried; item 8
 by the tree test, which holds a smart collection). The orchestrator closes the slice.

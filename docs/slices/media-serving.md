@@ -137,8 +137,8 @@ part.
 
 ## State
 
-Planned; not yet approved.
+Approved by the owner, 2026-12-09. Nothing built yet.
 
 ## Next step
 
-The owner approves the plan.
+Step 1 of the plan: `file` on `GridItem` and `ErrorCode::RangeNotSatisfiable` in `hoard-api`.

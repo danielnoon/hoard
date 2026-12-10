@@ -320,6 +320,8 @@ impl Uploader {
         // The server's offset at the last reset of the count, and its offset now when known.
         let mut high: Option<u64> = None;
         let mut offset: Option<u64> = None;
+        // The largest offset reported as progress.
+        let mut reported: Option<u64> = None;
         loop {
             let current = match offset {
                 Some(current) => current,
@@ -331,15 +333,30 @@ impl Uploader {
                                 state.length
                             )));
                         }
-                        if high.is_none() {
+                        if state.offset > state.length {
+                            return Err(UploadError::Ended(ClientError::Protocol {
+                                detail: format!(
+                                    "the offset {} is past the length {}",
+                                    state.offset, state.length
+                                ),
+                            }));
+                        }
+                        if reported.is_none_or(|reported| state.offset > reported) {
+                            reported = Some(state.offset);
                             progress(Progress {
                                 sent: state.offset,
                                 length,
                             });
                         }
-                        if high.is_none_or(|high| state.offset > high) {
-                            high = Some(state.offset);
-                            retries.reset();
+                        // The first answer does not end the failures before it; a later
+                        // one that shows bytes arrived does.
+                        match high {
+                            None => high = Some(state.offset),
+                            Some(old) if state.offset > old => {
+                                high = Some(state.offset);
+                                retries.reset();
+                            }
+                            Some(_) => {}
                         }
                         offset = Some(state.offset);
                         continue;
@@ -376,6 +393,7 @@ impl Uploader {
                         retries.reset();
                     }
                     offset = Some(new);
+                    reported = Some(new);
                     progress(Progress { sent: new, length });
                 }
                 Err(error) => {

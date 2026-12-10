@@ -663,7 +663,6 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
             collections,
             time_zone,
         } => {
-            let mut committed = Vec::new();
             for file in files {
                 let id = send_file(client, &file, None).await?;
                 let answer = client
@@ -674,9 +673,10 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
                         time_zone: time_zone.clone(),
                     })
                     .await?;
-                committed.push(value(&answer)?);
+                // Each answer as it comes, so a later failure leaves these shown.
+                print_output(&value(&answer)?);
             }
-            Ok(Value::Array(committed))
+            Ok(Value::Null)
         }
         Command::Collections {
             parent,
@@ -858,7 +858,10 @@ async fn send_file(
                 filename: source.file_name(),
                 filetype: None,
             };
-            uploader.create(&source, &metadata).await?
+            let id = uploader.create(&source, &metadata).await?;
+            // So that `--resume` has it if the send fails.
+            eprintln!("{}: upload {id}", file.display());
+            id
         }
     };
     uploader
@@ -888,14 +891,20 @@ fn done(result: Result<(), ClientError>) -> Result<Value, Failure> {
     Ok(json!({"done": true}))
 }
 
+fn print_output(output: &Value) {
+    println!(
+        "{}",
+        serde_json::to_string_pretty(output).expect("a value prints")
+    );
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match execute(cli) {
         Ok(output) => {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&output).expect("a value prints")
-            );
+            if !output.is_null() {
+                print_output(&output);
+            }
             ExitCode::SUCCESS
         }
         Err(message) => {

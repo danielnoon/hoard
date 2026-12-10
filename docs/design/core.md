@@ -36,7 +36,8 @@ platform, and leaves rendering and navigation to each toolkit.
   is `ApiClient::events`, read by `hoard_core::events`; a test fails when the document
   disagrees with `api::OPERATIONS` and `api::NOT_HERE` (empty now, kept for an operation
   a later slice owns).
-  Every request has a 30-second limit and none is retried. A success is decoded as the
+  Every request has a 30-second limit and the `ApiClient` retries none (the `Uploader`
+  retries as the tus client's bullet says). A success is decoded as the
   operation's type; any other status is `ClientError::Refused` with the body's
   `ErrorCode` and message, or `unknown` and no message, the status kept, when the body
   is not an `ApiError`; for `invalid_query` it also carries the body's `mistakes`.
@@ -81,15 +82,17 @@ platform, and leaves rendering and navigation to each toolkit.
   `Uploader` takes an `UploadSource` (`length`, `read(offset, max)`; `FileSource` is a
   file) and has `create` and `send`; `send` starts by asking the server's offset, so it
   starts and resumes alike, reports `Progress` and ends with `UploadError`: `Source`
-  (unreadable, or not the length the upload was made for), `Gone` (404 or 410),
+  (unreadable, or not the length the upload was made for), `Gone` (404 or 410 from
+  `send`; `create` ends on them as `Ended`),
   `GaveUp` (the last failure that may pass) or `Ended` (any other). Dropping the
   future stops it and leaves the upload on the server, which deletes it 24 hours after
   its last bytes; `terminate_upload` is for the caller to use. Each PATCH carries
   at most 4 MiB, under the core's usual 30-second limit (owner's choice, 2026-12-09,
   with `core-uploads`). A failure that may pass (no connection, a time limit, a lost
-  connection, a 5xx, `offset_mismatch`) is followed by a wait of 1 second doubling to
-  30, each within ±20 %, then by asking the server's offset and sending on from it;
-  five such failures in a row give up, and a try that moved the server's offset resets
+  connection, a cancelled one, a 5xx, `offset_mismatch`) is followed by a wait of 1 second doubling to
+  30, each within ±20 %, then by asking the server's offset and sending on from it
+  (`hoard-dev upload` and `add` print the upload's ID to stderr when it is made, so
+  `--resume` has it after a failure; `add` prints each commit as it is made); five such failures in a row give up, and a try that moved the server's offset resets
   the count. An upload that gave up resumes from the server's offset when it is sent
   again (owner's choice, 2026-12-09, with `core-uploads`). The count of failures
   starts at zero and resets whenever the server's offset is larger than at the last

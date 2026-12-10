@@ -85,6 +85,10 @@ struct Faulty {
     inner: ReqwestHttpClient,
     log: Mutex<Vec<Logged>>,
     patches: AtomicUsize,
+    /// The next this many HEADs are lost before sending.
+    fail_heads: AtomicUsize,
+    /// HEADs answer an offset past the length.
+    lie_head: std::sync::atomic::AtomicBool,
     script: Box<dyn Fn(usize) -> Option<Fault> + Send + Sync>,
 }
 
@@ -97,6 +101,8 @@ impl Faulty {
             inner: ReqwestHttpClient::unix_socket(&harness.socket),
             log: Mutex::default(),
             patches: AtomicUsize::new(0),
+            fail_heads: AtomicUsize::new(0),
+            lie_head: Default::default(),
             script: Box::new(script),
         })
     }
@@ -134,6 +140,29 @@ impl HttpClient for Faulty {
             offset,
             body: request.body.len(),
         });
+        if request.method == HttpMethod::Head {
+            if self
+                .fail_heads
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                .is_ok()
+            {
+                return Err(HttpError::ConnectionLost {
+                    detail: "lost before sending".into(),
+                });
+            }
+            if self.lie_head.load(Ordering::SeqCst) {
+                return Ok(HttpResponse {
+                    head: HttpResponseHead {
+                        status: 200,
+                        headers: vec![
+                            hoard_core::http::HttpHeader::new("upload-offset", "200"),
+                            hoard_core::http::HttpHeader::new("upload-length", "100"),
+                        ],
+                    },
+                    body: Vec::new(),
+                });
+            }
+        }
         if request.method != HttpMethod::Patch {
             return self.inner.send(request, timeout).await;
         }
@@ -406,5 +435,58 @@ async fn a_named_file_is_uploaded_and_committed_with_its_name() {
         Some("café 1.jpg")
     );
     std::fs::remove_dir_all(&scratch).unwrap();
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn head_failures_count_with_the_patch_failures_after_them() {
+    let (harness, faulty, uploader) = start(|_| Some(Fault::Lost)).await;
+    let source = MemorySource::new(bytes_of(300 * 1024));
+    let id = uploader
+        .create(&source, &UploadMetadata::default())
+        .await
+        .unwrap();
+    faulty.fail_heads.store(4, Ordering::SeqCst);
+    assert!(matches!(
+        uploader.send(&id, &source, &no_progress).await,
+        Err(UploadError::GaveUp(_))
+    ));
+    // Four lost HEADs, the fifth failure is the first PATCH.
+    assert_eq!(faulty.patches().len(), 1);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_send_that_ends_well_has_reported_the_length() {
+    let length = 200 * 1024;
+    let last_chunk_then_timeout = |n: usize| (n == 4).then_some(Fault::AllThenTimeout);
+    let (harness, _faulty, uploader) = start(last_chunk_then_timeout).await;
+    let source = MemorySource::new(bytes_of(length));
+    let id = uploader
+        .create(&source, &UploadMetadata::default())
+        .await
+        .unwrap();
+    let seen = Mutex::new(Vec::new());
+    uploader
+        .send(&id, &source, &|p| seen.lock().unwrap().push(p.sent))
+        .await
+        .unwrap();
+    assert_eq!(seen.into_inner().unwrap().last(), Some(&(length as u64)));
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn an_offset_past_the_length_is_unusable() {
+    let (harness, faulty, uploader) = start(|_| None).await;
+    let source = MemorySource::new(bytes_of(100));
+    let id = uploader
+        .create(&source, &UploadMetadata::default())
+        .await
+        .unwrap();
+    faulty.lie_head.store(true, Ordering::SeqCst);
+    assert!(matches!(
+        uploader.send(&id, &source, &no_progress).await,
+        Err(UploadError::Ended(ClientError::Protocol { .. }))
+    ));
     harness.stop().await;
 }

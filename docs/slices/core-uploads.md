@@ -269,29 +269,5 @@ finish-slice (orchestrator, 2026-12-09):
 
 ## Next step
 
-The implementer fixes these review defects, each with a test where one can show it, in
-`crates/hoard-core/src/uploads/mod.rs`, `crates/hoard-core/tests/uploads.rs`,
-`crates/hoard-dev/src/main.rs` and `docs/design/core.md`, then runs `cargo xtask check`:
-
-1. **The first HEAD resets the count.** In `send`, the first successful `upload_state`
-   sets `high` without calling `retries.reset()`; only an offset larger than a `high`
-   already known resets it. Test: HEAD failing 4 times, then succeeding at offset 0,
-   then PATCH failing: `GaveUp` after the 5th failure in a row in all (HEAD failures
-   count), i.e. after one failing PATCH.
-2. **Progress after a HEAD that shows bytes arrived.** Report `Progress` whenever a
-   HEAD's offset is larger than the last offset reported (the first HEAD included), so
-   a send that ends `Ok` has always reported `sent == length`. Test: the last PATCH
-   delivered then a time limit; the last progress seen is the length.
-3. **A HEAD's offset above its length** is `Ended(ClientError::Protocol)`, as the PATCH
-   path already is. A unit test, or a fault wrapper answering such a HEAD.
-4. **`hoard-dev upload` loses the id when the send fails.** Print the id (to stderr,
-   with the file's path) as soon as `create` answers, so `--resume <id>` is usable after
-   a failure; the same in `add`. stdout keeps the id alone on success for `upload`.
-5. **`hoard-dev add` prints each answer as it is committed**, before the next file, so
-   the items already committed are shown when a later file fails.
-6. **core.md and the code disagree:** the API-client bullet's "none is retried" says
-   the `ApiClient` retries nothing and the `Uploader` retries as below; `Gone` is
-   "404 or 410 from `send`", and `create` ends on them (`Ended`); the failures that may
-   pass include `HttpError::Cancelled`.
-
-Then return with a report. The orchestrator closes the slice.
+The implementer fixed the six review defects (tests in `tests/uploads.rs`); the
+orchestrator closes the slice.

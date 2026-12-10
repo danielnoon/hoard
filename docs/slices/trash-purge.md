@@ -156,12 +156,19 @@ Owner, 2026-12-09, each as recommended; written into
 
 ## State
 
-Approved by the owner, 2026-12-09. Built so far: steps 1 to 4 (the gate with `pin`,
-`removal`, `remove(&Removal)` and `list` in `blobs`; the commit holds a pin from its first
-adopt until its write returns; `Thumbnails::remove` and `list`;
-`jobs::enqueue_unless_pending`), each with unit tests.
+Approved by the owner, 2026-12-09. Built so far, each with unit tests: steps 1 to 4 (the
+gate with `pin`, `removal`, `remove(&Removal)` and `list` in `blobs`; the commit holds a
+pin from its first adopt until its write returns; `Thumbnails::remove` and `list`;
+`jobs::enqueue_unless_pending`); step 5, `hoard_server::purge` (`batch`, `remaining`, the
+job in batches of `BATCH`, each batch in a task of its own); step 6,
+`hoard_server::reconcile`; step 7, both kinds registered, reconcile enqueued by
+`Server::open` and every `RECONCILE_EVERY` by `Server::run`. `jobs::Context::for_test`
+(test-only) lets unit tests run a job directly.
 
 ## Next step
 
-Step 5: `hoard_server::purge`, `batch` test-first against `accounts::new_database()`, then
-`run` (a `#[cfg(test)]` constructor for `jobs::Context` lets the unit tests drive it).
+Step 8: `POST /api/trash/empty` in a new `api::trash`, `hoard_api::TrashEmptying`, and
+`("empty_trash", "serving-and-purge")` in `hoard_core::api::NOT_HERE`. Then
+`tests/purge.rs` (step 9). The reconcile enqueued at every start publishes job events
+into every test server's hub, so existing tests that read job events or event sequence
+numbers may need to wait for it (`TestServer` can wait until no `reconcile` row is left).

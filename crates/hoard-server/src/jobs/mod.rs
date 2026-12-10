@@ -62,6 +62,8 @@ pub fn kinds() -> Kinds {
     Kinds::new()
         .add::<crate::probe::Probe>()
         .add::<crate::thumbnails::MakeThumbnails>()
+        .add::<crate::purge::Purge>()
+        .add::<crate::reconcile::Reconcile>()
 }
 
 /// Enqueues `job` in the caller's transaction. It becomes due when the transaction
@@ -223,6 +225,38 @@ impl Context {
         let mut stop = self.stop.clone();
         // An error means the runner is gone, which stops the job anyway.
         let _ = stop.wait_for(Option::is_some).await;
+    }
+}
+
+#[cfg(test)]
+impl Context {
+    /// A context for running one job directly in a unit test, as job 1 at its first
+    /// attempt: what it reports arrives on the receiver, and sending `Some` on the sender
+    /// tells it the server is stopping.
+    pub(crate) fn for_test(
+        database: Database,
+        blobs: BlobStore,
+        thumbnails: Thumbnails,
+        hub: Events,
+    ) -> (
+        Context,
+        broadcast::Receiver<Event>,
+        watch::Sender<Option<Instant>>,
+    ) {
+        let (events, received) = broadcast::channel(4096);
+        let (stop, stopping) = watch::channel(None);
+        let context = Context {
+            id: 1,
+            kind: "test",
+            attempt: 1,
+            database,
+            blobs,
+            thumbnails,
+            hub,
+            events,
+            stop: stopping,
+        };
+        (context, received, stop)
     }
 }
 

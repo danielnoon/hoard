@@ -217,7 +217,7 @@ each in its own session; how many run at once is the owner's call.
   query text is validated with the span and reason of a mistake, an incomplete query is
   told from a wrong one, and suggestions complete the word at the cursor, with the
   server's lookup of tags by what is typed.
-- [ ] `vm-item` (medium; after `vm-library`, `tags`, `custom-fields`): the viewer and
+- [x] `vm-item` (medium; after `vm-library`, `tags`, `custom-fields`): the viewer and
   details: the current item of a grid, where its file loads from, its tags,
   collections, fields and files, and the name of a file's kind.
 - [x] `vm-upload-queue` (medium; after `core-uploads`, `core-events`): the upload

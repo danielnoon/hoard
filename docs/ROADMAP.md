@@ -123,7 +123,7 @@ each in its own session; how many run at once is the owner's call.
 - [x] `items-api` (medium; after `item-model`): items are read and changed over HTTP: a
   grid fetched by position with its total, the state operations (triage, sensitive,
   Trash and restore), and the sensitive filter on every response. Takes issue #19.
-- [ ] `media-serving` (medium; after `items-api`, `derivatives`): originals and
+- [x] `media-serving` (medium; after `items-api`, `derivatives`): originals and
   derivatives are served with range requests, through the same capability check and
   sensitive filter.
 - [x] `tags` (medium; after `items-api`): the tag tree with aliases, tagging as add and

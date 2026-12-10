@@ -200,8 +200,8 @@ Owner's choices, 2026-12-09:
 
 ## State
 
-Planned.
+Approved by the owner, 2026-12-09.
 
 ## Next step
 
-After approval: dispatch the implementer on Opus with this file.
+Implement steps 1 to 10, in order.

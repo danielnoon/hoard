@@ -204,7 +204,7 @@ each in its own session; how many run at once is the owner's call.
   ([android-screens.md](design/android-screens.md#what-this-adds-to-what-the-core-and-the-server-are-asked-for)).
   Split from `vm-shell`, which `design-android` widened while it was built, and kept in
   its track as a third slice (owner, 2026-12-09).
-- [ ] `vm-library` (medium; after `vm-shell`, `sorting`, `media-serving`): a place's
+- [x] `vm-library` (medium; after `vm-shell`, `sorting`, `media-serving`): a place's
   grid: its place, the order, the children, ranges loaded with the visible ones first,
   and whether the result may have changed, over one event stream per library that the
   grids share.

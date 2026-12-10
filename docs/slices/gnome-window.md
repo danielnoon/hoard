@@ -273,8 +273,35 @@ owner's desktop.
   the owner (2026-12-10).
 - Step 4, docs: dependencies.md (futures-util, the owner's choice), gnome-screens.md
   (the empty section's heading), gnome.md's Settings rewrapped.
-- Step 5: review on Opus next.
+- Step 5: reviewed on Opus, one pass, 2026-12-10. Four defects, below, back to the
+  implementer (the fourth confirmed under Broadway: at `width=600` F10 does nothing).
+  Filed as issues at close: the settings write without fsync (`KeyFile::save_to_file`),
+  no upper bound on width and height, other keys erased by a write; a second quit
+  saving again; a second Ctrl+? or About stacking a dialog; Ctrl+W with a dialog open
+  quitting the app; the empty Collections heading for `gnome-new-collection`.
 
 ## Next step
 
-Review on Opus, fix defects, close.
+Implementer: fix these four defects from the review, with unit tests where `sidebar.rs`'s
+pure functions hold the rule; run `cargo xtask check` (with `ANDROID_HOME`); commit.
+
+1. **A library switch keeps an old collection** (`sidebar.rs`, `keep` and
+   `collections_known`). The shell's collections are `None` only after the active library
+   changes (`start_over`), never on a reconnect, so `collections_known` keeps a
+   collection of the old library, and one of the new library with the same id is then
+   chosen under its own name. Drop `collections_known`: as the plan says, unread
+   collections are none, and a chosen collection that is gone gives All. Test it.
+2. **The Collections section is rebuilt on every state** (`sidebar.rs`, `update`): each
+   Inbox count or connection change runs `remove_all` and appends again, which destroys
+   the focused row and its tooltip. Rebuild the section only when the collections shown
+   differ from the new rows; set the Inbox count on its own.
+3. **A change of place the person did not make closes the overlaid sidebar**
+   (`window.rs` `chosen_changed`, `sidebar.rs`): only a person's choice of a row (and
+   Escape, and F9) puts the sidebar away; a place replaced by `update` (a collection
+   gone or renamed) changes the title only.
+4. **F10 does nothing in a narrow window**: the only menu button is in the hidden
+   sidebar. Give F10 to a `win.main-menu` action (not the button's `primary`) that,
+   when the split view is collapsed, shows the sidebar and then pops the menu up, and
+   otherwise pops it up. The design's "Main menu: F10" holds at every width.
+
+Also: the stale doc comment on `install_actions` in `application.rs`.

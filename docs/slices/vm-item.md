@@ -144,8 +144,8 @@ Patterns: `hoard_core::grid` (records converted from `hoard-api`, `Inner` with i
 
 ## State
 
-Planned, awaiting the owner's approval.
+Approved by the owner, 2026-12-10. Nothing built yet.
 
 ## Next step
 
-The owner approves the plan; then the orchestrator hands it to a medium implementer.
+Build step 1, the server's item, test-first, and regenerate the OpenAPI document.

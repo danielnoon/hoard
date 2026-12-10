@@ -363,7 +363,7 @@ and cancellation on 2026-12-08
 **Requests and responses.**
 
 - The methods are the six the API uses and `OPTIONS`, which tus's discovery request
-  needs (owner's choice, 2026-12-09, with `core-uploads`).
+  needs ([decision 0048](../decisions/0048-the-http-trait-carries-options.md)).
 - A status such as 404 or 302 is a response, not an error.
 - The request's method, headers and body reach the server as given; header names
   compare without regard to case, and a repeated name keeps its values' order. The

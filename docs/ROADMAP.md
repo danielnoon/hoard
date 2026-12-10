@@ -187,7 +187,7 @@ each in its own session; how many run at once is the owner's call.
   it.
 - [x] `core-events` (medium; after `core-api-client`, `event-stream`): the core consumes
   the event stream: parsing, reconnecting and resuming.
-- [ ] `core-uploads` (medium; after `core-api-client`, `ingest-commit`): the core's tus
+- [x] `core-uploads` (medium; after `core-api-client`, `ingest-commit`): the core's tus
   client uploads in bounded chunks, resumes an interrupted upload and commits it. It is
   protocol code that holds nothing a screen shows; the queue around it is
   `vm-upload-queue`.

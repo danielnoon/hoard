@@ -240,6 +240,8 @@ say so in the report.
   a fresh debug install opens on the first screen, light, dark and in a 762 dp window;
   back leaves the app; the merged manifest names the application class and the config.
 
+`cargo xtask check` passed on c783cf7 (2026-12-10).
+
 ## Next step
 
-Run `cargo xtask check` to green and report to the orchestrator.
+The orchestrator checks and reviews the slice (finish-slice).

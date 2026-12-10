@@ -12,8 +12,8 @@ slice. Your context holds plans and results; the implementer's holds the code.
 
 ## 1. Find the track
 
-- The owner named it, or it is a track in the current milestone of `docs/ROADMAP.md`
-  whose "Starts after" tracks have all merged.
+- The owner named it, or it is a track of `docs/ROADMAP.md` whose "Starts after"
+  tracks have all merged, in whichever milestone the roadmap has cut into tracks.
 - List existing work with `git branch --list 'track/*'` and `git worktree list`.
 - **If a `track/<slug>` branch already exists**, this is a resume: open its worktree and
   rebase onto `main`. The roadmap's ticks on the branch say which slices are done; a
@@ -103,4 +103,5 @@ the owner's call.
 ## 5. After the merge
 
 Remove the worktree and delete the branch. If that was the last unticked slice of its
-milestone, use the `hygiene` skill.
+milestone, use the `hygiene` skill, whether or not another milestone's tracks are still
+running.

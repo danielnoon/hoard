@@ -248,7 +248,7 @@ permission, and a refusal looks like a timeout ([android.md](android.md#network)
   in place of "Can’t reach Home library" or "No answer from the library", with its
   second button reading "Try again" outside pairing. A permission taken away in
   Android's settings is found this way.
-- What counts as a local address is the rule the pairing slice writes
+- What counts as a local address is the rule `android-local-network` writes
   ([android.md](android.md#network)); this file needs only its answer.
 
 ### When pairing does not work
@@ -893,7 +893,7 @@ Beyond [interaction.md](interaction.md#what-each-screen-needs-from-the-core):
 | `vm-libraries` | Nothing new for pairing: looking at a code gives its address, which the app compares with the paired libraries to say "already paired". What Settings needs beyond it is `vm-shell`'s row, since this slice is built |
 | The strings catalog | A form for Android where its capitals differ from the desktop's ([strings.md](strings.md#open)) |
 | The Android app | Tile size, whether the details are open and Repeat belong to the app and are kept in Android's own preferences, which need no library. A slice that wants one for it asks, as for any dependency |
-| The release slice | Google Play asks for a declaration for `ACCESS_LOCAL_NETWORK` from apps that target Android 17 |
+| `android-release-build` | Google Play asks for a declaration for `ACCESS_LOCAL_NETWORK` from apps that target Android 17 |
 
 ## Left to the slices that build it
 

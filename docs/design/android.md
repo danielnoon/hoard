@@ -390,8 +390,15 @@ not test the attribute.
 the local network until the user grants `ACCESS_LOCAL_NETWORK`. The app declares the
 permission and shows the system prompt only when the server it pairs with is at a
 local address: a private or link-local address, or a name that resolves to one
-([decision 0013](../decisions/0013-local-network-permission-when-needed.md)). The exact
-rule is written by `android-local-network`.
+([decision 0013](../decisions/0013-local-network-permission-when-needed.md)).
+
+**The rule for a local address** (owner's choice, 2026-12-10, `android-local-network`):
+an IPv4 address in 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 or 169.254.0.0/16, or an
+IPv6 address in fc00::/7 or fe80::/10; a name is local when any address it resolves to
+is. Loopback, 100.64.0.0/10 and public addresses are not: a Tailscale `100.x` address
+needed no permission on the owner's phone, and Android's pages read on 2026-12-09 list
+no ranges, where the ones read on 2026-12-07 listed 100.64.0.0/10. A name that does not
+resolve is not asked about; its request fails as no answer.
 
 - A server reached at its Tailscale address needs no permission.
 - A blocked connection is not refused. It fails when the client's own connect timeout

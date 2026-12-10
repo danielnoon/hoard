@@ -1,0 +1,120 @@
+# Slice: android-local-network
+
+- Track: android-pairing, milestone M2
+- Design areas: [android-screens.md](../design/android-screens.md#the-local-network)
+  (The local network, When pairing does not work),
+  [android.md](../design/android.md#network) (Network, Observed on the owner's phone),
+  [decision 0013](../decisions/0013-local-network-permission-when-needed.md), issue #14
+- Model: medium (Sonnet). The rule is decided below; what is left is the permission's
+  request and result handling in Compose, on the established pairing flow. Reviewer:
+  large (Opus).
+
+## Goal
+
+Before the first request to a server at a local address, the app asks Android for
+`ACCESS_LOCAL_NETWORK`; a refusal shows its page, with Allow or Open settings; and a
+local address that times out without the permission shows that page in place of "No
+answer"; with the owner's phone showing how the rule meets real networks.
+
+## Acceptance checks
+
+- [ ] `cargo xtask check` passes.
+- [ ] Host JVM, `LocalNetworkTest`: each range of [the rule](../design/android.md#network)
+  is local at its edges and just outside them (10.0.0.0, 10.255.255.255, 11.0.0.0;
+  172.15.255.255, 172.16.0.0, 172.31.255.255, 172.32.0.0; 192.168.x; 169.254.x;
+  fc00::/7; fe80::/10); 127.0.0.1, ::1, 100.64.0.1, 100.127.255.255 and a public
+  address are not; a name is local when any of its resolved addresses is (a fake
+  resolver), not when none is, and not when it fails to resolve.
+- [ ] Host JVM: the pairing flow's decision as a plain function: a local address
+  without the permission asks before any request; with it, or at a non-local address,
+  goes straight on; a no-answer failure at a local address without the permission
+  becomes the local-network page, with it stays "No answer".
+- [ ] The merged manifest declares `ACCESS_LOCAL_NETWORK`.
+- [ ] On the emulator (`emulator-5554`), a server in the container reached at
+  `http://10.0.2.2:<port>` (the host, a private address), from Pair with a link and
+  from a link from another app: Android's prompt appears while the code is checked,
+  with no screen of Hoard's before it; Allow carries on to the confirmation; Don't
+  allow shows the page ("Hoard can’t reach your network", the address in words in
+  place of the name); Allow there asks again; after the second refusal the button
+  reads "Open settings" and opens Hoard's page in Android's settings; returning with
+  the permission granted carries on with the same code. A link at `127.0.0.1` (through
+  `adb reverse`) is never asked about. The permission is reset between runs with
+  `adb shell pm revoke` / `pm reset-permissions` as needed. Screenshots of the prompt,
+  the page and the Open settings form.
+- [ ] On the owner's phone (Android 17), with the owner, after the rest passes: the
+  orchestrator installs the debug build over adb and opens links with `am start`;
+  observed and written into android.md's "Observed on the owner's phone": a LAN
+  address (prompt, refusal page, allowing); the Tailscale `100.x` address (no prompt);
+  a MagicDNS name for the same server; mobile data with Wi-Fi off, over Tailscale; a
+  tailnet subnet router in front of a LAN address if the owner has one. Android 16
+  cannot be observed on this phone, and stays open on issue #14.
+
+## Out of scope
+
+- The page outside pairing, with "Try again" in place of the second button, in place
+  of "Can’t reach Home library" or "No answer from the library": no request outside
+  pairing exists yet (`android-library-frame` uses this slice's rule and check).
+- Google Play's declaration for the permission (`android-release-build`).
+- Android 16's opt-in restriction (issue #14).
+
+## Plan
+
+1. `android/app/src/main/kotlin/dev/beaw/hoard/net/LocalNetwork.kt`:
+   - `fun isLocalAddress(address: InetAddress): Boolean`, the rule's ranges by bytes
+     (no reliance on `InetAddress.isSiteLocalAddress`, which differs for IPv6).
+   - `suspend fun isLocal(baseUrl: String, resolve: suspend (String) -> List<InetAddress> = ::resolveOnIo): Boolean`:
+     the URL's host (as `addressInWords` reads it, brackets removed for IPv6); a literal
+     address is tested directly with no lookup; a name is resolved on
+     `Dispatchers.IO` (`InetAddress.getAllByName`) and is local when any address is; a
+     failure to resolve is `false`.
+   - `fun holdsLocalNetwork(context: Context): Boolean`: `true` below API 37 (the
+     permission is enforced from Android 17); else `checkSelfPermission`.
+2. Manifest: `<uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />`.
+3. The flow, in `ui/pairing/`, following the existing `Pairing`, ViewModels and
+   `PairingStack`:
+   - Before a look (Pair with a link's Continue, a link from another app, Try again on
+     a look) and before a pairing (Pair, Try again on a pairing): if the link's
+     address (`pairingLinkAddress`) is local and the permission is not held, the
+     screen asks with `rememberLauncherForActivityResult(RequestPermission())`, while
+     its "checking" state shows (the ring on Continue, the scrim, the ring on Pair or
+     Try again). Granted: the request goes on. Refused: push `PairingProblem` with a
+     new `Problem.LocalNetwork(library: String?, address: String)` (`library` from the
+     look when known), origin and back as for any page.
+   - A `NoAnswer` failure at a local address while the permission is not held is
+     `Problem.LocalNetwork` instead.
+   - The page: `cloud_off`, "Hoard can’t reach your network", "{library} is on the
+     local network, and Android lets Hoard reach it only with your permission" (the
+     address in words when the library's name is not known), a filled "Allow" and a
+     text "Scan another code" / "Try another link" as on the other pages. Allow asks
+     again; a refusal after which `shouldShowRequestPermissionRationale` is false
+     turns the button into "Open settings", which opens
+     `Settings.ACTION_APPLICATION_DETAILS_SETTINGS` for the app. On returning
+     (`ON_RESUME`) with the permission held, or on Allow granted, the page repeats the
+     request it stood for (a look, or a pairing with its device name and look),
+     exactly as Try again does.
+   - The decision (ask, go on, or which page a failure becomes) is a plain function
+     tested on the host; the permission check and the launcher are passed in.
+4. Strings for the page (sentence case, `label` on the title and buttons, placeholders
+   for the library and the address), reusing the existing "Scan another code" and
+   "Try another link".
+5. Documents: android-screens.md's "The local network" if anything differs from what
+   was built; android.md's Network: how the app asks, and the decision function. The
+   phone's observations are the orchestrator's, written into android.md with the
+   owner, after the rest.
+
+## Decisions made here
+
+- **The rule for a local address** (owner, 2026-12-10): private IPv4 and link-local,
+  IPv6 unique-local and link-local, and names resolving to one; not loopback, not
+  100.64.0.0/10, not public. Written into android.md (Network); the design README's
+  open question narrowed to the phone's observations.
+- **The phone's observations** (owner, 2026-12-10): done in this slice, with the owner,
+  on their phone.
+
+## State
+
+Planned; waiting for the owner's approval.
+
+## Next step
+
+The owner approves the plan; then the implementer starts at step 1.

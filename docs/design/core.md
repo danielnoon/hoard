@@ -67,7 +67,14 @@ platform, and leaves rendering and navigation to each toolkit.
 
   Selection, the tag editor, and slideshow sequencing and timing are added in M3, each
   after its design slice ([decision 0016](../decisions/0016-app-design-before-app-code.md)).
-- The tus client the upload queue drives: bounded chunks, resuming.
+- The tus client the upload queue drives: bounded chunks, resuming. Each PATCH carries
+  at most 4 MiB, under the core's usual 30-second limit (owner's choice, 2026-12-09,
+  with `core-uploads`). A failure that may pass (no connection, a time limit, a lost
+  connection, a 5xx, `offset_mismatch`) is followed by a wait of 1 second doubling to
+  30, each within ±20 %, then by asking the server's offset and sending on from it;
+  five such failures in a row give up, and a try that moved the server's offset resets
+  the count. An upload that gave up resumes from the server's offset when it is sent
+  again (owner's choice, 2026-12-09, with `core-uploads`).
 - Consumption of the server's event stream (`hoard_core::events`), turned into
   view-model updates by the view-models.
 
@@ -281,7 +288,7 @@ pub trait HttpClient: Send + Sync {
 }
 
 pub struct HttpRequest {            // uniffi::Record, as are the other structs
-    pub method: HttpMethod,         // Get, Head, Post, Put, Patch, Delete
+    pub method: HttpMethod,         // Get, Head, Post, Put, Patch, Delete, Options
     pub url: String,
     pub headers: Vec<HttpHeader>,   // { name, value }, in order, repeats kept
     pub body: Vec<u8>,              // empty: no body
@@ -331,6 +338,8 @@ and cancellation on 2026-12-08
 
 **Requests and responses.**
 
+- The methods are the six the API uses and `OPTIONS`, which tus's discovery request
+  needs (owner's choice, 2026-12-09, with `core-uploads`).
 - A status such as 404 or 302 is a response, not an error.
 - The request's method, headers and body reach the server as given; header names
   compare without regard to case, and a repeated name keeps its values' order. The

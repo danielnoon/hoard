@@ -18,40 +18,40 @@ thumbnails no row names and logs rows whose file is missing.
 
 ## Acceptance checks
 
-- [ ] `POST /api/trash/empty` needs `empty_trash`: an admin (and the owner over the
+- [x] `POST /api/trash/empty` needs `empty_trash`: an admin (and the owner over the
   socket) gets 202 with `{"job": <id>}`; an editor 403; no token 401. The job's row is
   enqueued in the request's write (`tests/purge.rs`).
-- [ ] The purge deletes every item whose `trashed_at` is at or before the request's time,
+- [x] The purge deletes every item whose `trashed_at` is at or before the request's time,
   with its pages, versions, attachments, tags, collection memberships and field values;
   it keeps an item restored before the job reaches it and one trashed after the request
   (`tests/purge.rs` and `purge`'s unit tests).
-- [ ] A blob that a purged item referred to is removed (its row, its file, both
+- [x] A blob that a purged item referred to is removed (its row, its file, both
   thumbnails) only when no version or attachment of any remaining item refers to it; a
   blob shared with an item outside the Trash, as a version or an attachment, is kept with
   its thumbnails (unit tests).
-- [ ] The purge works in batches of at most 500 items, each one write, reports
+- [x] The purge works in batches of at most 500 items, each one write, reports
   `progress(done, total)` after each, gives up between batches when the server is
   stopping (`Failure::stopped`), and running it again after any batch finishes the rest
   (unit tests).
-- [ ] Each batch publishes `items_changed` with its items and places `[trash]`: the
+- [x] Each batch publishes `items_changed` with its items and places `[trash]`: the
   sensitive ones in a notice of their own with `hidden` true, the device the one that
   asked for the emptying (`tests/purge.rs`, reading the event stream).
-- [ ] **The gate.** While a commit holds its pin, a purge batch waits; a blob the commit
+- [x] **The gate.** While a commit holds its pin, a purge batch waits; a blob the commit
   made referenced again before releasing the pin keeps its row and its file after the
   batch. A test forces this order: pin, adopt bytes the store already holds, start the
   purge, write the item, drop the pin; then the file and the row are there and the new
   item is served by `GET /api/items/{id}/files/{blob}` (`tests/purge.rs`).
-- [ ] `BlobStore::remove` cannot be called without the exclusive guard (it takes
+- [x] `BlobStore::remove` cannot be called without the exclusive guard (it takes
   `&Removal`): shown by the signature, and the store's tests updated.
-- [ ] Reconcile removes a file in `blobs/` that no row names and a thumbnail whose blob
+- [x] Reconcile removes a file in `blobs/` that no row names and a thumbnail whose blob
   has no row, keeps every file a row names, logs an error naming each row whose file is
   missing and still succeeds, and works one of the 256 folders at a time under the
   exclusive guard (unit or integration tests).
-- [ ] Reconcile is enqueued when the server opens a library and every 24 hours while it
+- [x] Reconcile is enqueued when the server opens a library and every 24 hours while it
   runs, and never while one is queued or running (`jobs::enqueue_unless_pending`, unit
   tests; `tests/purge.rs` sees one queued after `TestServer::start`).
-- [ ] `crates/hoard-api/openapi.json` regenerated; `cargo xtask check` passes.
-- [ ] server.md, auth.md and data-model.md describe what was built.
+- [x] `crates/hoard-api/openapi.json` regenerated; `cargo xtask check` passes.
+- [x] server.md, auth.md and data-model.md describe what was built.
 
 ## Out of scope
 
@@ -156,18 +156,13 @@ Owner, 2026-12-09, each as recommended; written into
 
 ## State
 
-Approved by the owner, 2026-12-09. Built so far, each with unit tests: steps 1 to 4 (the
-gate with `pin`, `removal`, `remove(&Removal)` and `list` in `blobs`; the commit holds a
-pin from its first adopt until its write returns; `Thumbnails::remove` and `list`;
-`jobs::enqueue_unless_pending`); step 5, `hoard_server::purge` (`batch`, `remaining`, the
-job in batches of `BATCH`, each batch in a task of its own); step 6,
-`hoard_server::reconcile`; step 7, both kinds registered, reconcile enqueued by
-`Server::open` and every `RECONCILE_EVERY` by `Server::run`. `jobs::Context::for_test`
-(test-only) lets unit tests run a job directly.
+Built, 2026-12-09: every step of the plan, every acceptance check passing,
+`cargo xtask check` passing. Departures, reported to the orchestrator: the reconcile at
+start is shown queued after `Server::open` (a running `TestServer` waits until it has
+finished, so its job events do not reach the tests); `TestServer::add_item` pins the store;
+`tests/events.rs`'s reset test reads sequence numbers relative to its first notice.
 
 ## Next step
 
-Step 8 built (`api::trash::empty`, `TrashEmptying`, `NOT_HERE`, openapi.json) and step 9's
-`tests/purge.rs`. `TestServer` now waits for the reconcile its start enqueues and
-`add_item` pins the store. Next: run `cargo xtask check`, fix what the start's reconcile
-breaks in existing tests, then step 10 (the docs).
+The orchestrator's: review, then the track's remaining work (the core's call for
+`empty_trash`).

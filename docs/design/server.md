@@ -8,7 +8,7 @@ a slice adds to it: [building on the server](#building-on-the-server).
 
 | Command | Does |
 |---|---|
-| `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, recovers the [jobs](#jobs) a crash cut off, opens its [blob store](#blob-store) and its [uploads](#uploads), sweeping the expired, and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT. With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, ends every open [event stream](#events), gives the requests and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port in use (the message names the port), is an error on standard error and a non-zero exit |
+| `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, recovers the [jobs](#jobs) a crash cut off and enqueues reconciling the blob store, opens its [blob store](#blob-store) and its [uploads](#uploads), sweeping the expired, and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT. With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, ends every open [event stream](#events), gives the requests and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port in use (the message names the port), is an error on standard error and a non-zero exit |
 | `hoard-server invite --library <dir> [--socket <path>] --name <name> --role <viewer\|editor\|admin>` | Asks the `serve` running on the library, over its local socket (`server.sock` in the library directory unless `--socket`), as the owner, to make an invite for a new user, and prints the link on standard output and when it can be used on standard error. With no server answering on the socket it says so and exits non-zero; with the network listener closed (`--local-only`), or open but with no address to report, it prints the API's message saying which; a name another user has, or any other refusal, is the API's message. It is a client of `POST /api/invites` (`hoard_server::invite`), not a second way into the database |
 | `hoard-server openapi` | Prints the API's [OpenAPI document](#openapi-document) |
 
@@ -169,9 +169,18 @@ store; it needs the library's lock and no database.
   starts after it ends is `Error::RangeNotSatisfiable`. The caller turns HTTP's
   suffix and open-ended ranges into these ([Media](#media)). The store does not hash
   again on reading.
-- **Removing.** `BlobStore::remove(id)` deletes the file and says whether it was there.
-  A reader that had the blob open reads it to the end. The store never removes
-  anything by itself, and it does not know what refers to a blob.
+- **The gate.** The store holds a write-preferring tokio `RwLock<()>`. `BlobStore::pin()`
+  holds it shared and gives a `Pin`; `BlobStore::removal()` holds it exclusively, once
+  every pin is dropped, and gives a `Removal`; a pin asked for while a removal waits
+  waits behind it. Both are owned guards, held across `.await`. Who takes which:
+  [below](#what-the-code-around-the-store-must-hold-to).
+- **Removing.** `BlobStore::remove(id, &Removal)` deletes the file and says whether it
+  was there; it cannot be called without the exclusive guard. A reader that had the
+  blob open reads it to the end. The store never removes anything by itself, and it
+  does not know what refers to a blob.
+- **Listing.** `BlobStore::list(folder)` gives the blobs stored in
+  `blobs/b3/<folder as two hex digits>/`; a name that is not a blob of that folder is
+  skipped and logged. For the [reconcile](#jobs) job.
 - Every operation is async and runs its file work on tokio's blocking threads, except
   creating a writer's staging file and deleting it when the writer is dropped unfinished:
   one system call each, on the calling thread, so that a dropped future cannot leave a
@@ -198,23 +207,26 @@ temporary copy here and the callers would not change.
   written after `finish` or `adopt` returns, in the transaction that creates the item. A
   blob with no row is harmless leftover, which the reconcile job of `trash-purge` finds;
   a row with no blob is a bug.
-- **Whether a blob may be removed is decided against the database**, by `trash-purge`,
-  which must hold to what ingest does at the same moment: a blob that an ingest has just
-  found "already stored" and is about to reference must not be removed under it.
-  An in-process gate keeps the two apart (owner's choice, 2026-12-09, over having the
-  commit's write check that each file is still there, which would lose that upload): a
-  commit holds it shared from its first adopt until its write has committed, and
-  whatever removes blobs (the `purge` and `reconcile` jobs) holds it exclusively while it
-  decides which to remove, deletes their rows and removes their files, one batch at a
-  time. One server has the library, so a lock in memory covers every writer. The gate
-  is taken before the database's writer, never after.
+- **Whether a blob may be removed is decided against the database**, by the `purge` and
+  `reconcile` jobs, which must hold to what ingest does at the same moment: a blob that
+  an ingest has just found "already stored" and is about to reference must not be
+  removed under it. The store's [gate](#blob-store) keeps the two apart (owner's choice,
+  2026-12-09, over having the commit's write check that each file is still there, which
+  would lose that upload): a [commit](#the-commit) holds a `Pin` from before its first
+  adopt until its write has returned, and whatever removes blobs holds a `Removal` while
+  it decides which to remove, deletes their rows and removes their files, one batch (or
+  one folder) at a time. Code that stores bytes for a row it is about to write does the
+  same as the commit (the tests' `TestServer::add_item` does). One server has the
+  library, so a lock in memory covers every writer. The gate is taken before the
+  database's writer, never after.
 - **The `blobs` table exists** (migration 0006): the store is files only (owner's choice,
   2026-12-08), so the table that names blobs is the database's, not the store's. A row is
   an ID and the size the store returned; `items::create` writes it, once per blob, for
   each version or attachment that refers to it. A row a version or attachment still
   refers to cannot be deleted, so purging cannot leave one dangling.
-- The store lists nothing and verifies nothing: finding blobs no row refers to, and
-  hashing stored files against their names, belong to the reconcile job.
+- The store lists a folder but verifies nothing: finding blobs no row refers to is the
+  reconcile job's, and hashing stored files against their names is not built (an
+  issue).
 
 ## Jobs
 
@@ -223,25 +235,9 @@ in the server (`hoard_server::jobs`). A job is enqueued in the same transaction 
 change that needs it, so the two cannot disagree. No whole-library work ever runs inside
 an HTTP request. New kinds of analysis are added as new job kinds.
 
-Job kinds built: `probe` and `thumbnails` (below, [Derivatives](#derivatives)). To
-come, each with its slice: fetch a URL, apply an image edit, import, export, purge the
-Trash, reconcile the blob store. How a slice adds one:
-[adding a job kind](#adding-a-job-kind).
-
-Decided for `trash-purge` (owner's choices, 2026-12-09):
-
-- **Emptying the Trash** is a `purge` job with a cutoff: `POST /api/trash/empty`
-  (`empty_trash`) enqueues it and answers 202 with the job's ID. It deletes the items
-  trashed at or before the request's time, in batches of a few hundred, each batch one
-  write that also deletes the blob rows nothing refers to any more, whose files and
-  thumbnails are then removed. An item restored before its batch is reached is kept; one
-  trashed after the request is not purged. Over deleting every trashed item in the
-  request's own write, which would hold every other write for seconds in a large Trash.
-- **Reconcile** removes stored files and thumbnails that no row names (a failed commit's
-  leftovers, a purge cut off between its write and its removals) and logs each row whose
-  file is missing. It does not hash files against their names; verifying them is its
-  own job, later. It is enqueued when the server opens a library and every 24 hours, never
-  while one is queued or running, and has no endpoint.
+Job kinds built: `probe` and `thumbnails` (below, [Derivatives](#derivatives)), `purge`
+and `reconcile` (below). To come, each with its slice: fetch a URL, apply an image edit,
+import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
 
 - **`probe`** (`hoard_server::probe`, `probe-and-metadata`): one job per new item,
   enqueued by the commit that makes it, payload `{item, time_zone}`; concurrency 2, the
@@ -255,12 +251,48 @@ Decided for `trash-purge` (owner's choices, 2026-12-09):
   `{item}`; concurrency 2, the other settings the defaults. It makes the thumbnails of
   the first page's default version, and publishes `items_changed` with `device: null`
   when it made files. Details under [Derivatives](#derivatives).
+- **`purge`** (`hoard_server::purge::Purge`, `trash-purge`): emptying the Trash, payload
+  `{until, device}`; concurrency 1, the other settings the defaults. `POST
+  /api/trash/empty` ([Trash](#trash)) enqueues it, with the time read inside its write as
+  `until` and the asking device (owner's choice, 2026-12-09, over deleting every trashed
+  item in the request's own write, which would hold every other write for seconds in a
+  large Trash). It counts the items trashed at or before `until` (the total), then works
+  in batches of at most 500 (`purge::BATCH`), each in a task of its own, so that a job
+  dropped at the stop deadline still finishes the batch it began: take the store's
+  `Removal`; in one write, `purge::batch` deletes the oldest 500 such items (by
+  `trashed_at`, then ID, read from the Trash's index), which cascades to their pages,
+  versions, attachments, tags, collection memberships and field values, then deletes
+  each `blobs` row they referred to that no version or attachment of any remaining item
+  refers to; remove those blobs' files and both thumbnails; drop the guard; publish
+  `items_changed` with the batch's items, places `trash` and the asking device, the
+  sensitive ones in a notice of their own with `hidden`. It reports
+  `progress(done, total)` after each batch and gives up with `Failure::stopped` between
+  batches when the server is stopping. An item restored before its batch is reached is
+  kept; one trashed after the request has a later `trashed_at` and is kept. Running it
+  again deletes what is left. A file that cannot be removed is logged and the job
+  retried; a crash between a batch's write and its removals leaves files no row names,
+  which reconcile removes. Each request enqueues its own job; a second finds less to do.
+- **`reconcile`** (`hoard_server::reconcile::Reconcile`, `trash-purge`): payload `null`;
+  concurrency 1, the other settings the defaults. For each of the store's 256 folders in
+  turn, under the store's `Removal`: list the folder's blobs (`BlobStore::list`) and
+  thumbnails (`Thumbnails::list`), read in one read the `blobs` rows of that folder (a
+  range of the key, `id >= 'b3:xx' AND id < 'b3:xxg'`), remove each stored file and each
+  thumbnail no row names, and log an error naming each row whose file is missing, which
+  does not fail the job; then `progress(folder + 1, 256)`, and give up between folders
+  when the server is stopping. It does not hash files against their names (verifying
+  them is an issue). `Server::open` enqueues it after recovering the jobs, and
+  `Server::run` every 24 hours (`RECONCILE_EVERY`), both with
+  `jobs::enqueue_unless_pending`, so never while one is queued or running; it has no
+  endpoint (owner's choices, 2026-12-09).
 
 - **Enqueuing.** `jobs::enqueue(tx, &job)` inserts the row in the caller's transaction.
   A write that inserts into `jobs` wakes the runner once it commits, through SQLite's
   update hook (`Database::inserts`); one that rolls back wakes nobody and leaves no job
   (owner's choice, 2026-12-08, over waking on every commit or having callers wake it;
   [decision 0029](../decisions/0029-jobs-woken-by-the-update-hook.md)).
+  `jobs::enqueue_unless_pending(tx, &job)` does the same unless a job of the same kind
+  is queued or running, and then writes nothing and answers `None`; a failed one is not
+  in the way.
 - **Order and concurrency.** Due jobs are taken oldest first. Each kind sets how many of
   its jobs run at once (one by default); there is no cap across kinds (owner's choice,
   2026-12-08). One scheduler task claims jobs, in one write that marks them running and
@@ -305,8 +337,7 @@ Decided for `trash-purge` (owner's choices, 2026-12-09):
   between steps.
 
 Not built yet: listing, retrying, dismissing or pruning failed jobs (issue #41);
-coalescing a job with an identical one already queued (`trash-purge`, the first to need
-it); priorities and a cap across kinds (issue #42).
+priorities and a cap across kinds (issue #42).
 
 ## Derivatives
 
@@ -382,8 +413,10 @@ it); priorities and a cap across kinds (issue #42).
     blob store; `Server::open` holds it and `AppState` and the jobs' `Context` carry it.
     `path(&BlobId, Size)` is the file when it exists, `None` otherwise (what
     [`api::media`](#media) reads); `write` stages the bytes in `derivatives/tmp/` and renames
-    them into place, with no fsync. There is no table: a file that exists is a thumbnail
-    made, and duplicate items share it.
+    them into place, with no fsync. `remove(&BlobId)` removes both sizes (one absent is
+    fine), for `purge` and `reconcile`; `list(folder)` gives the blobs with at least one
+    thumbnail in that folder, for `reconcile`. There is no table: a file that exists is
+    a thumbnail made, and duplicate items share it.
   - *The job* reads the first page's default version. An item gone, or with no page, is
     success. If both files exist it is done and publishes nothing. A blob not stored is a
     permanent failure. Otherwise the picture is decoded, both sizes are made and written
@@ -961,6 +994,17 @@ a `GridRange` of its matches:
 - **A smart collection's** items and count come from the same code with the scope `all`
   ([Collections](#collections)): `search::search` and `search::count`.
 
+### Trash
+
+Built by `trash-purge`, in `api::trash`. The Trash's grid is under [Grids](#grids).
+
+`POST /api/trash/empty` (`empty_trash`, operation `empty_trash`) takes no body and, in one
+write, enqueues a [`purge`](#jobs) job for the items trashed up to that moment, with the
+asking device, and answers 202 `{"job": <id>}`, `hoard_api::TrashEmptying`. The job's
+progress comes as `job` events and each batch it deletes as `items_changed`
+([Events](#events)). Deleting one item for good is not offered: the Trash has Restore and
+Empty only ([interaction.md](interaction.md)).
+
 ### Errors
 
 Every response whose status is not a success has a JSON body of one shape,
@@ -1160,7 +1204,9 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   sensitive both before and after. `PATCH /api/items/{id}` does so now, and so does
   `POST /api/items` ([Ingest](#ingest)); the `probe` job does so with `device: None`, the
   item's places and its sensitivity as `hidden`, when it changed something; the other
-  job slices (`derivatives`) do the same. `PATCH /api/items/{id}/tags` does so too, when it
+  job slices (`derivatives`) do the same. The `purge` job publishes once per batch with
+  the device that asked for the emptying and places `trash`, its sensitive items in a
+  notice of their own ([Jobs](#jobs)). `PATCH /api/items/{id}/tags` does so too, when it
   changes the item's tags, and `PATCH /api/items/{id}/fields` when it changes the item's fields, a built-in field's included. The tag tree's own changes (a tag made, renamed, moved,
   aliased or deleted) are not announced yet (issue #68), so a client shows them when it
   next fetches; and a client showing a tag's items reads every `items_changed` as maybe
@@ -1295,8 +1341,9 @@ The steps, in this order:
    order of their IDs, so that two commits naming the same uploads cannot each wait for
    the other, and hold the claims to the end. Read the rows and offsets again, now that
    nothing is writing them, and refuse as in step 2.
-4. **Adopt** each upload's file into the blob store (`BlobStore::adopt`), in order. From
-   here the files are gone from `uploads/`. If an adopt fails, the rows of the uploads
+4. **Pin** the blob store (`BlobStore::pin`), so that no blob is removed until the write
+   in step 5 has returned, then **adopt** each upload's file into the blob store
+   (`BlobStore::adopt`), in order. From here the files are gone from `uploads/`. If an adopt fails, the rows of the uploads
    adopted before it are deleted, and the failing upload's too when its file is no longer
    in `uploads/` (the move can fail after the rename); `internal` is answered.
 5. **One write** (`ingest::commit`, through `write_and_publish`): look for a match when
@@ -1305,9 +1352,10 @@ The steps, in this order:
    `ingest::enqueue_jobs`. In every outcome the uploads' rows are deleted in the same
    transaction. The match is looked for inside the write, and writes are one at a time,
    so two commits of the same bytes at once make one item: the second finds the first's.
+   The pin is dropped when the write has returned, with the claims.
 6. If the write fails, the rows are deleted in a write of their own (their files are
    gone) and the write's error is answered. The bytes remain in the blob store, harmless
-   leftover for `trash-purge`'s reconcile; the client uploads again. The file is stored
+   leftover for the `reconcile` job; the client uploads again. The file is stored
    before the row that names it commits ([above](#what-the-code-around-the-store-must-hold-to)).
 
 `items_changed` is published once per change, with the caller's device: `added` with the
@@ -1416,13 +1464,15 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 |---|---|
 | `hoard-api` | Every request and response type, deriving `Serialize`, `Deserialize` and `ToSchema`; `API_VERSION`; `ApiError` and `ErrorCode`. Nothing server-only, since the core compiles it too |
 | `hoard-server`, `main.rs` | The command line only: parse, set up logging and signals, call the library |
-| `hoard_server::Server` (`lib.rs`) | Opening a library, its database (recovering its jobs), its blob store, its thumbnails, its socket and, unless `local_only`, its network listener (`Server::open`, async), then serving and working jobs until a shutdown future completes (`Server::run`) |
+| `hoard_server::Server` (`lib.rs`) | Opening a library, its database (recovering its jobs and enqueuing `reconcile`), its blob store, its thumbnails, its socket and, unless `local_only`, its network listener (`Server::open`, async), then serving and working jobs until a shutdown future completes (`Server::run`) |
 | `hoard_server::library` | The library directory and its lock; the `library` row; the library's name (`library::name`) |
-| `hoard_server::blobs` | The [blob store](#blob-store) and its [seam](#the-seam): `BlobId`, `BlobStore`, `BlobWriter`, `BlobReader` |
+| `hoard_server::blobs` | The [blob store](#blob-store) and its [seam](#the-seam): `BlobId`, `BlobStore`, `BlobWriter`, `BlobReader`, and the gate's guards `Pin` and `Removal` |
 | `hoard_server::db` | The [database](#database-access): `Database` with its writer and readers, `db::Error`, `db::add_functions` (the SQL functions every connection has: `hoard_fold`), and `db::migrations` with the runner and the list |
 | `crates/hoard-server/migrations/` | The numbered migrations |
-| `hoard_server::thumbnails` | The [thumbnails](#derivatives): `Thumbnails` (the files in `derivatives/`: `open`, `path`, `write`; `AppState` and the jobs' `Context` hold one), `Size`, and the `MakeThumbnails` job with its pipeline in `thumbnails::make` and its sources in `thumbnails::decode` |
-| `hoard_server::jobs` | The [jobs](#jobs): the `Job` trait, `enqueue`, `kinds()` (every kind the server works) and the runner, `Jobs` |
+| `hoard_server::thumbnails` | The [thumbnails](#derivatives): `Thumbnails` (the files in `derivatives/`: `open`, `path`, `write`, `remove`, `list`; `AppState` and the jobs' `Context` hold one), `Size`, and the `MakeThumbnails` job with its pipeline in `thumbnails::make` and its sources in `thumbnails::decode` |
+| `hoard_server::jobs` | The [jobs](#jobs): the `Job` trait, `enqueue`, `enqueue_unless_pending`, `kinds()` (every kind the server works) and the runner, `Jobs` |
+| `hoard_server::purge` | Emptying the Trash: the `Purge` job and `batch`, one batch's write ([Jobs](#jobs)). `api::trash` has `POST /api/trash/empty` |
+| `hoard_server::reconcile` | The `Reconcile` job, which removes stored files and thumbnails no row names, folder by folder ([Jobs](#jobs)) |
 | `hoard_server::events` | The [event hub](#events), `Events`: publishing, the ring, subscriptions, the keep-alive interval. `api::events` serves it as `GET /api/events` |
 | `hoard_server::local_endpoint` | The local socket, the [seam](#listening) |
 | `hoard_server::network` | The network listener, its [seam](#listening): `Sharing`, which opens and closes it, `OpenError`, `DEFAULT_PORT`, and the addresses it reports |
@@ -1485,7 +1535,9 @@ body can be sent in pieces and cut off; `backdate_upload(id, expires_at)` moves 
 upload's expiry, `sweep()` runs the sweep and `upload_file(id)` is where its bytes are.
 
 `TestServer::start` opens a fresh scratch library (its database migrated), serves it inside the test's runtime
-on its socket only and returns once the socket accepts connections; `TestServer::sharing`
+on its socket only and returns once the socket accepts connections and the `reconcile`
+job its start enqueued has finished, so that its job events are behind the test (a
+stream's event IDs do not start at 1); `state()` is the server's `AppState`; `TestServer::sharing`
 does the same with the network listener open on a free port, and `start_with(local_only,
 port)` as `serve` would with those options. `get` and `request` send one request
 with an empty body over the socket with hyper's client, and `send` one with a JSON body.

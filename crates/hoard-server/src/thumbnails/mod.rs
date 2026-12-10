@@ -126,9 +126,7 @@ impl Thumbnails {
             }
         }
     }
-}
 
-impl Thumbnails {
     /// Removes both thumbnails of `blob`; one that is not there is fine.
     pub fn remove(&self, blob: &BlobId) -> io::Result<()> {
         for size in Size::ALL {

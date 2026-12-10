@@ -396,8 +396,7 @@ mod tests {
         let tx = connection.transaction().unwrap();
         let newer = add(&tx, &[stored("n")], &[], Some(20), false);
         let older = add(&tx, &[stored("o")], &[], Some(10), false);
-        let tx_done = tx.commit();
-        tx_done.unwrap();
+        tx.commit().unwrap();
         let tx = connection.transaction().unwrap();
         assert_eq!(batch(&tx, 100, 1).unwrap().items, vec![(older, false)]);
         assert_eq!(batch(&tx, 100, 1).unwrap().items, vec![(newer, false)]);

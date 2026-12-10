@@ -328,7 +328,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   Background, Start at Login and the library's status and location
   ([Preferences](design/gnome-screens.md#preferences),
   [gnome.md](design/gnome.md#background-permission)). Takes issue #8.
-- [ ] `gnome-share-dialog` (medium; after `gnome-background`, `vm-sharing`):
+- [x] `gnome-share-dialog` (medium; after `gnome-background`, `vm-sharing`):
   [Share With Other Devices](design/gnome-screens.md#share-with-other-devices): the
   switch, the addresses, the add-a-device code as a QR code and a link, its countdown
   and renewal, and the toast naming a device that used it; its row in Preferences, and

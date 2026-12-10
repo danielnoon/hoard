@@ -257,39 +257,6 @@ finish-slice, by the orchestrator, 2026-12-10:
 
 ## Next step
 
-The implementer fixes these ten defects, with unit tests where the logic can be
-moved out of GTK (into `sharing.rs`), reruns `cargo xtask check`, and checks 1, 8 and
-10 under the headless Weston (`--renderer=pixman`, which screenshots; see State):
-
-1. **The toast parses the device's name as markup** (`share_dialog.rs`, the "was
-   added" toast): `AdwToast` uses markup by default, so a name such as "Tom & Jerry"
-   breaks it. Escape the name (`glib::markup_escape_text`) or turn markup off.
-2. **A start-up failure outlives a reopen that later works** (`application.rs`):
-   clear `start_failure` when a reopen starts (and so when it succeeds).
-3. **`app.share` with no window leaves the model watched for good**: find the parent
-   (Preferences' dialog or the window) before making the dialog, and return without
-   making one when there is none.
-4. **The dialog ignores `SharingState.changing`**: while `changing` is true (a
-   start-up reopen or a flip from anywhere), the switch is insensitive and, while no
-   address is known, the spinner row shows, as for the dialog's own pending flip. This
-   also keeps a person's flip from racing a start-up reopen.
-5. **The spinner stays when sharing is on and the server reports no address**: show
-   the spinner row only while changing (or the dialog's flip is pending) and no
-   address is known; on and settled with no address shows no Address row.
-6. **"Shared" is said while the library is down**: on any library state other than
-   Ready, the app's known sharing becomes off with no addresses, the Preferences row
-   is redrawn, and while windowless the status line is set again.
-7. **A failed reopen leaves the known sharing on**: the server was started
-   `--local-only`, so after any reopen failure the known sharing is off with no
-   addresses, whatever the returned state says.
-8. **A failed New Code shows the switch's failure row**: a `new_code` or Try Again
-   that fails shows the card's failed state ("Couldn't make a code", the reason, Try
-   Again) instead.
-9. **Closing the window leaves the dialog open and watching**: the hidden dialog
-   keeps the model watched and renews codes nobody sees. When the window is hidden
-   (close or quit), close the Share dialog if it is open.
-10. **The off page is clipped**: under Weston the "Only This Computer" description is
-    cut after "Turn"; the `AdwStatusPage` scrolls inside its own scroller within the
-    440 px dialog. Show the off page whole (for instance the status page's `compact`
-    style, or a plain box of icon, title and description in place of the status
-    page) and check it at the dialog's off height under Weston.
+The ten review fixes are built (fixes 1 and 10 seen under Weston: shots fix1-toast and
+fix10-off; 2 to 9 by unit tests of `sharing.rs` and by reading). The orchestrator
+re-reviews.

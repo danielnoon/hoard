@@ -1,7 +1,7 @@
 //! The rules and texts of sharing, without GTK (docs/design/gnome-screens.md, Share With
 //! Other Devices).
 
-use hoard_core::sharing::SharingFailure;
+use hoard_core::sharing::{CodeView, SharingFailure};
 
 use crate::strings;
 
@@ -42,6 +42,65 @@ pub fn failure_reason(failure: &SharingFailure) -> String {
     match failure {
         SharingFailure::PortInUse => strings::sharing_port_in_use(u64::from(PORT)),
         SharingFailure::Failed { .. } => strings::sharing_failed_other().to_owned(),
+    }
+}
+
+/// What the dialog shows besides its texts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Layout {
+    /// The switch is on, and the rest of the dialog is the on page.
+    pub on: bool,
+    /// The switch can be used: no change is under way.
+    pub sensitive: bool,
+    /// One Address row holds a spinner: a change to on is under way and no address is
+    /// known yet.
+    pub spinner_row: bool,
+    /// One Address row for each address the server reported.
+    pub addresses: bool,
+}
+
+/// The layout for the model's `on`, `changing` and whether it knows an address, and
+/// what the person asked of the switch (`pending`) while the server has not answered.
+/// A change the person did not ask for here (a reopen at start) that is under way while
+/// off is a change to on.
+pub fn layout(on: bool, changing: bool, has_address: bool, pending: Option<bool>) -> Layout {
+    let busy = changing || pending.is_some();
+    let on = pending.unwrap_or(on || changing);
+    Layout {
+        on,
+        sensitive: !busy,
+        spinner_row: on && busy && !has_address,
+        addresses: on && has_address,
+    }
+}
+
+/// What the card under Add a Device holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Card {
+    Working,
+    Ready,
+    Failed,
+}
+
+/// The card for the model's `code` while sharing is `settled` on; `failed_here` is a
+/// New Code that did not get its answer.
+pub fn card(settled: bool, code: &CodeView, failed_here: bool) -> Card {
+    match code {
+        _ if !settled => Card::Working,
+        _ if failed_here => Card::Failed,
+        CodeView::Ready { .. } => Card::Ready,
+        CodeView::Failed { .. } => Card::Failed,
+        CodeView::None | CodeView::Making => Card::Working,
+    }
+}
+
+/// What the app knows of sharing after a reopen at start: the server was started closed
+/// to the network, so a reopen that failed leaves it off whatever the state says.
+pub fn known_after_reopen(on: bool, addresses: &[String], failed: bool) -> (bool, Vec<String>) {
+    if failed {
+        (false, Vec::new())
+    } else {
+        (on, addresses.to_vec())
     }
 }
 
@@ -104,5 +163,71 @@ mod tests {
             }),
             "The library could not be opened to the network"
         );
+    }
+
+    #[test]
+    fn the_layout_follows_the_model_and_the_pending_flip() {
+        let l = |on, changing, address, pending| layout(on, changing, address, pending);
+        // Settled off and on.
+        assert_eq!(
+            l(false, false, false, None),
+            Layout {
+                on: false,
+                sensitive: true,
+                spinner_row: false,
+                addresses: false
+            }
+        );
+        assert_eq!(
+            l(true, false, true, None),
+            Layout {
+                on: true,
+                sensitive: true,
+                spinner_row: false,
+                addresses: true
+            }
+        );
+        // On and settled with no address: no row at all.
+        let no_address = l(true, false, false, None);
+        assert!(no_address.on && !no_address.spinner_row && !no_address.addresses);
+        // The person's flip to on: spinner until an address is known.
+        let flipping = l(false, true, false, Some(true));
+        assert!(flipping.on && flipping.spinner_row && !flipping.sensitive);
+        // A reopen at start, or a flip from elsewhere, while off.
+        let reopening = l(false, true, false, None);
+        assert!(reopening.on && reopening.spinner_row && !reopening.sensitive);
+        // Turning off keeps its addresses until it answers.
+        let off = l(true, true, true, Some(false));
+        assert!(!off.on && !off.spinner_row && !off.addresses && !off.sensitive);
+        // Changing while on and with addresses: they stay, the switch waits.
+        let busy = l(true, true, true, None);
+        assert!(busy.on && busy.addresses && !busy.spinner_row && !busy.sensitive);
+    }
+
+    #[test]
+    fn the_card_says_failed_for_a_code_that_failed_or_a_new_code_that_did() {
+        let ready = CodeView::Ready {
+            link: "l".to_owned(),
+            expires_at: 1,
+        };
+        let failed = CodeView::Failed {
+            detail: "d".to_owned(),
+        };
+        assert_eq!(card(true, &ready, false), Card::Ready);
+        assert_eq!(card(true, &ready, true), Card::Failed);
+        assert_eq!(card(true, &failed, false), Card::Failed);
+        assert_eq!(card(true, &CodeView::Making, false), Card::Working);
+        assert_eq!(card(true, &CodeView::None, true), Card::Failed);
+        assert_eq!(card(false, &ready, false), Card::Working);
+    }
+
+    #[test]
+    fn a_failed_reopen_leaves_sharing_off_whatever_the_state_says() {
+        let addresses = vec!["http://a:1".to_owned()];
+        assert_eq!(
+            known_after_reopen(true, &addresses, false),
+            (true, addresses.clone())
+        );
+        assert_eq!(known_after_reopen(true, &addresses, true), (false, vec![]));
     }
 }

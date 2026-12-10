@@ -30,6 +30,7 @@ use crate::preferences::Preferences;
 use crate::server_process::{Lines, ServerProcess};
 use crate::settings::{Background, Settings};
 use crate::share_dialog::ShareDialog;
+use crate::sharing;
 use crate::strings;
 use crate::supervisor::{Action, Event, LibraryState, Supervisor};
 use crate::window::Window;
@@ -326,6 +327,7 @@ impl App {
             }
             window.hide();
         }
+        self.close_share();
         self.background_hold
             .borrow_mut()
             .get_or_insert_with(|| self.application.hold());
@@ -493,6 +495,7 @@ impl App {
             }
             window.hide();
         }
+        self.close_share();
         self.handle(Event::Quit);
     }
 
@@ -556,6 +559,9 @@ impl App {
             Action::Draw(state) => {
                 if state == LibraryState::Ready {
                     self.reopen_sharing();
+                } else {
+                    // Without the library nothing is shared.
+                    self.set_known_sharing(false, &[]);
                 }
                 if let Some(window) = &*self.window.borrow() {
                     window.draw(&state);
@@ -714,6 +720,7 @@ impl App {
     /// running locally and the stored switch as it is.
     fn reopen_sharing(self: &Rc<Self>) {
         self.set_known_sharing(false, &[]);
+        self.start_failure.borrow_mut().take();
         let Some(core) = self.core.borrow().clone() else {
             return;
         };
@@ -727,18 +734,34 @@ impl App {
         glib::spawn_future_local(async move {
             let failure = match model.set_sharing(true).await {
                 Ok(state) => {
-                    app.set_known_sharing(state.on, &state.addresses);
+                    let (on, addresses) = sharing::known_after_reopen(
+                        state.on,
+                        &state.addresses,
+                        state.failure.is_some(),
+                    );
+                    app.set_known_sharing(on, &addresses);
                     state.failure
                 }
-                Err(error) => Some(SharingFailure::Failed {
-                    detail: error.to_string(),
-                }),
+                Err(error) => {
+                    app.set_known_sharing(false, &[]);
+                    Some(SharingFailure::Failed {
+                        detail: error.to_string(),
+                    })
+                }
             };
             if let Some(failure) = failure {
                 eprintln!("hoard-gnome: sharing could not be turned on again: {failure:?}");
                 *app.start_failure.borrow_mut() = Some(failure);
             }
         });
+    }
+
+    /// Closes Share With Other Devices if it is open, so that it stops watching.
+    fn close_share(&self) {
+        let share = self.share.borrow().clone();
+        if let Some(share) = share {
+            share.dialog().force_close();
+        }
     }
 
     /// Opens Share With Other Devices over Preferences if it is open, else the window.
@@ -751,6 +774,13 @@ impl App {
         };
         let Ok(model) = core.sharing() else {
             return;
+        };
+        let parent: gtk::Widget = match &*self.preferences.borrow() {
+            Some(preferences) => preferences.dialog().clone().upcast(),
+            None => match &*self.window.borrow() {
+                Some(window) => window.widget().clone().upcast(),
+                None => return,
+            },
         };
         let weak = Rc::downgrade(self);
         let share = Rc::new(ShareDialog::new(
@@ -781,13 +811,6 @@ impl App {
                 app.start_failure.borrow_mut().take();
             }
         });
-        let parent: gtk::Widget = match &*self.preferences.borrow() {
-            Some(preferences) => preferences.dialog().clone().upcast(),
-            None => match &*self.window.borrow() {
-                Some(window) => window.widget().clone().upcast(),
-                None => return,
-            },
-        };
         share.dialog().present(Some(&parent));
         *self.share.borrow_mut() = Some(share);
     }

@@ -15,7 +15,7 @@ use hoard_core::sharing::{
 };
 
 use crate::qr;
-use crate::sharing;
+use crate::sharing::{self, Card};
 use crate::strings;
 
 /// The dialog's width, in application pixels, and its height off and on (the content
@@ -71,7 +71,7 @@ struct Inner {
     address_rows: RefCell<Vec<adw::ActionRow>>,
     failure_row: adw::ActionRow,
     failure_in_group: Cell<bool>,
-    off_page: adw::StatusPage,
+    off_page: gtk::Box,
     add_group: adw::PreferencesGroup,
     card: gtk::Stack,
     qr: qr::Code,
@@ -82,6 +82,8 @@ struct Inner {
     state: RefCell<SharingState>,
     /// What the person asked of the switch while the server has not answered.
     pending: Cell<Option<bool>>,
+    /// A New Code or Try Again that got no answer.
+    code_failed: Cell<bool>,
     /// A failure the model does not hold: one of the commands, or the start-up reopen.
     extra: RefCell<Option<SharingFailure>>,
     on_change: Box<dyn Fn(&SharingState)>,
@@ -143,12 +145,38 @@ impl ShareDialog {
             .build();
         failure_row.add_prefix(&gtk::Image::from_icon_name("dialog-warning-symbolic"));
 
-        let off_page = adw::StatusPage::builder()
-            .icon_name("phone-symbolic")
-            .title(strings::only_this_computer())
-            .description(strings::only_this_computer_description())
+        // A plain box, not an `AdwStatusPage`, which scrolls inside its own scroller and
+        // clips the description at this height.
+        let off_page = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(12)
+            .valign(gtk::Align::Center)
             .vexpand(true)
+            .margin_top(24)
+            .margin_bottom(24)
             .build();
+        off_page.append(
+            &gtk::Image::builder()
+                .icon_name("phone-symbolic")
+                .pixel_size(96)
+                .css_classes(["dim-label"])
+                .build(),
+        );
+        off_page.append(
+            &gtk::Label::builder()
+                .label(strings::only_this_computer())
+                .css_classes(["title-1"])
+                .wrap(true)
+                .justify(gtk::Justification::Center)
+                .build(),
+        );
+        off_page.append(
+            &gtk::Label::builder()
+                .label(strings::only_this_computer_description())
+                .wrap(true)
+                .justify(gtk::Justification::Center)
+                .build(),
+        );
 
         let qr = qr::Code::new();
         let expires = gtk::Label::builder().css_classes(["dim-label"]).build();
@@ -261,6 +289,7 @@ impl ShareDialog {
             expires_at: Cell::new(0),
             state: RefCell::new(model.state()),
             pending: Cell::new(None),
+            code_failed: Cell::new(false),
             extra: RefCell::new(failure),
             on_change: Box::new(on_change),
             on_flipped: Box::new(on_flipped),
@@ -304,9 +333,12 @@ impl ShareDialog {
                     let Some(inner) = weak.upgrade() else { return };
                     match told {
                         Told::Change(state) => inner.apply(state),
-                        Told::Added(name) => inner
-                            .toasts
-                            .add_toast(adw::Toast::new(&strings::device_added(&name))),
+                        Told::Added(name) => {
+                            // A device's name is not markup.
+                            let toast = adw::Toast::new(&strings::device_added(&name));
+                            toast.set_use_markup(false);
+                            inner.toasts.add_toast(toast);
+                        }
                     }
                 }
             }
@@ -376,12 +408,13 @@ impl Inner {
 
     /// New Code and Try Again.
     fn new_code(self: &Rc<Self>) {
+        self.code_failed.set(false);
         let inner = self.clone();
         glib::spawn_future_local(async move {
             match inner.model.new_code().await {
                 Ok(state) => inner.apply(state),
-                Err(error) => {
-                    inner.fail(&error);
+                Err(_) => {
+                    inner.code_failed.set(true);
                     inner.draw();
                 }
             }
@@ -413,11 +446,17 @@ impl Inner {
     fn draw(self: &Rc<Self>) {
         let state = self.state.borrow().clone();
         let pending = self.pending.get();
-        let on = pending.unwrap_or(state.on);
+        let layout = sharing::layout(
+            state.on,
+            state.changing,
+            !state.addresses.is_empty(),
+            pending,
+        );
+        let on = layout.on;
         self.setting.set(true);
         self.switch.set_active(on);
         self.setting.set(false);
-        self.switch.set_sensitive(pending.is_none());
+        self.switch.set_sensitive(layout.sensitive);
 
         for row in self.address_rows.borrow_mut().drain(..) {
             self.group.remove(&row);
@@ -426,29 +465,27 @@ impl Inner {
             self.group.remove(&self.failure_row);
         }
         let mut rows = Vec::new();
-        if on {
-            if state.addresses.is_empty() || !state.on {
-                let row = adw::ActionRow::builder()
-                    .title(strings::address())
-                    .css_classes(["property"])
-                    .build();
-                row.add_suffix(&spinner());
-                rows.push(row);
-            } else {
-                rows.extend(
-                    state
-                        .addresses
-                        .iter()
-                        .map(|address| self.address_row(address)),
-                );
-            }
+        if layout.spinner_row {
+            let row = adw::ActionRow::builder()
+                .title(strings::address())
+                .css_classes(["property"])
+                .build();
+            row.add_suffix(&spinner());
+            rows.push(row);
+        } else if layout.addresses {
+            rows.extend(
+                state
+                    .addresses
+                    .iter()
+                    .map(|address| self.address_row(address)),
+            );
         }
         for row in &rows {
             self.group.add(row);
         }
         *self.address_rows.borrow_mut() = rows;
 
-        let failure = if pending.is_some() {
+        let failure = if layout.spinner_row || pending.is_some() {
             None
         } else {
             self.extra.borrow().clone().or(state.failure.clone())
@@ -469,18 +506,21 @@ impl Inner {
         if !on {
             return;
         }
-        match &state.code {
-            CodeView::Ready { link, expires_at } if state.on => {
-                self.expires_at.set(*expires_at);
-                self.show_minutes();
-                if self.shown_link.borrow().as_deref() != Some(link) {
-                    self.qr.show(qr::modules(link));
-                    *self.shown_link.borrow_mut() = Some(link.clone());
+        let settled = state.on && !state.changing && pending.is_none();
+        match sharing::card(settled, &state.code, self.code_failed.get()) {
+            Card::Ready => {
+                if let CodeView::Ready { link, expires_at } = &state.code {
+                    self.expires_at.set(*expires_at);
+                    self.show_minutes();
+                    if self.shown_link.borrow().as_deref() != Some(link) {
+                        self.qr.show(qr::modules(link));
+                        *self.shown_link.borrow_mut() = Some(link.clone());
+                    }
                 }
                 self.card.set_visible_child_name(READY);
             }
-            CodeView::Failed { .. } if state.on => self.card.set_visible_child_name(FAILED),
-            _ => self.card.set_visible_child_name(WORKING),
+            Card::Failed => self.card.set_visible_child_name(FAILED),
+            Card::Working => self.card.set_visible_child_name(WORKING),
         }
     }
 

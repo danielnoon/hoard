@@ -30,7 +30,8 @@ thumbnails no row names and logs rows whose file is missing.
   blob shared with an item outside the Trash, as a version or an attachment, is kept with
   its thumbnails (unit tests).
 - [x] The purge works in batches of at most 500 items, each one write, reports
-  `progress(done, total)` after each, gives up between batches when the server is
+  `progress(done, total)` after each, counting only items that are not sensitive (owner,
+  2026-12-09, after review: job events reach every stream unfiltered), gives up between batches when the server is
   stopping (`Failure::stopped`), and running it again after any batch finishes the rest
   (unit tests).
 - [x] Each batch publishes `items_changed` with its items and places `[trash]`: the
@@ -176,5 +177,30 @@ finish-slice, by the orchestrator:
 
 ## Next step
 
-The orchestrator's: review, then the track's remaining work (the core's call for
-`empty_trash`).
+The implementer fixes the review's findings (Fable, 2026-12-09); each is a defect:
+
+1. **Reconcile at the stop deadline.** `reconcile` holds its `Removal` in the job's future,
+   so a job dropped at the deadline releases the gate while a `remove` it began still runs
+   on a blocking thread; a commit of the same bytes can then adopt the file just before it
+   is unlinked. Run each folder in a task of its own, as `purge` runs each batch, so the
+   guard is held until the folder's removals have finished.
+2. **Progress counts visible items only** (owner's choice): `purge`'s `total` and `done`
+   count only items that are not sensitive; sensitive items are purged but not counted.
+   Test it with a mix.
+3. **The thumbnails job on a purged item.** `MakeThumbnails::run` fails for good when the
+   blob is not stored; when that happens (or the decode fails on a vanished file), read
+   the item again and succeed if it is gone. Test it.
+4. **Docs.**
+   - server.md, Jobs, "What a job is given", and the doc comment on `Context::events`
+     say a job's notice has `device: None`. Say it is `None` unless the job acts for a
+     device, as `purge` does for the one that asked.
+   - server.md, Stopping, and the runner's comment say nothing a dropped job does lands
+     after it is written down. Say that `purge` and `reconcile` finish the batch or folder
+     they began in a task of their own, which may land after the job is requeued, and
+     why that is safe (the job is idempotent; reconcile clears leftovers).
+   - The `purge` bullet and the Trash section say an item trashed after the request is
+     kept. Say "trashed after the request's millisecond": an item trashed later in that
+     same millisecond, or under a wall clock stepped back, is purged.
+   - The command-line row lists recovering jobs and enqueueing reconcile before opening
+     the blob store; put them in the code's order.
+5. `cargo xtask check` passes; commit; keep State and Next step current.

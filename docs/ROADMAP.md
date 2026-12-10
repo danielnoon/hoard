@@ -310,7 +310,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   SDK's Rust is kept compatible with the pinned toolchain, and whether the CI image is
   pinned by digest ([tooling.md](design/tooling.md#flatpak)). The app's icon is a
   placeholder (issue #46).
-- [ ] `gnome-bundled-server` (large; after `gnome-flatpak`): opening the app starts the
+- [x] `gnome-bundled-server` (large; after `gnome-flatpak`): opening the app starts the
   bundled server on the library's directory as its child and makes the core over its
   local socket; a server that exits is started again, up to three times in a row; Ctrl+Q
   stops it cleanly. The starting, could-not-start and stopped pages, with Try Again and

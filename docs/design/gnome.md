@@ -29,7 +29,8 @@ The server runs `ffmpeg` and `ffprobe` from the runtime. Read in freedesktop-sdk
 programs as well as the libraries, but with the H.264, HEVC, VC-1 and VVC decoders
 disabled. Not yet observed: whether the programs are on the Platform runtime's path, and
 whether the automatically installed codecs extension gives them those decoders.
-`gnome-bundled-server` finds out, where the server first runs inside the Flatpak.
+The owner's check of the `gnome-app` track's bundle, where the server first runs inside
+the Flatpak, finds out.
 
 ## The bundled server's lifetime
 

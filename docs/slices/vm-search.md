@@ -146,8 +146,46 @@ tests of `grid::search` and `kept`. Step 3: every changed file is the plan's, th
 core.md matches, but for `TooLong` in the `QueryEditor`'s list of reasons (added at
 close). The implementer's two readings are kept: a blank text in a smart collection
 sends the saved query alone, and `keep_search` skips a blank text. Step 5, the review
-on Opus, is running.
+on Opus, ran once (2026-12-10): seven defects and one of its suggestions (the recent
+list's duplicate texts) are sent to the implementer under Next step; filed as an issue:
+`keep_search` can keep a search the server then refuses. Its other suggestions are
+tests of the defects, written with their fixes.
 
 ## Next step
 
-Read the review's findings; send any defect to the implementer.
+The implementer fixes these review findings, test-first, each with a unit test in
+`grid/search/tests.rs` or `grid/data/tests.rs` (or `tests/grid.rs` where only a server
+shows it), runs `cargo xtask check` and brings core.md to the code:
+
+1. **`reload()` after a failed search.** When the search in the state is not the one
+   whose results are installed (its first read failed, or has not answered), `reload()`
+   runs that search's first read again; it never re-reads an older search's generation
+   under a newer search's text. Test: search A answers, search B's first read fails,
+   `reload()` reads B.
+2. **The order of the generation on screen.** Each generation reads its pages in the
+   order it was installed with: the sort travels with `SearchRead` (or the
+   generation), never from `search_order` while a newer read is out. `set_order` during
+   a search changes nothing on screen until the new first read answers, and with a text
+   that is not good it changes only the order the next good search starts in. Test:
+   `set_order` during a search, then `show` past page 0 before the answer: every page
+   of the shown generation is in its own order.
+3. **An empty or blank saved query.** A smart collection whose saved query is blank
+   sends the typed text alone (scope `all`), with no prefix to map back. Test: in
+   `tests/grid.rs`, a smart collection with an empty query and a typed search.
+4. **A notice while a search's first read is out.** A notice that touches the place
+   while a search's first read is out is not lost when that read is installed: another
+   device's or the server's sets `may_have_changed` after the install; this device's
+   reloads the installed search once.
+5. **`reload()` with a text that is not good.** It reads again the generation on screen
+   (the place, or the last good search), as a reload does, and clears
+   `may_have_changed`; it starts no search.
+6. **Nesting too deep.** A `TooDeep` mistake of a composed query is never the saved
+   part's: it spans the whole typed text, as one across both parts does.
+7. **Installing a search's results.** The place's info and the fields already read are
+   kept (not read again), so the status follows the search's answer at once (`Empty {
+   NoMatches }` or `Ready`), and the kind and saved query a search had to read are kept
+   with the place's. Test: a search with no matches over a place that has items is
+   `NoMatches` as soon as its answer is installed, and a search costs one request when
+   the place is already read.
+8. **The recent list's texts** are compared and kept trimmed, so `red` and `red ` are
+   one entry.

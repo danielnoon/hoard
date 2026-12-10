@@ -1024,7 +1024,8 @@ bytes do not pass through the core.
   `invalid_request`. The bytes at an address never change, so clients may cache them for
   good (owner's choice, 2026-12-09, over addressing by the item alone, whose bytes change
   when a page's default version does, and by the blob alone, which needs a check across
-  every item that refers to it). `items::file` does the lookup in one query.
+  every item that refers to it;
+  [decision 0048](../decisions/0048-media-is-addressed-by-item-and-blob.md)). `items::file` does the lookup in one query.
 - A file answers its bytes with `Content-Type` the media type of the first version that
   names the blob, else of the first attachment that does, or `application/octet-stream`;
   a thumbnail answers `image/avif`. Both carry `Content-Length`, `Accept-Ranges: bytes`,

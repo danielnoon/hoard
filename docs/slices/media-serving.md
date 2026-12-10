@@ -137,11 +137,18 @@ part.
 
 ## State
 
-Approved by the owner, 2026-12-09. Built in full: steps 1 to 9. The acceptance checks
-pass in `tests/media.rs`, the grid's unit tests and `items::tests`; `cargo xtask openapi`
-was run; server.md and auth.md are updated. The last `cargo xtask check` is the
-implementer's report to the orchestrator.
+Approved by the owner, 2026-12-09. Built in full (da42de8).
+
+finish-slice, by the orchestrator:
+1. Acceptance checks: read against `tests/media.rs`, the grid's and `items`' unit tests;
+   shown by the check run of step 2. Not verified: bodies over one 64 KiB chunk, the
+   network listener over TCP, a browser's handling of `Content-Security-Policy: sandbox`.
+2. Check command: running.
+3. Scope: every changed file is named by the plan (support helpers and `ApiFailure::with_header`
+   are the means of steps 5 and 8).
+4. Documentation: server.md and auth.md match the code; decision record 0048 written.
+5. Review: running on Opus.
 
 ## Next step
 
-The orchestrator's: check and review the diff, tick the roadmap, close the slice.
+Read the check's result and the review's findings; fix, file or drop each.

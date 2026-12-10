@@ -1,9 +1,14 @@
-//! The app's window: for now, a page for each state of the bundled library
-//! (docs/design/gnome-screens.md, Starting).
+//! The app's window: the sidebar beside the content, and in the content a page for each
+//! state of the bundled library (docs/design/gnome-screens.md, The window and Starting).
+
+use std::rc::Rc;
 
 use adw::prelude::*;
-use gtk::glib;
+use gtk::{gio, glib};
+use hoard_core::shell::ShellState;
 
+use crate::settings::WindowSize;
+use crate::sidebar::{Place, Sidebar};
 use crate::strings;
 use crate::supervisor::{Failure, LibraryState};
 use hoard_api::serve::ServeFailure;
@@ -14,9 +19,17 @@ const STARTING: &str = "starting";
 const COULD_NOT_START: &str = "could-not-start";
 const STOPPED: &str = "stopped";
 
+/// The width under which the sidebar slides over the content.
+const NARROW: &str = "max-width: 700sp";
+
+/// The window's smallest size, Files' minimum.
+const MIN_WIDTH: i32 = 360;
+const MIN_HEIGHT: i32 = 294;
+
 /// The window and the parts of it that change.
 pub struct Window {
     window: adw::ApplicationWindow,
+    sidebar: Rc<Sidebar>,
     toasts: adw::ToastOverlay,
     stack: gtk::Stack,
     could_not_start: adw::StatusPage,
@@ -27,6 +40,8 @@ impl Window {
     /// `copy_details` by Copy Details.
     pub fn new(
         application: &adw::Application,
+        size: WindowSize,
+        menu: &gio::MenuModel,
         try_again: impl Fn() + Clone + 'static,
         copy_details: impl Fn() + Clone + 'static,
     ) -> Window {
@@ -56,18 +71,77 @@ impl Window {
         stopped.set_description(Some(strings::library_stopped_description()));
         stack.add_named(&stopped, Some(STOPPED));
 
-        let toasts = adw::ToastOverlay::new();
-        toasts.set_child(Some(&stack));
+        let title = adw::WindowTitle::new(&Place::All.title(), "");
+        let sidebar_button = gtk::ToggleButton::builder()
+            .icon_name("sidebar-show-symbolic")
+            .tooltip_text(strings::show_sidebar())
+            .visible(false)
+            .build();
+        let content_header = adw::HeaderBar::builder().title_widget(&title).build();
+        content_header.pack_start(&sidebar_button);
         let content = adw::ToolbarView::new();
-        content.add_top_bar(&adw::HeaderBar::new());
-        content.set_content(Some(&toasts));
+        content.add_top_bar(&content_header);
+        content.set_content(Some(&stack));
+
+        let split = adw::OverlaySplitView::builder().content(&content).build();
+        let sidebar = Sidebar::new(menu, {
+            let (title, split) = (title.clone(), split.clone());
+            move |place| {
+                title.set_title(&place.title());
+                if split.is_collapsed() {
+                    split.set_show_sidebar(false);
+                }
+            }
+        });
+        split.set_sidebar(Some(sidebar.widget()));
+        split
+            .bind_property("show-sidebar", &sidebar_button, "active")
+            .bidirectional()
+            .sync_create()
+            .build();
+
+        let page = adw::NavigationPage::builder()
+            .tag("library")
+            .title(strings::app_name())
+            .child(&split)
+            .build();
+        let navigation = adw::NavigationView::new();
+        navigation.add(&page);
+        let toasts = adw::ToastOverlay::new();
+        toasts.set_child(Some(&navigation));
+
         let window = adw::ApplicationWindow::builder()
             .application(application)
             .title(strings::app_name())
-            .default_width(1200)
-            .default_height(760)
-            .content(&content)
+            .default_width(size.width)
+            .default_height(size.height)
+            .maximized(size.maximized)
+            .width_request(MIN_WIDTH)
+            .height_request(MIN_HEIGHT)
+            .content(&toasts)
             .build();
+
+        // Under 700 sp the sidebar slides over the content, from a button in the header.
+        let breakpoint = adw::Breakpoint::new(
+            adw::BreakpointCondition::parse(NARROW).expect("the breakpoint condition parses"),
+        );
+        breakpoint.add_setter(&split, "collapsed", Some(&true.to_value()));
+        breakpoint.add_setter(&split, "show-sidebar", Some(&false.to_value()));
+        breakpoint.add_setter(&sidebar_button, "visible", Some(&true.to_value()));
+        window.add_breakpoint(breakpoint);
+
+        // F9 flips the sidebar, only while it is over the content.
+        let toggle = gio::SimpleAction::new("toggle-sidebar", None);
+        toggle.set_enabled(split.is_collapsed());
+        toggle.connect_activate({
+            let split = split.clone();
+            move |_, _| split.set_show_sidebar(!split.shows_sidebar())
+        });
+        split.connect_collapsed_notify({
+            let toggle = toggle.clone();
+            move |split| toggle.set_enabled(split.is_collapsed())
+        });
+        window.add_action(&toggle);
         // Closing the window quits, which stops the library: background running comes
         // with `gnome-background`.
         window.connect_close_request(|window| {
@@ -76,6 +150,7 @@ impl Window {
         });
         Window {
             window,
+            sidebar,
             toasts,
             stack,
             could_not_start,
@@ -84,6 +159,27 @@ impl Window {
 
     pub fn present(&self) {
         self.window.present();
+    }
+
+    /// The window's size as it is kept: its size unmaximised, and whether it is
+    /// maximised.
+    pub fn size(&self) -> WindowSize {
+        let (width, height) = self.window.default_size();
+        WindowSize {
+            width,
+            height,
+            maximized: self.window.is_maximized(),
+        }
+    }
+
+    /// The window, to be the parent of the dialogs.
+    pub fn widget(&self) -> &adw::ApplicationWindow {
+        &self.window
+    }
+
+    /// Shows what the shell's state gives in the sidebar.
+    pub fn shell_changed(&self, state: &ShellState) {
+        self.sidebar.update(state);
     }
 
     pub fn hide(&self) {

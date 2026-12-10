@@ -33,6 +33,38 @@
     <string name="details_app_version">Hoard %1$s</string>
     <!-- Second line of what Copy Details copies: the server's version, or why it could not be read -->
     <string name="details_server_version">hoard-server %1$s</string>
+    <!-- GNOME sidebar, the first row, and the content header's title while it is chosen: every item in the library -->
+    <string name="place_all">All</string>
+    <!-- GNOME sidebar, the second row, and the content header's title while it is chosen: items waiting to be put away -->
+    <string name="place_inbox">Inbox</string>
+    <!-- GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags -->
+    <string name="place_tags">Tags</string>
+    <!-- GNOME sidebar, the heading above the top-level collections -->
+    <string name="collections_heading">Collections</string>
+    <!-- GNOME sidebar header, tooltip of the main menu button -->
+    <string name="main_menu">Main Menu</string>
+    <!-- GNOME content header, tooltip of the button that slides the sidebar over the content in a narrow window -->
+    <string name="show_sidebar">Show Sidebar</string>
+    <!-- GNOME main menu item that opens the Keyboard Shortcuts dialog, and that dialog's title -->
+    <string name="keyboard_shortcuts">Keyboard Shortcuts</string>
+    <!-- GNOME main menu item that opens the About dialog -->
+    <string name="about_hoard">About Hoard</string>
+    <!-- GNOME Keyboard Shortcuts dialog, the title of the section of keys that work everywhere in the window -->
+    <string name="shortcuts_general">General</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what F10 does -->
+    <string name="shortcut_main_menu">Main Menu</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what F9 does in a narrow window -->
+    <string name="shortcut_sidebar">Show or Hide the Sidebar</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+? does -->
+    <string name="shortcut_shortcuts">Keyboard Shortcuts</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+W does -->
+    <string name="shortcut_close_window">Close the Window</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+Q does -->
+    <string name="shortcut_quit">Quit</string>
+    <!-- GNOME About dialog, the developer name under the app's name -->
+    <string name="about_developers">The Hoard contributors</string>
+    <!-- GNOME About dialog, the licence text: Hoard is dual-licensed -->
+    <string name="about_licence">Hoard is free software, licensed under either the MIT licence or the Apache License 2.0, at your option.</string>
     <!-- Not shown yet. Header bar subtitle while items are selected in the grid -->
     <plurals name="items_selected">
         <item quantity="one">One item selected</item>

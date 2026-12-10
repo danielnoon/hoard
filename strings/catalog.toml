@@ -71,6 +71,72 @@ note = "Second line of what Copy Details copies: the server's version, or why it
 args = { version = "text" }
 text = "hoard-server {version}"
 
+# The window's frame (GNOME; docs/design/gnome-screens.md, The window).
+
+[place_all]
+note = "GNOME sidebar, the first row, and the content header's title while it is chosen: every item in the library"
+text = "All"
+
+[place_inbox]
+note = "GNOME sidebar, the second row, and the content header's title while it is chosen: items waiting to be put away"
+text = "Inbox"
+
+[place_tags]
+note = "GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags"
+text = "Tags"
+
+[collections_heading]
+note = "GNOME sidebar, the heading above the top-level collections"
+text = "Collections"
+
+[main_menu]
+note = "GNOME sidebar header, tooltip of the main menu button"
+text = "Main Menu"
+
+[show_sidebar]
+note = "GNOME content header, tooltip of the button that slides the sidebar over the content in a narrow window"
+text = "Show Sidebar"
+
+[keyboard_shortcuts]
+note = "GNOME main menu item that opens the Keyboard Shortcuts dialog, and that dialog's title"
+text = "Keyboard Shortcuts"
+
+[about_hoard]
+note = "GNOME main menu item that opens the About dialog"
+text = "About Hoard"
+
+[shortcuts_general]
+note = "GNOME Keyboard Shortcuts dialog, the title of the section of keys that work everywhere in the window"
+text = "General"
+
+[shortcut_main_menu]
+note = "GNOME Keyboard Shortcuts dialog, what F10 does"
+text = "Main Menu"
+
+[shortcut_sidebar]
+note = "GNOME Keyboard Shortcuts dialog, what F9 does in a narrow window"
+text = "Show or Hide the Sidebar"
+
+[shortcut_shortcuts]
+note = "GNOME Keyboard Shortcuts dialog, what Ctrl+? does"
+text = "Keyboard Shortcuts"
+
+[shortcut_close_window]
+note = "GNOME Keyboard Shortcuts dialog, what Ctrl+W does"
+text = "Close the Window"
+
+[shortcut_quit]
+note = "GNOME Keyboard Shortcuts dialog, what Ctrl+Q does"
+text = "Quit"
+
+[about_developers]
+note = "GNOME About dialog, the developer name under the app's name"
+text = "The Hoard contributors"
+
+[about_licence]
+note = "GNOME About dialog, the licence text: Hoard is dual-licensed"
+text = "Hoard is free software, licensed under either the MIT licence or the Apache License 2.0, at your option."
+
 # Not shown yet. These are kept to exercise placeholders, plurals and escaping until
 # the screens that use them arrive.
 

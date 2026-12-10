@@ -16,6 +16,8 @@ pub struct Paths {
     pub store: PathBuf,
     /// The `hoard-server` program.
     pub server: PathBuf,
+    /// The app's own settings file.
+    pub settings: PathBuf,
 }
 
 impl Paths {
@@ -31,6 +33,7 @@ impl Paths {
             library: glib::user_data_dir().join("hoard").join("library"),
             store: glib::user_state_dir().join("hoard"),
             server,
+            settings: glib::user_config_dir().join("hoard").join("settings.ini"),
         }
     }
 
@@ -61,6 +64,7 @@ mod tests {
             library: PathBuf::from("/data/hoard/library"),
             store: PathBuf::from("/state/hoard"),
             server: PathBuf::from("/app/bin/hoard-server"),
+            settings: PathBuf::from("/config/hoard/settings.ini"),
         };
         assert_eq!(
             paths.serve(),
@@ -84,5 +88,9 @@ mod tests {
         assert_eq!(paths.library, glib::user_data_dir().join("hoard/library"));
         assert_eq!(paths.store, glib::user_state_dir().join("hoard"));
         assert_eq!(paths.server.file_name().unwrap(), "hoard-server");
+        assert_eq!(
+            paths.settings,
+            glib::user_config_dir().join("hoard/settings.ini")
+        );
     }
 }

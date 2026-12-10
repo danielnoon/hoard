@@ -11,15 +11,20 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use adw::prelude::*;
+use futures_util::StreamExt;
 use gtk::{gio, glib};
 use hoard_core::api::ApiClient;
 use hoard_core::http::ReqwestHttpClient;
 use hoard_core::libraries::HoardCore;
 use hoard_core::runtime::Core;
+use hoard_core::listener::ListenerError;
 use hoard_core::secrets::MemorySecretStore;
+use hoard_core::shell::{ShellListener, ShellState};
 
+use crate::dialogs;
 use crate::paths::Paths;
 use crate::server_process::{Lines, ServerProcess};
+use crate::settings::Settings;
 use crate::strings;
 use crate::supervisor::{Action, Event, LibraryState, Supervisor};
 use crate::window::Window;
@@ -31,10 +36,22 @@ const ASK_EVERY: Duration = Duration::from_millis(100);
 /// had one to make, or why it could not make it.
 type Made = Result<Option<Arc<HoardCore>>, String>;
 
+/// Sends the shell's states to the main loop.
+struct ShellStates(futures_channel::mpsc::UnboundedSender<ShellState>);
+
+impl ShellListener for ShellStates {
+    fn on_change(&self, state: ShellState) -> Result<(), ListenerError> {
+        // The receiver is gone only when the app is quitting.
+        let _ = self.0.unbounded_send(state);
+        Ok(())
+    }
+}
+
 /// The app's state, on the main thread.
 pub struct App {
     application: adw::Application,
     paths: Paths,
+    settings: RefCell<Settings>,
     supervisor: RefCell<Supervisor>,
     /// The running server and its generation.
     process: RefCell<Option<(u64, ServerProcess)>>,
@@ -62,9 +79,11 @@ pub struct App {
 
 impl App {
     pub fn new(application: &adw::Application) -> Rc<App> {
+        let paths = Paths::find();
         Rc::new(App {
             application: application.clone(),
-            paths: Paths::find(),
+            settings: RefCell::new(Settings::load(paths.settings.clone())),
+            paths,
             supervisor: RefCell::new(Supervisor::new()),
             process: RefCell::new(None),
             live: Arc::new(AtomicU64::new(0)),
@@ -89,9 +108,36 @@ impl App {
                 }
             })
             .build();
-        self.application.add_action_entries([quit]);
+        let shortcuts = gio::ActionEntry::builder("shortcuts")
+            .activate({
+                let app = Rc::downgrade(self);
+                move |_: &adw::Application, _, _| {
+                    if let Some(app) = app.upgrade() {
+                        app.show_shortcuts();
+                    }
+                }
+            })
+            .build();
+        let about = gio::ActionEntry::builder("about")
+            .activate({
+                let app = Rc::downgrade(self);
+                move |_: &adw::Application, _, _| {
+                    if let Some(app) = app.upgrade() {
+                        app.show_about();
+                    }
+                }
+            })
+            .build();
         self.application
-            .set_accels_for_action("app.quit", &["<Control>q"]);
+            .add_action_entries([quit, shortcuts, about]);
+        for (action, keys) in [
+            ("app.quit", "<Control>q"),
+            ("app.shortcuts", "<Control>question"),
+            ("win.toggle-sidebar", "F9"),
+            ("window.close", "<Control>w"),
+        ] {
+            self.application.set_accels_for_action(action, &[keys]);
+        }
     }
 
     /// Presents the window, building it and starting the library on the first
@@ -122,7 +168,17 @@ impl App {
                 }
             }
         };
-        let window = Window::new(&self.application, try_again, copy_details);
+        let menu = gio::Menu::new();
+        menu.append(Some(strings::keyboard_shortcuts()), Some("app.shortcuts"));
+        menu.append(Some(strings::about_hoard()), Some("app.about"));
+        let size = self.settings.borrow().window();
+        let window = Window::new(
+            &self.application,
+            size,
+            menu.upcast_ref(),
+            try_again,
+            copy_details,
+        );
         window.draw(self.supervisor.borrow().state());
         window.present();
         *self.window.borrow_mut() = Some(window);
@@ -130,12 +186,15 @@ impl App {
         self.perform_all(actions);
     }
 
-    /// Hides the window and stops the server, then quits.
+    /// Keeps the window's size, hides the window and stops the server, then quits.
     fn quit(self: &Rc<Self>) {
         self.hold
             .borrow_mut()
             .get_or_insert_with(|| self.application.hold());
         if let Some(window) = &*self.window.borrow() {
+            if let Err(error) = self.settings.borrow_mut().set_window(window.size()) {
+                eprintln!("hoard-gnome: could not keep the window's size: {error}");
+            }
             window.hide();
         }
         self.handle(Event::Quit);
@@ -273,6 +332,7 @@ impl App {
                             let state = core.state();
                             let name = state.libraries.first().map_or("", |l| l.name.as_str());
                             eprintln!("hoard-gnome: the library \"{name}\" answered");
+                            app.watch_shell(&core);
                             *kept = Some(core);
                         }
                     }
@@ -290,17 +350,56 @@ impl App {
         });
     }
 
+    /// Gives the sidebar each state of the shell, for as long as the app runs: the
+    /// listener is called on a core thread and the states cross to the main loop.
+    fn watch_shell(self: &Rc<Self>, core: &HoardCore) {
+        let (send, mut states) = futures_channel::mpsc::unbounded();
+        let app = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            while let Some(state) = states.next().await {
+                let Some(app) = app.upgrade() else { return };
+                if let Some(window) = &*app.window.borrow() {
+                    window.shell_changed(&state);
+                }
+            }
+        });
+        core.shell().watch(Arc::new(ShellStates(send)));
+    }
+
+    /// Opens Keyboard Shortcuts over the window.
+    fn show_shortcuts(self: &Rc<Self>) {
+        if let Some(window) = &*self.window.borrow() {
+            dialogs::shortcuts().present(Some(window.widget()));
+        }
+    }
+
+    /// Opens About over the window, with the details Copy Details copies.
+    fn show_about(self: &Rc<Self>) {
+        let app = self.clone();
+        glib::spawn_future_local(async move {
+            let details = app.details().await;
+            if let Some(window) = &*app.window.borrow() {
+                dialogs::about(&details).present(Some(window.widget()));
+            }
+        });
+    }
+
+    /// What Copy Details copies.
+    async fn details(&self) -> String {
+        let server_version = server_version(&self.paths.server).await;
+        details(
+            &server_version,
+            self.detail.borrow().as_deref(),
+            &self.lines.borrow(),
+        )
+    }
+
     /// Copies the versions, why the last start failed and the server's last lines, and
     /// says so.
     fn copy_details(self: &Rc<Self>) {
         let app = self.clone();
         glib::spawn_future_local(async move {
-            let server_version = server_version(&app.paths.server).await;
-            let details = details(
-                &server_version,
-                app.detail.borrow().as_deref(),
-                &app.lines.borrow(),
-            );
+            let details = app.details().await;
             if let Some(window) = &*app.window.borrow() {
                 window.copy(&details);
             }

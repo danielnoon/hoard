@@ -84,6 +84,86 @@ pub fn details_server_version(version: &str) -> String {
     format!("hoard-server {version}")
 }
 
+/// GNOME sidebar, the first row, and the content header's title while it is chosen: every item in the library
+pub fn place_all() -> &'static str {
+    "All"
+}
+
+/// GNOME sidebar, the second row, and the content header's title while it is chosen: items waiting to be put away
+pub fn place_inbox() -> &'static str {
+    "Inbox"
+}
+
+/// GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags
+pub fn place_tags() -> &'static str {
+    "Tags"
+}
+
+/// GNOME sidebar, the heading above the top-level collections
+pub fn collections_heading() -> &'static str {
+    "Collections"
+}
+
+/// GNOME sidebar header, tooltip of the main menu button
+pub fn main_menu() -> &'static str {
+    "Main Menu"
+}
+
+/// GNOME content header, tooltip of the button that slides the sidebar over the content in a narrow window
+pub fn show_sidebar() -> &'static str {
+    "Show Sidebar"
+}
+
+/// GNOME main menu item that opens the Keyboard Shortcuts dialog, and that dialog's title
+pub fn keyboard_shortcuts() -> &'static str {
+    "Keyboard Shortcuts"
+}
+
+/// GNOME main menu item that opens the About dialog
+pub fn about_hoard() -> &'static str {
+    "About Hoard"
+}
+
+/// GNOME Keyboard Shortcuts dialog, the title of the section of keys that work everywhere in the window
+pub fn shortcuts_general() -> &'static str {
+    "General"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what F10 does
+pub fn shortcut_main_menu() -> &'static str {
+    "Main Menu"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what F9 does in a narrow window
+pub fn shortcut_sidebar() -> &'static str {
+    "Show or Hide the Sidebar"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Ctrl+? does
+pub fn shortcut_shortcuts() -> &'static str {
+    "Keyboard Shortcuts"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Ctrl+W does
+pub fn shortcut_close_window() -> &'static str {
+    "Close the Window"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Ctrl+Q does
+pub fn shortcut_quit() -> &'static str {
+    "Quit"
+}
+
+/// GNOME About dialog, the developer name under the app's name
+pub fn about_developers() -> &'static str {
+    "The Hoard contributors"
+}
+
+/// GNOME About dialog, the licence text: Hoard is dual-licensed
+pub fn about_licence() -> &'static str {
+    "Hoard is free software, licensed under either the MIT licence or the Apache License 2.0, at your option."
+}
+
 /// Not shown yet. Header bar subtitle while items are selected in the grid
 pub fn items_selected(count: u64) -> String {
     if count == 1 {

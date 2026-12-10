@@ -1,0 +1,346 @@
+//! The window's sidebar: the places, and the library's top-level collections beside
+//! them (docs/design/gnome-screens.md, The sidebar).
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use adw::prelude::*;
+use gtk::gio;
+use hoard_core::shell::{ShellCollectionKind, ShellState};
+
+use crate::strings;
+
+/// A place the content can show.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
+    All,
+    Inbox,
+    Tags,
+    Collection { id: i64, name: String },
+}
+
+impl Place {
+    /// The place's name, the content header's title.
+    pub fn title(&self) -> String {
+        match self {
+            Place::All => strings::place_all().to_owned(),
+            Place::Inbox => strings::place_inbox().to_owned(),
+            Place::Tags => strings::place_tags().to_owned(),
+            Place::Collection { name, .. } => name.clone(),
+        }
+    }
+}
+
+/// One top-level collection's row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CollectionRow {
+    pub id: i64,
+    pub name: String,
+    pub icon: &'static str,
+}
+
+/// What the sidebar shows of the shell's state.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Rows {
+    /// The Inbox's count, only above zero.
+    pub inbox_count: Option<u64>,
+    /// The collections in the state's order; none while they are unread.
+    pub collections: Vec<CollectionRow>,
+    /// Whether the collections are read: while they are not, a chosen collection may
+    /// still be there.
+    pub collections_known: bool,
+}
+
+/// The rows `state` gives.
+pub fn rows(state: &ShellState) -> Rows {
+    Rows {
+        inbox_count: state.inbox_count.filter(|count| *count > 0),
+        collections: state
+            .collections
+            .iter()
+            .flatten()
+            .map(|collection| CollectionRow {
+                id: collection.id,
+                name: collection.name.clone(),
+                icon: match collection.kind {
+                    ShellCollectionKind::Smart => "folder-saved-search-symbolic",
+                    ShellCollectionKind::Regular | ShellCollectionKind::Other => "folder-symbolic",
+                },
+            })
+            .collect(),
+        collections_known: state.collections.is_some(),
+    }
+}
+
+/// The place that stays chosen when the rows change: the same place, a collection by its
+/// id under its present name, or All when the collection is gone.
+pub fn keep(chosen: &Place, rows: &Rows) -> Place {
+    let Place::Collection { id, .. } = chosen else {
+        return chosen.clone();
+    };
+    match rows.collections.iter().find(|row| row.id == *id) {
+        Some(row) => Place::Collection {
+            id: row.id,
+            name: row.name.clone(),
+        },
+        None if !rows.collections_known => chosen.clone(),
+        None => Place::All,
+    }
+}
+
+/// The sidebar's places before the collections, in order.
+const FIXED: [Place; 3] = [Place::All, Place::Inbox, Place::Tags];
+
+/// The sidebar widget and what it shows.
+pub struct Sidebar {
+    view: adw::ToolbarView,
+    sidebar: adw::Sidebar,
+    collections: adw::SidebarSection,
+    inbox_count: gtk::Label,
+    /// The place of each item, by its index in the sidebar.
+    places: RefCell<Vec<Place>>,
+    chosen: RefCell<Place>,
+    /// Told the place when the user chooses one, or when the chosen one is replaced.
+    chosen_changed: Box<dyn Fn(&Place)>,
+}
+
+impl Sidebar {
+    /// Builds the sidebar with the main menu `menu`. `chosen_changed` is called with the
+    /// place when the user chooses one, and when the chosen place changes under it.
+    pub fn new(menu: &gio::MenuModel, chosen_changed: impl Fn(&Place) + 'static) -> Rc<Sidebar> {
+        let header = adw::HeaderBar::builder()
+            .title_widget(&adw::WindowTitle::new(strings::app_name(), ""))
+            .build();
+        header.pack_end(
+            &gtk::MenuButton::builder()
+                .icon_name("open-menu-symbolic")
+                .tooltip_text(strings::main_menu())
+                .menu_model(menu)
+                .primary(true)
+                .build(),
+        );
+
+        let inbox_count = gtk::Label::builder()
+            .css_classes(["dim-label"])
+            .visible(false)
+            .build();
+        let first = adw::SidebarSection::new();
+        first.append(item(strings::place_all(), "view-grid-symbolic"));
+        first.append(
+            adw::SidebarItem::builder()
+                .title(strings::place_inbox())
+                .icon_name("inbox-symbolic")
+                .suffix(&inbox_count)
+                .drag_motion_activate(false)
+                .build(),
+        );
+        first.append(item(strings::place_tags(), "tag-symbolic"));
+        let collections = adw::SidebarSection::new();
+        collections.set_title(Some(strings::collections_heading()));
+
+        let sidebar = adw::Sidebar::new();
+        sidebar.append(first);
+        sidebar.append(collections.clone());
+        sidebar.set_selected(0);
+
+        let view = adw::ToolbarView::new();
+        view.add_top_bar(&header);
+        view.set_content(Some(&sidebar));
+
+        let this = Rc::new(Sidebar {
+            view,
+            sidebar: sidebar.clone(),
+            collections,
+            inbox_count,
+            places: RefCell::new(FIXED.to_vec()),
+            chosen: RefCell::new(Place::All),
+            chosen_changed: Box::new(chosen_changed),
+        });
+        let weak = Rc::downgrade(&this);
+        sidebar.connect_activated(move |_, index| {
+            let Some(this) = weak.upgrade() else { return };
+            let place = this.places.borrow().get(index as usize).cloned();
+            if let Some(place) = place {
+                *this.chosen.borrow_mut() = place.clone();
+                (this.chosen_changed)(&place);
+            }
+        });
+        this
+    }
+
+    pub fn widget(&self) -> &adw::ToolbarView {
+        &self.view
+    }
+
+    /// Shows what `state` gives, keeping the chosen place.
+    pub fn update(&self, state: &ShellState) {
+        let rows = rows(state);
+        match rows.inbox_count {
+            Some(count) => {
+                self.inbox_count.set_label(&count.to_string());
+                self.inbox_count.set_visible(true);
+            }
+            None => self.inbox_count.set_visible(false),
+        }
+
+        let before = self.chosen.borrow().clone();
+        let chosen = keep(&before, &rows);
+        self.collections.remove_all();
+        let mut places = FIXED.to_vec();
+        for row in &rows.collections {
+            self.collections.append(
+                adw::SidebarItem::builder()
+                    .title(&row.name)
+                    .icon_name(row.icon)
+                    .tooltip(&row.name)
+                    .drag_motion_activate(false)
+                    .build(),
+            );
+            places.push(Place::Collection {
+                id: row.id,
+                name: row.name.clone(),
+            });
+        }
+        let index = places.iter().position(|place| *place == chosen);
+        *self.places.borrow_mut() = places;
+        if let Some(index) = index {
+            self.sidebar.set_selected(index as u32);
+        }
+        *self.chosen.borrow_mut() = chosen.clone();
+        if chosen != before {
+            (self.chosen_changed)(&chosen);
+        }
+    }
+}
+
+/// A place's item.
+fn item(title: &str, icon: &str) -> adw::SidebarItem {
+    adw::SidebarItem::builder()
+        .title(title)
+        .icon_name(icon)
+        .drag_motion_activate(false)
+        .build()
+}
+
+#[cfg(test)]
+mod tests {
+    use hoard_core::shell::{Abilities, ShellCollection, ShellConnection};
+
+    use super::*;
+
+    fn state(inbox: Option<u64>, collections: Option<Vec<ShellCollection>>) -> ShellState {
+        ShellState {
+            library: Some("l".to_owned()),
+            name: "Library".to_owned(),
+            user_name: "me".to_owned(),
+            server_version: None,
+            role: None,
+            abilities: Abilities {
+                add: false,
+                make_collection: false,
+                see_trash: false,
+                administer: false,
+            },
+            inbox_count: inbox,
+            collections,
+            connection: ShellConnection::NoLibrary,
+        }
+    }
+
+    fn collection(id: i64, name: &str, kind: ShellCollectionKind) -> ShellCollection {
+        ShellCollection {
+            id,
+            name: name.to_owned(),
+            kind,
+        }
+    }
+
+    fn named(id: i64, name: &str) -> Place {
+        Place::Collection {
+            id,
+            name: name.to_owned(),
+        }
+    }
+
+    #[test]
+    fn the_inbox_count_shows_only_above_zero() {
+        assert_eq!(rows(&state(None, None)).inbox_count, None);
+        assert_eq!(rows(&state(Some(0), None)).inbox_count, None);
+        assert_eq!(rows(&state(Some(3), None)).inbox_count, Some(3));
+    }
+
+    #[test]
+    fn collections_come_in_order_with_their_kind_icon() {
+        let rows = rows(&state(
+            None,
+            Some(vec![
+                collection(7, "Trips", ShellCollectionKind::Regular),
+                collection(2, "Recent", ShellCollectionKind::Smart),
+                collection(9, "Odd", ShellCollectionKind::Other),
+            ]),
+        ));
+        let seen: Vec<_> = rows
+            .collections
+            .iter()
+            .map(|row| (row.id, row.name.as_str(), row.icon))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                (7, "Trips", "folder-symbolic"),
+                (2, "Recent", "folder-saved-search-symbolic"),
+                (9, "Odd", "folder-symbolic"),
+            ]
+        );
+    }
+
+    #[test]
+    fn unread_collections_are_none() {
+        let rows = rows(&state(Some(1), None));
+        assert!(rows.collections.is_empty());
+        assert!(!rows.collections_known);
+    }
+
+    #[test]
+    fn the_chosen_place_stays_when_the_collections_change() {
+        let rows = rows(&state(
+            None,
+            Some(vec![
+                collection(1, "Other", ShellCollectionKind::Regular),
+                collection(7, "Trips 2026", ShellCollectionKind::Regular),
+            ]),
+        ));
+        assert_eq!(keep(&Place::Inbox, &rows), Place::Inbox);
+        assert_eq!(keep(&Place::Tags, &rows), Place::Tags);
+        // A collection stays by its id, under the name it has now.
+        assert_eq!(
+            keep(&named(7, "Trips"), &rows),
+            named(7, "Trips 2026")
+        );
+    }
+
+    #[test]
+    fn a_collection_that_is_gone_gives_all() {
+        let gone = self::rows(&state(
+            None,
+            Some(vec![collection(1, "Other", ShellCollectionKind::Regular)]),
+        ));
+        assert_eq!(keep(&named(7, "Trips"), &gone), Place::All);
+        let empty = self::rows(&state(None, Some(vec![])));
+        assert_eq!(keep(&named(7, "Trips"), &empty), Place::All);
+    }
+
+    #[test]
+    fn a_collection_stays_while_the_collections_are_unread() {
+        let unread = rows(&state(None, None));
+        assert_eq!(keep(&named(7, "Trips"), &unread), named(7, "Trips"));
+    }
+
+    #[test]
+    fn each_place_is_titled_by_its_name() {
+        assert_eq!(Place::All.title(), "All");
+        assert_eq!(Place::Inbox.title(), "Inbox");
+        assert_eq!(Place::Tags.title(), "Tags");
+        assert_eq!(named(1, "Trips").title(), "Trips");
+    }
+}

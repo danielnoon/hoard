@@ -11,8 +11,17 @@ mod supervisor;
 /// Where the library, the store and the server program are.
 mod paths;
 
+/// Keyboard Shortcuts and About.
+mod dialogs;
+
 /// The bundled server as a child process.
 mod server_process;
+
+/// The app's own settings.
+mod settings;
+
+/// The window's sidebar.
+mod sidebar;
 
 /// User-facing text, generated from `strings/catalog.toml` by `cargo xtask strings`.
 mod strings;
@@ -25,6 +34,7 @@ mod window;
 pub const APP_ID: &str = "dev.beaw.Hoard";
 
 fn main() -> gtk::glib::ExitCode {
+    gtk::gio::resources_register_include!("hoard.gresource").expect("the app's resources");
     let application = adw::Application::builder().application_id(APP_ID).build();
     let app = application::App::new(&application);
     application.connect_startup({

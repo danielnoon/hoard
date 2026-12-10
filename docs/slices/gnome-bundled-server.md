@@ -213,6 +213,10 @@ server holding the library answered on the socket before the app's own server ex
 with status 3, so the supervisor took it for a restart; an exit whose status names a
 reason is now "could not start" on a fresh start even after the core was made.
 
+`cargo xtask check` passed on 2026-12-10 (e912b04).
+
 ## Next step
 
-`cargo xtask check` to pass, then report. The Flatpak checks are the owner's.
+The orchestrator's review, and the owner's checks in the Flatpak: `flatpak ps`, the
+library under `~/.var/app/dev.beaw.Hoard/data/hoard/library`, nothing left after Ctrl+Q,
+and the runtime's `ffmpeg` (the answer goes into gnome.md, Packaging).

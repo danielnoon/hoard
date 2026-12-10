@@ -100,6 +100,15 @@ from that slice's close-out commit. Paste the `--for-main` run under Evidence. F
 owner reviews the description and whichever parts of the diff they choose; merging is
 the owner's call.
 
+When the track changed what a client's window or screen shows, the description carries
+**screenshots**: one of each changed view, taken from a build of the branch's head,
+under the template's Screenshots heading, with a line saying how and when they were
+taken. The image files stay outside the repository: the body file names each by its
+local path, and `gh pr create --attach <path>`, once per image, uploads it and rewrites
+that path (`gh pr edit --attach` for one added later; GitHub CLI 2.99.0 or later). A
+screenshot shows how a view looks in this build. What only the owner's desktop or phone
+can show still goes under "Not verified".
+
 ## 5. After the merge
 
 Remove the worktree and delete the branch. If that was the last unticked slice of its

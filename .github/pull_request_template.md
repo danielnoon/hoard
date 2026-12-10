@@ -6,6 +6,10 @@
 
 <!-- One section per slice, from its close-out commit: goal in one sentence, what changed, the owner's decisions. -->
 
+## Screenshots
+
+<!-- For a track that changed what a client's window or screen shows: each changed view, as step 4 of the run-track skill describes. Delete this section otherwise. -->
+
 ## Evidence
 
 <!-- Output of `cargo xtask check --for-main`, and how each slice's acceptance checks were shown to pass. -->

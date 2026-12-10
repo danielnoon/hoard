@@ -201,6 +201,13 @@ temporary copy here and the callers would not change.
 - **Whether a blob may be removed is decided against the database**, by `trash-purge`,
   which must hold to what ingest does at the same moment: a blob that an ingest has just
   found "already stored" and is about to reference must not be removed under it.
+  An in-process gate keeps the two apart (owner's choice, 2026-12-09, over having the
+  commit's write check that each file is still there, which would lose that upload): a
+  commit holds it shared from its first adopt until its write has committed, and
+  whatever removes blobs (the `purge` and `reconcile` jobs) holds it exclusively while it
+  decides which to remove, deletes their rows and removes their files, one batch at a
+  time. One server has the library, so a lock in memory covers every writer. The gate
+  is taken before the database's writer, never after.
 - **The `blobs` table exists** (migration 0006): the store is files only (owner's choice,
   2026-12-08), so the table that names blobs is the database's, not the store's. A row is
   an ID and the size the store returned; `items::create` writes it, once per blob, for
@@ -220,6 +227,21 @@ Job kinds built: `probe` and `thumbnails` (below, [Derivatives](#derivatives)). 
 come, each with its slice: fetch a URL, apply an image edit, import, export, purge the
 Trash, reconcile the blob store. How a slice adds one:
 [adding a job kind](#adding-a-job-kind).
+
+Decided for `trash-purge` (owner's choices, 2026-12-09):
+
+- **Emptying the Trash** is a `purge` job with a cutoff: `POST /api/trash/empty`
+  (`empty_trash`) enqueues it and answers 202 with the job's ID. It deletes the items
+  trashed at or before the request's time, in batches of a few hundred, each batch one
+  write that also deletes the blob rows nothing refers to any more, whose files and
+  thumbnails are then removed. An item restored before its batch is reached is kept; one
+  trashed after the request is not purged. Over deleting every trashed item in the
+  request's own write, which would hold every other write for seconds in a large Trash.
+- **Reconcile** removes stored files and thumbnails that no row names (a failed commit's
+  leftovers, a purge cut off between its write and its removals) and logs each row whose
+  file is missing. It does not hash files against their names; verifying them is its
+  own job, later. It is enqueued when the server opens a library and every 24 hours, never
+  while one is queued or running, and has no endpoint.
 
 - **`probe`** (`hoard_server::probe`, `probe-and-metadata`): one job per new item,
   enqueued by the commit that makes it, payload `{item, time_zone}`; concurrency 2, the

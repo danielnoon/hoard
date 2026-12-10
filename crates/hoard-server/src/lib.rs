@@ -342,6 +342,44 @@ pub enum StartError {
     Network(network::OpenError),
 }
 
+impl StartError {
+    /// The reason with an exit status of its own, if this is one: the app that
+    /// supervises the server puts it into words (docs/design/server.md).
+    pub fn failure(&self) -> Option<hoard_api::serve::ServeFailure> {
+        use hoard_api::serve::ServeFailure;
+        let not_writable = |error: &io::Error| {
+            matches!(
+                error.kind(),
+                io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem
+            )
+            .then_some(ServeFailure::NotWritable)
+        };
+        match self {
+            StartError::Library(LibraryError::InUse { .. }) => Some(ServeFailure::InUse),
+            StartError::Library(LibraryError::Open { source, .. }) => not_writable(source),
+            StartError::Blobs(blobs::OpenError { source, .. }) => not_writable(source),
+            StartError::Derivatives(source) | StartError::Uploads(source) => {
+                not_writable(source)
+            }
+            StartError::Database(OpenError::Migration {
+                source: db::migrations::MigrationError::TooNew { .. },
+                ..
+            }) => Some(ServeFailure::NewerLibrary),
+            StartError::Database(OpenError::Sqlite {
+                source: rusqlite::Error::SqliteFailure(error, _),
+                ..
+            }) => matches!(
+                error.code,
+                rusqlite::ErrorCode::ReadOnly
+                    | rusqlite::ErrorCode::PermissionDenied
+                    | rusqlite::ErrorCode::CannotOpen
+            )
+            .then_some(ServeFailure::NotWritable),
+            StartError::Database(_) | StartError::Endpoint(_) | StartError::Network(_) => None,
+        }
+    }
+}
+
 impl fmt::Display for StartError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -370,6 +408,108 @@ impl std::error::Error for StartError {
             StartError::Uploads(error) => Some(error),
             StartError::Endpoint(error) => error.source(),
             StartError::Network(error) => error.source(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+    use std::path::PathBuf;
+
+    use hoard_api::serve::ServeFailure;
+
+    use super::*;
+    use crate::db::migrations::MigrationError;
+
+    fn io_error(kind: io::ErrorKind) -> io::Error {
+        io::Error::from(kind)
+    }
+
+    fn path() -> PathBuf {
+        PathBuf::from("/library")
+    }
+
+    #[test]
+    fn a_library_in_use_is_in_use() {
+        let error = StartError::Library(LibraryError::InUse { path: path() });
+        assert_eq!(error.failure(), Some(ServeFailure::InUse));
+    }
+
+    #[test]
+    fn a_directory_that_cannot_be_written_is_not_writable() {
+        for kind in [
+            io::ErrorKind::PermissionDenied,
+            io::ErrorKind::ReadOnlyFilesystem,
+        ] {
+            let errors = [
+                StartError::Library(LibraryError::Open {
+                    path: path(),
+                    source: io_error(kind),
+                }),
+                StartError::Blobs(blobs::OpenError {
+                    path: path(),
+                    source: io_error(kind),
+                }),
+                StartError::Derivatives(io_error(kind)),
+                StartError::Uploads(io_error(kind)),
+            ];
+            for error in errors {
+                assert_eq!(error.failure(), Some(ServeFailure::NotWritable), "{error}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_database_that_cannot_be_written_is_not_writable() {
+        for code in [
+            rusqlite::ffi::SQLITE_READONLY,
+            rusqlite::ffi::SQLITE_PERM,
+            rusqlite::ffi::SQLITE_CANTOPEN,
+        ] {
+            let error = StartError::Database(OpenError::Sqlite {
+                path: path(),
+                source: rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(code), None),
+            });
+            assert_eq!(error.failure(), Some(ServeFailure::NotWritable), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_database_from_a_newer_hoard_is_a_newer_library() {
+        let error = StartError::Database(OpenError::Migration {
+            path: path(),
+            source: MigrationError::TooNew { found: 99, known: 1 },
+        });
+        assert_eq!(error.failure(), Some(ServeFailure::NewerLibrary));
+    }
+
+    #[test]
+    fn any_other_failure_names_no_reason() {
+        let errors = [
+            StartError::Library(LibraryError::Open {
+                path: path(),
+                source: io_error(io::ErrorKind::NotADirectory),
+            }),
+            StartError::Derivatives(io_error(io::ErrorKind::StorageFull)),
+            StartError::Database(OpenError::Migration {
+                path: path(),
+                source: MigrationError::Unknown { found: -1 },
+            }),
+            StartError::Database(OpenError::Sqlite {
+                path: path(),
+                source: rusqlite::Error::SqliteFailure(
+                    rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CORRUPT),
+                    None,
+                ),
+            }),
+            StartError::Database(OpenError::NotWal {
+                path: path(),
+                mode: "delete".to_owned(),
+            }),
+        ];
+        for error in errors {
+            assert_eq!(error.failure(), None, "{error}");
         }
     }
 }

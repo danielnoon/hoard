@@ -171,7 +171,7 @@ fn a_library_from_a_newer_hoard_is_refused() {
         .output()
         .unwrap();
     let log = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success(), "{log}");
+    assert_eq!(output.status.code(), Some(5), "{log}");
     assert!(log.contains("newer Hoard"), "{log}");
     assert!(!library.join("server.sock").exists());
 }
@@ -186,9 +186,30 @@ async fn a_second_server_on_the_same_library_is_refused() {
         .output()
         .unwrap();
     let log = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success(), "{log}");
+    assert_eq!(output.status.code(), Some(3), "{log}");
     assert!(log.contains("in use"), "{log}");
     assert_eq!(first.get("/api/server-info").await.status, 200);
+}
+
+#[test]
+fn a_library_that_cannot_be_written_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::new();
+    let parent = scratch.path().join("read-only");
+    std::fs::create_dir(&parent).unwrap();
+    std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let output = Command::new(BINARY)
+        .arg("serve")
+        .arg("--library")
+        .arg(parent.join("library"))
+        .arg(LOCAL_ONLY)
+        .output()
+        .unwrap();
+    // So the scratch directory can be removed.
+    std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let log = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(4), "{log}");
+    assert!(log.contains("could not open the library"), "{log}");
 }
 
 #[tokio::test]
@@ -296,7 +317,8 @@ fn a_port_in_use_fails_and_names_the_port() {
         .output()
         .unwrap();
     let log = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success(), "{log}");
+    // A failure with no status of its own.
+    assert_eq!(output.status.code(), Some(1), "{log}");
     assert!(log.contains(&format!("port {port}")), "{log}");
     assert!(!library.join("server.sock").exists());
 }

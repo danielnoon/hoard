@@ -3,6 +3,8 @@
 //! Every type here derives `ToSchema`, from which the server builds the OpenAPI document
 //! checked in beside this file as `openapi.json` (docs/design/server.md).
 
+pub mod serve;
+
 use std::fmt;
 use std::str::FromStr;
 

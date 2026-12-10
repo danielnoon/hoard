@@ -172,7 +172,11 @@ fn serve(options: ServeOptions) -> ExitCode {
             Ok(server) => server,
             Err(error) => {
                 tracing::error!("{error}");
-                return ExitCode::FAILURE;
+                // The app that supervises the server words the reason from the status.
+                return match error.failure() {
+                    Some(failure) => ExitCode::from(failure.code()),
+                    None => ExitCode::FAILURE,
+                };
             }
         };
         let sharing = server.sharing();

@@ -206,7 +206,11 @@ permission while the app runs, and starting windowless at login.
 
 - The app talks to its bundled server over a local socket and is trusted as owner.
 - "Share With Other Devices" opens the server to the network and shows the pairing QR
-  ([interaction.md](interaction.md#sharing-and-adding-a-device)).
+  ([interaction.md](interaction.md#sharing-and-adding-a-device)). The server is always
+  started `--local-only`; the app remembers the switch and, when it is on, opens the
+  listener through the API each time the library becomes ready, so that a port in use
+  leaves the library running locally (owner's choice, 2026-12-10, with
+  `gnome-share-dialog`; [server.md](server.md#listening)).
 - The app can also pair with other servers; the bundled library is the first entry in
   its server list.
 

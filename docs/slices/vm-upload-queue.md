@@ -250,8 +250,8 @@ behind a mutex counting its versions, a notifier task, `Listeners` with `notify`
 ## State
 
 Approved by the owner, 2026-12-09. Built, 2026-12-09: `crates/hoard-core/src/upload_queue/`,
-`tests/upload_queue.rs` (12 tests), core.md brought to the code. Waiting on the final
-`cargo xtask check`.
+`tests/upload_queue.rs` (12 tests), core.md brought to the code. `cargo xtask check` passed.
+
 
 ## Next step
 

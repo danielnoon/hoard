@@ -242,6 +242,19 @@ say so in the report.
 
 `cargo xtask check` passed on c783cf7 (2026-12-10).
 
+Finish-slice (orchestrator, 2026-12-10):
+- 1. Acceptance checks: shown. `strings.rs` unchanged in bed8a05 (0 diff lines),
+  only additions since; `cargo test -p xtask` 85 passed; screenshots
+  (`light`, `dark`, `wide`, `launcher`) match the mockup `pairing.png` (1, 10).
+  Host and emulator tests from the implementer's run, rerun by the check's
+  `android` step for the host ones. Not verified: the splash at a cold start, the
+  no-camera variant, `Library` as the start screen, a lost Keystore key on a device.
+- 2. `cargo xtask check` passed on 7181696, every step.
+- 3. Scope: every changed file is named by the plan.
+- 4. Documents compared: android.md, core.md, strings.md, dependencies.md and
+  decision 0052 match (0052's override example corrected, 7181696).
+- 5. Review on Fable: running.
+
 ## Next step
 
-The orchestrator checks and reviews the slice (finish-slice).
+Sort the review's findings (finish-slice step 5), then close.

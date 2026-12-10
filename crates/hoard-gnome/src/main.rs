@@ -2,8 +2,23 @@
 
 use adw::prelude::*;
 
+/// The app: the supervisor driven on the main loop, the core made over the socket.
+mod application;
+
+/// The bundled server's supervisor.
+mod supervisor;
+
+/// Where the library, the store and the server program are.
+mod paths;
+
+/// The bundled server as a child process.
+mod server_process;
+
 /// User-facing text, generated from `strings/catalog.toml` by `cargo xtask strings`.
 mod strings;
+
+/// The window.
+mod window;
 
 /// The application's id: the Flatpak's app id, the desktop file's name and the D-Bus name
 /// that makes a second launch present the running window.
@@ -11,26 +26,13 @@ pub const APP_ID: &str = "dev.beaw.Hoard";
 
 fn main() -> gtk::glib::ExitCode {
     let application = adw::Application::builder().application_id(APP_ID).build();
-    application.connect_activate(activate);
+    let app = application::App::new(&application);
+    application.connect_startup({
+        let app = app.clone();
+        move |_| app.install_actions()
+    });
+    application.connect_activate(move |_| app.activate());
     application.run()
-}
-
-/// Presents the app's window, building it on the first activation.
-fn activate(application: &adw::Application) {
-    if let Some(window) = application.active_window() {
-        window.present();
-        return;
-    }
-    let content = adw::ToolbarView::new();
-    content.add_top_bar(&adw::HeaderBar::new());
-    adw::ApplicationWindow::builder()
-        .application(application)
-        .title(strings::app_name())
-        .default_width(1200)
-        .default_height(760)
-        .content(&content)
-        .build()
-        .present();
 }
 
 #[cfg(test)]

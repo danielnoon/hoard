@@ -14,6 +14,76 @@ pub fn core_version(version: &str) -> String {
     format!("hoard-core {version}")
 }
 
+/// GNOME window, a status page's title while the bundled library takes more than a second to start
+pub fn library_starting() -> &'static str {
+    "Starting the Library…"
+}
+
+/// GNOME window, a status page's title when the bundled library could not start; its description is one of the reasons below
+pub fn library_could_not_start() -> &'static str {
+    "The Library Could Not Start"
+}
+
+/// Why the bundled library could not start: another server holds it. One sentence, no full stop
+pub fn library_in_use() -> &'static str {
+    "Another copy of Hoard is using this library"
+}
+
+/// Why the bundled library could not start: its directory cannot be created or written. One sentence, no full stop
+pub fn library_not_writable() -> &'static str {
+    "The folder it is kept in cannot be written to"
+}
+
+/// Why the bundled library could not start: its database was written by a newer Hoard. One sentence, no full stop
+pub fn library_newer() -> &'static str {
+    "It was last opened by a newer version of Hoard"
+}
+
+/// Why the bundled library could not start, for any reason without a sentence of its own. One sentence, no full stop
+pub fn library_server_failed() -> &'static str {
+    "Hoard's server could not start"
+}
+
+/// GNOME window, a status page's title when the bundled library's server exited four times in a row
+pub fn library_stopped() -> &'static str {
+    "The Library Stopped"
+}
+
+/// GNOME window, under "The Library Stopped"
+pub fn library_stopped_description() -> &'static str {
+    "Hoard's server closed unexpectedly"
+}
+
+/// GNOME window, the suggested button under "The Library Could Not Start"
+pub fn try_again() -> &'static str {
+    "Try Again"
+}
+
+/// GNOME window, the suggested button under "The Library Stopped"
+pub fn start_again() -> &'static str {
+    "Start Again"
+}
+
+/// GNOME window, the button beside Try Again and Start Again that copies the versions and the server's last lines
+pub fn copy_details() -> &'static str {
+    "Copy Details"
+}
+
+/// GNOME toast after Copy Details
+pub fn details_copied() -> &'static str {
+    "Details copied to clipboard"
+}
+
+/// First line of what Copy Details copies: the app's version
+pub fn details_app_version(version: &str) -> String {
+    format!("Hoard {version}")
+}
+
+/// Second line of what Copy Details copies: the server's version, or why it could not be read
+pub fn details_server_version(version: &str) -> String {
+    format!("hoard-server {version}")
+}
+
 /// Not shown yet. Header bar subtitle while items are selected in the grid
 pub fn items_selected(count: u64) -> String {
     if count == 1 {

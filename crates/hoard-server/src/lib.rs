@@ -358,9 +358,7 @@ impl StartError {
             StartError::Library(LibraryError::InUse { .. }) => Some(ServeFailure::InUse),
             StartError::Library(LibraryError::Open { source, .. }) => not_writable(source),
             StartError::Blobs(blobs::OpenError { source, .. }) => not_writable(source),
-            StartError::Derivatives(source) | StartError::Uploads(source) => {
-                not_writable(source)
-            }
+            StartError::Derivatives(source) | StartError::Uploads(source) => not_writable(source),
             StartError::Database(OpenError::Migration {
                 source: db::migrations::MigrationError::TooNew { .. },
                 ..
@@ -479,7 +477,10 @@ mod tests {
     fn a_database_from_a_newer_hoard_is_a_newer_library() {
         let error = StartError::Database(OpenError::Migration {
             path: path(),
-            source: MigrationError::TooNew { found: 99, known: 1 },
+            source: MigrationError::TooNew {
+                found: 99,
+                known: 1,
+            },
         });
         assert_eq!(error.failure(), Some(ServeFailure::NewerLibrary));
     }

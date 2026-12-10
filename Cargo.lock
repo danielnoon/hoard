@@ -1173,8 +1173,13 @@ dependencies = [
 name = "hoard-gnome"
 version = "0.0.0"
 dependencies = [
+ "futures-channel",
+ "glib",
  "gtk4",
+ "hoard-api",
+ "hoard-core",
  "libadwaita",
+ "rustix",
 ]
 
 [[package]]

@@ -200,8 +200,12 @@ Owner's choices, 2026-12-09:
 
 ## State
 
-Approved by the owner, 2026-12-09.
+Approved by the owner, 2026-12-09. Implementing. Steps 1 to 10 written, and
+`cargo test -p hoard-gnome` passes (supervisor, process and path tests). gnome.md and
+server.md describe the code. Not yet done: running the app under Broadway, and a full
+`cargo xtask check`.
 
 ## Next step
 
-Implement steps 1 to 10, in order.
+Build `hoard-server` and `hoard-gnome`, run the app under Broadway against a scratch
+`XDG_DATA_HOME`, and check the GUI acceptance checks there; then `cargo xtask check`.

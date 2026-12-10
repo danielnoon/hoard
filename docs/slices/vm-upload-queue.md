@@ -31,41 +31,41 @@ collections as a tree for Add With Options.
 All in `crates/hoard-core/tests/upload_queue.rs` against a real server (`Harness`), the
 core made as `tests/shell.rs` makes the desktop's, unless named otherwise.
 
-- [ ] Adding two files and a folder (holding a hidden file, a hidden folder and a
+- [x] Adding two files and a folder (holding a hidden file, a hidden folder and a
   nested folder) gives rows in the order given, a folder's files by name, hidden ones
   left out; each ends `Added` with an item id that `GET /api/items/{id}` finds in the
   Inbox; `busy` is false at the end.
-- [ ] A file whose bytes the library already holds ends `AlreadyHeld` with the first
+- [x] A file whose bytes the library already holds ends `AlreadyHeld` with the first
   item's id.
-- [ ] With `AddOptions` naming an existing tag by id, a new tag by name and a regular
+- [x] With `AddOptions` naming an existing tag by id, a new tag by name and a regular
   collection, the item carries both tags (the new one made) and is in the collection.
-- [ ] `add_image` of PNG bytes under the name the app gives ends `Added`, an item of
+- [x] `add_image` of PNG bytes under the name the app gives ends `Added`, an item of
   kind image with that file name.
-- [ ] Cancelling a waiting row removes it and nothing of it is uploaded; cancelling a
+- [x] Cancelling a waiting row removes it and nothing of it is uploaded; cancelling a
   row while it uploads (its PATCHes held by a test `HttpClient` wrapper) removes it and
   the server no longer has its upload (`upload_state` answers 404); `cancel_all` does
   both to every unfinished row and leaves the finished ones.
-- [ ] PATCHes that always fail (a wrapper, short `UploadSettings`) end the row
+- [x] PATCHes that always fail (a wrapper, short `UploadSettings`) end the row
   `Failed { NoAnswer, can_retry: true }`; after the wrapper lets them through,
   `retry` ends it `Added`, its first PATCH carrying an offset above 0.
-- [ ] A commit whose answer is lost (the wrapper forwards it, then answers
+- [x] A commit whose answer is lost (the wrapper forwards it, then answers
   `ConnectionLost`) fails the row; `retry` uploads again and ends `Added` with the item
   the lost commit made.
-- [ ] Two adds, the second while the first is still uploading, give one
+- [x] Two adds, the second while the first is still uploading, give one
   `on_batch_finished` counting both; an add after that gives a second one.
-- [ ] `forget_finished` removes the added, already-held and failed rows and keeps a
+- [x] `forget_finished` removes the added, already-held and failed rows and keeps a
   waiting one.
-- [ ] `collection_tree` gives the regular collections of a nested tree depth-first in
+- [x] `collection_tree` gives the regular collections of a nested tree depth-first in
   their manual order, each with its parent and path, a regular collection under a
   smart one included and the smart one left out.
-- [ ] Adding with no active library is `AddError::NoLibrary`.
-- [ ] Unit tests: the time-left estimate from instants given to it (`None` before two
+- [x] Adding with no active library is `AddError::NoLibrary`.
+- [x] Unit tests: the time-left estimate from instants given to it (`None` before two
   seconds of sending or at no rate; the remaining bytes over the rate of the last ten
   seconds otherwise); the mapping of every `UploadError` and commit refusal to an
   `UploadFailure` and `can_retry`; every commit outcome to a row state.
-- [ ] The Kotlin bindings generate and the Android build compiles (the check).
-- [ ] core.md describes the upload list as built.
-- [ ] `cargo xtask check` passes.
+- [x] The Kotlin bindings generate and the Android build compiles (the check).
+- [x] core.md describes the upload list as built.
+- [x] `cargo xtask check` passes.
 
 ## Out of scope
 
@@ -250,9 +250,27 @@ behind a mutex counting its versions, a notifier task, `Listeners` with `notify`
 ## State
 
 Approved by the owner, 2026-12-09. Built, 2026-12-09: `crates/hoard-core/src/upload_queue/`,
-`tests/upload_queue.rs` (12 tests), core.md brought to the code. `cargo xtask check` passed.
+`tests/upload_queue.rs` (12 tests), core.md brought to the code.
 
+finish-slice (orchestrator, 2026-12-09):
+- Step 1, acceptance checks: ticked, shown by the orchestrator's own check run: the 12
+  tests of `tests/upload_queue.rs`, the unit tests of `estimate.rs` and `records.rs`,
+  and the Android build with the bindings. Not shown: a regular collection under a
+  smart one, which the server refuses to make ("a smart collection holds no
+  collections"), so that case cannot arise.
+- Step 2, check: the first run failed on `events::tests::the_stream_resumes_after_the_
+  body_ends_and_after_it_is_lost`, a flake from `main` (1 in 10 alone; the events code
+  is unchanged on this branch): a detour, not blocking, filed as #125. The rerun passed.
+- Step 3, scope: every changed file is named by the plan. The implementer's departures
+  are accepted (a long-lived worker and adding task, cancel through a per-row
+  `Notify`, a retried row keeping its place with a new order, no batch event when
+  every row was cancelled, a lost commit's retry arriving as `Gone`).
+- Step 4, documents: core.md compared with the code and matches; interaction.md holds
+  the owner's answers.
+- For "Not verified": Kotlin's use of `UploadListener` (no Kotlin test); the time-left
+  estimate end to end (unit-tested with given instants only); the GNOME app's use.
+- Step 5, review: running (Opus).
 
 ## Next step
 
-The orchestrator checks and reviews the slice (`finish-slice`).
+Sort the review's findings (step 5), then close out (step 6).

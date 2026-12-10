@@ -113,8 +113,15 @@ answer"; with the owner's phone showing how the rule meets real networks.
 
 ## State
 
-Planned; waiting for the owner's approval.
+Approved by the owner, 2026-12-10.
+
+The emulator is `emulator-5554`, already running. The owner's phone is attached to adb
+too: set `ANDROID_SERIAL=emulator-5554` for every adb and Gradle `connected…` command,
+and never install on the phone; the phone's check is the orchestrator's. Screenshots go
+to `/tmp/claude-1000/s/843517606481/scratchpad/shots/local-network/`. Stop any server
+you start and remove any `adb reverse` you add.
 
 ## Next step
 
-The owner approves the plan; then the implementer starts at step 1.
+The implementer starts at step 1; the last acceptance check (the phone) is left to
+the orchestrator.

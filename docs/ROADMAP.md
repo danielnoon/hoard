@@ -316,7 +316,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   stops it cleanly. The starting, could-not-start and stopped pages, with Try Again and
   Copy Details ([Starting](design/gnome-screens.md#starting),
   [decision 0002](decisions/0002-app-supervises-bundled-server.md)).
-- [ ] `gnome-window` (medium; after `gnome-bundled-server`, `vm-shell`):
+- [x] `gnome-window` (medium; after `gnome-bundled-server`, `vm-shell`):
   [the window](design/gnome-screens.md#the-window): the sidebar with All, the Inbox and
   its count, Tags and the top-level collections; the content header; the 700 sp
   breakpoint; the main menu, Keyboard Shortcuts and About; the window's size

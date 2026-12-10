@@ -744,14 +744,17 @@ too slow in an app.
 ### Items
 
 `GET /api/items/{id}` (`view`) answers the item with its pages, their versions
-(`is_default` first), its attachments, its tags (ID, name and path from the root,
+(`is_default` first), its attachments, its tags (`id`, `name` and `path` from the root,
 ancestors nearest last, by lowercase name; not those they imply), the regular
-collections it is in (ID, name and path from the top level, by lowercase name), built-in
-fields (`added_by` and `changed_by` with the user's name beside them, null once the
-user is removed; owner's choice, 2026-12-10, with `vm-item`, so that a details pane
-needs one request and a user who cannot list users still sees who added an item), its custom field values (`fields`: key and value, only those the item has, by the
-field's lowercase name) and state; blobs are named
-`b3:` and 64 hex digits. `not_found` answers an ID that is no item, a sensitive item for
+collections it is in (`id`, `name` and `path` from the top level, by lowercase name),
+built-in fields (`added_by` and `changed_by`, each with the user's name beside it as
+`added_by_name` and `changed_by_name`, null once the user is removed: owner's choice,
+2026-12-10, with `vm-item`, so that a details pane needs one request and a user who
+cannot list users still sees who added an item), its custom field values (`fields`: key
+and value, only those the item has, by the field's lowercase name) and state; blobs are
+named `b3:` and 64 hex digits. The paths are those `GET /api/tags/{id}` and
+`GET /api/collections/{id}` give; `PATCH /api/items/{id}/tags` still answers `TagRef`s.
+`not_found` answers an ID that is no item, a sensitive item for
 a caller who does not see them, and a trashed one for a caller without `triage`.
 
 `PATCH /api/items/{id}` (`triage`) takes `inbox`, `sensitive` and `trashed`, each a

@@ -410,6 +410,52 @@ libraries, and the view-models that follow hang off it. The exported surface so 
     its share of the stream, and an answer that arrives after it stores nothing and
     starts no read.
 
+- `GridModel::open(tile)` and `viewer(item_id)` make an `ItemViewer` (`hoard_core::viewer`):
+  the first the viewer of the current item of a grid, the second of one item by its id
+  (`ViewerError::NoLibrary`, `NotAnItem`). `open` takes a tile in the grid's one space; a
+  tile that is a child, or past the end, opens at the first item at or after it, once the
+  children are counted. `state()` is a `ViewerState`: `position` and `count` (among the
+  grid's items, children not counted; `None` for one item, and `count` until the grid's
+  count is known), `tile` (the grid's tile for the position, to scroll the grid to),
+  `has_previous` and `has_next`, `item`, `status` and `details`. `item` is a
+  `ViewerItem { id, kind, title, thumbnail }` at once from the grid's tile, then with
+  `file` (`ViewerFile`: the `HttpRequest` `file_request` builds for the default version
+  of the first page, file name, media type, `type_name`, size, width, height, duration),
+  `subtitles` and `cover` (`ViewerAttachment`: request, file name, media type). For one
+  item it is `None` until read. `type_name` is from a table of the media types the
+  probe knows (PNG, JPEG, ... PDF), else the file name's extension in capitals, else
+  `None`. `ViewerStatus` is `Loading`, `Ready`, `Failed { reason, can_retry }` (the
+  grid's `GridFailure`) or `Gone` (a 404, or the item in the Trash where the grid is not
+  the Trash). `details` are `Details { title, description, tags, collections, fields,
+  files }` read with the item: tags and collections with their id, name and path
+  (`PathStep`s), `fields` the built-in ones that have a value (`artist` text, `source`
+  url, `rating`, `date`, then `added` and `changed` as `Moment { ms, by }` with the user's
+  name) and then the custom ones with their `name`, each a `DetailsValue` typed by the
+  field's type (`Text`, `Url`, `Number`, `Rating`, `Date`, `YesNo`, `Choice { name }`,
+  `Moment`); the custom fields are read once per viewer and again when an item has a
+  value for a key they lack. `files` is kind, type name, size, dimensions and length of
+  that file, and how many pages, versions (all pages') and attachments the item has.
+  - **Following the grid.** The viewer holds the grid's inner state, not its
+    `GridModel`: the app keeps the model while it uses the viewer, since a dropped model
+    stops the grid's reads. It reads the tile at its position; while that is `Waiting` it
+    asks the grid to read it (`viewing`, one tile beside the tiles the app shows, which
+    adds its page and the pages either side to the reads and the cache's keep list and
+    never replaces the app's `show`) and looks again at each change of the grid. The item
+    shown is fixed by the tile found, not by the position: a grid that reloads or moves
+    under it does not change the item, and only `count` and `has_next` follow.
+    `next()`, `previous()` and `go(position)` (clamped to the last item; nothing for one
+    item) begin a step: the item is the new tile's at once and its read starts. Each step
+    counts, an answer to an earlier step is dropped, and so is one to an earlier read of
+    the same step.
+  - **What may have changed.** The viewer holds its own `Subscription` to the library's
+    shared stream. An `items_changed` naming the current item, and `reset`, read it again
+    and replace its file and details in place; a failure of that read leaves what is
+    shown. A 404, or an item in the Trash, is `Gone`, and `next()` and `previous()` still
+    move on. Other notices are the grid's. `retry()` clears a failure, reads the item
+    again and reloads the grid if its first read failed.
+  - `watch(listener)` and `unwatch(id)` take a `ViewerListener` as the grid's do. Dropping
+    the viewer stops its tasks and starts no read.
+
 - `uploads()` is the `UploadQueue` (`hoard_core::upload_queue`): one for the core's life,
   kept in memory only, never resumed after the app quits. `add(paths, options)` takes
   files and folders in any mix and `add_image(name, png, options)` a pasted picture

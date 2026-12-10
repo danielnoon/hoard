@@ -144,8 +144,12 @@ Patterns: `hoard_core::grid` (records converted from `hoard-api`, `Inner` with i
 
 ## State
 
-Approved by the owner, 2026-12-10. Nothing built yet.
+Approved by the owner, 2026-12-10. Built: the server's item (tag and collection paths,
+user names, OpenAPI regenerated), the viewer view-model (`hoard_core::viewer`, with the
+grid's `viewing` tile and `open`, `HoardCore::viewer`), their tests (`items.rs`,
+`tests/viewer.rs`, unit tests) and core.md and server.md. `cargo xtask check` is being
+run.
 
 ## Next step
 
-Build step 1, the server's item, test-first, and regenerate the OpenAPI document.
+Run `cargo xtask check` until it passes, then report.

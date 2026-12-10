@@ -76,6 +76,24 @@ pub fn enqueue<J: Job>(tx: &Transaction, job: &J) -> Result<JobId, db::Error> {
     Ok(tx.last_insert_rowid())
 }
 
+/// Enqueues `job` as [`enqueue`] does, unless a job of its kind is queued or running
+/// already: then nothing is written and this is `None`. One that failed for good is not in
+/// the way.
+pub fn enqueue_unless_pending<J: Job>(
+    tx: &Transaction,
+    job: &J,
+) -> Result<Option<JobId>, db::Error> {
+    let pending: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM jobs WHERE kind = ?1 AND state IN ('queued', 'running'))",
+        [J::KIND],
+        |row| row.get(0),
+    )?;
+    if pending {
+        return Ok(None);
+    }
+    enqueue(tx, job).map(Some)
+}
+
 /// Why an attempt failed.
 #[derive(Debug)]
 pub struct Failure {

@@ -128,6 +128,44 @@ impl Thumbnails {
     }
 }
 
+impl Thumbnails {
+    /// Removes both thumbnails of `blob`; one that is not there is fine.
+    pub fn remove(&self, blob: &BlobId) -> io::Result<()> {
+        for size in Size::ALL {
+            match fs::remove_file(self.file(blob, size)) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// The blobs with at least one thumbnail in folder `folder`, each once. A name that is
+    /// no thumbnail of that folder is skipped.
+    pub fn list(&self, folder: u8) -> io::Result<Vec<BlobId>> {
+        let prefix = format!("{folder:02x}");
+        let mut blobs = Vec::new();
+        for entry in fs::read_dir(self.inner.root.join(THUMBNAILS_DIR).join(&prefix))? {
+            let name = entry?.file_name();
+            let blob = name
+                .to_str()
+                .filter(|name| name.starts_with(&prefix))
+                .and_then(|name| {
+                    Size::ALL.iter().find_map(|size| {
+                        name.strip_suffix(&format!("-{}.avif", size.pixels()))
+                    })
+                })
+                .and_then(|hex| format!("b3:{hex}").parse::<BlobId>().ok());
+            if let Some(blob) = blob {
+                blobs.push(blob);
+            }
+        }
+        blobs.sort();
+        blobs.dedup();
+        Ok(blobs)
+    }
+}
+
 /// The job: make the thumbnails of the first page of one item. Named apart from the
 /// store, which the plan and the design call `Thumbnails` too.
 #[derive(Debug, Serialize, Deserialize)]
@@ -258,6 +296,55 @@ mod tests {
                 .count(),
             0
         );
+    }
+
+    #[test]
+    fn removing_takes_both_sizes_and_an_absent_one_is_fine() {
+        let scratch = Scratch::new();
+        let store = Thumbnails::open(scratch.path()).unwrap();
+        let (gone, kept) = (BlobId::of(b"gone"), BlobId::of(b"kept"));
+        for size in Size::ALL {
+            store.write(&gone, size, b"x").unwrap();
+            store.write(&kept, size, b"x").unwrap();
+        }
+        store.remove(&gone).unwrap();
+        for size in Size::ALL {
+            assert_eq!(store.path(&gone, size), None);
+            assert!(store.path(&kept, size).is_some());
+        }
+        store.remove(&gone).unwrap();
+        let half = BlobId::of(b"half");
+        store.write(&half, Size::Large, b"x").unwrap();
+        store.remove(&half).unwrap();
+        assert_eq!(store.path(&half, Size::Large), None);
+    }
+
+    #[test]
+    fn listing_a_folder_gives_each_blob_with_a_thumbnail_once() {
+        let scratch = Scratch::new();
+        let store = Thumbnails::open(scratch.path()).unwrap();
+        let blobs: Vec<BlobId> = (0..40u32).map(|n| BlobId::of(&n.to_le_bytes())).collect();
+        let first = blobs[0];
+        let folder = u8::from_str_radix(&first.hex()[..2], 16).unwrap();
+        let mut expected = Vec::new();
+        for (n, blob) in blobs.iter().enumerate() {
+            store.write(blob, Size::Small, b"x").unwrap();
+            if n % 2 == 0 {
+                store.write(blob, Size::Large, b"x").unwrap();
+            }
+            if blob.hex()[..2] == first.hex()[..2] {
+                expected.push(*blob);
+            }
+        }
+        let shard = scratch
+            .path()
+            .join("derivatives/thumbnails")
+            .join(&first.hex()[..2]);
+        fs::write(shard.join("stray.avif"), b"x").unwrap();
+        expected.sort();
+        let mut listed = store.list(folder).unwrap();
+        listed.sort();
+        assert_eq!(listed, expected);
     }
 
     #[test]

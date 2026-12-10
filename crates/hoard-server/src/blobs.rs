@@ -15,13 +15,13 @@ use std::io::{self, Read, SeekFrom, Write as _};
 use std::ops::Range;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::str::FromStr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::{Context, Poll};
 
 use tokio::io::{AsyncRead, AsyncSeekExt, AsyncWrite, AsyncWriteExt, ReadBuf};
+use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock};
 
 /// The directory of blobs inside the library directory.
 const BLOBS_DIR: &str = "blobs";
@@ -193,6 +193,9 @@ struct Inner {
     /// Names the next temporary file. Temporary files are removed when the store opens,
     /// so a name only has to be unique within one run.
     next_temp: AtomicU64,
+    /// Keeps removing blobs apart from storing bytes that a row is about to name: see
+    /// [`BlobStore::pin`] and [`BlobStore::removal`].
+    gate: Arc<RwLock<()>>,
 }
 
 impl Inner {
@@ -345,6 +348,7 @@ impl BlobStore {
         let inner = Inner {
             root,
             next_temp: AtomicU64::new(0),
+            gate: Arc::new(RwLock::new(())),
         };
         open_folders(library, &inner).map_err(|(path, source)| OpenError { path, source })?;
         Ok(BlobStore {
@@ -402,8 +406,27 @@ impl BlobStore {
         path.is_file().then_some(path)
     }
 
+    /// Holds the gate shared: no blob is removed while the pin is held. Taken by whoever
+    /// stores or adopts bytes and has not yet committed the row that names them, before
+    /// the database's writer, and dropped once that write has committed or failed.
+    pub async fn pin(&self) -> Pin {
+        Pin(self.inner.gate.clone().read_owned().await)
+    }
+
+    /// Holds the gate exclusively, once every pin is dropped; pins asked for meanwhile wait
+    /// behind it. Held while deciding which blobs to remove, deleting their rows and
+    /// removing their files, and taken before the database's writer.
+    pub async fn removal(&self) -> Removal {
+        Removal(self.inner.gate.clone().write_owned().await)
+    }
+
     /// Removes a blob; whether it was there. A reader that had it open keeps reading it.
-    pub async fn remove(&self, id: &BlobId) -> Result<bool, Error> {
+    /// Only under the store's [`Removal`].
+    pub async fn remove(&self, id: &BlobId, removal: &Removal) -> Result<bool, Error> {
+        debug_assert!(
+            Arc::ptr_eq(OwnedRwLockWriteGuard::rwlock(&removal.0), &self.inner.gate),
+            "a removal is held on the store it removes from"
+        );
         let inner = self.inner.clone();
         let id = *id;
         blocking(move || match fs::remove_file(inner.blob_path(&id)) {
@@ -413,7 +436,42 @@ impl BlobStore {
         })
         .await
     }
+
+    /// The blobs stored in folder `folder` (`blobs/b3/<folder as two hex digits>/`). A
+    /// name that is not a blob of that folder is skipped, and logged.
+    pub async fn list(&self, folder: u8) -> Result<Vec<BlobId>, Error> {
+        let dir = self.inner.root.join(ALGORITHM).join(format!("{folder:02x}"));
+        blocking(move || {
+            let prefix = format!("{folder:02x}");
+            let mut ids = Vec::new();
+            for entry in fs::read_dir(&dir)? {
+                let name = entry?.file_name();
+                let id = name
+                    .to_str()
+                    .filter(|name| name.starts_with(&prefix))
+                    .and_then(|name| format!("{ALGORITHM}:{name}").parse::<BlobId>().ok());
+                match id {
+                    Some(id) => ids.push(id),
+                    None => tracing::warn!(
+                        "{} is not a blob and is left alone",
+                        dir.join(&name).display()
+                    ),
+                }
+            }
+            Ok(ids)
+        })
+        .await
+    }
 }
+
+/// The gate held shared ([`BlobStore::pin`]): no blob is removed while this lives.
+#[derive(Debug)]
+pub struct Pin(#[allow(dead_code)] OwnedRwLockReadGuard<()>);
+
+/// The gate held exclusively ([`BlobStore::removal`]): no bytes are being stored for a
+/// row not yet committed while this lives, which is what [`BlobStore::remove`] needs.
+#[derive(Debug)]
+pub struct Removal(OwnedRwLockWriteGuard<()>);
 
 /// Creates the store's folders, makes them durable and empties `blobs/tmp/`. On failure
 /// says which path it failed on.
@@ -509,7 +567,7 @@ impl Drop for BlobWriter {
 
 impl AsyncWrite for BlobWriter {
     fn poll_write(
-        mut self: Pin<&mut Self>,
+        mut self: std::pin::Pin<&mut Self>,
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
@@ -518,7 +576,7 @@ impl AsyncWrite for BlobWriter {
             .file
             .as_mut()
             .expect("a writer is not used once finished");
-        let written = Pin::new(file).poll_write(cx, buf);
+        let written = std::pin::Pin::new(file).poll_write(cx, buf);
         if let Poll::Ready(Ok(n)) = &written {
             this.hasher.update(&buf[..*n]);
             this.size += *n as u64;
@@ -526,20 +584,20 @@ impl AsyncWrite for BlobWriter {
         written
     }
 
-    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+    fn poll_flush(mut self: std::pin::Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         let file = self
             .file
             .as_mut()
             .expect("a writer is not used once finished");
-        Pin::new(file).poll_flush(cx)
+        std::pin::Pin::new(file).poll_flush(cx)
     }
 
-    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+    fn poll_shutdown(mut self: std::pin::Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         let file = self
             .file
             .as_mut()
             .expect("a writer is not used once finished");
-        Pin::new(file).poll_shutdown(cx)
+        std::pin::Pin::new(file).poll_shutdown(cx)
     }
 }
 
@@ -590,11 +648,11 @@ impl BlobRange {
 
 impl AsyncRead for BlobRange {
     fn poll_read(
-        mut self: Pin<&mut Self>,
+        mut self: std::pin::Pin<&mut Self>,
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.inner).poll_read(cx, buf)
+        std::pin::Pin::new(&mut self.inner).poll_read(cx, buf)
     }
 }
 
@@ -922,7 +980,7 @@ mod tests {
         let data = bytes(10_000);
         let id = store_chunks(&store, &data, 1000).await.id;
         let reader = store.read(&id).await.unwrap().unwrap();
-        assert!(store.remove(&id).await.unwrap());
+        assert!(store.remove(&id, &store.removal().await).await.unwrap());
         assert!(store.read(&id).await.unwrap().is_none());
         let mut out = Vec::new();
         reader
@@ -941,7 +999,7 @@ mod tests {
         let data = bytes(10_000);
         let id = store_chunks(&store, &data, 1000).await.id;
         let reader = store.read(&id).await.unwrap().unwrap();
-        store.remove(&id).await.unwrap();
+        store.remove(&id, &store.removal().await).await.unwrap();
         assert_eq!(store_chunks(&store, &data, 3000).await.id, id);
         let mut out = Vec::new();
         reader
@@ -959,10 +1017,96 @@ mod tests {
     async fn removing_says_whether_the_blob_was_there() {
         let (scratch, store) = store();
         let id = store_chunks(&store, b"short lived", 11).await.id;
-        assert!(store.remove(&id).await.unwrap());
-        assert!(!store.remove(&id).await.unwrap());
+        let removal = store.removal().await;
+        assert!(store.remove(&id, &removal).await.unwrap());
+        assert!(!store.remove(&id, &removal).await.unwrap());
         assert_eq!(stored_files(&scratch), Vec::<PathBuf>::new());
-        assert!(!store.remove(&BlobId::of(b"never stored")).await.unwrap());
+        assert!(
+            !store
+                .remove(&BlobId::of(b"never stored"), &removal)
+                .await
+                .unwrap()
+        );
+    }
+
+    /// Whether `future` completes within a moment.
+    async fn completes<T>(future: impl std::future::Future<Output = T>) -> Option<T> {
+        tokio::time::timeout(std::time::Duration::from_millis(50), future)
+            .await
+            .ok()
+    }
+
+    #[tokio::test]
+    async fn a_removal_waits_for_every_pin_and_pins_wait_for_it() {
+        let (_scratch, store) = store();
+        let first = store.pin().await;
+        let second = store.pin().await;
+        let removal = tokio::spawn({
+            let store = store.clone();
+            async move { store.removal().await }
+        });
+        tokio::task::yield_now().await;
+        drop(first);
+        assert!(!removal.is_finished());
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert!(!removal.is_finished(), "a pin still holds the gate");
+        drop(second);
+        let removal = completes(removal).await.expect("the pins are gone").unwrap();
+        assert!(completes(store.pin()).await.is_none(), "a removal holds the gate");
+        drop(removal);
+        assert!(completes(store.pin()).await.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_waiting_removal_is_not_starved_by_new_pins() {
+        let (_scratch, store) = store();
+        let pin = store.pin().await;
+        let removal = tokio::spawn({
+            let store = store.clone();
+            async move { store.removal().await }
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        // A pin asked for after the removal waits behind it.
+        let late = tokio::spawn({
+            let store = store.clone();
+            async move { store.pin().await }
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        assert!(!late.is_finished());
+        drop(pin);
+        let removal = completes(removal).await.unwrap().unwrap();
+        assert!(!late.is_finished());
+        drop(removal);
+        completes(late).await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn listing_a_folder_gives_the_blobs_stored_in_it_and_nothing_else() {
+        let (scratch, store) = store();
+        let mut ids = Vec::new();
+        for n in 0..40u32 {
+            ids.push(store_chunks(&store, &n.to_le_bytes(), 4).await.id);
+        }
+        let id = ids[0];
+        let folder = u8::from_str_radix(&id.hex()[..2], 16).unwrap();
+        let shard = scratch.path().join("blobs/b3").join(&id.hex()[..2]);
+        // Names that are no blob of this folder: skipped.
+        fs::write(shard.join("not-a-blob"), b"x").unwrap();
+        let elsewhere = ids.iter().find(|other| other.hex()[..2] != id.hex()[..2]).unwrap();
+        fs::write(shard.join(elsewhere.hex()), b"x").unwrap();
+        let mut expected: Vec<BlobId> = ids
+            .iter()
+            .filter(|other| other.hex()[..2] == id.hex()[..2])
+            .copied()
+            .collect();
+        expected.sort();
+        let mut listed = store.list(folder).await.unwrap();
+        listed.sort();
+        assert_eq!(listed, expected);
+        let empty = (0..=255u8)
+            .find(|folder| ids.iter().all(|id| id.hex()[..2] != format!("{folder:02x}")))
+            .unwrap();
+        assert_eq!(store.list(empty).await.unwrap(), Vec::<BlobId>::new());
     }
 
     #[tokio::test]
@@ -972,7 +1116,7 @@ mod tests {
         let path = store.local_path(&id).expect("a stored blob has a path");
         assert_eq!(std::fs::read(&path).unwrap(), b"lent out");
         assert_eq!(store.local_path(&BlobId::of(b"never stored")), None);
-        store.remove(&id).await.unwrap();
+        store.remove(&id, &store.removal().await).await.unwrap();
         assert_eq!(store.local_path(&id), None);
     }
 

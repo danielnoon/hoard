@@ -156,8 +156,12 @@ Owner, 2026-12-09, each as recommended; written into
 
 ## State
 
-Approved by the owner, 2026-12-09. Nothing built yet.
+Approved by the owner, 2026-12-09. Built so far: steps 1 to 4 (the gate with `pin`,
+`removal`, `remove(&Removal)` and `list` in `blobs`; the commit holds a pin from its first
+adopt until its write returns; `Thumbnails::remove` and `list`;
+`jobs::enqueue_unless_pending`), each with unit tests.
 
 ## Next step
 
-Step 1 of the plan: the gate and `remove`/`list` in `hoard_server::blobs`, test-first.
+Step 5: `hoard_server::purge`, `batch` test-first against `accounts::new_database()`, then
+`run` (a `#[cfg(test)]` constructor for `jobs::Context` lets the unit tests drive it).

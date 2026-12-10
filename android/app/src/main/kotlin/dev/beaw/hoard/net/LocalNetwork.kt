@@ -9,6 +9,9 @@ import dev.beaw.hoard.ui.pairing.addressInWords
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -32,29 +35,44 @@ fun isLocalAddress(address: InetAddress): Boolean {
 }
 
 private suspend fun resolveOnIo(host: String): List<InetAddress> =
-    withContext(Dispatchers.IO) { InetAddress.getAllByName(host).toList() }
+    InetAddress.getAllByName(host).toList()
+
+private val dottedQuad = Regex("[0-9]{1,3}(\\.[0-9]{1,3}){3}")
 
 /**
  * Whether the server at [baseUrl] is at a local address: its host is one, or is a name
- * that resolves to one. A name that does not resolve is not.
+ * that resolves to one. A name that does not resolve, or a host that cannot be read, is
+ * not. All of it runs on the IO dispatcher: a lookup may block.
  */
 suspend fun isLocal(
     baseUrl: String,
     resolve: suspend (String) -> List<InetAddress> = ::resolveOnIo,
-): Boolean {
-    val host = addressInWords(baseUrl).host.removePrefix("[").removeSuffix("]")
-    if (host.isEmpty()) return false
-    val literal = host.all { it.isDigit() || it == '.' } || host.contains(':')
-    return try {
-        if (literal) {
-            isLocalAddress(InetAddress.getByName(host))
-        } else {
-            resolve(host).any(::isLocalAddress)
+): Boolean = withContext(Dispatchers.IO) {
+    try {
+        val host = addressInWords(baseUrl).host.removePrefix("[").removeSuffix("]")
+        when {
+            host.isEmpty() -> false
+            // A literal is parsed, never looked up; anything else is a name.
+            dottedQuad.matches(host) && host.split('.').all { it.toInt() <= 255 } ->
+                isLocalAddress(InetAddress.getByName(host))
+            host.contains(':') -> isLocalAddress(InetAddress.getByName(host))
+            else -> resolve(host).any(::isLocalAddress)
         }
-    } catch (e: java.io.IOException) {
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
         false
     }
 }
+
+/**
+ * Whether the page says "Open settings" in place of "Allow": the latest request was
+ * refused, Android now offers no prompt, and it did offer one before on this install
+ * ([rationaleSeenBefore]). The rationale is also false before any refusal and after a
+ * prompt dismissed with back, which is when Android would still prompt.
+ */
+fun showOpenSettings(refused: Boolean, rationaleNow: Boolean, rationaleSeenBefore: Boolean): Boolean =
+    refused && !rationaleNow && rationaleSeenBefore
 
 /** Android enforces the permission from Android 17; before that it counts as held. */
 fun holdsLocalNetwork(context: Context): Boolean =
@@ -70,12 +88,18 @@ class LocalNetworkAsker {
     private var launch: (() -> Unit)? = null
     private var pending: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
 
+    private var waiters = 0
+
+    /** Whether the page should say Open settings; set by the activity with each answer. */
+    var openSettings by androidx.compose.runtime.mutableStateOf(false)
+
     fun attach(launch: () -> Unit) {
         this.launch = launch
     }
 
-    fun detach() {
-        launch = null
+    /** Detaches [launch] only if it is still the one attached: a new activity's stays. */
+    fun detach(launch: () -> Unit) {
+        if (this.launch === launch) this.launch = null
     }
 
     /** The launcher's answer. */
@@ -84,17 +108,19 @@ class LocalNetworkAsker {
         pending = null
     }
 
-    /** Shows Android's prompt; true when the permission was granted. */
+    /** Shows Android's prompt; true when the permission was granted. A second ask joins the first. */
     suspend fun ask(): Boolean {
-        val wait = kotlinx.coroutines.CompletableDeferred<Boolean>()
-        pending?.complete(false)
-        pending = wait
-        val go = launch ?: return false.also { pending = null }
-        go()
-        return try {
-            wait.await()
+        val wait = pending ?: kotlinx.coroutines.CompletableDeferred<Boolean>().also {
+            val go = launch ?: return false
+            pending = it
+            go()
+        }
+        waiters++
+        try {
+            return wait.await()
         } finally {
-            if (pending === wait) pending = null
+            // Nobody left waiting: the next ask starts its own prompt.
+            if (--waiters == 0 && pending === wait) pending = null
         }
     }
 }

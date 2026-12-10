@@ -1,6 +1,5 @@
 package dev.beaw.hoard.ui
 
-import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -21,8 +20,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,7 +37,6 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import dev.beaw.hoard.HoardApplication
 import dev.beaw.hoard.R
-import dev.beaw.hoard.net.ACCESS_LOCAL_NETWORK
 import dev.beaw.hoard.net.holdsLocalNetwork
 import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.flows.libraries
@@ -106,7 +102,7 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
                     )
                 }
                 entry<PairWithLink> {
-                    val model = viewModel { PairWithLinkViewModel(pairingOver(core, context)) }
+                    val model = viewModel { PairWithLinkViewModel(pairingOver(core, context.applicationContext)) }
                     model.outcome?.let { (text, looked) ->
                         LaunchedEffect(looked) {
                             backStack.showLook(text, looked, PairingOrigin.Link, replace = false)
@@ -120,7 +116,7 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
                     )
                 }
                 entry<ConfirmPairing> { key ->
-                    val model = viewModel { ConfirmPairingViewModel(pairingOver(core, context)) }
+                    val model = viewModel { ConfirmPairingViewModel(pairingOver(core, context.applicationContext)) }
                     model.outcome?.let { paired ->
                         LaunchedEffect(paired) {
                             backStack.afterPairing(paired, key.link, key.look, key.origin, model.attempted)
@@ -139,7 +135,7 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
                     )
                 }
                 entry<PairingProblem> { key ->
-                    val model = viewModel { PairingProblemViewModel(pairingOver(core, context)) }
+                    val model = viewModel { PairingProblemViewModel(pairingOver(core, context.applicationContext)) }
                     model.outcome?.let { result ->
                         LaunchedEffect(result) {
                             when (result) {
@@ -155,15 +151,10 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
                     val again = { model.again(key.link, key.deviceName, key.look, ask) }
                     // After a second refusal Android shows no prompt; then Allow is the
                     // app's page in settings, and returning with the permission carries on.
-                    var settings by remember(key) { mutableStateOf(false) }
+                    val settings = asker.openSettings
                     if (key.problem is Problem.LocalNetwork) {
-                        val activity = context as Activity
                         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-                            if (holdsLocalNetwork(context)) {
-                                again()
-                            } else {
-                                settings = !activity.shouldShowRequestPermissionRationale(ACCESS_LOCAL_NETWORK)
-                            }
+                            if (holdsLocalNetwork(context)) again()
                         }
                     }
                     PairingProblemScreen(

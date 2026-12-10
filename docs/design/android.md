@@ -411,8 +411,18 @@ local and the permission is not held, `ask` runs before any request, and a refus
 decisions, tested on the host). `ask` is `LocalNetworkAsker.ask`, held by the
 application so a prompt in flight survives the activity being recreated; the activity's
 `RequestPermission` launcher attaches to it and answers it. The page's Allow repeats the
-request through the same path; once `shouldShowRequestPermissionRationale` is false its
-button is Open settings, and `ON_RESUME` with the permission held repeats the request.
+request through the same path. Its button is Open settings only when the latest request
+was refused, `shouldShowRequestPermissionRationale` is false after it, and it was true
+at some earlier time on this install (one boolean in `SharedPreferences`):
+`shouldShowRequestPermissionRationale` is also false before any refusal and after a
+prompt dismissed with back, when Android still prompts. That is `showOpenSettings`, a
+plain function tested on the host. `ON_RESUME` with the permission held repeats the
+request.
+
+Observed on the emulator (API 37, 2026-12-10): Android 17's prompt for
+`ACCESS_LOCAL_NETWORK` reads "Allow Hoard to find, connect to, and determine the
+relative position of nearby devices?", with Allow and Don’t allow (the Nearby devices
+wording). After two refusals the next request is answered at once with no prompt.
 
 - A server reached at its Tailscale address needs no permission.
 - A blocked connection is not refused. It fails when the client's own connect timeout

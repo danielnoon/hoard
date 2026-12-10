@@ -120,8 +120,8 @@ class LocalNetworkGate(
 ) {
     suspend fun mustAsk(address: String): Boolean = !holds() && mustAskFirst(isLocal(address), holds = false)
 
-    suspend fun refine(problem: Problem, address: String, library: String?): Problem {
-        if (problem !is Problem.NoAnswer) return problem
+    suspend fun refine(problem: Problem, address: String, library: String?, isLink: Boolean = true): Problem {
+        if (problem !is Problem.NoAnswer || !isLink) return problem
         val holds = holds()
         return problemAfterFailure(problem, local = !holds && isLocal(address), holds = holds, library = library)
     }
@@ -170,14 +170,16 @@ class Pairing(
      */
     suspend fun look(link: String, ask: suspend () -> Boolean = { true }): Looked {
         val address = dev.beaw.hoard.core.pairingLinkAddress(link) ?: link
+        // A text that is not a link has no address to check.
+        val isLink = dev.beaw.hoard.core.pairingLinkAddress(link) != null
         return try {
-            if (gate.mustAsk(address) && !ask()) return Looked.Failed(Problem.LocalNetwork(null, address))
+            if (isLink && gate.mustAsk(address) && !ask()) return Looked.Failed(Problem.LocalNetwork(null, address))
             val look = core.look(link)
             val code = look.toLooked()
                 ?: return Looked.Failed(Problem.UpdateApp(look.libraryName))
             Looked.Code(code)
         } catch (e: PairingException) {
-            Looked.Failed(gate.refine(problemFor(e, address, null), address, null).also { note(e, it) })
+            Looked.Failed(gate.refine(problemFor(e, address, null), address, null, isLink).also { note(e, it) })
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             log("looking at a code failed: $e")
@@ -194,7 +196,7 @@ class Pairing(
     ): Paired {
         val address = look?.address ?: dev.beaw.hoard.core.pairingLinkAddress(link) ?: link
         return try {
-            if (gate.mustAsk(address) && !ask()) {
+            if (dev.beaw.hoard.core.pairingLinkAddress(link) != null && gate.mustAsk(address) && !ask()) {
                 return Paired.Failed(Problem.LocalNetwork(look?.libraryName, address))
             }
             core.pair(link, deviceName)

@@ -938,9 +938,11 @@ sees. A slice that finds the design cannot be built as written stops and says so
 - **A video's sound in the background.** The player keeps playing with no surface; that
   the picture comes back at once on return is to be seen on a phone. What the media
   controls show on a phone that refuses Hoard notifications is not confirmed.
-- **The local-network prompt's wording** is Android's and was not read; the mockup's is
-  from memory. Whether a request made after the permission is granted needs a new
-  connection is to be seen.
+- **The local-network prompt's wording** is settled: Android 17 (API 37, emulator,
+  2026-12-10) shows its Nearby devices wording, "Allow Hoard to find, connect to, and
+  determine the relative position of nearby devices?", with Allow and Don’t allow; the
+  mockup's is from memory. Whether a request made after the permission is granted needs
+  a new connection is to be seen.
 - **When Android stops showing a prompt.** The rule of two refusals is the general
   one; Android's guide for the local network describes extra chances to ask and does
   not state the rule for it. The app tells from what Android reports after a refusal
@@ -1059,9 +1061,8 @@ source or the page says. What was observed on a phone is in
 
 **Not confirmed**
 
-- The exact wording of Android's local-network prompt; from which date Play requires
-  its declaration; whether two refusals end the prompt for this permission as they do
-  for others.
+- From which date Play requires its declaration. Two refusals ended the prompt for
+  this permission on the emulator (API 37), as for others.
 - That no phone maker's app answers a scanning intent.
 - What a media session shows without the notification permission.
 - A pager with 100,000 pages; Telephoto's behaviour at a zoomed edge inside a pager.

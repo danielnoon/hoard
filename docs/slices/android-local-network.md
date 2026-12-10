@@ -135,40 +135,6 @@ to find, connect to, and determine the relative position of nearby devices?" (R7
 
 ## Next step
 
-The implementer fixes R1–R7, test-first where there is logic, reruns `cargo xtask
-check`, rechecks on `emulator-5554` (refusing twice still gives Open settings; a page
-reached with no prompt, and a prompt dismissed by back on a fresh install, give Allow;
-after `pm clear` and relaunch with the permission refused twice earlier... see R2),
-keeps State current and reports. The phone stays the orchestrator's.
-
-- **R1. The pairing ViewModels keep the activity** (`HoardNavigation.kt`, the three
-  `pairingOver(core, context)` calls): pass `context.applicationContext`, as
-  `LinkViewModel` already does.
-- **R2. "Open settings" too early** (`HoardNavigation.kt`, the page's ON_RESUME):
-  `shouldShowRequestPermissionRationale` is also false before any refusal and after a
-  prompt dismissed with back, so the page shows "Open settings" when Android would
-  still prompt, including on a page reached with no prompt. Rule: the button reads
-  "Open settings" only when the latest request was refused, the rationale is false
-  after it, and the rationale has been true at some point before on this install
-  (kept as one boolean in the app's `SharedPreferences`, set whenever the rationale is
-  seen true); otherwise "Allow". Write it as a plain function with host tests (first
-  refusal; second refusal; a dismissal on a fresh install; a page with no prompt; a
-  relaunch after two refusals). Say it in android.md.
-- **R3. A host that looks literal is looked up on the main thread**
-  (`net/LocalNetwork.kt` `isLocal`): run all of `isLocal` on `Dispatchers.IO`, and
-  treat any exception from parsing or resolving, not only `IOException`, as not
-  local. Test: a host `192.168.1.20.` and a non-ASCII digit host do not throw.
-- **R4. A text that is not a pairing link is checked against the rule**
-  (`ui/pairing/Pairing.kt`): when `pairingLinkAddress(link)` is null, skip the gate
-  entirely (no lookup, no ask). Test.
-- **R5. `detach()` clears another activity's launcher** (`LocalNetwork.kt`): detach
-  only if the launcher held is the one this activity attached.
-- **R6. Two asks at once** (`LocalNetwork.kt` `ask`): a second ask while one is
-  pending awaits the same answer instead of completing the first with false and
-  launching again. Test with a fake launcher.
-- **R7. The prompt's wording** (android.md, Observed; android-screens.md "Left to the
-  slices", the item on the prompt's wording): Android 17's prompt for
-  `ACCESS_LOCAL_NETWORK`, seen on the emulator (API 37) on 2026-12-10, reads "Allow
-  Hoard to find, connect to, and determine the relative position of nearby devices?"
-  with Allow and Don't allow, the Nearby devices wording. Write it in; the
-  left-to-the-slices item becomes settled.
+R1–R7 are built and committed; `cargo xtask check` passes; rechecked on `emulator-5554`
+(a prompt dismissed with back gives Allow; first refusal gives Allow; second gives Open
+settings). The orchestrator's: finish the slice and the phone's observations.

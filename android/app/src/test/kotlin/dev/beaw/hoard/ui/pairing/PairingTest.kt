@@ -194,4 +194,10 @@ class PairingTest {
         holds = true
         assertEquals(Looked.Failed(Problem.NoAnswer(address)), pairing.look(PAIRING_LINK))
     }
+
+    @Test
+    fun a_text_that_is_not_a_link_skips_the_gate() = runBlocking {
+        val pairing = Pairing(core(CannedHttp()), gate = LocalNetworkGate({ error("looked up") }, { error("checked") }))
+        assertEquals(Looked.Failed(Problem.NotHoards), pairing.look("not a link") { error("asked") })
+    }
 }

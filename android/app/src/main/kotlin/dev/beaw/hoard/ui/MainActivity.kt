@@ -11,6 +11,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.beaw.hoard.HoardApplication
 import dev.beaw.hoard.net.ACCESS_LOCAL_NETWORK
+import dev.beaw.hoard.net.showOpenSettings
 import dev.beaw.hoard.ui.pairing.LinkViewModel
 import dev.beaw.hoard.ui.pairing.pairingOver
 import dev.beaw.hoard.ui.theme.HoardTheme
@@ -30,12 +31,23 @@ class MainActivity : ComponentActivity() {
     private val asker get() = (application as HoardApplication).localNetworkAsker
 
     private val permission =
-        registerForActivityResult(ActivityResultContracts.RequestPermission(), { asker.onResult(it) })
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            // Android shows no prompt once it has been refused twice, and the rationale is
+            // false before any refusal too, so it counts only after it was true once.
+            val rationale = shouldShowRequestPermissionRationale(ACCESS_LOCAL_NETWORK)
+            val prefs = getSharedPreferences("local-network", MODE_PRIVATE)
+            val seen = prefs.getBoolean("rationale-seen", false)
+            if (rationale && !seen) prefs.edit().putBoolean("rationale-seen", true).apply()
+            asker.openSettings = showOpenSettings(!granted, rationale, seen)
+            asker.onResult(granted)
+        }
+
+    private val launcher: () -> Unit = { permission.launch(ACCESS_LOCAL_NETWORK) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        asker.attach { permission.launch(ACCESS_LOCAL_NETWORK) }
+        asker.attach(launcher)
         val core = (application as HoardApplication).core
         // A restored activity was handed its link already.
         if (savedInstanceState == null) open(intent)
@@ -45,7 +57,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        asker.detach()
+        asker.detach(launcher)
         super.onDestroy()
     }
 

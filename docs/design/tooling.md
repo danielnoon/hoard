@@ -100,11 +100,29 @@ and run the binary inside the platform runtime:
 
 The runtime is named in full because it is installed both system-wide and per user.
 
-**Open:** the GNOME app will be built in the Flatpak SDK, whose Rust extension (1.98.0
-seen on 2026-12-06) trails the pinned toolchain, and Dependabot moves the pin to each
-new stable release, so the gap widens with every one. `gnome-flatpak` decides how the
-two are kept compatible, and how the check command and CI compile an app that needs
-GTK and libadwaita.
+How the app is compiled in each place (owner's choices, 2026-12-09,
+[decision 0048](../decisions/0048-the-flatpak-builds-offline-with-the-pinned-toolchain.md)):
+
+- **The check command** compiles `hoard-gnome` like any crate, against the dev
+  container's GTK and libadwaita development packages. Ubuntu 26.10 carries GTK 4.24.1
+  and libadwaita 1.10.0, the GNOME 51 runtime's versions.
+- **CI's check job** runs in an `ubuntu:26.10` container, pinned by digest, with the same
+  packages, because GitHub's newest runner (Ubuntu 26.04) has only GTK 4.22 and
+  libadwaita 1.9. When 26.10's support ends (July 2027) the image moves to the next
+  release.
+- **The Flatpak build** does not use the SDK's Rust extension (1.98.0 for GNOME 51 on
+  2026-12-09, behind the pin). A build-only module installs the pinned toolchain's
+  `rustc`, `cargo` and `rust-std` from static.rust-lang.org, checked by sha256. The check
+  fails when its version differs from `rust-toolchain.toml`, and `cargo xtask
+  flatpak-toolchain` rewrites it.
+- **Crates** reach the Flatpak build, which has no network, through a sources file that
+  `cargo xtask flatpak-sources` writes from `Cargo.lock` just before the build, in CI
+  and before a local build. It is not committed. Every crate comes from crates.io
+  ([below](#dependency-checks)), so the file is `Cargo.lock`'s packages and checksums
+  rewritten as Flatpak sources.
+- **The CI images** of the check job and the Flatpak job are pinned by digest. Dependabot
+  cannot update a workflow's container reference, so the hygiene pass refreshes them
+  ([dependencies.md](dependencies.md#tooling)).
 
 ### Development sessions
 

@@ -58,7 +58,7 @@ before it is added.
 
 | Slot | Choice | Version seen | Why |
 |---|---|---|---|
-| Toolkit | gtk4, libadwaita | 0.11.5, 0.9.2 | Tracks GTK 4.24 and libadwaita 1.10; GNOME Platform runtime 51 |
+| Toolkit | gtk4 (`v4_24`), libadwaita (`v1_10`), used directly | 0.11.5, 0.9.2 | Tracks GTK 4.24 and libadwaita 1.10; GNOME Platform runtime 51. Owner's choice, 2026-12-09, in `gnome-flatpak`, over Relm4 0.11.0 on top: the design names libadwaita's widgets, and no layer stands between them and the code. glib and gio are used through gtk4's re-exports. MIT; gtk4's MSRV is 1.92 |
 | Images | glycin | 4.0.5 | Sandboxed; handles GIF, APNG, WebP, AVIF, HEIF, JXL; MPL/LGPL used as a library |
 | Playback | gstreamer-rs, gst-plugin-gtk4 | 0.25.4, 0.15.2 | Custom HTTP headers, seeking, hardware decoding |
 | Background portal | ashpd | 0.14.3 | Request background running and autostart |
@@ -98,7 +98,8 @@ the hygiene pass checks against upstream:
 - in the CI workflow: cargo-ndk's version, the JDK's major version, and the Android SDK
   packages (which repeat `compileSdk`, `buildToolsVersion` and `ndkVersion` from
   `android/app/build.gradle.kts`, also not followed);
-- the Flatpak build image, once `gnome-flatpak` adds it.
+- the digests of CI's two container images, the check job's Ubuntu and the Flatpak
+  build's GNOME image (rows below).
 
 | Slot | Choice | Version seen | Why |
 |---|---|---|---|
@@ -121,7 +122,9 @@ the hygiene pass checks against upstream:
 | CI: build cache | Swatinem/rust-cache | v2.9.3 | The usual Rust cache action. LGPL-3.0 itself, run as a separate program |
 | CI: checkout | actions/checkout | v7.0.1 | GitHub's own |
 | CI: path filters | A shell script over `git diff` | | No third-party action for a dozen lines |
-| CI: Flatpak build | flatpak/flatpak-github-actions (`flatpak-builder`), in `ghcr.io/flathub-infra/flatpak-github-actions:gnome-51` | v6.8 (commit `79327416609af08178ad73b352877e51450790b3`, 2026-08-30) | Owner's choice, 2026-12-06. The Flatpak project's own action; MIT. Added to CI by `gnome-flatpak` ([decision 0009](../decisions/0009-flatpak-built-in-ci.md)); the image is a moving tag, so that slice decides whether to pin its digest |
+| CI: Flatpak build | flatpak/flatpak-github-actions (`flatpak-builder`), in `ghcr.io/flathub-infra/flatpak-github-actions:gnome-51` pinned by digest | v6.8 (commit `79327416609af08178ad73b352877e51450790b3`, 2026-08-30); image index `sha256:c9ef2bd7f2458a5c9066ad991017f3b7545f8ba6cffdac262f0785f952ff682f` (2026-12-09) | Owner's choice, 2026-12-06. The Flatpak project's own action; MIT ([decision 0009](../decisions/0009-flatpak-built-in-ci.md)). The image's tag is republished about twice a week; pinned by digest, owner's choice, 2026-12-09 ([decision 0048](../decisions/0048-the-flatpak-builds-offline-with-the-pinned-toolchain.md)) |
+| CI: check job's image | `ubuntu:26.10`, pinned by digest | `sha256:29ac5e68db830ab61b7d77c1ffdb78c73f0631de88a5d77bf4399868f64f38dd` (tag updated 2026-11-23, seen 2026-12-09) | Owner's choice, 2026-12-09: the dev container's distribution, with GNOME 51's GTK 4.24 and libadwaita 1.10; the runners' Ubuntu 26.04 has 4.22 and 1.9. Support ends July 2027 |
+| Flatpak build: Rust | The pinned toolchain's `rustc`, `cargo` and `rust-std` from static.rust-lang.org, in a build-only module | 1.100.1 | Owner's choice, 2026-12-09, over the SDK's rust-stable extension (1.98.0 for GNOME 51). Kept equal to `rust-toolchain.toml` by the check ([tooling.md](tooling.md#flatpak)) |
 
 ## Ruled out
 

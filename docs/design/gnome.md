@@ -15,6 +15,13 @@ host, which matters on an immutable system like Bazzite. The Flatpak needs netwo
 access so the server can listen for other devices. It is built in CI
 ([tooling.md](tooling.md#build-environment)).
 
+The server runs `ffmpeg` and `ffprobe` from the runtime. Read in freedesktop-sdk
+26.08.6, which GNOME 51 is built on, on 2026-12-09: its `ffmpeg` element builds the
+programs as well as the libraries, but with the H.264, HEVC, VC-1 and VVC decoders
+disabled. Not yet observed: whether the programs are on the Platform runtime's path, and
+whether the automatically installed codecs extension gives them those decoders.
+`gnome-bundled-server` finds out, where the server first runs inside the Flatpak.
+
 ## The bundled server's lifetime
 
 The user never manages the server.

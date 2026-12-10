@@ -246,7 +246,35 @@ owner's desktop.
   Apache legal section.
 - A place change forced by a vanished collection also puts the overlaid sidebar away.
 
+## Finishing (orchestrator, 2026-12-10)
+
+- Step 1, acceptance checks, under Broadway `:8` with scratch `XDG_*` directories and a
+  library made by a hand-started server: two collections by `hoard-dev collection-make`
+  (one regular with a long name, one smart) and an Inbox item by a tus upload over the
+  socket and `hoard-dev commit`. Seen: the sidebar with "Hoard", the menu button, All,
+  Inbox (count 1), Tags with the resource's icons, "Collections" with both rows and
+  their icons, the long name cut and whole in its tooltip; choosing Recent retitles the
+  content; an item added while the app ran raised the count to 2. F10 opens the menu
+  (Keyboard Shortcuts shows Ctrl+? beside it). `gapplication action dev.beaw.Hoard
+  shortcuts` and `about` open the dialogs: the five keys under General; About with
+  "Hoard", "The Hoard contributors", 0.0.0, Website, Report an Issue, Troubleshooting
+  whose Debugging Information is the Copy Details text, Legal. Quit wrote
+  `width=1024 height=760 maximized=false`. With `width=600`: sidebar hidden, sidebar
+  button; F9 slides it over; choosing Inbox retitles and puts it away; Escape puts it
+  away. Maximised: sidebar beside, no button, F9 changes nothing; Ctrl+W wrote
+  `maximized=true` with width 600, and the next start opened maximised. Four kills:
+  "The Library Stopped" beside the sidebar; a slow stand-in server: "Starting the
+  Library…" beside it. Not shown: Ctrl+? by key (neither the browser's key nor a
+  dispatched DOM event reached the app under Broadway, where F10 and F9 did); the
+  "Collections" heading in a new library (not drawn; owner: left to
+  `gnome-new-collection`); a drag resize; the Flatpak and the owner's desktop.
+- Step 2: `cargo xtask check` passed on 7176197.
+- Step 3, scope: every file is in the plan. futures-util, added without asking, kept by
+  the owner (2026-12-10).
+- Step 4, docs: dependencies.md (futures-util, the owner's choice), gnome-screens.md
+  (the empty section's heading), gnome.md's Settings rewrapped.
+- Step 5: review on Opus next.
+
 ## Next step
 
-The orchestrator checks and reviews the slice, then closes it. The owner checks the
-Flatpak build and the window on the desktop.
+Review on Opus, fix defects, close.

@@ -137,13 +137,16 @@ built yet (`gnome-share-dialog`), nor is "Adding 5 files" (`gnome-add-progress`)
 - **Starting windowless.** `hoard-gnome --background` (the command the portal is given
   for starting at login) registers the application first. If another instance holds the
   name it exits 0 and changes nothing; otherwise it starts the library with no window,
-  holds the application and sets the status line. A later launch builds the window over
-  the running library.
+  holds the application and sets the status line, and asks the portal. When the answer
+  is one `on_close` turns into quit (the system refuses, or Run in Background is off)
+  and no window was shown meanwhile, it quits as a close would, stopping the library
+  cleanly. A later launch builds the window over the running library.
 - **Preferences** (`preferences.rs`). An `AdwPreferencesDialog` the app keeps while it
   is open, so that the library's state (`Action::Draw`) and the portal's answers redraw
   it. Flipping Run in Background stores it (turning it off also turns Start at Login
-  off) and asks the portal again; flipping Start at Login stores it and asks, and keeps
-  it on only if the answer is granted with `autostart` true.
+  off) and asks the portal again; flipping Start at Login stores it and asks, and turns it
+  off again if the answer to that latest flip does not grant `autostart` and it is still
+  on; an answer to an earlier flip changes nothing.
 
 ### Background permission
 
@@ -229,7 +232,7 @@ library (`kept.json`, [core.md](core.md)) is the core's, not here.
 | `window` | `width`, `height` | The window's last unmaximised size, in application pixels |
 | `window` | `maximized` | Whether it was maximised |
 | `background` | `run-in-background` | Run in Background, on in a new install |
-| `background` | `start-at-login` | Start at Login, off in a new install; kept on only while the portal granted autostart |
+| `background` | `start-at-login` | Start at Login, off in a new install. Turned off when it is switched on and the portal does not grant autostart, and when Run in Background is turned off; a later refusal leaves it as stored |
 
 Each group is read on its own: a missing or unparsable key gives its default whatever
 the other group holds. Writing one group keeps the other.

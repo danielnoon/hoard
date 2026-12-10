@@ -85,6 +85,9 @@ pub struct App {
     shown: Cell<u64>,
     /// Keeps the app running while there is no visible window and the library runs.
     background_hold: RefCell<Option<gio::ApplicationHoldGuard>>,
+    /// How many times Start at Login was flipped: an answer to an earlier request does
+    /// not change the setting.
+    login_requests: Cell<u64>,
     /// The open Preferences.
     preferences: RefCell<Option<Rc<Preferences>>>,
     /// Keeps the app running while the server stops, with its window hidden.
@@ -114,6 +117,7 @@ impl App {
             started: Cell::new(false),
             shown: Cell::new(0),
             background_hold: RefCell::new(None),
+            login_requests: Cell::new(0),
             preferences: RefCell::new(None),
             hold: RefCell::new(None),
             queue: RefCell::new(VecDeque::new()),
@@ -192,10 +196,22 @@ impl App {
             return;
         }
         let first = !self.started.replace(true);
+        let windowless = first && self.windowless.get();
         if first {
-            self.ask_portal(|_, _| {});
+            let shown = self.shown.get();
+            self.ask_portal(move |app, system| {
+                // Started without a window and the system or the preference says not to
+                // stay: quit cleanly, unless the window was shown meanwhile.
+                if windowless
+                    && app.shown.get() == shown
+                    && background::on_close(app.settings.borrow().background().run, system)
+                        == Close::Quit
+                {
+                    app.quit();
+                }
+            });
         }
-        if first && self.windowless.get() {
+        if windowless {
             self.hide_into_background();
             let actions = self.supervisor.borrow_mut().start();
             self.perform_all(actions);
@@ -353,10 +369,15 @@ impl App {
         let mut background = self.settings.borrow().background();
         background.at_login = on;
         self.store(background);
+        let request = self.login_requests.get() + 1;
+        self.login_requests.set(request);
         self.ask_portal(move |app, system| {
-            // Stored as on only when the portal set the entry up.
-            if on && *system != (System::Allowed { autostart: true }) {
-                let mut background = app.settings.borrow().background();
+            // Only the latest flip's answer counts, and the setting is turned off only
+            // if it is still on and the portal did not set the entry up.
+            let mut background = app.settings.borrow().background();
+            if app.login_requests.get() == request
+                && background::turn_login_off(on, background.at_login, system)
+            {
                 background.at_login = false;
                 app.store(background);
             }

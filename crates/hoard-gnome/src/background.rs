@@ -23,6 +23,13 @@ pub fn on_close(run: bool, system: &System) -> Close {
     }
 }
 
+/// Whether the answer to a request made when Start at Login was flipped to `on` turns
+/// it off: it was switched on, is still stored on, and the portal did not set up
+/// autostart.
+pub fn turn_login_off(on: bool, stored: bool, system: &System) -> bool {
+    on && stored && *system != (System::Allowed { autostart: true })
+}
+
 /// One switch of Preferences.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Switch {
@@ -166,6 +173,22 @@ mod tests {
                 sensitive: false
             }
         );
+    }
+
+    #[test]
+    fn start_at_login_is_turned_off_only_when_on_still_stored_and_not_granted() {
+        let granted = System::Allowed { autostart: true };
+        assert!(!turn_login_off(true, true, &granted));
+        assert!(turn_login_off(
+            true,
+            true,
+            &System::Allowed { autostart: false }
+        ));
+        assert!(turn_login_off(true, true, &System::Refused));
+        assert!(turn_login_off(true, true, &System::NoPortal));
+        // Switched off meanwhile, or the flip was to off: nothing to turn off.
+        assert!(!turn_login_off(true, false, &System::Refused));
+        assert!(!turn_login_off(false, true, &System::Refused));
     }
 
     #[test]

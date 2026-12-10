@@ -229,6 +229,11 @@ The orchestrator is setting up the emulator in parallel. If `adb devices` lists 
 emulator when the rest passes, leave the two emulator checks to the orchestrator and
 say so in the report.
 
+- A.1–A.4 done: `label`, `dialog`, `gnome`, `android` in `catalog.rs`, `title_case` in
+  `capitals.rs`, the catalog rewritten in sentence case with its GNOME labels marked;
+  `strings.rs` unchanged against `main`. strings.md's example override corrected
+  (`gnome = "Set Up"` is what the rule derives, so it would be refused).
+
 ## Next step
 
-The implementer starts at A.1.
+A.5: the first screen's keys, then B.

@@ -84,9 +84,11 @@ reliably ([decision 0052](../decisions/0052-strings-are-written-in-sentence-case
   last word: a, an, and, as, at, but, by, for, in, nor, of, off, on, or, per, so, the,
   to, via, yet. A word that does not start with a lowercase letter, a placeholder
   included, is left as it is. A `dialog` label then ends in "…".
-- The HIG also capitalises a verb or a noun of three letters or fewer, and lowers a
-  verb particle ("Set Up"). The rule cannot tell a part of speech; where it is wrong,
-  the key carries the platform's own form (`gnome = "Set Up"`).
+- The HIG also capitalises a short word of the list when it is part of a verb ("Turn
+  On Sharing", where the rule gives "Turn on Sharing"). The rule cannot tell a part of
+  speech; where it is wrong, the key carries the platform's own form
+  (`gnome = "Turn On Sharing"`). A word outside the list is already capitalised:
+  "set up" gives "Set Up", so `gnome = "Set Up"` would be refused as the derived form.
 
 ## Generated files
 

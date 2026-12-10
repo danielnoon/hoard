@@ -6,9 +6,9 @@
     <!-- Android start screen, under the title: the version the Rust core reports -->
     <string name="core_version">hoard-core %1$s</string>
     <!-- GNOME window, a status page's title while the bundled library takes more than a second to start -->
-    <string name="library_starting">Starting the Library…</string>
+    <string name="library_starting">Starting the library…</string>
     <!-- GNOME window, a status page's title when the bundled library could not start; its description is one of the reasons below -->
-    <string name="library_could_not_start">The Library Could Not Start</string>
+    <string name="library_could_not_start">The library could not start</string>
     <!-- Why the bundled library could not start: another server holds it. One sentence, no full stop -->
     <string name="library_in_use">Another copy of Hoard is using this library</string>
     <!-- Why the bundled library could not start: its directory cannot be created or written. One sentence, no full stop -->
@@ -18,15 +18,15 @@
     <!-- Why the bundled library could not start, for any reason without a sentence of its own. One sentence, no full stop -->
     <string name="library_server_failed">Hoard\'s server could not start</string>
     <!-- GNOME window, a status page's title when the bundled library's server exited four times in a row -->
-    <string name="library_stopped">The Library Stopped</string>
+    <string name="library_stopped">The library stopped</string>
     <!-- GNOME window, under "The Library Stopped" -->
     <string name="library_stopped_description">Hoard\'s server closed unexpectedly</string>
     <!-- GNOME window, the suggested button under "The Library Could Not Start" -->
-    <string name="try_again">Try Again</string>
+    <string name="try_again">Try again</string>
     <!-- GNOME window, the suggested button under "The Library Stopped" -->
-    <string name="start_again">Start Again</string>
+    <string name="start_again">Start again</string>
     <!-- GNOME window, the button beside Try Again and Start Again that copies the versions and the server's last lines -->
-    <string name="copy_details">Copy Details</string>
+    <string name="copy_details">Copy details</string>
     <!-- GNOME toast after Copy Details -->
     <string name="details_copied">Details copied to clipboard</string>
     <!-- First line of what Copy Details copies: the app's version -->
@@ -42,23 +42,23 @@
     <!-- GNOME sidebar, the heading above the top-level collections -->
     <string name="collections_heading">Collections</string>
     <!-- GNOME sidebar header, tooltip of the main menu button -->
-    <string name="main_menu">Main Menu</string>
+    <string name="main_menu">Main menu</string>
     <!-- GNOME content header, tooltip of the button that slides the sidebar over the content in a narrow window -->
-    <string name="show_sidebar">Show Sidebar</string>
+    <string name="show_sidebar">Show sidebar</string>
     <!-- GNOME main menu item that opens the Keyboard Shortcuts dialog, and that dialog's title -->
-    <string name="keyboard_shortcuts">Keyboard Shortcuts</string>
+    <string name="keyboard_shortcuts">Keyboard shortcuts</string>
     <!-- GNOME main menu item that opens the About dialog -->
     <string name="about_hoard">About Hoard</string>
     <!-- GNOME Keyboard Shortcuts dialog, the title of the section of keys that work everywhere in the window -->
     <string name="shortcuts_general">General</string>
     <!-- GNOME Keyboard Shortcuts dialog, what F10 does -->
-    <string name="shortcut_main_menu">Main Menu</string>
+    <string name="shortcut_main_menu">Main menu</string>
     <!-- GNOME Keyboard Shortcuts dialog, what F9 does in a narrow window -->
-    <string name="shortcut_sidebar">Show or Hide the Sidebar</string>
+    <string name="shortcut_sidebar">Show or hide the sidebar</string>
     <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+? does -->
-    <string name="shortcut_shortcuts">Keyboard Shortcuts</string>
+    <string name="shortcut_shortcuts">Keyboard shortcuts</string>
     <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+W does -->
-    <string name="shortcut_close_window">Close the Window</string>
+    <string name="shortcut_close_window">Close the window</string>
     <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+Q does -->
     <string name="shortcut_quit">Quit</string>
     <!-- GNOME About dialog, the developer name under the app's name -->

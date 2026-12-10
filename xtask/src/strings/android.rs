@@ -12,7 +12,7 @@ pub fn generate(catalog: &Catalog) -> String {
     for entry in &catalog.entries {
         xml.push_str(&format!("    <!-- {} -->\n", comment(&entry.note)));
         let key = &entry.key;
-        match &entry.forms {
+        match &entry.android {
             Forms::Single(text) => {
                 let formatted = !entry.args.is_empty();
                 let has_percent = text

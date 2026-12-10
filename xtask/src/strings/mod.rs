@@ -2,6 +2,7 @@
 //! `strings` step of the check. Design: docs/design/strings.md.
 
 pub mod android;
+pub mod capitals;
 pub mod catalog;
 pub mod rust;
 

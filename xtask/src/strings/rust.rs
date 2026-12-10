@@ -37,7 +37,7 @@ pub fn generate(catalog: &Catalog) -> String {
             entry.key,
             parameters.join(", ")
         ));
-        match &entry.forms {
+        match &entry.gnome {
             Forms::Single(text) if entry.args.is_empty() => {
                 rust.push_str(&literal(&plain(text)));
                 rust.push('\n');

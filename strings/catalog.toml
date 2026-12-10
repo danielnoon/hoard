@@ -1,4 +1,5 @@
-# Every user-facing string in Hoard. Edit the texts here, then run
+# Every user-facing string in Hoard, in sentence case; `label = true` raises a heading,
+# button, menu item or tooltip to title case for GNOME. Edit the texts here, then run
 # `cargo xtask strings` to regenerate each platform's files, and commit both.
 # The rules are in docs/design/strings.md; `cargo xtask check` enforces them.
 
@@ -15,11 +16,13 @@ text = "hoard-core {version}"
 
 [library_starting]
 note = "GNOME window, a status page's title while the bundled library takes more than a second to start"
-text = "Starting the Library…"
+text = "Starting the library…"
+label = true
 
 [library_could_not_start]
 note = "GNOME window, a status page's title when the bundled library could not start; its description is one of the reasons below"
-text = "The Library Could Not Start"
+text = "The library could not start"
+label = true
 
 [library_in_use]
 note = "Why the bundled library could not start: another server holds it. One sentence, no full stop"
@@ -39,7 +42,8 @@ text = "Hoard's server could not start"
 
 [library_stopped]
 note = "GNOME window, a status page's title when the bundled library's server exited four times in a row"
-text = "The Library Stopped"
+text = "The library stopped"
+label = true
 
 [library_stopped_description]
 note = "GNOME window, under \"The Library Stopped\""
@@ -47,15 +51,18 @@ text = "Hoard's server closed unexpectedly"
 
 [try_again]
 note = "GNOME window, the suggested button under \"The Library Could Not Start\""
-text = "Try Again"
+text = "Try again"
+label = true
 
 [start_again]
 note = "GNOME window, the suggested button under \"The Library Stopped\""
-text = "Start Again"
+text = "Start again"
+label = true
 
 [copy_details]
 note = "GNOME window, the button beside Try Again and Start Again that copies the versions and the server's last lines"
-text = "Copy Details"
+text = "Copy details"
+label = true
 
 [details_copied]
 note = "GNOME toast after Copy Details"
@@ -76,58 +83,72 @@ text = "hoard-server {version}"
 [place_all]
 note = "GNOME sidebar, the first row, and the content header's title while it is chosen: every item in the library"
 text = "All"
+label = true
 
 [place_inbox]
 note = "GNOME sidebar, the second row, and the content header's title while it is chosen: items waiting to be put away"
 text = "Inbox"
+label = true
 
 [place_tags]
 note = "GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags"
 text = "Tags"
+label = true
 
 [collections_heading]
 note = "GNOME sidebar, the heading above the top-level collections"
 text = "Collections"
+label = true
 
 [main_menu]
 note = "GNOME sidebar header, tooltip of the main menu button"
-text = "Main Menu"
+text = "Main menu"
+label = true
 
 [show_sidebar]
 note = "GNOME content header, tooltip of the button that slides the sidebar over the content in a narrow window"
-text = "Show Sidebar"
+text = "Show sidebar"
+label = true
 
 [keyboard_shortcuts]
 note = "GNOME main menu item that opens the Keyboard Shortcuts dialog, and that dialog's title"
-text = "Keyboard Shortcuts"
+text = "Keyboard shortcuts"
+label = true
 
 [about_hoard]
 note = "GNOME main menu item that opens the About dialog"
 text = "About Hoard"
+label = true
 
 [shortcuts_general]
 note = "GNOME Keyboard Shortcuts dialog, the title of the section of keys that work everywhere in the window"
 text = "General"
+label = true
 
 [shortcut_main_menu]
 note = "GNOME Keyboard Shortcuts dialog, what F10 does"
-text = "Main Menu"
+text = "Main menu"
+label = true
 
 [shortcut_sidebar]
 note = "GNOME Keyboard Shortcuts dialog, what F9 does in a narrow window"
-text = "Show or Hide the Sidebar"
+text = "Show or hide the sidebar"
+label = true
 
 [shortcut_shortcuts]
 note = "GNOME Keyboard Shortcuts dialog, what Ctrl+? does"
-text = "Keyboard Shortcuts"
+text = "Keyboard shortcuts"
+label = true
 
 [shortcut_close_window]
 note = "GNOME Keyboard Shortcuts dialog, what Ctrl+W does"
-text = "Close the Window"
+text = "Close the window"
+label = true
 
 [shortcut_quit]
 note = "GNOME Keyboard Shortcuts dialog, what Ctrl+Q does"
 text = "Quit"
+label = true
 
 [about_developers]
 note = "GNOME About dialog, the developer name under the app's name"

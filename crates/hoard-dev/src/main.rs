@@ -24,6 +24,7 @@ use hoard_core::http::{
 };
 use hoard_core::pairing;
 use hoard_core::runtime::Core;
+use hoard_core::uploads::{FileSource, UploadError, UploadId, UploadMetadata, Uploader};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -220,6 +221,35 @@ enum Command {
         collections: Vec<i64>,
         /// The IANA name of this machine's time zone, in which the server reads a photo's
         /// zoneless date.
+        #[arg(long)]
+        time_zone: Option<String>,
+    },
+    /// The tus version and extensions the server speaks.
+    UploadOptions,
+    /// Uploads a file, or sends the rest of one with --resume; prints the upload's ID.
+    Upload {
+        file: PathBuf,
+        /// Send the rest of this upload instead of making one.
+        #[arg(long)]
+        resume: Option<String>,
+    },
+    /// What the server holds of an upload.
+    UploadState {
+        id: String,
+    },
+    /// Deletes an upload and what it holds.
+    UploadCancel {
+        id: String,
+    },
+    /// Uploads each file and commits it as an item of its own, with the options; prints
+    /// each outcome. The first failure stops it.
+    Add {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        #[arg(long = "tag")]
+        tags: Vec<String>,
+        #[arg(long = "collection")]
+        collections: Vec<i64>,
         #[arg(long)]
         time_zone: Option<String>,
     },
@@ -430,6 +460,13 @@ impl Context {
 enum Failure {
     Usage(String),
     Client(ClientError),
+    Upload(UploadError),
+}
+
+impl From<UploadError> for Failure {
+    fn from(error: UploadError) -> Failure {
+        Failure::Upload(error)
+    }
 }
 
 impl From<ClientError> for Failure {
@@ -658,6 +695,44 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
                 })
                 .await?,
         ),
+        Command::UploadOptions => {
+            let options = client.upload_options().await?;
+            Ok(json!({
+                "version": options.resumable,
+                "versions": options.versions,
+                "extensions": options.extensions,
+            }))
+        }
+        Command::Upload { file, resume } => {
+            let id = send_file(client, &file, resume).await?;
+            Ok(json!({"upload": id.to_string()}))
+        }
+        Command::UploadState { id } => {
+            let state = client.upload_state(&upload_id(&id)?).await?;
+            Ok(json!({"offset": state.offset, "length": state.length}))
+        }
+        Command::UploadCancel { id } => done(client.terminate_upload(&upload_id(&id)?).await),
+        Command::Add {
+            files,
+            tags,
+            collections,
+            time_zone,
+        } => {
+            for file in files {
+                let id = send_file(client, &file, None).await?;
+                let answer = client
+                    .commit(CommitRequest {
+                        uploads: vec![id.to_string()],
+                        tags: tags.iter().cloned().map(tag_choice).collect(),
+                        collections: collections.iter().copied().map(CollectionId).collect(),
+                        time_zone: time_zone.clone(),
+                    })
+                    .await?;
+                // Each answer as it comes, so a later failure leaves these shown.
+                print_output(&value(&answer)?);
+            }
+            Ok(Value::Null)
+        }
         Command::Collections {
             parent,
             offset,
@@ -817,6 +892,46 @@ fn events(core: &Core, client: ApiClient) -> Result<Value, String> {
     }
 }
 
+fn upload_id(text: &str) -> Result<UploadId, Failure> {
+    UploadId::parse(text).ok_or_else(|| Failure::Usage(format!("{text:?} is not an upload ID")))
+}
+
+/// Makes the upload of `file` unless `resume` names one, and sends it, writing the
+/// progress to stderr.
+async fn send_file(
+    client: &ApiClient,
+    file: &std::path::Path,
+    resume: Option<String>,
+) -> Result<UploadId, Failure> {
+    let source = FileSource::open(file)
+        .map_err(|error| Failure::Usage(format!("cannot read {}: {error}", file.display())))?;
+    let uploader = Uploader::new(client.clone());
+    let id = match resume {
+        Some(text) => upload_id(&text)?,
+        None => {
+            let metadata = UploadMetadata {
+                filename: source.file_name(),
+                filetype: None,
+            };
+            let id = uploader.create(&source, &metadata).await?;
+            // So that `--resume` has it if the send fails.
+            eprintln!("{}: upload {id}", file.display());
+            id
+        }
+    };
+    uploader
+        .send(&id, &source, &|progress| {
+            eprintln!(
+                "{}: {} of {} bytes",
+                file.display(),
+                progress.sent,
+                progress.length
+            )
+        })
+        .await?;
+    Ok(id)
+}
+
 /// What a download wrote.
 #[derive(Debug, PartialEq, Eq)]
 struct Downloaded {
@@ -926,14 +1041,20 @@ fn done(result: Result<(), ClientError>) -> Result<Value, Failure> {
     Ok(json!({"done": true}))
 }
 
+fn print_output(output: &Value) {
+    println!(
+        "{}",
+        serde_json::to_string_pretty(output).expect("a value prints")
+    );
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match execute(cli) {
         Ok(output) => {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&output).expect("a value prints")
-            );
+            if !output.is_null() {
+                print_output(&output);
+            }
             ExitCode::SUCCESS
         }
         Err(message) => {
@@ -990,6 +1111,7 @@ fn failure_message(failure: Failure) -> String {
     match failure {
         Failure::Usage(message) => message,
         Failure::Client(error) => error.to_string(),
+        Failure::Upload(error) => error.to_string(),
     }
 }
 
@@ -1039,6 +1161,81 @@ mod tests {
             _ => panic!("not a commit"),
         }
         assert!(Cli::try_parse_from(["hoard-dev", "commit"]).is_err());
+    }
+
+    #[test]
+    fn the_upload_commands_parse() {
+        let parse = |args: &[&str]| {
+            let mut all = vec!["hoard-dev"];
+            all.extend(args);
+            Cli::try_parse_from(all)
+        };
+        assert!(matches!(
+            parse(&["upload-options"]).unwrap().command,
+            Command::UploadOptions
+        ));
+        match parse(&["upload", "a.jpg", "--resume", "ab12"])
+            .unwrap()
+            .command
+        {
+            Command::Upload { file, resume } => {
+                assert_eq!(
+                    (file, resume),
+                    (PathBuf::from("a.jpg"), Some("ab12".into()))
+                )
+            }
+            _ => panic!("not an upload"),
+        }
+        match parse(&["upload", "a.jpg"]).unwrap().command {
+            Command::Upload { resume, .. } => assert_eq!(resume, None),
+            _ => panic!("not an upload"),
+        }
+        assert!(parse(&["upload"]).is_err());
+        match parse(&["upload-state", "ab12"]).unwrap().command {
+            Command::UploadState { id } => assert_eq!(id, "ab12"),
+            _ => panic!("not an upload-state"),
+        }
+        assert!(parse(&["upload-state"]).is_err());
+        match parse(&["upload-cancel", "ab12"]).unwrap().command {
+            Command::UploadCancel { id } => assert_eq!(id, "ab12"),
+            _ => panic!("not an upload-cancel"),
+        }
+        assert!(parse(&["upload-cancel"]).is_err());
+    }
+
+    #[test]
+    fn add_takes_files_tags_collections_and_a_time_zone() {
+        let cli = Cli::try_parse_from([
+            "hoard-dev",
+            "add",
+            "a.jpg",
+            "b.jpg",
+            "--tag",
+            "Cats",
+            "--collection",
+            "3",
+            "--time-zone",
+            "Europe/Berlin",
+        ])
+        .unwrap();
+        match cli.command {
+            Command::Add {
+                files,
+                tags,
+                collections,
+                time_zone,
+            } => assert_eq!(
+                (files, tags, collections, time_zone),
+                (
+                    vec![PathBuf::from("a.jpg"), PathBuf::from("b.jpg")],
+                    vec!["Cats".into()],
+                    vec![3],
+                    Some("Europe/Berlin".into())
+                )
+            ),
+            _ => panic!("not an add"),
+        }
+        assert!(Cli::try_parse_from(["hoard-dev", "add"]).is_err());
     }
 
     #[test]

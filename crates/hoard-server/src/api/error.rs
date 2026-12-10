@@ -1,7 +1,7 @@
 //! The one error shape, and the one place an error code gets its status.
 
 use axum::Json;
-use axum::http::StatusCode;
+use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use hoard_api::{ApiError, ErrorCode, QueryMistake};
 
@@ -12,6 +12,8 @@ pub struct ApiFailure {
     code: ErrorCode,
     message: String,
     mistakes: Vec<QueryMistake>,
+    /// Headers the response carries besides those its status brings.
+    headers: Vec<(HeaderName, HeaderValue)>,
 }
 
 impl ApiFailure {
@@ -28,7 +30,14 @@ impl ApiFailure {
             code,
             message: message.into(),
             mistakes: Vec::new(),
+            headers: Vec::new(),
         }
+    }
+
+    /// The response also carries this header.
+    pub fn with_header(mut self, name: HeaderName, value: HeaderValue) -> ApiFailure {
+        self.headers.push((name, value));
+        self
     }
 
     /// `invalid_query`, carrying the query's mistakes in order of position.
@@ -37,6 +46,7 @@ impl ApiFailure {
             code: ErrorCode::InvalidQuery,
             message: "the query has mistakes".into(),
             mistakes,
+            headers: Vec::new(),
         }
     }
 
@@ -61,6 +71,7 @@ impl ApiFailure {
             ErrorCode::UploadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             ErrorCode::UnsupportedMediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
             ErrorCode::UnsupportedVersion => StatusCode::PRECONDITION_FAILED,
+            ErrorCode::RangeNotSatisfiable => StatusCode::RANGE_NOT_SATISFIABLE,
             ErrorCode::Internal | ErrorCode::Unknown => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -101,6 +112,7 @@ impl IntoResponse for ApiFailure {
             mistakes: self.mistakes,
         };
         let mut response = (status, Json(body)).into_response();
+        response.headers_mut().extend(self.headers);
         if status == StatusCode::UNAUTHORIZED {
             // RFC 9110: a 401 names the scheme it takes.
             response.headers_mut().insert(
@@ -160,6 +172,10 @@ mod tests {
             (
                 ErrorCode::UnsupportedVersion,
                 StatusCode::PRECONDITION_FAILED,
+            ),
+            (
+                ErrorCode::RangeNotSatisfiable,
+                StatusCode::RANGE_NOT_SATISFIABLE,
             ),
         ] {
             assert_eq!(ApiFailure::new(code, "").into_response().status(), status);

@@ -191,7 +191,9 @@ Two switches, both must be on:
 
 `Principal::sees_sensitive` is both together, and `GET /api/me` reports it. The filter
 is applied by the server to every response, including media bytes and thumbnails; the
-slices that serve items (`item-model`, `items-api`, `derivatives`) apply it.
+slices that serve items (`item-model`, `items-api`, `derivatives`, `media-serving`) apply
+it: a sensitive item's files and thumbnails are `not_found` for a request that does not
+see sensitive items, as is a trashed item's for one without `triage`.
 
 ## The API
 
@@ -223,6 +225,8 @@ epoch ([server.md](server.md#http-api)).
 | `HEAD /api/uploads/{id}` | `edit_items` | The upload's `Upload-Offset`, `Upload-Length`, `Upload-Metadata`, `Upload-Expires`. Another user's is `not_found`; `upload_expired` |
 | `PATCH /api/uploads/{id}` | `edit_items` | Appends the body at `Upload-Offset`; 204. `offset_mismatch`, `unsupported_media_type`, `upload_expired` |
 | `DELETE /api/uploads/{id}` | `edit_items` | tus termination: removes the upload and its bytes; 204 |
+| `GET /api/items/{id}/files/{blob}` | `view` | One of the item's files, byte for byte, with single-range requests; `HEAD` too ([server.md](server.md#media)) |
+| `GET /api/items/{id}/files/{blob}/thumbnails/{size}` | `view` | The thumbnail made from the file, `image/avif`, `size` 256 or 512; `not_found` until made |
 | `POST /api/items` | `edit_items` | Commits finished uploads of the caller's, with tags and collections, into an item in the Inbox (201 `added`), or onto the item that holds the file already (200 `existing`, `restored`, or `hidden` naming none) ([server.md](server.md#the-commit)). A tag name no tag has needs `create_tags_and_collections` as well. `upload_expired`, `upload_incomplete` |
 
 `read` and `use` take no credential, since the new device has none; nor does `OPTIONS

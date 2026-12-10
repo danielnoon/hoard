@@ -137,8 +137,11 @@ part.
 
 ## State
 
-Approved by the owner, 2026-12-09. Nothing built yet.
+Approved by the owner, 2026-12-09. Built in full: steps 1 to 9. The acceptance checks
+pass in `tests/media.rs`, the grid's unit tests and `items::tests`; `cargo xtask openapi`
+was run; server.md and auth.md are updated. The last `cargo xtask check` is the
+implementer's report to the orchestrator.
 
 ## Next step
 
-Step 1 of the plan: `file` on `GridItem` and `ErrorCode::RangeNotSatisfiable` in `hoard-api`.
+The orchestrator's: check and review the diff, tick the roadmap, close the slice.

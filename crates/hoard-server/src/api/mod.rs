@@ -14,6 +14,7 @@ mod events;
 pub mod extract;
 mod fields;
 mod items;
+mod media;
 mod search;
 mod server_info;
 mod sharing;
@@ -105,6 +106,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(items::get, items::change))
         .routes(routes!(items::change_tags))
         .routes(routes!(items::change_fields))
+        .routes(routes!(media::file))
+        .routes(routes!(media::thumbnail))
         .routes(routes!(fields::list, fields::define))
         .routes(routes!(fields::change, fields::remove))
         .routes(routes!(tags::list, tags::make))

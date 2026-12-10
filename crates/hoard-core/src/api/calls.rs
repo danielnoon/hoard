@@ -76,6 +76,8 @@ pub const NOT_HERE: &[(&str, &str)] = &[
     ("terminate_upload", "core-uploads"),
     ("upload_state", "core-uploads"),
     ("upload_bytes", "core-uploads"),
+    ("item_file", "serving-and-purge"),
+    ("item_thumbnail", "serving-and-purge"),
 ];
 
 /// A place whose items a grid shows.

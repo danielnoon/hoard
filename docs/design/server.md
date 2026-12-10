@@ -167,7 +167,7 @@ store; it needs the library's lock and no database.
   `start` up to, not including, `end` as an `AsyncRead` that knows its `len()`; the empty
   range at any point up to the end is fine, and a range that ends after the blob or
   starts after it ends is `Error::RangeNotSatisfiable`. The caller turns HTTP's
-  suffix and open-ended ranges into these (`media-serving`). The store does not hash
+  suffix and open-ended ranges into these ([Media](#media)). The store does not hash
   again on reading.
 - **Removing.** `BlobStore::remove(id)` deletes the file and says whether it was there.
   A reader that had the blob open reads it to the end. The store never removes
@@ -359,7 +359,7 @@ it); priorities and a cap across kinds (issue #42).
   - *The store.* `Thumbnails::open(library)` makes `derivatives/` as above, after the
     blob store; `Server::open` holds it and `AppState` and the jobs' `Context` carry it.
     `path(&BlobId, Size)` is the file when it exists, `None` otherwise (what
-    `media-serving` reads); `write` stages the bytes in `derivatives/tmp/` and renames
+    [`api::media`](#media) reads); `write` stages the bytes in `derivatives/tmp/` and renames
     them into place, with no fsync. There is no table: a file that exists is a thumbnail
     made, and duplicate items share it.
   - *The job* reads the first page's default version. An item gone, or with no page, is
@@ -589,13 +589,16 @@ Built by `items-api`, its sorts by `sorting`. `GET /api/places/all/items`,
 The answer is `total`, `offset`, `sort` (the sort in force, its key as the library
 spells it: a built-in key in lowercase, a custom field's as defined), `default_sort`
 (the place's), `until` and `items`, each with its ID, kind, title, the file name and
-duration of its first page's default version, its page count and `sort_value`: the
+duration of its first page's default version, `file` (that version's blob as `b3:` and
+64 hex digits, the one its thumbnail is made from; null for an item with no page), its
+page count and `sort_value`: the
 item's value for the sort's key as a `FieldValue` (a string, a number, an integer or a
 boolean; a date in milliseconds, a choice's or a user's name, a kind's name), the
 item's position in `collection`, and null when it has no value and in random. A client
 learns the sortable fields from `GET /api/fields` and the built-in keys, so a grid
-answers no list of sorts. A thumbnail's address joins them with `media-serving`, an
-addition.
+answers no list of sorts. A thumbnail's address is made of the item's ID and `file`
+([Media](#media)). Every grid and search answer builds its items in
+`items::grid::grid_items`, which reads `file` with the kind, file name and duration.
 
 - **The places.** All holds every item not in the Trash, the Inbox's included; the Inbox
   every untrashed item in it; the Trash every trashed item; a tag's place
@@ -978,6 +981,7 @@ Every response whose status is not a success has a JSON body of one shape,
 | `upload_too_large` | 413 | The upload's length is more than the free space on the library's disk |
 | `unsupported_media_type` | 415 | A PATCH's `Content-Type` is not `application/offset+octet-stream` |
 | `unsupported_version` | 412 | A request to the upload routes does not carry `Tus-Resumable: 1.0.0`; the response has `Tus-Version` |
+| `range_not_satisfiable` | 416 | A file's `Range` starts at or past its end, is a suffix of 0, or asks any range of an empty file; the response has `Content-Range: bytes */size` ([Media](#media)). `ApiFailure::with_header` attaches it |
 
 Requests no route takes get this shape too. What does not, yet:
 
@@ -1005,18 +1009,46 @@ the sensitive filter. Details in [auth.md](auth.md#the-boundary).
 
 ### Media
 
-Originals and derivatives are served with range requests. Clients' image and video
-libraries fetch them directly with the device token; these bytes do not pass through the
-core.
+Built by `media-serving`. Originals and derivatives are served with range requests.
+Clients' image and video libraries fetch them directly with the device token; these
+bytes do not pass through the core.
 
-- A file is addressed by its item and its blob: `GET /api/items/{id}/files/{blob}` for
-  a version of one of the item's pages or one of its attachments, and
-  `GET /api/items/{id}/files/{blob}/thumbnails/{size}` for a thumbnail made from it.
-  Both are checked as `GET /api/items/{id}` is: `view`, the sensitive filter, and a
-  trashed item only for `triage`. The bytes at an address never change, so clients may
-  cache them for good (owner's choice, 2026-12-09, over addressing by the item alone,
-  whose bytes change when a page's default version does, and by the blob alone, which
-  needs a check across every item that refers to it).
+- A file is addressed by its item and its blob: `GET /api/items/{id}/files/{blob}`
+  (`item_file`) for a blob that backs a version of one of the item's pages or one of its
+  attachments, and `GET /api/items/{id}/files/{blob}/thumbnails/{size}`
+  (`item_thumbnail`) for a thumbnail made from it, `size` 256 or 512 (another is
+  `invalid_request`). Both are checked as `GET /api/items/{id}` is: `view`, the sensitive
+  filter, and a trashed item only for `triage`. An item that does not exist, one the
+  caller may not have, and a blob the item does not refer to (one another item refers
+  to included) are all 404 `not_found`; a blob ID that does not parse is
+  `invalid_request`. The bytes at an address never change, so clients may cache them for
+  good (owner's choice, 2026-12-09, over addressing by the item alone, whose bytes change
+  when a page's default version does, and by the blob alone, which needs a check across
+  every item that refers to it). `items::file` does the lookup in one query.
+- A file answers its bytes with `Content-Type` the media type of the first version that
+  names the blob, else of the first attachment that does, or `application/octet-stream`;
+  a thumbnail answers `image/avif`. Both carry `Content-Length`, `Accept-Ranges: bytes`,
+  `ETag: "<blob>"` (`"<blob>-<size>"` for a thumbnail), `Cache-Control: private,
+  max-age=31536000, immutable`, `X-Content-Type-Options: nosniff` and
+  `Content-Security-Policy: sandbox`, so that a browser that opens a file does not run
+  it. `HEAD` answers a `GET`'s status and headers with no body: axum answers it from the
+  `get` route, and the boundary applies the `GET` operation's requirement.
+- **Ranges** (`api::media::byte_range`, RFC 9110). One range answers 206 with exactly
+  those bytes and `Content-Range: bytes a-b/size`: `bytes=a-b`, `bytes=a-` and
+  `bytes=-n`, with whitespace tolerated around the unit, `=`, `-` and the numbers. An
+  end past the last byte is clamped to it, and a suffix longer than the file is the whole
+  file as 206. A start at or past the end, a suffix of 0, and any range of an empty file
+  are 416 `range_not_satisfiable` with `Content-Range: bytes */size`. A `Range` that
+  does not parse (an end before the start, a number that overflows `u64`), names another
+  unit or holds several ranges is ignored and answered 200 with the whole file. Several
+  ranges are not served as `multipart/byteranges`, which RFC 9110 allows.
+- The body streams the file in chunks of 64 KiB (`futures_util::stream::unfold` into
+  `Body::from_stream`), never holding the file in memory. A blob the database refers to
+  but the store cannot read is `internal`, logged; a thumbnail whose file has gone since
+  the check is `not_found`.
+- `If-None-Match`, `If-Range` and `If-Modified-Since` are not read: the URLs are
+  content-addressed, so a cached copy is never stale. Nor is a download name sent
+  (`Content-Disposition`): the client knows the file name from the item.
 - A grid item names the blob its thumbnail is made from, as `file` ([Grids](#grids)).
 - A thumbnail that has not been made, or never will be (an audio file without cover
   art), answers 404 `not_found`; the grid does not say whether one exists, and
@@ -1369,6 +1401,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::local_endpoint` | The local socket, the [seam](#listening) |
 | `hoard_server::network` | The network listener, its [seam](#listening): `Sharing`, which opens and closes it, `OpenError`, `DEFAULT_PORT`, and the addresses it reports |
 | `hoard_server::api` | The routes: one module per resource, each handler beside its OpenAPI annotation, all registered in `api::routes()`; `AppState`, what handlers share, holding the database, the blob store, the thumbnails, the uploads, the network listener's `Sharing`, the library's name and the event hub, with `write_and_publish` for a write whose change is announced; `ApiFailure`, the error a handler returns |
+| `hoard_server::api::media` | `GET /api/items/{id}/files/{blob}` and `.../thumbnails/{size}`: the range rules (`byte_range`) and the one response builder for 200 and 206 ([Media](#media)) |
 | `hoard_server::api::sharing` | `GET` and `PUT /api/sharing` |
 | `hoard_server::uploads` | The [upload](#uploads) store: `Uploads` (the files in `uploads/`, `claim`, `append`, `sweep`; `AppState` holds one), `UploadId`, and `uploads::rows`, the queries on the `uploads` table |
 | `hoard_server::api::uploads`, `api::tus` | The upload endpoints and the layer that puts `Tus-Resumable` on their responses; the protocol's header parsing, base64 and date |
@@ -1376,7 +1409,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::api::boundary` | The middleware every operation passes (not the 404 and 405 fallbacks): makes the principal, checks the operation's declared capability ([auth.md](auth.md#the-boundary)) |
 | `hoard_server::api::extract` | `Body`, `Params` and `Query`, which a handler takes in place of axum's `Json`, `Path` and `Query` so that what does not parse is `invalid_request` |
 | `hoard_server::auth` | Roles and their capabilities, `Peer`, `Principal`, `Token`, `Code` |
-| `hoard_server::items` | Items in the database: `create`, `find` and `state` (through the sensitive filter, taking an `Actor`), the state operations `set_inbox`, `set_sensitive`, `trash` and `restore`, `State::places` (which places an item is in), and their `items::Error`. `items::grid` has the [grids](#grids): `Place`, `GridRequest` and `grid`. `api::items` has the handlers of both |
+| `hoard_server::items` | Items in the database: `create`, `find` and `state` (through the sensitive filter, taking an `Actor`), the state operations `set_inbox`, `set_sensitive`, `trash` and `restore`, `State::places` (which places an item is in), `file` (whether an item refers to a blob, for serving it; `ItemFile`), and their `items::Error`. `items::grid` has the [grids](#grids): `Place`, `GridRequest` and `grid`. `api::items` has the handlers of both |
 | `hoard_server::names` | How a tag's or collection's name is checked (`valid_name`) and compared (`fold`), and `names::Invalid` |
 | `hoard_server::tags` | Tags in the database: `create`, `find`, `children`, `change` and `delete` of the tree, `change_item` and `of_item` for an item's tags, `suggestions` for completing a typed word, `resolve` for names, `subtree` and `carries_sql` for matching, and their `tags::Error`. `api::tags` has the handlers; `PATCH /api/items/{id}/tags` is in `api::items` |
 | `hoard_server::fields` | Custom fields in the database: `define`, `find`, `list`, `by_key`, `change` and `delete` of the definitions, `change_item` (the one edit of an item's fields, built-in ones included) and `of_item` for an item's custom values, `valid_key`, and their `fields::Error`. `api::fields` has the handlers; `PATCH /api/items/{id}/fields` is in `api::items` |

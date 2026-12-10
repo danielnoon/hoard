@@ -211,10 +211,30 @@ the shared notes folder.
 
 ## State
 
-Approved by the owner, 2026-12-10. Steps 1 to 9 built and committed; Broadway checks
-run (close with Run on and off, relaunch, `--background`, Preferences, copy toast);
-`cargo xtask check` last.
+Approved by the owner, 2026-12-10. Steps 1 to 9 built and committed (4e34faf, 65659ba).
+
+finish-slice, by the orchestrator, 2026-12-10:
+
+1. Acceptance checks, observed under Broadway :12 in a private session bus (whose
+   portal has no Background interface, so "no portal"): Ctrl+W with Run on left
+   `hoard-gnome` and `hoard-server` running; a second launch reused the instance and
+   showed the window; Ctrl+Q stopped both; Run off (switched in Preferences by
+   keyboard, stored as `run-in-background=false`), Ctrl+W stopped both; `--background`
+   started the library with no window (socket present), a second `--background` exited
+   0 with nothing changed, a plain launch showed the window; Preferences from the main
+   menu as designed; the menu shows Preferences Ctrl+, and Keyboard Shortcuts lists it.
+   For "Not verified": the window's close button by pointer (Broadway clicks did not
+   land at the pane's scale; it is the same close-request handler as Ctrl+W); Ctrl+,
+   by keypress (Broadway delivers neither Ctrl+, nor the existing Ctrl+?); the refused
+   note, Starting and Stopped rows beyond unit tests; everything in check 7.
+2. `cargo xtask check`: first run failed on hoard-core
+   `events::tests::the_stream_resumes_after_the_body_ends_and_after_it_is_lost`
+   (flaky, issue #138; no core change here); rerun under way.
+3. Scope: every changed file is one the plan names.
+4. Docs: gnome.md matches the code; dependencies.md and gnome-screens.md were written
+   with the plan.
+5. Review: dispatched on Opus.
 
 ## Next step
 
-Run `cargo xtask check` and report to the orchestrator.
+Sort the review's findings (fix, file or drop), then close the slice.

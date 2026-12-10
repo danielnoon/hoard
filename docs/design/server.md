@@ -212,7 +212,8 @@ temporary copy here and the callers would not change.
   an ingest has just found "already stored" and is about to reference must not be
   removed under it. The store's [gate](#blob-store) keeps the two apart (owner's choice,
   2026-12-09, over having the commit's write check that each file is still there, which
-  would lose that upload): a [commit](#the-commit) holds a `Pin` from before its first
+  would lose that upload; [decision
+  0049](../decisions/0049-the-trash-is-emptied-by-a-job-behind-a-gate.md)): a [commit](#the-commit) holds a `Pin` from before its first
   adopt until its write has returned, and whatever removes blobs holds a `Removal` while
   it decides which to remove, deletes their rows and removes their files, one batch (or
   one folder) at a time. Code that stores bytes for a row it is about to write does the
@@ -996,7 +997,9 @@ a `GridRange` of its matches:
 
 ### Trash
 
-Built by `trash-purge`, in `api::trash`. The Trash's grid is under [Grids](#grids).
+Built by `trash-purge`, in `api::trash` ([decision
+0049](../decisions/0049-the-trash-is-emptied-by-a-job-behind-a-gate.md)). The Trash's grid
+is under [Grids](#grids).
 
 `POST /api/trash/empty` (`empty_trash`, operation `empty_trash`) takes no body and, in one
 write, enqueues a [`purge`](#jobs) job for the items trashed up to that moment, with the

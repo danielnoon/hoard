@@ -162,6 +162,18 @@ start is shown queued after `Server::open` (a running `TestServer` waits until i
 finished, so its job events do not reach the tests); `TestServer::add_item` pins the store;
 `tests/events.rs`'s reset test reads sequence numbers relative to its first notice.
 
+finish-slice, by the orchestrator:
+1. Acceptance checks: each read against its named test; shown by step 2's run. Not
+   verified: the 24-hour tick; times at scale; the gate test shows the job started, not
+   that it waited at the gate.
+2. Check command: passed on the orchestrator's run (tests/purge.rs 6, purge and reconcile
+   unit tests).
+3. Scope: every changed file is the plan's or a departure the implementer reported
+   (TestServer waits for the start's reconcile; `add_item` pins; `Context::for_test`;
+   each batch in a task of its own; tests/events.rs sequence numbers).
+4. Documentation: server.md, auth.md, data-model.md match; decision record 0049 written.
+5. Review: running on Fable.
+
 ## Next step
 
 The orchestrator's: review, then the track's remaining work (the core's call for

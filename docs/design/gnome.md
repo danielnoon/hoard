@@ -45,6 +45,13 @@ The user never manages the server.
   activates the app's `quit` action, so the app must export one; it stops the server
   cleanly and exits. Without that action the Shell falls back to killing the instance.
 - Reopening the app reattaches to the running instance.
+- The library is `hoard/library` in the app's own data directory (GLib's user data
+  directory; inside the Flatpak `~/.var/app/dev.beaw.Hoard/data/hoard/library`), which
+  needs no filesystem permission and is removed with the app's data (owner's choice,
+  2026-12-09).
+- When the server cannot start, its exit status names the reason the app puts into words
+  ([server.md](server.md), owner's choice, 2026-12-09).
+- The server is started with a parent-death signal, so it stops if the app dies.
 - An optional setting starts the app windowless at login. It needs Run in Background:
   turning Run in Background off turns it off too, and the app asks the portal again
   with `autostart` off so that no entry is left behind.

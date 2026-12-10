@@ -62,6 +62,7 @@ before it is added.
 | Images | glycin | 4.0.5 | Sandboxed; handles GIF, APNG, WebP, AVIF, HEIF, JXL; MPL/LGPL used as a library |
 | Playback | gstreamer-rs, gst-plugin-gtk4 | 0.25.4, 0.15.2 | Custom HTTP headers, seeking, hardware decoding |
 | Background portal | ashpd | 0.14.3 | Request background running and autostart |
+| The server's death signal | rustix (`process`) | 1.1.6 | Owner's choice, 2026-12-09, in `gnome-bundled-server`, over libc and over none: sets `PR_SET_PDEATHSIG` in the child so a crashed app leaves no server holding the library's lock. Already in `Cargo.lock` through `hoard-server`. Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT; released 2026-10-27 |
 
 ## Android
 

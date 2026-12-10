@@ -140,6 +140,10 @@ background running is off
   without it turns the setting off.
 - While background running is refused, starting at login cannot work: the portal
   refuses autostart too.
+- With no portal to answer (outside the Flatpak, a desktop without one, or a request
+  that fails), background running counts as allowed, so Run in Background alone decides
+  what closing the window does, and Start at Login is unavailable: only the portal
+  writes the autostart entry (owner's choice, 2026-12-10, with `gnome-background`).
 - The portal checks windowless instances 5 and 10 seconds after any change and kills
   any whose permission is off, with SIGKILL. Asking at close covers the usual case; if
   the user turns the permission off while the app is already windowless, the server is

@@ -898,7 +898,9 @@ one page, without search.
 **Library**
 
 - **Status** (3), a row in the `property` style: "Starting", "Running", or "Stopped"
-  with a "Start Again" button ([add-more](mockups/gnome/add-more.png) (3)).
+  with a "Start Again" button ([add-more](mockups/gnome/add-more.png) (3)). A library
+  that could not start is "Stopped" too, with Start Again doing what Try Again does
+  (owner's choice, 2026-12-10, with `gnome-background`).
 - **Location** (4): where the library is kept, with a flat `edit-copy-symbolic`
   button, tooltip "Copy", toast "Location copied to clipboard". It cannot be changed
   here.

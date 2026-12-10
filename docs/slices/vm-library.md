@@ -22,9 +22,9 @@ stream per library that every grid of it shares.
 
 ## Acceptance checks
 
-- [ ] `cargo xtask check` passes, the Android step included (the new exports compile
+- [x] `cargo xtask check` passes, the Android step included (the new exports compile
   into the Kotlin bindings).
-- [ ] Core, against a real `hoard-server` (`tests/grid.rs`, through `tests/support`):
+- [x] Core, against a real `hoard-server` (`tests/grid.rs`, through `tests/support`):
   - a grid of All in a library of three items is `Ready` with `item_count` 3 and
     `children_count` 0, and after `show(0, 3)` its `tiles(0, 3)` are the three items
     newest added first, each with its id, kind, title (else file name), page count,
@@ -63,7 +63,7 @@ stream per library that every grid of it shares.
     `Empty { kind: Place }`;
   - two grids of one library open one `GET /api/events` between them, and the stream
     is closed once both grids are dropped.
-- [ ] Core, unit tests: the reaction to each `items_changed` (which places it can
+- [x] Core, unit tests: the reaction to each `items_changed` (which places it can
   touch; this device's; all named items loaded; otherwise) and to `reset`; the pages a
   `show` asks for and their order; dropping the page farthest from what is shown past
   the cache's bound; the order kept per place in `kept.json`, and a `kept.json` written
@@ -239,7 +239,11 @@ Android included.
 Finishing (orchestrator, 2026-12-10): step 3 (scope) done: every changed file is the
 plan's, `grid/data.rs` being its loader split out for unit tests and `Counting.urls` the
 test support the second acceptance check needs. Step 4 (docs) done: core.md matches the
-code. Steps 1 and 2 (the check) and step 5 (the review, on Opus) are running.
+code. Steps 1 and 2 done: `cargo xtask check` passed on its second run (the first failed only
+in `sharing.rs` `the_switch_and_the_code_follow_each_other`, issue #97, untouched here);
+`tests/grid.rs` twelve passed, and the unit tests of `grid::data`, `grid::records`,
+`kept` and `events::shared` passed, each acceptance check ticked from them. Step 5, the
+review on Opus, is running.
 
 ## Next step
 

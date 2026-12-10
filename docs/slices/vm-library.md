@@ -230,8 +230,12 @@ file), `tests/shell.rs` with `tests/support` (a real server, `Counting`).
 
 ## State
 
-Approved by the owner, 2026-12-10. Nothing built yet.
+Approved by the owner, 2026-12-10. Built and checked: the shared stream
+(`events::shared`), the grid module (`grid/records.rs`, `grid/data.rs` with the pure
+loader rules and their unit tests, `grid/mod.rs` with the model), `HoardCore::grid`, the
+kept orders, `tests/grid.rs` (twelve tests) and core.md. `cargo xtask check` passed,
+Android included.
 
 ## Next step
 
-Build step 1, the shared stream, test-first.
+The orchestrator checks and reviews the diff.

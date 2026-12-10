@@ -265,7 +265,11 @@ impl Data {
             let first = if self.shown.is_none() {
                 0
             } else {
-                pages_wanted(span, None, false).0.first().copied().unwrap_or(0)
+                pages_wanted(span, None, false)
+                    .0
+                    .first()
+                    .copied()
+                    .unwrap_or(0)
             };
             return (vec![first], vec![]);
         }
@@ -327,7 +331,11 @@ impl Data {
                 let until = list.until;
                 self.list_mut(kind).in_flight.insert(page);
                 room -= 1;
-                jobs.push(Job::Page { list: kind, page, until });
+                jobs.push(Job::Page {
+                    list: kind,
+                    page,
+                    until,
+                });
             }
         }
         jobs
@@ -383,7 +391,10 @@ impl Data {
     pub(super) fn store(&mut self, kind: ListKind, page: u32, tiles: Vec<Tile>) -> bool {
         let list = self.list_mut(kind);
         let loaded = Loaded { tiles, fresh: true };
-        let changed = list.pages.get(&page).is_none_or(|old| old.tiles != loaded.tiles);
+        let changed = list
+            .pages
+            .get(&page)
+            .is_none_or(|old| old.tiles != loaded.tiles);
         list.pages.insert(page, loaded);
         changed
     }

@@ -71,11 +71,7 @@ mod tests {
             std::future::pending().await
         }
 
-        async fn open(
-            &self,
-            _: HttpRequest,
-            _: StreamTimeouts,
-        ) -> Result<OpenResponse, HttpError> {
+        async fn open(&self, _: HttpRequest, _: StreamTimeouts) -> Result<OpenResponse, HttpError> {
             std::future::pending().await
         }
     }

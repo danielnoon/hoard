@@ -72,7 +72,8 @@ platform, and leaves rendering and navigation to each toolkit.
   ([interaction.md](interaction.md#what-each-screen-needs-from-the-core)):
   - the shell (the library's name, the user's capabilities, the Inbox's count, the
     top-level collections, the connection) and a grid (place, search and scope, order,
-    ranges loaded, whether it may have changed);
+    ranges loaded, whether it may have changed; built for places, `grid()`,
+    `hoard_core::grid`; search follows in `vm-search`);
   - the viewer and details (the current item of a grid, its files, tags and fields);
   - the upload list (built, `uploads()`);
   - the paired libraries and the active one, pairing, and sharing the bundled library.
@@ -149,7 +150,10 @@ platform, and leaves rendering and navigation to each toolkit.
   library id, an entry whose fields all default, so that a later slice adds one without a
   new version. The shell keeps there the place and scroll position last shown
   (`last_shown`: a `Place` and the position of the first tile shown; owner's choice,
-  2026-12-09, with `vm-shell`). It is read when the core is made and written whole at
+  2026-12-09, with `vm-shell`), and the grids the order of each place (`orders`: the
+  place as `all`, `inbox`, `trash`, `collections`, `tags`, `collection:<id>` or
+  `tag:<id>`, to the order as `hoard_api::Sort` writes it; written when an order is
+  set and read when a grid is made; a file with no `orders` still loads). It is read when the core is made and written whole at
   each change, to a temporary file renamed over the old one; a file that does not parse
   or is of another version is moved aside to `kept.json.damaged` and nothing is kept.
   Forgetting a library removes its entry; a failure to do so is not an error. Both
@@ -262,6 +266,70 @@ libraries, and the view-models that follow hang off it. The exported surface so 
   (GNOME as it closes, Android in `onStop`), not on every scroll. The collections' own
   changes made by another device, and a changed role, are not announced yet: the shell
   reads them again at the next (re)connection or `reset`.
+
+- `grid(place, utc_offset_minutes)` makes a `GridModel` (`hoard_core::grid`) of a
+  `Place` (the shell's) in the active library, `GridError::NoLibrary` with none or with
+  no token kept. A grid keeps that library's client and its device for its life and does
+  not follow a switch: the app makes a new one. It starts reading at once, and
+  `utc_offset_minutes` is sent with a smart collection's items. Its `state()` is a
+  `GridState`, small: `place`, `name` (a collection's or tag's, `None` elsewhere and
+  until read), `path` (`PathStep { id, name }`, from the top level, nearest last),
+  `collection_kind`, `children_count` and `item_count` (each `None` until known,
+  `Some(0)` at once where the place has none), `status`, `order` (in force: the
+  server's answer, else what was asked) and `default_order`, `sortable`, `own_order`,
+  `trashed_order`, `may_have_changed` and `tiles_version`. `GridStatus` is `Loading`,
+  `Ready`, `Empty { kind }` (`Library` for All, `Place` for any other) or `Failed {
+  reason, can_retry }`; the reason is `NoAnswer`, `Gone` (404), `NotAllowed` (403),
+  `DeviceRevoked` (401), `SavedQueryWrong` (`invalid_query` from a smart collection),
+  `Refused { status, detail }` or `Failed { detail }`, and only `NoAnswer` and `Failed`
+  may be retried. `Failed` is the read that learns the counts; a later range that fails
+  leaves its tiles `Waiting`, asked for again at the next `show` that covers them.
+  `sortable` is every built-in key in `BUILT_IN_KEYS`' order, each a `SortField { key,
+  name, kind }` (`name` only for a custom field, which the app names otherwise), then the
+  custom fields in the server's order; the fields are read when the grid is made and at
+  each reload, since a change of them is not announced (issue #80). `GridOrder` is
+  `Field { key, descending }`, `Random { seed }`, `Collection` and `Trashed { descending
+  }`, `hoard_api::Sort` in the core's own type; `own_order` is true in a regular
+  collection and `trashed_order` in the Trash, and `set_order` refuses the order a place
+  does not offer, or a field not in `sortable` (ignoring case), as
+  `GridError::OrderNotOffered`.
+  - **Tiles are one space, the children first, then the items.** `show(first, count)`
+    says which are on screen and `tiles(first, count)` reads them from what is loaded:
+    `Waiting`, `Child { child }` (`id`, `name`, `kind`, `item_count`) or `Item { item }`
+    (`id`, `kind`, `title` or else the file name, `duration_ms`, `page_count`, `thumbnail`
+    as the `HttpRequest`s of the 256 and 512 pixel thumbnails that `thumbnail_request`
+    builds, which the app's image loader sends, and `sort_value`), fewer than `count` past
+    the end, and all `Waiting` while the counts are not known. `tiles_version` rises
+    whenever a loaded tile changes, and the app then reads the tiles it shows again.
+  - **The loader.** At each generation (the grid made, `reload()`, `set_order`) it reads
+    the place (`collection(id)` or `tag(id)`, for name, path and kind; a smart collection
+    then has no children), the fields and the lists: children (`collections`, `tags`, by
+    pages of 100) where the place has them, and items (`grid`, `tag_items`,
+    `collection_items`, by pages of 100) in the order asked, or the place's default. A
+    list's first read learns its count and its snapshot (`until`), which every later page
+    of the generation sends: it is the page the first shown tile is in, else page 0 (the
+    children's and the items' first pages until the children's count places the items;
+    without a `show`, page 0 after the place and the fields). Then `show` reads the pages
+    the shown tiles are in, then the one either side, two reads in flight at most, none
+    asked for twice and a newer `show` replacing what was not started. An answer asked
+    in an earlier generation is dropped. A reload keeps the old tiles shown until the
+    list's first read answers, drops the old pages outside the shown ones then, and keeps
+    those until their new page replaces them; `set_order` clears the tiles. The cache
+    holds 40 pages of items, and past that drops the page farthest from the shown ones.
+  - **What may have changed.** The grid holds a `Subscription` to the library's shared
+    stream for its life. An `items_changed` that names `all` or a place this build does
+    not know touches All, a collection, a tag and the two top levels; one naming `inbox`
+    touches the Inbox and `trash` the Trash; any other is ignored. One made by the
+    grid's own device reloads at once, keeping what is shown in place. Another's, or the
+    server's own, whose items are all loaded in this generation, makes the pages holding
+    them be read again with the same snapshot, so they change in place and `tiles_version`
+    rises. Any other that touches the place, and `reset`, set `may_have_changed`, which
+    `reload()` clears; counts and tiles stay as they were until then. A collection's own
+    changes and the tag tree's are not announced (issues #75, #68), and the grid shows
+    them at its next reload.
+  - `watch(listener)` and `unwatch(id)` take a `GridListener` (`on_change(state:
+    GridState)`), with the notifier of the shell. Dropping the model stops its tasks and
+    its share of the stream.
 
 - `uploads()` is the `UploadQueue` (`hoard_core::upload_queue`): one for the core's life,
   kept in memory only, never resumed after the app quits. `add(paths, options)` takes
@@ -674,9 +742,10 @@ then the updates still held; if the stream ended meanwhile, it receives `Reset`,
 `Ended`, and then `None`. The
 developer client shows them: `hoard-dev events`.
 
-The grids of one library share one `EventStream`, started by the first grid that
-subscribes and dropped after the last, each grid holding a `Subscription` for its whole
-life, so a grid in the back stack still learns that it may have changed (owner's
+The grids of one library share one `EventStream` (`events::shared::Streams`, kept by
+library id and device id with the libraries' shared state and holding each stream
+weakly), started by the first grid that subscribes and dropped after the last, each grid
+holding a `Subscription` for its whole life, so a grid in the back stack still learns that it may have changed (owner's
 choice, 2026-12-10, with `vm-library`). The shell and sharing still hold a stream each
 (issue #98).
 

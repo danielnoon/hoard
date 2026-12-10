@@ -125,8 +125,13 @@ pub enum GridStatus {
     Loading,
     Ready,
     /// The place holds nothing.
-    Empty { kind: EmptyKind },
-    Failed { reason: GridFailure, can_retry: bool },
+    Empty {
+        kind: EmptyKind,
+    },
+    Failed {
+        reason: GridFailure,
+        can_retry: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -150,8 +155,13 @@ pub enum GridFailure {
     DeviceRevoked,
     /// A smart collection's saved query is invalid.
     SavedQueryWrong,
-    Refused { status: u16, detail: String },
-    Failed { detail: String },
+    Refused {
+        status: u16,
+        detail: String,
+    },
+    Failed {
+        detail: String,
+    },
 }
 
 impl GridFailure {
@@ -302,8 +312,12 @@ impl GridItem {
 pub enum Tile {
     /// Not loaded yet.
     Waiting,
-    Child { child: GridChild },
-    Item { item: GridItem },
+    Child {
+        child: GridChild,
+    },
+    Item {
+        item: GridItem,
+    },
 }
 
 /// What a grid shows of its place, apart from the tiles.
@@ -410,7 +424,10 @@ mod tests {
             GridOrder::Trashed { descending: true },
         ] {
             let sort = Sort::from(order.clone());
-            assert_eq!(GridOrder::from(sort.to_string().parse::<Sort>().unwrap()), order);
+            assert_eq!(
+                GridOrder::from(sort.to_string().parse::<Sort>().unwrap()),
+                order
+            );
         }
     }
 

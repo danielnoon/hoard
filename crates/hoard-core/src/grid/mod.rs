@@ -221,10 +221,9 @@ impl Inner {
                 };
                 items_answer(client.grid(place, grid_query(sort)).await?, client)
             }
-            (ListKind::Items, Place::Tag { id }) => items_answer(
-                client.tag_items(TagId(id), grid_query(sort)).await?,
-                client,
-            ),
+            (ListKind::Items, Place::Tag { id }) => {
+                items_answer(client.tag_items(TagId(id), grid_query(sort)).await?, client)
+            }
             (ListKind::Items, Place::Collection { id }) => items_answer(
                 client
                     .collection_items(

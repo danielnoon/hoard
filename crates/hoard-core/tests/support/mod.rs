@@ -219,6 +219,8 @@ pub struct Counting {
     inner: ReqwestHttpClient,
     pub open: Arc<std::sync::atomic::AtomicUsize>,
     pub requests: Arc<std::sync::Mutex<Vec<String>>>,
+    /// The same requests, each with its query string.
+    pub urls: Arc<std::sync::Mutex<Vec<String>>>,
 }
 
 impl Counting {
@@ -227,6 +229,7 @@ impl Counting {
             inner: ReqwestHttpClient::unix_socket(socket),
             open: Arc::default(),
             requests: Arc::default(),
+            urls: Arc::default(),
         }
     }
 }
@@ -250,6 +253,11 @@ impl HttpClient for Counting {
     ) -> Result<hoard_core::http::HttpResponse, hoard_core::http::HttpError> {
         let path = request.url.split('?').next().unwrap_or("");
         let path = path.find("/api").map_or(path, |at| &path[at..]);
+        let with_query = request.url.find("/api").map_or("", |at| &request.url[at..]);
+        self.urls.lock().unwrap().push(format!(
+            "{} {with_query}",
+            format!("{:?}", request.method).to_uppercase()
+        ));
         self.requests
             .lock()
             .unwrap()

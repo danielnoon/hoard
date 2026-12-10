@@ -14,6 +14,31 @@ pub fn core_version(version: &str) -> String {
     format!("hoard-core {version}")
 }
 
+/// Android first pairing screen, under the app's name, on a device with a camera
+pub fn first_pairing_body() -> &'static str {
+    "Pair this device with a library to browse it. Scan the code shown by a device that is already paired, or by an invite."
+}
+
+/// Android first pairing screen, under the app's name, on a device with no camera
+pub fn first_pairing_body_no_camera() -> &'static str {
+    "Pair this device with a library to browse it. Paste the link that came with an invite, or Copy link on a paired device."
+}
+
+/// Android first pairing screen, the filled button that opens the scanner
+pub fn scan_a_code() -> &'static str {
+    "Scan a Code"
+}
+
+/// Android first pairing screen, the text button under Scan a code that opens Pair with a link
+pub fn paste_a_link_instead() -> &'static str {
+    "Paste a Link Instead"
+}
+
+/// Android first pairing screen on a device with no camera, the filled button that opens Pair with a link
+pub fn pair_with_a_link() -> &'static str {
+    "Pair With a Link"
+}
+
 /// GNOME window, a status page's title while the bundled library takes more than a second to start
 pub fn library_starting() -> &'static str {
     "Starting the Library…"

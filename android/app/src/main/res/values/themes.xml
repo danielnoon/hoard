@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The window's theme before Compose draws, which Android's own splash screen takes
+         its background from: light here, dark in values-night (docs/design/android-screens.md,
+         "Opening the app"). Compose's colours are HoardTheme's. -->
+    <style name="Theme.Hoard" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

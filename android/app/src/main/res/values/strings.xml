@@ -5,6 +5,16 @@
     <string name="app_name">Hoard</string>
     <!-- Android start screen, under the title: the version the Rust core reports -->
     <string name="core_version">hoard-core %1$s</string>
+    <!-- Android first pairing screen, under the app's name, on a device with a camera -->
+    <string name="first_pairing_body">Pair this device with a library to browse it. Scan the code shown by a device that is already paired, or by an invite.</string>
+    <!-- Android first pairing screen, under the app's name, on a device with no camera -->
+    <string name="first_pairing_body_no_camera">Pair this device with a library to browse it. Paste the link that came with an invite, or Copy link on a paired device.</string>
+    <!-- Android first pairing screen, the filled button that opens the scanner -->
+    <string name="scan_a_code">Scan a code</string>
+    <!-- Android first pairing screen, the text button under Scan a code that opens Pair with a link -->
+    <string name="paste_a_link_instead">Paste a link instead</string>
+    <!-- Android first pairing screen on a device with no camera, the filled button that opens Pair with a link -->
+    <string name="pair_with_a_link">Pair with a link</string>
     <!-- GNOME window, a status page's title while the bundled library takes more than a second to start -->
     <string name="library_starting">Starting the library…</string>
     <!-- GNOME window, a status page's title when the bundled library could not start; its description is one of the reasons below -->

@@ -12,6 +12,31 @@ note = "Android start screen, under the title: the version the Rust core reports
 args = { version = "text" }
 text = "hoard-core {version}"
 
+# The first pairing screen (Android; docs/design/android-screens.md, The first screen).
+
+[first_pairing_body]
+note = "Android first pairing screen, under the app's name, on a device with a camera"
+text = "Pair this device with a library to browse it. Scan the code shown by a device that is already paired, or by an invite."
+
+[first_pairing_body_no_camera]
+note = "Android first pairing screen, under the app's name, on a device with no camera"
+text = "Pair this device with a library to browse it. Paste the link that came with an invite, or Copy link on a paired device."
+
+[scan_a_code]
+note = "Android first pairing screen, the filled button that opens the scanner"
+text = "Scan a code"
+label = true
+
+[paste_a_link_instead]
+note = "Android first pairing screen, the text button under Scan a code that opens Pair with a link"
+text = "Paste a link instead"
+label = true
+
+[pair_with_a_link]
+note = "Android first pairing screen on a device with no camera, the filled button that opens Pair with a link"
+text = "Pair with a link"
+label = true
+
 # Starting the bundled library (GNOME; docs/design/gnome-screens.md, Starting).
 
 [library_starting]

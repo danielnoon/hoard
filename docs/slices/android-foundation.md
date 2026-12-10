@@ -231,9 +231,15 @@ say so in the report.
 
 - A.1–A.4 done: `label`, `dialog`, `gnome`, `android` in `catalog.rs`, `title_case` in
   `capitals.rs`, the catalog rewritten in sentence case with its GNOME labels marked;
-  `strings.rs` unchanged against `main`. strings.md's example override corrected
-  (`gnome = "Set Up"` is what the rule derives, so it would be refused).
+  `strings.rs` unchanged against `main` (commit bed8a05). strings.md's example override
+  corrected (`gnome = "Set Up"` is what the rule derives, so it would be refused).
+- A.5–E done: the first screen's keys, the build, the app (token store, application,
+  Flows, theme, placeholder icon, network config, navigation, the first screen), the
+  host and device tests, android.md and core.md. On the emulator (`emulator-5554`):
+  `connectedHttpTestingAndroidTest` passed (37 contract cases, 2 `KeystoreCipherTest`);
+  a fresh debug install opens on the first screen, light, dark and in a 762 dp window;
+  back leaves the app; the merged manifest names the application class and the config.
 
 ## Next step
 
-A.5: the first screen's keys, then B.
+Run `cargo xtask check` to green and report to the orchestrator.

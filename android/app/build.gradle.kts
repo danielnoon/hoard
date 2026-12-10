@@ -6,6 +6,7 @@ import org.gradle.process.ExecOperations
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.plugin.serialization")
 }
 
 // -Pabis=arm64-v8a,x86_64 adds the emulator's ABI. Which ABIs ship is open
@@ -55,6 +56,10 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.activity:activity-compose:1.13.0")
+    // Navigation 3; its back stack is saved through @Serializable keys.
+    implementation("androidx.navigation3:navigation3-runtime:1.2.2")
+    implementation("androidx.navigation3:navigation3-ui:1.2.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-core:1.13.0")
     // The generated bindings call the Rust library through JNA. The AAR carries
     // libjnidispatch.so for Android.
     implementation("net.java.dev.jna:jna:5.19.1@aar")

@@ -2,10 +2,11 @@
 
 Kotlin and Jetpack Compose over the UniFFI bindings to `hoard-core`. The Gradle project
 is `android/`: application ID `dev.beaw.Hoard`, Kotlin package `dev.beaw.hoard`, and the
-generated bindings in `dev.beaw.hoard.core`. So far the app is one Compose screen that
-shows the version `hoard-core` reports, which proves the build path end to end. Its text
-comes from `res/values/strings.xml`, generated from the strings catalog
-([strings.md](strings.md)) and never edited by hand.
+generated bindings in `dev.beaw.hoard.core`. The app makes the core, holds its screens
+on a Navigation 3 back stack and opens on the first pairing screen while no library is
+paired ([The app's structure](#the-apps-structure)). Its text comes from
+`res/values/strings.xml`, generated from the strings catalog ([strings.md](strings.md))
+and never edited by hand.
 
 The screens M2 builds are designed in [android-screens.md](android-screens.md). This
 file is the platform under them.
@@ -30,7 +31,8 @@ file is the platform under them.
 [tooling.md](tooling.md#android-toolchain). Two Gradle tasks, written in
 `android/app/build.gradle.kts`, build the core into the app. No third-party Gradle plugin
 sits between the build and the Rust toolchain; the only plugins applied are the Android
-application plugin and the Compose compiler plugin. Versions are in
+application plugin, the Compose compiler plugin and the Kotlin serialization plugin, for
+[the back stack's keys](#platform-pieces). Versions are in
 [dependencies.md](dependencies.md) (its Android and Tooling tables).
 
 1. **`cargoNdk<Variant>`** runs, in the repository root,
@@ -134,6 +136,34 @@ KVM. With `-gpu swiftshader_indirect` the emulator crashed about 17 seconds in. 
 The owner chose on 2026-12-07 not to try another image; the Android 16 one
 (`android-36.1`, `ps16k`) is the next candidate.
 
+## The app's structure
+
+- **`HoardApplication`** (the manifest's `android:name`) holds the app's one
+  `OkHttpClient`, which the image loader and the player will share, and its one
+  `HoardCore`, made when first asked for: `OkHttpHttpClient` over that client,
+  `KeystoreSecretStore` in the no-backup directory, and `files/core` as the core's
+  store directory. A core that cannot be made fails as an uncaught exception.
+- **Flows** (`dev.beaw.hoard.flows`): `HoardCore.libraries()`, `ShellModel.states()`
+  and `UploadQueue.states()` wrap the core's listeners, each a `callbackFlow` that
+  watches, `trySend`s, unwatches when closed and conflates
+  ([core.md](core.md#listeners)). `UploadQueue.states()` leaves out the end of a batch.
+  `SharingModel` is the desktop's and is not wrapped.
+- **The window**: one activity, `ui.MainActivity`, drawn edge to edge
+  (`enableEdgeToEdge`), in `HoardTheme`, the system's dynamic colours, light or dark as
+  the system is. The XML theme `Theme.Hoard` is the platform's Material theme, light
+  with a dark `values-night`, so Android's own splash screen, the launcher icon on the
+  theme's background, follows the system too. The launcher icon is a placeholder
+  (`inventory_2` on a plain colour) until issue #46.
+- **Destinations** (`ui/Destinations.kt`): each screen's key is a `@Serializable data
+  object` implementing `NavKey`: `FirstPairing` and `Library`. `HoardNavigation` holds
+  them on `rememberNavBackStack`, starting at `FirstPairing` when the core's state lists
+  no library and at `Library` otherwise, in a `NavDisplay` with the saveable-state entry
+  decorator. Back pops; with one screen left, Navigation 3 lets back through and it
+  leaves the app. `Library` is a stand-in for now: the active library's name, centred.
+- **Widths**: `windowWidthDp()` reads the window's width from `LocalWindowInfo`, and
+  `PairingColumn` gives a pairing screen the whole width under 600 dp and a 480 dp
+  column in the middle from 600 dp ([android-screens.md](android-screens.md#what-changes-with-width)).
+
 ## Scope
 
 1. **Basic** (alongside the basic GNOME app): pair with a server, browse, search, view.
@@ -159,12 +189,20 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   ends with the sharing activity.
 - **Uploads:** run under WorkManager as a foreground data-sync task so they survive the
   app leaving the screen. The worker drives the core's upload queue.
-- **Token storage:** `KeystoreSecretStore` implements the core's `SecretStore`: one
-  AES-GCM key generated in the Android Keystore, which never leaves it, encrypts each
-  token, and the encrypted tokens are kept in one file in the app's no-backup
-  directory (owner's choice, 2026-12-10, over Tink; EncryptedSharedPreferences is
-  deprecated). A token that cannot be decrypted, as after the key is lost, reads as
-  none, so its library is no longer paired.
+- **Token storage:** `KeystoreSecretStore` (`dev.beaw.hoard.secrets`) implements the
+  core's `SecretStore`: one AES-256-GCM key generated in the Android Keystore
+  (`KeystoreCipher`, alias `hoard-device-tokens`, made on first use, no user
+  authentication), which never leaves it, encrypts each token, and the encrypted tokens
+  are kept in one file, `device-tokens` in the app's no-backup directory (owner's
+  choice, 2026-12-10, over Tink; EncryptedSharedPreferences is deprecated). A sealed
+  token is the IV's length in one byte, the IV, then the ciphertext with its 128-bit
+  tag. The file has one line per entry, the key and the sealed token each in Base64,
+  read once when the store is made and held in memory; each change writes the whole
+  file to `device-tokens.tmp` and renames it over the old one. A file that does not
+  parse is moved aside to `device-tokens.damaged` and the store starts empty. A token
+  that cannot be decrypted, as after the key is lost, reads as none and is logged once,
+  so its library is no longer paired; a write that fails is `SecretStoreException.Failed`.
+  The cipher is an interface, `TokenCipher`, so the host's tests use a software one.
 - **Navigation:** Navigation 3, with the back stack saved by `rememberNavBackStack`:
   each screen's key is a `@Serializable` `NavKey`, which brings the Kotlin
   serialization compiler plugin, the build's third (owner's choice, 2026-12-10, over a
@@ -249,9 +287,9 @@ A third build type, `httpTesting`, is `debug` with the core built with
 `--features http-testing` and its bindings generated from that build, so they include
 `httpContractCases()` and `runHttpContractCase()`. `debug` and `release` are built
 without the feature. The build type installs as `dev.beaw.Hoard.httptesting`, beside
-the debug app, and its own manifest (`src/httpTesting/`) grants `INTERNET` and plain
-HTTP to `127.0.0.1` and `localhost` for the suite's scripted server, which runs in the
-app's process.
+the debug app, and its own manifest (`src/httpTesting/`) grants `INTERNET` for the
+suite's scripted server, which runs in the app's process on `127.0.0.1`; the app's own
+[network security config](#network) permits its plain HTTP.
 
 One JUnit 4 test class, `HttpContractTest` in `src/contractTest/kotlin`, runs each case
 as its own test against one shared `OkHttpHttpClient`, and fails if the core reports no
@@ -268,10 +306,14 @@ cases. Both test source sets of the build type read it:
 
 Tests of the view-models from Kotlin live in `src/test/kotlin`, run by the same
 `testHttpTestingUnitTest` against the same host build of the core: `LibrariesTest` has
-Kotlin implement `HttpClient` with canned answers and `SecretStore` in memory, pairs
-through `HoardCore`, and checks that a listener that throws is called once and dropped
-while another goes on receiving; it waits, with a timeout, for the core's thread to
-tell the listener.
+Kotlin implement `HttpClient` with canned answers and `SecretStore` in memory (both in
+`dev.beaw.hoard.testing`), pairs through `HoardCore`, and checks that a listener that
+throws is called once and dropped while another goes on receiving; it waits, with a
+timeout, for the core's thread to tell the listener. `FlowsTest` checks that each
+listener's Flow gives the current state first, and that the libraries' Flow gives the
+new state after a pairing. `KeystoreSecretStoreTest` checks the token store's file
+with a software AES-GCM cipher in place of the Keystore's; `KeystoreCipherTest`, in
+`src/androidTest`, checks the real Keystore on a device.
 
 - **On a device**, as `./gradlew connectedHttpTestingAndroidTest` (`testBuildType` is
   `httpTesting`), run by hand: CI has no device. Result in [the table
@@ -279,13 +321,14 @@ tell the listener.
 
 ## Network
 
-The app makes no request yet. It holds `INTERNET` from OkHttp's Android artifact, whose
-manifest declares it, and declares neither the configuration below nor
-`ACCESS_LOCAL_NETWORK`; `android-foundation` adds the configuration, and
-`android-local-network` the permission.
+The app holds `INTERNET` from OkHttp's Android artifact, whose manifest declares it. It
+does not declare `ACCESS_LOCAL_NETWORK` yet; `android-local-network` adds it.
 
 The server may be reached over plain HTTP at whatever address its pairing code carries,
-so the app permits cleartext traffic for every host, through a network security config:
+so the app permits cleartext traffic for every host, through a network security config,
+`res/xml/network_security_config.xml`, named by the application's
+`android:networkSecurityConfig`. It covers the `httpTesting` build's scripted server on
+`127.0.0.1` too, so that build type has no configuration of its own:
 
 ```xml
 <network-security-config>

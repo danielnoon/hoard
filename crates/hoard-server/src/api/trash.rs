@@ -14,7 +14,8 @@ use crate::purge::Purge;
 /// versions, attachments, tags, collection memberships and field values, and so are the
 /// files nothing else refers to. A `purge` job does it, in batches, each announced on the
 /// event stream; this enqueues it and answers its ID. An item restored before the job
-/// reaches it is kept, and so is one trashed after this request.
+/// reaches it is kept, and so is one trashed after this request's millisecond (one
+/// trashed later in that same millisecond, or under a wall clock stepped back, is purged).
 #[utoipa::path(
     post,
     path = "/trash/empty",

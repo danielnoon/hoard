@@ -53,7 +53,18 @@ impl Job for Reconcile {
             if folder > 0 && context.is_stopping() {
                 return Err(Failure::stopped());
             }
-            reconcile(&context, folder).await?;
+            // A task of its own, so that a job dropped at the stop deadline holds the gate
+            // until the removals of the folder it began have finished: a file being
+            // removed is never adopted again meanwhile.
+            let task = tokio::spawn({
+                let context = context.clone();
+                async move { reconcile(&context, folder).await }
+            });
+            match task.await {
+                Ok(done) => done?,
+                Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+                Err(_) => return Err(Failure::stopped()),
+            }
             context.progress(u64::from(folder) + 1, FOLDERS);
         }
         Ok(())
@@ -271,6 +282,29 @@ mod tests {
         drop(pin);
         job.await.unwrap().unwrap();
         assert!(library.blobs.local_path(&stored.id).is_some());
+    }
+
+    #[tokio::test]
+    async fn a_job_dropped_mid_folder_finishes_that_folder_before_the_gate_opens() {
+        let library = Library::new();
+        // Bytes whose blob is in the first folder, stored with no row.
+        let bytes = (0u32..)
+            .map(|n| format!("leftover {n}"))
+            .find(|bytes| BlobId::of(bytes.as_bytes()).hex().starts_with("00"))
+            .unwrap();
+        let leftover = library.store(&bytes, false).await;
+        let (context, _events, _stop) = library.context();
+        // The first folder waits at the gate; the job is dropped meanwhile, as at the stop
+        // deadline.
+        let pin = library.blobs.pin().await;
+        let job = tokio::spawn(Reconcile.run(context));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        job.abort();
+        assert!(job.await.unwrap_err().is_cancelled());
+        drop(pin);
+        // The folder it began is finished, its removals included, before a pin is given.
+        let _pin = library.blobs.pin().await;
+        assert_eq!(library.has_files(&leftover.id), [false, false]);
     }
 
     #[tokio::test]

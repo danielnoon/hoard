@@ -198,7 +198,8 @@ impl Context {
     }
 
     /// The server's event hub, for a job that changes what clients show. Such a change is
-    /// published with `device: None`.
+    /// published with `device: None`, unless the job acts for a device, as `purge` does
+    /// for the one that asked.
     pub fn events(&self) -> &Events {
         &self.hub
     }

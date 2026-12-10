@@ -2469,7 +2469,7 @@
         "tags": [
           "items"
         ],
-        "summary": "Empties the Trash: every item trashed up to now is deleted for good, with its pages,\nversions, attachments, tags, collection memberships and field values, and so are the\nfiles nothing else refers to. A `purge` job does it, in batches, each announced on the\nevent stream; this enqueues it and answers its ID. An item restored before the job\nreaches it is kept, and so is one trashed after this request.",
+        "summary": "Empties the Trash: every item trashed up to now is deleted for good, with its pages,\nversions, attachments, tags, collection memberships and field values, and so are the\nfiles nothing else refers to. A `purge` job does it, in batches, each announced on the\nevent stream; this enqueues it and answers its ID. An item restored before the job\nreaches it is kept, and so is one trashed after this request's millisecond (one\ntrashed later in that same millisecond, or under a wall clock stepped back, is purged).",
         "operationId": "empty_trash",
         "responses": {
           "202": {

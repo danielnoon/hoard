@@ -197,11 +197,15 @@ impl Job for MakeThumbnails {
         {
             return Ok(());
         }
+        // A purge may have taken the item, and its file, since it was read.
         let Some(path) = context.blobs().local_path(&blob) else {
-            return Err(Failure::permanent(format!("the blob {blob} is not stored")));
+            let failure = Failure::permanent(format!("the blob {blob} is not stored"));
+            return unless_gone(&context, item, failure).await;
         };
-        let Some(picture) = decode::decode(&path, decode::FFMPEG).await? else {
-            return Ok(());
+        let picture = match decode::decode(&path, decode::FFMPEG).await {
+            Ok(Some(picture)) => picture,
+            Ok(None) => return Ok(()),
+            Err(failure) => return unless_gone(&context, item, failure).await,
         };
 
         let stopping = context.clone();
@@ -247,6 +251,19 @@ impl Job for MakeThumbnails {
             Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
             Err(_) => Err(Failure::stopped()),
         }
+    }
+}
+
+/// `failure`, unless the item is gone: an item purged while its thumbnails were being
+/// made has none to make, which is success.
+async fn unless_gone(context: &Context, item: ItemId, failure: Failure) -> Result<(), Failure> {
+    let state = context
+        .database()
+        .read(move |connection| items::state(connection, item, SEES_ALL))
+        .await?;
+    match state {
+        None => Ok(()),
+        Some(_) => Err(failure),
     }
 }
 
@@ -343,6 +360,66 @@ mod tests {
         let mut listed = store.list(folder).unwrap();
         listed.sort();
         assert_eq!(listed, expected);
+    }
+
+    /// A library with one item whose only page's blob is not stored, and a job context.
+    async fn item_without_its_file() -> (Scratch, crate::db::Database, ItemId, Context) {
+        let scratch = Scratch::new();
+        let database = crate::db::Database::open(&scratch.path().join(crate::db::FILE)).unwrap();
+        let item = database
+            .write(|tx| {
+                items::create(
+                    tx,
+                    &items::NewItem {
+                        pages: vec![items::NewVersion {
+                            blob: crate::blobs::Stored {
+                                id: BlobId::of(b"never stored"),
+                                size: 12,
+                            },
+                            file_name: None,
+                            media_type: None,
+                            kind: hoard_api::Kind::Image,
+                        }],
+                        attachments: vec![],
+                    },
+                    1,
+                )
+            })
+            .await
+            .unwrap();
+        let (context, _events, _stop) = Context::for_test(
+            database.clone(),
+            crate::blobs::BlobStore::open(scratch.path()).unwrap(),
+            Thumbnails::open(scratch.path()).unwrap(),
+            crate::events::Events::new(),
+        );
+        (scratch, database, item, context)
+    }
+
+    #[tokio::test]
+    async fn an_item_whose_file_is_not_stored_fails_for_good() {
+        let (_scratch, _database, item, context) = item_without_its_file().await;
+        let failure = MakeThumbnails { item }.run(context).await.unwrap_err();
+        assert!(failure.is_permanent(), "{failure}");
+    }
+
+    #[tokio::test]
+    async fn a_failure_on_an_item_purged_meanwhile_is_success() {
+        let (_scratch, database, item, context) = item_without_its_file().await;
+        let failure = || Failure::permanent("the blob is not stored");
+        let kept = unless_gone(&context, item, failure()).await.unwrap_err();
+        assert!(kept.is_permanent(), "{kept}");
+        // Purged under the job.
+        database
+            .write(move |tx| {
+                tx.execute(
+                    "DELETE FROM items WHERE id = ?1",
+                    [item.as_bytes().as_slice()],
+                )
+            })
+            .await
+            .unwrap();
+        unless_gone(&context, item, failure()).await.unwrap();
     }
 
     #[test]

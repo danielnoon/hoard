@@ -26,8 +26,9 @@ pub const BATCH: usize = 500;
 /// Trash's index.
 const OLDEST: &str = "SELECT id, sensitive FROM items \
      WHERE trashed_at IS NOT NULL AND trashed_at <= ?1 ORDER BY trashed_at, id LIMIT ?2";
-/// How many items in the Trash were trashed by a cutoff (`?1`).
-const COUNT: &str = "SELECT count(*) FROM items WHERE trashed_at IS NOT NULL AND trashed_at <= ?1";
+/// How many items in the Trash that are not sensitive were trashed by a cutoff (`?1`).
+const COUNT: &str = "SELECT count(*) FROM items \
+     WHERE trashed_at IS NOT NULL AND trashed_at <= ?1 AND NOT sensitive";
 
 /// The job: delete every item trashed at or before `until`.
 #[derive(Debug, Serialize, Deserialize)]
@@ -97,7 +98,9 @@ pub fn batch(tx: &Transaction, until: i64, limit: usize) -> Result<Batch, db::Er
     Ok(Batch { items, removed })
 }
 
-/// How many items are in the Trash trashed at or before `until`.
+/// How many items that are not sensitive are in the Trash trashed at or before `until`:
+/// the job's progress counts those only, so that it betrays no sensitive item to those
+/// who do not see them (owner's choice, 2026-12-09).
 pub fn remaining(connection: &Connection, until: i64) -> Result<u64, db::Error> {
     let count: i64 = connection.query_row(COUNT, [until], |row| row.get(0))?;
     Ok(u64::try_from(count).unwrap_or(0))
@@ -111,7 +114,8 @@ impl Job for Purge {
     }
 }
 
-/// The job's work, in batches of at most `limit`.
+/// The job's work, in batches of at most `limit`. Its progress counts the items that are
+/// not sensitive; the sensitive ones are purged all the same.
 async fn purge(
     context: Context,
     until: i64,
@@ -127,7 +131,7 @@ async fn purge(
         // A task of its own, so that a job dropped at the stop deadline still finishes the
         // batch it began: removes its files and announces it.
         let task = tokio::spawn(one_batch(context.clone(), until, device, limit));
-        let purged = match task.await {
+        let (purged, visible) = match task.await {
             Ok(purged) => purged?,
             Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
             Err(_) => return Err(Failure::stopped()),
@@ -135,7 +139,7 @@ async fn purge(
         if purged == 0 {
             return Ok(());
         }
-        done += purged as u64;
+        done += visible as u64;
         context.progress(done, total.max(done));
         if purged < limit {
             return Ok(());
@@ -147,13 +151,13 @@ async fn purge(
 }
 
 /// Deletes one batch, removes the files of the blobs it left without a row and announces
-/// it; how many items it deleted.
+/// it; how many items it deleted, and how many of those were not sensitive.
 async fn one_batch(
     context: Context,
     until: i64,
     device: Option<i64>,
     limit: usize,
-) -> Result<usize, Failure> {
+) -> Result<(usize, usize), Failure> {
     // The gate before the database's writer, never after.
     let removal = context.blobs().removal().await;
     let done = context
@@ -188,7 +192,13 @@ async fn one_batch(
         Some(error) => Err(Failure::retry(format!(
             "a file of a purged blob could not be removed: {error}"
         ))),
-        None => Ok(done.items.len()),
+        None => Ok((
+            done.items.len(),
+            done.items
+                .iter()
+                .filter(|(_, sensitive)| !sensitive)
+                .count(),
+        )),
     }
 }
 
@@ -608,7 +618,8 @@ mod tests {
         assert_eq!(library.has_files(&as_version.id), [true; 3]);
         assert_eq!(library.has_files(&as_attachment.id), [true; 3]);
         assert_eq!(library.items().await, 2);
-        assert_eq!(progress(&mut events), vec![(2, 2)]);
+        // The sensitive item is purged but not counted.
+        assert_eq!(progress(&mut events), vec![(1, 1)]);
         assert_eq!(
             notices(&mut subscription).await,
             vec![
@@ -685,6 +696,21 @@ mod tests {
             .collect();
         assert_eq!(sizes, vec![500, 1]);
         assert_eq!(library.has_files(&blob.id), [false; 3]);
+    }
+
+    #[tokio::test]
+    async fn progress_counts_only_the_items_that_are_not_sensitive() {
+        let library = Library::new();
+        for (n, sensitive) in [false, true, false, true].into_iter().enumerate() {
+            let blob = library.store(&format!("item {n}")).await;
+            library
+                .add(vec![blob], vec![], Some(n as i64), sensitive)
+                .await;
+        }
+        let (context, mut events, _stop) = library.context();
+        purge(context, 100, None, 1).await.unwrap();
+        assert_eq!(library.items().await, 0);
+        assert_eq!(progress(&mut events), vec![(1, 2), (1, 2), (2, 2), (2, 2)]);
     }
 
     #[tokio::test]

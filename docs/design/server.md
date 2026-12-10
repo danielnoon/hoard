@@ -8,7 +8,7 @@ a slice adds to it: [building on the server](#building-on-the-server).
 
 | Command | Does |
 |---|---|
-| `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, recovers the [jobs](#jobs) a crash cut off and enqueues reconciling the blob store, opens its [blob store](#blob-store) and its [uploads](#uploads), sweeping the expired, and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT. With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, ends every open [event stream](#events), gives the requests and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port in use (the message names the port), is an error on standard error and a non-zero exit |
+| `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, opens its [blob store](#blob-store), recovers the [jobs](#jobs) a crash cut off and enqueues reconciling the blob store, opens its [uploads](#uploads), sweeping the expired, and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT. With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, ends every open [event stream](#events), gives the requests and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port in use (the message names the port), is an error on standard error and a non-zero exit |
 | `hoard-server invite --library <dir> [--socket <path>] --name <name> --role <viewer\|editor\|admin>` | Asks the `serve` running on the library, over its local socket (`server.sock` in the library directory unless `--socket`), as the owner, to make an invite for a new user, and prints the link on standard output and when it can be used on standard error. With no server answering on the socket it says so and exits non-zero; with the network listener closed (`--local-only`), or open but with no address to report, it prints the API's message saying which; a name another user has, or any other refusal, is the API's message. It is a client of `POST /api/invites` (`hoard_server::invite`), not a second way into the database |
 | `hoard-server openapi` | Prints the API's [OpenAPI document](#openapi-document) |
 
@@ -257,8 +257,8 @@ import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
   /api/trash/empty` ([Trash](#trash)) enqueues it, with the time read inside its write as
   `until` and the asking device (owner's choice, 2026-12-09, over deleting every trashed
   item in the request's own write, which would hold every other write for seconds in a
-  large Trash). It counts the items trashed at or before `until` (the total), then works
-  in batches of at most 500 (`purge::BATCH`), each in a task of its own, so that a job
+  large Trash). It counts the items trashed at or before `until` that are not sensitive
+  (the total), then works in batches of at most 500 (`purge::BATCH`), each in a task of its own, so that a job
   dropped at the stop deadline still finishes the batch it began: take the store's
   `Removal`; in one write, `purge::batch` deletes the oldest 500 such items (by
   `trashed_at`, then ID, read from the Trash's index), which cascades to their pages,
@@ -267,10 +267,13 @@ import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
   refers to; remove those blobs' files and both thumbnails; drop the guard; publish
   `items_changed` with the batch's items, places `trash` and the asking device, the
   sensitive ones in a notice of their own with `hidden`. It reports
-  `progress(done, total)` after each batch and gives up with `Failure::stopped` between
-  batches when the server is stopping. An item restored before its batch is reached is
-  kept; one trashed after the request has a later `trashed_at` and is kept. Running it
-  again deletes what is left. A file that cannot be removed is logged and the job
+  `progress(done, total)` after each batch, counting only the items that are not
+  sensitive, so that the job events every stream carries betray no sensitive item
+  (owner's choice, 2026-12-09); sensitive items are purged all the same. It gives up with
+  `Failure::stopped` between batches when the server is stopping. An item restored before
+  its batch is reached is kept; one trashed after the request's millisecond has a later
+  `trashed_at` and is kept, but one trashed later in that same millisecond, or under a
+  wall clock stepped back, is purged. Running it again deletes what is left. A file that cannot be removed is logged and the job
   retried; a crash between a batch's write and its removals leaves files no row names,
   which reconcile removes. Each request enqueues its own job; a second finds less to do.
 - **`reconcile`** (`hoard_server::reconcile::Reconcile`, `trash-purge`): payload `null`;
@@ -280,7 +283,9 @@ import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
   range of the key, `id >= 'b3:xx' AND id < 'b3:xxg'`), remove each stored file and each
   thumbnail no row names, and log an error naming each row whose file is missing, which
   does not fail the job; then `progress(folder + 1, 256)`, and give up between folders
-  when the server is stopping. It does not hash files against their names (verifying
+  when the server is stopping. Each folder runs in a task of its own, as each of
+  `purge`'s batches does, so that a job dropped at the stop deadline holds the gate until
+  the removals of the folder it began have finished. It does not hash files against their names (verifying
   them is an issue). `Server::open` enqueues it after recovering the jobs, and
   `Server::run` every 24 hours (`RECONCILE_EVERY`), both with
   `jobs::enqueue_unless_pending`, so never while one is queued or running; it has no
@@ -312,7 +317,8 @@ import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
   store (`blobs()`), the thumbnails (`thumbnails()`) and the server's event hub
   (`events()`), which `Jobs::recover` takes
   from `Server::open`, so a job reads a file through `BlobStore::local_path` and
-  announces its change with `items_changed` and `device: None`. Scheduling does not
+  announces its change with `items_changed` and `device: None`, unless it acts for a
+  device, as `purge` does for the one that asked for the emptying. Scheduling does not
   depend on them.
 - **Progress.** A job reports done-of-total through its context. Progress is published
   to subscribers and not stored: a job that runs again starts over (owner's choice,
@@ -335,7 +341,10 @@ import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
   Either way the job is queued again and the attempt does not count (owner's choice,
   2026-12-08). Work a job hands to a blocking thread is not
   interrupted by the drop, so a kind that blocks for long checks whether it is stopping
-  between steps.
+  between steps. Nor is a task a job spawns: `purge` finishes the batch, and `reconcile`
+  the folder, it began in a task of its own, which may land after the job is written
+  down as requeued. That is safe because running either again does the same (a purged
+  batch is not found again) and reconcile removes whatever a cut-off batch left.
 
 Not built yet: listing, retrying, dismissing or pruning failed jobs (issue #41);
 priorities and a cap across kinds (issue #42).
@@ -1002,8 +1011,9 @@ Built by `trash-purge`, in `api::trash` ([decision
 is under [Grids](#grids).
 
 `POST /api/trash/empty` (`empty_trash`, operation `empty_trash`) takes no body and, in one
-write, enqueues a [`purge`](#jobs) job for the items trashed up to that moment, with the
-asking device, and answers 202 `{"job": <id>}`, `hoard_api::TrashEmptying`. The job's
+write, enqueues a [`purge`](#jobs) job for the items trashed up to that moment (the
+request's millisecond: an item trashed later in that same millisecond, or under a wall
+clock stepped back, is purged too), with the asking device, and answers 202 `{"job": <id>}`, `hoard_api::TrashEmptying`. The job's
 progress comes as `job` events and each batch it deletes as `items_changed`
 ([Events](#events)). Deleting one item for good is not offered: the Trash has Restore and
 Empty only ([interaction.md](interaction.md)).

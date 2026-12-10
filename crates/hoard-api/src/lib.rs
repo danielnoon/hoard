@@ -648,6 +648,14 @@ pub struct Committed {
     pub item: Option<ItemId>,
 }
 
+/// The answer to emptying the Trash: the `purge` job that empties it, whose progress the
+/// event stream carries as `job` events.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct TrashEmptying {
+    /// The job's ID, as its `job` events name it.
+    pub job: i64,
+}
+
 /// A collection's ID. Never given again once the collection is gone.
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, ToSchema,

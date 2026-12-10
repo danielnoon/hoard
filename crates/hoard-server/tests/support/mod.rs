@@ -89,7 +89,26 @@ impl TestServer {
         TestServer::open(local_only, port, None).await
     }
 
+    /// Opens a library, serves it, and waits until the reconcile that opening enqueues
+    /// has finished, so that its job events and its removals are not in the test's way.
     async fn open(local_only: bool, port: u16, events: Option<Events>) -> TestServer {
+        let server = TestServer::serve(local_only, port, events).await;
+        let reconciled = async {
+            while server
+                .sql_integer("SELECT count(*) FROM jobs WHERE kind = 'reconcile' AND state != 'failed'")
+                .await
+                > 0
+            {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(20), reconciled)
+            .await
+            .expect("the reconcile at the start finished");
+        server
+    }
+
+    async fn serve(local_only: bool, port: u16, events: Option<Events>) -> TestServer {
         let scratch = Scratch::new();
         let mut server = Server::open(&ServeOptions {
             library: scratch.path().join("library"),
@@ -119,6 +138,11 @@ impl TestServer {
 
     pub fn socket(&self) -> &Path {
         &self.socket
+    }
+
+    /// What the server's handlers share: its database, blob store and the rest.
+    pub fn state(&self) -> &AppState {
+        &self.state
     }
 
     pub fn library(&self) -> PathBuf {
@@ -219,6 +243,8 @@ impl TestServer {
     /// item, then the state `spec` asks for through the item operations.
     pub async fn add_item(&self, spec: ItemSpec) -> ItemId {
         static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        // As a commit does: nothing is removed from the store until the rows are written.
+        let pin = self.state.blobs.pin().await;
         let mut pages = Vec::new();
         for _ in 0..spec.pages.max(1) {
             let mut writer = self.state.blobs.writer().await.expect("a blob is written");
@@ -246,7 +272,8 @@ impl TestServer {
                 media_type: media_type.clone(),
             });
         }
-        self.state
+        let added = self
+            .state
             .database
             .write(move |tx| {
                 let owner = hoard_server::accounts::users::owner(tx)?;
@@ -276,7 +303,9 @@ impl TestServer {
                 Ok::<_, rusqlite::Error>(id)
             })
             .await
-            .expect("an item is added")
+            .expect("an item is added");
+        drop(pin);
+        added
     }
 
     /// Sets when an item was added, so that orders and snapshots can be tested without

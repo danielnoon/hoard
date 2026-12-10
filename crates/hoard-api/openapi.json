@@ -2464,6 +2464,44 @@
         ]
       }
     },
+    "/api/trash/empty": {
+      "post": {
+        "tags": [
+          "items"
+        ],
+        "summary": "Empties the Trash: every item trashed up to now is deleted for good, with its pages,\nversions, attachments, tags, collection memberships and field values, and so are the\nfiles nothing else refers to. A `purge` job does it, in batches, each announced on the\nevent stream; this enqueues it and answers its ID. An item restored before the job\nreaches it is kept, and so is one trashed after this request.",
+        "operationId": "empty_trash",
+        "responses": {
+          "202": {
+            "description": "The job that empties the Trash is enqueued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrashEmptying"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "empty_trash"
+            ]
+          }
+        ]
+      }
+    },
     "/api/uploads": {
       "post": {
         "tags": [
@@ -5021,6 +5059,20 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "TrashEmptying": {
+        "type": "object",
+        "description": "The answer to emptying the Trash: the `purge` job that empties it, whose progress the\nevent stream carries as `job` events.",
+        "required": [
+          "job"
+        ],
+        "properties": {
+          "job": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The job's ID, as its `job` events name it."
           }
         }
       },

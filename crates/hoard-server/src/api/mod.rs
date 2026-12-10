@@ -19,6 +19,7 @@ mod search;
 mod server_info;
 mod sharing;
 mod tags;
+mod trash;
 pub mod tus;
 mod uploads;
 mod users;
@@ -106,6 +107,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(items::get, items::change))
         .routes(routes!(items::change_tags))
         .routes(routes!(items::change_fields))
+        .routes(routes!(trash::empty))
         .routes(routes!(media::file))
         .routes(routes!(media::thumbnail))
         .routes(routes!(fields::list, fields::define))

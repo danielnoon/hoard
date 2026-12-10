@@ -167,8 +167,7 @@ job in batches of `BATCH`, each batch in a task of its own); step 6,
 
 ## Next step
 
-Step 8: `POST /api/trash/empty` in a new `api::trash`, `hoard_api::TrashEmptying`, and
-`("empty_trash", "serving-and-purge")` in `hoard_core::api::NOT_HERE`. Then
-`tests/purge.rs` (step 9). The reconcile enqueued at every start publishes job events
-into every test server's hub, so existing tests that read job events or event sequence
-numbers may need to wait for it (`TestServer` can wait until no `reconcile` row is left).
+Step 8 built (`api::trash::empty`, `TrashEmptying`, `NOT_HERE`, openapi.json) and step 9's
+`tests/purge.rs`. `TestServer` now waits for the reconcile its start enqueues and
+`add_item` pins the store. Next: run `cargo xtask check`, fix what the start's reconcile
+breaks in existing tests, then step 10 (the docs).

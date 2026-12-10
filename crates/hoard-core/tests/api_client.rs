@@ -216,6 +216,9 @@ async fn calls_every_operation(harness: &Harness, client: &ApiClient, way: Way) 
         (404, ErrorCode::NotFound)
     );
 
+    // Emptying the Trash answers the job that does it.
+    assert!(client.empty_trash().await.unwrap().job > 0);
+
     // A device code.
     let code = client.device_code().await.unwrap();
     assert_eq!(

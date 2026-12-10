@@ -1090,7 +1090,8 @@ the sensitive filter. Details in [auth.md](auth.md#the-boundary).
 
 Built by `media-serving`. Originals and derivatives are served with range requests.
 Clients' image and video libraries fetch them directly with the device token; these
-bytes do not pass through the core.
+bytes do not pass through the core, which only builds the requests
+(`ApiClient::file_request`, `thumbnail_request`; [core.md](core.md)).
 
 - A file is addressed by its item and its blob: `GET /api/items/{id}/files/{blob}`
   (`item_file`) for a blob that backs a version of one of the item's pages or one of its

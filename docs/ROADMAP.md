@@ -406,7 +406,7 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   skeleton's place. The app's icon is a placeholder (issue #46). It settles how one
   text takes Android's capitals and GNOME's in the strings catalog
   ([strings.md](design/strings.md#open)). Takes issue #73.
-- [ ] `android-pair-with-link` (medium; after `android-foundation`):
+- [x] `android-pair-with-link` (medium; after `android-foundation`):
   [Pair with a link](design/android-screens.md#pair-with-a-link), the confirmation,
   the pages for when pairing does not work, and `hoard://pair` links from other apps
   ([decision 0036](decisions/0036-pairing-links-use-the-apps-own-scheme.md)).

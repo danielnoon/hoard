@@ -242,9 +242,31 @@ reason is now "could not start" on a fresh start even after the core was made.
   gains the direct glib and futures-channel. The runtime's `ffmpeg` waits for the
   owner's Flatpak check, which needs CI's bundle: the slice closes first, and the answer
   goes into gnome.md after it.
-- Step 2 (`cargo xtask check`) and step 5 (review on Fable) running.
+- Step 2: `cargo xtask check` passed on ea04a47 (with `ANDROID_HOME`).
+- Step 5: reviewed on Fable, one pass, 2026-12-10. Three defects, below, back to the
+  implementer. Filed as issues at close: no limit on a server that never answers nor
+  exits; the exit reported only at standard error's end; unbounded line length in the
+  reader; `SQLITE_CANTOPEN` worded as not writable; the starting page blanking for a
+  second on each restart; checking the socket's peer is our own child.
 
 ## Next step
 
-Finish steps 2 and 5, fix any defects, close the slice, push, and ask the owner for the
-Flatpak check.
+Implementer: fix these three defects from the review, each with a unit test where the
+supervisor holds the rule, update gnome.md to match, run `cargo xtask check`, commit.
+
+1. **Reopening while quitting** (`application.rs`, `activate`): after Ctrl+Q the window
+   is hidden while the server drains; a second launch calls `present()` on it, showing a
+   window that no longer responds, and the app quits anyway. While quitting, activation
+   does nothing: the window stays hidden and the app quits as it was told.
+2. **Try Again while a server for a failed core stops** (`supervisor.rs`, `TryAgain` and
+   `ended` for `Child::Stopping`): the click is dropped, but gnome.md says Try Again
+   waits. Make it wait: remember the Try Again, and when that server has exited, start
+   afresh (count at zero). Drawn as starting from the click.
+3. **A failure from an earlier start** (`application.rs`, `make_core`): an `Err` from an
+   earlier generation's thread writes `detail` before the supervisor discards its
+   `CoreFailed`, so Copy Details shows a dead start's line; and two `HoardCore::new`
+   can run on the same store directory at once when a later start begins while an
+   earlier one is still making the core. Write `detail` only for the current
+   generation, and have at most one core being made at a time; a make that ends after
+   its server exited still keeps a core that was made, and one that failed leaves the
+   next start to try again.

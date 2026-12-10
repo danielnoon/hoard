@@ -133,8 +133,8 @@ until it has a key.
 
 ## State
 
-Planned, awaiting the owner's approval.
+Approved by the owner, 2026-12-10. Nothing built yet.
 
 ## Next step
 
-The owner approves the plan; then the orchestrator hands it to a medium implementer.
+Build step 1, the units of `grid()`, then step 2's records, test-first.

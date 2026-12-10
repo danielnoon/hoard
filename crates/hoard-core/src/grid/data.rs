@@ -89,6 +89,9 @@ pub(super) struct Data {
     pub generation: u64,
     /// The tiles on screen, as the app said.
     pub shown: Option<(u64, u64)>,
+    /// The tile a viewer wants loaded, one tile at a position of the one space the tiles
+    /// are. It adds to what is shown and never replaces it.
+    pub viewing: Option<u64>,
     /// The order asked for, sent with each read; `None` is the place's default.
     pub requested: Option<Sort>,
     pub has_children: bool,
@@ -166,6 +169,7 @@ impl Data {
             version: 1,
             generation: 1,
             shown: None,
+            viewing: None,
             requested,
             has_children: matches!(
                 place,
@@ -293,7 +297,20 @@ impl Data {
     /// The positions of `kind`'s list that the shown tiles cover, `None` while they
     /// cannot be told.
     fn span(&self, kind: ListKind) -> Option<(u64, u64)> {
-        let (first, count) = self.shown?;
+        self.span_of(kind, self.shown?)
+    }
+
+    /// The tiles on screen and the one a viewer wants: where reads are wanted.
+    fn foci(&self) -> Vec<(u64, u64)> {
+        self.shown
+            .into_iter()
+            .chain(self.viewing.map(|tile| (tile, 1)))
+            .collect()
+    }
+
+    /// The positions of `kind`'s list that the tiles `focus` cover.
+    fn span_of(&self, kind: ListKind, focus: (u64, u64)) -> Option<(u64, u64)> {
+        let (first, count) = focus;
         let end = first.saturating_add(count);
         match kind {
             ListKind::Children => Some((first, end)),
@@ -323,25 +340,33 @@ impl Data {
         if !self.open(kind) {
             return (vec![], vec![]);
         }
-        let span = self.span(kind);
+        let foci = self.foci();
         if !list.learned {
-            // One read learns the count and the snapshot: the page the shown tiles
-            // start in, else the first.
-            let first = if self.shown.is_none() {
-                0
-            } else {
-                pages_wanted(span, None, false)
-                    .0
-                    .first()
-                    .copied()
-                    .unwrap_or(0)
-            };
+            // One read learns the count and the snapshot: the page the first tiles
+            // wanted start in, else the first.
+            let first = foci
+                .first()
+                .and_then(|focus| {
+                    pages_wanted(self.span_of(kind, *focus), None, false)
+                        .0
+                        .first()
+                        .copied()
+                })
+                .unwrap_or(0);
             return (vec![first], vec![]);
         }
-        if self.shown.is_none() || span.is_none() {
-            return (vec![], vec![]);
+        let (mut covering, mut near) = (Vec::new(), Vec::new());
+        for focus in foci {
+            let (c, n) = pages_wanted(self.span_of(kind, focus), list.total, true);
+            covering.extend(c);
+            near.extend(n);
         }
-        pages_wanted(span, list.total, true)
+        covering.sort_unstable();
+        covering.dedup();
+        near.sort_unstable();
+        near.dedup();
+        near.retain(|page| !covering.contains(page));
+        (covering, near)
     }
 
     /// Decides what to read now and marks it started. Reads of the place and fields
@@ -360,7 +385,7 @@ impl Data {
             self.fields = Step::InFlight;
             jobs.push(Job::Fields);
         }
-        if self.shown.is_none() && (self.info != Step::Done || self.fields != Step::Done) {
+        if self.foci().is_empty() && (self.info != Step::Done || self.fields != Step::Done) {
             return jobs;
         }
         let mut room = IN_FLIGHT.saturating_sub(
@@ -481,10 +506,13 @@ impl Data {
     /// Drops the pages of the earlier generation that are not where the shown tiles
     /// are. Returns whether any was loaded.
     pub(super) fn drop_stale(&mut self, kind: ListKind) -> bool {
-        let keep: BTreeSet<u32> = {
-            let (covering, _) = pages_wanted(self.span(kind), self.list(kind).total, false);
-            covering.into_iter().collect()
-        };
+        let keep: BTreeSet<u32> = self
+            .foci()
+            .into_iter()
+            .flat_map(|focus| {
+                pages_wanted(self.span_of(kind, focus), self.list(kind).total, false).0
+            })
+            .collect();
         let list = self.list_mut(kind);
         let before = list.pages.len();
         list.pages
@@ -498,7 +526,7 @@ impl Data {
     pub(super) fn evict(&mut self) -> bool {
         let span = self.span(ListKind::Items);
         let center = span.map_or(0, |(lo, _)| (lo / PAGE) as u32);
-        let (covering, near) = pages_wanted(span, self.items.total, true);
+        let (covering, near) = self.wanted(ListKind::Items);
         let wanted: BTreeSet<u32> = covering.into_iter().chain(near).collect();
         let mut dropped = false;
         while self.items.pages.len() > MAX_ITEM_PAGES {

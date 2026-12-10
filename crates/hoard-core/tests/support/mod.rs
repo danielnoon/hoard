@@ -90,13 +90,24 @@ impl Harness {
 
     /// Adds an item as `TestServer::add_item` does: a blob, then the item.
     pub async fn add_item(&self) -> ItemId {
+        self.add_item_of(Kind::Image, "file.png", None).await
+    }
+
+    /// As [`Harness::add_item`], of a kind with a file name and a media type.
+    pub async fn add_item_of(
+        &self,
+        kind: Kind,
+        file_name: &str,
+        media_type: Option<&str>,
+    ) -> ItemId {
+        let (file_name, media_type) = (file_name.to_owned(), media_type.map(str::to_owned));
         let mut writer = self.state.blobs.writer().await.expect("a blob is written");
         writer.write_all(b"test blob").await.unwrap();
         let pages = vec![NewVersion {
             blob: writer.finish().await.expect("a blob is stored"),
-            file_name: Some("file.png".into()),
-            media_type: None,
-            kind: Kind::Image,
+            file_name: Some(file_name),
+            media_type,
+            kind,
         }];
         self.state
             .database

@@ -15,7 +15,7 @@ use hoard_api::{
     CollectionId, CollectionItemsQuery, CollectionsQuery, ErrorCode, GridQuery, ItemId,
     Place as ApiPlace, SearchQuery, SearchScope, ServerEvent, Sort, TagId, TagsQuery,
 };
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 
 use crate::api::{ApiClient, ClientError, GridPlace};
 use crate::events::{EventStream, Update};
@@ -24,6 +24,7 @@ use crate::listener::{ListenerError, Listeners};
 use crate::query::{QueryState, TextUnits};
 use crate::runtime::{Core, Task};
 use crate::shell::{Place, ShellCollectionKind};
+use crate::viewer::ItemViewer;
 
 mod data;
 mod records;
@@ -46,13 +47,13 @@ pub trait GridListener: Send + Sync {
     fn on_change(&self, state: GridState) -> Result<(), ListenerError>;
 }
 
-struct Inner {
-    core: Arc<Core>,
-    shared: Arc<Shared>,
-    client: ApiClient,
+pub(crate) struct Inner {
+    pub(crate) core: Arc<Core>,
+    pub(crate) shared: Arc<Shared>,
+    pub(crate) client: ApiClient,
     /// The library's id and the device it is used as.
-    library: String,
-    device: i64,
+    pub(crate) library: String,
+    pub(crate) device: i64,
     utc_offset: i32,
     /// What positions in a query text count, as the app's strings do.
     units: TextUnits,
@@ -62,6 +63,21 @@ struct Inner {
     wake: Notify,
     /// The model was dropped: no answer is kept and no read is started.
     stopped: AtomicBool,
+    /// The version of the state, sent whenever it changes: what a viewer follows.
+    changes: watch::Sender<u64>,
+}
+
+/// What a viewer sees of a grid.
+pub(crate) struct Peek {
+    pub place: Place,
+    /// `None` until known.
+    pub children: Option<u64>,
+    pub items: Option<u64>,
+    /// Why the grid's first read failed.
+    pub failure: Option<GridFailure>,
+    /// The tile asked for, `Waiting` while it is not loaded; `None` while the children's
+    /// count is not known.
+    pub tile: Option<Tile>,
 }
 
 /// What a read of a page answered.
@@ -98,6 +114,7 @@ impl Inner {
             if data.state != before {
                 data.version += 1;
                 self.wake.notify_one();
+                self.changes.send_replace(data.version);
             }
             result
         };
@@ -222,6 +239,45 @@ impl Inner {
 
     fn place(&self) -> Place {
         self.data.lock().expect("grid lock").place()
+    }
+
+    /// What a viewer needs of the grid: the counts, why it failed if it did, and the
+    /// tile at `position` among its items.
+    pub(crate) fn peek(&self, position: Option<u64>) -> Peek {
+        let data = self.data.lock().expect("grid lock");
+        let children = data.state.children_count;
+        Peek {
+            place: data.state.place,
+            children,
+            items: data.state.item_count,
+            failure: data.failure.clone(),
+            tile: position
+                .zip(children)
+                .map(|(position, children)| data.tile_at(children + position)),
+        }
+    }
+
+    /// Asks for the tile at `tile` to be read, besides the ones shown; `None` asks for
+    /// nothing.
+    pub(crate) fn want(self: &Arc<Self>, tile: Option<u64>) {
+        self.mutate(|data| {
+            if data.viewing != tile {
+                data.viewing = tile;
+                data.children.failed.clear();
+                data.items.failed.clear();
+            }
+        });
+    }
+
+    /// The state's versions, as they rise.
+    pub(crate) fn changes(&self) -> watch::Receiver<u64> {
+        self.changes.subscribe()
+    }
+
+    /// Reads the grid again, as [`GridModel::reload`] does.
+    pub(crate) fn reload(self: &Arc<Self>) {
+        let job = self.mutate(Data::reload);
+        self.spawn_search(job);
     }
 
     async fn read_page(
@@ -674,6 +730,7 @@ impl GridModel {
             listeners: Listeners::default(),
             wake: Notify::new(),
             stopped: AtomicBool::new(false),
+            changes: watch::channel(0).0,
         });
         let announcer = core.spawn(inner.clone().announce());
         let events = core.spawn(follow_events(inner.clone(), stream, updates));
@@ -736,6 +793,14 @@ impl GridModel {
             .tiles(first, count)
     }
 
+    /// A viewer of the item at `tile`, a position in the one space the tiles are; a tile
+    /// that is a child or past the end opens at the item nearest after it. The viewer
+    /// follows this grid, which it asks to read the tiles it needs: keep the model for
+    /// as long as the viewer is used.
+    pub fn open(&self, tile: u64) -> Arc<ItemViewer> {
+        ItemViewer::over(self.inner.clone(), tile)
+    }
+
     /// Orders the grid, keeps the order for this place on this device, and reads again
     /// in it.
     pub fn set_order(&self, order: GridOrder) -> Result<(), GridError> {
@@ -781,8 +846,7 @@ impl GridModel {
     pub fn reload(&self) {
         // A search whose first read failed or is out has no results of its own to read
         // again: its first read is made again.
-        let job = self.inner.mutate(Data::reload);
-        self.inner.spawn_search(job);
+        self.inner.reload();
     }
 
     /// Shows the items a query matches in place of the place's own, or with `None` the

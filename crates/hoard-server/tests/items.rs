@@ -312,6 +312,93 @@ async fn an_item_is_answered_with_everything_known_about_it() {
 }
 
 #[tokio::test]
+async fn an_item_names_its_tags_and_collections_with_their_paths_and_its_users() {
+    let server = TestServer::start().await;
+    let id = server.add_item(ItemSpec::titled("x")).await;
+    let id_key = rusqlite::types::Value::Blob(id.as_bytes().to_vec());
+    let made = |reply: Reply| {
+        assert_eq!(reply.status, 201, "{reply:?}");
+        reply.json()["id"].as_i64().unwrap()
+    };
+    let art = made(
+        server
+            .send(Method::POST, "/api/tags", json!({"name": "art"}))
+            .await,
+    );
+    let ink = made(
+        server
+            .send(
+                Method::POST,
+                "/api/tags",
+                json!({"name": "ink", "parent": art}),
+            )
+            .await,
+    );
+    let top = made(
+        server
+            .send(Method::POST, "/api/collections", json!({"name": "Top"}))
+            .await,
+    );
+    let inner = made(
+        server
+            .send(
+                Method::POST,
+                "/api/collections",
+                json!({"name": "Inner", "parent": top}),
+            )
+            .await,
+    );
+    let tagged = server
+        .send(
+            Method::PATCH,
+            &format!("{}/tags", item_path(id)),
+            json!({"add": [ink]}),
+        )
+        .await;
+    assert_eq!(tagged.status, 200, "{tagged:?}");
+    let filed = server
+        .send(
+            Method::PATCH,
+            &format!("/api/collections/{inner}/items"),
+            json!({"add": [id.to_string()]}),
+        )
+        .await;
+    assert_eq!(filed.status, 204, "{filed:?}");
+    let editor = server.pair("Edna", Role::Editor).await;
+    server
+        .sql(
+            "UPDATE items SET changed_by = ?2 WHERE id = ?1",
+            vec![
+                id_key.clone(),
+                rusqlite::types::Value::Integer(editor.user.id),
+            ],
+        )
+        .await;
+
+    let item = server.get(&item_path(id)).await.json();
+    assert_eq!(
+        item["tags"],
+        json!([{"id": ink, "name": "ink", "path": [{"id": art, "name": "art"}]}])
+    );
+    assert_eq!(
+        item["collections"],
+        json!([{"id": inner, "name": "Inner", "path": [{"id": top, "name": "Top"}]}])
+    );
+    assert!(item["added_by_name"].is_string(), "{item}");
+    assert_eq!(item["changed_by_name"], "Edna");
+
+    server
+        .sql(
+            "UPDATE items SET changed_by = NULL, added_by = NULL WHERE id = ?1",
+            vec![id_key],
+        )
+        .await;
+    let item = server.get(&item_path(id)).await.json();
+    assert_eq!(item["added_by_name"], Value::Null);
+    assert_eq!(item["changed_by_name"], Value::Null);
+}
+
+#[tokio::test]
 async fn an_item_that_is_not_found_is_not_found() {
     let server = TestServer::start().await;
     let missing = ItemId::new_v7(1, [0; 10]);

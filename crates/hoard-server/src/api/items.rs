@@ -7,6 +7,7 @@ use hoard_api::{
     ApiError, Capability, CommitOutcome, CommitRequest, Committed, ErrorCode, GridQuery, GridRange,
     Item, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, Sort, TagRef,
 };
+use rusqlite::OptionalExtension;
 
 use super::extract::{Body, Params, Query};
 use super::uploads;
@@ -140,17 +141,21 @@ pub async fn get(
     Params(id): Params<ItemId>,
 ) -> Result<Json<Item>, ApiFailure> {
     let actor = Actor::from(&principal);
-    let (item, tags, collections, fields) = state
+    let (item, tags, collections, fields, added_by_name, changed_by_name) = state
         .database
         .read(move |connection| {
             let Some(item) = items::find(connection, id, actor)? else {
                 return Ok::<_, rusqlite::Error>(None);
             };
+            let added_by_name = user_name(connection, item.added_by)?;
+            let changed_by_name = user_name(connection, item.changed_by)?;
             Ok(Some((
                 item,
-                tags::of_item(connection, id)?,
-                collections::of_item(connection, id)?,
+                tags::of_item_with_paths(connection, id)?,
+                collections::of_item_with_paths(connection, id)?,
                 fields::of_item(connection, id)?,
+                added_by_name,
+                changed_by_name,
             )))
         })
         .await?
@@ -160,7 +165,24 @@ pub async fn get(
     item.tags = tags;
     item.collections = collections;
     item.fields = fields;
+    item.added_by_name = added_by_name;
+    item.changed_by_name = changed_by_name;
     Ok(Json(item))
+}
+
+/// A user's name; none for no user.
+fn user_name(
+    connection: &rusqlite::Connection,
+    user: Option<i64>,
+) -> rusqlite::Result<Option<String>> {
+    let Some(user) = user else {
+        return Ok(None);
+    };
+    connection
+        .query_row("SELECT name FROM users WHERE id = ?1", [user], |row| {
+            row.get(0)
+        })
+        .optional()
 }
 
 /// Commits finished uploads of the caller's, with tags and collections.
@@ -640,8 +662,10 @@ impl From<items::Item> for Item {
             trashed_at: item.trashed_at,
             added_at: item.added_at,
             added_by: item.added_by,
+            added_by_name: None,
             changed_at: item.changed_at,
             changed_by: item.changed_by,
+            changed_by_name: None,
             tags: Vec::new(),
             collections: Vec::new(),
             fields: Vec::new(),

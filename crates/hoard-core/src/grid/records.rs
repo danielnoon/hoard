@@ -169,7 +169,7 @@ pub enum GridFailure {
 
 impl GridFailure {
     /// Whether the same read may work if asked again.
-    pub(super) fn can_retry(&self) -> bool {
+    pub(crate) fn can_retry(&self) -> bool {
         matches!(self, GridFailure::NoAnswer | GridFailure::Failed { .. })
     }
 }

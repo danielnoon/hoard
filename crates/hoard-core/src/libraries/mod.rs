@@ -23,6 +23,7 @@ use crate::secrets::SecretStore;
 use crate::sharing::{SharingError, SharingModel};
 use crate::shell::{Place, ShellModel};
 use crate::upload_queue::UploadQueue;
+use crate::viewer::{ItemViewer, ViewerError};
 
 mod records;
 mod store;
@@ -488,6 +489,21 @@ impl HoardCore {
             client,
             place,
             (utc_offset_minutes, units),
+        ))
+    }
+
+    /// A viewer of one item of the active library, by its id: no grid, so no position and
+    /// no previous or next. It starts reading at once.
+    pub fn viewer(&self, item: String) -> Result<Arc<ItemViewer>, ViewerError> {
+        let id = item.parse().map_err(|_| ViewerError::NotAnItem)?;
+        let active = self.shared.active().ok_or(ViewerError::NoLibrary)?;
+        let client = active.client.ok_or(ViewerError::NoLibrary)?;
+        Ok(ItemViewer::of(
+            self.core.clone(),
+            self.shared.clone(),
+            (active.id, active.device_id),
+            client,
+            id,
         ))
     }
 

@@ -6,6 +6,7 @@ pub mod api;
 mod backoff;
 pub mod events;
 mod filestore;
+pub mod grid;
 pub mod http;
 mod kept;
 pub mod libraries;
@@ -18,6 +19,7 @@ pub mod sharing;
 pub mod shell;
 pub mod upload_queue;
 pub mod uploads;
+pub mod viewer;
 
 /// The core's version, as built. Exported so a platform app can show which core it
 /// loaded; for now it is also the whole bindings surface.

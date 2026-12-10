@@ -1,0 +1,673 @@
+//! A grid's cached state and the rules that decide what to read next: pure, so that
+//! they are tested without a server (docs/design/core.md, "Bindings").
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use hoard_api::{ItemId, Place as ApiPlace, Sort};
+
+use super::records::{
+    EmptyKind, GridFailure, GridOrder, GridState, GridStatus, Tile, sortable as sortable_fields,
+};
+use super::search::SearchRead;
+use crate::shell::{Place, ShellCollectionKind};
+
+/// The positions one request covers.
+pub(super) const PAGE: u64 = 100;
+/// The most pages of items kept; past it the page farthest from what is shown goes.
+pub(super) const MAX_ITEM_PAGES: usize = 40;
+/// The most page reads in flight at once.
+pub(super) const IN_FLIGHT: usize = 2;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ListKind {
+    Children,
+    Items,
+}
+
+/// A read that is not of a page: of the place itself, or of the fields.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Step {
+    Todo,
+    InFlight,
+    Done,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Loaded {
+    pub tiles: Vec<Tile>,
+    /// Read in this generation; a page that is not is shown until its new one answers.
+    pub fresh: bool,
+}
+
+/// One of the two lists a place has: its children, then its items.
+#[derive(Debug, Default)]
+pub(super) struct List {
+    /// The count the state shows: this generation's once its first read answered, an
+    /// earlier one's until then.
+    pub total: Option<u64>,
+    /// This generation's snapshot, from its first read.
+    pub until: Option<i64>,
+    /// This generation's first read has answered.
+    pub learned: bool,
+    pub pages: BTreeMap<u32, Loaded>,
+    pub in_flight: BTreeSet<u32>,
+    /// Asked for and not answered, until the next `show`.
+    pub failed: BTreeMap<u32, GridFailure>,
+}
+
+impl List {
+    pub(super) fn get(&self, position: u64) -> Option<&Tile> {
+        self.pages
+            .get(&((position / PAGE) as u32))?
+            .tiles
+            .get((position % PAGE) as usize)
+    }
+
+    fn fresh(&self, page: u32) -> bool {
+        self.pages.get(&page).is_some_and(|loaded| loaded.fresh)
+    }
+}
+
+/// What one pass of reading starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Job {
+    Info,
+    Fields,
+    Page {
+        list: ListKind,
+        page: u32,
+        until: Option<i64>,
+    },
+}
+
+pub(super) struct Data {
+    pub state: GridState,
+    /// Counts the changes of `state`, from 1.
+    pub version: u64,
+    /// Counts the reads of the place from the start; an answer made for an older one is
+    /// dropped.
+    pub generation: u64,
+    /// The tiles on screen, as the app said.
+    pub shown: Option<(u64, u64)>,
+    /// The tile each open viewer wants loaded, by the viewer: one tile at a position of
+    /// the one space the tiles are. They add to what is shown and never replace it.
+    pub viewing: BTreeMap<u64, u64>,
+    /// The viewers open on the grid: while there is one, nothing moves.
+    pub viewers: BTreeSet<u64>,
+    /// Something a viewer follows changed that the state does not show.
+    pub nudge: bool,
+    /// The order asked for, sent with each read; `None` is the place's default.
+    pub requested: Option<Sort>,
+    pub has_children: bool,
+    pub has_items: bool,
+    pub children: List,
+    pub items: List,
+    pub info: Step,
+    pub fields: Step,
+    /// Why this generation's first read failed.
+    pub failure: Option<GridFailure>,
+    /// Pages of items to read again with the same snapshot.
+    pub refresh: BTreeSet<u32>,
+    /// A reload of this device's own change is wanted once this generation's first
+    /// reads have answered.
+    pub reload_pending: bool,
+    /// Reads of earlier generations not yet answered; they count toward the limit.
+    pub orphans: usize,
+    /// The search this generation's items are, while the grid shows one; `None` while it
+    /// shows its place, which a search that is incomplete or wrong, or whose first read
+    /// is out, leaves it doing.
+    pub reading: Option<SearchRead>,
+    /// Counts the searches set; an answer to an older one is dropped.
+    pub search_seq: u64,
+    /// The order of the search set, from `added:desc`; never kept.
+    pub search_order: Option<Sort>,
+    /// A smart collection's saved query, once its place was read.
+    pub saved_query: Option<String>,
+    /// `failure` is a search's: a new search or a leaving of it clears it.
+    pub failure_is_search: bool,
+    /// The search whose first read was last started, while its text is good.
+    pub good_seq: Option<u64>,
+    /// The search whose results are installed.
+    pub installed_seq: Option<u64>,
+    /// A search's first read is out.
+    pub search_out: bool,
+    /// What notices that came while it was out ask of the generation it installs.
+    pub after_install: AfterInstall,
+}
+
+/// What the notices that touched a search while its first read was out ask for.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(super) struct AfterInstall {
+    /// This device's: read the installed search again once.
+    pub reload: bool,
+    /// Another's: the installed search may have changed.
+    pub changed: bool,
+}
+
+impl Data {
+    pub(super) fn new(place: Place, requested: Option<Sort>) -> Data {
+        let state = GridState {
+            place,
+            name: None,
+            path: Vec::new(),
+            collection_kind: None,
+            children_count: None,
+            item_count: None,
+            status: GridStatus::Loading,
+            order: requested.clone().map(GridOrder::from),
+            default_order: None,
+            sortable: sortable_fields(&[]),
+            own_order: false,
+            trashed_order: place == Place::Trash,
+            may_have_changed: false,
+            tiles_version: 0,
+            searchable: place != Place::Trash,
+            scoped_search: matches!(
+                place,
+                Place::Inbox | Place::Collection { .. } | Place::Tag { .. }
+            ),
+            search: None,
+        };
+        let mut data = Data {
+            state,
+            version: 1,
+            generation: 1,
+            shown: None,
+            viewing: BTreeMap::new(),
+            viewers: BTreeSet::new(),
+            nudge: false,
+            requested,
+            has_children: matches!(
+                place,
+                Place::Collections | Place::Tags | Place::Collection { .. } | Place::Tag { .. }
+            ),
+            has_items: !matches!(place, Place::Collections | Place::Tags),
+            children: List::default(),
+            items: List::default(),
+            info: if matches!(place, Place::Collection { .. } | Place::Tag { .. }) {
+                Step::Todo
+            } else {
+                Step::Done
+            },
+            fields: Step::Todo,
+            failure: None,
+            refresh: BTreeSet::new(),
+            reload_pending: false,
+            orphans: 0,
+            reading: None,
+            search_seq: 0,
+            search_order: None,
+            saved_query: None,
+            failure_is_search: false,
+            good_seq: None,
+            installed_seq: None,
+            search_out: false,
+            after_install: AfterInstall::default(),
+        };
+        data.derive();
+        data
+    }
+
+    pub(super) fn place(&self) -> Place {
+        self.state.place
+    }
+
+    fn list(&self, kind: ListKind) -> &List {
+        match kind {
+            ListKind::Children => &self.children,
+            ListKind::Items => &self.items,
+        }
+    }
+
+    pub(super) fn list_mut(&mut self, kind: ListKind) -> &mut List {
+        match kind {
+            ListKind::Children => &mut self.children,
+            ListKind::Items => &mut self.items,
+        }
+    }
+
+    /// Starts reading the place over. Counts and the pages stay as they are, stale,
+    /// unless `keep_tiles` is false, which clears the tiles.
+    pub(super) fn begin_generation(&mut self, keep_tiles: bool) {
+        self.generation += 1;
+        self.reload_pending = false;
+        self.orphans += self.children.in_flight.len() + self.items.in_flight.len();
+        for list in [&mut self.children, &mut self.items] {
+            list.learned = false;
+            list.until = None;
+            list.in_flight.clear();
+            list.failed.clear();
+            if keep_tiles {
+                for loaded in list.pages.values_mut() {
+                    loaded.fresh = false;
+                }
+            } else {
+                list.pages.clear();
+            }
+        }
+        if !keep_tiles {
+            self.state.tiles_version += 1;
+        }
+        self.refresh.clear();
+        if matches!(self.place(), Place::Collection { .. } | Place::Tag { .. }) {
+            self.info = Step::Todo;
+        }
+        self.fields = Step::Todo;
+        self.failure = None;
+        self.failure_is_search = false;
+        self.state.may_have_changed = false;
+    }
+
+    /// The order the reads ask for: that of the search installed while the grid shows
+    /// one, whatever order a newer search was set to start in.
+    pub(super) fn read_sort(&self) -> Option<Sort> {
+        if let Some(read) = &self.reading {
+            Some(read.sort.clone())
+        } else {
+            self.requested.clone()
+        }
+    }
+
+    /// The children's count, as tiles are placed by it: unknown while the place has
+    /// children and their count is not.
+    fn child_tiles(&self) -> Option<u64> {
+        if self.has_children {
+            self.children.total
+        } else {
+            Some(0)
+        }
+    }
+
+    /// The tile at `position`.
+    pub(super) fn tile_at(&self, position: u64) -> Tile {
+        let Some(children) = self.child_tiles() else {
+            return Tile::Waiting;
+        };
+        let found = if position < children {
+            self.children.get(position)
+        } else {
+            self.items.get(position - children)
+        };
+        found.cloned().unwrap_or(Tile::Waiting)
+    }
+
+    /// The tiles from `first`, at most `count`, fewer past the end.
+    pub(super) fn tiles(&self, first: u64, count: u64) -> Vec<Tile> {
+        let mut end = first.saturating_add(count);
+        if let Some(total) = self.state.children_count.zip(self.state.item_count) {
+            end = end.min(total.0 + total.1);
+        }
+        (first..end.max(first)).map(|p| self.tile_at(p)).collect()
+    }
+
+    /// The positions of `kind`'s list that the shown tiles cover, `None` while they
+    /// cannot be told.
+    fn span(&self, kind: ListKind) -> Option<(u64, u64)> {
+        self.span_of(kind, self.shown?)
+    }
+
+    /// The tiles on screen and the one a viewer wants: where reads are wanted.
+    fn foci(&self) -> Vec<(u64, u64)> {
+        self.shown
+            .into_iter()
+            .chain(self.viewing.values().map(|tile| (*tile, 1)))
+            .collect()
+    }
+
+    /// The positions of `kind`'s list that the tiles `focus` cover.
+    fn span_of(&self, kind: ListKind, focus: (u64, u64)) -> Option<(u64, u64)> {
+        let (first, count) = focus;
+        let end = first.saturating_add(count);
+        match kind {
+            ListKind::Children => Some((first, end)),
+            ListKind::Items => {
+                let children = self.child_tiles()?;
+                Some((first.saturating_sub(children), end.saturating_sub(children)))
+            }
+        }
+    }
+
+    /// Whether the list is read at all now.
+    fn open(&self, kind: ListKind) -> bool {
+        match kind {
+            ListKind::Children => {
+                self.has_children
+                    && !(matches!(self.place(), Place::Collection { .. })
+                        && self.info != Step::Done)
+            }
+            ListKind::Items => self.has_items,
+        }
+    }
+
+    /// The pages of `kind` to read, the ones the shown tiles are in first and those
+    /// beside them after.
+    fn wanted(&self, kind: ListKind) -> (Vec<u32>, Vec<u32>) {
+        let list = self.list(kind);
+        if !self.open(kind) {
+            return (vec![], vec![]);
+        }
+        let foci = self.foci();
+        if !list.learned {
+            // One read learns the count and the snapshot: the page the first tiles
+            // wanted start in, else the first.
+            let first = foci
+                .first()
+                .and_then(|focus| {
+                    pages_wanted(self.span_of(kind, *focus), None, false)
+                        .0
+                        .first()
+                        .copied()
+                })
+                .unwrap_or(0);
+            return (vec![first], vec![]);
+        }
+        let (mut covering, mut near) = (Vec::new(), Vec::new());
+        for focus in foci {
+            let (c, n) = pages_wanted(self.span_of(kind, focus), list.total, true);
+            covering.extend(c);
+            near.extend(n);
+        }
+        covering.sort_unstable();
+        covering.dedup();
+        near.sort_unstable();
+        near.dedup();
+        near.retain(|page| !covering.contains(page));
+        (covering, near)
+    }
+
+    /// Decides what to read now and marks it started. Reads of the place and fields
+    /// wait for no one; a page read stays within [`IN_FLIGHT`], and without a `show`
+    /// waits for the others, so that the first `show` can say where to start.
+    pub(super) fn plan(&mut self) -> Vec<Job> {
+        let mut jobs = Vec::new();
+        if self.failure.is_some() {
+            return jobs;
+        }
+        if self.info == Step::Todo {
+            self.info = Step::InFlight;
+            jobs.push(Job::Info);
+        }
+        if self.fields == Step::Todo {
+            self.fields = Step::InFlight;
+            jobs.push(Job::Fields);
+        }
+        if self.foci().is_empty() && (self.info != Step::Done || self.fields != Step::Done) {
+            return jobs;
+        }
+        let mut room = IN_FLIGHT.saturating_sub(
+            self.children.in_flight.len() + self.items.in_flight.len() + self.orphans,
+        );
+        let (children_first, children_near) = self.wanted(ListKind::Children);
+        let (items_first, items_near) = self.wanted(ListKind::Items);
+        let refresh: Vec<u32> = if self.items.learned {
+            self.refresh.iter().copied().collect()
+        } else {
+            vec![]
+        };
+        let order = [
+            (ListKind::Items, refresh),
+            (ListKind::Children, children_first),
+            (ListKind::Items, items_first),
+            (ListKind::Children, children_near),
+            (ListKind::Items, items_near),
+        ];
+        for (kind, pages) in order {
+            for page in pages {
+                if room == 0 {
+                    return jobs;
+                }
+                let refreshing = kind == ListKind::Items && self.refresh.contains(&page);
+                let list = self.list(kind);
+                if list.in_flight.contains(&page)
+                    || (!list.learned && !list.in_flight.is_empty())
+                    || list.failed.contains_key(&page)
+                    || (list.fresh(page) && !refreshing)
+                {
+                    continue;
+                }
+                let until = list.until;
+                self.list_mut(kind).in_flight.insert(page);
+                room -= 1;
+                jobs.push(Job::Page {
+                    list: kind,
+                    page,
+                    until,
+                });
+            }
+        }
+        jobs
+    }
+
+    /// Whether a list of this generation has yet to answer its first read, and nothing
+    /// has failed.
+    pub(super) fn learning(&self) -> bool {
+        self.failure.is_none()
+            && ((self.has_children && !self.children.learned)
+                || (self.has_items && !self.items.learned))
+    }
+
+    /// Whether this generation has read what the state is made of.
+    fn settled(&self) -> bool {
+        self.info == Step::Done
+            && self.fields == Step::Done
+            && (!self.has_children || self.children.learned)
+            && (!self.has_items || self.items.learned)
+    }
+
+    /// Brings the counts, status and offered orders of the state up to date with the
+    /// rest.
+    pub(super) fn derive(&mut self) {
+        self.state.children_count = self.child_tiles();
+        self.state.item_count = if self.has_items {
+            self.items.total
+        } else {
+            Some(0)
+        };
+        self.state.own_order = self.place().is_collection()
+            && self.state.collection_kind == Some(ShellCollectionKind::Regular)
+            && self.state.search.is_none();
+        self.state.status = if let Some(reason) = &self.failure {
+            GridStatus::Failed {
+                can_retry: reason.can_retry(),
+                reason: reason.clone(),
+            }
+        } else if self.settled() {
+            if self.state.children_count == Some(0) && self.state.item_count == Some(0) {
+                GridStatus::Empty {
+                    kind: if let Some(read) = &self.reading {
+                        EmptyKind::NoMatches {
+                            scoped: read.scoped,
+                        }
+                    } else if self.place() == Place::All {
+                        EmptyKind::Library
+                    } else {
+                        EmptyKind::Place
+                    },
+                }
+            } else {
+                GridStatus::Ready
+            }
+        } else if matches!(
+            self.state.status,
+            GridStatus::Ready | GridStatus::Empty { .. }
+        ) {
+            self.state.status.clone()
+        } else {
+            GridStatus::Loading
+        };
+    }
+
+    /// Keeps `tiles` as the page `page` of `kind`, fresh. Returns whether a tile changed.
+    pub(super) fn store(&mut self, kind: ListKind, page: u32, tiles: Vec<Tile>) -> bool {
+        let list = self.list_mut(kind);
+        let loaded = Loaded { tiles, fresh: true };
+        let changed = list
+            .pages
+            .get(&page)
+            .is_none_or(|old| old.tiles != loaded.tiles);
+        list.pages.insert(page, loaded);
+        changed
+    }
+
+    /// Drops the pages of the earlier generation that are not where the shown tiles
+    /// are. Returns whether any was loaded.
+    pub(super) fn drop_stale(&mut self, kind: ListKind) -> bool {
+        let keep: BTreeSet<u32> = self
+            .foci()
+            .into_iter()
+            .flat_map(|focus| {
+                pages_wanted(self.span_of(kind, focus), self.list(kind).total, false).0
+            })
+            .collect();
+        let list = self.list_mut(kind);
+        let before = list.pages.len();
+        list.pages
+            .retain(|page, loaded| loaded.fresh || keep.contains(page));
+        list.pages.len() != before
+    }
+
+    /// Drops pages of items past [`MAX_ITEM_PAGES`], the farthest from the shown ones
+    /// first, never one that a read would ask for again at the last `show` (the shown
+    /// pages and those beside). Returns whether any went.
+    pub(super) fn evict(&mut self) -> bool {
+        let span = self.span(ListKind::Items);
+        let center = span.map_or(0, |(lo, _)| (lo / PAGE) as u32);
+        let (covering, near) = self.wanted(ListKind::Items);
+        let wanted: BTreeSet<u32> = covering.into_iter().chain(near).collect();
+        let mut dropped = false;
+        while self.items.pages.len() > MAX_ITEM_PAGES {
+            let others = self
+                .items
+                .pages
+                .keys()
+                .copied()
+                .filter(|page| !wanted.contains(page));
+            let Some(far) = farthest(others, center) else {
+                break;
+            };
+            self.items.pages.remove(&far);
+            dropped = true;
+        }
+        dropped
+    }
+
+    /// The pages of items, loaded this generation, that hold all of `items`; `None` if
+    /// any is not in one.
+    pub(super) fn pages_holding(&self, items: &[ItemId]) -> Option<BTreeSet<u32>> {
+        if items.is_empty() {
+            return None;
+        }
+        let mut pages = BTreeSet::new();
+        for id in items {
+            let id = id.to_string();
+            let page = self.items.pages.iter().find_map(|(page, loaded)| {
+                (loaded.fresh
+                    && loaded
+                        .tiles
+                        .iter()
+                        .any(|tile| matches!(tile, Tile::Item { item } if item.id == id)))
+                .then_some(*page)
+            })?;
+            pages.insert(page);
+        }
+        Some(pages)
+    }
+}
+
+impl Place {
+    fn is_collection(self) -> bool {
+        matches!(self, Place::Collection { .. })
+    }
+}
+
+/// The pages the positions `span` are in, ascending, and with `neighbours` the page
+/// before them and the page after, bounded by `total` when known.
+pub(super) fn pages_wanted(
+    span: Option<(u64, u64)>,
+    total: Option<u64>,
+    neighbours: bool,
+) -> (Vec<u32>, Vec<u32>) {
+    let Some((lo, mut hi)) = span else {
+        return (vec![], vec![]);
+    };
+    if let Some(total) = total {
+        hi = hi.min(total);
+    }
+    if hi <= lo {
+        return (vec![], vec![]);
+    }
+    let (first, last) = ((lo / PAGE) as u32, ((hi - 1) / PAGE) as u32);
+    let covering: Vec<u32> = (first..=last).collect();
+    let mut near = Vec::new();
+    if neighbours {
+        if first > 0 {
+            near.push(first - 1);
+        }
+        if total.is_none_or(|total| (u64::from(last) + 1) * PAGE < total) {
+            near.push(last + 1);
+        }
+    }
+    (covering, near)
+}
+
+/// The page farthest from `center`; the later one of two as far.
+pub(super) fn farthest(pages: impl Iterator<Item = u32>, center: u32) -> Option<u32> {
+    pages.max_by_key(|page| (page.abs_diff(center), *page))
+}
+
+/// What an `items_changed` event asks of a grid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Reaction {
+    /// It does not touch the place.
+    Ignore,
+    /// This device made it: read the place again at once.
+    ReloadNow,
+    /// Another's, and every item it names is loaded: read their pages again.
+    RefreshLoaded,
+    /// Another's: the place may have changed.
+    MayHaveChanged,
+}
+
+/// The reaction of a grid of `place` to a change of `places` made by `device`, `mine`
+/// being this grid's device and `all_loaded` whether every item named is loaded.
+pub(super) fn react(
+    place: Place,
+    places: &[ApiPlace],
+    device: Option<i64>,
+    mine: i64,
+    all_loaded: bool,
+) -> Reaction {
+    let touched = places.iter().any(|named| match place {
+        Place::Inbox => *named == ApiPlace::Inbox,
+        Place::Trash => *named == ApiPlace::Trash,
+        _ => matches!(named, ApiPlace::All | ApiPlace::Unknown),
+    });
+    if !touched {
+        Reaction::Ignore
+    } else if device == Some(mine) {
+        Reaction::ReloadNow
+    } else if all_loaded {
+        Reaction::RefreshLoaded
+    } else {
+        Reaction::MayHaveChanged
+    }
+}
+
+/// The reaction of every grid to a `reset`: events were missed, so anything may have
+/// changed.
+pub(super) fn react_to_reset() -> Reaction {
+    Reaction::MayHaveChanged
+}
+
+/// Whether `new` holds the same items as `old`, in the same order: what a refreshed
+/// page must do for the tiles on screen to stay where they are.
+pub(super) fn same_items(old: &[Tile], new: &[Tile]) -> bool {
+    old.len() == new.len()
+        && old.iter().zip(new).all(|pair| match pair {
+            (Tile::Item { item: a }, Tile::Item { item: b }) => a.id == b.id,
+            _ => false,
+        })
+}
+
+#[cfg(test)]
+mod tests;

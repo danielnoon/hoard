@@ -360,7 +360,7 @@ async fn items_are_added_removed_and_moved_in_one_change_and_the_item_lists_its_
     let listed = server.get(&format!("/api/items/{a}")).await.json();
     assert_eq!(
         listed["collections"],
-        json!([{"id": other, "name": "alpha"}, {"id": c, "name": "Zeta"}])
+        json!([{"id": other, "name": "alpha", "path": []}, {"id": c, "name": "Zeta", "path": []}])
     );
     let listed = server.get(&format!("/api/items/{cc}")).await.json();
     assert_eq!(listed["collections"], json!([]));
@@ -824,7 +824,7 @@ async fn deleting_a_collection_deletes_those_beneath_it_and_keeps_the_items() {
     let listed = server.get(&format!("/api/items/{x}")).await.json();
     assert_eq!(
         listed["collections"],
-        json!([{"id": other, "name": "Other"}])
+        json!([{"id": other, "name": "Other", "path": []}])
     );
     assert_eq!(changed_marks(&server, x).await, marks);
     // Its name is free again, and it is not given its ID again.

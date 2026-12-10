@@ -34,7 +34,7 @@ merged run beside its last tracks.
 From [decision 0016](decisions/0016-app-design-before-app-code.md). They hold whatever
 else changes in this list.
 
-- No view-model slice (`vm-shell`, `vm-library`, `core-query-editing`, `vm-item`,
+- No view-model slice (`vm-shell`, `vm-library`, `vm-search`, `core-query-editing`, `vm-item`,
   `vm-upload-queue`, `vm-libraries`, `vm-sharing`) holds anything that
   [interaction.md](design/interaction.md#what-each-screen-needs-from-the-core), which
   the owner approved on 2026-12-08, does not give it.
@@ -68,7 +68,7 @@ each in its own session; how many run at once is the owner's call.
 | `serving-and-purge` | `media-serving`, `trash-purge` | `ingest` |
 | `core-uploads` | `core-uploads`, `vm-upload-queue` | `core-client`, `ingest` |
 | `shell-and-query` | `vm-shell`, `core-query-editing`, `vm-shell-android` | `organising`, `core-client`, `design-android` |
-| `view-models` | `vm-library`, `vm-item` | `shell-and-query`, `serving-and-purge` |
+| `view-models` | `vm-library`, `vm-search`, `vm-item` | `shell-and-query`, `serving-and-purge` |
 
 - The table follows from the "after" on each slice's line. When a track merged only in
   part, those lines decide what may start.
@@ -204,17 +204,20 @@ each in its own session; how many run at once is the owner's call.
   ([android-screens.md](design/android-screens.md#what-this-adds-to-what-the-core-and-the-server-are-asked-for)).
   Split from `vm-shell`, which `design-android` widened while it was built, and kept in
   its track as a third slice (owner, 2026-12-09).
-- [ ] `vm-library` (medium; after `vm-shell`, `core-query-editing`, `sorting`,
-  `media-serving`): a grid: its place, a search with its scope, the order, the
-  children, ranges loaded with the visible ones first, the last good result kept while
-  a query is not good, whether the result may have changed, and a library's last ten
-  searches.
+- [x] `vm-library` (medium; after `vm-shell`, `sorting`, `media-serving`): a place's
+  grid: its place, the order, the children, ranges loaded with the visible ones first,
+  and whether the result may have changed, over one event stream per library that the
+  grids share.
+- [x] `vm-search` (medium; after `vm-library`, `core-query-editing`): a search on a
+  grid: its query and scope (a smart collection's search combined with its saved
+  query), the last good result kept while a query is not good, and a library's last
+  ten searches. Split from `vm-library` (owner, 2026-12-10).
 - [x] `core-query-editing` (medium; after `query-parser`, `tags`, `custom-fields`,
   `core-api-client`): a
   query text is validated with the span and reason of a mistake, an incomplete query is
   told from a wrong one, and suggestions complete the word at the cursor, with the
   server's lookup of tags by what is typed.
-- [ ] `vm-item` (medium; after `vm-library`, `tags`, `custom-fields`): the viewer and
+- [x] `vm-item` (medium; after `vm-library`, `tags`, `custom-fields`): the viewer and
   details: the current item of a grid, where its file loads from, its tags,
   collections, fields and files, and the name of a file's kind.
 - [x] `vm-upload-queue` (medium; after `core-uploads`, `core-events`): the upload
@@ -286,7 +289,7 @@ named there too.
 - `core-client` and `shell-and-query` have merged, so on 2026-12-09 `gnome-app` and
   `android-pairing` are free to start, and `gnome-background-and-sharing` and
   `android-frame` follow them without waiting for anything of M1. The other six wait
-  for `vm-library`, `vm-item` or `vm-upload-queue`.
+  for `vm-library`, `vm-search`, `vm-item` or `vm-upload-queue`.
 - A GNOME track and an Android track share no app code and run side by side. Two
   tracks of one app meet in that app's window and navigation, so they are best run one
   after the other even where the table lets both start.
@@ -345,7 +348,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
 - [ ] `gnome-view-options` (medium; after `gnome-grid`):
   [view options](design/gnome-screens.md#view-options): the sort and its direction as
   the core lists them, Shuffle Again, and the tile size, kept on this computer.
-- [ ] `gnome-search` (medium; after `gnome-places`, `core-query-editing`):
+- [ ] `gnome-search` (medium; after `gnome-places`, `core-query-editing`, `vm-search`):
   [search](design/gnome-screens.md#search): the entry, typing in the grid, the scope
   switch, suggestions, the line above the results, a mistake underlined with its reason
   in words, the search bar of a narrow window, the 500 sp breakpoint (owner's choice,
@@ -437,7 +440,7 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   sort, its direction and the tile size, and
   [the scroll handle](design/android-screens.md#the-scroll-handle) with its label.
 - [ ] `android-search` (medium; after `android-places`, `android-view-options`,
-  `core-query-editing`):
+  `core-query-editing`, `vm-search`):
   [search](design/android-screens.md#search): typing full screen or in a panel, scope
   chips, suggestions, recent searches, a mistake underlined with its reason in words,
   and the results screen. Takes issue #88, with `gnome-search`.

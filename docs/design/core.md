@@ -72,7 +72,8 @@ platform, and leaves rendering and navigation to each toolkit.
   ([interaction.md](interaction.md#what-each-screen-needs-from-the-core)):
   - the shell (the library's name, the user's capabilities, the Inbox's count, the
     top-level collections, the connection) and a grid (place, search and scope, order,
-    ranges loaded, whether it may have changed);
+    ranges loaded, whether it may have changed; built for places and searches, `grid()`,
+    `hoard_core::grid`);
   - the viewer and details (the current item of a grid, its files, tags and fields);
   - the upload list (built, `uploads()`);
   - the paired libraries and the active one, pairing, and sharing the bundled library.
@@ -149,7 +150,11 @@ platform, and leaves rendering and navigation to each toolkit.
   library id, an entry whose fields all default, so that a later slice adds one without a
   new version. The shell keeps there the place and scroll position last shown
   (`last_shown`: a `Place` and the position of the first tile shown; owner's choice,
-  2026-12-09, with `vm-shell`). It is read when the core is made and written whole at
+  2026-12-09, with `vm-shell`), and the grids the order of each place (`orders`: the
+  place as `all`, `inbox`, `trash`, `collections`, `tags`, `collection:<id>` or
+  `tag:<id>`, to the order as `hoard_api::Sort` writes it; written when an order is
+  set and read when a grid is made; a file with no `orders` still loads), and the
+  library's last ten searches (`recent_searches`, see the grid's search above). It is read when the core is made and written whole at
   each change, to a temporary file renamed over the old one; a file that does not parse
   or is of another version is moved aside to `kept.json.damaged` and nothing is kept.
   Forgetting a library removes its entry; a failure to do so is not an error. Both
@@ -263,6 +268,206 @@ libraries, and the view-models that follow hang off it. The exported surface so 
   changes made by another device, and a changed role, are not announced yet: the shell
   reads them again at the next (re)connection or `reset`.
 
+- `grid(place, utc_offset_minutes, units)` makes a `GridModel` (`hoard_core::grid`) of a
+  `Place` (the shell's) in the active library, `GridError::NoLibrary` with none or with
+  no token kept. A grid keeps that library's client and its device for its life and does
+  not follow a switch: the app makes a new one. It starts reading at once, and
+  `utc_offset_minutes` is sent with a smart collection's items and with a search. Every
+  span the grid reports (a search's mistakes) is in `units`, the `TextUnits` of the
+  `QueryEditor`. Its `state()` is a
+  `GridState`, small: `place`, `name` (a collection's or tag's, `None` elsewhere and
+  until read), `path` (`PathStep { id, name }`, from the top level, nearest last),
+  `collection_kind`, `children_count` and `item_count` (each `None` until known,
+  `Some(0)` at once where the place has none), `status`, `order` (in force: the
+  server's answer, else what was asked) and `default_order`, `sortable`, `own_order`,
+  `trashed_order`, `may_have_changed`, `tiles_version`, `searchable`, `scoped_search` and
+  `search`. `GridStatus` is `Loading`,
+  `Ready`, `Empty { kind }` (`Library` for All, `Place` for any other) or `Failed {
+  reason, can_retry }`; the reason is `NoAnswer`, `Gone` (404), `NotAllowed` (403),
+  `DeviceRevoked` (401), `SavedQueryWrong` (`invalid_query` from a smart collection),
+  `Refused { status, detail }` or `Failed { detail }`, and only `NoAnswer` and `Failed`
+  may be retried. `Failed` is the read that learns the counts; a later range that fails
+  leaves its tiles `Waiting`, asked for again at the next `show` that covers them.
+  `sortable` is every built-in key in `BUILT_IN_KEYS`' order, each a `SortField { key,
+  name, kind }` (`name` only for a custom field, which the app names otherwise), then the
+  custom fields in the server's order; the fields are read when the grid is made and at
+  each reload, since a change of them is not announced (issue #80). `GridOrder` is
+  `Field { key, descending }`, `Random { seed }`, `Collection` and `Trashed { descending
+  }`, `hoard_api::Sort` in the core's own type; `own_order` is true in a regular
+  collection and `trashed_order` in the Trash, and `set_order` refuses the order a place
+  does not offer, or a field not in `sortable` (ignoring case), as
+  `GridError::OrderNotOffered`: `Collection` only once a regular collection's kind has
+  been read, as a custom field only once the fields have.
+  - **Search.** `set_search(Some(GridSearch { text, everywhere }))` shows the items a
+    query matches in place of the place's own, flat (`children_count` 0), and
+    `set_search(None)` shows the place again in its kept order (a generation of the
+    place; its tiles go until it answers). `searchable` is false in the Trash, where
+    `set_search(Some(..))` is `GridError::SearchNotOffered`. `scoped_search` is true where
+    the place offers the scope switch (the Inbox, a collection, a tag): a search there
+    runs in the place and everything beneath it (the server's scope `inbox`,
+    `collection:<id>`, `tag:<id>`), or with `everywhere` in the whole library (`all`).
+    In All and at the two top levels a search is of the whole library whatever
+    `everywhere` says. `search` is `None` or a `SearchView { text, everywhere (as in
+    force), check }`: the `QueryCheck` of the text last set. The text is checked at once
+    with the editor's syntax check; while it is `Incomplete` or `Wrong` nothing else
+    changes and the last good result stays on screen (the place's items, or an earlier
+    search's), its tiles and counts untouched. A good text's first read, page 0 of `GET
+    /api/search` with the scope, `utc_offset` and the search's order, is made apart from
+    the grid's generations; each `set_search` and `set_order` of a search counts, and an
+    answer to an older one is dropped. When it answers, the grid begins a generation
+    whose items are the search's, installs the answer as the learned first page (count
+    and snapshot), and loads the shown pages as any list does; the old tiles go. When the
+    server refuses it as `invalid_query` its mistakes become `search.check` through
+    `check_answer` and nothing else changes; any other failure fails the grid as a first
+    read does (`Failed`), and `reload()` runs that search again, never an older search's
+    results under its text; a reload while a good search's results are shown reads them
+    again as any generation, and one while the text is not good reads the generation on
+    screen again (the place, or the last good search) and starts no search. Installing
+    a search's results, and ending a search, keep the place's read and the fields
+    already read, so the status follows the answer at once; what a search had to read of
+    a collection (its kind and saved query) is kept with the place's. A notice that
+    touches the place while a search's first read is out is met once the read is
+    installed: another device's sets `may_have_changed`, this device's reloads the
+    installed search once. A search with no matches is
+    `Empty { kind: NoMatches { scoped } }`, `scoped` when it was limited to the place.
+    What may have changed is decided for a search as for All.
+    A search starts newest added first (`added:desc`) with each `set_search` from
+    `None`; while one is set `set_order` offers the field sorts and random only (`own_order`
+    false, `Collection` and `Trashed` are `OrderNotOffered`), keeps nothing in `kept.json`,
+    and lasts until `set_search(None)`. Each generation reads its pages in the order it
+    was installed with, so a `set_order` during a search changes nothing on screen until
+    its first read answers; with a text that is not good it sets only the order the next
+    good search starts in.
+  - **A smart collection's search.** The server has no scope for one (issue #84), so a
+    search in one that is not `everywhere` sends the saved query and the typed one
+    together as `(saved) (typed)` with the scope `all`, the saved query being the
+    `query` of the place's read (read with the search's first read if not yet known); a
+    blank typed text sends the saved query alone, and a blank saved query sends the typed
+    text alone. A mistake the server reports wholly
+    inside the typed part moves back by the length of `(saved) (` in bytes, then into the
+    grid's units; one wholly inside the saved part fails the grid as `SavedQueryWrong`;
+    one across both, and any `TooDeep` (the parentheses add a level), spans the whole
+    typed text. A closing parenthesis added after the
+    typed text counts as part of it, so a quote left open runs to the end of the text. A
+    query over the server's 4096 bytes (a smart collection's saved one and the typed
+    text together, or the typed text alone) is not sent: its check is `Wrong` with one
+    `MistakeKind::TooLong` spanning the whole typed text.
+  - **Recent searches.** `keep_search()` adds the grid's search to its library's last ten
+    when the check is `Good` and the text is not blank, and does nothing otherwise:
+    newest first, a `RecentSearch { text, place, everywhere }`, the text trimmed and
+    the same text once (the
+    newest kept, with its place and scope). `recent_searches()` reads them on any grid of
+    the library and `forget_searches()` empties them; each save is at once, and one that
+    fails is `GridError::Failed`. They are `recent_searches` in `kept.json`, an entry
+    per search of `text`, `place` (as for `orders`) and `everywhere`; a file with none still
+    loads, and an entry whose place this build does not know is left out.
+  - **Tiles are one space, the children first, then the items.** `show(first, count)`
+    says which are on screen and `tiles(first, count)` reads them from what is loaded:
+    `Waiting`, `Child { child }` (`id`, `name`, `kind`, `item_count`) or `Item { item }`
+    (`id`, `kind`, `title` or else the file name, `duration_ms`, `page_count`, `thumbnail`
+    as the `HttpRequest`s of the 256 and 512 pixel thumbnails that `thumbnail_request`
+    builds, which the app's image loader sends, and `sort_value`), fewer than `count` past
+    the end, and all `Waiting` while the counts are not known. `tiles_version` rises
+    whenever a loaded tile changes, and the app then reads the tiles it shows again.
+  - **The loader.** At each generation (the grid made, `reload()`, `set_order`) it reads
+    the place (`collection(id)` or `tag(id)`, for name, path and kind; a smart collection
+    then has no children), the fields and the lists: children (`collections`, `tags`, by
+    pages of 100) where the place has them, and items (`grid`, `tag_items`,
+    `collection_items`, by pages of 100) in the order asked, or the place's default. A
+    list's first read learns its count and its snapshot (`until`), which every later page
+    of the generation sends: it is the page the first shown tile is in, else page 0 (the
+    children's and the items' first pages until the children's count places the items;
+    without a `show`, page 0 after the place and the fields). Then `show` reads the pages
+    the shown tiles are in, then the one either side, two reads in flight at most, none
+    asked for twice and a newer `show` replacing what was not started. An answer asked
+    in an earlier generation is dropped. A reload keeps the old tiles shown until the
+    list's first read answers, drops the old pages outside the shown ones then, and keeps
+    those until their new page replaces them; `set_order` clears the tiles. Reads of an
+    earlier generation still out count toward the two in flight until they answer. A
+    later page whose answer has another count than the list's sets `may_have_changed`,
+    and an empty later page is asked for again only at the next `show`. The cache holds
+    40 pages of items, and past that drops the page farthest from the first shown tile,
+    never one that the last `show` would read again (the shown pages and the one either
+    side), so a `show` wider than the bound holds what it shows.
+  - **What may have changed.** The grid holds a `Subscription` to the library's shared
+    stream for its life. An `items_changed` that names `all` or a place this build does
+    not know touches All, a collection, a tag and the two top levels; one naming `inbox`
+    touches the Inbox and `trash` the Trash; any other is ignored. One made by the
+    grid's own device reloads at once, keeping what is shown in place; while a generation's
+    first reads are out it starts no new one but marks one more reload, begun when they
+    have answered or failed, so a burst of notices costs one reload in flight and one
+    after it. Another's, or the server's own, whose items are all loaded in this
+    generation, makes the pages holding them be read again with the same snapshot; the
+    page is applied in place (`tiles_version` rises) only if its count and its items,
+    in order, are the stored page's, so a title or thumbnail changes in place and an item
+    that left or moved sets `may_have_changed` instead. Any other that touches the place,
+    and `reset` (`react_to_reset`), set `may_have_changed`, which
+    `reload()` clears; counts and tiles stay as they were until then. A collection's own
+    changes and the tag tree's are not announced (issues #75, #68), and the grid shows
+    them at its next reload.
+  - `watch(listener)` and `unwatch(id)` take a `GridListener` (`on_change(state:
+    GridState)`), with the notifier of the shell. Dropping the model stops its tasks and
+    its share of the stream, and an answer that arrives after it stores nothing and
+    starts no read.
+
+- `GridModel::open(tile)` and `viewer(item_id)` make an `ItemViewer` (`hoard_core::viewer`):
+  the first the viewer of the current item of a grid, the second of one item by its id
+  (`ViewerError::NoLibrary`, `NotAnItem`). `open` takes a tile in the grid's one space; a
+  tile that is a child, or past the end, opens at the first item at or after it, once the
+  children are counted. `state()` is a `ViewerState`: `position` and `count` (among the
+  grid's items, children not counted; `None` for one item, and `count` until the grid's
+  count is known), `tile` (the grid's tile for the position, to scroll the grid to),
+  `has_previous` and `has_next`, `item`, `status` and `details`. `item` is a
+  `ViewerItem { id, kind, title, thumbnail }` at once from the grid's tile, then with
+  `file` (`ViewerFile`: the `HttpRequest` `file_request` builds for the default version
+  of the first page, file name, media type, `type_name`, size, width, height, duration),
+  `subtitles` and `cover` (`ViewerAttachment`: request, file name, media type). For one
+  item it is `None` until read. `type_name` is from a table of the media types the
+  probe knows (PNG, JPEG, ... PDF), else the file name's extension in capitals, else
+  `None`. `ViewerStatus` is `Loading`, `Ready`, `Failed { reason, can_retry }` (the
+  grid's `GridFailure`) or `Gone` (a 404, or the item in the Trash where the grid is not
+  the Trash). `details` are `Details { title, description, tags, collections, fields,
+  files }` read with the item: tags and collections with their id, name and path
+  (`PathStep`s), `fields` the built-in ones that have a value (`artist` text, `source`
+  url, `rating`, `date`, then `added` and `changed` as `Moment { ms, by }` with the user's
+  name) and then the custom ones with their `name`, each a `DetailsValue` typed by the
+  field's type (`Text`, `Url`, `Number`, `Rating`, `Date`, `YesNo`, `Choice { name }`,
+  `Moment`); the custom fields are read once per viewer and again when an item has a
+  value for a key they lack. If they cannot be read, for any reason, the viewer is still
+  `Ready`: each custom value is typed from its JSON (`Text`, `Number`, `YesNo`) with no
+  `name`, and they are asked for again with the next read of the item. `files` is kind, type name, size, dimensions and length of
+  that file, and how many pages, versions (all pages') and attachments the item has.
+  - **Following the grid.** The viewer holds the grid's inner state, not its
+    `GridModel`: the app keeps the model while it uses the viewer, since a dropped model
+    stops the grid's reads. It reads the tile at its position; while that is `Waiting` it
+    looks again at each change of the grid. Each open viewer has one tile wanted on the
+    grid, set at every step and loaded or not (`viewing`, by the viewer, removed when it
+    is dropped): its page and the pages either side are read besides what the app shows,
+    kept from eviction, and never replace the app's `show`; one viewer's step or drop
+    leaves another's. A read of that page that fails makes the viewer `Failed` with the
+    grid's reason (`NoAnswer`, can be retried), and `retry()` asks for the page again.
+    The item shown is fixed by the tile found, not by the position: while a viewer is
+    open **nothing moves**, so a notice made by this device does not reload the grid but
+    sets `may_have_changed`, as another device's does, and only `count` and `has_next`
+    follow the grid. A reload, a new order or a search the app asks for still moves the
+    grid, and the viewer then shows whatever is at its position. `count` is `None` until
+    the grid's count is known (and for one item); `tile`, `has_previous` and `has_next`
+    follow the position. A position past the last item, as a tile opened or a `go(n)`
+    given before the count is known, becomes the last item once it is (only an empty
+    grid is `Gone`). `next()`, `previous()` and `go(position)` (clamped likewise; nothing
+    for one item) begin a step: the item is the new tile's at once and its read starts.
+    Each step counts, an answer to an earlier step is dropped, and so is one to an
+    earlier read of the same step.
+  - **What may have changed.** The viewer holds its own `Subscription` to the library's
+    shared stream. An `items_changed` naming the current item, and `reset`, read it again
+    and replace its file and details in place; a failure of that read leaves what is
+    shown. A 404, or an item in the Trash, is `Gone`, and `next()` and `previous()` still
+    move on; a notice naming a gone item reads it again, and if it is there and not
+    trashed (or the grid is the Trash) the viewer is `Ready` again. Other notices are the grid's. `retry()` clears a failure, reads the item
+    again and reloads the grid if its first read failed.
+  - `watch(listener)` and `unwatch(id)` take a `ViewerListener` as the grid's do. Dropping
+    the viewer stops its tasks and starts no read.
+
 - `uploads()` is the `UploadQueue` (`hoard_core::upload_queue`): one for the core's life,
   kept in memory only, never resumed after the app quits. `add(paths, options)` takes
   files and folders in any mix and `add_image(name, png, options)` a pasted picture
@@ -334,8 +539,8 @@ libraries, and the view-models that follow hang off it. The exported surface so 
   - `check(text)` is a `QueryCheck`: the `mistakes` (`Mistake`: a `TextSpan`, a
     `MistakeKind`, `unfinished`) of `hoard_query::parse`, and a `state`: `Wrong` when any
     mistake is not unfinished, else `Incomplete` when any is, else `Good`. `MistakeKind`
-    is the syntax's seven reasons and the library's, as `hoard_api::MistakeReason`, and
-    `Other` for a reason this build does not know. Syntax only: the library's mistakes
+    is the syntax's seven reasons and the library's, as `hoard_api::MistakeReason`,
+    `TooLong` (a grid's search over the server's 4096 bytes), and `Other` for a reason this build does not know. Syntax only: the library's mistakes
     come with a search, and the Rust-only `check_answer(text, mistakes)` turns those of
     an `invalid_query` (byte spans) into the same `QueryCheck`, for the view-model that
     runs searches.
@@ -674,6 +879,13 @@ then the updates still held; if the stream ended meanwhile, it receives `Reset`,
 `Ended`, and then `None`. The
 developer client shows them: `hoard-dev events`.
 
+The grids of one library share one `EventStream` (`events::shared::Streams`, kept by
+library id and device id with the libraries' shared state and holding each stream
+weakly), started by the first grid that subscribes and dropped after the last, each grid
+holding a `Subscription` for its whole life, so a grid in the back stack still learns that it may have changed (owner's
+choice, 2026-12-10, with `vm-library`). The shell and sharing still hold a stream each
+(issue #98).
+
 What Kotlin receives is a view-model's state, through a listener. `vm-libraries`
 exported the first, `LibrariesListener`, whose one method returns a `Result` (see
 [A listener that throws](#a-listener-that-throws)):
@@ -715,7 +927,9 @@ fun ShellModel.states(): Flow<ShellState> = callbackFlow {
   threads, and 100,000 callbacks took 5.3 seconds on the phone, about 18,800 a second.
   JNA attaching the native thread for each call is the likely cause; that was not
   confirmed. A view-model sends its state when it changes, never one callback per row
-  of a large result.
+  of a large result. A grid's state is small and carries a counter that rises when any
+  loaded tile changes; the app then reads the tiles it shows with a call of its own
+  (owner's choice, 2026-12-10, with `vm-library`).
 - 1,000 callbacks at 1 ms intervals arrived in order as a Flow. Collecting the event
   stream for 60 seconds delivered about four events a second, as the server sent them:
   the longest gap between two events was 411 ms. Cancelling the collection stopped the

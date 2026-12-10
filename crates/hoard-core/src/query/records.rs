@@ -23,7 +23,7 @@ pub enum TextUnits {
 
 impl TextUnits {
     /// The units of `text[..byte]`. A `byte` inside a character counts up to its start.
-    pub(super) fn position_of(self, text: &str, byte: usize) -> u32 {
+    pub(crate) fn position_of(self, text: &str, byte: usize) -> u32 {
         let byte = floor_boundary(text, byte);
         let before = &text[..byte];
         let count = match self {
@@ -53,7 +53,7 @@ impl TextUnits {
         text.len()
     }
 
-    pub(super) fn span(self, text: &str, span: Span) -> TextSpan {
+    pub(crate) fn span(self, text: &str, span: Span) -> TextSpan {
         TextSpan {
             start: self.position_of(text, span.start),
             end: self.position_of(text, span.end),
@@ -160,6 +160,8 @@ pub enum MistakeKind {
     OperatorNotAllowed,
     ListNotAllowed,
     EmptyNotAllowed,
+    /// The query, with a smart collection's saved one, is over the server's 4096 bytes.
+    TooLong,
     /// A reason this build does not know.
     Other,
 }

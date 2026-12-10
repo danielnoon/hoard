@@ -77,6 +77,31 @@ which shares the host's network. Pair and connect on the phone's LAN address, wh
 from this computer the day before, had already connected on its own through mDNS:
 check `adb devices` before pairing again.
 
+**The emulator**, for on-screen checks and a pull request's screenshots (owner's choice,
+2026-12-10, `android-pairing`). Installed into the same SDK with
+`sdkmanager "emulator" "system-images;android-37.0;google_apis;x86_64"` (emulator
+37.3.10, the image's revision 8: about 2.4 GB to download, 6 GB unpacked) and made
+with `avdmanager create avd -n hoard-api37 -k "system-images;android-37.0;google_apis;x86_64" -d pixel_7`
+(1080 × 2400 at 420 dpi, so 411 dp wide). It runs headless on the container's KVM:
+
+```bash
+"$ANDROID_HOME/emulator/emulator" -avd hoard-api37 -no-window -no-audio -no-boot-anim -gpu swangle_indirect -no-snapshot -memory 4096
+```
+
+- `-gpu swangle_indirect` is needed: with `swiftshader_indirect` the emulator exits
+  with a segmentation fault about a minute after it boots (2026-12-10, as with the
+  16 KB image on 2026-12-06). Booting takes about 30 seconds;
+  `adb shell getprop sys.boot_completed` reads `1` when it is done.
+- **The owner's phone may be attached at the same time**, through mDNS. Set
+  `ANDROID_SERIAL=emulator-5554` for every `adb` command and every Gradle `connected…`
+  task, which would otherwise install on both.
+- A screenshot is `adb exec-out screencap -p > shot.png`. Dark mode is
+  `adb shell cmd uimode night yes`; a window 600 dp or wider is
+  `adb shell wm size 2400x1080` (or `wm size reset`).
+- The debug APK for the emulator needs its ABI:
+  `./gradlew assembleDebug -Pabis=arm64-v8a,x86_64`, with the Rust target
+  `x86_64-linux-android` installed.
+
 ### Flatpak
 
 The GNOME app's Flatpak is built in CI, not on the owner's machine

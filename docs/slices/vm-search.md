@@ -20,8 +20,8 @@ is incomplete or wrong, and each library keeps its last ten submitted searches.
 
 ## Acceptance checks
 
-- [ ] `cargo xtask check` passes, the Android step included.
-- [ ] Core, against a real `hoard-server` (`tests/grid.rs`):
+- [x] `cargo xtask check` passes, the Android step included.
+- [x] Core, against a real `hoard-server` (`tests/grid.rs`):
   - `set_search(Some(GridSearch { text: "red", everywhere: false }))` on a grid of a
     regular collection shows only the matching items in that collection and those
     beneath it, flat (`children_count` 0), newest added first; `everywhere: true` shows
@@ -45,7 +45,7 @@ is incomplete or wrong, and each library keeps its last ten submitted searches.
     scope), read by `recent_searches()` on any grid of that library and after a new
     `HoardCore` on the same store; another library's are its own; `forget_searches()`
     empties them.
-- [ ] Core, unit tests: composing a smart collection's query and mapping each mistake
+- [x] Core, unit tests: composing a smart collection's query and mapping each mistake
   back (inside the typed part, inside the saved part, across both); the combined query
   over 4096 bytes; the recent list's rules; an answer to a superseded search dropped.
 
@@ -136,6 +136,18 @@ until it has a key.
 Approved by the owner, 2026-12-10. Built: every step of the plan, and `cargo xtask check`
 passes. Ready for the orchestrator's review.
 
+Finishing (orchestrator, 2026-12-10): steps 1 and 2: `cargo xtask check` passed on its
+third run; the first failed only in `hoard-server` `events.rs`
+`a_quiet_stream_carries_a_keep_alive_comment` (filed as #160) and the second only in
+`sharing.rs` `a_new_code_withdraws_the_shown_one` (#90), neither touched here; each
+acceptance check is ticked from its test in `tests/grid.rs` (21 passed) and the unit
+tests of `grid::search` and `kept`. Step 3: every changed file is the plan's, the
+`pub(crate)` query functions and `MistakeKind::TooLong` being named fixes. Step 4:
+core.md matches, but for `TooLong` in the `QueryEditor`'s list of reasons (added at
+close). The implementer's two readings are kept: a blank text in a smart collection
+sends the saved query alone, and `keep_search` skips a blank text. Step 5, the review
+on Opus, is running.
+
 ## Next step
 
-The orchestrator checks and reviews the slice, then closes it.
+Read the review's findings; send any defect to the implementer.

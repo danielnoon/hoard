@@ -217,9 +217,52 @@ once this slice is built, so CI's jobs run on it before the slice closes.
 Built, 2026-12-09: steps 1 to 6. Not shown here: the window (owner's eyes), the CI
 `check` and `flatpak` jobs and the bundle (their run on the pull request), issue #110.
 
+Finish-slice, 2026-12-09: the orchestrator's `cargo xtask check` passed (deny and
+android included). Scope: every changed file is the plan's; xtask's use of serde_json
+(already a workspace dependency) is accepted. Docs compared and matching. The review has
+run; its findings are below, sorted. Not yet fixed.
+
+Review findings:
+
+1. Defect: the check job's `rustup toolchain install` with no argument needs rustup
+   1.28; Ubuntu 26.10's package is 1.27.1, where the argument is required. Fix below.
+2. Defect: the check job now runs as root, so `blobs.rs`'s
+   `a_failed_adopt_leaves_the_file_as_it_was` returns early and the permission path
+   goes untested in CI. Fix below.
+3. The draft PR's `check` job will fail at the `slices` step while this file exists;
+   expected, read the steps before it. No change.
+4. The flatpak job's `cache-key` never matches the action's restore prefix, so every
+   `Cargo.lock` change starts cold. Cheap; fixed below.
+5. `hoard-server --help` runs on the SDK, not the Platform. Cheap; fixed below.
+6. `check_toolchain` checks only the URLs' version. Cheap; fixed below.
+7. `repo/` from a local build is not skipped by the manifest's `dir` source. Cheap;
+   fixed below.
+8. The desktop file names two main categories: a hint of `desktop-file-validate`, not
+   an error. Dropped.
+
 ## Next step
 
-The orchestrator checks and reviews the slice, then pushes `track/gnome-app` and opens
-the track's pull request as a draft, so CI's `check` and `flatpak` jobs run and the
-bundle can be installed by the owner. Fix what the first CI run finds (the Ubuntu
-`rustup` package, the manifest's offline build, the build directory's path).
+For the implementer, then rerun `cargo xtask check`:
+
+1. `ci.yml`, check job: install the toolchain with
+   `rustup show active-toolchain || rustup toolchain install`, the pattern the other jobs
+   use; in rustup 1.27.1 `rustup show active-toolchain` installs the pinned toolchain.
+2. `ci.yml`, check job: run the toolchain install and `cargo xtask check` as an
+   unprivileged user created in the container (apt stays as root), so the test above
+   runs. Keep rust-cache effective: `HOME` in a container job is `/github/home`; the user
+   must own it and the workspace (chown after checkout and after the cache restores),
+   and the commands run with `runuser -u <user> --` keeping the environment. Say in a
+   comment why.
+3. `ci.yml`, flatpak job: a `cache-key` the action's restore prefix can match (read
+   `flatpak-builder/index.js` at the pinned commit for how it appends the arch and what
+   it restores by), so a `Cargo.lock` change restores the newest earlier cache.
+4. `ci.yml`, flatpak job: `flatpak build --runtime …` so `hoard-server --help` runs
+   against the Platform the app ships with.
+5. `xtask/src/flatpak.rs`: `check_toolchain` compares the whole file with what
+   `toolchain_json(channel, <the sums read from the file>)` writes, so any hand edit
+   fails; a unit test with an edited build command.
+6. `flatpak/dev.beaw.Hoard.yml`: add `repo` to the `dir` source's `skip`.
+
+Then the orchestrator pushes `track/gnome-app` and opens the track's pull request as a
+draft, so CI's `check` and `flatpak` jobs run and the bundle can be installed by the
+owner.

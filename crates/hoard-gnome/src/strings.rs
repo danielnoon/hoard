@@ -4,12 +4,12 @@
 // A platform uses only some strings, and generated code is not linted.
 #![allow(dead_code, clippy::all)]
 
-/// The app's name: the Android launcher label and the start screen's title
+/// The app's name: the Android launcher label, the Android first pairing screen's title, and GNOME's window title, sidebar title and About dialog
 pub fn app_name() -> &'static str {
     "Hoard"
 }
 
-/// Android start screen, under the title: the version the Rust core reports
+/// Not shown yet. The version the Rust core reports, after the core's name
 pub fn core_version(version: &str) -> String {
     format!("hoard-core {version}")
 }

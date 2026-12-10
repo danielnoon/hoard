@@ -10,7 +10,7 @@ const SMALL_WORDS: &[&str] = &[
 /// Raises a sentence-case text to title case: each word, and each part of a hyphenated
 /// word, starts with a capital, except the small words when neither first nor last. A
 /// word or part that does not start with a lowercase letter, a `{placeholder}` included,
-/// is left as it is.
+/// is left as it is. Punctuation around a word is ignored when it is looked up in the list.
 pub fn title_case(text: &str) -> String {
     let words: Vec<&str> = text.split(' ').collect();
     let last = words.len() - 1;
@@ -18,7 +18,7 @@ pub fn title_case(text: &str) -> String {
         .iter()
         .enumerate()
         .map(|(index, word)| {
-            if index != 0 && index != last && SMALL_WORDS.contains(word) {
+            if index != 0 && index != last && SMALL_WORDS.contains(&bare(word)) {
                 (*word).to_owned()
             } else {
                 word.split('-')
@@ -29,6 +29,11 @@ pub fn title_case(text: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// A word without the punctuation around it, to look it up in [SMALL_WORDS].
+fn bare(word: &str) -> &str {
+    word.trim_matches(|c: char| !c.is_alphanumeric())
 }
 
 /// A word with its first character raised, if that is a lowercase letter.
@@ -81,6 +86,13 @@ mod tests {
         raises("open {name} now", "Open {name} Now");
         raises("{count} items", "{count} Items");
         raises("keep (optional) 2 files", "Keep (optional) 2 Files");
+    }
+
+    #[test]
+    fn punctuation_around_a_small_word_is_ignored_for_the_list() {
+        raises("turn it on, then off", "Turn It on, Then Off");
+        raises("keep this (and that) safe", "Keep This (and That) Safe");
+        raises("try again, or not", "Try Again, or Not");
     }
 
     #[test]

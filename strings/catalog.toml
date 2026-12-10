@@ -4,11 +4,11 @@
 # The rules are in docs/design/strings.md; `cargo xtask check` enforces them.
 
 [app_name]
-note = "The app's name: the Android launcher label and the start screen's title"
+note = "The app's name: the Android launcher label, the Android first pairing screen's title, and GNOME's window title, sidebar title and About dialog"
 text = "Hoard"
 
 [core_version]
-note = "Android start screen, under the title: the version the Rust core reports"
+note = "Not shown yet. The version the Rust core reports, after the core's name"
 args = { version = "text" }
 text = "hoard-core {version}"
 

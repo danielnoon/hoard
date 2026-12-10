@@ -256,6 +256,12 @@ fn single_forms(
     if dialog && !label {
         problems.push("`dialog` goes only with `label = true`".to_owned());
     }
+    if label && text.contains('\n') {
+        problems.push(
+            "a `label` holds no line break; its words are raised to title case on one line"
+                .to_owned(),
+        );
+    }
     let parsed = check_form("text", text, declared, false, problems);
 
     let android = text.to_owned();
@@ -848,6 +854,15 @@ mod tests {
             &one_key("text = \"Open\"\nlabel = false\ndialog = true"),
             "dialog",
         );
+    }
+
+    #[test]
+    fn a_label_holds_no_line_break() {
+        fails_with(
+            &one_key("text = \"Try\\nagain\"\nlabel = true"),
+            "line break",
+        );
+        parse(&one_key("text = \"Try\\nagain\"")).unwrap();
     }
 
     #[test]

@@ -61,7 +61,9 @@ view-models and in both apps.
 - **Order** is chosen outside the query text, per place, and remembered per place on
   that device. All, the Inbox, tags and searches start newest added first. A regular
   collection starts in its own order; a smart collection in its saved sort; the Trash
-  most recently trashed first. Tile size is stepped, each app choosing its own steps
+  most recently trashed first. Every search starts newest added first, and an order
+  chosen while searching lasts for that search and is not kept (owner, 2026-12-10,
+  with `vm-library`). Tile size is stepped, each app choosing its own steps
   (each has four), and belongs to the window or app, not to the place
   ([decision 0031](../decisions/0031-gnome-design-changes-three-points.md)).
 - **A search result is always flat**: no folder tiles, whatever the scope.
@@ -75,6 +77,11 @@ view-models and in both apps.
   two-way switch widens it to the whole library and back. Started in All, or at the
   top level of collections or tags, there is no switch. The scope is state beside the
   query, not text inside it.
+- A search scoped to a smart collection runs as its saved query and the typed one
+  together, `(saved) (typed)`, since the server has no scope for one (issue #84); a
+  mistake is marked in the typed text, and one in the saved part is the collection's
+  own. The Trash offers no search until it has a query key: the Trash place arrives in
+  M3, whose design slice decides (owner, 2026-12-10, with `vm-library`).
 - The grid follows the query as it is typed (GNOME) or when it is submitted (Android).
   While a query is incomplete or wrong, the last good result stays on screen, and the
   mistake is marked in the entry with its reason close by, where each app's design
@@ -663,7 +670,8 @@ The view-model slices on the [roadmap](../ROADMAP.md#core) are cut from this fil
 | Slice | Holds |
 |---|---|
 | `vm-shell` | The shell |
-| `vm-library` | A grid, search and scope included |
+| `vm-library` | A grid of a place |
+| `vm-search` | A grid's search and its scope |
 | `core-query-editing` | Validation of a query text, and suggestions |
 | `vm-item` | The viewer and details |
 | `vm-upload-queue` | The upload list |

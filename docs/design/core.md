@@ -674,6 +674,12 @@ then the updates still held; if the stream ended meanwhile, it receives `Reset`,
 `Ended`, and then `None`. The
 developer client shows them: `hoard-dev events`.
 
+The grids of one library share one `EventStream`, started by the first grid that
+subscribes and dropped after the last, each grid holding a `Subscription` for its whole
+life, so a grid in the back stack still learns that it may have changed (owner's
+choice, 2026-12-10, with `vm-library`). The shell and sharing still hold a stream each
+(issue #98).
+
 What Kotlin receives is a view-model's state, through a listener. `vm-libraries`
 exported the first, `LibrariesListener`, whose one method returns a `Result` (see
 [A listener that throws](#a-listener-that-throws)):
@@ -715,7 +721,9 @@ fun ShellModel.states(): Flow<ShellState> = callbackFlow {
   threads, and 100,000 callbacks took 5.3 seconds on the phone, about 18,800 a second.
   JNA attaching the native thread for each call is the likely cause; that was not
   confirmed. A view-model sends its state when it changes, never one callback per row
-  of a large result.
+  of a large result. A grid's state is small and carries a counter that rises when any
+  loaded tile changes; the app then reads the tiles it shows with a call of its own
+  (owner's choice, 2026-12-10, with `vm-library`).
 - 1,000 callbacks at 1 ms intervals arrived in order as a Flow. Collecting the event
   stream for 60 seconds delivered about four events a second, as the server sent them:
   the longest gap between two events was 411 ms. Cancelling the collection stopped the

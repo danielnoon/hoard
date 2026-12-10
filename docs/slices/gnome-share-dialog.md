@@ -216,12 +216,42 @@ the library's network address. Screenshots under a headless Weston
 
 ## State
 
-Approved by the owner, 2026-12-10. Steps 1 to 10 built; `cargo xtask check` passes.
-Verified under Broadway: menu item, dialog off and on, addresses, QR on white card,
-listener on 4673, reopen at start with no window. Not verified by eye: pairing toast,
-port in use, switch off, narrow sheet, Preferences row (Broadway's server died on a code
-change; the browser pane then could not render).
+Approved by the owner, 2026-12-10. Steps 1 to 10 built (3fc08ed, 070b1dc); the
+implementer's `cargo xtask check` passed.
+
+finish-slice, by the orchestrator, 2026-12-10:
+
+1. Acceptance checks. Under a headless Weston (`--renderer=pixman`; the default renderer
+   never completes a screenshot) in a private session bus, driven by gdbus and the
+   settings file, screenshots in this session's scratchpad `wl/shots/`:
+   - dialog off from `app.share`;
+   - with `[sharing] on=true`, a start opened 4673 once ready (`ss -ltn`) and the
+     dialog showed two addresses, Tailscale's first, the QR on its card, "Works once,
+     for the next 10 minutes", Copy Link and New Code;
+   - Preferences with the Share row and the first address; the dialog over Preferences;
+   - port 4673 held by `python3 -m http.server`: the start-up reopen failed, the
+     dialog showed "Sharing could not be turned on" / "Port 4673 is being used by
+     another app", and the stored switch stayed on;
+   - a 360-wide window: the dialog as a bottom sheet;
+   - pairing with `hoard-dev pair` and the shown link (read from a temporary eprintln,
+     not committed): the toast "“Pixel 9” was added" and a second code drawn, with no
+     crash (the Broadway crash on a code change is Broadway's).
+   Under Broadway by keyboard: the main menu's order; Space on the focused switch
+   opened 4673 and stored `on=true`, again closed it and stored `on=false`, showing
+   the status page.
+   Defect found: under Weston, the off page's status page is clipped inside the
+   dialog (its description cut after "Turn"); AdwStatusPage scrolls inside its own
+   scroller within the 440 px dialog.
+   For "Not verified": a flip of the switch onto a port in use (only the start-up
+   path was shown); Copy and Copy Link toasts here; New Code by button; the countdown
+   ticking; everything in the owner's check.
+2. Check: to rerun after fixes.
+3. Scope: every file is the plan's.
+4. Docs: gnome.md (Starting and watching, Async, Settings), server.md and
+   dependencies.md match the code.
+5. Review: dispatched on Opus.
 
 ## Next step
 
-The orchestrator reviews, and the owner checks the listed unverified items.
+Sort the review's findings with the clipped off page, send the defects to the
+implementer, rerun the check, close the slice.

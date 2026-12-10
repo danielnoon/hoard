@@ -18,8 +18,11 @@ use crate::qr;
 use crate::sharing;
 use crate::strings;
 
-/// The dialog's width, in application pixels.
+/// The dialog's width, in application pixels, and its height off and on (the content
+/// scrolls where the window is shorter).
 const WIDTH: i32 = 440;
+const HEIGHT_OFF: i32 = 440;
+const HEIGHT_ON: i32 = 660;
 
 /// The card's pages.
 const WORKING: &str = "working";
@@ -71,7 +74,7 @@ struct Inner {
     off_page: adw::StatusPage,
     add_group: adw::PreferencesGroup,
     card: gtk::Stack,
-    qr_slot: adw::Bin,
+    qr: qr::Code,
     shown_link: RefCell<Option<String>>,
     expires: gtk::Label,
     /// When the shown code runs out, in milliseconds since the epoch.
@@ -147,7 +150,7 @@ impl ShareDialog {
             .vexpand(true)
             .build();
 
-        let qr_slot = adw::Bin::new();
+        let qr = qr::Code::new();
         let expires = gtk::Label::builder().css_classes(["dim-label"]).build();
         let copy_link = gtk::Button::with_label(strings::copy_link());
         let new_code = gtk::Button::with_label(strings::new_code());
@@ -161,7 +164,7 @@ impl ShareDialog {
             .orientation(gtk::Orientation::Vertical)
             .spacing(12)
             .build();
-        ready.append(&qr_slot);
+        ready.append(qr.widget());
         ready.append(&expires);
         ready.append(&buttons);
 
@@ -252,7 +255,7 @@ impl ShareDialog {
             off_page,
             add_group,
             card,
-            qr_slot,
+            qr,
             shown_link: RefCell::new(None),
             expires,
             expires_at: Cell::new(0),
@@ -459,6 +462,8 @@ impl Inner {
             self.failure_in_group.set(true);
         }
 
+        self.dialog
+            .set_content_height(if on { HEIGHT_ON } else { HEIGHT_OFF });
         self.off_page.set_visible(!on);
         self.add_group.set_visible(on);
         if !on {
@@ -469,8 +474,7 @@ impl Inner {
                 self.expires_at.set(*expires_at);
                 self.show_minutes();
                 if self.shown_link.borrow().as_deref() != Some(link) {
-                    self.qr_slot
-                        .set_child(qr::modules(link).map(qr::widget).as_ref());
+                    self.qr.show(qr::modules(link));
                     *self.shown_link.borrow_mut() = Some(link.clone());
                 }
                 self.card.set_visible_child_name(READY);

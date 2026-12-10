@@ -216,8 +216,12 @@ the library's network address. Screenshots under a headless Weston
 
 ## State
 
-Approved by the owner, 2026-12-10.
+Approved by the owner, 2026-12-10. Steps 1 to 10 built; `cargo xtask check` passes.
+Verified under Broadway: menu item, dialog off and on, addresses, QR on white card,
+listener on 4673, reopen at start with no window. Not verified by eye: pairing toast,
+port in use, switch off, narrow sheet, Preferences row (Broadway's server died on a code
+change; the browser pane then could not render).
 
 ## Next step
 
-The implementer builds steps 1 to 10 in order.
+The orchestrator reviews, and the owner checks the listed unverified items.

@@ -71,8 +71,9 @@ keep running but be invisible to Background Apps and unstoppable from it. See
 
 ### Starting and watching the server
 
-What the app does today. Of the list above, the sharing line of Background Apps is not
-built yet (`gnome-share-dialog`), nor is "Adding 5 files" (`gnome-add-progress`).
+What the app does today. Of the list above, "Adding 5 files" is not built yet
+(`gnome-add-progress`); the sharing line of Background Apps is ("Shared on the network"
+while sharing is on, else "Library running").
 
 - **Where things are** (`paths.rs`). The library is `hoard/library` in GLib's user data
   directory; the core's store (the paired libraries and what the device keeps) is
@@ -218,6 +219,10 @@ permission while the app runs, and starting windowless at login.
 
 The core owns a tokio runtime off the main thread. Results and state updates cross to
 the GLib main loop over channels. Core futures are never spawned on the GLib context.
+Awaiting a core command's future on the main loop (`glib::spawn_future_local`, as the
+Share dialog does with `SharingModel::set_sharing`) only waits: the work runs on the
+core's runtime inside `Core::run`. A listener the core calls on its own thread sends over
+an unbounded channel to a loop on the main loop.
 
 ## Settings
 
@@ -237,9 +242,10 @@ library (`kept.json`, [core.md](core.md)) is the core's, not here.
 | `window` | `maximized` | Whether it was maximised |
 | `background` | `run-in-background` | Run in Background, on in a new install |
 | `background` | `start-at-login` | Start at Login, off in a new install. Turned off when it is switched on and the portal does not grant autostart, and when Run in Background is turned off; a later refusal leaves it as stored |
+| `sharing` | `on` | Whether Share on the Network was left on: the app opens the listener when the library is ready. Off in a new install; set to the result of each flip of the switch, so a port in use stores off; a failed reopen at start leaves it as stored |
 
 Each group is read on its own: a missing or unparsable key gives its default whatever
-the other group holds. Writing one group keeps the other.
+the other groups hold. Writing one group keeps the others.
 
 ## Resources
 

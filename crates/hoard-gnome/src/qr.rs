@@ -1,6 +1,9 @@
 //! The add-a-device link as a QR code, drawn with cairo (docs/design/gnome-screens.md,
 //! Share With Other Devices).
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use adw::prelude::*;
 use qrcode::{Color, QrCode};
 
@@ -34,45 +37,80 @@ pub fn modules(link: &str) -> Option<Modules> {
     })
 }
 
-/// A white square with `modules` in black, a quiet zone round them, each module the same
-/// whole size where it fits, centred.
-pub fn widget(modules: Modules) -> gtk::DrawingArea {
-    let area = gtk::DrawingArea::builder()
-        .content_width(SIZE)
-        .content_height(SIZE)
-        .halign(gtk::Align::Center)
-        .build();
-    area.set_draw_func(move |_, cairo, width, height| {
-        let side = f64::from(width.min(height));
-        let units = (modules.width + 2 * QUIET_ZONE) as f64;
-        let whole = (side / units).floor();
-        // Whole pixels per module keep the edges sharp; a smaller drawing area than a
-        // module per pixel falls back to a fraction.
-        let module = if whole >= 1.0 { whole } else { side / units };
-        let used = module * units;
-        let (left, top) = (
-            ((f64::from(width) - used) / 2.0).floor(),
-            ((f64::from(height) - used) / 2.0).floor(),
-        );
-        cairo.set_source_rgb(1.0, 1.0, 1.0);
-        cairo.rectangle(left, top, used, used);
-        let _ = cairo.fill();
-        cairo.set_source_rgb(0.0, 0.0, 0.0);
-        for y in 0..modules.width {
-            for x in 0..modules.width {
-                if modules.dark(x, y) {
-                    cairo.rectangle(
-                        left + module * (x + QUIET_ZONE) as f64,
-                        top + module * (y + QUIET_ZONE) as f64,
-                        module,
-                        module,
-                    );
+/// The drawing of a QR code: one drawing area, which shows whichever modules it is given.
+pub struct Code {
+    area: gtk::DrawingArea,
+    modules: Rc<RefCell<Option<Modules>>>,
+}
+
+impl Default for Code {
+    fn default() -> Code {
+        Code::new()
+    }
+}
+
+impl Code {
+    /// A white square with nothing on it yet.
+    pub fn new() -> Code {
+        let area = gtk::DrawingArea::builder()
+            .content_width(SIZE)
+            .content_height(SIZE)
+            .halign(gtk::Align::Center)
+            .build();
+        let modules: Rc<RefCell<Option<Modules>>> = Rc::new(RefCell::new(None));
+        area.set_draw_func({
+            let modules = modules.clone();
+            move |_, cairo, width, height| {
+                if let Some(modules) = &*modules.borrow() {
+                    draw(modules, cairo, width, height);
                 }
             }
+        });
+        Code { area, modules }
+    }
+
+    pub fn widget(&self) -> &gtk::DrawingArea {
+        &self.area
+    }
+
+    /// Draws `modules` instead of what was shown.
+    pub fn show(&self, modules: Option<Modules>) {
+        *self.modules.borrow_mut() = modules;
+        self.area.queue_draw();
+    }
+}
+
+/// `modules` in black on a white square with a quiet zone round them, each module the
+/// same whole size where it fits, centred.
+fn draw(modules: &Modules, cairo: &gtk::cairo::Context, width: i32, height: i32) {
+    let side = f64::from(width.min(height));
+    let units = (modules.width + 2 * QUIET_ZONE) as f64;
+    let whole = (side / units).floor();
+    // Whole pixels per module keep the edges sharp; a smaller drawing area than a pixel
+    // per module falls back to a fraction.
+    let module = if whole >= 1.0 { whole } else { side / units };
+    let used = module * units;
+    let (left, top) = (
+        ((f64::from(width) - used) / 2.0).floor(),
+        ((f64::from(height) - used) / 2.0).floor(),
+    );
+    cairo.set_source_rgb(1.0, 1.0, 1.0);
+    cairo.rectangle(left, top, used, used);
+    let _ = cairo.fill();
+    cairo.set_source_rgb(0.0, 0.0, 0.0);
+    for y in 0..modules.width {
+        for x in 0..modules.width {
+            if modules.dark(x, y) {
+                cairo.rectangle(
+                    left + module * (x + QUIET_ZONE) as f64,
+                    top + module * (y + QUIET_ZONE) as f64,
+                    module,
+                    module,
+                );
+            }
         }
-        let _ = cairo.fill();
-    });
-    area
+    }
+    let _ = cairo.fill();
 }
 
 #[cfg(test)]

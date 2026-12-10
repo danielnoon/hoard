@@ -321,7 +321,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   its count, Tags and the top-level collections; the content header; the 700 sp
   breakpoint; the main menu, Keyboard Shortcuts and About; the window's size
   remembered. The content is empty until `gnome-grid`.
-- [ ] `gnome-background` (medium; after `gnome-window`): closing the window hides the
+- [x] `gnome-background` (medium; after `gnome-window`): closing the window hides the
   app when background running is allowed and quits it otherwise
   ([decision 0010](decisions/0010-quit-on-close-when-background-refused.md)); the line
   of status in Background Apps and its close button; Preferences, with Run in

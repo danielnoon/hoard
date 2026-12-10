@@ -182,7 +182,9 @@ names the Kotlin package. The release profile does not strip
 with its `HttpClient`, its `SecretStore`, the store directory and, on the desktop, a
 client bound to the bundled server's local socket. It owns the runtime and the paired
 libraries, and the view-models that follow hang off it. The exported surface so far is
-`core_version()`, which no app calls any more, and `HoardCore`:
+`core_version()`, which no app calls any more, `pairing_link_address(text)` (the normalized
+address a pairing link names, or `None` for text that is not one, so an app can tell a link
+before any request) and `HoardCore`:
 
 - `state()` is a `LibrariesState`: `libraries` (`LibraryEntry`: `id`, `name`, `address`,
   `user_name`, `device_name`, `bundled`, `role`: the user's role there, `None` for a

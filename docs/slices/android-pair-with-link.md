@@ -198,4 +198,4 @@ and Gradle `connected…` command, and never install on the phone. Screenshots g
 
 ## Next step
 
-Steps 1 to 13 are built and the host tests pass. Left: the emulator checks and screenshots, android.md and tooling.md, `cargo xtask check`.
+Everything is built and checked on the emulator. Left: `cargo xtask check`, the report.

@@ -74,6 +74,11 @@ fun PairWithLinkScreen(looking: Boolean, onContinue: (String) -> Unit, onBack: (
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    val go = {
+        keyboard?.hide()
+        onContinue(text)
+    }
+
     LaunchedEffect(Unit) {
         focus.requestFocus()
         keyboard?.show()
@@ -94,6 +99,7 @@ fun PairWithLinkScreen(looking: Boolean, onContinue: (String) -> Unit, onBack: (
                     },
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
                     readOnly = looking,
+                    singleLine = true,
                     label = { Text(stringResource(R.string.pairing_link_label)) },
                     supportingText = {
                         Text(
@@ -127,12 +133,12 @@ fun PairWithLinkScreen(looking: Boolean, onContinue: (String) -> Unit, onBack: (
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(
                         onDone = {
-                            if (isLink) onContinue(text) else showError = true
+                            if (isLink) go() else showError = true
                         },
                     ),
                 )
                 Button(
-                    onClick = { onContinue(text) },
+                    onClick = go,
                     enabled = isLink && !looking,
                     modifier = Modifier.align(Alignment.End),
                 ) {

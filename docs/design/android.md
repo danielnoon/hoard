@@ -154,12 +154,42 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   with a dark `values-night`, so Android's own splash screen, the launcher icon on the
   theme's background, follows the system too. The launcher icon is a placeholder
   (`inventory_2` on a plain colour) until issue #46.
-- **Destinations** (`ui/Destinations.kt`): each screen's key is a `@Serializable data
-  object` implementing `NavKey`: `FirstPairing` and `Library`. `HoardNavigation` holds
-  them on `rememberNavBackStack`, starting at `FirstPairing` when the core's state lists
-  no library and at `Library` otherwise, in a `NavDisplay` with the saveable-state entry
-  decorator. Back pops; with one screen left, Navigation 3 lets back through and it
+- **Destinations** (`ui/Destinations.kt`): each screen's key is a `@Serializable`
+  `NavKey`: the data objects `FirstPairing`, `PairWithLink` and `Library`, and
+  `ConfirmPairing(link, look, origin)` and `PairingProblem(problem, link, origin,
+  deviceName)`. `look` is a `@Serializable` copy of the core's `CodeLook`
+  (`LookedCode`), so the confirmation needs no second look; `problem` is one row of
+  [the pages' table](android-screens.md#when-pairing-does-not-work) (`Problem`);
+  `deviceName` is set when the failure came while pairing, so Try again repeats the
+  pairing, not the look; `origin` is where pairing was started (`PairingOrigin`: `Link`,
+  `FirstScreen`, `External`). `HoardNavigation` holds them on `rememberNavBackStack`,
+  starting at `FirstPairing` when the core's state lists no library and at `Library`
+  otherwise, in a `NavDisplay` with the saveable-state and ViewModel-store entry
+  decorators. Back pops; with one screen left, Navigation 3 lets back through and it
   leaves the app. `Library` is a stand-in for now: the active library's name, centred.
+- **The pairing flow.** The first screen's link button pushes `PairWithLink`. Its
+  Continue looks at the code (`core.look`), in its ViewModel, and pushes `ConfirmPairing`
+  or `PairingProblem`; a code of kind `Other` is the "Update Hoard to pair" page. The
+  confirmation's Pair pairs, and on success replaces the whole back stack with `Library`;
+  `InvalidDeviceName` stays on the confirmation with the error under the field; any
+  other failure replaces the confirmation with `PairingProblem`. A page's back arrow and
+  Android's back leave pairing to where it was started: to the `PairWithLink` entry for
+  `Link`, else off every pairing entry, to whatever was under them. Try again repeats the
+  look or the pairing in the page's ViewModel and goes on as the first attempt would
+  have, replacing the page. The logic (the error-to-page mapping, "already paired", an
+  address in words, the look and pair calls) is `ui/pairing/Pairing.kt`, with no Android
+  types, so `PairingTest` runs it on the host's JVM over the real core with canned HTTP.
+  `pairing_link_address(text)` from the core tells a pairing link from other text and
+  gives its address before any request. The detail of a failure that has no page of its
+  own ("Couldn't pair") is logged under the tag `Pairing` (issue #159).
+- **A link from another app.** `MainActivity` is `singleTask` and filters VIEW for
+  `hoard://pair` (DEFAULT, BROWSABLE), so a link reaches the one running instance through
+  `onNewIntent`, and a cold start through `onCreate` (only when the activity is not
+  restored, since a restored one was handed its link already). The activity gives the
+  link to `LinkViewModel`, scoped to the activity, which looks at the code; while it
+  does, `HoardNavigation` draws a scrim with a ring and "Checking the code…" over the
+  current screen, and then pushes `ConfirmPairing` or `PairingProblem` with origin
+  `External`. A text that is not a pairing link is the not-Hoard's page.
 - **Widths**: `windowWidthDp()` reads the window's width from `LocalWindowInfo`, and
   `PairingColumn` gives a pairing screen the whole width under 600 dp and a 480 dp
   column in the middle from 600 dp ([android-screens.md](android-screens.md#what-changes-with-width)).
@@ -214,7 +244,8 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   hand-written saver).
 - **Screen state:** a screen with state of its own (text typed, a request in flight)
   keeps it in an AndroidX `ViewModel` scoped to its Navigation 3 entry
-  (`lifecycle-viewmodel-navigation3`), so it survives rotation and resizing and is
+  (`lifecycle-viewmodel-navigation3`; `NavDisplay` takes `rememberViewModelStoreNavEntryDecorator()`
+  after the saveable-state decorator), so it survives rotation and resizing and is
   cleared when the entry leaves the back stack. The logic is in a plain class the
   `ViewModel` wraps, so host tests need no Android main thread (owner's choice,
   2026-12-10, over holders kept by the application).

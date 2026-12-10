@@ -196,14 +196,14 @@ impl fmt::Display for UploadError {
 impl std::error::Error for UploadError {}
 
 /// What a failed call means for the send.
-enum Failure {
+pub(crate) enum Failure {
     /// May pass: wait, and try again.
     Passing,
     Gone,
     Ending,
 }
 
-fn classify(error: &ClientError) -> Failure {
+pub(crate) fn classify(error: &ClientError) -> Failure {
     match error {
         ClientError::Http(
             HttpError::Connect { .. }

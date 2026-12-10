@@ -16,6 +16,7 @@ pub mod runtime;
 pub mod secrets;
 pub mod sharing;
 pub mod shell;
+pub mod upload_queue;
 pub mod uploads;
 
 /// The core's version, as built. Exported so a platform app can show which core it

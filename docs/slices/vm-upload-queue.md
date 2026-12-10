@@ -249,8 +249,10 @@ behind a mutex counting its versions, a notifier task, `Listeners` with `notify`
 
 ## State
 
-Approved by the owner, 2026-12-09.
+Approved by the owner, 2026-12-09. Built, 2026-12-09: `crates/hoard-core/src/upload_queue/`,
+`tests/upload_queue.rs` (12 tests), core.md brought to the code. Waiting on the final
+`cargo xtask check`.
 
 ## Next step
 
-The implementer builds the plan from step 1.
+The orchestrator checks and reviews the slice (`finish-slice`).

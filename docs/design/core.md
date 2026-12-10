@@ -66,7 +66,7 @@ platform, and leaves rendering and navigation to each toolkit.
     top-level collections, the connection) and a grid (place, search and scope, order,
     ranges loaded, whether it may have changed);
   - the viewer and details (the current item of a grid, its files, tags and fields);
-  - the upload list;
+  - the upload list (built, `uploads()`);
   - the paired libraries and the active one, pairing, and sharing the bundled library.
 
   Selection, the tag editor, and slideshow sequencing and timing are added in M3, each
@@ -254,6 +254,57 @@ libraries, and the view-models that follow hang off it. The exported surface so 
   (GNOME as it closes, Android in `onStop`), not on every scroll. The collections' own
   changes made by another device, and a changed role, are not announced yet: the shell
   reads them again at the next (re)connection or `reset`.
+
+- `uploads()` is the `UploadQueue` (`hoard_core::upload_queue`): one for the core's life,
+  kept in memory only, never resumed after the app quits. `add(paths, options)` takes
+  files and folders in any mix and `add_image(name, png, options)` a pasted picture
+  (its name is the app's text); both answer at once, `AddError::NoLibrary` with no
+  active library or no token. Folders are read through on a blocking thread before
+  their rows appear: a folder's entries by the bytes of their names, folders read where
+  they stand, names starting with `.` and symlinked folders passed over, symlinked
+  files taken; a path that cannot be read is a row `Failed { Unreadable, can_retry:
+  false }`. Calls are handled in the order made. `AddOptions` is the regular collections
+  (ids), the tags (`TagToAdd::Existing { id }` or `New { name }`, which the server
+  makes) and the client's time zone, sent with each commit. A row keeps the library's
+  client it was added to and goes on after a switch.
+  One worker takes the first waiting row, makes its upload (metadata `filename`, and
+  `filetype` `image/png` for a picture), sends it with the core's `Uploader` and commits
+  it; the files go up one at a time, in the order added. The state is an
+  `UploadListState`: `rows` (`UploadRow` with `id`, `name`, `size` and a state:
+  `Waiting`, `Uploading { sent }`, `Processing`, `Added { item }`, `AlreadyHeld { item }`
+  (`None`: an item the user cannot see) or `Failed { reason, can_retry }`), `batch` and
+  `busy` (anything waiting, uploading or processing). A commit's `added` is `Added`;
+  `existing` and `restored` are `AlreadyHeld`; `hidden` is `AlreadyHeld { None }`;
+  an outcome this build does not know is `Added` with its item, else `AlreadyHeld
+  { None }`. `UploadFailure` is `Unreadable`, `NoAnswer` (the send gave up, or a commit's
+  answer was lost), `Interrupted` (the library no longer has the upload), `TooLarge`
+  (413), `NotAllowed` (403), `DeviceRevoked` (401), `Refused { status, detail }`
+  (another refusal; a 5xx may be tried again, the rest not) and `Failed { detail }`;
+  `NoAnswer`, `Interrupted`, a 5xx `Refused`, `Failed` and an `Unreadable` file that
+  failed while sending can be retried; a path that could not be read at all, and the
+  other refusals, cannot. `retry(row)` puts a
+  failed row that can be tried again at the end of the queue: it resumes its upload if
+  the server has it. After a commit whose answer was lost, the upload is gone from the
+  server, so the row uploads again, and the commit's `existing` is then `Added`, the
+  item the lost commit made. `cancel(row)` removes a waiting row, or one being sent,
+  which stops the worker on it, starts the next and deletes the partial upload from the
+  server, best effort; a row being processed has no Cancel. `cancel_all()` does so to
+  every waiting and uploading row; `forget_finished()` removes the added, already-held
+  and failed rows.
+  A **batch** is everything added while anything was waiting, uploading or being
+  processed; a row added or retried while nothing is busy starts a new one.
+  `BatchProgress` is `files` (cancelled rows not counted), `finished`, `failed`,
+  `bytes`, `sent` (a finished or failed row counts its size) and `seconds_left`: the
+  unsent bytes over the rate of the last ten seconds, rounded up, `None` until two
+  seconds of sending were seen and at a rate of zero. Its figures stay after the batch
+  ends, until the next starts. When nothing is left to do, `on_batch_finished` of
+  every `UploadListener` is called once with a `BatchSummary` (`added`, `already_held`,
+  `failed`, `cancelled`), after the state that shows it, if the batch had any file left
+  in it. `collection_tree()` reads the active library's regular collections whole, every
+  page of each level, depth first in manual order, as `CollectionNode` with `id`,
+  `name`, `parent` and `path` (the names above it); smart collections are left out
+  (`CollectionTreeError`: `NoLibrary`, `NoAnswer`, `Failed`). Rust-only,
+  `set_upload_settings`, for tests.
 
 - `query_editor(units)` is the `QueryEditor` (`hoard_core::query`). Every position in a
   query text that crosses the bindings (a cursor, a mistake's span, what a suggestion

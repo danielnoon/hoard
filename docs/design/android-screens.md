@@ -947,8 +947,8 @@ sees. A slice that finds the design cannot be built as written stops and says so
   `SearchBarDefaults.InputField` was not run.
 - **Open in another app** needs a `FileProvider` for the cached file and a view intent
   that grants reading it; no app answering shows as `ActivityNotFoundException`.
-- **Folder tiles and items in one scroll,** which waits for the slice that adds
-  children to the API, as on the desktop.
+- **Folder tiles and items in one scroll,** which `android-places` finds, as
+  `gnome-places` does on the desktop.
 - **The scroll handle** follows the sample in Now in Android. Its feel on a grid of
   100,000 items, and how far its label lags behind a fast drag, are to be measured on
   the owner's phone.
@@ -1018,7 +1018,7 @@ source or the page says. What was observed on a phone is in
   timeout error". The reference excludes mobile data and VPNs from the local network.
   The pages read on this date list no address ranges and do not mention Tailscale,
   where [decision 0013](../decisions/0013-local-network-permission-when-needed.md)
-  records a list that included 100.64.0.0/10 two days earlier; the pairing slice's
+  records a list that included 100.64.0.0/10 two days earlier; `android-local-network`'s
   rule for a local address weighs both, and what the phone was seen to do.
 - After two refusals of a runtime permission Android no longer shows its prompt, as
   a general rule.

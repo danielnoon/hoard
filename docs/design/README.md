@@ -58,9 +58,11 @@ Resolve each in the slice named, by asking the owner. Slices are named as the
 | How a re-added file that matches a trashed item behaves; whether a match on an attachment counts; what the uploader sees when the match is a sensitive item | `ingest-commit` ([data-model.md](data-model.md#duplicates)) |
 | Short video preview format | `derivatives` ([server.md](server.md#derivatives)) |
 | Add-by-URL fetch limits (size, private addresses) | URL ingest, M3 ([server.md](server.md#ingest)) |
-| Keeping the Flatpak SDK's Rust compatible with the pinned toolchain; whether the CI image is pinned by digest | `gnome-flatpak` ([tooling.md](tooling.md#flatpak), [dependencies.md](dependencies.md#tooling)) |
+| Keeping the Flatpak SDK's Rust compatible with the pinned toolchain; how the check command and CI compile an app that needs GTK and libadwaita; whether the CI image is pinned by digest | `gnome-flatpak` ([tooling.md](tooling.md#flatpak), [dependencies.md](dependencies.md#tooling)) |
 | R8 keep rules for JNA and the generated bindings; a run on a 16 KB system; which ABIs ship; release signing | `android-release-build` ([android.md](android.md#open), issues #12 and #13) |
 | The rule for "is this address local", MagicDNS names, and the network cases the spike did not observe | `android-local-network` ([android.md](android.md#network), [not observed](android.md#observed-on-the-owners-phone), issue #14) |
 | Starting windowless at login through the Background portal, not yet observed | `gnome-background` ([gnome.md](gnome.md#background-permission), issue #8) |
 | Who owns a grid's selection; how a large selection is named for a bulk operation; how a selection follows a result that changes | Selection and bulk operations, M3 ([gnome.md](gnome.md#grid)) |
+| Where the bundled library's directory is | `gnome-bundled-server` ([gnome.md](gnome.md#the-bundled-servers-lifetime)) |
+| One text in two forms where the apps' capitals differ | `android-foundation` ([strings.md](strings.md#open)) |
 | Other languages: a file per locale, plural rules, how a translator works | Not scheduled ([strings.md](strings.md#open), issue #22) |

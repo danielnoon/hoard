@@ -1,6 +1,6 @@
 # 0047: M2 is cut into slices before M1 finishes, and its free slices start at once
 
-- Date: 2026-12-10
+- Date: 2026-12-09
 - Status: Accepted
 
 ## Context
@@ -9,7 +9,7 @@ The roadmap broke only the current milestone into slices and tracks. A later mil
 stayed coarse until the one before it finished, so that a change of direction had little
 to invalidate, and the hygiene pass at a milestone's end cut the next one.
 
-On 2026-12-10 M1 stood like this:
+On 2026-12-09 M1 stood like this:
 
 - Six of its tracks had merged, `core-client` and `shell-and-query` among them, so the
   view-models for the paired libraries, pairing, sharing, the shell and query editing
@@ -27,9 +27,9 @@ settings stand only on what had merged.
 
 ## Decision
 
-The owner chose, on 2026-12-10:
+The owner chose, on 2026-12-09:
 
-- **M2 is cut into slices and tracks now**, while M1's last tracks run: 31 slices in ten
+- **M2 is cut into slices and tracks now**, while M1's last tracks run: 32 slices in ten
   tracks, five for each app, on the [roadmap](../ROADMAP.md#m2-basic-clients). Each
   slice's line gives its goal, its proposed size and the slices it stands on, M1's
   among them.
@@ -48,15 +48,18 @@ checked against the code on `main`.
 - `gnome-app` and `android-pairing` are free to start at once, and
   `gnome-background-and-sharing` and `android-frame` follow them with nothing of M1 in
   the way. The other six tracks wait for `vm-library`, `vm-item` or `vm-upload-queue`.
-- M1 and M2 run at the same time. Neither is "the" current milestone for choosing a
-  track: a track is free when its "Starts after" have merged.
+- M1 stays the current milestone and M2's tracks run beside it. A track is free when
+  its "Starts after" have merged, whichever of the two it is in.
 - The hygiene pass after M1 finds M2 already cut. It checks the cut against what M1
   ended up building and corrects it, where it would have made it.
 - The cut was made before `vm-library`, `vm-item` and `vm-upload-queue` exist. Their
   slices may move what an app slice can stand on; the slice lines are corrected when
   they do.
-- App tracks meet M1's tracks only in shared files (the roadmap, the decision index,
-  `Cargo.lock`, the strings catalog). Two tracks of one app meet in that app's code.
+- App tracks meet M1's tracks in the shared files (the roadmap, the decision index,
+  `Cargo.lock`, `dependencies.md`, the strings catalog), in what the server needs
+  wherever it is built, the Flatpak now included, in the check command once the GNOME
+  app links GTK, and in `hoard-core`'s surface, which M1's last tracks still change
+  under app code. Two tracks of one app meet in that app's code.
 - What the rule protected against is now possible for M2: a change of direction in
   M1's last tracks can invalidate M2 slice lines already written.
 - The owner's attention is again spread over more windows, which

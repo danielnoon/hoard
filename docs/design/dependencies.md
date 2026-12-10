@@ -98,7 +98,7 @@ the hygiene pass checks against upstream:
 - in the CI workflow: cargo-ndk's version, the JDK's major version, and the Android SDK
   packages (which repeat `compileSdk`, `buildToolsVersion` and `ndkVersion` from
   `android/app/build.gradle.kts`, also not followed);
-- the Flatpak build image, once a slice adds it.
+- the Flatpak build image, once `gnome-flatpak` adds it.
 
 | Slot | Choice | Version seen | Why |
 |---|---|---|---|

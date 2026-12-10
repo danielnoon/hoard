@@ -259,7 +259,7 @@ Each app is built to its approved design from M1:
 names the part of its design file it builds; the "left to the slices" list at the end of
 each file says what a slice finds out with the real widget or component.
 
-M2 was cut into slices on 2026-12-10, while M1's last tracks ran
+M2 was cut into slices on 2026-12-09, while M1's last tracks ran
 ([decision 0047](decisions/0047-m2-is-cut-before-m1-finishes.md)). An M2 slice starts
 when every slice on its "after" list has merged, whether or not M1 has finished.
 
@@ -276,16 +276,16 @@ named there too.
 | `gnome-library` | `gnome-grid`, `gnome-places`, `gnome-view-options`, `gnome-search` | `gnome-app`, `view-models` |
 | `gnome-viewer` | `gnome-viewer`, `gnome-details`, `gnome-playback`, `gnome-item-actions` | `gnome-library` |
 | `gnome-adding` | `gnome-add`, `gnome-add-progress`, `gnome-add-with-options`, `gnome-new-collection` | `gnome-viewer`, `gnome-background-and-sharing`, `core-uploads` |
-| `android-pairing` | `android-pair-with-link`, `android-local-network`, `android-scanner` | `shell-and-query` |
+| `android-pairing` | `android-foundation`, `android-pair-with-link`, `android-local-network`, `android-scanner` | `core-client` |
 | `android-frame` | `android-library-frame`, `android-settings-and-about` | `android-pairing` |
 | `android-library` | `android-grid`, `android-places`, `android-view-options`, `android-search` | `android-frame`, `view-models` |
 | `android-viewer` | `android-viewer`, `android-details`, `android-playback`, `android-background-playback` | `android-library` |
 | `android-release` | `android-release-build` | `android-viewer` |
 
-- `shell-and-query` merged on 2026-12-10, so `gnome-app` and `android-pairing` are free
-  to start, and `gnome-background-and-sharing` and `android-frame` follow them without
-  waiting for anything of M1. The other six wait for `vm-library`, `vm-item` or
-  `vm-upload-queue`.
+- `core-client` and `shell-and-query` have merged, so on 2026-12-09 `gnome-app` and
+  `android-pairing` are free to start, and `gnome-background-and-sharing` and
+  `android-frame` follow them without waiting for anything of M1. The other six wait
+  for `vm-library`, `vm-item` or `vm-upload-queue`.
 - A GNOME track and an Android track share no app code and run side by side. Two
   tracks of one app meet in that app's window and navigation, so they are best run one
   after the other even where the table lets both start.
@@ -294,8 +294,8 @@ named there too.
   its list of keys or icons.
 - Every slice adds the strings its screen shows to the catalog, the keys it binds to
   Keyboard Shortcuts (GNOME) and the icons it first draws.
-- GUI behaviour is shown to the owner on their desktop or phone before a slice closes;
-  what a check cannot show is said in the pull request.
+- GUI behaviour on the desktop or a phone usually needs the owner's eyes. What a
+  slice's checks could not show is listed under "Not verified" in its pull request.
 
 ### GNOME
 
@@ -327,14 +327,16 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   Background, Start at Login and the library's status and location
   ([Preferences](design/gnome-screens.md#preferences),
   [gnome.md](design/gnome.md#background-permission)). Takes issue #8.
-- [ ] `gnome-share-dialog` (medium; after `gnome-window`, `vm-sharing`):
+- [ ] `gnome-share-dialog` (medium; after `gnome-background`, `vm-sharing`):
   [Share With Other Devices](design/gnome-screens.md#share-with-other-devices): the
   switch, the addresses, the add-a-device code as a QR code and a link, its countdown
-  and renewal, and the toast naming a device that used it.
+  and renewal, and the toast naming a device that used it; its row in Preferences, and
+  "Shared on the network" in Background Apps.
 - [ ] `gnome-grid` (large; after `gnome-window`, `vm-library`): All and the Inbox are
   [grids](design/gnome-screens.md#a-grid): the list model over the core's grid, tiles
   with thumbnails and badges at the four sizes' columns, the visible tiles loaded first,
-  the keyboard, reloading, every state, and the place and position last shown restored
+  the keyboard, reloading, every state of All and the Inbox, and the place and position
+  last shown restored
   ([gnome.md](design/gnome.md#grid)). Takes issue #18.
 - [ ] `gnome-places` (medium; after `gnome-grid`): collections and tags are places:
   folder tiles before the items, the Tags top level, the path bar and the count, back,
@@ -357,8 +359,9 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
 - [ ] `gnome-playback` (large; after `gnome-viewer`): a video or a sound plays in the
   viewer through GStreamer with the device's token on its requests: the control bar,
   volume, subtitles, the playback menu (speed, audio track, repeat), the narrow
-  layout, and the page for a format this computer cannot decode.
-- [ ] `gnome-item-actions` (medium; after `gnome-viewer`):
+  layout, and the page for a video or a sound this computer cannot decode. Closing the
+  window stops what is playing.
+- [ ] `gnome-item-actions` (medium; after `gnome-details`):
   [the tile's menu](design/gnome-screens.md#the-tiles-menu) and the viewer's item menu:
   Open, Details, Copy and Open in Another App, with the original fetched into the app's
   cache first.
@@ -375,7 +378,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   [Add With Options](design/gnome-screens.md#add-with-options): the dialog gathers
   files and folders, takes tags, new ones included, and regular collections, and adds
   with them.
-- [ ] `gnome-new-collection` (medium; after `gnome-places`):
+- [ ] `gnome-new-collection` (medium; after `gnome-places`, `gnome-add`):
   [a collection is made](design/gnome-screens.md#making-a-collection) from the
   sidebar's plus, the add menu and Shift+Ctrl+N, and shown
   ([decision 0031](decisions/0031-gnome-design-changes-three-points.md)).
@@ -385,14 +388,19 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
 Built to [android-screens.md](design/android-screens.md), on the platform in
 [android.md](design/android.md). The first slice replaces the skeleton's one screen.
 
-- [ ] `android-pair-with-link` (medium; after `vm-libraries`, `vm-shell-android`): the
-  app makes the core with its OkHttp client, a store for device tokens backed by the
-  Keystore and its own directory, and opens on
-  [pairing](design/android-screens.md#pairing) while no library is paired: the first
-  screen, Pair with a link, the confirmation, the pages for when pairing does not
-  work, and `hoard://pair` links from other apps. With it come the theme, Navigation 3
-  and the network configuration ([android.md](design/android.md#network)). Takes
-  issue #73.
+- [ ] `android-foundation` (large; after `vm-libraries`): the app makes the core with
+  its OkHttp client, a store for device tokens backed by the Keystore and its own
+  directory, and wraps the core's listeners as Flows; with it come the theme,
+  Navigation 3, the network configuration ([android.md](design/android.md#network))
+  and the splash screen. While no library is paired it opens on
+  [the first pairing screen](design/android-screens.md#the-first-screen), in the
+  skeleton's place. The app's icon is a placeholder (issue #46). It settles how one
+  text takes Android's capitals and GNOME's in the strings catalog
+  ([strings.md](design/strings.md#open)). Takes issue #73.
+- [ ] `android-pair-with-link` (medium; after `android-foundation`):
+  [Pair with a link](design/android-screens.md#pair-with-a-link), the confirmation,
+  the pages for when pairing does not work, and `hoard://pair` links from other apps
+  ([decision 0036](decisions/0036-pairing-links-use-the-apps-own-scheme.md)).
 - [ ] `android-local-network` (medium; after `android-pair-with-link`): the rule for
   which addresses are local; the permission asked before the first request to one, its
   refused page, and the check when a local address times out
@@ -403,7 +411,7 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   [scanning](design/android-screens.md#scanning) a pairing code with the camera: the
   viewfinder, the torch, a code that is not Hoard's, and the camera refused.
 - [ ] `android-library-frame` (medium; after `android-local-network`,
-  `vm-shell-android`): a paired library opens on
+  `android-scanner`, `vm-shell-android`): a paired library opens on
   [its frame](design/android-screens.md#the-top-level): the four places in a bar or a
   rail by width, the search bar with the avatar, the Inbox's badge,
   [the account list](design/android-screens.md#the-account-list) with switching and
@@ -416,8 +424,8 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
 - [ ] `android-grid` (medium; after `android-library-frame`, `vm-library`): All and the
   Inbox are grids: [tiles](design/android-screens.md#tiles) with thumbnails and badges
   at the four sizes' columns, pulling down to reload, the New items pill, every
-  [state](design/android-screens.md#a-grids-states), and the place and position last
-  shown restored.
+  [state](design/android-screens.md#a-grids-states) of All and the Inbox, and the place
+  and position last shown restored.
 - [ ] `android-places` (medium; after `android-grid`):
   [Collections and Tags](design/android-screens.md#collections-and-tags): their top
   levels of folder tiles, a place's top bar, folder tiles before the items, and each of
@@ -426,7 +434,8 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   [view options](design/android-screens.md#view-options) as a sheet or a card, with the
   sort, its direction and the tile size, and
   [the scroll handle](design/android-screens.md#the-scroll-handle) with its label.
-- [ ] `android-search` (medium; after `android-places`, `core-query-editing`):
+- [ ] `android-search` (medium; after `android-places`, `android-view-options`,
+  `core-query-editing`):
   [search](design/android-screens.md#search): typing full screen or in a panel, scope
   chips, suggestions, recent searches, a mistake underlined with its reason in words,
   and the results screen. Takes issue #88, with `gnome-search`.
@@ -440,7 +449,7 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
 - [ ] `android-playback` (large; after `android-viewer`): a video or a sound plays in
   the viewer from a Media3 player in a media session service:
   [the controls](design/android-screens.md#video), the menu (subtitles, speed, audio
-  track, repeat), Turn, and the page for a format this device cannot decode.
+  track, repeat), Turn, and the page for a video or a sound this device cannot decode.
 - [ ] `android-background-playback` (medium; after `android-playback`):
   [playing with Hoard out of sight](design/android-screens.md#playing-with-hoard-out-of-sight):
   a sound, and a video's sound, play on while the viewer is the open screen; Android's

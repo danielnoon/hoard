@@ -272,8 +272,8 @@ tell the listener.
 
 The app makes no request yet. It holds `INTERNET` from OkHttp's Android artifact, whose
 manifest declares it, and declares neither the configuration below nor
-`ACCESS_LOCAL_NETWORK`; `android-pair-with-link`, the first slice whose app makes a
-request, adds the configuration, and `android-local-network` the permission.
+`ACCESS_LOCAL_NETWORK`; `android-foundation` adds the configuration, and
+`android-local-network` the permission.
 
 The server may be reached over plain HTTP at whatever address its pairing code carries,
 so the app permits cleartext traffic for every host, through a network security config:

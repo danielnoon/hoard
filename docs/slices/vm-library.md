@@ -236,6 +236,11 @@ loader rules and their unit tests, `grid/mod.rs` with the model), `HoardCore::gr
 kept orders, `tests/grid.rs` (twelve tests) and core.md. `cargo xtask check` passed,
 Android included.
 
+Finishing (orchestrator, 2026-12-10): step 3 (scope) done: every changed file is the
+plan's, `grid/data.rs` being its loader split out for unit tests and `Counting.urls` the
+test support the second acceptance check needs. Step 4 (docs) done: core.md matches the
+code. Steps 1 and 2 (the check) and step 5 (the review, on Opus) are running.
+
 ## Next step
 
-The orchestrator checks and reviews the diff.
+Read the check's result and the review's findings; send any defect to the implementer.

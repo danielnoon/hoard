@@ -46,9 +46,6 @@ pub struct Rows {
     pub inbox_count: Option<u64>,
     /// The collections in the state's order; none while they are unread.
     pub collections: Vec<CollectionRow>,
-    /// Whether the collections are read: while they are not, a chosen collection may
-    /// still be there.
-    pub collections_known: bool,
 }
 
 /// The rows `state` gives.
@@ -68,12 +65,12 @@ pub fn rows(state: &ShellState) -> Rows {
                 },
             })
             .collect(),
-        collections_known: state.collections.is_some(),
     }
 }
 
 /// The place that stays chosen when the rows change: the same place, a collection by its
-/// id under its present name, or All when the collection is gone.
+/// id under its present name, or All when the collection is gone, as it is while the
+/// collections are unread (after the active library changes).
 pub fn keep(chosen: &Place, rows: &Rows) -> Place {
     let Place::Collection { id, .. } = chosen else {
         return chosen.clone();
@@ -83,13 +80,15 @@ pub fn keep(chosen: &Place, rows: &Rows) -> Place {
             id: row.id,
             name: row.name.clone(),
         },
-        None if !rows.collections_known => chosen.clone(),
         None => Place::All,
     }
 }
 
 /// The sidebar's places before the collections, in order.
 const FIXED: [Place; 3] = [Place::All, Place::Inbox, Place::Tags];
+
+/// What is told when the chosen place changes.
+type ChosenChanged = Box<dyn Fn(&Place, bool)>;
 
 /// The sidebar widget and what it shows.
 pub struct Sidebar {
@@ -100,25 +99,31 @@ pub struct Sidebar {
     /// The place of each item, by its index in the sidebar.
     places: RefCell<Vec<Place>>,
     chosen: RefCell<Place>,
-    /// Told the place when the user chooses one, or when the chosen one is replaced.
-    chosen_changed: Box<dyn Fn(&Place)>,
+    /// The collections' rows as shown.
+    shown: RefCell<Vec<CollectionRow>>,
+    menu_button: gtk::MenuButton,
+    /// Told the place and whether the person chose it (otherwise `update` replaced it).
+    chosen_changed: ChosenChanged,
 }
 
 impl Sidebar {
     /// Builds the sidebar with the main menu `menu`. `chosen_changed` is called with the
-    /// place when the user chooses one, and when the chosen place changes under it.
-    pub fn new(menu: &gio::MenuModel, chosen_changed: impl Fn(&Place) + 'static) -> Rc<Sidebar> {
+    /// place when the person chooses one (true), and when the chosen place changes under
+    /// them (false).
+    pub fn new(
+        menu: &gio::MenuModel,
+        chosen_changed: impl Fn(&Place, bool) + 'static,
+    ) -> Rc<Sidebar> {
         let header = adw::HeaderBar::builder()
             .title_widget(&adw::WindowTitle::new(strings::app_name(), ""))
             .build();
-        header.pack_end(
-            &gtk::MenuButton::builder()
-                .icon_name("open-menu-symbolic")
-                .tooltip_text(strings::main_menu())
-                .menu_model(menu)
-                .primary(true)
-                .build(),
-        );
+        // F10 is the window's `main-menu` action, which works in a narrow window too.
+        let menu_button = gtk::MenuButton::builder()
+            .icon_name("open-menu-symbolic")
+            .tooltip_text(strings::main_menu())
+            .menu_model(menu)
+            .build();
+        header.pack_end(&menu_button);
 
         let inbox_count = gtk::Label::builder()
             .css_classes(["dim-label"])
@@ -154,6 +159,8 @@ impl Sidebar {
             inbox_count,
             places: RefCell::new(FIXED.to_vec()),
             chosen: RefCell::new(Place::All),
+            shown: RefCell::new(Vec::new()),
+            menu_button,
             chosen_changed: Box::new(chosen_changed),
         });
         let weak = Rc::downgrade(&this);
@@ -162,10 +169,15 @@ impl Sidebar {
             let place = this.places.borrow().get(index as usize).cloned();
             if let Some(place) = place {
                 *this.chosen.borrow_mut() = place.clone();
-                (this.chosen_changed)(&place);
+                (this.chosen_changed)(&place, true);
             }
         });
         this
+    }
+
+    /// The main menu's button.
+    pub fn menu_button(&self) -> &gtk::MenuButton {
+        &self.menu_button
     }
 
     pub fn widget(&self) -> &adw::ToolbarView {
@@ -185,22 +197,27 @@ impl Sidebar {
 
         let before = self.chosen.borrow().clone();
         let chosen = keep(&before, &rows);
-        self.collections.remove_all();
-        let mut places = FIXED.to_vec();
-        for row in &rows.collections {
-            self.collections.append(
-                adw::SidebarItem::builder()
-                    .title(&row.name)
-                    .icon_name(row.icon)
-                    .tooltip(&row.name)
-                    .drag_motion_activate(false)
-                    .build(),
-            );
-            places.push(Place::Collection {
-                id: row.id,
-                name: row.name.clone(),
-            });
+        // Rebuilt only when the collections differ, so that a row keeps its focus and
+        // tooltip while the Inbox's count changes.
+        if *self.shown.borrow() != rows.collections {
+            self.collections.remove_all();
+            for row in &rows.collections {
+                self.collections.append(
+                    adw::SidebarItem::builder()
+                        .title(&row.name)
+                        .icon_name(row.icon)
+                        .tooltip(&row.name)
+                        .drag_motion_activate(false)
+                        .build(),
+                );
+            }
+            *self.shown.borrow_mut() = rows.collections.clone();
         }
+        let mut places = FIXED.to_vec();
+        places.extend(rows.collections.iter().map(|row| Place::Collection {
+            id: row.id,
+            name: row.name.clone(),
+        }));
         let index = places.iter().position(|place| *place == chosen);
         *self.places.borrow_mut() = places;
         if let Some(index) = index {
@@ -208,7 +225,7 @@ impl Sidebar {
         }
         *self.chosen.borrow_mut() = chosen.clone();
         if chosen != before {
-            (self.chosen_changed)(&chosen);
+            (self.chosen_changed)(&chosen, false);
         }
     }
 }
@@ -298,7 +315,6 @@ mod tests {
     fn unread_collections_are_none() {
         let rows = rows(&state(Some(1), None));
         assert!(rows.collections.is_empty());
-        assert!(!rows.collections_known);
     }
 
     #[test]
@@ -328,9 +344,12 @@ mod tests {
     }
 
     #[test]
-    fn a_collection_stays_while_the_collections_are_unread() {
+    fn unread_collections_give_all_for_a_chosen_collection() {
+        // After the active library changes, a collection of the old library, or one of
+        // the new with the same id, is not the chosen place.
         let unread = rows(&state(None, None));
-        assert_eq!(keep(&named(7, "Trips"), &unread), named(7, "Trips"));
+        assert_eq!(keep(&named(7, "Trips"), &unread), Place::All);
+        assert_eq!(keep(&Place::Inbox, &unread), Place::Inbox);
     }
 
     #[test]

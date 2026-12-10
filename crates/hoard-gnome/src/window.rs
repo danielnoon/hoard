@@ -86,9 +86,10 @@ impl Window {
         let split = adw::OverlaySplitView::builder().content(&content).build();
         let sidebar = Sidebar::new(menu, {
             let (title, split) = (title.clone(), split.clone());
-            move |place| {
+            move |place, chosen| {
                 title.set_title(&place.title());
-                if split.is_collapsed() {
+                // Only a person's choice puts the overlaid sidebar away.
+                if chosen && split.is_collapsed() {
                     split.set_show_sidebar(false);
                 }
             }
@@ -142,6 +143,23 @@ impl Window {
             move |split| toggle.set_enabled(split.is_collapsed())
         });
         window.add_action(&toggle);
+
+        // F10: the main menu, from the sidebar's button, which is shown first when the
+        // sidebar is over the content.
+        let main_menu = gio::SimpleAction::new("main-menu", None);
+        main_menu.connect_activate({
+            let (split, button) = (split.clone(), sidebar.menu_button().clone());
+            move |_, _| {
+                if split.is_collapsed() && !split.shows_sidebar() {
+                    split.set_show_sidebar(true);
+                    let button = button.clone();
+                    glib::idle_add_local_once(move || button.popup());
+                } else {
+                    button.popup();
+                }
+            }
+        });
+        window.add_action(&main_menu);
         // Closing the window quits, which stops the library: background running comes
         // with `gnome-background`.
         window.connect_close_request(|window| {

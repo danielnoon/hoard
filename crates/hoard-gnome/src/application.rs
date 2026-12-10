@@ -98,7 +98,8 @@ impl App {
         })
     }
 
-    /// Gives the application its `quit` action, on Ctrl+Q.
+    /// Gives the application its `quit`, `shortcuts` and `about` actions and the keys of
+    /// the window's actions: Ctrl+Q, Ctrl+?, F10, F9 and Ctrl+W.
     pub fn install_actions(self: &Rc<Self>) {
         let app = Rc::downgrade(self);
         let quit = gio::ActionEntry::builder("quit")
@@ -133,6 +134,7 @@ impl App {
         for (action, keys) in [
             ("app.quit", "<Control>q"),
             ("app.shortcuts", "<Control>question"),
+            ("win.main-menu", "F10"),
             ("win.toggle-sidebar", "F9"),
             ("window.close", "<Control>w"),
         ] {

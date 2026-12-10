@@ -22,13 +22,13 @@ through the grid's items by position and telling when the item is gone.
 
 ## Acceptance checks
 
-- [ ] `cargo xtask check` passes, the Android step and the OpenAPI document included.
-- [ ] Server (`crates/hoard-server/tests/items.rs`): `GET /api/items/{id}` answers each
+- [x] `cargo xtask check` passes, the Android step and the OpenAPI document included.
+- [x] Server (`crates/hoard-server/tests/items.rs`): `GET /api/items/{id}` answers each
   tag with its `path` from the root and each collection with its `path` from the top
   level (ancestors, nearest last), and `added_by_name` and `changed_by_name` beside
   `added_by` and `changed_by` (null once the user is removed); the API version is
   unchanged.
-- [ ] Core, against a real `hoard-server` (`tests/viewer.rs`):
+- [x] Core, against a real `hoard-server` (`tests/viewer.rs`):
   - `GridModel::open(tile)` on the second item of All (three items) is at once a viewer
     whose current item has the tile's id, kind, title and thumbnails, `position` 1 of
     `count` 3, with `previous` and `next` both possible; it becomes `Ready` with the file
@@ -52,7 +52,7 @@ through the grid's items by position and telling when the item is gone.
     an item trashed or deleted while shown is `Gone`, and `next()` still moves on;
   - a viewer whose server is stopped fails with `NoAnswer` and `can_retry`, and
     `retry()` after it is back makes it `Ready`.
-- [ ] Core, unit tests: the type's name from a media type, then from a file name's
+- [x] Core, unit tests: the type's name from a media type, then from a file name's
   extension; the conversion of an `Item` with subtitles and a cover attachment into the
   viewer's file and attachments; each built-in and custom field into its typed value.
 
@@ -150,6 +150,16 @@ collection paths, user names, OpenAPI regenerated), the viewer view-model
 `HoardCore::viewer`), their tests (`items.rs`, `tests/viewer.rs`, unit tests), core.md and
 server.md. `cargo xtask check` passes.
 
+Finishing (orchestrator, 2026-12-10): steps 1 and 2: `cargo xtask check` passed on its
+first run; `tests/viewer.rs` (8), `hoard-server` `tests/items.rs`
+`an_item_names_its_tags_and_collections_with_their_paths_and_its_users`, the
+`viewer::tests` unit tests and `tests/grid.rs` (23) passed, each acceptance check
+ticked from them. Step 3: every changed file is the plan's; the grid's `viewing` tile,
+version channel and `Inner::reload`, `ViewerError::NotAnItem`, `Harness::add_item_of`
+and the two tests the item's new shape touched are what the slice needed. Step 4:
+core.md and server.md describe the viewer and the item. Step 5, the review on Opus, is
+running.
+
 ## Next step
 
-The orchestrator checks and reviews the slice, then closes it.
+Read the review's findings; send any defect to the implementer.

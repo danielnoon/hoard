@@ -61,8 +61,8 @@ when the camera is refused.
 1. Dependencies (owner's choices, 2026-12-10), in `android/app/build.gradle.kts`:
    `androidx.camera:camera-core`, `camera-camera2`, `camera-lifecycle`,
    `camera-compose`, all 1.7.0; `io.github.zxing-cpp:android:3.2.2` (it declares
-   camera-core 1.6.2, which Gradle raises to 1.7.0). Rows in dependencies.md's Android
-   table, replacing the planned "QR scanning" row.
+   camera-core 1.6.2, which Gradle raises to 1.7.0). dependencies.md's Android table
+   already has their rows (written with the plan).
 2. Manifest: `<uses-permission android:name="android.permission.CAMERA" />` and
    `<uses-feature android:name="android.hardware.camera.any" android:required="false" />`.
 3. Navigation (`ui/Destinations.kt`, `ui/pairing/PairingStack.kt`,
@@ -145,15 +145,15 @@ when the camera is refused.
   flagged a regression it brought, and over ZXing's Java core 3.5.4.
 - **The phone check** (owner, 2026-12-10): with the owner, scanning codes shown on the
   desktop's screen, after the emulator checks.
-- Proposed with the plan: Scan another code on a page of a link from another app opens
-  the scanner over what was under that link's entries; on a device with no camera it
-  reads "Try another link" and opens Pair with a link. The design says only that it
-  opens the scanner.
+- **Scan another code on a page of a link from another app** (owner, with the plan,
+  2026-12-10): opens the scanner over what was under that link's entries; on a device
+  with no camera it reads "Try another link" and opens Pair with a link. Written into
+  android-screens.md (When pairing does not work).
 
 ## State
 
-Planned 2026-12-10.
+Approved by the owner, 2026-12-10.
 
 ## Next step
 
-The owner approves the plan.
+The implementer builds the plan from step 1.

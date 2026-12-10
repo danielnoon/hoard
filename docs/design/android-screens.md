@@ -271,7 +271,10 @@ a title, a body and buttons. Nothing was paired in any of them.
 - The first button is filled; a second is a text button. A page with one button that
   is not a way forward has it as a text button.
 - "Scan another code" opens the scanner. Reached from Pair with a link it reads "Try
-  another link" and returns to that screen with the field as it was.
+  another link" and returns to that screen with the field as it was. On a page of a
+  link from another app it opens the scanner over what the link was opened on; on a
+  device with no camera it reads "Try another link" there and opens Pair with a link
+  (owner, 2026-12-10).
 - No answer does not use the code up, so Try again can succeed. Its body names the
   address because that is the one thing the person can check.
 - "The reason in a sentence" is, until the core gives typed reasons for a pairing

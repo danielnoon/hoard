@@ -249,8 +249,8 @@ behind a mutex counting its versions, a notifier task, `Listeners` with `notify`
 
 ## State
 
-Planned; awaiting the owner's approval.
+Approved by the owner, 2026-12-09.
 
 ## Next step
 
-The owner approves the plan; then dispatch the implementer (Sonnet) with this file.
+The implementer builds the plan from step 1.

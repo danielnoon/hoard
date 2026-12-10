@@ -981,7 +981,7 @@ Every response whose status is not a success has a JSON body of one shape,
 | `upload_too_large` | 413 | The upload's length is more than the free space on the library's disk |
 | `unsupported_media_type` | 415 | A PATCH's `Content-Type` is not `application/offset+octet-stream` |
 | `unsupported_version` | 412 | A request to the upload routes does not carry `Tus-Resumable: 1.0.0`; the response has `Tus-Version` |
-| `range_not_satisfiable` | 416 | A file's `Range` starts at or past its end, is a suffix of 0, or asks any range of an empty file; the response has `Content-Range: bytes */size` ([Media](#media)). `ApiFailure::with_header` attaches it |
+| `range_not_satisfiable` | 416 | A file's `Range` starts at or past its end, is a suffix of 0, or asks a range of an empty file that is not a suffix, for `GET`; the response has `Content-Range: bytes */size` ([Media](#media)). `ApiFailure::with_header` attaches it |
 
 Requests no route takes get this shape too. What does not, yet:
 
@@ -1032,16 +1032,19 @@ bytes do not pass through the core.
   `ETag: "<blob>"` (`"<blob>-<size>"` for a thumbnail), `Cache-Control: private,
   max-age=31536000, immutable`, `X-Content-Type-Options: nosniff` and
   `Content-Security-Policy: sandbox`, so that a browser that opens a file does not run
-  it. `HEAD` answers a `GET`'s status and headers with no body: axum answers it from the
+  it. `HEAD` answers a `GET` without `Range`'s status and headers with no body: axum answers it from the
   `get` route, and the boundary applies the `GET` operation's requirement.
 - **Ranges** (`api::media::byte_range`, RFC 9110). One range answers 206 with exactly
   those bytes and `Content-Range: bytes a-b/size`: `bytes=a-b`, `bytes=a-` and
   `bytes=-n`, with whitespace tolerated around the unit, `=`, `-` and the numbers. An
   end past the last byte is clamped to it, and a suffix longer than the file is the whole
   file as 206. A start at or past the end, a suffix of 0, and any range of an empty file
-  are 416 `range_not_satisfiable` with `Content-Range: bytes */size`. A `Range` that
+  that is not a suffix are 416 `range_not_satisfiable` with `Content-Range: bytes */size`. A `Range` that
   does not parse (an end before the start, a number that overflows `u64`), names another
-  unit or holds several ranges is ignored and answered 200 with the whole file. Several
+  unit or holds several ranges is ignored and answered 200 with the whole file. A suffix of
+  more than 0 on an empty file is 200 with an empty body: RFC 9110 counts it satisfiable
+  and a 206 cannot express it. `HEAD` ignores `Range`, which RFC 9110 defines for `GET`
+  only, so it is never 206 or 416 (owner, 2026-12-09, after review). Several
   ranges are not served as `multipart/byteranges`, which RFC 9110 allows.
 - The body streams the file in chunks of 64 KiB (`futures_util::stream::unfold` into
   `Body::from_stream`), never holding the file in memory. A blob the database refers to

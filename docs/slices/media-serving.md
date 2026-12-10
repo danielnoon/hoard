@@ -141,29 +141,10 @@ part.
 
 ## State
 
-Approved by the owner, 2026-12-09. Built in full (da42de8).
-
-finish-slice, by the orchestrator:
-1. Acceptance checks: read against `tests/media.rs`, the grid's and `items`' unit tests;
-   shown by the check run of step 2. Not verified: bodies over one 64 KiB chunk, the
-   network listener over TCP, a browser's handling of `Content-Security-Policy: sandbox`.
-2. Check command: running.
-3. Scope: every changed file is named by the plan (support helpers and `ApiFailure::with_header`
-   are the means of steps 5 and 8).
-4. Documentation: server.md and auth.md match the code; decision record 0048 written.
-5. Review: running on Opus.
+Approved by the owner, 2026-12-09. Built in full: steps 1 to 9, and the review's two
+fixes (a suffix of an empty file is 200; HEAD ignores `Range`), with tests and server.md
+updated. `cargo xtask check` passes.
 
 ## Next step
 
-The implementer fixes the review's two findings, as the amended acceptance checks say:
-
-1. `api::media::byte_range`: a suffix of more than 0 on a file of size 0 is `Ok(None)`
-   (200, empty body), not `Err`; `bytes=-0`, `bytes=0-` and `bytes=0-0` on it stay 416.
-   Update the unit table and `tests/media.rs`'s empty-file test.
-2. Both handlers ignore `Range` when the request's method is `HEAD` (take the method,
-   `axum::http::Method`, and skip `select`'s reading of the header): 200 with the whole
-   length, no `Content-Range`. Change the HEAD test to assert that, with `bytes=1-3` and
-   `bytes=5000-`.
-3. server.md's Ranges bullet and the `range_not_satisfiable` row of the Errors table say
-   both rules.
-4. `cargo xtask check` passes; commit.
+The orchestrator's: check and review the diff, tick the roadmap, close the slice.

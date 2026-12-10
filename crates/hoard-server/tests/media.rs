@@ -161,7 +161,7 @@ async fn a_range_outside_the_file_is_416_and_one_that_is_not_understood_is_ignor
 }
 
 #[tokio::test]
-async fn any_range_of_an_empty_file_is_416() {
+async fn a_range_of_an_empty_file_is_416_unless_it_is_a_suffix() {
     let server = TestServer::start().await;
     let item = server.add_item(ItemSpec::default().bytes(b"", None)).await;
     let path = file_path(item, &BlobId::of(b""));
@@ -169,11 +169,16 @@ async fn any_range_of_an_empty_file_is_416() {
     assert_eq!(whole.status, 200, "{whole:?}");
     assert!(whole.body.is_empty());
     assert_eq!(whole.header("content-length"), Some("0"));
-    for header in ["bytes=0-", "bytes=0-0", "bytes=-1"] {
+    for header in ["bytes=0-", "bytes=0-0", "bytes=-0"] {
         let reply = range(&server, &path, header).await;
         assert_error(&reply, 416, "range_not_satisfiable");
         assert_eq!(reply.header("content-range"), Some("bytes */0"));
     }
+    // A suffix is satisfiable, which a 206 cannot express: the empty file, as 200.
+    let reply = range(&server, &path, "bytes=-1").await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    assert!(reply.body.is_empty());
+    assert!(reply.header("content-range").is_none());
 }
 
 #[tokio::test]
@@ -349,7 +354,7 @@ async fn a_token_is_needed_and_a_viewer_is_enough() {
 }
 
 #[tokio::test]
-async fn head_answers_a_get_s_status_and_headers_without_the_body() {
+async fn head_answers_a_get_without_range_s_status_and_headers_and_no_body() {
     let server = TestServer::start().await;
     let data = bytes();
     let item = server
@@ -369,13 +374,16 @@ async fn head_answers_a_get_s_status_and_headers_without_the_body() {
             let headers: Vec<(&str, &str)> = ranged.map(|r| ("range", r)).into_iter().collect();
             let get = server
                 .device(&viewer)
-                .request_with(Method::GET, &path, &headers)
+                .request_with(Method::GET, &path, &[])
                 .await;
+            // HEAD ignores `Range`: it is a GET's answer without one, never 206 or 416.
             let head = server
                 .device(&viewer)
                 .request_with(Method::HEAD, &path, &headers)
                 .await;
             assert_eq!(head.status, get.status, "{path} {ranged:?}");
+            assert_ne!(head.status, 206);
+            assert_ne!(head.status, 416);
             assert!(head.body.is_empty(), "{path}");
             for name in [
                 "content-type",

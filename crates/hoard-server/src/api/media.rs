@@ -10,7 +10,7 @@ use axum::http::header::{
     ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_SECURITY_POLICY,
     CONTENT_TYPE, ETAG, RANGE, X_CONTENT_TYPE_OPTIONS,
 };
-use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::Response;
 use futures_util::stream;
 use hoard_api::{ApiError, Capability, ErrorCode, ItemId};
@@ -35,7 +35,8 @@ struct Unsatisfiable;
 ///
 /// `Ok(None)` is the whole file, answered 200: no header, one that does not parse (an
 /// invalid range is ignored), another unit, or several ranges. `Ok(Some(range))` is a 206
-/// of `range`, an end past the last byte clamped to it. `Err` is a 416.
+/// of `range`, an end past the last byte clamped to it. `Err` is a 416. A suffix of more
+/// than 0 on an empty file is the whole (empty) file.
 fn byte_range(
     header: Option<&HeaderValue>,
     size: u64,
@@ -76,8 +77,13 @@ fn byte_range(
             Ok(Some(first..end))
         }
         (None, Some(length)) => {
-            if length == 0 || size == 0 {
+            if length == 0 {
                 return Err(Unsatisfiable);
+            }
+            // RFC 9110 counts a suffix of an empty file as satisfiable, which a 206
+            // cannot express: the whole file, which is empty, as 200.
+            if size == 0 {
+                return Ok(None);
             }
             Ok(Some(size.saturating_sub(length)..size))
         }
@@ -92,8 +98,14 @@ struct Selection {
 
 /// Reads the request's `Range` against a file of `size` bytes; a range outside it is
 /// `range_not_satisfiable`, with `Content-Range: bytes */size`.
-fn select(headers: &HeaderMap, size: u64) -> Result<Selection, ApiFailure> {
-    match byte_range(headers.get(RANGE), size) {
+fn select(method: &Method, headers: &HeaderMap, size: u64) -> Result<Selection, ApiFailure> {
+    // `Range` is defined for GET only (RFC 9110 section 14.2): HEAD answers the whole file.
+    let header = if method == Method::HEAD {
+        None
+    } else {
+        headers.get(RANGE)
+    };
+    match byte_range(header, size) {
         Ok(Some(range)) => Ok(Selection {
             range,
             partial: true,
@@ -222,6 +234,7 @@ fn parse_blob(text: &str) -> Result<BlobId, ApiFailure> {
 pub async fn file(
     State(state): State<AppState>,
     principal: Principal,
+    method: Method,
     headers: HeaderMap,
     Params((id, blob)): Params<(ItemId, String)>,
 ) -> Result<Response, ApiFailure> {
@@ -236,7 +249,7 @@ pub async fn file(
         ));
     };
     let size = reader.size();
-    let selection = select(&headers, size)?;
+    let selection = select(&method, &headers, size)?;
     let body = reader
         .range(selection.range.clone())
         .await
@@ -277,6 +290,7 @@ pub async fn file(
 pub async fn thumbnail(
     State(state): State<AppState>,
     principal: Principal,
+    method: Method,
     headers: HeaderMap,
     Params((id, blob, pixels)): Params<(ItemId, String, u32)>,
 ) -> Result<Response, ApiFailure> {
@@ -306,7 +320,7 @@ pub async fn thumbnail(
         .await
         .map_err(|error| failed(&blob, error))?
         .len();
-    let selection = select(&headers, length)?;
+    let selection = select(&method, &headers, length)?;
     file.seek(SeekFrom::Start(selection.range.start))
         .await
         .map_err(|error| failed(&blob, error))?;
@@ -353,13 +367,15 @@ mod tests {
             // Whitespace around the parts is tolerated.
             (" bytes = 2 - 5 ", 10, part(2..6)),
             ("BYTES=2-5", 10, part(2..6)),
-            // A start at or past the end, a suffix of nothing, any range of an empty file.
+            // A start at or past the end, a suffix of nothing, a range of an empty file that is
+            // not a suffix.
             ("bytes=10-", 10, Err(Unsatisfiable)),
             ("bytes=10-12", 10, Err(Unsatisfiable)),
             ("bytes=-0", 10, Err(Unsatisfiable)),
             ("bytes=0-", 0, Err(Unsatisfiable)),
             ("bytes=0-0", 0, Err(Unsatisfiable)),
-            ("bytes=-5", 0, Err(Unsatisfiable)),
+            ("bytes=-5", 0, Ok(None)),
+            ("bytes=-0", 0, Err(Unsatisfiable)),
             // Ignored: unreadable, another unit, several ranges, an end before the start.
             ("bytes=", 10, Ok(None)),
             ("bytes=-", 10, Ok(None)),
@@ -388,7 +404,7 @@ mod tests {
     async fn an_unsatisfiable_range_is_416_with_the_size() {
         let mut headers = HeaderMap::new();
         headers.insert(RANGE, HeaderValue::from_static("bytes=20-"));
-        let Err(failure) = select(&headers, 10) else {
+        let Err(failure) = select(&Method::GET, &headers, 10) else {
             panic!("a range past the end was served");
         };
         let response = failure.into_response();

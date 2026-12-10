@@ -2,6 +2,7 @@
 
 mod android;
 mod check;
+mod flatpak;
 mod openapi;
 mod page_size;
 #[cfg(test)]
@@ -9,6 +10,7 @@ mod scratch;
 mod slices;
 mod strings;
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
@@ -27,7 +29,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Task {
     /// Run everything CI runs, stopping at the first failure. The steps, in order:
-    /// strings, openapi, fmt, clippy, test, deny, android, slices, each described under
+    /// strings, openapi, flatpak, fmt, clippy, test, deny, android, slices, each described under
     /// `--skip` in `--help`. docs/design/tooling.md says how CI runs them
     Check(check::CheckArgs),
     /// Build the Android app's debug APK, check its native libraries for 16 KB page
@@ -40,6 +42,19 @@ enum Task {
     /// Write crates/hoard-api/openapi.json from the server's code
     /// (docs/design/server.md)
     Openapi,
+    /// Write the Flatpak's crate sources from Cargo.lock, by default to
+    /// flatpak/cargo-sources.json, which is not committed. Run before a local Flatpak
+    /// build; CI runs it. Refuses a package that is not from crates.io
+    /// (docs/design/tooling.md)
+    FlatpakSources {
+        /// Write here instead
+        #[arg(long, value_name = "PATH")]
+        output: Option<PathBuf>,
+    },
+    /// Rewrite flatpak/rust-toolchain.json for the channel in rust-toolchain.toml, with
+    /// the checksums from static.rust-lang.org. Needs curl and network
+    /// (docs/design/tooling.md)
+    FlatpakToolchain,
 }
 
 fn main() -> ExitCode {
@@ -49,6 +64,10 @@ fn main() -> ExitCode {
         Task::Android(args) => android::run(&check::workspace_root(), args),
         Task::Strings => strings::run(&check::workspace_root()),
         Task::Openapi => openapi::run(&check::workspace_root()),
+        Task::FlatpakSources { output } => {
+            flatpak::write_sources(&check::workspace_root(), output.as_deref())
+        }
+        Task::FlatpakToolchain => flatpak::write_toolchain(&check::workspace_root()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

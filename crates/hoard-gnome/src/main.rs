@@ -1,9 +1,37 @@
 //! The Hoard GNOME app.
 
+use adw::prelude::*;
+
 /// User-facing text, generated from `strings/catalog.toml` by `cargo xtask strings`.
 mod strings;
 
-fn main() {}
+/// The application's id: the Flatpak's app id, the desktop file's name and the D-Bus name
+/// that makes a second launch present the running window.
+pub const APP_ID: &str = "dev.beaw.Hoard";
+
+fn main() -> gtk::glib::ExitCode {
+    let application = adw::Application::builder().application_id(APP_ID).build();
+    application.connect_activate(activate);
+    application.run()
+}
+
+/// Presents the app's window, building it on the first activation.
+fn activate(application: &adw::Application) {
+    if let Some(window) = application.active_window() {
+        window.present();
+        return;
+    }
+    let content = adw::ToolbarView::new();
+    content.add_top_bar(&adw::HeaderBar::new());
+    adw::ApplicationWindow::builder()
+        .application(application)
+        .title(strings::app_name())
+        .default_width(1200)
+        .default_height(760)
+        .content(&content)
+        .build()
+        .present();
+}
 
 #[cfg(test)]
 mod tests {

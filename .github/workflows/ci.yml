@@ -31,6 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       android: ${{ steps.areas.outputs.android }}
+      gnome: ${{ steps.areas.outputs.gnome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,19 +55,33 @@ jobs:
 
   check:
     runs-on: ubuntu-latest
+    # Ubuntu 26.10, the dev container's distribution: its GTK 4.24 and libadwaita 1.10
+    # are the GNOME 51 runtime's, which the runners' Ubuntu 26.04 does not have. Pinned
+    # by digest; the hygiene pass refreshes it (docs/design/dependencies.md).
+    container:
+      image: ubuntu:26.10@sha256:29ac5e68db830ab61b7d77c1ffdb78c73f0631de88a5d77bf4399868f64f38dd
     steps:
+      # Before checkout, so that checkout makes a real repository: git goes first.
+      # ffmpeg: the probe tests make their media with it, and the probe runs ffprobe.
+      # nasm builds rav1e's assembly, which the AVIF encoder needs to be fast. The GTK
+      # and libadwaita development packages are what hoard-gnome compiles against.
+      - name: Install the build environment
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git
+          apt-get install -y --no-install-recommends \
+            ca-certificates build-essential pkg-config curl rustup \
+            libgtk-4-dev libadwaita-1-dev ffmpeg nasm
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install the toolchain pinned in rust-toolchain.toml
-        run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      # The probe tests make their media with ffmpeg, and the probe runs ffprobe. nasm
-      # builds rav1e's assembly, which the AVIF encoder needs to be fast.
-      - name: Install ffmpeg and nasm
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg nasm
+          rustup toolchain install
+          rustup show active-toolchain
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       # The deny and android steps run in their own jobs below.
       - run: cargo xtask check --for-main --skip deny --skip android
 
@@ -122,9 +137,62 @@ jobs:
           cache-provider: basic
       - run: cargo xtask android
 
+  # The crates the Flatpak build needs, from Cargo.lock: the same command a local build
+  # runs first. Generated here, outside the container, so that job needs no Rust.
+  flatpak-sources:
+    needs: changes
+    if: needs.changes.outputs.gnome != 'false'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain pinned in rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo xtask flatpak-sources
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flatpak-cargo-sources
+          path: flatpak/cargo-sources.json
+          if-no-files-found: error
+
+  # Builds the Flatpak, offline: the app and hoard-server in one bundle
+  # (docs/design/tooling.md#flatpak). The image is pinned by digest, like the check
+  # job's; the hygiene pass refreshes both.
+  flatpak:
+    needs: [changes, flatpak-sources]
+    if: needs.changes.outputs.gnome != 'false'
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51@sha256:c9ef2bd7f2458a5c9066ad991017f3b7545f8ba6cffdac262f0785f952ff682f
+      options: --privileged
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: flatpak-cargo-sources
+          path: flatpak
+      # Uploads the bundle as a run artifact itself.
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@79327416609af08178ad73b352877e51450790b3 # v6.8
+        with:
+          manifest-path: flatpak/dev.beaw.Hoard.yml
+          bundle: hoard.flatpak
+          build-dir: flatpak/build-dir
+          cache-key: flatpak-${{ hashFiles('Cargo.lock', 'flatpak/rust-toolchain.json') }}
+      - name: Check the build holds both programs, and that the server runs in it
+        run: |
+          for program in hoard-gnome hoard-server; do
+            test -x "flatpak/build-dir/files/bin/$program" \
+              || { echo "$program is missing from /app/bin"; exit 1; }
+          done
+          flatpak build flatpak/build-dir /app/bin/hoard-server --help
+
   ci:
     if: always()
-    needs: [changes, check, deny, android]
+    needs: [changes, check, deny, android, flatpak-sources, flatpak]
     runs-on: ubuntu-latest
     steps:
       - name: Fail unless every job passed or was skipped

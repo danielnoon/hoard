@@ -13,7 +13,15 @@ This file is the engineering. What a person sees, screen by screen, is in
 One Flatpak contains the app and the `hoard-server` binary. Nothing is installed on the
 host, which matters on an immutable system like Bazzite. The Flatpak needs network
 access so the server can listen for other devices. It is built in CI
-([tooling.md](tooling.md#build-environment)).
+([tooling.md](tooling.md#flatpak)).
+
+The manifest is `flatpak/dev.beaw.Hoard.yml`, app id `dev.beaw.Hoard`, on the GNOME 51
+platform and SDK, with the pinned Rust in a build-only module and the crates from a sources
+file generated before the build. It installs `hoard-gnome` and `hoard-server` to
+`/app/bin`, a desktop file and a placeholder icon (issue #46). It grants network access
+(the server's listener), IPC, Wayland with an X11 fallback, and DRI; nothing else yet. Not
+yet in it: AppStream metainfo, an aarch64 build, and the library's directory, which come
+with the slices that need them.
 
 The server runs `ffmpeg` and `ffprobe` from the runtime. Read in freedesktop-sdk
 26.08.6, which GNOME 51 is built on, on 2026-12-09: its `ffmpeg` element builds the

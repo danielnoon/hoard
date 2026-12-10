@@ -9,6 +9,7 @@ How the repository is built, checked and merged.
 | `crates/` | The Hoard crates listed in [core.md](core.md#workspace) |
 | `xtask/` | Repository tasks, run as `cargo xtask <command>` |
 | `android/` | The Android Gradle project ([android.md](android.md#building-the-core-in)) |
+| `flatpak/` | The GNOME app's Flatpak: manifest, desktop file, icon, the pinned Rust toolchain module ([below](#flatpak)) |
 | `strings/` | `catalog.toml`, every user-facing string ([strings.md](strings.md)) |
 | `deny.toml` | The rules cargo-deny checks dependencies against: licences, bans, sources |
 | `.github/` | The CI workflow, its path-filter script, the pull request template, Dependabot's configuration |
@@ -20,7 +21,9 @@ Every crate inherits version, edition (2024), licence and repository from
 
 The host is Bazzite, an immutable system; nothing is installed on it. Build tooling runs
 inside the container the development sessions run in (Ubuntu 26.10 as of 2026-12-06),
-with rustup in the home directory. Toolchains live in `~/.rustup` and cargo tools in
+with rustup in the home directory. The GNOME app compiles against the container's GTK and
+libadwaita development packages (`sudo apt-get install -y --no-install-recommends
+libgtk-4-dev libadwaita-1-dev` in a new one). Toolchains live in `~/.rustup` and cargo tools in
 `~/.cargo/bin`.
 
 The Rust toolchain is pinned to an exact version in `rust-toolchain.toml`; rustup
@@ -83,7 +86,9 @@ as a run artifact. A local build on the host, with `org.flatpak.Builder`, is for
 debugging and uses the same manifest. It and the runtime runs below are the
 exceptions to building in the container: `org.flatpak.Builder`, the GNOME SDK and the
 app under test are installed as the owner's user Flatpaks, which leaves the host image
-untouched. The job is added by `gnome-flatpak`, the slice that packages the real app.
+untouched. The manifest is `flatpak/dev.beaw.Hoard.yml`; run `cargo xtask
+flatpak-sources` before a local build, because the manifest reads the sources file it
+writes, and build with `org.flatpak.Builder` as the CI job does.
 
 Throwaway GTK code can be tried on the host without a manifest, with the runtime's own
 GTK and graphics driver. Build it inside the SDK, with cargo's home inside the shared
@@ -155,6 +160,7 @@ at the first failure.
 |---|---|
 | `strings` | `strings/catalog.toml` follows the [catalog's rules](strings.md#the-catalog) and every file generated from it matches what `cargo xtask strings` would write |
 | `openapi` | `crates/hoard-api/openapi.json` matches what `hoard-server openapi` prints ([server.md](server.md#openapi-document)) |
+| `flatpak` | `flatpak/rust-toolchain.json` names the version in `rust-toolchain.toml`'s channel, and `Cargo.lock` holds only crates.io packages ([Flatpak](#flatpak)) |
 | `fmt` | `cargo fmt --all --check` |
 | `clippy` | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | `test` | `cargo test --workspace --locked` |
@@ -170,6 +176,15 @@ at the first failure.
   the `openapi` step runs the same and, when the file differs, says to run it. xtask
   runs the server's binary rather than linking the server, so its other commands do not
   compile the server.
+- `cargo xtask flatpak-sources [--output <path>]` writes `flatpak/cargo-sources.json`
+  from `Cargo.lock`: per package an archive of its `.crate` from static.crates.io with
+  its checksum and a `.cargo-checksum.json`, and a cargo configuration that points
+  crates.io at them. It refuses a package from any other source, naming it. The file is
+  git-ignored. The `flatpak` step runs the same in memory.
+- `cargo xtask flatpak-toolchain` rewrites `flatpak/rust-toolchain.json` for the channel
+  in `rust-toolchain.toml`, reading each component's sha256 from static.rust-lang.org
+  with `curl`. The `flatpak` step fails, saying to run it, when the file's version is
+  not the channel.
 - `cargo xtask android` runs the `android` step on its own. With `--apk <path>` it
   checks that APK instead of building one, runs no tests, and needs no Android
   toolchain.
@@ -219,9 +234,11 @@ cancels the run still in progress for it; a run on `main` is never cancelled.
 | Job | Runs | Does |
 |---|---|---|
 | `changes` | Always | Feeds the changed paths to `.github/scripts/changed-areas.sh`, which decides which optional jobs are needed |
-| `check` | Always | `cargo xtask check --for-main --skip deny --skip android`, with the build cached |
+| `check` | Always | `cargo xtask check --for-main --skip deny --skip android`, with the build cached, in an `ubuntu:26.10` container pinned by digest with the GTK and libadwaita development packages ([Flatpak](#flatpak)) |
 | `deny` | Always | The `deny` step, through cargo-deny's own action against the same `deny.toml` |
 | `android` | When `changes` says so | `cargo xtask android`: builds the debug APK, checks it for 16 KB page size, and runs the HTTP contract suite on the JVM |
+| `flatpak-sources` | When `changes` says `gnome` | `cargo xtask flatpak-sources`, uploaded as a run artifact |
+| `flatpak` | When `changes` says `gnome` | Builds `flatpak/dev.beaw.Hoard.yml` offline in the pinned GNOME 51 image, fails unless `hoard-gnome` and `hoard-server` are in `/app/bin`, runs `hoard-server --help` inside the build, and uploads the bundle as a run artifact |
 | `ci` | Always, last | Fails if any job above failed or was cancelled; a skipped job counts as passing |
 
 `check`, `deny` and `android` together are exactly `cargo xtask check --for-main`.
@@ -252,7 +269,12 @@ changes both.
 A change triggers the `android` job when it touches `android/`, `strings/`, a crate the
 app compiles (`hoard-core`, `hoard-api`, `hoard-query`), `hoard-uniffi-bindgen`, `xtask/`
 (the job runs `cargo xtask android`), the root Cargo files, the toolchain pin, `.cargo/`
-or `.github/`. The Gradle tasks' lists of Rust inputs name the same crates. A server-only or GNOME-only change does not. On `main`
+or `.github/`. The Gradle tasks' lists of Rust inputs name the same crates. A server-only or GNOME-only change does not.
+
+A change triggers the `flatpak-sources` and `flatpak` jobs (`gnome`) when it touches
+`hoard-gnome`, `hoard-server`, `hoard-core`, `hoard-api`, `hoard-query`, `flatpak/`,
+`strings/`, `xtask/`, the root Cargo files, the toolchain pin, `.cargo/` or `.github/`.
+An Android-only change does not. On `main`
 every job runs: the script is called with `--all`.
 
 A new optional job gets a new output in `changed-areas.sh`, a matching output on the
@@ -326,6 +348,9 @@ Some updates are tied to a version Dependabot does not edit, or to code. Worked 
 - **The toolchain.** A new compiler can bring clippy lints that fail `-D warnings`, and a
   new rustfmt can change the generated string files, which the `strings` step then
   reports; run `cargo xtask strings` on the branch. Fix either on the branch.
+- **The toolchain, for the Flatpak.** The Flatpak's Rust is a module with the version
+  and checksums in it. A toolchain bump fails the `flatpak` step until `cargo xtask
+  flatpak-toolchain` has been run on the branch and its file committed.
 - **A newer Android SDK.** The Android Gradle Plugin, the Compose BOM or an AndroidX
   library can require a newer `compileSdk` or build-tools. Those are pinned by hand in
   five places, all changed together: `android/app/build.gradle.kts`, the `sdkmanager`

@@ -14,13 +14,21 @@
 #                  (the job runs `cargo xtask android`), or CI itself. The Gradle build's own list
 #                  of Rust inputs (android/app/build.gradle.kts) names the same crates.
 #
+#   gnome=true     the change can affect the GNOME app or its Flatpak: the app, the
+#                  crates it bundles or compiles (the server and what the core
+#                  depends on), the Flatpak's files, the strings catalog, xtask (the
+#                  jobs run its commands), the workspace manifests, the toolchain pin, or
+#                  CI itself.
+#
 # Try it:  printf 'crates/hoard-server/src/main.rs\n' | .github/scripts/changed-areas.sh
 set -euo pipefail
 
 android=false
+gnome=false
 
 if [ "${1:-}" = "--all" ]; then
   android=true
+  gnome=true
 else
   while IFS= read -r path; do
     case "$path" in
@@ -32,7 +40,15 @@ else
         android=true
         ;;
     esac
+    case "$path" in
+      crates/hoard-gnome/* | crates/hoard-server/* | crates/hoard-core/* | \
+      crates/hoard-api/* | crates/hoard-query/* | flatpak/* | strings/* | xtask/* | \
+      Cargo.toml | Cargo.lock | rust-toolchain.toml | .cargo/* | .github/*)
+        gnome=true
+        ;;
+    esac
   done
 fi
 
 echo "android=$android"
+echo "gnome=$gnome"

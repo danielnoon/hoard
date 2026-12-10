@@ -214,8 +214,12 @@ Owner's choices, 2026-12-09, written into the design files in this commit:
 Approved by the owner, 2026-12-09. The owner chose a draft pull request for the track
 once this slice is built, so CI's jobs run on it before the slice closes.
 
+Built, 2026-12-09: steps 1 to 6. Not shown here: the window (owner's eyes), the CI
+`check` and `flatpak` jobs and the bundle (their run on the pull request), issue #110.
+
 ## Next step
 
-Implement steps 1 to 6. Then the orchestrator pushes `track/gnome-app` and opens the
-track's pull request as a draft, so CI's `check` and `flatpak` jobs run and the bundle can
-be installed by the owner.
+The orchestrator checks and reviews the slice, then pushes `track/gnome-app` and opens
+the track's pull request as a draft, so CI's `check` and `flatpak` jobs run and the
+bundle can be installed by the owner. Fix what the first CI run finds (the Ubuntu
+`rustup` package, the manifest's offline build, the build directory's path).

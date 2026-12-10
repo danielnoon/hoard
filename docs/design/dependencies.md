@@ -58,7 +58,7 @@ before it is added.
 
 | Slot | Choice | Version seen | Why |
 |---|---|---|---|
-| Toolkit | gtk4 (`v4_24`), libadwaita (`v1_10`), used directly | 0.11.5, 0.9.2 | Tracks GTK 4.24 and libadwaita 1.10; GNOME Platform runtime 51. Owner's choice, 2026-12-09, in `gnome-flatpak`, over Relm4 0.11.0 on top: the design names libadwaita's widgets, and no layer stands between them and the code. glib and gio are used through gtk4's re-exports. MIT; gtk4's MSRV is 1.92 |
+| Toolkit | gtk4 (`v4_24`), libadwaita (`v1_10`), used directly; in `hoard-gnome` since `gnome-flatpak` | 0.11.5, 0.9.2 | Tracks GTK 4.24 and libadwaita 1.10; GNOME Platform runtime 51. Owner's choice, 2026-12-09, in `gnome-flatpak`, over Relm4 0.11.0 on top: the design names libadwaita's widgets, and no layer stands between them and the code. glib and gio are used through gtk4's re-exports. MIT; gtk4's MSRV is 1.92 |
 | Images | glycin | 4.0.5 | Sandboxed; handles GIF, APNG, WebP, AVIF, HEIF, JXL; MPL/LGPL used as a library |
 | Playback | gstreamer-rs, gst-plugin-gtk4 | 0.25.4, 0.15.2 | Custom HTTP headers, seeking, hardware decoding |
 | Background portal | ashpd | 0.14.3 | Request background running and autostart |
@@ -107,6 +107,7 @@ the hygiene pass checks against upstream:
 | Dependency check | cargo-deny | 0.22.3 | Licences as an allow-list with per-crate exceptions, bans and sources in the check; advisories in the hygiene pass ([tooling.md](tooling.md#dependency-checks)) |
 | Property tests | proptest, default features off, as a dev-dependency | 1.12.0 | Owner's choice, 2026-12-08, first in `hoard-query`. Generates inputs and shrinks a failure to a minimal case, kept in a checked-in `*.proptest-regressions` file. MIT OR Apache-2.0; released 2026-10-10. Without its default features it does without forking and timeouts |
 | xtask arguments | clap (derive) | 4.6.10 | Owner's choice. Subcommands and help for a task runner that will grow |
+| xtask: Flatpak files | serde_json (workspace dependency) | 1.0.157 | Writes `flatpak/cargo-sources.json` and `rust-toolchain.json` from serde structs, so key order is fixed whatever other crates enable, and reads the toolchain file for the check. Already in `Cargo.lock`; MIT OR Apache-2.0. Taken in `gnome-flatpak`; no checksum crate, curl fetches the toolchain's sums |
 | xtask: strings catalog | toml (`preserve_order`), serde (derive) | 1.2.3, 1.0.228 | Owner's choice, 2026-12-08. Reads `strings/catalog.toml` ([strings.md](strings.md)); both were already in `Cargo.lock` through UniFFI. All MIT OR Apache-2.0 |
 | JDK for the Android build | OpenJDK, from the container's packages | 21 | Owner's choice. Long-term support; the Android Gradle Plugin needs 17 or later |
 | CI: JDK | actions/setup-java, Temurin 21 | v6.3.0 | Owner's choice, 2026-12-08. GitHub's own; the JDK version is stated in the workflow rather than taken from whatever the runner image ships |
@@ -121,6 +122,7 @@ the hygiene pass checks against upstream:
 | CI: cargo-deny | EmbarkStudios/cargo-deny-action | v2.1.5 | Owner's choice. Bundles cargo-deny 0.22.2 |
 | CI: build cache | Swatinem/rust-cache | v2.9.3 | The usual Rust cache action. LGPL-3.0 itself, run as a separate program |
 | CI: checkout | actions/checkout | v7.0.1 | GitHub's own |
+| CI: run artifacts | actions/upload-artifact, actions/download-artifact | v7.0.2 (commit `cf430e030ddbb5b0abf93d22962f4752f3646cd9`), v8.0.2 (commit `9000827ccba6bdab643e8b6fd33ac0654aef8333`), seen 2026-12-09 | GitHub's own. Carry the generated `cargo-sources.json` from its job to the Flatpak job, which runs in a container with no Rust |
 | CI: path filters | A shell script over `git diff` | | No third-party action for a dozen lines |
 | CI: Flatpak build | flatpak/flatpak-github-actions (`flatpak-builder`), in `ghcr.io/flathub-infra/flatpak-github-actions:gnome-51` pinned by digest | v6.8 (commit `79327416609af08178ad73b352877e51450790b3`, 2026-08-30); image index `sha256:c9ef2bd7f2458a5c9066ad991017f3b7545f8ba6cffdac262f0785f952ff682f` (2026-12-09) | Owner's choice, 2026-12-06. The Flatpak project's own action; MIT ([decision 0009](../decisions/0009-flatpak-built-in-ci.md)). The image's tag is republished about twice a week; pinned by digest, owner's choice, 2026-12-09 ([decision 0048](../decisions/0048-the-flatpak-builds-offline-with-the-pinned-toolchain.md)) |
 | CI: check job's image | `ubuntu:26.10`, pinned by digest | `sha256:29ac5e68db830ab61b7d77c1ffdb78c73f0631de88a5d77bf4399868f64f38dd` (tag updated 2026-11-23, seen 2026-12-09) | Owner's choice, 2026-12-09: the dev container's distribution, with GNOME 51's GTK 4.24 and libadwaita 1.10; the runners' Ubuntu 26.04 has 4.22 and 1.9. Support ends July 2027 |

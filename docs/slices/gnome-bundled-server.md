@@ -251,22 +251,10 @@ reason is now "could not start" on a fresh start even after the core was made.
 
 ## Next step
 
-Implementer: fix these three defects from the review, each with a unit test where the
-supervisor holds the rule, update gnome.md to match, run `cargo xtask check`, commit.
-
-1. **Reopening while quitting** (`application.rs`, `activate`): after Ctrl+Q the window
-   is hidden while the server drains; a second launch calls `present()` on it, showing a
-   window that no longer responds, and the app quits anyway. While quitting, activation
-   does nothing: the window stays hidden and the app quits as it was told.
-2. **Try Again while a server for a failed core stops** (`supervisor.rs`, `TryAgain` and
-   `ended` for `Child::Stopping`): the click is dropped, but gnome.md says Try Again
-   waits. Make it wait: remember the Try Again, and when that server has exited, start
-   afresh (count at zero). Drawn as starting from the click.
-3. **A failure from an earlier start** (`application.rs`, `make_core`): an `Err` from an
-   earlier generation's thread writes `detail` before the supervisor discards its
-   `CoreFailed`, so Copy Details shows a dead start's line; and two `HoardCore::new`
-   can run on the same store directory at once when a later start begins while an
-   earlier one is still making the core. Write `detail` only for the current
-   generation, and have at most one core being made at a time; a make that ends after
-   its server exited still keeps a core that was made, and one that failed leaves the
-   next start to try again.
+The three review defects are fixed (implementer, 2026-12-10): activation while
+quitting returns at once (`App::activate`); Try Again while a failed core's server
+stops is remembered in `Child::Stopping { then_start }`, drawn as starting at once, and
+starts afresh when that server exits (supervisor tests); `detail` is written only while
+its generation's server runs, and the core is made into a slot shared under a lock
+(`make_once`, unit-tested), so one `HoardCore::new` runs at a time. gnome.md matches.
+Orchestrator: check and close.

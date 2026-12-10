@@ -106,8 +106,13 @@ enum Child {
     Running {
         core_made: bool,
     },
-    /// Told to stop.
-    Stopping,
+    /// The server of `generation`, told to stop because its core could not be made.
+    /// `then_start` once Try Again has been chosen meanwhile: the fresh start runs when
+    /// it has exited.
+    Stopping {
+        generation: u64,
+        then_start: bool,
+    },
 }
 
 /// The bundled server's supervisor.
@@ -185,6 +190,13 @@ impl Supervisor {
                 (LibraryState::CouldNotStart(_) | LibraryState::Stopped, Child::None) => {
                     self.start()
                 }
+                (
+                    LibraryState::CouldNotStart(_),
+                    Child::Stopping {
+                        generation,
+                        then_start: false,
+                    },
+                ) => self.start_once_stopped(generation),
                 _ => Vec::new(),
             },
             Event::Quit => self.quit(),
@@ -196,13 +208,12 @@ impl Supervisor {
                     Vec::new()
                 }
             }
-            Event::StopDeadline { generation } => {
-                if generation == self.generation && self.child == Child::Stopping {
+            Event::StopDeadline { generation } => match self.child {
+                Child::Stopping { generation: of, .. } if of == generation => {
                     vec![Action::Kill]
-                } else {
-                    Vec::new()
                 }
-            }
+                _ => Vec::new(),
+            },
         }
     }
 
@@ -214,6 +225,26 @@ impl Supervisor {
             Action::Spawn { generation },
             Action::After(ONE_SECOND, Event::OneSecondPassed { generation }),
         ];
+        actions.extend(self.draw(LibraryState::Starting { shown: false }));
+        actions
+    }
+
+    /// Try Again while the server of `stopping` stops: a fresh start, drawn as starting
+    /// now, whose server runs once that one has exited.
+    fn start_once_stopped(&mut self, stopping: u64) -> Vec<Action> {
+        self.in_a_row = 0;
+        self.restarting = false;
+        self.generation += 1;
+        self.child = Child::Stopping {
+            generation: stopping,
+            then_start: true,
+        };
+        let mut actions = vec![Action::After(
+            ONE_SECOND,
+            Event::OneSecondPassed {
+                generation: self.generation,
+            },
+        )];
         actions.extend(self.draw(LibraryState::Starting { shown: false }));
         actions
     }
@@ -250,7 +281,10 @@ impl Supervisor {
         let Child::Running { .. } = self.child else {
             return Vec::new();
         };
-        self.child = Child::Stopping;
+        self.child = Child::Stopping {
+            generation,
+            then_start: false,
+        };
         let mut actions = vec![
             Action::Terminate,
             Action::After(QUIT_DEADLINE, Event::StopDeadline { generation }),
@@ -271,7 +305,18 @@ impl Supervisor {
         let reason = code.and_then(ServeFailure::from_code);
         let answered = child == Child::Running { core_made: true };
         match child {
-            Child::None | Child::Stopping => Vec::new(),
+            Child::None
+            | Child::Stopping {
+                then_start: false, ..
+            } => Vec::new(),
+            Child::Stopping {
+                then_start: true, ..
+            } => {
+                self.child = Child::Spawning;
+                vec![Action::Spawn {
+                    generation: self.generation,
+                }]
+            }
             _ if !self.restarting && (!answered || reason.is_some()) => self.draw(
                 LibraryState::CouldNotStart(reason.map_or(Failure::Other, Failure::Serve)),
             ),
@@ -485,10 +530,68 @@ mod tests {
                 Action::Draw(LibraryState::CouldNotStart(Failure::Other)),
             ]
         );
-        // Try Again waits for that server to go.
-        assert!(supervisor.handle(Event::TryAgain).is_empty());
+        // Try Again once that server has gone starts at once.
         assert!(supervisor.handle(exited(Some(0), BRIEF)).is_empty());
         assert!(spawned(&supervisor.handle(Event::TryAgain)).is_some());
+    }
+
+    #[test]
+    fn try_again_while_a_server_for_a_failed_core_stops_starts_afresh_once_it_has() {
+        let (mut supervisor, failed) = started();
+        supervisor.handle(Event::CoreFailed { generation: failed });
+        // Drawn as starting from the click; nothing is run while that server stops.
+        let actions = supervisor.handle(Event::TryAgain);
+        assert!(spawned(&actions).is_none(), "{actions:?}");
+        let generation = actions
+            .iter()
+            .find_map(|action| match action {
+                Action::After(ONE_SECOND, Event::OneSecondPassed { generation }) => {
+                    Some(*generation)
+                }
+                _ => None,
+            })
+            .expect("the starting page's second");
+        assert!(actions.contains(&Action::Draw(LibraryState::Starting { shown: false })));
+        // A second click changes nothing.
+        assert!(supervisor.handle(Event::TryAgain).is_empty());
+        assert_eq!(
+            supervisor.handle(Event::OneSecondPassed { generation }),
+            vec![Action::Draw(LibraryState::Starting { shown: true })]
+        );
+        // That server's deadline still kills it.
+        assert_eq!(
+            supervisor.handle(Event::StopDeadline { generation: failed }),
+            vec![Action::Kill]
+        );
+        // Its exit starts the new one.
+        assert_eq!(
+            supervisor.handle(exited(None, BRIEF)),
+            vec![Action::Spawn { generation }]
+        );
+        assert_eq!(
+            supervisor.handle(Event::Spawned),
+            vec![Action::MakeCore { generation }]
+        );
+        // A fresh start: an exit before the core is made could not start.
+        assert_eq!(
+            supervisor.handle(exited(Some(3), BRIEF)),
+            vec![Action::Draw(LibraryState::CouldNotStart(Failure::Serve(
+                ServeFailure::InUse
+            )))]
+        );
+    }
+
+    #[test]
+    fn quit_while_try_again_waits_for_a_stopping_server_exits_once_it_has() {
+        let (mut supervisor, generation) = started();
+        supervisor.handle(Event::CoreFailed { generation });
+        supervisor.handle(Event::TryAgain);
+        let actions = supervisor.handle(Event::Quit);
+        assert!(actions.contains(&Action::Terminate), "{actions:?}");
+        assert_eq!(
+            supervisor.handle(exited(Some(0), BRIEF)),
+            vec![Action::Exit]
+        );
     }
 
     #[test]

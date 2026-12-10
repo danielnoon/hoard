@@ -6,8 +6,8 @@ use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::path::Path;
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use adw::prelude::*;
@@ -21,7 +21,7 @@ use hoard_core::secrets::MemorySecretStore;
 use crate::paths::Paths;
 use crate::server_process::{Lines, ServerProcess};
 use crate::strings;
-use crate::supervisor::{Action, Event, Supervisor};
+use crate::supervisor::{Action, Event, LibraryState, Supervisor};
 use crate::window::Window;
 
 /// How often the server is asked whether it answers while it starts.
@@ -48,6 +48,10 @@ pub struct App {
     /// Made once, kept across the server's restarts: its connections come back by
     /// themselves.
     core: RefCell<Option<Arc<HoardCore>>>,
+    /// The core as the threads that make it see it: whichever holds the lock makes it
+    /// if it is not made, so one is made at a time, and one made after its server
+    /// exited is kept.
+    made: Arc<Mutex<Option<Arc<HoardCore>>>>,
     window: RefCell<Option<Window>>,
     /// Keeps the app running while the server stops, with its window hidden.
     hold: RefCell<Option<gio::ApplicationHoldGuard>>,
@@ -67,6 +71,7 @@ impl App {
             lines: Rc::new(RefCell::new(Lines::default())),
             detail: RefCell::new(None),
             core: RefCell::new(None),
+            made: Arc::new(Mutex::new(None)),
             window: RefCell::new(None),
             hold: RefCell::new(None),
             queue: RefCell::new(VecDeque::new()),
@@ -92,6 +97,11 @@ impl App {
     /// Presents the window, building it and starting the library on the first
     /// activation.
     pub fn activate(self: &Rc<Self>) {
+        // A launch while the server stops for quitting changes nothing: the window
+        // stays hidden and the app quits as it was told.
+        if *self.supervisor.borrow().state() == LibraryState::Quitting {
+            return;
+        }
         if let Some(window) = &*self.window.borrow() {
             window.present();
             return;
@@ -244,9 +254,9 @@ impl App {
         let socket = self.paths.socket();
         let store = self.paths.store.clone();
         let live = self.live.clone();
-        let need_core = self.core.borrow().is_none();
+        let slot = self.made.clone();
         std::thread::spawn(move || {
-            if let Some(made) = wait_and_make(&socket, &store, &live, generation, need_core) {
+            if let Some(made) = wait_and_make(&socket, &store, &live, generation, &slot) {
                 let _ = send.send(made);
             }
         });
@@ -270,7 +280,10 @@ impl App {
                 }
                 Err(detail) => {
                     eprintln!("hoard-gnome: {detail}");
-                    *app.detail.borrow_mut() = Some(detail);
+                    // Only the running server's failure is the one Copy Details tells.
+                    if app.live.load(Ordering::SeqCst) == generation {
+                        *app.detail.borrow_mut() = Some(detail);
+                    }
                     app.handle(Event::CoreFailed { generation });
                 }
             }
@@ -308,14 +321,14 @@ fn details(server_version: &str, detail: Option<&str>, lines: &Lines) -> String 
 }
 
 /// On a plain thread: asks the server over `socket` every [`ASK_EVERY`] until it
-/// answers, while the server of `generation` runs; then makes the core if `need_core`.
-/// None if that server exited first.
+/// answers, while the server of `generation` runs; then makes the core into `slot`
+/// unless it is made. None if that server exited first.
 fn wait_and_make(
     socket: &Path,
     store: &Path,
     live: &AtomicU64,
     generation: u64,
-    need_core: bool,
+    slot: &Mutex<Option<Arc<HoardCore>>>,
 ) -> Option<Made> {
     let runtime = match Core::new() {
         Ok(runtime) => runtime,
@@ -333,19 +346,31 @@ fn wait_and_make(
         std::thread::sleep(ASK_EVERY);
     }
     drop(runtime);
-    if !need_core {
-        return Some(Ok(None));
+    Some(make_once(slot, || {
+        HoardCore::new(
+            Arc::new(ReqwestHttpClient::new()),
+            Arc::new(MemorySecretStore::new()),
+            store.to_string_lossy().into_owned(),
+            Some(Arc::new(ReqwestHttpClient::unix_socket(socket))),
+        )
+        .map_err(|error| format!("could not make the core: {error}"))
+    }))
+}
+
+/// Makes what `slot` holds with `make` unless it holds it already, holding the lock
+/// meanwhile so that one is made at a time. What was made, none if it was made already,
+/// or why it could not be made, which leaves the slot for the next to try.
+fn make_once<T: Clone>(
+    slot: &Mutex<Option<T>>,
+    make: impl FnOnce() -> Result<T, String>,
+) -> Result<Option<T>, String> {
+    let mut slot = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if slot.is_some() {
+        return Ok(None);
     }
-    let made = HoardCore::new(
-        Arc::new(ReqwestHttpClient::new()),
-        Arc::new(MemorySecretStore::new()),
-        store.to_string_lossy().into_owned(),
-        Some(Arc::new(ReqwestHttpClient::unix_socket(socket))),
-    );
-    Some(
-        made.map(Some)
-            .map_err(|error| format!("could not make the core: {error}")),
-    )
+    let made = make()?;
+    *slot = Some(made.clone());
+    Ok(Some(made))
 }
 
 /// The server's version, as `hoard-server --version` gives it, or why it could not be
@@ -374,7 +399,48 @@ async fn server_version(server: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicUsize;
+
     use super::*;
+
+    #[test]
+    fn the_core_is_made_once_and_kept() {
+        let slot = Mutex::new(None);
+        assert_eq!(make_once(&slot, || Ok(1)), Ok(Some(1)));
+        assert_eq!(make_once(&slot, || panic!("made again")), Ok(None));
+        assert_eq!(*slot.lock().unwrap(), Some(1));
+    }
+
+    #[test]
+    fn a_core_that_could_not_be_made_leaves_the_next_to_try() {
+        let slot = Mutex::new(None);
+        assert_eq!(
+            make_once(&slot, || Err::<u8, _>("no answer".to_owned())),
+            Err("no answer".to_owned())
+        );
+        assert_eq!(make_once(&slot, || Ok(2)), Ok(Some(2)));
+    }
+
+    #[test]
+    fn one_core_is_made_at_a_time() {
+        let slot = Arc::new(Mutex::new(None));
+        let makes = Arc::new(AtomicUsize::new(0));
+        let threads: Vec<_> = (0..4)
+            .map(|_| {
+                let (slot, makes) = (slot.clone(), makes.clone());
+                std::thread::spawn(move || {
+                    make_once(&slot, || {
+                        makes.fetch_add(1, Ordering::SeqCst);
+                        std::thread::sleep(Duration::from_millis(50));
+                        Ok(())
+                    })
+                })
+            })
+            .collect();
+        let made: Vec<_> = threads.into_iter().map(|t| t.join().unwrap()).collect();
+        assert_eq!(makes.load(Ordering::SeqCst), 1);
+        assert_eq!(made.iter().filter(|m| *m == &Ok(Some(()))).count(), 1);
+    }
 
     #[test]
     fn details_hold_both_versions_and_the_servers_last_lines() {

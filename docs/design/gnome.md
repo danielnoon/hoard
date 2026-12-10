@@ -103,7 +103,8 @@ quits (`gnome-background` builds the rest of the list above).
     exit in a row: it is started again while the count is at most 3, and the fourth
     is "The Library Stopped". A run of 60 seconds before the exit resets the count.
   - A core that cannot be made (below) could not start too: the server is sent
-    SIGTERM, and killed if it has not gone in 15 seconds. Try Again waits until it has.
+    SIGTERM, and killed if it has not gone in 15 seconds. Try Again meanwhile is a
+    fresh start drawn as starting at once, whose server runs once that one has exited.
   - Quitting sends a running server SIGTERM and quits once it has exited; one still
     running after 15 seconds (it drains for up to 10) is killed and the app quits. With
     no server running it quits at once. An exit while quitting is not a failure.
@@ -115,11 +116,15 @@ quits (`gnome-background` builds the rest of the list above).
   same thread makes `HoardCore` with the reqwest client, `MemorySecretStore` (issue
   #72), the store directory and a client bound to the socket; the result crosses to the
   main loop over a oneshot channel, and the app logs the library's name. The core is
-  made once: after a restart only the wait runs, and the core's own connections come
-  back by themselves ([core.md](core.md)).
+  made once: the threads share a locked slot for it, and the one holding the lock makes
+  it if the slot is empty, so one `HoardCore` is made at a time on the store
+  directory. After a restart only the wait runs, and the core's own connections come
+  back by themselves ([core.md](core.md)). A core made after its server exited is kept;
+  one that could not be made leaves the next start to try. A failure is kept for Copy
+  Details only while its server is the one running.
 - **Quitting.** The `app.quit` action, on Ctrl+Q, and the window's close button, hide
   the window, hold the application and let the supervisor stop the server; the app
-  quits when it says so.
+  quits when it says so. A launch meanwhile does nothing: the window stays hidden.
 
 ### Background permission
 

@@ -610,7 +610,7 @@ async fn make_upload(
         }
     });
     // Dropped when the row is cancelled: the task above goes on.
-    answered.await.unwrap_or_else(|_| Err(UploadError::Gone))
+    answered.await.unwrap_or(Err(UploadError::Gone))
 }
 
 /// Sends a row's file and commits it, noting each step on the row. Each step is dropped

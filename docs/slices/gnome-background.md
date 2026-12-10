@@ -233,8 +233,35 @@ finish-slice, by the orchestrator, 2026-12-10:
 3. Scope: every changed file is one the plan names.
 4. Docs: gnome.md matches the code; dependencies.md and gnome-screens.md were written
    with the plan.
-5. Review: dispatched on Opus.
+5. Review on Opus, sorted. Three defects, sent back to the implementer (below). The
+   rest are issues to file at close: no timeout on the portal's `Response`; a
+   malformed `Response` aborts in the GLib callback (check `(ua{sv})` first); "Library
+   running" set while the library is stopped or could not start; the refusal note
+   stays stale until the next request (ask again when Preferences opens); a test
+   against a fake portal. Closing with Run off quits without asking the portal: kept,
+   since Start at Login is off then and the answer could change nothing; said in the
+   pull request.
 
 ## Next step
 
-Sort the review's findings (fix, file or drop), then close the slice.
+The implementer fixes these three review defects, each with a unit test where the
+logic allows, then reruns `cargo xtask check`:
+
+1. **A windowless start ignores the answer.** In `application.rs`, the first
+   windowless activation (`--background`) must apply the startup answer the way a
+   close does: when `background::on_close(run, &system)` is `Quit`, and no window has
+   been shown meanwhile (the `shown` counter), call `quit()`. This covers the portal
+   refusing (decision 0010: stop cleanly rather than be killed 5 to 10 seconds later)
+   and Run in Background being off (gnome.md: with the preference off the app behaves
+   as if the system had refused). A windowed first activation is unchanged. Update
+   gnome.md's "Starting windowless" to say so.
+2. **The Settings table disagrees with the code.** The plan says the stored settings
+   are not changed by a refusal, and the code follows it. Reword gnome.md's Settings
+   row for `start-at-login`: "Start at Login, off in a new install. Turned off when it
+   is switched on and the portal does not grant autostart, and when Run in Background
+   is turned off; a later refusal leaves it as stored."
+3. **A stale answer can override a newer flip of Start at Login.** In
+   `start_at_login_changed`, an answer from an earlier request must not change the
+   setting once a later flip has been made: number the Start at Login requests (a
+   counter on `App`) and act on an answer only if it is the latest; and turn the
+   setting off only when the stored value is still on.

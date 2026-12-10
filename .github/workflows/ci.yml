@@ -65,6 +65,8 @@ jobs:
       # ffmpeg: the probe tests make their media with it, and the probe runs ffprobe.
       # nasm builds rav1e's assembly, which the AVIF encoder needs to be fast. The GTK
       # and libadwaita development packages are what hoard-gnome compiles against.
+      # `builder` is for the steps that build and test: some tests (file permissions)
+      # behave differently as root, which a container job runs as.
       - name: Install the build environment
         env:
           DEBIAN_FRONTEND: noninteractive
@@ -73,17 +75,24 @@ jobs:
           apt-get install -y --no-install-recommends git
           apt-get install -y --no-install-recommends \
             ca-certificates build-essential pkg-config curl rustup \
-            libgtk-4-dev libadwaita-1-dev ffmpeg nasm
+            libgtk-4-dev libadwaita-1-dev ffmpeg nasm util-linux
+          useradd --create-home builder
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Everything from here to the check runs as `builder`, with the job's environment
+      # kept (`-m`) so HOME stays /github/home, where rust-cache keeps cargo's and
+      # rustup's files. Checkout and the cache action run as root, so `builder` is given
+      # the workspace and HOME after each of them.
+      - name: Hand the workspace and home to builder
+        run: chown -R builder "$GITHUB_WORKSPACE" "$HOME"
       - name: Install the toolchain pinned in rust-toolchain.toml
-        run: |
-          rustup toolchain install
-          rustup show active-toolchain
+        run: runuser -u builder -m -- bash -c 'rustup show active-toolchain || rustup toolchain install'
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Hand what the cache restored to builder
+        run: chown -R builder "$GITHUB_WORKSPACE" "$HOME"
       # The deny and android steps run in their own jobs below.
-      - run: cargo xtask check --for-main --skip deny --skip android
+      - run: runuser -u builder -m -- cargo xtask check --for-main --skip deny --skip android
 
   deny:
     runs-on: ubuntu-latest
@@ -181,14 +190,18 @@ jobs:
           manifest-path: flatpak/dev.beaw.Hoard.yml
           bundle: hoard.flatpak
           build-dir: flatpak/build-dir
-          cache-key: flatpak-${{ hashFiles('Cargo.lock', 'flatpak/rust-toolchain.json') }}
+          # The action restores by the prefix `flatpak-builder-<arch>` when the exact key is
+          # missing, and saves under this key plus `-<arch>`; starting with that prefix
+          # lets a changed Cargo.lock restore the newest earlier cache.
+          cache-key: flatpak-builder-x86_64-${{ hashFiles('Cargo.lock', 'flatpak/rust-toolchain.json') }}
       - name: Check the build holds both programs, and that the server runs in it
         run: |
           for program in hoard-gnome hoard-server; do
             test -x "flatpak/build-dir/files/bin/$program" \
               || { echo "$program is missing from /app/bin"; exit 1; }
           done
-          flatpak build flatpak/build-dir /app/bin/hoard-server --help
+          # --runtime: the Platform the app ships with, not the SDK.
+          flatpak build --runtime flatpak/build-dir /app/bin/hoard-server --help
 
   ci:
     if: always()

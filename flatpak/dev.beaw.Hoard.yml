@@ -39,6 +39,7 @@ modules:
           - .claude
           - android
           - flatpak
+          - repo
           - docs
       # The desktop file and icon live in flatpak/, which the source above leaves out.
       - type: file

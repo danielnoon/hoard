@@ -230,7 +230,8 @@ fn pretty(value: &impl Serialize) -> String {
     text
 }
 
-/// Fails unless every URL in the module names `channel`'s version.
+/// Fails unless the module is what `toolchain_json` writes for `channel`, with whatever
+/// sums it holds.
 fn check_toolchain(json: &str, channel: &str) -> Result<(), String> {
     let module: serde_json::Value = serde_json::from_str(json)
         .map_err(|error| format!("{TOOLCHAIN} is not valid JSON: {error}; {RUN_TOOLCHAIN}"))?;
@@ -255,6 +256,24 @@ fn check_toolchain(json: &str, channel: &str) -> Result<(), String> {
                  rust-toolchain.toml; {RUN_TOOLCHAIN}"
             ));
         }
+    }
+    // The version is right; the rest of the file must be what the command writes, so a
+    // hand edit of a command or a URL's host fails too. Only the sums are taken from it.
+    let sums: Vec<String> = sources
+        .iter()
+        .map(|source| {
+            source
+                .get("sha256")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        })
+        .collect();
+    if sums.len() != COMPONENTS.len() || json != toolchain_json(channel, &sums) {
+        return Err(format!(
+            "{TOOLCHAIN} is not what `cargo xtask flatpak-toolchain` writes for {channel}; \
+             {RUN_TOOLCHAIN}"
+        ));
     }
     Ok(())
 }
@@ -360,6 +379,16 @@ source = "git+https://example.com/sneaky#abc"
         let error = check_toolchain(&json, "1.100.1").unwrap_err();
         assert!(error.contains("cargo xtask flatpak-toolchain"), "{error}");
         assert!(error.contains("1.100.1"), "{error}");
+    }
+
+    #[test]
+    fn a_hand_edited_toolchain_module_fails_even_at_the_right_version() {
+        let sums = vec!["a".repeat(64); 3];
+        let json = toolchain_json("1.100.1", &sums);
+        let edited = json.replace("--disable-ldconfig", "--disable-ldconfig --verbose");
+        assert_ne!(json, edited);
+        let error = check_toolchain(&edited, "1.100.1").unwrap_err();
+        assert!(error.contains("cargo xtask flatpak-toolchain"), "{error}");
     }
 
     #[test]

@@ -220,7 +220,9 @@ Built, 2026-12-09: steps 1 to 6. Not shown here: the window (owner's eyes), the 
 Finish-slice, 2026-12-09: the orchestrator's `cargo xtask check` passed (deny and
 android included). Scope: every changed file is the plan's; xtask's use of serde_json
 (already a workspace dependency) is accepted. Docs compared and matching. The review has
-run; its findings are below, sorted. Not yet fixed.
+run; its findings are below, sorted. Fixes 1, 2, 4, 5, 6 and 7 made (the implementer
+wrote them; its run was cut off, and the orchestrator ran the check, which passed, and
+committed them). The fixes were not reviewed again.
 
 Review findings:
 
@@ -242,27 +244,7 @@ Review findings:
 
 ## Next step
 
-For the implementer, then rerun `cargo xtask check`:
-
-1. `ci.yml`, check job: install the toolchain with
-   `rustup show active-toolchain || rustup toolchain install`, the pattern the other jobs
-   use; in rustup 1.27.1 `rustup show active-toolchain` installs the pinned toolchain.
-2. `ci.yml`, check job: run the toolchain install and `cargo xtask check` as an
-   unprivileged user created in the container (apt stays as root), so the test above
-   runs. Keep rust-cache effective: `HOME` in a container job is `/github/home`; the user
-   must own it and the workspace (chown after checkout and after the cache restores),
-   and the commands run with `runuser -u <user> --` keeping the environment. Say in a
-   comment why.
-3. `ci.yml`, flatpak job: a `cache-key` the action's restore prefix can match (read
-   `flatpak-builder/index.js` at the pinned commit for how it appends the arch and what
-   it restores by), so a `Cargo.lock` change restores the newest earlier cache.
-4. `ci.yml`, flatpak job: `flatpak build --runtime …` so `hoard-server --help` runs
-   against the Platform the app ships with.
-5. `xtask/src/flatpak.rs`: `check_toolchain` compares the whole file with what
-   `toolchain_json(channel, <the sums read from the file>)` writes, so any hand edit
-   fails; a unit test with an edited build command.
-6. `flatpak/dev.beaw.Hoard.yml`: add `repo` to the `dir` source's `skip`.
-
-Then the orchestrator pushes `track/gnome-app` and opens the track's pull request as a
-draft, so CI's `check` and `flatpak` jobs run and the bundle can be installed by the
-owner.
+The orchestrator pushes `track/gnome-app` and opens the track's pull request as a draft,
+so CI's `check` and `flatpak` jobs run (the `check` job fails at `slices` while this
+file exists; read the steps before it). Fix what that run finds, then ask the owner to
+install the bundle and look at the window, and close the slice.

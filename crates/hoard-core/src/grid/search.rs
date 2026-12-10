@@ -9,9 +9,9 @@
 use hoard_api::{QueryMistake, SearchScope, Sort};
 use hoard_query::Span;
 
+use super::Answer;
 use super::data::{Data, List, ListKind};
 use super::records::{GridError, GridFailure, GridOrder, GridSearch, SearchView};
-use super::Answer;
 use crate::query::{self, Mistake, MistakeKind, QueryCheck, QueryState, TextUnits};
 use crate::shell::{Place, ShellCollectionKind};
 

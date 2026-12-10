@@ -133,8 +133,9 @@ until it has a key.
 
 ## State
 
-Approved by the owner, 2026-12-10. Nothing built yet.
+Approved by the owner, 2026-12-10. Built: every step of the plan, and `cargo xtask check`
+passes. Ready for the orchestrator's review.
 
 ## Next step
 
-Build step 1, the units of `grid()`, then step 2's records, test-first.
+The orchestrator checks and reviews the slice, then closes it.

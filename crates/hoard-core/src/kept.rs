@@ -411,7 +411,12 @@ mod tests {
         assert!(text.contains("\"tag:3\""), "{text}");
         again.forget_searches("a").unwrap();
         assert!(again.recent_searches("a").is_empty());
-        assert!(Kept::load(dir.clone()).unwrap().recent_searches("a").is_empty());
+        assert!(
+            Kept::load(dir.clone())
+                .unwrap()
+                .recent_searches("a")
+                .is_empty()
+        );
         let _ = fs::remove_dir_all(dir);
     }
 

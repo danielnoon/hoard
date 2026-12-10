@@ -72,8 +72,8 @@ platform, and leaves rendering and navigation to each toolkit.
   ([interaction.md](interaction.md#what-each-screen-needs-from-the-core)):
   - the shell (the library's name, the user's capabilities, the Inbox's count, the
     top-level collections, the connection) and a grid (place, search and scope, order,
-    ranges loaded, whether it may have changed; built for places, `grid()`,
-    `hoard_core::grid`; search follows in `vm-search`);
+    ranges loaded, whether it may have changed; built for places and searches, `grid()`,
+    `hoard_core::grid`);
   - the viewer and details (the current item of a grid, its files, tags and fields);
   - the upload list (built, `uploads()`);
   - the paired libraries and the active one, pairing, and sharing the bundled library.
@@ -153,7 +153,8 @@ platform, and leaves rendering and navigation to each toolkit.
   2026-12-09, with `vm-shell`), and the grids the order of each place (`orders`: the
   place as `all`, `inbox`, `trash`, `collections`, `tags`, `collection:<id>` or
   `tag:<id>`, to the order as `hoard_api::Sort` writes it; written when an order is
-  set and read when a grid is made; a file with no `orders` still loads). It is read when the core is made and written whole at
+  set and read when a grid is made; a file with no `orders` still loads), and the
+  library's last ten searches (`recent_searches`, see the grid's search above). It is read when the core is made and written whole at
   each change, to a temporary file renamed over the old one; a file that does not parse
   or is of another version is moved aside to `kept.json.damaged` and nothing is kept.
   Forgetting a library removes its entry; a failure to do so is not an error. Both
@@ -267,17 +268,20 @@ libraries, and the view-models that follow hang off it. The exported surface so 
   changes made by another device, and a changed role, are not announced yet: the shell
   reads them again at the next (re)connection or `reset`.
 
-- `grid(place, utc_offset_minutes)` makes a `GridModel` (`hoard_core::grid`) of a
+- `grid(place, utc_offset_minutes, units)` makes a `GridModel` (`hoard_core::grid`) of a
   `Place` (the shell's) in the active library, `GridError::NoLibrary` with none or with
   no token kept. A grid keeps that library's client and its device for its life and does
   not follow a switch: the app makes a new one. It starts reading at once, and
-  `utc_offset_minutes` is sent with a smart collection's items. Its `state()` is a
+  `utc_offset_minutes` is sent with a smart collection's items and with a search. Every
+  span the grid reports (a search's mistakes) is in `units`, the `TextUnits` of the
+  `QueryEditor`. Its `state()` is a
   `GridState`, small: `place`, `name` (a collection's or tag's, `None` elsewhere and
   until read), `path` (`PathStep { id, name }`, from the top level, nearest last),
   `collection_kind`, `children_count` and `item_count` (each `None` until known,
   `Some(0)` at once where the place has none), `status`, `order` (in force: the
   server's answer, else what was asked) and `default_order`, `sortable`, `own_order`,
-  `trashed_order`, `may_have_changed` and `tiles_version`. `GridStatus` is `Loading`,
+  `trashed_order`, `may_have_changed`, `tiles_version`, `searchable`, `scoped_search` and
+  `search`. `GridStatus` is `Loading`,
   `Ready`, `Empty { kind }` (`Library` for All, `Place` for any other) or `Failed {
   reason, can_retry }`; the reason is `NoAnswer`, `Gone` (404), `NotAllowed` (403),
   `DeviceRevoked` (401), `SavedQueryWrong` (`invalid_query` from a smart collection),
@@ -294,6 +298,55 @@ libraries, and the view-models that follow hang off it. The exported surface so 
   does not offer, or a field not in `sortable` (ignoring case), as
   `GridError::OrderNotOffered`: `Collection` only once a regular collection's kind has
   been read, as a custom field only once the fields have.
+  - **Search.** `set_search(Some(GridSearch { text, everywhere }))` shows the items a
+    query matches in place of the place's own, flat (`children_count` 0), and
+    `set_search(None)` shows the place again in its kept order (a generation of the
+    place; its tiles go until it answers). `searchable` is false in the Trash, where
+    `set_search(Some(..))` is `GridError::SearchNotOffered`. `scoped_search` is true where
+    the place offers the scope switch (the Inbox, a collection, a tag): a search there
+    runs in the place and everything beneath it (the server's scope `inbox`,
+    `collection:<id>`, `tag:<id>`), or with `everywhere` in the whole library (`all`).
+    In All and at the two top levels a search is of the whole library whatever
+    `everywhere` says. `search` is `None` or a `SearchView { text, everywhere (as in
+    force), check }`: the `QueryCheck` of the text last set. The text is checked at once
+    with the editor's syntax check; while it is `Incomplete` or `Wrong` nothing else
+    changes and the last good result stays on screen (the place's items, or an earlier
+    search's), its tiles and counts untouched. A good text's first read, page 0 of `GET
+    /api/search` with the scope, `utc_offset` and the search's order, is made apart from
+    the grid's generations; each `set_search` and `set_order` of a search counts, and an
+    answer to an older one is dropped. When it answers, the grid begins a generation
+    whose items are the search's, installs the answer as the learned first page (count
+    and snapshot), and loads the shown pages as any list does; the old tiles go. When the
+    server refuses it as `invalid_query` its mistakes become `search.check` through
+    `check_answer` and nothing else changes; any other failure fails the grid as a first
+    read does (`Failed`), and `reload()` runs the search again (a reload while search
+    results are shown reads them again as any generation). A search with no matches is
+    `Empty { kind: NoMatches { scoped } }`, `scoped` when it was limited to the place.
+    What may have changed is decided for a search as for All.
+    A search starts newest added first (`added:desc`) with each `set_search` from
+    `None`; while one is set `set_order` offers the field sorts and random only (`own_order`
+    false, `Collection` and `Trashed` are `OrderNotOffered`), keeps nothing in `kept.json`,
+    and lasts until `set_search(None)`.
+  - **A smart collection's search.** The server has no scope for one (issue #84), so a
+    search in one that is not `everywhere` sends the saved query and the typed one
+    together as `(saved) (typed)` with the scope `all`, the saved query being the
+    `query` of the place's read (read with the search's first read if not yet known); a
+    blank typed text sends the saved query alone. A mistake the server reports wholly
+    inside the typed part moves back by the length of `(saved) (` in bytes, then into the
+    grid's units; one wholly inside the saved part fails the grid as `SavedQueryWrong`;
+    one across both spans the whole typed text. A closing parenthesis added after the
+    typed text counts as part of it, so a quote left open runs to the end of the text. A
+    query over the server's 4096 bytes (a smart collection's saved one and the typed
+    text together, or the typed text alone) is not sent: its check is `Wrong` with one
+    `MistakeKind::TooLong` spanning the whole typed text.
+  - **Recent searches.** `keep_search()` adds the grid's search to its library's last ten
+    when the check is `Good` and the text is not blank, and does nothing otherwise:
+    newest first, a `RecentSearch { text, place, everywhere }`, the same text once (the
+    newest kept, with its place and scope). `recent_searches()` reads them on any grid of
+    the library and `forget_searches()` empties them; each save is at once, and one that
+    fails is `GridError::Failed`. They are `recent_searches` in `kept.json`, an entry
+    per search of `text`, `place` (as for `orders`) and `everywhere`; a file with none still
+    loads, and an entry whose place this build does not know is left out.
   - **Tiles are one space, the children first, then the items.** `show(first, count)`
     says which are on screen and `tiles(first, count)` reads them from what is loaded:
     `Waiting`, `Child { child }` (`id`, `name`, `kind`, `item_count`) or `Item { item }`

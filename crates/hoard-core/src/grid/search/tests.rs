@@ -93,7 +93,10 @@ fn a_query_over_the_servers_bound_is_wrong_over_the_whole_typed_text() {
     assert_eq!(check.mistakes.len(), 1);
     assert_eq!(check.mistakes[0].reason, MistakeKind::TooLong);
     assert!(!check.mistakes[0].unfinished);
-    assert_eq!((check.mistakes[0].span.start, check.mistakes[0].span.end), (0, 4));
+    assert_eq!(
+        (check.mistakes[0].span.start, check.mistakes[0].span.end),
+        (0, 4)
+    );
 }
 
 fn search(text: &str) -> Option<GridSearch> {
@@ -116,30 +119,27 @@ fn a_search_is_counted_and_an_answer_to_an_older_one_is_dropped() {
         mistakes: vec![],
     };
     data.search_answered(first.seq, SearchOutcome::Check(wrong.clone()));
-    assert_eq!(data.state.search.as_ref().unwrap().check.state, QueryState::Good);
-    data.search_answered(
-        first.seq,
-        SearchOutcome::Failed(GridFailure::NoAnswer),
+    assert_eq!(
+        data.state.search.as_ref().unwrap().check.state,
+        QueryState::Good
     );
+    data.search_answered(first.seq, SearchOutcome::Failed(GridFailure::NoAnswer));
     assert_eq!(data.failure, None);
     data.search_answered(second.seq, SearchOutcome::Check(wrong));
-    assert_eq!(data.state.search.as_ref().unwrap().check.state, QueryState::Wrong);
+    assert_eq!(
+        data.state.search.as_ref().unwrap().check.state,
+        QueryState::Wrong
+    );
     // A text that is not good starts no read, and drops the one that is out.
     data.set_search(search("\"red"), TextUnits::Utf8).unwrap();
     assert!(data.begin_search_read().is_none());
-    data.search_answered(
-        second.seq,
-        SearchOutcome::Failed(GridFailure::NoAnswer),
-    );
+    data.search_answered(second.seq, SearchOutcome::Failed(GridFailure::NoAnswer));
     assert_eq!(data.failure, None);
     // Ending the search drops one that is out.
     data.set_search(search("red"), TextUnits::Utf8).unwrap();
     let third = data.begin_search_read().unwrap();
     data.set_search(None, TextUnits::Utf8).unwrap();
-    data.search_answered(
-        third.seq,
-        SearchOutcome::Failed(GridFailure::NoAnswer),
-    );
+    data.search_answered(third.seq, SearchOutcome::Failed(GridFailure::NoAnswer));
     assert_eq!(data.failure, None);
     assert!(data.state.search.is_none());
 }

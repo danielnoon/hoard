@@ -30,12 +30,12 @@ mod records;
 mod search;
 
 use data::{Data, Job, ListKind, PAGE, Reaction, Step, react, react_to_reset, same_items};
-use search::{SearchJob, SearchOutcome, SearchRead, MAX_QUERY};
 pub use records::{
     ChildKind, EmptyKind, GridChild, GridError, GridFailure, GridItem, GridOrder, GridSearch,
     GridState, GridStatus, ItemKind, PathStep, RecentSearch, SearchView, SortField, SortKind,
     SortValue, Thumbnails, Tile,
 };
+use search::{MAX_QUERY, SearchJob, SearchOutcome, SearchRead};
 
 /// Told the state when it is first watched and after each change. Called on a core
 /// thread, one call at a time, never with a lock of the view-model held. A state may be
@@ -409,7 +409,9 @@ impl Inner {
             }
             _ => SearchScope::All,
         };
-        let q = composed.as_ref().map_or_else(|| text.clone(), |c| c.q.clone());
+        let q = composed
+            .as_ref()
+            .map_or_else(|| text.clone(), |c| c.q.clone());
         if q.len() > MAX_QUERY {
             return SearchOutcome::Check(search::too_long(self.units, &text));
         }
@@ -618,8 +620,8 @@ impl GridModel {
         device: i64,
         client: ApiClient,
         place: Place,
-        utc_offset: i32,
-        units: TextUnits,
+        // Where the device is, and the unit of the positions in a query text.
+        (utc_offset, units): (i32, TextUnits),
     ) -> Arc<GridModel> {
         let requested = shared
             .kept

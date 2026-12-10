@@ -487,8 +487,7 @@ impl HoardCore {
             active.device_id,
             client,
             place,
-            utc_offset_minutes,
-            units,
+            (utc_offset_minutes, units),
         ))
     }
 

@@ -6,13 +6,15 @@ use std::time::Duration;
 
 use hoard_api::{
     CollectionId, CollectionItemsChange, FieldType, FieldValue, GridQuery, InviteRequest,
-    ItemFieldSet, ItemFieldsChange, ItemId, NewCollection, NewField, NewTag, Role, SmartQuery,
+    ItemFieldSet, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, NewCollection,
+    NewField, NewTag, Role, SmartQuery, TagChoice,
 };
 use hoard_core::api::{ApiClient, GridPlace, ThumbnailSize};
 use hoard_core::grid::{
     EmptyKind, GridFailure, GridModel, GridOrder, GridState, GridStatus, ItemKind, SortKind,
     SortValue, Tile,
 };
+use hoard_core::grid::{GridError, GridSearch};
 use hoard_core::libraries::HoardCore;
 use hoard_core::query::{MistakeKind, QueryState, TextUnits};
 use hoard_core::secrets::MemorySecretStore;
@@ -323,7 +325,10 @@ async fn a_collection_gives_its_children_then_its_items_and_a_tag_likewise() {
         vec![(hands, "Hands")]
     );
 
-    let top = desktop.core.grid(Place::Collections, 0, TextUnits::Utf8).unwrap();
+    let top = desktop
+        .core
+        .grid(Place::Collections, 0, TextUnits::Utf8)
+        .unwrap();
     let state = ready(&top).await;
     assert_eq!((state.children_count, state.item_count), (Some(1), Some(0)));
     top.show(0, 5);
@@ -346,7 +351,10 @@ async fn a_collection_gives_its_children_then_its_items_and_a_tag_likewise() {
         .await
         .unwrap()
         .id;
-    let tag = desktop.core.grid(Place::Tag { id: parent.0 }, 0, TextUnits::Utf8).unwrap();
+    let tag = desktop
+        .core
+        .grid(Place::Tag { id: parent.0 }, 0, TextUnits::Utf8)
+        .unwrap();
     let state = ready(&tag).await;
     assert_eq!(state.name.as_deref(), Some("Animals"));
     assert_eq!((state.children_count, state.item_count), (Some(1), Some(0)));
@@ -358,7 +366,10 @@ async fn a_collection_gives_its_children_then_its_items_and_a_tag_likewise() {
     };
     assert_eq!((child.id, child.name.as_str()), (cat.0, "Cats"));
     assert_eq!(format!("{:?}", child.kind), "Tag");
-    let leaf = desktop.core.grid(Place::Tag { id: cat.0 }, 0, TextUnits::Utf8).unwrap();
+    let leaf = desktop
+        .core
+        .grid(Place::Tag { id: cat.0 }, 0, TextUnits::Utf8)
+        .unwrap();
     let state = until(&leaf, "a path", |s| !s.path.is_empty()).await;
     assert_eq!(state.path[0].name, "Animals");
     let tags = desktop.core.grid(Place::Tags, 0, TextUnits::Utf8).unwrap();
@@ -807,4 +818,535 @@ async fn a_grid_dropped_with_a_read_out_starts_no_read_when_it_answers() {
         !urls.iter().any(|url| url.contains("/api/places/all/items")),
         "{urls:?}"
     );
+}
+
+// Search.
+
+fn search(text: &str, everywhere: bool) -> Option<GridSearch> {
+    Some(GridSearch {
+        text: text.into(),
+        everywhere,
+    })
+}
+
+/// Adds an item titled `title`, a few milliseconds after the one before.
+async fn titled(harness: &Harness, title_text: &str) -> ItemId {
+    tokio::time::sleep(Duration::from_millis(3)).await;
+    let id = harness.add_item().await;
+    title(&harness.owner(), id, title_text).await;
+    id
+}
+
+async fn tag_item(owner: &ApiClient, item: ItemId, tag: hoard_api::TagId) {
+    owner
+        .change_item_tags(
+            item,
+            ItemTagsChange {
+                add: vec![TagChoice::Id(tag)],
+                remove: vec![],
+            },
+        )
+        .await
+        .unwrap();
+}
+
+async fn add_to(owner: &ApiClient, collection: i64, items: Vec<ItemId>) {
+    owner
+        .change_collection_items(
+            CollectionId(collection),
+            CollectionItemsChange {
+                add: items,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+}
+
+/// Waits until the grid shows exactly `expected`, in order, flat, and returns its state.
+async fn shows(grid: &GridModel, expected: &[ItemId]) -> GridState {
+    let ids: Vec<String> = expected.iter().map(ToString::to_string).collect();
+    let deadline = tokio::time::Instant::now() + SOON;
+    loop {
+        let state = grid.state();
+        grid.show(0, ids.len() as u64 + 2);
+        let tiles = grid.tiles(0, ids.len() as u64 + 2);
+        let found: Vec<String> = tiles
+            .iter()
+            .filter_map(|tile| match tile {
+                Tile::Item { item } => Some(item.id.clone()),
+                _ => None,
+            })
+            .collect();
+        if state.children_count == Some(0)
+            && state.item_count == Some(ids.len() as u64)
+            && found == ids
+            && tiles.len() == ids.len()
+        {
+            return state;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "not showing {ids:?}; {found:?} in {state:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_search_is_flat_newest_first_and_scoped_to_the_place_or_the_whole_library() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let in_hands = titled(&harness, "red in hands").await;
+    let blue = titled(&harness, "blue in hands").await;
+    let in_left = titled(&harness, "red in left").await;
+    let elsewhere = titled(&harness, "red elsewhere").await;
+    let hands = make(&owner, "Hands", None).await;
+    let left = make(&owner, "Left", Some(hands)).await;
+    add_to(&owner, hands, vec![in_hands, blue]).await;
+    add_to(&owner, left, vec![in_left]).await;
+    let tag = owner
+        .make_tag(NewTag {
+            name: "cats".into(),
+            parent: None,
+        })
+        .await
+        .unwrap()
+        .id;
+    tag_item(&owner, in_hands, tag).await;
+    tag_item(&owner, elsewhere, tag).await;
+    // Only `elsewhere` leaves the Inbox.
+    owner
+        .change_item(
+            elsewhere,
+            ItemStateChange {
+                inbox: Some(false),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let desktop = desktop(&harness).await;
+
+    // A collection: the items in it and beneath it.
+    let grid = desktop
+        .core
+        .grid(Place::Collection { id: hands }, 0, TextUnits::Utf8)
+        .unwrap();
+    let state = ready(&grid).await;
+    assert!(state.searchable && state.scoped_search);
+    assert_eq!(state.children_count, Some(1));
+    grid.set_search(search("title:red", false)).unwrap();
+    let state = shows(&grid, &[in_left, in_hands]).await;
+    assert_eq!(state.status, GridStatus::Ready);
+    let view = state.search.unwrap();
+    assert_eq!((view.text.as_str(), view.everywhere), ("title:red", false));
+    assert_eq!(view.check.state, QueryState::Good);
+    assert!(!state.own_order);
+    assert_eq!(
+        state.order,
+        Some(GridOrder::Field {
+            key: "added".into(),
+            descending: true
+        })
+    );
+    grid.set_search(search("title:red", true)).unwrap();
+    shows(&grid, &[elsewhere, in_left, in_hands]).await;
+
+    // A tag, and the Inbox.
+    let tagged = desktop
+        .core
+        .grid(Place::Tag { id: tag.0 }, 0, TextUnits::Utf8)
+        .unwrap();
+    ready(&tagged).await;
+    tagged.set_search(search("title:red", false)).unwrap();
+    shows(&tagged, &[elsewhere, in_hands]).await;
+    tagged.set_search(search("title:hands", true)).unwrap();
+    shows(&tagged, &[blue, in_hands]).await;
+    let inbox = desktop.core.grid(Place::Inbox, 0, TextUnits::Utf8).unwrap();
+    ready(&inbox).await;
+    assert!(inbox.state().scoped_search);
+    inbox.set_search(search("title:red", false)).unwrap();
+    shows(&inbox, &[in_left, in_hands]).await;
+    inbox.set_search(search("title:red", true)).unwrap();
+    shows(&inbox, &[elsewhere, in_left, in_hands]).await;
+
+    // Everywhere in All and at the top levels, with no switch.
+    for place in [Place::All, Place::Collections, Place::Tags] {
+        let grid = desktop.core.grid(place, 0, TextUnits::Utf8).unwrap();
+        let state = ready(&grid).await;
+        assert!(state.searchable && !state.scoped_search, "{place:?}");
+        grid.set_search(search("title:red", false)).unwrap();
+        let state = shows(&grid, &[elsewhere, in_left, in_hands]).await;
+        assert!(state.search.unwrap().everywhere, "{place:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_search_in_a_smart_collection_finds_what_matches_both_queries() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let tag = owner
+        .make_tag(NewTag {
+            name: "cats".into(),
+            parent: None,
+        })
+        .await
+        .unwrap()
+        .id;
+    let red_cat = titled(&harness, "red cat").await;
+    let red = titled(&harness, "red thing").await;
+    let cat = titled(&harness, "blue cat").await;
+    tag_item(&owner, red_cat, tag).await;
+    tag_item(&owner, cat, tag).await;
+    let smart = owner
+        .make_collection(NewCollection {
+            name: "Cats".into(),
+            parent: None,
+            smart: Some(SmartQuery {
+                query: "cats".into(),
+                sort: None,
+            }),
+        })
+        .await
+        .unwrap()
+        .id
+        .0;
+    let desktop = desktop(&harness).await;
+    // Positions are UTF-16 code units here.
+    let grid = desktop
+        .core
+        .grid(Place::Collection { id: smart }, 0, TextUnits::Utf16)
+        .unwrap();
+    ready(&grid).await;
+    grid.set_search(search("title:red", false)).unwrap();
+    shows(&grid, &[red_cat]).await;
+    // A blank text adds nothing to the saved query.
+    grid.set_search(search("  ", false)).unwrap();
+    shows(&grid, &[cat, red_cat]).await;
+    // Everywhere is the typed text alone.
+    grid.set_search(search("title:red", true)).unwrap();
+    shows(&grid, &[red, red_cat]).await;
+    grid.set_search(search("title:red", false)).unwrap();
+    shows(&grid, &[red_cat]).await;
+
+    // A mistake against the library, in the typed text's own units.
+    grid.set_search(search("title:é nokey:x", false)).unwrap();
+    let state = until(&grid, "a wrong query", |s| {
+        s.search
+            .as_ref()
+            .is_some_and(|v| v.check.state == QueryState::Wrong)
+    })
+    .await;
+    let mistakes = state.search.unwrap().check.mistakes;
+    assert_eq!(mistakes.len(), 1);
+    assert_eq!(mistakes[0].reason, MistakeKind::UnknownKey);
+    assert_eq!((mistakes[0].span.start, mistakes[0].span.end), (8, 15));
+    // The last good result stays.
+    shows(&grid, &[red_cat]).await;
+
+    // A query that is over the server's bound only with the saved one.
+    let long = "title:red ".repeat(409);
+    grid.set_search(search(&long, false)).unwrap();
+    let state = until(&grid, "a long query", |s| {
+        s.search.as_ref().is_some_and(|v| {
+            v.check
+                .mistakes
+                .iter()
+                .any(|m| m.reason == MistakeKind::TooLong)
+        })
+    })
+    .await;
+    let check = state.search.unwrap().check;
+    assert_eq!(check.state, QueryState::Wrong);
+    assert_eq!(check.mistakes[0].span.end, long.len() as u32);
+    shows(&grid, &[red_cat]).await;
+}
+
+#[tokio::test]
+async fn the_trash_offers_no_search() {
+    let harness = Harness::local_only(0).await;
+    let desktop = desktop(&harness).await;
+    let grid = desktop.core.grid(Place::Trash, 0, TextUnits::Utf8).unwrap();
+    let state = ready(&grid).await;
+    assert!(!state.searchable);
+    assert_eq!(
+        grid.set_search(search("title:red", false)),
+        Err(GridError::SearchNotOffered)
+    );
+    assert_eq!(grid.state().search, None);
+    assert_eq!(grid.set_search(None), Ok(()));
+}
+
+#[tokio::test]
+async fn an_incomplete_or_wrong_query_leaves_the_last_good_result_as_it_was() {
+    let harness = Harness::local_only(0).await;
+    let red_a = titled(&harness, "red a").await;
+    let red_b = titled(&harness, "red b").await;
+    titled(&harness, "blue").await;
+    let desktop = desktop(&harness).await;
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    ready(&grid).await;
+    grid.set_search(search("title:red", false)).unwrap();
+    let before = shows(&grid, &[red_b, red_a]).await;
+
+    grid.set_search(search("\"red", false)).unwrap();
+    let state = grid.state();
+    let check = state.search.clone().unwrap().check;
+    assert_eq!(check.state, QueryState::Incomplete);
+    assert_eq!(check.mistakes[0].reason, MistakeKind::UnterminatedString);
+    assert_eq!(
+        (state.item_count, state.children_count, state.tiles_version),
+        (
+            before.item_count,
+            before.children_count,
+            before.tiles_version
+        )
+    );
+
+    // The server refuses this one.
+    grid.set_search(search("rating:>x", false)).unwrap();
+    let state = until(&grid, "a wrong query", |s| {
+        s.search
+            .as_ref()
+            .is_some_and(|v| v.check.state == QueryState::Wrong)
+    })
+    .await;
+    assert_eq!(
+        state.search.unwrap().check.mistakes[0].reason,
+        MistakeKind::NotAValue
+    );
+    let after = shows(&grid, &[red_b, red_a]).await;
+    assert_eq!(after.tiles_version, before.tiles_version);
+
+    // A good one again.
+    grid.set_search(search("title:blue", false)).unwrap();
+    until(&grid, "the new result", |s| {
+        s.search.as_ref().is_some_and(|v| {
+            v.check.state == QueryState::Good && s.tiles_version > before.tiles_version
+        })
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_search_with_no_matches_is_empty_and_says_whether_it_was_scoped() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let item = titled(&harness, "red").await;
+    let hands = make(&owner, "Hands", None).await;
+    add_to(&owner, hands, vec![item]).await;
+    let desktop = desktop(&harness).await;
+    let grid = desktop
+        .core
+        .grid(Place::Collection { id: hands }, 0, TextUnits::Utf8)
+        .unwrap();
+    ready(&grid).await;
+    grid.set_search(search("title:zzz", false)).unwrap();
+    let state = until(&grid, "no matches", |s| {
+        matches!(
+            s.status,
+            GridStatus::Empty {
+                kind: EmptyKind::NoMatches { .. }
+            }
+        )
+    })
+    .await;
+    assert_eq!(
+        state.status,
+        GridStatus::Empty {
+            kind: EmptyKind::NoMatches { scoped: true }
+        }
+    );
+    assert_eq!((state.item_count, state.children_count), (Some(0), Some(0)));
+    grid.set_search(search("title:zzz", true)).unwrap();
+    until(&grid, "no matches everywhere", |s| {
+        s.status
+            == GridStatus::Empty {
+                kind: EmptyKind::NoMatches { scoped: false },
+            }
+    })
+    .await;
+    // And a search that finds something again is not empty.
+    grid.set_search(search("title:red", false)).unwrap();
+    shows(&grid, &[item]).await;
+}
+
+#[tokio::test]
+async fn a_searchs_order_lasts_for_the_search_and_ending_it_shows_the_place_in_its_kept_order() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let a = titled(&harness, "red a").await;
+    let c = titled(&harness, "red c").await;
+    let b = titled(&harness, "red b").await;
+    let hands = make(&owner, "Hands", None).await;
+    let inner = make(&owner, "Inner", Some(hands)).await;
+    add_to(&owner, hands, vec![a, c, b]).await;
+    let desktop = desktop(&harness).await;
+    let grid = desktop
+        .core
+        .grid(Place::Collection { id: hands }, 0, TextUnits::Utf8)
+        .unwrap();
+    ready(&grid).await;
+    let by_title = |descending| GridOrder::Field {
+        key: "title".into(),
+        descending,
+    };
+    grid.set_order(by_title(true)).unwrap();
+    let kept = std::fs::read_to_string(desktop.dir.path().join("device/kept.json")).unwrap();
+
+    grid.set_search(search("title:red", false)).unwrap();
+    shows(&grid, &[b, c, a]).await;
+    assert!(!grid.state().own_order && !grid.state().trashed_order);
+    assert_eq!(
+        grid.set_order(GridOrder::Collection),
+        Err(GridError::OrderNotOffered)
+    );
+    assert_eq!(
+        grid.set_order(GridOrder::Trashed { descending: false }),
+        Err(GridError::OrderNotOffered)
+    );
+    grid.set_order(by_title(false)).unwrap();
+    let state = until(&grid, "the new order", |s| s.order == Some(by_title(false))).await;
+    assert_eq!(state.order, Some(by_title(false)));
+    shows(&grid, &[a, b, c]).await;
+    grid.set_order(GridOrder::Random { seed: 3 }).unwrap();
+    until(&grid, "random", |s| {
+        s.order == Some(GridOrder::Random { seed: 3 })
+    })
+    .await;
+    // Nothing of it was kept.
+    let now = std::fs::read_to_string(desktop.dir.path().join("device/kept.json")).unwrap();
+    assert_eq!(now, kept);
+
+    // A new search starts newest added first again.
+    grid.set_search(None).unwrap();
+    assert_eq!(grid.state().search, None);
+    let state = until(&grid, "the place again", |s| {
+        s.children_count == Some(1)
+            && s.order == Some(by_title(true))
+            && s.status == GridStatus::Ready
+    })
+    .await;
+    assert!(state.own_order);
+    grid.show(0, 4);
+    let tiles = loaded(&grid, 0, 4).await;
+    assert!(matches!(&tiles[0], Tile::Child { child } if child.id == inner));
+    assert_eq!(
+        tiles[1..].iter().map(item_id).collect::<Vec<_>>(),
+        [c, b, a].map(|id| id.to_string())
+    );
+    grid.set_search(search("title:red", false)).unwrap();
+    shows(&grid, &[b, c, a]).await;
+    assert_eq!(
+        grid.state().order,
+        Some(GridOrder::Field {
+            key: "added".into(),
+            descending: true
+        })
+    );
+}
+
+#[tokio::test]
+async fn recent_searches_are_kept_per_library_newest_first_ten_at_most_and_each_text_once() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let item = titled(&harness, "red").await;
+    let hands = make(&owner, "Hands", None).await;
+    add_to(&owner, hands, vec![item]).await;
+    let desktop = desktop(&harness).await;
+    let all = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    ready(&all).await;
+    assert!(all.recent_searches().is_empty());
+    // Nothing is kept with no search, or one that is not good.
+    all.keep_search().unwrap();
+    all.set_search(search("\"red", false)).unwrap();
+    all.keep_search().unwrap();
+    assert!(all.recent_searches().is_empty());
+
+    for n in 0..11 {
+        all.set_search(search(&format!("title:red{n}"), false))
+            .unwrap();
+        all.keep_search().unwrap();
+    }
+    let hands_grid = desktop
+        .core
+        .grid(Place::Collection { id: hands }, 0, TextUnits::Utf8)
+        .unwrap();
+    ready(&hands_grid).await;
+    hands_grid.set_search(search("title:red4", false)).unwrap();
+    hands_grid.keep_search().unwrap();
+    // Read by any grid of the library.
+    let recent = all.recent_searches();
+    assert_eq!(recent, hands_grid.recent_searches());
+    assert_eq!(recent.len(), 10);
+    assert_eq!(recent[0].text, "title:red4");
+    assert_eq!(recent[0].place, Place::Collection { id: hands });
+    assert!(!recent[0].everywhere);
+    assert_eq!(recent[1].text, "title:red10");
+    assert_eq!(recent[1].place, Place::All);
+    assert!(recent[1].everywhere);
+    assert_eq!(recent.iter().filter(|r| r.text == "title:red4").count(), 1);
+    assert_eq!(recent[9].text, "title:red1");
+
+    // After a new core on the same store.
+    drop((all, hands_grid));
+    let again = core_in(
+        &desktop.dir,
+        &harness,
+        &desktop.secrets,
+        Some(Counting::new(&harness.socket)),
+    )
+    .await;
+    let grid = again.grid(Place::Inbox, 0, TextUnits::Utf8).unwrap();
+    assert_eq!(grid.recent_searches(), recent);
+    grid.forget_searches().unwrap();
+    assert!(grid.recent_searches().is_empty());
+    let third = core_in(
+        &desktop.dir,
+        &harness,
+        &desktop.secrets,
+        Some(Counting::new(&harness.socket)),
+    )
+    .await;
+    assert!(
+        third
+            .grid(Place::All, 0, TextUnits::Utf8)
+            .unwrap()
+            .recent_searches()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn another_librarys_recent_searches_are_its_own() {
+    let harness = Harness::local_only(0).await;
+    let other = Harness::start().await;
+    titled(&harness, "red").await;
+    let desktop = desktop(&harness).await;
+    let first = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    ready(&first).await;
+    first.set_search(search("title:red", false)).unwrap();
+    first.keep_search().unwrap();
+    let first_id = desktop.core.state().active.unwrap();
+
+    let link = other
+        .owner()
+        .invite(InviteRequest {
+            name: "Phone".into(),
+            role: Role::Editor,
+        })
+        .await
+        .unwrap()
+        .link;
+    desktop.core.pair(link, "Laptop".into()).await.unwrap();
+    assert_ne!(desktop.core.state().active.unwrap(), first_id);
+    let second = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    assert!(second.recent_searches().is_empty());
+    second.set_search(search("title:blue", false)).unwrap();
+    second.keep_search().unwrap();
+    assert_eq!(second.recent_searches().len(), 1);
+    assert_eq!(first.recent_searches().len(), 1);
+    assert_eq!(first.recent_searches()[0].text, "title:red");
+    other.stop().await;
 }

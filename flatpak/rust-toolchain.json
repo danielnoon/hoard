@@ -7,6 +7,10 @@
   "cleanup": [
     "*"
   ],
+  "build-options": {
+    "strip": false,
+    "no-debuginfo": true
+  },
   "build-commands": [
     "./rustc/install.sh --prefix=/app/toolchain --disable-ldconfig",
     "./cargo/install.sh --prefix=/app/toolchain --disable-ldconfig",

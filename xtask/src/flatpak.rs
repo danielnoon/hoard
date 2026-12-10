@@ -54,8 +54,20 @@ struct Module {
     buildsystem: &'static str,
     only_arches: Vec<&'static str>,
     cleanup: Vec<&'static str>,
+    build_options: BuildOptions,
     build_commands: Vec<String>,
     sources: Vec<Source>,
+}
+
+/// How flatpak-builder treats what a module installs.
+#[derive(Serialize)]
+#[serde(rename_all = "kebab-case")]
+struct BuildOptions {
+    /// flatpak-builder strips every binary a module installs and moves its debug
+    /// information aside; done to the toolchain, that breaks `libLLVM.so` and rustc no
+    /// longer loads. The toolchain is removed from the finished app anyway.
+    strip: bool,
+    no_debuginfo: bool,
 }
 
 /// Writes `flatpak/cargo-sources.json` (or `output`) from `Cargo.lock`.
@@ -204,6 +216,10 @@ fn toolchain_json(version: &str, sums: &[String]) -> String {
         buildsystem: "simple",
         only_arches: vec!["x86_64"],
         cleanup: vec!["*"],
+        build_options: BuildOptions {
+            strip: false,
+            no_debuginfo: true,
+        },
         build_commands: COMPONENTS
             .iter()
             .map(|component| {

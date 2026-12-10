@@ -271,4 +271,4 @@ Review fixes (implementer, 2026-12-10):
 
 ## Next step
 
-`cargo xtask check` on the fixes, then the orchestrator rechecks and closes the slice.
+`cargo xtask check` passed on 625f9b1 (2026-12-10). The orchestrator rechecks and closes the slice.

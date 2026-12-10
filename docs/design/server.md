@@ -32,7 +32,10 @@ its mode.
   `hoard.db-shm` beside it while the server runs.
 - `blobs/`, the [blob store](#blob-store): originals, byte-exact, addressed by
   `b3:<hash>` (BLAKE3, with the algorithm in the ID so another can be added).
-- Derivatives: thumbnails and previews. Disposable; can be deleted and regenerated.
+- `derivatives/`, mode 0700, made when the library opens (`hoard_server::thumbnails`):
+  `thumbnails/<2 hex>/<64 hex>-256.avif` and `-512.avif`, named by the blob they were made
+  from, in 256 folders as the blob store's, and `tmp/`, where a write is staged and which
+  opening empties. Disposable; can be deleted and regenerated.
 - `uploads/`, mode 0700, made when the library opens: one file per [upload](#uploads),
   named by its ID, holding the bytes that have arrived. A finished upload stays until it
   expires; the commit adopts its file into the blob store.
@@ -183,6 +186,12 @@ become a trait with the local disk as its first implementation; until then a tra
 only be a generic parameter on everything that uses the store (owner's choice,
 2026-12-08).
 
+The one operation that shows a path is `BlobStore::local_path(&BlobId) -> Option<PathBuf>`
+(`probe-and-metadata`, owner's choice, 2026-12-09): the stored file, for a program
+outside the process, `ffprobe` and later `ffmpeg`, to read; `None` when nothing is stored
+under the ID. The caller only reads it. A backend that is not the local disk would stage a
+temporary copy here and the callers would not change.
+
 ### What the code around the store must hold to
 
 - **The file is stored before the row that names it commits.** An item's version row is
@@ -207,10 +216,23 @@ in the server (`hoard_server::jobs`). A job is enqueued in the same transaction 
 change that needs it, so the two cannot disagree. No whole-library work ever runs inside
 an HTTP request. New kinds of analysis are added as new job kinds.
 
-Job kinds to come, each with its slice: probe a file, extract embedded metadata, make
-derivatives, fetch a URL, apply an image edit, import, export, purge the Trash, reconcile
-the blob store. None is built yet; how a slice adds one:
+Job kinds built: `probe` and `thumbnails` (below, [Derivatives](#derivatives)). To
+come, each with its slice: fetch a URL, apply an image edit, import, export, purge the
+Trash, reconcile the blob store. How a slice adds one:
 [adding a job kind](#adding-a-job-kind).
+
+- **`probe`** (`hoard_server::probe`, `probe-and-metadata`): one job per new item,
+  enqueued by the commit that makes it, payload `{item, time_zone}`; concurrency 2, the
+  other settings the defaults. It reads every file of the item, sets each version's
+  kind, media type, width, height and duration where they differ, and fills the item's
+  content date, title and artist where they are empty, then publishes `items_changed`
+  with `device: null` when it changed anything. Details under
+  [Derivatives](#derivatives).
+- **`thumbnails`** (`hoard_server::thumbnails::MakeThumbnails`, `derivatives`): one job
+  per new item, enqueued by the commit beside `probe` and independent of it, payload
+  `{item}`; concurrency 2, the other settings the defaults. It makes the thumbnails of
+  the first page's default version, and publishes `items_changed` with `device: null`
+  when it made files. Details under [Derivatives](#derivatives).
 
 - **Enqueuing.** `jobs::enqueue(tx, &job)` inserts the row in the caller's transaction.
   A write that inserts into `jobs` wakes the runner once it commits, through SQLite's
@@ -231,6 +253,12 @@ the blob store. None is built yet; how a slice adds one:
   next one and so on, up to an hour; a job has five attempts unless its kind says
   otherwise. A permanent failure, or the last attempt's, fails it (owner's choice,
   2026-12-08).
+- **What a job is given.** Its context ([`jobs::Context`]) has the database, the blob
+  store (`blobs()`), the thumbnails (`thumbnails()`) and the server's event hub
+  (`events()`), which `Jobs::recover` takes
+  from `Server::open`, so a job reads a file through `BlobStore::local_path` and
+  announces its change with `items_changed` and `device: None`. Scheduling does not
+  depend on them.
 - **Progress.** A job reports done-of-total through its context. Progress is published
   to subscribers and not stored: a job that runs again starts over (owner's choice,
   2026-12-08).
@@ -263,9 +291,11 @@ it); priorities and a cap across kinds (issue #42).
 - A thumbnail is the whole picture, cut to 2:1 from its middle when it is longer than
   that, so that a grid can show pictures whole in square tiles
   ([interaction.md](interaction.md#grids)).
-- Thumbnails are AVIF in two sizes, 256 and 512 pixels on the long edge, never
-  upscaled: 256 for dense grids and lists, 512 for larger and HiDPI tiles. A 2:1 picture
-  keeps 128 or 256 pixels on its short edge. The full-screen viewer shows
+- Thumbnails are AVIF in two sizes, 256 and 512 pixels on the long edge: 256 for dense
+  grids and lists, 512 for larger and HiDPI tiles. A 2:1 picture keeps 128 or 256 pixels
+  on its short edge. A picture is never made larger than its original's long edge; the
+  2:1 cut-out of a longer picture may be enlarged up to that (owner's choice,
+  2026-12-09). The full-screen viewer shows
   originals, so there is no screen-size preview; one can be added later as its own
   derivative if viewing huge originals remotely is slow.
 - Thumbnails are encoded with ravif (through `image`, which fixes 8-bit output) at speed
@@ -273,15 +303,92 @@ it); priorities and a cap across kinds (issue #42).
   item for both sizes ([measurements](#measured-thumbnail-cost),
   [decision 0011](../decisions/0011-avif-kept-after-measurement.md)). Building rav1e's
   assembly needs `nasm`; without it encoding is 2.5× slower.
-- Still images are decoded by Rust image crates; HEIC is an optional build feature.
-  AVIF originals are decoded through dav1d, a C library the build needs
-  ([dependencies.md](dependencies.md#facts-to-keep-in-mind)).
+- Still images are decoded by the `image` crate (JPEG, PNG, GIF, WebP, TIFF, BMP). What
+  it cannot decode, AVIF, HEIC and JPEG XL originals among them, is decoded by the same
+  `ffmpeg` that makes poster frames, so the server links no dav1d, libheif or JPEG XL
+  decoder; which of those formats get a thumbnail depends on the ffmpeg installed
+  (owner's choice, 2026-12-09,
+  [decision 0046](../decisions/0046-ffmpeg-decodes-what-image-cannot-and-no-video-previews.md)).
+- A video's thumbnail is a poster frame; an audio file's is its embedded cover art, and
+  one without has none. Only the first page's default version gets thumbnails (owner's
+  choice, 2026-12-09).
+- There are no short video previews in v1: a video's tile is its poster-frame thumbnail.
+  A design slice that wants previews (on hover, while scrubbing) chooses their format
+  then (owner's choice, 2026-12-09, decision 0046).
 - Video and audio are probed, and poster frames extracted, by spawning `ffprobe` and
-  `ffmpeg`, which have to be installed beside the server. The GNOME runtime has them.
-- Embedded metadata (EXIF, XMP, audio tags) is read in-process and mapped onto built-in
-  fields.
+  `ffmpeg`, which have to be installed beside the server and are found on the `PATH`.
+  The GNOME runtime has them. A missing `ffprobe` fails a `probe` job for good, saying
+  so.
+- **Probing, as built** (`probe-and-metadata`). The `probe` job runs `ffprobe -v error
+  -print_format json -show_format -show_streams` on each version's file (60 seconds at
+  most, then a retry); a non-zero exit means the file is not media, which is not a
+  failure: the version stays as committed. From the report:
+  - The first video stream that is not an attached picture gives width and height; with
+    none and an audio stream the file is `audio`; with neither the commit's guess stays.
+    A gif of more than one frame, or an apng (ffprobe's apng demuxer is used only for
+    an animated PNG, and gives no frame count), is `animation`; the format `image2`, one
+    ending `_pipe`, or a one-frame gif, is `image`; any other video stream is `video`.
+    An AVIF, HEIC or HEIF reaches ffprobe as an MP4, so in the MP4 formats the
+    `major_brand` tag decides first: `avif`, `heic`, `heix`, `heim`, `heis` and `mif1`
+    are `image` (`image/avif`, `image/heic`, `image/heif`); `avis`, `msf1` and `hevc` are
+    `animation`; the format `ico` is `image`. An animated WebP is reported as 0 by 0
+    with no frame count, so for a `webp_pipe` file the probe reads the first 30 bytes:
+    a `VP8X` header with the animation flag makes it `animation`, its width and height
+    the canvas. Duration, in milliseconds, is the format's, for video,
+    audio and animation. A media type comes from a table of format names (and, for
+    Matroska, codecs: `video/webm` when all are VP8, VP9, AV1, Opus or Vorbis; for Ogg,
+    `video/ogg` when it has a picture stream); for a
+    format not in the table the committed one stays.
+  - A photo's EXIF is read in-process with kamadak-exif: `DateTimeOriginal`, else
+    `DateTimeDigitized`, with its offset tag when present, else in the commit's zone
+    (UTC without one) ([decision
+    0045](../decisions/0045-a-zoneless-date-is-read-in-the-clients-zone.md)); an
+    orientation of 5 to 8 swaps the width and height read. Anything else comes from
+    ffprobe's tags, the format's then the first audio stream's, ignoring case: `title`,
+    `artist`, and a date from `creation_time` (RFC 3339) or `date` (`YYYY`, `YYYY-MM-DD`
+    or RFC 3339; without a time it is midnight in the zone). XMP is not read; nor are a
+    photo's title or description, an album, cover art or a video's rotation.
+  - Item-level fields come from the default version of the first page only, and only
+    where empty: a value set by hand, before or after, is never overwritten. The probe
+    does not touch the item's changed date or changed by. Running it again changes
+    nothing.
 
-**Open:** the format of short video previews.
+
+- **Thumbnails, as built** (`derivatives`). `hoard_server::thumbnails` has the store, the
+  picture pipeline and the job.
+  - *The store.* `Thumbnails::open(library)` makes `derivatives/` as above, after the
+    blob store; `Server::open` holds it and `AppState` and the jobs' `Context` carry it.
+    `path(&BlobId, Size)` is the file when it exists, `None` otherwise (what
+    `media-serving` reads); `write` stages the bytes in `derivatives/tmp/` and renames
+    them into place, with no fsync. There is no table: a file that exists is a thumbnail
+    made, and duplicate items share it.
+  - *The job* reads the first page's default version. An item gone, or with no page, is
+    success. If both files exist it is done and publishes nothing. A blob not stored is a
+    permanent failure. Otherwise the picture is decoded, both sizes are made and written
+    (the server stopping is checked between them), and `items_changed` is published
+    (`device: null`, the item's places, `hidden` its sensitivity) in a task of its own,
+    as the probe's is. A file with no picture (an audio file without cover art, random
+    bytes) is success with nothing made.
+  - *The source.* The file is decoded by `image` first, with its EXIF orientation applied.
+    The decoder's output is reserved against `image`'s default 512 MiB allocation limit
+    before decoding (`image` does not do it itself), and a picture with no pixels or a
+    panic inside a decoder counts as a failure; a file `image` cannot decode, or fails
+    on, goes to ffmpeg: `ffmpeg -ss 1 -i <file> -map 0:v:0 -frames:v 1`, with the filter
+    that squares the pixels (an anamorphic video is shown in its shape), cuts to 2:1 from
+    the middle when longer, and only then scales down to at most 1024 px; the frame is a
+    PNG on stdout (at most 64 MiB, 120 seconds, then a retry). When that gives no frame
+    the same is run without `-ss`. (A video shorter than a second has no frame at 1 s;
+    cover art has none after any seek.) A non-zero exit or no output at the second try
+    is no picture. ffmpeg missing is a permanent failure, saying so, and only when the
+    file needed it. ffmpeg applies a video's rotation itself.
+  - *The pipeline.* A picture longer than 2:1 is cropped to 2:1 from its middle (a
+    picture with no pixels is refused). Each size is resized with fast_image_resize
+    (Lanczos3) so that the long edge is the size or the original's long edge if that is
+    less (so a 2:1 cut-out of a long picture may be enlarged a little, never a picture
+    as a whole), the short edge rounded and at least 1, then encoded with `AvifEncoder`
+    at speed 8, quality 70, on one thread: RGBA when the picture has alpha, else RGB.
+  - Debug builds compile rav1e and ravif optimised (`[profile.dev.package]` in the
+    workspace `Cargo.toml`), so tests encode in reasonable time.
 
 ### Measured thumbnail cost
 
@@ -584,7 +691,7 @@ caller sees the item is decided once, at the start; once it is found, every chan
 the body applies, so a caller who does not see sensitive items can mark one sensitive
 and trash it in one request, though they no longer see it afterwards. Edits to fields,
 built-in ones included, are [`PATCH /api/items/{id}/fields`](#fields); bulk changes over a
-selection are M3's.
+selection are M3's. `POST /api/items` is [Ingest](#ingest)'s.
 
 ### Fields
 
@@ -867,6 +974,7 @@ Every response whose status is not a success has a JSON body of one shape,
 | `code_expired` | 410 | The pairing code is past its time |
 | `offset_mismatch` | 409 | A PATCH's `Upload-Offset` is not where the upload is; the message says where it is |
 | `upload_expired` | 410 | The upload is past its time and is being deleted |
+| `upload_incomplete` | 409 | A commit names an upload whose offset is short of its length |
 | `upload_too_large` | 413 | The upload's length is more than the free space on the library's disk |
 | `unsupported_media_type` | 415 | A PATCH's `Content-Type` is not `application/offset+octet-stream` |
 | `unsupported_version` | 412 | A request to the upload routes does not carry `Tus-Resumable: 1.0.0`; the response has `Tus-Version` |
@@ -978,9 +1086,10 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   `places` is the union of
   `items::State::places` before and after, which says All when not trashed, the Inbox when
   not trashed and in it, the Trash when trashed; `hidden` is whether the items were
-  sensitive both before and after. `PATCH /api/items/{id}` does so now; items created
-  (`ingest-commit`) and changes made by jobs (`probe-and-metadata`, `derivatives`, with
-  `device: None`) are their slices'. `PATCH /api/items/{id}/tags` does so too, when it
+  sensitive both before and after. `PATCH /api/items/{id}` does so now, and so does
+  `POST /api/items` ([Ingest](#ingest)); the `probe` job does so with `device: None`, the
+  item's places and its sensitivity as `hidden`, when it changed something; the other
+  job slices (`derivatives`) do the same. `PATCH /api/items/{id}/tags` does so too, when it
   changes the item's tags, and `PATCH /api/items/{id}/fields` when it changes the item's fields, a built-in field's included. The tag tree's own changes (a tag made, renamed, moved,
   aliased or deleted) are not announced yet (issue #68), so a client shows them when it
   next fetches; and a client showing a tag's items reads every `items_changed` as maybe
@@ -1051,7 +1160,7 @@ As built (`tus-uploads`), in `hoard_server::uploads` (the store) and `api::uploa
   boundary's refusals included, except OPTIONS's, which sets its own, and refuses a
   request without it, OPTIONS excepted, with 412 before it reaches the boundary.
 - A finished upload's bytes are at `Uploads::path`, for the commit's
-  `BlobStore::adopt`.
+  `BlobStore::adopt` ([Ingest](#ingest)).
 - The protocol's small parts (header numbers, the metadata check, base64 for that
   check, the date) are in `api::tus`, with no dependency.
 
@@ -1065,6 +1174,80 @@ As built (`tus-uploads`), in `hoard_server::uploads` (the store) and `api::uploa
   derivatives.
 
 **Open:** limits for URL fetches (maximum size, whether private addresses are allowed).
+
+### The commit
+
+As built (`ingest-commit`), in `hoard_server::ingest` (the write) and `POST /api/items`
+in `api::items` (the request), in [auth.md](auth.md#the-api)'s rows.
+
+`POST /api/items` (`edit_items`) takes `{"uploads": [...], "tags": [...], "collections":
+[...], "time_zone": "..."}`: the IDs of finished uploads of the caller's, at least one
+and none twice; tags, each an ID (a number) or a name or alias (a string, ignoring
+case); regular collections by ID; the IANA name of the client's time zone, which the
+probe reads a photo's zoneless date in (a name `jiff` does not know is `invalid_request`,
+refused in step 1 before anything is claimed). `tags`, `collections` and `time_zone` may
+be left out; an unknown field is `invalid_request`.
+One commit makes or finds one item; separate items are separate commits. It answers
+`{"outcome", "item"}`:
+
+| Outcome | Status | When |
+|---|---|---|
+| `added` | 201 | A new item was made in the Inbox, its pages the uploads in the order given, with the tags and collections (at the end of each) |
+| `existing` | 200 | One upload whose bytes already back a page's version of an item the caller sees: no item is made, and the tags and collections are applied to that one |
+| `restored` | 200 | The same, and the item was in the Trash: it is out of it |
+| `hidden` | 200 | Only an item the caller does not see holds the bytes: `item` is null and nothing is applied |
+
+Several uploads are always the pages of a new item, never a match. Only a page's
+version counts, not an attachment. Of several holders a visible item not in the Trash
+comes first, then a trashed one, then the lowest (oldest) ID; a hidden one only when no
+other holds the bytes. Every upload named is consumed in every outcome. A new item's
+`kind` comes from `ingest::kind_of`: the top level of the upload's `filetype` metadata
+(`image/`, `video/`, `audio/`, ignoring case), else the extension of its `filename` from
+a fixed table, else `other`; probing corrects it later. File name and media type are the
+`filename` and `filetype` values of the upload's metadata (base64 of UTF-8; one that is
+not is ignored).
+
+The steps, in this order:
+
+1. Parse the IDs (one that does not parse is `not_found`); refuse an empty list or a
+   repeat, and a `time_zone` that is not a zone name.
+2. **Look before claiming.** Read each upload's row and offset: none, or another user's,
+   is `not_found`; past its time `upload_expired`; an offset short of its length
+   `upload_incomplete`. Then **check** the tags and collections in one read
+   (`ingest::check`): every tag ID exists, a name no tag has needs
+   `create_tags_and_collections` (`forbidden`), every collection exists and is regular
+   (`invalid_request`). A refusal in steps 1 and 2 takes no claim, so it leaves every
+   upload as it was, one being written by a PATCH included.
+3. From here the work runs in a task of its own, so that a request dropped meanwhile
+   (its client gone, or the drain's deadline passed) still finishes, or forgets what it
+   moved, as an upload's PATCH does. **Claim** every upload (`Uploads::claim`), in the
+   order of their IDs, so that two commits naming the same uploads cannot each wait for
+   the other, and hold the claims to the end. Read the rows and offsets again, now that
+   nothing is writing them, and refuse as in step 2.
+4. **Adopt** each upload's file into the blob store (`BlobStore::adopt`), in order. From
+   here the files are gone from `uploads/`. If an adopt fails, the rows of the uploads
+   adopted before it are deleted, and the failing upload's too when its file is no longer
+   in `uploads/` (the move can fail after the rename); `internal` is answered.
+5. **One write** (`ingest::commit`, through `write_and_publish`): look for a match when
+   there is one page; `hidden` ends it; a match is restored if trashed and given the tags
+   and collections; otherwise `items::create`, the tags and collections, and
+   `ingest::enqueue_jobs`. In every outcome the uploads' rows are deleted in the same
+   transaction. The match is looked for inside the write, and writes are one at a time,
+   so two commits of the same bytes at once make one item: the second finds the first's.
+6. If the write fails, the rows are deleted in a write of their own (their files are
+   gone) and the write's error is answered. The bytes remain in the blob store, harmless
+   leftover for `trash-purge`'s reconcile; the client uploads again. The file is stored
+   before the row that names it commits ([above](#what-the-code-around-the-store-must-hold-to)).
+
+`items_changed` is published once per change, with the caller's device: `added` with the
+new item and places `all` and `inbox`; `existing` and `restored` only when something
+changed (the item left the Trash, or gained a tag or collection), with the item's places
+before and after; `hidden` publishes nothing.
+
+`ingest::enqueue_jobs(tx, item, time_zone)` is called in the write that makes an item,
+and only there: an `existing`, `restored` or `hidden` commit enqueues nothing. It
+enqueues `Probe { item, time_zone }`, then `MakeThumbnails { item }`; a later job slice
+adds its kind and its line there.
 
 ## Listening
 
@@ -1162,19 +1345,21 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 |---|---|
 | `hoard-api` | Every request and response type, deriving `Serialize`, `Deserialize` and `ToSchema`; `API_VERSION`; `ApiError` and `ErrorCode`. Nothing server-only, since the core compiles it too |
 | `hoard-server`, `main.rs` | The command line only: parse, set up logging and signals, call the library |
-| `hoard_server::Server` (`lib.rs`) | Opening a library, its database (recovering its jobs), its blob store, its socket and, unless `local_only`, its network listener (`Server::open`, async), then serving and working jobs until a shutdown future completes (`Server::run`) |
+| `hoard_server::Server` (`lib.rs`) | Opening a library, its database (recovering its jobs), its blob store, its thumbnails, its socket and, unless `local_only`, its network listener (`Server::open`, async), then serving and working jobs until a shutdown future completes (`Server::run`) |
 | `hoard_server::library` | The library directory and its lock; the `library` row; the library's name (`library::name`) |
 | `hoard_server::blobs` | The [blob store](#blob-store) and its [seam](#the-seam): `BlobId`, `BlobStore`, `BlobWriter`, `BlobReader` |
 | `hoard_server::db` | The [database](#database-access): `Database` with its writer and readers, `db::Error`, `db::add_functions` (the SQL functions every connection has: `hoard_fold`), and `db::migrations` with the runner and the list |
 | `crates/hoard-server/migrations/` | The numbered migrations |
+| `hoard_server::thumbnails` | The [thumbnails](#derivatives): `Thumbnails` (the files in `derivatives/`: `open`, `path`, `write`; `AppState` and the jobs' `Context` hold one), `Size`, and the `MakeThumbnails` job with its pipeline in `thumbnails::make` and its sources in `thumbnails::decode` |
 | `hoard_server::jobs` | The [jobs](#jobs): the `Job` trait, `enqueue`, `kinds()` (every kind the server works) and the runner, `Jobs` |
 | `hoard_server::events` | The [event hub](#events), `Events`: publishing, the ring, subscriptions, the keep-alive interval. `api::events` serves it as `GET /api/events` |
 | `hoard_server::local_endpoint` | The local socket, the [seam](#listening) |
 | `hoard_server::network` | The network listener, its [seam](#listening): `Sharing`, which opens and closes it, `OpenError`, `DEFAULT_PORT`, and the addresses it reports |
-| `hoard_server::api` | The routes: one module per resource, each handler beside its OpenAPI annotation, all registered in `api::routes()`; `AppState`, what handlers share, holding the database, the blob store, the uploads, the network listener's `Sharing`, the library's name and the event hub, with `write_and_publish` for a write whose change is announced; `ApiFailure`, the error a handler returns |
+| `hoard_server::api` | The routes: one module per resource, each handler beside its OpenAPI annotation, all registered in `api::routes()`; `AppState`, what handlers share, holding the database, the blob store, the thumbnails, the uploads, the network listener's `Sharing`, the library's name and the event hub, with `write_and_publish` for a write whose change is announced; `ApiFailure`, the error a handler returns |
 | `hoard_server::api::sharing` | `GET` and `PUT /api/sharing` |
 | `hoard_server::uploads` | The [upload](#uploads) store: `Uploads` (the files in `uploads/`, `claim`, `append`, `sweep`; `AppState` holds one), `UploadId`, and `uploads::rows`, the queries on the `uploads` table |
 | `hoard_server::api::uploads`, `api::tus` | The upload endpoints and the layer that puts `Tus-Resumable` on their responses; the protocol's header parsing, base64 and date |
+| `hoard_server::ingest` | The [commit](#the-commit)'s write: `commit` (the one write, in a transaction), `check` (tags and collections, before anything moves), `matching` (the item that holds some bytes), `kind_of`, `file_of` (an upload's metadata), `enqueue_jobs`, and their `ingest::Error`. The request's side, `POST /api/items`, is in `api::items` |
 | `hoard_server::api::boundary` | The middleware every operation passes (not the 404 and 405 fallbacks): makes the principal, checks the operation's declared capability ([auth.md](auth.md#the-boundary)) |
 | `hoard_server::api::extract` | `Body`, `Params` and `Query`, which a handler takes in place of axum's `Json`, `Path` and `Query` so that what does not parse is `invalid_request` |
 | `hoard_server::auth` | Roles and their capabilities, `Peer`, `Principal`, `Token`, `Code` |
@@ -1294,7 +1479,7 @@ state.database.write(move |tx| tags::add(tx, item, &tag)).await?;
 ```rust
 state.database.write(move |tx| {
     let item = items::create(tx, &upload)?;
-    jobs::enqueue(tx, &Probe { item })?;
+    jobs::enqueue(tx, &Probe { item, time_zone: None })?;
     Ok(item)
 }).await?;
 ```

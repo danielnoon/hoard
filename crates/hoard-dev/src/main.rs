@@ -10,8 +10,8 @@ use std::sync::Arc;
 use clap::{Parser, Subcommand, ValueEnum};
 use hoard_api::{
     CollectionChange, CollectionId, CollectionItemsChange, CollectionItemsQuery, CollectionsQuery,
-    DeviceChange, FieldChange, FieldId, GridQuery, InviteRequest, ItemFieldsChange, ItemId,
-    ItemStateChange, ItemTagsChange, NewCollection, NewField, NewTag, Role, SearchQuery,
+    CommitRequest, DeviceChange, FieldChange, FieldId, GridQuery, InviteRequest, ItemFieldsChange,
+    ItemId, ItemStateChange, ItemTagsChange, NewCollection, NewField, NewTag, Role, SearchQuery,
     SearchScope, ServerEvent, SmartQuery, Sort, TagChange, TagChoice, TagId, TagSuggestionsQuery,
     TagsQuery, UserChange,
 };
@@ -186,6 +186,20 @@ enum Command {
         add: Vec<String>,
         #[arg(long)]
         remove: Vec<i64>,
+    },
+    /// Commits finished uploads into one item, or onto the item that holds the file
+    /// already; prints the outcome. Tags are each an ID or a name.
+    Commit {
+        #[arg(required = true)]
+        uploads: Vec<String>,
+        #[arg(long = "tag")]
+        tags: Vec<String>,
+        #[arg(long = "collection")]
+        collections: Vec<i64>,
+        /// The IANA name of this machine's time zone, in which the server reads a photo's
+        /// zoneless date.
+        #[arg(long)]
+        time_zone: Option<String>,
     },
     /// A range of the top-level collections, or of one collection's children.
     Collections {
@@ -566,14 +580,7 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
                 .await?,
         ),
         Command::ItemTags { id, add, remove } => {
-            // A number names a tag by its ID; anything else is a name or alias.
-            let add = add
-                .into_iter()
-                .map(|text| match text.parse::<i64>() {
-                    Ok(id) => TagChoice::Id(TagId(id)),
-                    Err(_) => TagChoice::Name(text),
-                })
-                .collect();
+            let add = add.into_iter().map(tag_choice).collect();
             let remove = remove.into_iter().map(TagId).collect();
             value(
                 &client
@@ -581,6 +588,21 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
                     .await?,
             )
         }
+        Command::Commit {
+            uploads,
+            tags,
+            collections,
+            time_zone,
+        } => value(
+            &client
+                .commit(CommitRequest {
+                    uploads,
+                    tags: tags.into_iter().map(tag_choice).collect(),
+                    collections: collections.into_iter().map(CollectionId).collect(),
+                    time_zone,
+                })
+                .await?,
+        ),
         Command::Collections {
             parent,
             offset,
@@ -740,6 +762,14 @@ fn events(core: &Core, client: ApiClient) -> Result<Value, String> {
     }
 }
 
+/// A tag as the command line names it: a number is its ID, anything else a name or alias.
+fn tag_choice(text: String) -> TagChoice {
+    match text.parse::<i64>() {
+        Ok(id) => TagChoice::Id(TagId(id)),
+        Err(_) => TagChoice::Name(text),
+    }
+}
+
 /// A call with no body to print.
 fn done(result: Result<(), ClientError>) -> Result<Value, Failure> {
     result?;
@@ -799,6 +829,43 @@ mod tests {
     #[test]
     fn the_command_line_is_well_formed() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn commit_takes_uploads_tags_and_collections() {
+        let cli = Cli::try_parse_from([
+            "hoard-dev",
+            "commit",
+            "a1",
+            "b2",
+            "--tag",
+            "Cats",
+            "--tag",
+            "7",
+            "--collection",
+            "3",
+            "--time-zone",
+            "Europe/Berlin",
+        ])
+        .unwrap();
+        match cli.command {
+            Command::Commit {
+                uploads,
+                tags,
+                collections,
+                time_zone,
+            } => assert_eq!(
+                (uploads, tags, collections, time_zone),
+                (
+                    vec!["a1".into(), "b2".into()],
+                    vec!["Cats".into(), "7".into()],
+                    vec![3],
+                    Some("Europe/Berlin".into())
+                )
+            ),
+            _ => panic!("not a commit"),
+        }
+        assert!(Cli::try_parse_from(["hoard-dev", "commit"]).is_err());
     }
 
     #[test]

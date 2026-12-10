@@ -28,6 +28,13 @@ installs it on first use, locally and in CI. It is bumped in its own change, so 
 compiler's lints never fail an unrelated pull request; [Dependabot](#dependabot)
 proposes each new release that way.
 
+The server's tests make their media with `ffmpeg`, and the server runs `ffprobe` and
+`ffmpeg` from the same package, found on the `PATH`. The container has ffmpeg installed
+(8.1.2, 2026-12-09; `sudo apt-get install -y --no-install-recommends ffmpeg nasm` in a
+new one), and the `check` job of CI installs it before the check. Tests that need it
+fail without it. `nasm` builds rav1e's assembly for the AVIF thumbnails (`image`'s
+`nasm` feature); a build without it fails.
+
 One tool has to be installed by hand, once:
 
 ```bash

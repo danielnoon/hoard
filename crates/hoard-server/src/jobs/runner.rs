@@ -10,7 +10,10 @@ use tokio::sync::{Notify, broadcast, watch};
 use tokio::task::{JoinError, JoinHandle, JoinSet};
 
 use super::{Context, Event, Failure, Happened, JobId, Kind, Kinds, Reason, now_ms, retry_delay};
+use crate::blobs::BlobStore;
 use crate::db::{self, Database};
+use crate::events::Events;
+use crate::thumbnails::Thumbnails;
 
 /// How many events a subscriber may fall behind before it misses some.
 const EVENTS: usize = 1024;
@@ -25,6 +28,9 @@ const AFTER_A_DATABASE_ERROR: Duration = Duration::from_secs(1);
 #[derive(Debug)]
 pub struct Runner {
     database: Database,
+    blobs: BlobStore,
+    thumbnails: Thumbnails,
+    hub: Events,
     kinds: Arc<Kinds>,
     /// The highest job ID whose kind has been checked.
     checked: JobId,
@@ -43,8 +49,15 @@ impl Jobs {
     /// Finds what the last run left. The library's lock admits one server, so a job
     /// still marked running was cut off by a crash: it is queued again with that attempt
     /// counted, or failed if it has none left. Queued or running jobs of kinds not in
-    /// `kinds` are failed.
-    pub async fn recover(database: Database, kinds: Kinds) -> Result<Runner, db::Error> {
+    /// `kinds` are failed. The jobs are given `blobs`, `thumbnails` and `events` through their
+    /// [`Context`].
+    pub async fn recover(
+        database: Database,
+        kinds: Kinds,
+        blobs: BlobStore,
+        thumbnails: Thumbnails,
+        events: Events,
+    ) -> Result<Runner, db::Error> {
         let kinds = Arc::new(kinds);
         let checked = database
             .write({
@@ -54,6 +67,9 @@ impl Jobs {
             .await?;
         Ok(Runner {
             database,
+            blobs,
+            thumbnails,
+            hub: events,
             kinds,
             checked,
         })
@@ -88,6 +104,14 @@ impl Drop for Jobs {
 }
 
 impl Runner {
+    /// The same runner whose jobs publish to `events`.
+    pub fn with_events(self, events: Events) -> Runner {
+        Runner {
+            hub: events,
+            ..self
+        }
+    }
+
     /// Starts working jobs, on the current tokio runtime.
     pub fn start(self) -> Jobs {
         let (events, _) = broadcast::channel(EVENTS);
@@ -95,6 +119,9 @@ impl Runner {
         let scheduler = Scheduler {
             inserts: self.database.inserts("jobs"),
             database: self.database,
+            blobs: self.blobs,
+            thumbnails: self.thumbnails,
+            hub: self.hub,
             kinds: self.kinds,
             checked: self.checked,
             events: events.clone(),
@@ -113,6 +140,9 @@ impl Runner {
 
 struct Scheduler {
     database: Database,
+    blobs: BlobStore,
+    thumbnails: Thumbnails,
+    hub: Events,
     kinds: Arc<Kinds>,
     checked: JobId,
     events: broadcast::Sender<Event>,
@@ -208,6 +238,9 @@ impl Scheduler {
             kind: kind.name,
             attempt: claimed.attempt,
             database: self.database.clone(),
+            blobs: self.blobs.clone(),
+            thumbnails: self.thumbnails.clone(),
+            hub: self.hub.clone(),
             events: self.events.clone(),
             stop: self.stop.clone(),
         };

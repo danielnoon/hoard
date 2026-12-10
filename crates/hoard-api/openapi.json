@@ -979,6 +979,65 @@
         ]
       }
     },
+    "/api/items": {
+      "post": {
+        "tags": [
+          "items"
+        ],
+        "summary": "Commits finished uploads of the caller's, with tags and collections.",
+        "description": "One upload whose bytes already back a page of an item is applied to that item: the\ntags and collections are added to it, and an item in the Trash is restored (`existing`,\n`restored`; 200). When only an item the caller does not see holds the bytes, nothing is\napplied and no item is named (`hidden`; 200). Otherwise one item is made in the Inbox\nwhose pages are the uploads in the order given (`added`; 201). Where several items hold\nthe bytes, one that is not in the Trash is chosen before one that is, then the oldest.\nAn item's kind comes from the upload's `filetype` metadata, else its `filename`'s\nextension, else it is `other`; the file's own bytes correct it later. Every upload named\nis consumed, whatever the outcome; a request refused leaves them all. Two uploads of the\nsame bytes committed at the same time make one item.\n\nA name no tag has makes a tag at the root, which needs `create_tags_and_collections`\nas well; a collection must exist and be regular. An upload that is not the caller's or\ndoes not exist is `not_found`, an expired one `upload_expired`, one that has not\nreceived all its bytes `upload_incomplete`. A change to an item is told to every event\nstream that may see it.",
+        "operationId": "commit_uploads",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The file was held already: `existing`, `restored` or `hidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Committed"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "A new item was made",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Committed"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed; `upload_expired`, `upload_incomplete`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "edit_items"
+            ]
+          }
+        ]
+      }
+    },
     "/api/items/{id}": {
       "get": {
         "tags": [
@@ -3248,6 +3307,77 @@
           }
         }
       },
+      "CommitOutcome": {
+        "type": "string",
+        "description": "What a commit did.",
+        "enum": [
+          "added",
+          "existing",
+          "restored",
+          "hidden"
+        ]
+      },
+      "CommitRequest": {
+        "type": "object",
+        "description": "What `POST /api/items` commits: finished uploads of the caller's, which become one\nitem in the Inbox, or are applied to the item that already holds the file.",
+        "required": [
+          "uploads"
+        ],
+        "properties": {
+          "collections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CollectionId"
+            },
+            "description": "Regular collections to put the item in, at the end of each."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagChoice"
+            },
+            "description": "Tags to put on the item, by ID or by name or alias, ignoring case. A name no tag\nhas makes a tag at the root, which also needs `create_tags_and_collections`."
+          },
+          "time_zone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The IANA name of the zone the client is in, such as `Europe/Berlin`. A photo's\ndate that carries no zone is read in it, as of the date itself. Without it, such a\ndate is read as UTC. A name the server does not know is `invalid_request`."
+          },
+          "uploads": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The uploads' IDs, at least one, none twice. Several are the pages of one new item,\nin the order given; one whose bytes already back a page of an item is applied to\nthat item instead."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Committed": {
+        "type": "object",
+        "description": "The answer to a commit.",
+        "required": [
+          "outcome"
+        ],
+        "properties": {
+          "item": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ItemId",
+                "description": "The item made or found; none for `hidden`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/CommitOutcome"
+          }
+        }
+      },
       "Device": {
         "type": "object",
         "description": "One client installation, belonging to a user.",
@@ -3335,6 +3465,7 @@
           "upload_expired",
           "in_use",
           "upload_too_large",
+          "upload_incomplete",
           "unsupported_media_type",
           "unsupported_version",
           "invalid_query"

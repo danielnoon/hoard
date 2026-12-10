@@ -373,7 +373,9 @@ Inbox is for.
   when the window is not in front, a desktop notification says it
   ([gnome/add-finished](mockups/gnome/add-finished.png)).
 - Show on a file that was already in the library opens that item by itself in the
-  viewer.
+  viewer. A file held by an item in the Trash brings that item back; one held by an
+  item the user cannot see has no Show
+  ([data-model.md](data-model.md#duplicates)).
 - Uploads continue when the window is closed, where the app stays in the background
   ([gnome.md](gnome.md#the-bundled-servers-lifetime)). Where closing quits the app, it
   asks first ([gnome/add-close](mockups/gnome/add-close.png)). Nothing unfinished is
@@ -730,6 +732,4 @@ found beyond these is in [gnome-screens.md](gnome-screens.md#findings-this-rests
 
 ## Open
 
-- What Show does when the file already held is in the Trash or is a sensitive item the
-  user cannot see: `ingest-commit` ([data-model.md](data-model.md#duplicates)).
 - Everything in the table of areas marked M3 or M4: those milestones' design slices.

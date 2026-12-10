@@ -2,11 +2,12 @@
 
 use hoard_api::{
     CodeContents, CodeMade, CodeRequest, CodeState, Collection, CollectionChange, CollectionId,
-    CollectionItemsChange, CollectionItemsQuery, CollectionRange, CollectionsQuery, Device,
-    DeviceChange, Field, FieldChange, FieldId, GridQuery, GridRange, InviteRequest, Item,
-    ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, Me, NewCollection, NewField, NewTag,
-    PairedDevice, SearchQuery, ServerInfo, Sharing, SharingChange, Tag, TagChange, TagId, TagRange,
-    TagRef, TagSuggestion, TagSuggestionsQuery, TagsQuery, UseCode, User, UserChange,
+    CollectionItemsChange, CollectionItemsQuery, CollectionRange, CollectionsQuery, CommitRequest,
+    Committed, Device, DeviceChange, Field, FieldChange, FieldId, GridQuery, GridRange,
+    InviteRequest, Item, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, Me,
+    NewCollection, NewField, NewTag, PairedDevice, SearchQuery, ServerInfo, Sharing, SharingChange,
+    Tag, TagChange, TagId, TagRange, TagRef, TagSuggestion, TagSuggestionsQuery, TagsQuery,
+    UseCode, User, UserChange,
 };
 use serde::Serialize;
 
@@ -52,6 +53,7 @@ pub const OPERATIONS: &[&str] = &[
     "delete_tag",
     "list_tag_items",
     "change_item_tags",
+    "commit_uploads",
     "list_collections",
     "make_collection",
     "get_collection",
@@ -279,6 +281,12 @@ impl ApiClient {
     ) -> Result<Vec<TagRef>, ClientError> {
         self.call(Patch, &format!("/api/items/{id}/tags"), json_body(&change)?)
             .await
+    }
+
+    /// `commit_uploads`: makes an item of finished uploads, or applies them to the item that
+    /// holds the file already; answers which, and the item.
+    pub async fn commit(&self, request: CommitRequest) -> Result<Committed, ClientError> {
+        self.call(Post, "/api/items", json_body(&request)?).await
     }
 
     /// `list_collections`: a range of the top-level collections, or of one's children.

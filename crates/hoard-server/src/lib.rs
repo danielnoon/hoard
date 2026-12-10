@@ -9,6 +9,7 @@ pub mod collections;
 pub mod db;
 pub mod events;
 pub mod fields;
+pub mod ingest;
 pub mod invite;
 pub mod items;
 pub mod jobs;
@@ -16,8 +17,10 @@ pub mod library;
 pub mod local_endpoint;
 pub mod names;
 pub mod network;
+pub mod probe;
 pub mod search;
 pub mod tags;
+pub mod thumbnails;
 pub mod uploads;
 
 #[cfg(test)]
@@ -38,6 +41,7 @@ use jobs::{Jobs, Runner};
 use library::{Identity, Library, LibraryError};
 use local_endpoint::{EndpointError, LocalListener};
 use network::Sharing;
+use thumbnails::Thumbnails;
 use uploads::Uploads;
 
 /// What `hoard-server serve` is told.
@@ -69,6 +73,7 @@ pub struct Server {
     sharing: Sharing,
     listener: LocalListener,
     blobs: BlobStore,
+    thumbnails: Thumbnails,
     events: Events,
     uploads: Uploads,
     jobs: Runner,
@@ -99,15 +104,27 @@ impl Server {
             .read(library::identity)
             .await
             .map_err(in_database)?;
-        let jobs = Jobs::recover(database.clone(), jobs::kinds())
-            .await
-            .map_err(in_database)?;
         // After the lock, which is what makes clearing the store's half-written files safe.
         let root = library.root().to_owned();
         let blobs = tokio::task::spawn_blocking(move || BlobStore::open(&root))
             .await
             .expect("opening the blob store does not panic")
             .map_err(StartError::Blobs)?;
+        let root = library.root().to_owned();
+        let thumbnails = tokio::task::spawn_blocking(move || Thumbnails::open(&root))
+            .await
+            .expect("opening the thumbnails does not panic")
+            .map_err(StartError::Derivatives)?;
+        let events = Events::new();
+        let jobs = Jobs::recover(
+            database.clone(),
+            jobs::kinds(),
+            blobs.clone(),
+            thumbnails.clone(),
+            events.clone(),
+        )
+        .await
+        .map_err(in_database)?;
         let uploads = Uploads::open(library.root()).map_err(StartError::Uploads)?;
         if let Err(error) = uploads.sweep(&database, accounts::now()).await {
             tracing::warn!("could not sweep the expired uploads: {error}");
@@ -125,7 +142,8 @@ impl Server {
             sharing,
             listener,
             blobs,
-            events: Events::new(),
+            thumbnails,
+            events,
             uploads,
             jobs,
             database,
@@ -150,7 +168,11 @@ impl Server {
 
     /// Replaces the server's event hub; for tests that want another keep-alive.
     pub fn with_events(self, events: Events) -> Server {
-        Server { events, ..self }
+        Server {
+            jobs: self.jobs.with_events(events.clone()),
+            events,
+            ..self
+        }
     }
 
     /// Whether the network listener is open, and where it can be reached.
@@ -164,6 +186,7 @@ impl Server {
         AppState {
             database: self.database.clone(),
             blobs: self.blobs.clone(),
+            thumbnails: self.thumbnails.clone(),
             events: self.events.clone(),
             uploads: self.uploads.clone(),
             sharing: self.sharing.clone(),
@@ -189,6 +212,7 @@ impl Server {
             sharing,
             listener,
             blobs,
+            thumbnails,
             events,
             uploads,
             jobs,
@@ -202,6 +226,7 @@ impl Server {
         let router = api::router(AppState {
             database: database.clone(),
             blobs,
+            thumbnails,
             events: events.clone(),
             uploads: uploads.clone(),
             sharing: sharing.clone(),
@@ -311,6 +336,7 @@ pub enum StartError {
     Library(LibraryError),
     Database(OpenError),
     Blobs(blobs::OpenError),
+    Derivatives(io::Error),
     Uploads(io::Error),
     Endpoint(EndpointError),
     Network(network::OpenError),
@@ -322,6 +348,9 @@ impl fmt::Display for StartError {
             StartError::Library(error) => error.fmt(f),
             StartError::Database(error) => error.fmt(f),
             StartError::Blobs(error) => error.fmt(f),
+            StartError::Derivatives(error) => {
+                write!(f, "could not open the derivatives directory: {error}")
+            }
             StartError::Uploads(error) => {
                 write!(f, "could not open the uploads directory: {error}")
             }
@@ -337,6 +366,7 @@ impl std::error::Error for StartError {
             StartError::Library(error) => error.source(),
             StartError::Database(error) => error.source(),
             StartError::Blobs(error) => error.source(),
+            StartError::Derivatives(error) => Some(error),
             StartError::Uploads(error) => Some(error),
             StartError::Endpoint(error) => error.source(),
             StartError::Network(error) => error.source(),

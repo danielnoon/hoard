@@ -223,6 +223,7 @@ epoch ([server.md](server.md#http-api)).
 | `HEAD /api/uploads/{id}` | `edit_items` | The upload's `Upload-Offset`, `Upload-Length`, `Upload-Metadata`, `Upload-Expires`. Another user's is `not_found`; `upload_expired` |
 | `PATCH /api/uploads/{id}` | `edit_items` | Appends the body at `Upload-Offset`; 204. `offset_mismatch`, `unsupported_media_type`, `upload_expired` |
 | `DELETE /api/uploads/{id}` | `edit_items` | tus termination: removes the upload and its bytes; 204 |
+| `POST /api/items` | `edit_items` | Commits finished uploads of the caller's, with tags and collections, into an item in the Inbox (201 `added`), or onto the item that holds the file already (200 `existing`, `restored`, or `hidden` naming none) ([server.md](server.md#the-commit)). A tag name no tag has needs `create_tags_and_collections` as well. `upload_expired`, `upload_incomplete` |
 
 `read` and `use` take no credential, since the new device has none; nor does `OPTIONS
 /api/uploads`. Every request under `/api/uploads` but OPTIONS carries `Tus-Resumable:

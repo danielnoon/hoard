@@ -39,6 +39,12 @@ platform, and leaves rendering and navigation to each toolkit.
   operation's type; any other status is `ClientError::Refused` with the body's
   `ErrorCode` and message, or `unknown` and no message, the status kept, when the body
   is not an `ApiError`; for `invalid_query` it also carries the body's `mistakes`.
+  `commit` (`POST /api/items`) takes a `CommitRequest` and answers what the server did
+  with the uploads ([server.md](server.md#the-commit)); `hoard-dev commit <upload-id>...
+  [--tag <name or id>]... [--collection <id>]... [--time-zone <name>]` prints it; the
+  request's optional `time_zone` is the client's IANA zone, in which the server reads a
+  photo's zoneless date. The upload itself waits for
+  `core-uploads`, so a developer makes the upload with another client first.
   The calls of the organising endpoints (tags, collections, fields, an item's tags and
   fields, search) follow the same pattern: a tag's items and a collection's items are
   `tag_items` and `collection_items`, not places of `grid`, since a collection's items

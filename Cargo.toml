@@ -26,3 +26,10 @@ uuid = { version = "1.29.3", default-features = false, features = ["std", "serde
 # No `strip` in the release profile: the binding generator reads UniFFI's metadata from
 # the built library's symbols and finds none in a stripped one. The Android build strips
 # the copy it packages.
+
+# The AVIF encoder is far too slow unoptimised; tests encode thumbnails.
+[profile.dev.package.rav1e]
+opt-level = 3
+
+[profile.dev.package.ravif]
+opt-level = 3

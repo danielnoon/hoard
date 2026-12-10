@@ -140,13 +140,14 @@ each in its own session; how many run at once is the owner's call.
   blob store with the database.
 - [x] `tus-uploads` (medium; after `auth-principals`): the server side of the tus
   protocol, to the specification, with partial uploads kept in the library directory.
-- [ ] `ingest-commit` (medium; after `tus-uploads`, `item-model`, `jobs`, `tags`,
+- [x] `ingest-commit` (medium; after `tus-uploads`, `item-model`, `jobs`, `tags`,
   `collections`): a finished upload is committed with its instructions (tags,
   collections, several uploads as one item) into an item in the Inbox: hashed,
-  duplicates resolved, ingest jobs enqueued.
-- [ ] `probe-and-metadata` (medium; after `ingest-commit`): jobs probe a file with
+  duplicates resolved, and the place where ingest jobs are enqueued, which
+  `probe-and-metadata` and `derivatives` fill with their kinds.
+- [x] `probe-and-metadata` (medium; after `ingest-commit`): jobs probe a file with
   `ffprobe` and map its embedded metadata onto built-in fields.
-- [ ] `derivatives` (medium; after `ingest-commit`): a job makes the AVIF thumbnails at
+- [x] `derivatives` (medium; after `ingest-commit`): a job makes the AVIF thumbnails at
   256 and 512 px, from a poster frame for video, and the format of short video previews
   is settled. Takes issue #10.
 - [x] `query-parser` (large): `hoard-query` turns any input, half-typed included, into a

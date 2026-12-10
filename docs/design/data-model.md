@@ -48,9 +48,19 @@ already back a page or version of an existing item, no new item is made: the tag
 collections chosen for the upload are added to the existing item, and the uploader is
 shown that item.
 
-**Open:** what happens when the match is an item in the Trash (offer restore?), whether
-a match on an attachment counts, and what the uploader is shown when the match is a
-sensitive item they cannot see.
+Owner's choices, 2026-12-09, with `ingest-commit`
+([decision 0044](../decisions/0044-a-file-held-by-a-hidden-item-is-reported-held.md)):
+
+- **Only a page's version counts.** Bytes that back only an attachment (a cover,
+  subtitles) are no match: the file becomes an item of its own.
+- **A match in the Trash is restored.** Adding the file again says the user wants it:
+  the item comes back from the Trash as it was, the add's tags and collections are
+  applied to it, and the uploader is told it was restored.
+- **A match the uploader cannot see** (a sensitive item, for someone who does not see
+  them) is reported as held, naming no item, and nothing is applied to it. It tells the
+  uploader that a hidden item holds the file, and nothing more.
+- A match is looked for only when one file is added as one item. Several files added as
+  the pages of one item always make a new item.
 
 ## Tags
 
@@ -148,6 +158,13 @@ height, duration, page count. Media type, width, height and duration belong to e
 version, and an item's are those of the default version of its first page; size is
 the blob's; page count is counted. Every field a person or the file supplies may be
 empty, and none is needed to add an item: not every library looks the same.
+
+The `probe` job fills what a file supplies (`probe-and-metadata`, 2026-12-09): each
+version's kind, media type, width, height and duration, and the item's content date,
+title and artist from the embedded metadata of its first page's default version. It
+fills a field only while it is empty, so a value set by hand is never overwritten, and it
+leaves the changed date and changed by alone: reading a file is not an edit. Description,
+source URL and rating are never filled from a file.
 
 **Keys of the built-in fields** (owner's choice, 2026-12-09,
 [decision 0041](../decisions/0041-a-custom-date-is-a-moment.md)): `title`, `description`,

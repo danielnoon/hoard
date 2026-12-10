@@ -13,7 +13,9 @@ use tokio::sync::{Semaphore, broadcast, mpsc};
 
 use super::*;
 use crate::db::{self, Database};
+use crate::events::Events;
 use crate::scratch::Scratch;
+use crate::thumbnails::Thumbnails;
 
 /// What one attempt of a scripted job does.
 #[derive(Clone, Debug)]
@@ -200,8 +202,19 @@ fn open(scratch: &Scratch) -> Database {
     Database::open(&scratch.path().join(db::FILE)).unwrap()
 }
 
-async fn start(database: &Database) -> Jobs {
-    Jobs::recover(database.clone(), kinds())
+/// What jobs are given besides the database: a blob store in the scratch directory and a
+/// hub nobody listens to.
+fn services(scratch: &Scratch) -> (crate::blobs::BlobStore, Thumbnails, Events) {
+    (
+        crate::blobs::BlobStore::open(scratch.path()).unwrap(),
+        Thumbnails::open(scratch.path()).unwrap(),
+        Events::new(),
+    )
+}
+
+async fn start(scratch: &Scratch, database: &Database) -> Jobs {
+    let (blobs, thumbnails, events) = services(scratch);
+    Jobs::recover(database.clone(), kinds(), blobs, thumbnails, events)
         .await
         .unwrap()
         .start()
@@ -288,7 +301,7 @@ fn failed(happened: &Happened) -> bool {
 async fn a_job_enqueued_in_a_write_that_commits_runs_and_its_row_goes() {
     let scratch = Scratch::new();
     let database = open(&scratch);
-    let jobs = start(&database).await;
+    let jobs = start(&scratch, &database).await;
     let mut events = jobs.subscribe();
     let mut script = Scripted::new([Step::Succeed]);
     let id = enqueue(&database, script.job::<Plain>("a")).await;
@@ -302,7 +315,7 @@ async fn a_job_enqueued_in_a_write_that_commits_runs_and_its_row_goes() {
 async fn a_job_enqueued_in_a_write_that_rolls_back_never_runs() {
     let scratch = Scratch::new();
     let database = open(&scratch);
-    let _jobs = start(&database).await;
+    let _jobs = start(&scratch, &database).await;
     let mut script = Scripted::new([]);
     let job: Plain = script.job("rolled back");
     database
@@ -320,7 +333,7 @@ async fn a_job_enqueued_in_a_write_that_rolls_back_never_runs() {
 async fn a_subscriber_sees_a_job_start_progress_and_succeed_in_order() {
     let scratch = Scratch::new();
     let database = open(&scratch);
-    let jobs = start(&database).await;
+    let jobs = start(&scratch, &database).await;
     let mut events = jobs.subscribe();
     let script = Scripted::new([Step::Progress(vec![(1, 3), (2, 3), (3, 3)])]);
     let id = enqueue(&database, script.job::<Plain>("progress")).await;
@@ -345,7 +358,7 @@ async fn a_subscriber_sees_a_job_start_progress_and_succeed_in_order() {
 async fn a_retryable_failure_is_retried_after_doubling_delays() {
     let scratch = Scratch::new();
     let database = open(&scratch);
-    let jobs = start(&database).await;
+    let jobs = start(&scratch, &database).await;
     let mut events = jobs.subscribe();
     let mut script = Scripted::new([
         Step::Retry("busy"),
@@ -386,7 +399,7 @@ async fn a_retryable_failure_is_retried_after_doubling_delays() {
 async fn a_job_whose_attempts_are_used_is_failed_with_its_last_error() {
     let scratch = Scratch::new();
     let database = open(&scratch);
-    let jobs = start(&database).await;
+    let jobs = start(&scratch, &database).await;
     let mut events = jobs.subscribe();
     let mut script = Scripted::new([Step::Retry("one"), Step::Retry("two"), Step::Retry("three")]);
     let id = enqueue(&database, script.job::<Plain>("hopeless")).await;
@@ -418,7 +431,7 @@ async fn a_job_whose_attempts_are_used_is_failed_with_its_last_error() {
 async fn a_permanent_failure_is_not_retried() {
     let scratch = Scratch::new();
     let database = open(&scratch);
-    let jobs = start(&database).await;
+    let jobs = start(&scratch, &database).await;
     let mut events = jobs.subscribe();
     let mut script = Scripted::new([Step::Permanent("not an image")]);
     let id = enqueue(&database, script.job::<Plain>("broken")).await;
@@ -434,7 +447,7 @@ async fn a_permanent_failure_is_not_retried() {
 async fn a_panic_is_a_retryable_failure_and_the_runner_carries_on() {
     let scratch = Scratch::new();
     let database = open(&scratch);
-    let jobs = start(&database).await;
+    let jobs = start(&scratch, &database).await;
     let mut events = jobs.subscribe();
     let mut script = Scripted::new([Step::Panic("a bug in a job"), Step::Succeed]);
     let id = enqueue(&database, script.job::<Plain>("buggy")).await;
@@ -456,7 +469,7 @@ async fn a_panic_is_a_retryable_failure_and_the_runner_carries_on() {
 async fn no_more_jobs_of_a_kind_run_at_once_than_its_limit() {
     let scratch = Scratch::new();
     let database = open(&scratch);
-    let _jobs = start(&database).await;
+    let _jobs = start(&scratch, &database).await;
     let mut wide = Scripted::new(vec![Step::Gate; 5]);
     let mut narrow = Scripted::new(vec![Step::Gate; 2]);
     for _ in 0..5 {
@@ -485,7 +498,7 @@ async fn no_more_jobs_of_a_kind_run_at_once_than_its_limit() {
 async fn a_job_cut_off_by_a_crash_runs_again_and_the_attempt_counts() {
     let scratch = Scratch::new();
     let database = open(&scratch);
-    let jobs = start(&database).await;
+    let jobs = start(&scratch, &database).await;
     let mut script = Scripted::new([Step::Hang, Step::Succeed]);
     let id = enqueue(&database, script.job::<Plain>("cut off")).await;
     assert_eq!(script.next_run().await.attempt, 1);
@@ -499,7 +512,7 @@ async fn a_job_cut_off_by_a_crash_runs_again_and_the_attempt_counts() {
         ),
         ("running", 1)
     );
-    let jobs = start(&database).await;
+    let jobs = start(&scratch, &database).await;
     let mut events = jobs.subscribe();
     let run = script.next_run().await;
     assert_eq!((run.id, run.attempt), (id, 2));
@@ -514,11 +527,11 @@ async fn a_job_cut_off_by_as_many_crashes_as_its_attempts_is_failed() {
     let mut script = Scripted::new([Step::Hang, Step::Hang]);
     let id = enqueue(&database, script.job::<Twice>("crashes the server")).await;
     for attempt in 1..=2 {
-        let jobs = start(&database).await;
+        let jobs = start(&scratch, &database).await;
         assert_eq!(script.next_run().await.attempt, attempt);
         drop(jobs);
     }
-    let _jobs = start(&database).await;
+    let _jobs = start(&scratch, &database).await;
     script.no_run_within(Duration::from_millis(300)).await;
     let rows = rows(&database).await;
     assert_eq!((rows[0].id, rows[0].state.as_str()), (id, "failed"));
@@ -538,7 +551,7 @@ async fn a_job_cut_off_by_as_many_crashes_as_its_attempts_is_failed() {
 async fn a_job_that_finishes_within_the_stop_deadline_completes() {
     let scratch = Scratch::new();
     let database = open(&scratch);
-    let jobs = start(&database).await;
+    let jobs = start(&scratch, &database).await;
     let mut events = jobs.subscribe();
     let mut script = Scripted::new([Step::Gate]);
     let id = enqueue(&database, script.job::<Plain>("nearly done")).await;
@@ -556,7 +569,7 @@ async fn a_job_that_finishes_within_the_stop_deadline_completes() {
 async fn a_job_still_running_at_the_stop_deadline_is_requeued_with_its_attempt_refunded() {
     let scratch = Scratch::new();
     let database = open(&scratch);
-    let jobs = start(&database).await;
+    let jobs = start(&scratch, &database).await;
     let mut events = jobs.subscribe();
     let mut script = Scripted::new([Step::Hang, Step::Succeed]);
     let id = enqueue(&database, script.job::<Plain>("long")).await;
@@ -576,7 +589,7 @@ async fn a_job_still_running_at_the_stop_deadline_is_requeued_with_its_attempt_r
         ),
         ("queued", 0)
     );
-    let _jobs = start(&database).await;
+    let _jobs = start(&scratch, &database).await;
     assert_eq!(script.next_run().await.attempt, 1);
 }
 
@@ -584,7 +597,7 @@ async fn a_job_still_running_at_the_stop_deadline_is_requeued_with_its_attempt_r
 async fn a_job_that_gives_up_when_asked_to_stop_is_requeued_at_once() {
     let scratch = Scratch::new();
     let database = open(&scratch);
-    let jobs = start(&database).await;
+    let jobs = start(&scratch, &database).await;
     let mut script = Scripted::new([Step::StopWhenAsked]);
     enqueue(&database, script.job::<Plain>("polite")).await;
     script.next_run().await;
@@ -606,7 +619,7 @@ async fn a_job_of_a_kind_no_one_registered_is_failed() {
     let script = Scripted::new([]);
     // One queued before the start, one after.
     let before = enqueue(&database, script.job::<Unregistered>("before")).await;
-    let jobs = start(&database).await;
+    let jobs = start(&scratch, &database).await;
     let mut events = jobs.subscribe();
     let after = enqueue(&database, script.job::<Unregistered>("after")).await;
     // A job of a known kind enqueued after it is worked, so the unknown one was seen.
@@ -628,10 +641,17 @@ async fn a_job_of_a_kind_no_one_registered_is_failed() {
 async fn a_job_of_a_kind_no_one_registered_is_failed_while_every_kind_is_busy() {
     let scratch = Scratch::new();
     let database = open(&scratch);
-    let _jobs = Jobs::recover(database.clone(), Kinds::new().add::<Plain>())
-        .await
-        .unwrap()
-        .start();
+    let (blobs, thumbnails, events) = services(&scratch);
+    let _jobs = Jobs::recover(
+        database.clone(),
+        Kinds::new().add::<Plain>(),
+        blobs,
+        thumbnails,
+        events,
+    )
+    .await
+    .unwrap()
+    .start();
     let mut busy = Scripted::new([Step::Hang]);
     enqueue(&database, busy.job::<Plain>("busy")).await;
     busy.next_run().await;
@@ -653,7 +673,7 @@ async fn a_job_of_a_kind_no_one_registered_is_failed_while_every_kind_is_busy() 
 async fn a_job_that_says_it_stopped_when_nothing_is_stopping_is_retried() {
     let scratch = Scratch::new();
     let database = open(&scratch);
-    let jobs = start(&database).await;
+    let jobs = start(&scratch, &database).await;
     let mut events = jobs.subscribe();
     let mut script = Scripted::new([Step::StoppedAnyway, Step::Succeed]);
     let id = enqueue(&database, script.job::<Plain>("confused")).await;

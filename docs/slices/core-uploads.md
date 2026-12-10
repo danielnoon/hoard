@@ -16,32 +16,32 @@ uploads and commits files with it, every tus operation having its call in the co
 
 ## Acceptance checks
 
-- [ ] `api::NOT_HERE` is empty and `tests/operations_cover_the_api.rs` passes: the five
+- [x] `api::NOT_HERE` is empty and `tests/operations_cover_the_api.rs` passes: the five
   tus operations (`upload_options`, `create_upload`, `upload_state`, `upload_bytes`,
   `terminate_upload`) are in `api::OPERATIONS`, each an `ApiClient` method.
-- [ ] `HttpMethod::Options` exists; the contract case `every_method_arrives` sends it and
+- [x] `HttpMethod::Options` exists; the contract case `every_method_arrives` sends it and
   passes against `MemoryHttpClient` and `ReqwestHttpClient` (`cargo xtask check`), and
   against the OkHttp client in the Android host-JVM tests the check runs.
-- [ ] Against a real server (`tests/uploads.rs`), a file several chunks long is uploaded
+- [x] Against a real server (`tests/uploads.rs`), a file several chunks long is uploaded
   with every PATCH body at most the chunk size, and the bytes in the server's upload
   file equal the source's.
-- [ ] The same, with a fault injected on a PATCH in each of four ways (lost before
+- [x] The same, with a fault injected on a PATCH in each of four ways (lost before
   sending, half the body delivered then lost, all delivered then a time limit, a 503
   answered), completes with equal bytes, and the request after the fault is a HEAD.
-- [ ] Five faults in a row end the send with `UploadError::GaveUp` after exactly five
+- [x] Five faults in a row end the send with `UploadError::GaveUp` after exactly five
   tries; a second `send` of the same upload completes, its first PATCH carrying an
   `Upload-Offset` above 0.
-- [ ] Faults that alternate with accepted chunks, more than five in all, do not give up.
-- [ ] A terminated upload's `send` ends with `UploadError::Gone`; a length larger than
+- [x] Faults that alternate with accepted chunks, more than five in all, do not give up.
+- [x] A terminated upload's `send` ends with `UploadError::Gone`; a length larger than
   the disk's free space ends `create` with `UploadError::Ended` (413
   `upload_too_large`) after one request; a source shorter than its stated length ends
   with `UploadError::Source`.
-- [ ] A file named `café 1.jpg`, uploaded and committed, gives an item whose file name
+- [x] A file named `café 1.jpg`, uploaded and committed, gives an item whose file name
   is `café 1.jpg` and whose kind is image (the metadata's base64 round-trips).
-- [ ] `hoard-dev upload-options`, `upload`, `upload-state`, `upload-cancel` and `add`
+- [x] `hoard-dev upload-options`, `upload`, `upload-state`, `upload-cancel` and `add`
   parse as specified (unit tests in `main.rs`, as `commit_takes_uploads_tags_and_collections`).
-- [ ] `docs/design/core.md` describes the tus calls and the uploader as built.
-- [ ] `cargo xtask check` passes.
+- [x] `docs/design/core.md` describes the tus calls and the uploader as built.
+- [x] `cargo xtask check` passes.
 
 ## Out of scope
 
@@ -247,6 +247,24 @@ developer client command per call in `crates/hoard-dev/src/main.rs`.
 
 Approved by the owner, 2026-12-09. Built: all six steps; `cargo xtask check` passes.
 
+finish-slice (orchestrator, 2026-12-09):
+- Step 1, acceptance checks: all ticked. Shown by the orchestrator's own `cargo xtask
+  check` run: `tests/uploads.rs` 9 passed, `operations_cover_the_api` 2 passed,
+  `every_method_arrives` passed for memory and reqwest, the hoard-dev parse tests passed.
+  The Kotlin case was UP-TO-DATE in that run; its report
+  (`android/app/build/test-results/testHttpTestingUnitTest/`) shows
+  `passes[every_method_arrives]` at 19:57, after OPTIONS landed in dc21b15 (19:53).
+- Step 2, check: passed (exit 0).
+- Step 3, scope: every changed file is named by the plan. The implementer's departures
+  are accepted: `Gone` decided by status (a HEAD's error has no body); `create`
+  retries a 5xx and ends on 404/410; progress after the first HEAD and each accepted
+  PATCH; an accepted PATCH whose offset does not advance, or passes the length, is
+  `Ended(Protocol)`.
+- Step 4, documents: core.md compared with the code and matches.
+- For "Not verified": `hoard-dev` was not run by hand; 4 MiB chunks on a slow link
+  were not exercised (the tests use 64 KiB).
+- Step 5, review: running (Opus).
+
 ## Next step
 
-The orchestrator checks and reviews the diff, then closes the slice.
+Sort the review's findings (step 5), then close out (step 6).

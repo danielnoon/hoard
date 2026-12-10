@@ -225,6 +225,10 @@ client `dev.beaw.hoard.http`).
 
 Approved by the owner, 2026-12-10.
 
+The orchestrator is setting up the emulator in parallel. If `adb devices` lists no
+emulator when the rest passes, leave the two emulator checks to the orchestrator and
+say so in the report.
+
 ## Next step
 
 The implementer starts at A.1.

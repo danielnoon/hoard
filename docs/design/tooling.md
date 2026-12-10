@@ -83,7 +83,7 @@ as a run artifact. A local build on the host, with `org.flatpak.Builder`, is for
 debugging and uses the same manifest. It and the runtime runs below are the
 exceptions to building in the container: `org.flatpak.Builder`, the GNOME SDK and the
 app under test are installed as the owner's user Flatpaks, which leaves the host image
-untouched. The job is added by the first slice that packages the real app.
+untouched. The job is added by `gnome-flatpak`, the slice that packages the real app.
 
 Throwaway GTK code can be tried on the host without a manifest, with the runtime's own
 GTK and graphics driver. Build it inside the SDK, with cargo's home inside the shared
@@ -102,8 +102,9 @@ The runtime is named in full because it is installed both system-wide and per us
 
 **Open:** the GNOME app will be built in the Flatpak SDK, whose Rust extension (1.98.0
 seen on 2026-12-06) trails the pinned toolchain, and Dependabot moves the pin to each
-new stable release, so the gap widens with every one. The slice that packages the
-Flatpak decides how the two are kept compatible.
+new stable release, so the gap widens with every one. `gnome-flatpak` decides how the
+two are kept compatible, and how the check command and CI compile an app that needs
+GTK and libadwaita.
 
 ### Development sessions
 

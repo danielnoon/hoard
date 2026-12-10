@@ -41,13 +41,14 @@ is [decision 0023](../decisions/0023-mockups-are-html-rendered-to-png.md). A pla
 that draws no screen is not held by that gate
 ([decision 0019](../decisions/0019-adapters-without-a-screen-are-not-gated.md)). The
 design slices
-are on the [roadmap](../ROADMAP.md#m1-server-and-core). A slice that would write a
+are on the [roadmap](../ROADMAP.md#m1-server-and-core), and the slices that build each
+app to its design are [M2's](../ROADMAP.md#m2-basic-clients). A slice that would write a
 view-model or app code with no approved design behind it stops and says so.
 
 ## Open questions
 
-Resolve each in the slice named, by asking the owner. Slices of M1 are named as the
-[roadmap](../ROADMAP.md#m1-server-and-core) names them.
+Resolve each in the slice named, by asking the owner. Slices are named as the
+[roadmap](../ROADMAP.md) names them.
 
 | Question | Where it blocks |
 |---|---|
@@ -55,9 +56,11 @@ Resolve each in the slice named, by asking the owner. Slices of M1 are named as 
 | What the GNOME screens leave to be found with the real widgets, and the grid measurements of issue #18 | The M2 slice that builds each screen ([gnome-screens.md](gnome-screens.md#left-to-the-slices-that-build-it)) |
 | What merging two tags does, and whether it is built (issue #67) | The M3 tag manager's design slice ([data-model.md](data-model.md#tags)) |
 | Add-by-URL fetch limits (size, private addresses) | URL ingest, M3 ([server.md](server.md#ingest)) |
-| Keeping the Flatpak SDK's Rust compatible with the pinned toolchain; whether the CI image is pinned by digest | GNOME packaging, M2 ([tooling.md](tooling.md#flatpak), [dependencies.md](dependencies.md#tooling)) |
-| R8 keep rules for JNA and the generated bindings; a run on a 16 KB system; which ABIs ship; release signing; MagicDNS names | First Android release build, M2 ([android.md](android.md#open), issues #12 and #13) |
-| The rule for "is this address local", and the network cases the spike did not observe | Android pairing, M2 ([android.md](android.md#network), [not observed](android.md#observed-on-the-owners-phone), issue #14) |
-| Starting windowless at login through the Background portal, not yet observed | GNOME packaging, M2 ([gnome.md](gnome.md#background-permission), issue #8) |
+| Keeping the Flatpak SDK's Rust compatible with the pinned toolchain; how the check command and CI compile an app that needs GTK and libadwaita; whether the CI image is pinned by digest | `gnome-flatpak` ([tooling.md](tooling.md#flatpak), [dependencies.md](dependencies.md#tooling)) |
+| R8 keep rules for JNA and the generated bindings; a run on a 16 KB system; which ABIs ship; release signing | `android-release-build` ([android.md](android.md#open), issues #12 and #13) |
+| The rule for "is this address local", MagicDNS names, and the network cases the spike did not observe | `android-local-network` ([android.md](android.md#network), [not observed](android.md#observed-on-the-owners-phone), issue #14) |
+| Starting windowless at login through the Background portal, not yet observed | `gnome-background` ([gnome.md](gnome.md#background-permission), issue #8) |
 | Who owns a grid's selection; how a large selection is named for a bulk operation; how a selection follows a result that changes | Selection and bulk operations, M3 ([gnome.md](gnome.md#grid)) |
+| Where the bundled library's directory is | `gnome-bundled-server` ([gnome.md](gnome.md#the-bundled-servers-lifetime)) |
+| One text in two forms where the apps' capitals differ | `android-foundation` ([strings.md](strings.md#open)) |
 | Other languages: a file per locale, plural rules, how a translator works | Not scheduled ([strings.md](strings.md#open), issue #22) |

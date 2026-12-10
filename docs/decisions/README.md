@@ -88,3 +88,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0044](0044-a-file-held-by-a-hidden-item-is-reported-held.md) | A file held by an item the uploader cannot see is reported as held; a trashed match is restored | Accepted |
 | [0045](0045-a-zoneless-date-is-read-in-the-clients-zone.md) | A photo's date without a zone is read in the uploading client's zone | Accepted |
 | [0046](0046-ffmpeg-decodes-what-image-cannot-and-no-video-previews.md) | ffmpeg decodes what `image` cannot; v1 makes no video previews | Accepted |
+| [0047](0047-m2-is-cut-before-m1-finishes.md) | M2 is cut into slices before M1 finishes, and its free slices start at once | Accepted |

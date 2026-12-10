@@ -248,7 +248,7 @@ permission, and a refusal looks like a timeout ([android.md](android.md#network)
   in place of "Can’t reach Home library" or "No answer from the library", with its
   second button reading "Try again" outside pairing. A permission taken away in
   Android's settings is found this way.
-- What counts as a local address is the rule the pairing slice writes
+- What counts as a local address is the rule `android-local-network` writes
   ([android.md](android.md#network)); this file needs only its answer.
 
 ### When pairing does not work
@@ -893,7 +893,7 @@ Beyond [interaction.md](interaction.md#what-each-screen-needs-from-the-core):
 | `vm-libraries` | Nothing new for pairing: looking at a code gives its address, which the app compares with the paired libraries to say "already paired". What Settings needs beyond it is `vm-shell`'s row, since this slice is built |
 | The strings catalog | A form for Android where its capitals differ from the desktop's ([strings.md](strings.md#open)) |
 | The Android app | Tile size, whether the details are open and Repeat belong to the app and are kept in Android's own preferences, which need no library. A slice that wants one for it asks, as for any dependency |
-| The release slice | Google Play asks for a declaration for `ACCESS_LOCAL_NETWORK` from apps that target Android 17 |
+| `android-release-build` | Google Play asks for a declaration for `ACCESS_LOCAL_NETWORK` from apps that target Android 17 |
 
 ## Left to the slices that build it
 
@@ -947,8 +947,8 @@ sees. A slice that finds the design cannot be built as written stops and says so
   `SearchBarDefaults.InputField` was not run.
 - **Open in another app** needs a `FileProvider` for the cached file and a view intent
   that grants reading it; no app answering shows as `ActivityNotFoundException`.
-- **Folder tiles and items in one scroll,** which waits for the slice that adds
-  children to the API, as on the desktop.
+- **Folder tiles and items in one scroll,** which `android-places` finds, as
+  `gnome-places` does on the desktop.
 - **The scroll handle** follows the sample in Now in Android. Its feel on a grid of
   100,000 items, and how far its label lags behind a fast drag, are to be measured on
   the owner's phone.
@@ -1018,7 +1018,7 @@ source or the page says. What was observed on a phone is in
   timeout error". The reference excludes mobile data and VPNs from the local network.
   The pages read on this date list no address ranges and do not mention Tailscale,
   where [decision 0013](../decisions/0013-local-network-permission-when-needed.md)
-  records a list that included 100.64.0.0/10 two days earlier; the pairing slice's
+  records a list that included 100.64.0.0/10 two days earlier; `android-local-network`'s
   rule for a local address weighs both, and what the phone was seen to do.
 - After two refusals of a runtime permission Android no longer shows its prompt, as
   a general rule.

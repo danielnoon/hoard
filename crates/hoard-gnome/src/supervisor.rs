@@ -266,14 +266,15 @@ impl Supervisor {
             self.exited = true;
             return vec![Action::Exit];
         }
+        // A status that names a reason comes only from a server that never served: if
+        // the core was made, another server holding the library answered.
+        let reason = code.and_then(ServeFailure::from_code);
+        let answered = child == Child::Running { core_made: true };
         match child {
             Child::None | Child::Stopping => Vec::new(),
-            Child::Spawning | Child::Running { core_made: false } if !self.restarting => {
-                let failure = code
-                    .and_then(ServeFailure::from_code)
-                    .map_or(Failure::Other, Failure::Serve);
-                self.draw(LibraryState::CouldNotStart(failure))
-            }
+            _ if !self.restarting && (!answered || reason.is_some()) => self.draw(
+                LibraryState::CouldNotStart(reason.map_or(Failure::Other, Failure::Serve)),
+            ),
             Child::Spawning | Child::Running { .. } => {
                 self.in_a_row += 1;
                 if self.in_a_row > RESTARTS {
@@ -446,6 +447,20 @@ mod tests {
                 "{code:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_first_start_that_exits_with_a_reason_could_not_start_even_if_another_server_answered() {
+        // Another server holding the library answers on its socket before this one
+        // exits with the status that says so.
+        let (mut supervisor, _) = ready();
+        assert_eq!(
+            supervisor.handle(exited(Some(3), BRIEF)),
+            vec![Action::Draw(LibraryState::CouldNotStart(Failure::Serve(
+                ServeFailure::InUse
+            )))]
+        );
+        assert!(spawned(&supervisor.handle(Event::TryAgain)).is_some());
     }
 
     #[test]

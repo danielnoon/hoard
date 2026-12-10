@@ -95,7 +95,10 @@ quits (`gnome-background` builds the rest of the list above).
     a row is zero.
   - On a fresh start, a server that exits, or cannot be run, before it answers could
     not start; the reason is its exit status's ([server.md](server.md)), and anything
-    else is "Hoard's server could not start".
+    else is "Hoard's server could not start". An exit whose status names a reason is
+    could not start on a fresh start even if the core was made: only a server that never
+    served exits with one, so what answered on the socket was another server holding
+    the library (the app does not check whose the socket is).
   - A server that exits after it answered, or while it is being started again, is an
     exit in a row: it is started again while the count is at most 3, and the fourth
     is "The Library Stopped". A run of 60 seconds before the exit resets the count.

@@ -283,17 +283,28 @@ impl App {
         let app = self.clone();
         glib::spawn_future_local(async move {
             let server_version = server_version(&app.paths.server).await;
-            let mut details = vec![
-                strings::details_app_version(env!("CARGO_PKG_VERSION")),
-                strings::details_server_version(&server_version),
-            ];
-            details.extend(app.detail.borrow().clone());
-            details.extend(app.lines.borrow().iter().map(str::to_owned));
+            let details = details(
+                &server_version,
+                app.detail.borrow().as_deref(),
+                &app.lines.borrow(),
+            );
             if let Some(window) = &*app.window.borrow() {
-                window.copy(&details.join("\n"));
+                window.copy(&details);
             }
         });
     }
+}
+
+/// What Copy Details copies: the app's and the server's versions, why the last start
+/// failed if the app knows more than the server said, and the server's last lines.
+fn details(server_version: &str, detail: Option<&str>, lines: &Lines) -> String {
+    let mut details = vec![
+        strings::details_app_version(env!("CARGO_PKG_VERSION")),
+        strings::details_server_version(server_version),
+    ];
+    details.extend(detail.map(str::to_owned));
+    details.extend(lines.iter().map(str::to_owned));
+    details.join("\n")
 }
 
 /// On a plain thread: asks the server over `socket` every [`ASK_EVERY`] until it
@@ -358,5 +369,29 @@ async fn server_version(server: &Path) -> String {
         }
         Ok((None, _)) => String::new(),
         Err(error) => error.message().to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn details_hold_both_versions_and_the_servers_last_lines() {
+        let mut lines = Lines::default();
+        lines.push("listening".to_owned());
+        lines.push("stopped".to_owned());
+        let version = env!("CARGO_PKG_VERSION");
+        assert_eq!(
+            details("1.2.3", None, &lines),
+            format!("Hoard {version}\nhoard-server 1.2.3\nlistening\nstopped")
+        );
+        assert_eq!(
+            details("1.2.3", Some("could not make the core: no answer"), &lines),
+            format!(
+                "Hoard {version}\nhoard-server 1.2.3\ncould not make the core: no answer\n\
+                 listening\nstopped"
+            )
+        );
     }
 }

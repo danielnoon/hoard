@@ -200,12 +200,19 @@ Owner's choices, 2026-12-09:
 
 ## State
 
-Approved by the owner, 2026-12-09. Implementing. Steps 1 to 10 written, and
-`cargo test -p hoard-gnome` passes (supervisor, process and path tests). gnome.md and
-server.md describe the code. Not yet done: running the app under Broadway, and a full
-`cargo xtask check`.
+Approved by the owner, 2026-12-09. Built: steps 1 to 10. `cargo test -p hoard-gnome`
+passes. Seen under Broadway on 2026-12-10: the server starts on the library with
+`--local-only` and its lines reach the app's standard error; the core is made and the
+library's name logged; three kills bring it back and the fourth shows "The Library
+Stopped", whose Start Again brings it back; Copy Details shows its toast; a library held
+by a hand-started server shows "The Library Could Not Start" with the in-use reason, and
+Try Again starts it once that server is stopped; the close button, Ctrl+Q and
+`gapplication action dev.beaw.Hoard quit` stop the server ("stopped") and quit with
+status 0; SIGKILL of the app takes the server down cleanly. Found there and fixed: a
+server holding the library answered on the socket before the app's own server exited
+with status 3, so the supervisor took it for a restart; an exit whose status names a
+reason is now "could not start" on a fresh start even after the core was made.
 
 ## Next step
 
-Build `hoard-server` and `hoard-gnome`, run the app under Broadway against a scratch
-`XDG_DATA_HOME`, and check the GUI acceptance checks there; then `cargo xtask check`.
+`cargo xtask check` to pass, then report. The Flatpak checks are the owner's.

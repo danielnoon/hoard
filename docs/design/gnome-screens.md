@@ -148,10 +148,10 @@ the place and scroll position last open. Nothing is asked and nothing is set up.
 
 | State | The content shows |
 |---|---|
-| The server is starting | Nothing for the first second. After that an `AdwStatusPage` with an `AdwSpinner` and "Starting the Library…" (1). The sidebar and header are there from the start; add, search and view options are unavailable until the library answers |
+| The server is starting | Nothing for the first second. After that an `AdwStatusPage` with an `AdwSpinnerPaintable` as its paintable and "Starting the Library…" (1). The sidebar and header are there from the start; add, search and view options are unavailable until the library answers |
 | A new, empty library | `AdwStatusPage`, `image-symbolic`: "Add Your First Files", "Drop files or folders here, paste them, or choose them", a suggested pill button "Add Files…" (2) |
 | The server could not be started | `AdwStatusPage`, `dialog-warning-symbolic`: "The Library Could Not Start", the reason in a sentence, a suggested pill "Try Again" and "Copy Details" (3) |
-| The server stopped while the app ran | The app starts it again by itself, up to three times in a row. With a grid on screen, the grid stays under an `AdwBanner`: "The library stopped. Starting it again…" ([grid-states-more](mockups/gnome/grid-states-more.png) (2)). After the third failure the banner reads "The library stopped" with the button "Start Again"; with nothing on screen, the page "The Library Stopped", "Hoard's server closed unexpectedly", "Start Again" and "Copy Details" (4) |
+| The server stopped while the app ran | The app starts it again by itself, up to three times in a row. With a grid on screen, the grid stays under an `AdwBanner`: "The library stopped. Starting it again…" ([grid-states-more](mockups/gnome/grid-states-more.png) (2)). After the third failure the banner reads "The library stopped" with the button "Start Again"; with nothing on screen, the page (`AdwStatusPage`, `dialog-warning-symbolic`) "The Library Stopped", "Hoard's server closed unexpectedly", "Start Again" and "Copy Details" (4) |
 
 - Copy Details copies the versions of the app and the server and the server's last
   lines of output, and a toast says "Details copied to clipboard".

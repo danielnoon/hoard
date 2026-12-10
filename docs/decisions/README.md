@@ -85,3 +85,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0041](0041-a-custom-date-is-a-moment.md) | A custom date field holds a moment; built-in fields have their keys | Accepted |
 | [0042](0042-one-sort-form-beside-the-query.md) | One sort form, beside the query, replaces the grids' order names | Accepted |
 | [0043](0043-android-design-settles-three-points.md) | Android writes in sentence case, a video's sound plays on out of sight, and the player has a turn button | Accepted |
+| [0047](0047-m2-is-cut-before-m1-finishes.md) | M2 is cut into slices before M1 finishes, and its free slices start at once | Accepted |

@@ -272,7 +272,8 @@ tell the listener.
 
 The app makes no request yet. It holds `INTERNET` from OkHttp's Android artifact, whose
 manifest declares it, and declares neither the configuration below nor
-`ACCESS_LOCAL_NETWORK`; the first slice whose app makes a request adds them.
+`ACCESS_LOCAL_NETWORK`; `android-foundation` adds the configuration, and
+`android-local-network` the permission.
 
 The server may be reached over plain HTTP at whatever address its pairing code carries,
 so the app permits cleartext traffic for every host, through a network security config:
@@ -292,7 +293,7 @@ the local network until the user grants `ACCESS_LOCAL_NETWORK`. The app declares
 permission and shows the system prompt only when the server it pairs with is at a
 local address: a private or link-local address, or a name that resolves to one
 ([decision 0013](../decisions/0013-local-network-permission-when-needed.md)). The exact
-rule is written by the slice that builds pairing.
+rule is written by `android-local-network`.
 
 - A server reached at its Tailscale address needs no permission.
 - A blocked connection is not refused. It fails when the client's own connect timeout

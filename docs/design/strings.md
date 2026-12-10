@@ -101,8 +101,8 @@ file at run time.
   sentence case with none
   ([decision 0043](../decisions/0043-android-design-settles-three-points.md)). So a
   text both apps show ("Open in Another App…", "Open in another app") needs two forms
-  under one key, or a rule that derives one from the other. The first M2 slice that
-  writes such a text chooses, with the owner.
+  under one key, or a rule that derives one from the other. `android-foundation`, the
+  first slice to write Android's form of a text, chooses, with the owner.
 - **Other languages.** A file per locale beside the catalog holding only the texts, a
   locale chosen at start in the generated Rust, CLDR plural rules there (Android brings
   its own), and how a translator would work on it.

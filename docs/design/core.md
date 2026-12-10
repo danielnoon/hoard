@@ -85,8 +85,10 @@ platform, and leaves rendering and navigation to each toolkit.
   implement. The core keeps a library's token under `pairing::token_key(base URL)`.
   `MemorySecretStore` serves tests; the developer client keeps its tokens in a JSON
   file readable by the user only (mode 0600) in its own configuration directory
-  (owner's choice, 2026-12-09). The GNOME app's store and Android's come with the M2
-  slices that pair from each app.
+  (owner's choice, 2026-12-09). Android's store, over the Keystore, comes with
+  `android-foundation` (issue #73). The GNOME app of M2 shows only its bundled
+  library, which needs no token; its store comes in M3, with pairing with another
+  library (issue #72).
 - **A per-device store** for what is kept between uses and is not secret (the place
   last shown, the order chosen per place, recent searches, the list of paired
   libraries) is a directory the platform supplies

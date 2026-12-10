@@ -1,0 +1,440 @@
+//! What the grid view-model gives a platform: records and errors of its own, converted
+//! from `hoard-api` types (docs/design/core.md, "What lives in the core").
+
+use std::fmt;
+
+use hoard_api::{
+    BUILT_IN_KEYS, CollectionKind, ErrorCode, Field, FieldType, FieldValue, Kind, Sort,
+};
+
+use crate::api::{ApiClient, ClientError, ThumbnailSize};
+use crate::http::{HttpError, HttpRequest};
+use crate::runtime::TaskFailed;
+use crate::shell::{Place, ShellCollectionKind};
+
+/// How a grid is ordered.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum GridOrder {
+    /// By a field's value, built-in or custom, its key as the library spells it.
+    Field { key: String, descending: bool },
+    /// Shuffled: the same order for the same seed.
+    Random { seed: u32 },
+    /// A regular collection's own order.
+    Collection,
+    /// When an item was trashed: only in the Trash.
+    Trashed { descending: bool },
+}
+
+impl From<Sort> for GridOrder {
+    fn from(sort: Sort) -> Self {
+        match sort {
+            Sort::Field { key, descending } => GridOrder::Field { key, descending },
+            Sort::Random { seed } => GridOrder::Random { seed },
+            Sort::Collection => GridOrder::Collection,
+            Sort::Trashed { descending } => GridOrder::Trashed { descending },
+        }
+    }
+}
+
+impl From<GridOrder> for Sort {
+    fn from(order: GridOrder) -> Self {
+        match order {
+            GridOrder::Field { key, descending } => Sort::Field { key, descending },
+            GridOrder::Random { seed } => Sort::Random { seed },
+            GridOrder::Collection => Sort::Collection,
+            GridOrder::Trashed { descending } => Sort::Trashed { descending },
+        }
+    }
+}
+
+/// What a field's values are, for offering sorts and showing values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SortKind {
+    Text,
+    Number,
+    Date,
+    Url,
+    Choice,
+    YesNo,
+    User,
+    Kind,
+    Size,
+    Duration,
+    /// A type this build does not know.
+    Other,
+}
+
+/// A field a grid can be sorted by.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SortField {
+    /// As the library spells it.
+    pub key: String,
+    /// A custom field's name; `None` for a built-in key, which the app names.
+    pub name: Option<String>,
+    pub kind: SortKind,
+}
+
+/// The kind of values a built-in key has.
+fn built_in_kind(key: &str) -> SortKind {
+    match key {
+        "title" | "description" | "artist" | "type" => SortKind::Text,
+        "source" => SortKind::Url,
+        "rating" | "width" | "height" | "pages" => SortKind::Number,
+        "date" | "added" | "changed" => SortKind::Date,
+        "added_by" | "changed_by" => SortKind::User,
+        "kind" => SortKind::Kind,
+        "size" => SortKind::Size,
+        "duration" => SortKind::Duration,
+        _ => SortKind::Other,
+    }
+}
+
+/// Every built-in key, in the design's order, then the custom `fields` in the server's.
+pub(super) fn sortable(fields: &[Field]) -> Vec<SortField> {
+    let built_in = BUILT_IN_KEYS.iter().map(|key| SortField {
+        key: (*key).to_owned(),
+        name: None,
+        kind: built_in_kind(key),
+    });
+    let custom = fields.iter().map(|field| SortField {
+        key: field.key.clone(),
+        name: Some(field.name.clone()),
+        kind: match field.r#type {
+            FieldType::Text => SortKind::Text,
+            FieldType::Number => SortKind::Number,
+            FieldType::Date => SortKind::Date,
+            FieldType::Url => SortKind::Url,
+            FieldType::Choice => SortKind::Choice,
+            FieldType::YesNo => SortKind::YesNo,
+            FieldType::Unknown => SortKind::Other,
+        },
+    });
+    built_in.chain(custom).collect()
+}
+
+/// A step of a collection's or tag's path.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PathStep {
+    pub id: i64,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum GridStatus {
+    /// Nothing is known yet.
+    Loading,
+    Ready,
+    /// The place holds nothing.
+    Empty { kind: EmptyKind },
+    Failed { reason: GridFailure, can_retry: bool },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum EmptyKind {
+    /// All has nothing: the library is empty.
+    Library,
+    /// Any other place has nothing.
+    Place,
+}
+
+/// Why a place could not be read.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum GridFailure {
+    /// The server could not be reached.
+    NoAnswer,
+    /// The place is no more (a 404).
+    Gone,
+    /// A 403.
+    NotAllowed,
+    /// A 401: the server no longer knows this device.
+    DeviceRevoked,
+    /// A smart collection's saved query is invalid.
+    SavedQueryWrong,
+    Refused { status: u16, detail: String },
+    Failed { detail: String },
+}
+
+impl GridFailure {
+    /// Whether the same read may work if asked again.
+    pub(super) fn can_retry(&self) -> bool {
+        matches!(self, GridFailure::NoAnswer | GridFailure::Failed { .. })
+    }
+}
+
+impl From<ClientError> for GridFailure {
+    fn from(error: ClientError) -> Self {
+        match error {
+            ClientError::Refused {
+                code: ErrorCode::InvalidQuery,
+                ..
+            } => GridFailure::SavedQueryWrong,
+            ClientError::Refused { status: 404, .. } => GridFailure::Gone,
+            ClientError::Refused { status: 403, .. } => GridFailure::NotAllowed,
+            ClientError::Refused { status: 401, .. } => GridFailure::DeviceRevoked,
+            ClientError::Refused { status, .. } => GridFailure::Refused {
+                status,
+                detail: error.to_string(),
+            },
+            ClientError::Http(
+                HttpError::Connect { .. }
+                | HttpError::Timeout { .. }
+                | HttpError::ConnectionLost { .. },
+            ) => GridFailure::NoAnswer,
+            other => GridFailure::Failed {
+                detail: other.to_string(),
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ChildKind {
+    Regular,
+    Smart,
+    Tag,
+    /// A kind this build does not know.
+    Other,
+}
+
+impl From<CollectionKind> for ChildKind {
+    fn from(kind: CollectionKind) -> Self {
+        match ShellCollectionKind::from(kind) {
+            ShellCollectionKind::Regular => ChildKind::Regular,
+            ShellCollectionKind::Smart => ChildKind::Smart,
+            ShellCollectionKind::Other => ChildKind::Other,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ItemKind {
+    Image,
+    Animation,
+    Video,
+    Audio,
+    Other,
+}
+
+impl From<Kind> for ItemKind {
+    fn from(kind: Kind) -> Self {
+        match kind {
+            Kind::Image => ItemKind::Image,
+            Kind::Animation => ItemKind::Animation,
+            Kind::Video => ItemKind::Video,
+            Kind::Audio => ItemKind::Audio,
+            Kind::Other | Kind::Unknown => ItemKind::Other,
+        }
+    }
+}
+
+/// A collection or tag inside the place.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct GridChild {
+    pub id: i64,
+    pub name: String,
+    pub kind: ChildKind,
+    pub item_count: Option<u64>,
+}
+
+/// The requests for an item's thumbnails, which the app's image loader sends.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Thumbnails {
+    /// 256 pixels.
+    pub small: HttpRequest,
+    /// 512 pixels.
+    pub large: HttpRequest,
+}
+
+/// An item's value for the grid's sort key.
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum SortValue {
+    Text { value: String },
+    Integer { value: i64 },
+    Number { value: f64 },
+    Yes { value: bool },
+}
+
+impl From<FieldValue> for SortValue {
+    fn from(value: FieldValue) -> Self {
+        match value {
+            FieldValue::Bool(value) => SortValue::Yes { value },
+            FieldValue::Integer(value) => SortValue::Integer { value },
+            FieldValue::Number(value) => SortValue::Number { value },
+            FieldValue::Text(value) => SortValue::Text { value },
+        }
+    }
+}
+
+/// An item as a grid shows it.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct GridItem {
+    pub id: String,
+    pub kind: ItemKind,
+    /// The title, else the file name.
+    pub title: Option<String>,
+    pub duration_ms: Option<u64>,
+    pub page_count: u32,
+    /// `None` for an item with no page.
+    pub thumbnail: Option<Thumbnails>,
+    pub sort_value: Option<SortValue>,
+}
+
+impl GridItem {
+    pub(super) fn from_api(item: hoard_api::GridItem, client: &ApiClient) -> GridItem {
+        let thumbnail = item.file.as_deref().map(|blob| Thumbnails {
+            small: client.thumbnail_request(item.id, blob, ThumbnailSize::Small),
+            large: client.thumbnail_request(item.id, blob, ThumbnailSize::Large),
+        });
+        GridItem {
+            id: item.id.to_string(),
+            kind: item.kind.into(),
+            title: item.title.or(item.file_name),
+            duration_ms: item.duration_ms,
+            page_count: item.page_count,
+            thumbnail,
+            sort_value: item.sort_value.map(Into::into),
+        }
+    }
+}
+
+/// What the grid has at one position.
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum Tile {
+    /// Not loaded yet.
+    Waiting,
+    Child { child: GridChild },
+    Item { item: GridItem },
+}
+
+/// What a grid shows of its place, apart from the tiles.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct GridState {
+    pub place: Place,
+    /// A collection's or tag's name; `None` elsewhere and until read.
+    pub name: Option<String>,
+    /// The ancestors from the top level, nearest last.
+    pub path: Vec<PathStep>,
+    /// A collection's kind, once read.
+    pub collection_kind: Option<ShellCollectionKind>,
+    /// `None` until known; `Some(0)` at once where the place has none.
+    pub children_count: Option<u64>,
+    pub item_count: Option<u64>,
+    pub status: GridStatus,
+    /// The order in force: the server's answer, else what was asked.
+    pub order: Option<GridOrder>,
+    pub default_order: Option<GridOrder>,
+    pub sortable: Vec<SortField>,
+    /// Whether `GridOrder::Collection` is offered: in a regular collection.
+    pub own_order: bool,
+    /// Whether `GridOrder::Trashed` is offered: in the Trash.
+    pub trashed_order: bool,
+    /// Something may have changed that the grid did not reload for; `reload()` clears it.
+    pub may_have_changed: bool,
+    /// Rises whenever a loaded tile changes.
+    pub tiles_version: u64,
+}
+
+/// Why a command on a grid failed.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Error)]
+pub enum GridError {
+    NoLibrary,
+    /// The order is not one this place offers.
+    OrderNotOffered,
+    Failed {
+        detail: String,
+    },
+}
+
+impl fmt::Display for GridError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            GridError::NoLibrary => write!(f, "there is no library"),
+            GridError::OrderNotOffered => write!(f, "the place does not offer that order"),
+            GridError::Failed { detail } => write!(f, "failed: {detail}"),
+        }
+    }
+}
+
+impl std::error::Error for GridError {}
+
+impl From<TaskFailed> for GridError {
+    fn from(failed: TaskFailed) -> Self {
+        GridError::Failed {
+            detail: failed.to_string(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use hoard_api::FieldId;
+
+    use super::*;
+
+    #[test]
+    fn every_built_in_key_is_listed_in_order_then_the_custom_fields() {
+        let fields = [Field {
+            id: FieldId(1),
+            key: "mood".into(),
+            name: "Mood".into(),
+            r#type: FieldType::Choice,
+            choices: vec![],
+        }];
+        let listed = sortable(&fields);
+        let keys: Vec<_> = listed.iter().map(|f| f.key.as_str()).collect();
+        let mut expected: Vec<_> = BUILT_IN_KEYS.to_vec();
+        expected.push("mood");
+        assert_eq!(keys, expected);
+        assert!(listed.iter().all(|f| f.kind != SortKind::Other));
+        assert_eq!(listed[0].name, None);
+        let last = listed.last().unwrap();
+        assert_eq!(
+            (last.name.as_deref(), last.kind),
+            (Some("Mood"), SortKind::Choice)
+        );
+        let kind_of = |key: &str| listed.iter().find(|f| f.key == key).unwrap().kind;
+        assert_eq!(kind_of("added_by"), SortKind::User);
+        assert_eq!(kind_of("pages"), SortKind::Number);
+        assert_eq!(kind_of("size"), SortKind::Size);
+    }
+
+    #[test]
+    fn an_order_goes_to_the_servers_sort_and_back() {
+        for order in [
+            GridOrder::Field {
+                key: "title".into(),
+                descending: false,
+            },
+            GridOrder::Random { seed: 7 },
+            GridOrder::Collection,
+            GridOrder::Trashed { descending: true },
+        ] {
+            let sort = Sort::from(order.clone());
+            assert_eq!(GridOrder::from(sort.to_string().parse::<Sort>().unwrap()), order);
+        }
+    }
+
+    #[test]
+    fn a_failure_is_read_from_the_status_and_the_code() {
+        let refused = |status, code| ClientError::Refused {
+            status,
+            code,
+            message: String::new(),
+            mistakes: vec![],
+        };
+        assert_eq!(
+            GridFailure::from(refused(404, ErrorCode::NotFound)),
+            GridFailure::Gone
+        );
+        assert_eq!(
+            GridFailure::from(refused(400, ErrorCode::InvalidQuery)),
+            GridFailure::SavedQueryWrong
+        );
+        assert_eq!(
+            GridFailure::from(refused(401, ErrorCode::Unauthenticated)),
+            GridFailure::DeviceRevoked
+        );
+        assert!(GridFailure::NoAnswer.can_retry());
+        assert!(!GridFailure::Gone.can_retry());
+    }
+}

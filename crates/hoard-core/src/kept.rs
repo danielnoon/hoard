@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::filestore;
-use crate::shell::LastShown;
+use crate::shell::{LastShown, Place};
 
 const FILE: &str = "kept.json";
 const VERSION: u32 = 1;
@@ -20,6 +20,22 @@ const VERSION: u32 = 1;
 struct Library {
     #[serde(default)]
     last_shown: Option<LastShown>,
+    /// The order kept for each place, as the server's sort text, by [`place_key`].
+    #[serde(default)]
+    orders: BTreeMap<String, String>,
+}
+
+/// How `kept.json` names a place.
+fn place_key(place: Place) -> String {
+    match place {
+        Place::All => "all".to_owned(),
+        Place::Inbox => "inbox".to_owned(),
+        Place::Trash => "trash".to_owned(),
+        Place::Collections => "collections".to_owned(),
+        Place::Tags => "tags".to_owned(),
+        Place::Collection { id } => format!("collection:{id}"),
+        Place::Tag { id } => format!("tag:{id}"),
+    }
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -65,6 +81,28 @@ impl Kept {
                 .entry(library.to_owned())
                 .or_default()
                 .last_shown = Some(shown);
+            true
+        })
+    }
+
+    /// The order kept for `place` in `library`, as the server's sort text.
+    pub(crate) fn order(&self, library: &str, place: Place) -> Option<String> {
+        self.file
+            .lock()
+            .expect("kept lock")
+            .libraries
+            .get(library)
+            .and_then(|kept| kept.orders.get(&place_key(place)).cloned())
+    }
+
+    /// Keeps `order`, a sort's text, for `place` in `library` and saves at once.
+    pub(crate) fn keep_order(&self, library: &str, place: Place, order: &str) -> io::Result<()> {
+        self.change(|file| {
+            file.libraries
+                .entry(library.to_owned())
+                .or_default()
+                .orders
+                .insert(place_key(place), order.to_owned());
             true
         })
     }
@@ -206,6 +244,39 @@ mod tests {
             Kept::load(dir.clone()).unwrap().last_shown("a"),
             Some(shown(Place::Inbox, 5))
         );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_order_is_kept_per_place_and_a_file_from_before_orders_loads() {
+        let dir = dir("orders");
+        let kept = Kept::load(dir.clone()).unwrap();
+        assert_eq!(kept.order("a", Place::All), None);
+        kept.keep_order("a", Place::All, "title:asc").unwrap();
+        kept.keep_order("a", Place::Collection { id: 4 }, "random:9")
+            .unwrap();
+        kept.keep_last_shown("a", shown(Place::All, 1)).unwrap();
+        let again = Kept::load(dir.clone()).unwrap();
+        assert_eq!(again.order("a", Place::All).as_deref(), Some("title:asc"));
+        assert_eq!(
+            again.order("a", Place::Collection { id: 4 }).as_deref(),
+            Some("random:9")
+        );
+        assert_eq!(again.order("a", Place::Collection { id: 5 }), None);
+        assert_eq!(again.order("b", Place::All), None);
+        let text = fs::read_to_string(dir.join(FILE)).unwrap();
+        assert!(text.contains("\"collection:4\""), "{text}");
+        // What a version of this file from before the orders held still loads.
+        fs::write(
+            dir.join(FILE),
+            br#"{"version":1,"libraries":{"a":{"last_shown":{"place":"Inbox","position":5}}}}"#,
+        )
+        .unwrap();
+        let old = Kept::load(dir.clone()).unwrap();
+        assert_eq!(old.last_shown("a"), Some(shown(Place::Inbox, 5)));
+        assert_eq!(old.order("a", Place::All), None);
+        old.keep_order("a", Place::Tags, "added:desc").unwrap();
+        assert_eq!(old.last_shown("a"), Some(shown(Place::Inbox, 5)));
         let _ = fs::remove_dir_all(dir);
     }
 }

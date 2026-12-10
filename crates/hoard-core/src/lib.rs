@@ -6,6 +6,7 @@ pub mod api;
 mod backoff;
 pub mod events;
 mod filestore;
+pub mod grid;
 pub mod http;
 mod kept;
 pub mod libraries;

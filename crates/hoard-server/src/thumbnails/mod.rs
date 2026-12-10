@@ -170,7 +170,7 @@ impl Job for MakeThumbnails {
 
         let stopping = context.clone();
         let made = tokio::task::spawn_blocking(move || {
-            let prepared = make::Prepared::new(picture);
+            let prepared = make::Prepared::new(picture).map_err(Failure::permanent)?;
             for size in Size::ALL {
                 if stopping.is_stopping() {
                     return Err(Failure::stopped());

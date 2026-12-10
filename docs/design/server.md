@@ -367,21 +367,24 @@ it); priorities and a cap across kinds (issue #42).
     (`device: null`, the item's places, `hidden` its sensitivity) in a task of its own,
     as the probe's is. A file with no picture (an audio file without cover art, random
     bytes) is success with nothing made.
-  - *The source.* The file is decoded by `image` first, with its EXIF orientation applied;
-    a file `image` cannot decode, or fails on, goes to ffmpeg: `ffmpeg -ss 1 -i <file>
-    -map 0:v:0 -frames:v 1`, scaled down to at most 1024 px, as a PNG on stdout (at most
-    64 MiB, 120 seconds, then a retry), and when that gives no frame the same without
-    `-ss`. (A video shorter than a second has no frame at 1 s; cover art has none
-    after any seek.) A non-zero exit or no output at the second try is no picture. ffmpeg
-    missing is a permanent failure, saying so, and only when the file needed it. ffmpeg
-    applies a video's rotation itself.
-  - *The pipeline.* A picture longer than 2:1 is cropped to 2:1 from its middle. Each
-    size is resized with fast_image_resize (Lanczos3) so that the long edge is the
-    size or the original's long edge if that is less (so a 2:1 crop of a long picture
-    may be scaled up a little, never a picture as a whole), the short edge rounded and
-    at least 1, then encoded with `AvifEncoder` at speed 8, quality 70: RGBA when the
-    picture has alpha, else RGB. `image`'s allocation limit (512 MiB) bounds a hostile
-    picture.
+  - *The source.* The file is decoded by `image` first, with its EXIF orientation applied.
+    The decoder's output is reserved against `image`'s default 512 MiB allocation limit
+    before decoding (`image` does not do it itself), and a picture with no pixels or a
+    panic inside a decoder counts as a failure; a file `image` cannot decode, or fails
+    on, goes to ffmpeg: `ffmpeg -ss 1 -i <file> -map 0:v:0 -frames:v 1`, with the filter
+    that squares the pixels (an anamorphic video is shown in its shape), cuts to 2:1 from
+    the middle when longer, and only then scales down to at most 1024 px; the frame is a
+    PNG on stdout (at most 64 MiB, 120 seconds, then a retry). When that gives no frame
+    the same is run without `-ss`. (A video shorter than a second has no frame at 1 s;
+    cover art has none after any seek.) A non-zero exit or no output at the second try
+    is no picture. ffmpeg missing is a permanent failure, saying so, and only when the
+    file needed it. ffmpeg applies a video's rotation itself.
+  - *The pipeline.* A picture longer than 2:1 is cropped to 2:1 from its middle (a
+    picture with no pixels is refused). Each size is resized with fast_image_resize
+    (Lanczos3) so that the long edge is the size or the original's long edge if that is
+    less (so a 2:1 cut-out of a long picture may be enlarged a little, never a picture
+    as a whole), the short edge rounded and at least 1, then encoded with `AvifEncoder`
+    at speed 8, quality 70, on one thread: RGBA when the picture has alpha, else RGB.
   - Debug builds compile rav1e and ravif optimised (`[profile.dev.package]` in the
     workspace `Cargo.toml`), so tests encode in reasonable time.
 

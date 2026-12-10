@@ -22,19 +22,23 @@ pub struct Prepared {
 }
 
 impl Prepared {
-    pub fn new(picture: DynamicImage) -> Prepared {
+    /// Refuses a picture with no pixels.
+    pub fn new(picture: DynamicImage) -> Result<Prepared, String> {
         let (width, height) = (picture.width(), picture.height());
+        if width == 0 || height == 0 {
+            return Err("the picture has no pixels".to_owned());
+        }
         let crop = crop_box(width, height);
         let image = if picture.color().has_alpha() {
             DynamicImage::ImageRgba8(picture.into_rgba8())
         } else {
             DynamicImage::ImageRgb8(picture.into_rgb8())
         };
-        Prepared {
+        Ok(Prepared {
             image,
             crop,
             long_edge: width.max(height),
-        }
+        })
     }
 
     /// The size the thumbnail at `size` has, never above the original's long edge.
@@ -74,9 +78,11 @@ impl Prepared {
             .map_err(|error| format!("could not resize the picture: {error}"))?;
         let mut out = Vec::new();
         resized
-            .write_with_encoder(AvifEncoder::new_with_speed_quality(
-                &mut out, SPEED, QUALITY,
-            ))
+            // One thread per encode, not the global rayon pool: the jobs run two at once.
+            .write_with_encoder(
+                AvifEncoder::new_with_speed_quality(&mut out, SPEED, QUALITY)
+                    .with_num_threads(Some(1)),
+            )
             .map_err(|error| format!("could not encode the thumbnail: {error}"))?;
         Ok(out)
     }
@@ -103,7 +109,7 @@ mod tests {
     use super::*;
 
     fn prepared(width: u32, height: u32) -> Prepared {
-        Prepared::new(DynamicImage::ImageRgb8(RgbImage::new(width, height)))
+        Prepared::new(DynamicImage::ImageRgb8(RgbImage::new(width, height))).unwrap()
     }
 
     #[test]
@@ -133,6 +139,14 @@ mod tests {
         let p = prepared(200, 1000);
         assert_eq!(p.dimensions(Size::Small), (128, 256));
         assert_eq!(p.dimensions(Size::Large), (256, 512));
+    }
+
+    #[test]
+    fn a_picture_with_no_pixels_is_refused_not_a_panic() {
+        for (width, height) in [(0, 0), (0, 5), (5, 0)] {
+            let picture = DynamicImage::ImageRgb8(RgbImage::new(width, height));
+            assert!(Prepared::new(picture).is_err());
+        }
     }
 
     #[test]

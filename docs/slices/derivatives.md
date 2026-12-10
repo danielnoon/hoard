@@ -203,6 +203,5 @@ finish-slice (orchestrator, 2026-12-09):
 
 ## Next step
 
-The implementer fixes D1 to D5 above, brings server.md's thumbnail bullets to match,
-runs `cargo xtask check` and reports; the orchestrator then reruns the check and closes
-the slice.
+D1 to D5 are fixed in the implementer's commit with tests; the orchestrator reruns
+`cargo xtask check` and closes the slice.

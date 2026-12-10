@@ -3,6 +3,7 @@
 uniffi::setup_scaffolding!();
 
 pub mod api;
+mod backoff;
 pub mod events;
 mod filestore;
 pub mod http;
@@ -15,6 +16,7 @@ pub mod runtime;
 pub mod secrets;
 pub mod sharing;
 pub mod shell;
+pub mod uploads;
 
 /// The core's version, as built. Exported so a platform app can show which core it
 /// loaded; for now it is also the whole bindings surface.

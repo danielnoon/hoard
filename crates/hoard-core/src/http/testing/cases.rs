@@ -330,6 +330,7 @@ async fn every_method_arrives(client: Arc<dyn HttpClient>) -> CaseResult {
         (HttpMethod::Put, true),
         (HttpMethod::Patch, true),
         (HttpMethod::Delete, false),
+        (HttpMethod::Options, false),
     ];
     for (method, with_body) in methods {
         let request = HttpRequest {

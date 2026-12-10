@@ -6,8 +6,6 @@
 //! reconnects with backoff, and gives every [`Subscription`] the events and the
 //! connection's state.
 
-use std::collections::hash_map::RandomState;
-use std::hash::BuildHasher;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -15,6 +13,7 @@ use hoard_api::ServerEvent;
 use tokio::sync::broadcast;
 
 use crate::api::{ApiClient, ClientError};
+use crate::backoff::Jitter;
 use crate::http::{Body, HttpError};
 use crate::runtime::{Core, Task};
 
@@ -257,27 +256,6 @@ async fn read(body: &mut Body, last_id: &mut Option<String>, shared: &Publisher)
             }
             Err(error) => return ClientError::Http(error),
         }
-    }
-}
-
-/// Waits within ±20 % of the wait asked for.
-struct Jitter {
-    random: RandomState,
-    count: u64,
-}
-
-impl Jitter {
-    fn new() -> Jitter {
-        Jitter {
-            random: RandomState::new(),
-            count: 0,
-        }
-    }
-
-    fn apply(&mut self, wait: Duration) -> Duration {
-        self.count += 1;
-        let unit = self.random.hash_one(self.count) as f64 / u64::MAX as f64;
-        wait.mul_f64(0.8 + 0.4 * unit)
     }
 }
 

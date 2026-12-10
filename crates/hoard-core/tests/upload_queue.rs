@@ -898,11 +898,12 @@ async fn an_add_being_read_is_busy_and_joins_the_batch() {
         }]
     );
     // Busy from the first call to the end.
-    let states = recorder.states.lock().unwrap();
-    let (last, before) = states.split_last().unwrap();
-    assert!(before.iter().all(|s| s.busy), "{before:#?}");
-    assert!(!last.busy);
-    drop(states);
+    {
+        let states = recorder.states.lock().unwrap();
+        let (last, before) = states.split_last().unwrap();
+        assert!(before.iter().all(|s| s.busy), "{before:#?}");
+        assert!(!last.busy);
+    }
     harness.stop().await;
 }
 

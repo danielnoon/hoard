@@ -367,8 +367,8 @@ with a software AES-GCM cipher in place of the Keystore's; `KeystoreCipherTest`,
 
 ## Network
 
-The app holds `INTERNET` from OkHttp's Android artifact, whose manifest declares it. It
-does not declare `ACCESS_LOCAL_NETWORK` yet; `android-local-network` adds it.
+The app holds `INTERNET` from OkHttp's Android artifact, whose manifest declares it, and
+declares `ACCESS_LOCAL_NETWORK` itself.
 
 The server may be reached over plain HTTP at whatever address its pairing code carries,
 so the app permits cleartext traffic for every host, through a network security config,
@@ -399,6 +399,20 @@ is. Loopback, 100.64.0.0/10 and public addresses are not: a Tailscale `100.x` ad
 needed no permission on the owner's phone, and Android's pages read on 2026-12-09 list
 no ranges, where the ones read on 2026-12-07 listed 100.64.0.0/10. A name that does not
 resolve is not asked about; its request fails as no answer.
+
+**How the app asks.** `net/LocalNetwork.kt` holds the rule (`isLocalAddress` by bytes;
+`isLocal(baseUrl)`, which tests a literal address directly and resolves a name on the IO
+dispatcher, a failure to resolve being not local) and `holdsLocalNetwork` (held below
+API 37, where it is not enforced). `Pairing.look` and `Pairing.pair` take an `ask`
+function and a `LocalNetworkGate` (the two checks, passed in): when the code's address is
+local and the permission is not held, `ask` runs before any request, and a refusal is
+`Problem.LocalNetwork`; a `NoAnswer` at a local address without the permission becomes
+`Problem.LocalNetwork` too (`mustAskFirst` and `problemAfterFailure` are the plain
+decisions, tested on the host). `ask` is `LocalNetworkAsker.ask`, held by the
+application so a prompt in flight survives the activity being recreated; the activity's
+`RequestPermission` launcher attaches to it and answers it. The page's Allow repeats the
+request through the same path; once `shouldShowRequestPermissionRationale` is false its
+button is Open settings, and `ON_RESUME` with the permission held repeats the request.
 
 - A server reached at its Tailscale address needs no permission.
 - A blocked connection is not refused. It fails when the client's own connect timeout

@@ -113,15 +113,14 @@ answer"; with the owner's phone showing how the rule meets real networks.
 
 ## State
 
-Approved by the owner, 2026-12-10.
-
-The emulator is `emulator-5554`, already running. The owner's phone is attached to adb
-too: set `ANDROID_SERIAL=emulator-5554` for every adb and Gradle `connected…` command,
-and never install on the phone; the phone's check is the orchestrator's. Screenshots go
-to `/tmp/claude-1000/s/843517606481/scratchpad/shots/local-network/`. Stop any server
-you start and remove any `adb reverse` you add.
+Built and committed; `cargo xtask check` passes. Emulator checks done (API 37): prompt
+over a link from another app and over Pair with a link, Don't allow shows the page with
+the address in words, Allow asks again, the second refusal gives "Open settings", which
+opens Hoard's page in settings, returning with the permission granted carries on with the
+same code; `127.0.0.1` is never asked about. Screenshots in
+`/tmp/claude-1000/s/843517606481/scratchpad/shots/local-network/`. The owner's phone
+(last acceptance check) is the orchestrator's.
 
 ## Next step
 
-The implementer starts at step 1; the last acceptance check (the phone) is left to
-the orchestrator.
+The orchestrator's: the phone's observations, then finish the slice.

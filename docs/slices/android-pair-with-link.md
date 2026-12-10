@@ -189,8 +189,13 @@ shows its page; a successful pairing shows the library.
 
 ## State
 
-Planned; waiting for the owner's approval.
+Approved by the owner, 2026-12-10.
+
+The emulator is `emulator-5554` (tooling.md, The emulator), already running. The
+owner's phone is attached to adb too: set `ANDROID_SERIAL=emulator-5554` for every adb
+and Gradle `connected…` command, and never install on the phone. Screenshots go to
+`/tmp/claude-1000/s/843517606481/scratchpad/shots/pair-with-link/`.
 
 ## Next step
 
-The owner approves the plan; then the implementer starts at step 1.
+The implementer starts at step 1.

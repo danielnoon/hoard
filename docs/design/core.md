@@ -32,9 +32,10 @@ platform, and leaves rendering and navigation to each toolkit.
   `hoard-api` types do not cross the bindings: each view-model defines its own records
   for what its screen needs, converted in Rust (owner's choice, 2026-12-09, with
   `vm-libraries`). One method per operation of the
-  OpenAPI document, except the tus uploads, which a later slice adds; the event stream
+  OpenAPI document, the tus uploads included; the event stream
   is `ApiClient::events`, read by `hoard_core::events`; a test fails when the document
-  disagrees with `api::OPERATIONS` and `api::NOT_HERE`.
+  disagrees with `api::OPERATIONS` and `api::NOT_HERE` (empty now, kept for an operation
+  a later slice owns).
   Every request has a 30-second limit and none is retried. A success is decoded as the
   operation's type; any other status is `ClientError::Refused` with the body's
   `ErrorCode` and message, or `unknown` and no message, the status kept, when the body
@@ -43,8 +44,10 @@ platform, and leaves rendering and navigation to each toolkit.
   with the uploads ([server.md](server.md#the-commit)); `hoard-dev commit <upload-id>...
   [--tag <name or id>]... [--collection <id>]... [--time-zone <name>]` prints it; the
   request's optional `time_zone` is the client's IANA zone, in which the server reads a
-  photo's zoneless date. The upload itself waits for
-  `core-uploads`, so a developer makes the upload with another client first.
+  photo's zoneless date. `hoard-dev add <file>... [--tag ...] [--collection <id>]...
+  [--time-zone <name>]` uploads each file and commits it as an item of its own;
+  `upload <file> [--resume <id>]`, `upload-options`, `upload-state <id>` and
+  `upload-cancel <id>` are the tus calls and the uploader.
   The calls of the organising endpoints (tags, collections, fields, an item's tags and
   fields, search) follow the same pattern: a tag's items and a collection's items are
   `tag_items` and `collection_items`, not places of `grid`, since a collection's items
@@ -67,14 +70,32 @@ platform, and leaves rendering and navigation to each toolkit.
 
   Selection, the tag editor, and slideshow sequencing and timing are added in M3, each
   after its design slice ([decision 0016](../decisions/0016-app-design-before-app-code.md)).
-- The tus client the upload queue drives: bounded chunks, resuming. Each PATCH carries
+- The tus client the upload queue drives (`hoard_core::uploads`): bounded chunks,
+  resuming. The five calls are `ApiClient::upload_options`, `create_upload` (answers the
+  `UploadId` from `Location`), `upload_state` (HEAD: offset and length), `upload_bytes`
+  (PATCH, `application/offset+octet-stream`, answers the new offset) and
+  `terminate_upload`; each sends `Tus-Resumable: 1.0.0`, and a success that lacks a
+  header it needs is `ClientError::Protocol`. `Upload-Metadata` is `filename` and
+  `filetype`, each base64 of its UTF-8, left out when unknown; the developer client
+  sends no `filetype`, since the server falls back on the file name's extension. The
+  `Uploader` takes an `UploadSource` (`length`, `read(offset, max)`; `FileSource` is a
+  file) and has `create` and `send`; `send` starts by asking the server's offset, so it
+  starts and resumes alike, reports `Progress` and ends with `UploadError`: `Source`
+  (unreadable, or not the length the upload was made for), `Gone` (404 or 410),
+  `GaveUp` (the last failure that may pass) or `Ended` (any other). Dropping the
+  future stops it and leaves the upload on the server, which deletes it 24 hours after
+  its last bytes; `terminate_upload` is for the caller to use. Each PATCH carries
   at most 4 MiB, under the core's usual 30-second limit (owner's choice, 2026-12-09,
   with `core-uploads`). A failure that may pass (no connection, a time limit, a lost
   connection, a 5xx, `offset_mismatch`) is followed by a wait of 1 second doubling to
   30, each within ±20 %, then by asking the server's offset and sending on from it;
   five such failures in a row give up, and a try that moved the server's offset resets
   the count. An upload that gave up resumes from the server's offset when it is sent
-  again (owner's choice, 2026-12-09, with `core-uploads`).
+  again (owner's choice, 2026-12-09, with `core-uploads`). The count of failures
+  starts at zero and resets whenever the server's offset is larger than at the last
+  reset, an accepted PATCH or a HEAD after a fault that shows bytes arrived; the wait
+  starts over with it. The offset query is itself a try. `create` retries the same way.
+  The wait's jitter is `crate::backoff`, shared with the event stream.
 - Consumption of the server's event stream (`hoard_core::events`), turned into
   view-model updates by the view-models.
 

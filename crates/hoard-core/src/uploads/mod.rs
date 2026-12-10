@@ -54,7 +54,9 @@ impl UploadMetadata {
     pub(crate) fn header(&self) -> Option<String> {
         let pairs: Vec<String> = [("filename", &self.filename), ("filetype", &self.filetype)]
             .into_iter()
-            .filter_map(|(key, value)| Some(format!("{key} {}", base64(value.as_ref()?.as_bytes()))))
+            .filter_map(|(key, value)| {
+                Some(format!("{key} {}", base64(value.as_ref()?.as_bytes())))
+            })
             .collect();
         (!pairs.is_empty()).then(|| pairs.join(","))
     }
@@ -374,10 +376,7 @@ impl Uploader {
                         retries.reset();
                     }
                     offset = Some(new);
-                    progress(Progress {
-                        sent: new,
-                        length,
-                    });
+                    progress(Progress { sent: new, length });
                 }
                 Err(error) => {
                     retries.fail(error).await?;

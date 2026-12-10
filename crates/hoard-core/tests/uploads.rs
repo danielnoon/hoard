@@ -199,7 +199,10 @@ async fn each_call_gives_what_the_server_says() {
     let options = client.upload_options().await.unwrap();
     assert_eq!(options.resumable, "1.0.0");
     assert_eq!(options.versions, ["1.0.0"]);
-    assert_eq!(options.extensions, ["creation", "termination", "expiration"]);
+    assert_eq!(
+        options.extensions,
+        ["creation", "termination", "expiration"]
+    );
 
     let id = client
         .create_upload(11, &UploadMetadata::default())
@@ -207,7 +210,13 @@ async fn each_call_gives_what_the_server_says() {
         .unwrap();
     let state = client.upload_state(&id).await.unwrap();
     assert_eq!((state.offset, state.length), (0, 11));
-    assert_eq!(client.upload_bytes(&id, 0, b"hello".to_vec()).await.unwrap(), 5);
+    assert_eq!(
+        client
+            .upload_bytes(&id, 0, b"hello".to_vec())
+            .await
+            .unwrap(),
+        5
+    );
     assert_eq!(client.upload_state(&id).await.unwrap().offset, 5);
 
     client.terminate_upload(&id).await.unwrap();

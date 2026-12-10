@@ -245,8 +245,8 @@ developer client command per call in `crates/hoard-dev/src/main.rs`.
 
 ## State
 
-Approved by the owner, 2026-12-09.
+Approved by the owner, 2026-12-09. Built: all six steps; `cargo xtask check` passes.
 
 ## Next step
 
-The implementer builds the plan from step 1.
+The orchestrator checks and reviews the diff, then closes the slice.

@@ -1189,6 +1189,197 @@
         ]
       }
     },
+    "/api/items/{id}/files/{blob}": {
+      "get": {
+        "tags": [
+          "items"
+        ],
+        "summary": "One of an item's files, byte for byte: a blob that backs a version of one of its pages\nor one of its attachments. Its `Content-Type` is that version's or attachment's media\ntype, or `application/octet-stream`. The bytes at a URL never change, so they are\ncached as immutable. A `Range` of one range answers 206; one that starts past the end\nis `range_not_satisfiable`; one that cannot be read, names another unit or holds\nseveral ranges is ignored. An item that is sensitive, for a caller who does not see\nsensitive items, or trashed, for one who may not triage, is not found, and neither is\na blob it does not refer to.",
+        "operationId": "item_file",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The item",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ItemId"
+            }
+          },
+          {
+            "name": "blob",
+            "in": "path",
+            "description": "The blob's ID, `b3:` and 64 hex digits",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Range",
+            "in": "header",
+            "description": "One byte range, `bytes=a-b`, `bytes=a-` or `bytes=-n`",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file, with `Content-Type`, `Content-Length`, `Accept-Ranges` and `ETag`",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The range asked for, with `Content-Range`",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed; `range_not_satisfiable` carries `Content-Range: bytes */size`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "view"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/items/{id}/files/{blob}/thumbnails/{size}": {
+      "get": {
+        "tags": [
+          "items"
+        ],
+        "summary": "The thumbnail made from one of an item's files, as `image/avif`, checked, headed and\nranged as [`file`]. `size` is 256 or 512, the long edge in pixels. `not_found` while\nthe thumbnail has not been made.",
+        "operationId": "item_thumbnail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The item",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ItemId"
+            }
+          },
+          {
+            "name": "blob",
+            "in": "path",
+            "description": "The blob's ID, `b3:` and 64 hex digits",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "size",
+            "in": "path",
+            "description": "The long edge in pixels: 256 or 512",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "Range",
+            "in": "header",
+            "description": "One byte range, `bytes=a-b`, `bytes=a-` or `bytes=-n`",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The thumbnail, with `Content-Type: image/avif`, `Content-Length`, `Accept-Ranges` and `ETag`",
+            "content": {
+              "image/avif": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The range asked for, with `Content-Range`",
+            "content": {
+              "image/avif": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed; `range_not_satisfiable` carries `Content-Range: bytes */size`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "view"
+            ]
+          }
+        ]
+      }
+    },
     "/api/items/{id}/tags": {
       "patch": {
         "tags": [
@@ -2268,6 +2459,44 @@
           {
             "device": [
               "view"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/trash/empty": {
+      "post": {
+        "tags": [
+          "items"
+        ],
+        "summary": "Empties the Trash: every item trashed up to now is deleted for good, with its pages,\nversions, attachments, tags, collection memberships and field values, and so are the\nfiles nothing else refers to. A `purge` job does it, in batches, each announced on the\nevent stream; this enqueues it and answers its ID. An item restored before the job\nreaches it is kept, and so is one trashed after this request's millisecond (one\ntrashed later in that same millisecond, or under a wall clock stepped back, is purged).",
+        "operationId": "empty_trash",
+        "responses": {
+          "202": {
+            "description": "The job that empties the Trash is enqueued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrashEmptying"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "empty_trash"
             ]
           }
         ]
@@ -3468,7 +3697,8 @@
           "upload_incomplete",
           "unsupported_media_type",
           "unsupported_version",
-          "invalid_query"
+          "invalid_query",
+          "range_not_satisfiable"
         ]
       },
       "Field": {
@@ -3609,6 +3839,13 @@
             "format": "int64",
             "description": "The duration of the default version of the first page.",
             "minimum": 0
+          },
+          "file": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The blob of the default version of the first page, as `b3:` and 64 hex digits: the\none the item's thumbnail is made from. Null for an item with no page."
           },
           "file_name": {
             "type": [
@@ -4822,6 +5059,20 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "TrashEmptying": {
+        "type": "object",
+        "description": "The answer to emptying the Trash: the `purge` job that empties it, whose progress the\nevent stream carries as `job` events.",
+        "required": [
+          "job"
+        ],
+        "properties": {
+          "job": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The job's ID, as its `job` events name it."
           }
         }
       },

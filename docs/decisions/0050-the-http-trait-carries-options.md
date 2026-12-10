@@ -1,4 +1,4 @@
-# 0048: The HTTP trait carries OPTIONS, so the core calls tus's discovery request
+# 0050: The HTTP trait carries OPTIONS, so the core calls tus's discovery request
 
 - Date: 2026-12-09
 - Status: Accepted

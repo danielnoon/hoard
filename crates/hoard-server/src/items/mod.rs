@@ -523,6 +523,53 @@ pub fn state(connection: &Connection, id: ItemId, actor: Actor) -> rusqlite::Res
         .optional()
 }
 
+/// What serving one of an item's files needs to know.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ItemFile {
+    /// Whether the item is in the Trash; whether to show it is the caller's.
+    pub trashed: bool,
+    /// The media type of the first version that names the blob, else of the first
+    /// attachment that does.
+    pub media_type: Option<String>,
+}
+
+/// The item's file `blob`, or `None` if there is no such item, it is sensitive and the
+/// actor does not see sensitive items, or none of its pages' versions and none of its
+/// attachments refer to the blob.
+pub fn file(
+    connection: &Connection,
+    id: ItemId,
+    blob: &BlobId,
+    actor: Actor,
+) -> rusqlite::Result<Option<ItemFile>> {
+    connection
+        .query_row(
+            "SELECT items.trashed_at IS NOT NULL, refs.media_type \
+             FROM items JOIN ( \
+                 SELECT pages.item_id AS item_id, versions.media_type AS media_type, \
+                        0 AS source, versions.id AS ordinal \
+                 FROM versions JOIN pages ON pages.id = versions.page_id \
+                 WHERE versions.blob_id = ?2 \
+                 UNION ALL \
+                 SELECT item_id, media_type, 1, id FROM attachments WHERE blob_id = ?2 \
+             ) AS refs ON refs.item_id = items.id \
+             WHERE items.id = ?1 AND (?3 OR NOT items.sensitive) \
+             ORDER BY refs.source, refs.ordinal LIMIT 1",
+            params![
+                id.as_bytes().as_slice(),
+                blob.to_string(),
+                actor.sees_sensitive
+            ],
+            |row| {
+                Ok(ItemFile {
+                    trashed: row.get(0)?,
+                    media_type: row.get(1)?,
+                })
+            },
+        )
+        .optional()
+}
+
 /// Sets one column (`assignment`, taking `value` as `?2`) and `changed_*`, if `differs`
 /// says the item's state is not already as asked. Writes nothing otherwise.
 fn change(
@@ -1096,5 +1143,65 @@ mod tests {
         };
         let actor = Actor::from(&principal);
         assert_eq!((actor.user, actor.sees_sensitive), (4, true));
+    }
+
+    #[test]
+    fn an_items_file_is_a_blob_of_its_versions_or_attachments() {
+        let mut db = new_database();
+        let id = made(
+            &mut db,
+            &NewItem {
+                pages: vec![page(1, Kind::Image)],
+                attachments: vec![
+                    NewAttachment {
+                        role: AttachmentRole::Notes,
+                        blob: blob(2),
+                        file_name: None,
+                        media_type: Some("text/plain".into()),
+                    },
+                    // The same blob as the page, with another media type: the version's wins.
+                    NewAttachment {
+                        role: AttachmentRole::Cover,
+                        blob: blob(1),
+                        file_name: None,
+                        media_type: Some("image/other".into()),
+                    },
+                ],
+            },
+        );
+        let other = made(
+            &mut db,
+            &NewItem {
+                pages: vec![page(3, Kind::Image)],
+                attachments: vec![],
+            },
+        );
+        let named = |item, seed: u8, actor| file(&db, item, &BlobId::of(&[seed]), actor).unwrap();
+        let file_of = |media_type: &str| {
+            Some(ItemFile {
+                trashed: false,
+                media_type: Some(media_type.into()),
+            })
+        };
+        assert_eq!(named(id, 1, OWNER), file_of("application/x-test"));
+        assert_eq!(named(id, 2, OWNER), file_of("text/plain"));
+        // Another item's blob, and one nothing refers to.
+        assert_eq!(named(id, 3, OWNER), None);
+        assert_eq!(named(id, 9, OWNER), None);
+        assert_eq!(named(other, 1, OWNER), None);
+        let missing = ItemId::from_bytes([7; 16]);
+        assert_eq!(named(missing, 1, OWNER), None);
+    }
+
+    #[test]
+    fn an_items_file_follows_the_sensitive_filter_and_says_when_trashed() {
+        let mut db = new_database();
+        let id = made(&mut db, &one_page());
+        db.execute("UPDATE items SET sensitive = 1", []).unwrap();
+        let blob = BlobId::of(&[1]);
+        assert_eq!(file(&db, id, &blob, OWNER).unwrap(), None);
+        assert!(file(&db, id, &blob, SEEING).unwrap().is_some());
+        db.execute("UPDATE items SET trashed_at = 5", []).unwrap();
+        assert!(file(&db, id, &blob, SEEING).unwrap().unwrap().trashed);
     }
 }

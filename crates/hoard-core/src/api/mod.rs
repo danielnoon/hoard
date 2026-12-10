@@ -20,7 +20,7 @@ use crate::secrets::{SecretStore, SecretStoreError};
 
 mod calls;
 
-pub use calls::{GridPlace, NOT_HERE, OPERATIONS};
+pub use calls::{GridPlace, NOT_HERE, OPERATIONS, ThumbnailSize};
 
 /// The limit on every request the client sends.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);

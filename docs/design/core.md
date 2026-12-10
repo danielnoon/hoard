@@ -49,6 +49,14 @@ platform, and leaves rendering and navigation to each toolkit.
   [--time-zone <name>]` uploads each file and commits it as an item of its own;
   `upload <file> [--resume <id>]`, `upload-options`, `upload-state <id>` and
   `upload-cancel <id>` are the tus calls and the uploader.
+  `empty_trash` (`POST /api/trash/empty`) answers the `purge` job's ID, and `hoard-dev
+  empty-trash` prints it. The two media operations are not calls: `file_request` and
+  `thumbnail_request` (`ThumbnailSize::Small` or `Large`, 256 or 512 pixels) build the
+  `GET` request, with the `Authorization` header when the client holds a token, and send
+  nothing, because the platform's image and video loaders fetch the bytes
+  ([What stays out](#what-stays-out)). `hoard-dev file <item> <blob> [--thumbnail 256|512]
+  [--range <a-b | a- | -n>] --output <path>` sends one itself, to look at what a server
+  serves, and streams the body into the file.
   The calls of the organising endpoints (tags, collections, fields, an item's tags and
   fields, search) follow the same pattern: a tag's items and a collection's items are
   `tag_items` and `collection_items`, not places of `grid`, since a collection's items
@@ -423,7 +431,7 @@ and cancellation on 2026-12-08
 **Requests and responses.**
 
 - The methods are the six the API uses and `OPTIONS`, which tus's discovery request
-  needs ([decision 0048](../decisions/0048-the-http-trait-carries-options.md)).
+  needs ([decision 0050](../decisions/0050-the-http-trait-carries-options.md)).
 - A status such as 404 or 302 is a response, not an error.
 - The request's method, headers and body reach the server as given; header names
   compare without regard to case, and a repeated name keeps its values' order. The

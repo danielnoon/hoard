@@ -3,21 +3,25 @@
 
 mod store;
 
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Duration;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use hoard_api::{
-    CollectionChange, CollectionId, CollectionItemsChange, CollectionItemsQuery, CollectionsQuery,
-    CommitRequest, DeviceChange, FieldChange, FieldId, GridQuery, InviteRequest, ItemFieldsChange,
-    ItemId, ItemStateChange, ItemTagsChange, NewCollection, NewField, NewTag, Role, SearchQuery,
-    SearchScope, ServerEvent, SmartQuery, Sort, TagChange, TagChoice, TagId, TagSuggestionsQuery,
-    TagsQuery, UserChange,
+    ApiError, CollectionChange, CollectionId, CollectionItemsChange, CollectionItemsQuery,
+    CollectionsQuery, CommitRequest, DeviceChange, ErrorCode, FieldChange, FieldId, GridQuery,
+    InviteRequest, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, NewCollection,
+    NewField, NewTag, Role, SearchQuery, SearchScope, ServerEvent, SmartQuery, Sort, TagChange,
+    TagChoice, TagId, TagSuggestionsQuery, TagsQuery, UserChange,
 };
-use hoard_core::api::{ApiClient, ClientError, GridPlace};
+use hoard_core::api::{ApiClient, ClientError, GridPlace, REQUEST_TIMEOUT, ThumbnailSize};
 use hoard_core::events::{Connection, EventStream, Update};
-use hoard_core::http::{HttpClient, ReqwestHttpClient};
+use hoard_core::http::{
+    Body, HttpClient, HttpHeader, HttpRequest, ReqwestHttpClient, StreamTimeouts,
+};
 use hoard_core::pairing;
 use hoard_core::runtime::Core;
 use hoard_core::uploads::{FileSource, UploadError, UploadId, UploadMetadata, Uploader};
@@ -131,6 +135,24 @@ enum Command {
         sensitive: Option<bool>,
         #[arg(long)]
         trashed: Option<bool>,
+    },
+    /// Empties the Trash; prints the `purge` job that does it, whose progress `events`
+    /// shows.
+    EmptyTrash,
+    /// Downloads an item's file, or a thumbnail of it, into OUTPUT; the status and the
+    /// headers that describe the bytes go to standard error.
+    File {
+        item: ItemId,
+        /// The file's blob ID, as the item names it.
+        blob: String,
+        /// The thumbnail's size in pixels, 256 or 512, instead of the file.
+        #[arg(long, value_parser = parse_thumbnail)]
+        thumbnail: Option<ThumbnailSize>,
+        /// Part of the file: a-b, a- or -n, as in `Range: bytes=`.
+        #[arg(long, value_parser = parse_range, allow_hyphen_values = true)]
+        range: Option<String>,
+        #[arg(long)]
+        output: PathBuf,
     },
     /// A range of the top-level tags, or of one tag's children.
     Tags {
@@ -410,21 +432,28 @@ struct Context {
 }
 
 impl Context {
-    /// The client the global options name.
-    fn client(&self) -> Result<ApiClient, Failure> {
+    /// The HTTP client the global options name, and the API client over it.
+    fn clients(&self) -> Result<(Arc<dyn HttpClient>, ApiClient), Failure> {
         match (&self.socket, &self.server) {
-            (Some(socket), _) => Ok(ApiClient::local(Arc::new(ReqwestHttpClient::unix_socket(
-                socket,
-            )))),
-            (None, Some(server)) => Ok(ApiClient::paired(
-                Arc::new(ReqwestHttpClient::new()),
-                server.clone(),
-                self.secrets.as_ref(),
-            )?),
+            (Some(socket), _) => {
+                let http: Arc<dyn HttpClient> = Arc::new(ReqwestHttpClient::unix_socket(socket));
+                Ok((http.clone(), ApiClient::local(http)))
+            }
+            (None, Some(server)) => {
+                let http: Arc<dyn HttpClient> = Arc::new(ReqwestHttpClient::new());
+                let client =
+                    ApiClient::paired(http.clone(), server.clone(), self.secrets.as_ref())?;
+                Ok((http, client))
+            }
             (None, None) => Err(Failure::Usage(
                 "this command needs --socket <path> or --server <base URL>".into(),
             )),
         }
+    }
+
+    /// The client the global options name.
+    fn client(&self) -> Result<ApiClient, Failure> {
+        self.clients().map(|(_, client)| client)
     }
 }
 
@@ -443,6 +472,31 @@ impl From<UploadError> for Failure {
 impl From<ClientError> for Failure {
     fn from(error: ClientError) -> Failure {
         Failure::Client(error)
+    }
+}
+
+/// A thumbnail size as the command line writes it.
+fn parse_thumbnail(text: &str) -> Result<ThumbnailSize, String> {
+    match text {
+        "256" => Ok(ThumbnailSize::Small),
+        "512" => Ok(ThumbnailSize::Large),
+        _ => Err("a thumbnail is 256 or 512".to_owned()),
+    }
+}
+
+/// A byte range as `Range: bytes=` takes one with a single range: `a-b`, `a-` or `-n`.
+fn parse_range(text: &str) -> Result<String, String> {
+    let number = |part: &str| part.parse::<u64>().ok();
+    let valid = match text.split_once('-') {
+        Some(("", n)) => number(n).is_some(),
+        Some((a, "")) => number(a).is_some(),
+        Some((a, b)) => matches!((number(a), number(b)), (Some(a), Some(b)) if a <= b),
+        None => false,
+    };
+    if valid {
+        Ok(text.to_owned())
+    } else {
+        Err("a range is a-b, a- or -n, in bytes".to_owned())
     }
 }
 
@@ -545,6 +599,7 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
                 )
                 .await?,
         ),
+        Command::EmptyTrash => value(&client.empty_trash().await?),
         Command::Item { id } => value(&client.item(id).await?),
         Command::ItemChange {
             id,
@@ -788,7 +843,7 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
                 })
                 .await?,
         ),
-        Command::Look { .. } | Command::Pair { .. } | Command::Events => {
+        Command::Look { .. } | Command::Pair { .. } | Command::Events | Command::File { .. } => {
             unreachable!("handled before `call`")
         }
     }
@@ -877,6 +932,101 @@ async fn send_file(
     Ok(id)
 }
 
+/// What a download wrote.
+#[derive(Debug, PartialEq, Eq)]
+struct Downloaded {
+    status: u16,
+    bytes: u64,
+}
+
+/// The most of a failed download's answer that is read for its `ApiError`.
+const ERROR_BODY_LIMIT: usize = 64 * 1024;
+
+/// Sends `request` and streams a 200 or 206 body into `output`, reporting the status and
+/// the headers that describe the bytes through `report`. Any other status is read, in
+/// part, for its `ApiError` and fails as a refusal; `output` is then not made.
+async fn download(
+    http: &dyn HttpClient,
+    request: HttpRequest,
+    output: &Path,
+    report: &mut (dyn FnMut(String) + Send),
+) -> Result<Downloaded, Failure> {
+    let timeouts = StreamTimeouts {
+        head: REQUEST_TIMEOUT,
+        idle: Duration::from_secs(45),
+    };
+    let opened = http
+        .open(request, timeouts)
+        .await
+        .map_err(ClientError::from)?;
+    let status = opened.head.status;
+    let mut body = Body::new(opened.body);
+    if status != 200 && status != 206 {
+        let mut read = Vec::new();
+        while read.len() < ERROR_BODY_LIMIT {
+            match body.next_chunk().await {
+                Ok(Some(chunk)) => read.extend(chunk),
+                Ok(None) | Err(_) => break,
+            }
+        }
+        body.release();
+        read.truncate(ERROR_BODY_LIMIT);
+        let (code, message) = match serde_json::from_slice::<ApiError>(&read) {
+            Ok(error) => (error.code, error.message),
+            Err(_) => (ErrorCode::Unknown, String::new()),
+        };
+        return Err(ClientError::Refused {
+            status,
+            code,
+            message,
+            mistakes: Vec::new(),
+        }
+        .into());
+    }
+    let mut line = format!("status: {status}");
+    for (label, name) in [
+        ("content-type", "content-type"),
+        ("content-length", "content-length"),
+        ("content-range", "content-range"),
+    ] {
+        if let Some(value) = opened.head.header_values(name).next() {
+            line.push_str(&format!("\n{label}: {value}"));
+        }
+    }
+    report(line);
+    let mut file = std::fs::File::create(output)
+        .map_err(|e| Failure::Usage(format!("{}: {e}", output.display())))?;
+    let mut bytes = 0u64;
+    while let Some(chunk) = body.next_chunk().await.map_err(ClientError::from)? {
+        file.write_all(&chunk)
+            .map_err(|e| Failure::Usage(format!("{}: {e}", output.display())))?;
+        bytes += chunk.len() as u64;
+    }
+    file.flush()
+        .map_err(|e| Failure::Usage(format!("{}: {e}", output.display())))?;
+    Ok(Downloaded { status, bytes })
+}
+
+/// The request `file` sends: the file or its thumbnail, with the range when given.
+fn file_command_request(
+    client: &ApiClient,
+    item: ItemId,
+    blob: &str,
+    thumbnail: Option<ThumbnailSize>,
+    range: Option<&str>,
+) -> HttpRequest {
+    let mut request = match thumbnail {
+        Some(size) => client.thumbnail_request(item, blob, size),
+        None => client.file_request(item, blob),
+    };
+    if let Some(range) = range {
+        request
+            .headers
+            .push(HttpHeader::new("range", format!("bytes={range}")));
+    }
+    request
+}
+
 /// A tag as the command line names it: a number is its ID, anything else a name or alias.
 fn tag_choice(text: String) -> TagChoice {
     match text.parse::<i64>() {
@@ -926,21 +1076,43 @@ fn execute(cli: Cli) -> Result<Value, String> {
     };
     let core = Core::new().map_err(|e| format!("cannot start the runtime: {e}"))?;
     if matches!(cli.command, Command::Events) {
-        let client = context.client().map_err(|failure| match failure {
-            Failure::Usage(message) => message,
-            Failure::Client(error) => error.to_string(),
-            Failure::Upload(error) => error.to_string(),
-        })?;
+        let client = context.client().map_err(failure_message)?;
         return events(&core, client);
+    }
+    if let Command::File {
+        item,
+        blob,
+        thumbnail,
+        range,
+        output,
+    } = cli.command
+    {
+        let (http, client) = context.clients().map_err(failure_message)?;
+        let request = file_command_request(&client, item, &blob, thumbnail, range.as_deref());
+        let path = output.clone();
+        let written = core
+            .block_on(async move {
+                download(http.as_ref(), request, &path, &mut |line| {
+                    eprintln!("{line}")
+                })
+                .await
+            })
+            .map_err(|e| ClientError::from(e).to_string())?
+            .map_err(failure_message)?;
+        return Ok(json!({"output": output, "bytes": written.bytes}));
     }
     let result = core
         .block_on(run(cli.command, context))
         .map_err(|e| ClientError::from(e).to_string())?;
-    result.map_err(|failure| match failure {
+    result.map_err(failure_message)
+}
+
+fn failure_message(failure: Failure) -> String {
+    match failure {
         Failure::Usage(message) => message,
         Failure::Client(error) => error.to_string(),
         Failure::Upload(error) => error.to_string(),
-    })
+    }
 }
 
 #[cfg(test)]
@@ -1093,6 +1265,200 @@ mod tests {
         assert!(Cli::try_parse_from(["hoard-dev", "search", "--scope", "bogus"]).is_err());
         let cli = Cli::try_parse_from(["hoard-dev", "search", "-is:inbox"]).unwrap();
         assert!(matches!(cli.command, Command::Search { query, .. } if query == "-is:inbox"));
+    }
+
+    #[test]
+    fn file_takes_a_thumbnail_a_range_and_an_output() {
+        let cli = Cli::try_parse_from([
+            "hoard-dev",
+            "file",
+            "0195f3c2-0000-7000-8000-000000000000",
+            "abc",
+            "--thumbnail",
+            "512",
+            "--range=-5",
+            "--output",
+            "out.bin",
+        ])
+        .unwrap();
+        match cli.command {
+            Command::File {
+                blob,
+                thumbnail,
+                range,
+                output,
+                ..
+            } => assert_eq!(
+                (blob.as_str(), thumbnail, range, output),
+                (
+                    "abc",
+                    Some(ThumbnailSize::Large),
+                    Some("-5".into()),
+                    PathBuf::from("out.bin")
+                )
+            ),
+            _ => panic!("not a file"),
+        }
+        let base = [
+            "hoard-dev",
+            "file",
+            "0195f3c2-0000-7000-8000-000000000000",
+            "abc",
+            "--output",
+            "o",
+        ];
+        assert!(Cli::try_parse_from(base).is_ok());
+        for bad in [["--thumbnail", "300"], ["--range", "5-2"], ["--range", "x"]] {
+            let mut args = base.to_vec();
+            args.extend(bad);
+            assert!(Cli::try_parse_from(args).is_err(), "{bad:?}");
+        }
+        let mut args = base[..5].to_vec();
+        args.truncate(4);
+        assert!(Cli::try_parse_from(args).is_err(), "output is required");
+        for good in ["0-4", "7-", "-3", "5-5"] {
+            assert_eq!(parse_range(good).as_deref(), Ok(good));
+        }
+    }
+
+    #[test]
+    fn empty_trash_takes_nothing() {
+        let cli = Cli::try_parse_from(["hoard-dev", "empty-trash"]).unwrap();
+        assert!(matches!(cli.command, Command::EmptyTrash));
+    }
+
+    #[test]
+    fn the_file_request_carries_the_range_after_the_token() {
+        let client = ApiClient::with_token(
+            Arc::new(ReqwestHttpClient::new()),
+            "http://h:1".into(),
+            hoard_core::api::DeviceToken::new("tok".into()),
+        );
+        let item = ItemId::new_v7(1, [0; 10]);
+        let request = file_command_request(&client, item, "abc", None, Some("0-4"));
+        assert_eq!(
+            request.url,
+            format!("http://h:1/api/items/{item}/files/abc")
+        );
+        assert_eq!(
+            request.headers,
+            [
+                HttpHeader::new("authorization", "Bearer tok"),
+                HttpHeader::new("range", "bytes=0-4")
+            ]
+        );
+        let request = file_command_request(&client, item, "abc", Some(ThumbnailSize::Small), None);
+        assert!(request.url.ends_with("/files/abc/thumbnails/256"));
+    }
+
+    /// What a test of `download` sees: its result, its reports, the file written and the
+    /// `Range` headers the server received.
+    type DownloadSeen = (
+        Result<Downloaded, String>,
+        Vec<String>,
+        Option<Vec<u8>>,
+        Vec<String>,
+    );
+
+    /// Runs `download` against a scripted server answering `route`, and returns what it
+    /// gave, what it reported, the file written (if any) and the request the server saw.
+    fn download_from(
+        route: hoard_core::http::testing::Route,
+        name: &str,
+        range: Option<&str>,
+    ) -> DownloadSeen {
+        use hoard_core::http::testing::ScriptedServer;
+        let output = std::env::temp_dir().join(format!("hoard-dev-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_file(&output);
+        let path = output.clone();
+        let range = range.map(str::to_owned);
+        let core = Core::new().unwrap();
+        let (result, reported, ranges) = core
+            .block_on(async move {
+                let server = ScriptedServer::start(vec![route]).await.unwrap();
+                let http = ReqwestHttpClient::new();
+                let mut request = HttpRequest::new(
+                    hoard_core::http::HttpMethod::Get,
+                    server.url("/api/items/x/files/abc"),
+                );
+                if let Some(range) = range {
+                    request
+                        .headers
+                        .push(HttpHeader::new("range", format!("bytes={range}")));
+                }
+                let mut reported = Vec::new();
+                let result = download(&http, request, &path, &mut |line| reported.push(line))
+                    .await
+                    .map_err(failure_message);
+                let ranges = server.requests()[0]
+                    .header_values("range")
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>();
+                (result, reported, ranges)
+            })
+            .unwrap();
+        let written = std::fs::read(&output).ok();
+        let _ = std::fs::remove_file(&output);
+        (result, reported, written, ranges)
+    }
+
+    #[test]
+    fn a_206_is_written_and_its_headers_reported() {
+        use hoard_core::http::testing::Route;
+        let route = Route::new("/api/items/x/files/abc")
+            .head(
+                206,
+                &[
+                    ("content-type", "image/png"),
+                    ("content-length", "5"),
+                    ("content-range", "bytes 0-4/10"),
+                ],
+            )
+            .chunk("hello")
+            .finish();
+        let (result, reported, written, ranges) = download_from(route, "ok", Some("0-4"));
+        assert_eq!(
+            result,
+            Ok(Downloaded {
+                status: 206,
+                bytes: 5
+            })
+        );
+        assert_eq!(written.as_deref(), Some(&b"hello"[..]));
+        assert_eq!(ranges, ["bytes=0-4"]);
+        assert_eq!(
+            reported,
+            [
+                "status: 206\ncontent-type: image/png\ncontent-length: 5\ncontent-range: bytes 0-4/10"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_refusal_fails_with_its_code_and_message_and_writes_nothing() {
+        use hoard_core::http::testing::Route;
+        let body = r#"{"code":"not_found","message":"no such blob"}"#;
+        let length = body.len().to_string();
+        let route = Route::new("/api/items/x/files/abc")
+            .head(
+                404,
+                &[
+                    ("content-type", "application/json"),
+                    ("content-length", &length),
+                ],
+            )
+            .chunk(body)
+            .finish();
+        let (result, reported, written, _) = download_from(route, "refused", None);
+        let message = result.unwrap_err();
+        assert!(
+            message.contains("404")
+                && message.contains("NotFound")
+                && message.contains("no such blob"),
+            "{message}"
+        );
+        assert!(reported.is_empty());
+        assert_eq!(written, None);
     }
 
     #[test]

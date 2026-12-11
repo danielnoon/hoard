@@ -307,6 +307,8 @@ impl App {
         window.draw(self.supervisor.borrow().state());
         if let Some(core) = &*self.core.borrow() {
             window.set_core(core, &self.paths.socket());
+            // The shell's states so far went to no window.
+            window.shell_changed(&core.shell().state());
         }
         window.present();
         *self.window.borrow_mut() = Some(window);

@@ -53,13 +53,20 @@ enum Banner {
     Stopped,
 }
 
-/// What the content shows for the library's `state`, with or without a grid on screen:
-/// a grid stays under a banner while the library restarts or once it has stopped; with
-/// no grid, the pages of Starting. None while quitting, which changes nothing.
-fn library_view(state: &LibraryState, grid_shown: bool) -> Option<(Shown, Option<Banner>)> {
+/// What the content shows for the library's `state`, with or without a grid on screen,
+/// `was_ready` once the library has been ready in this run: a grid stays under a banner
+/// while the library restarts or once it has stopped; with no grid, the pages of
+/// Starting. None while quitting, which changes nothing.
+fn library_view(
+    state: &LibraryState,
+    grid_shown: bool,
+    was_ready: bool,
+) -> Option<(Shown, Option<Banner>)> {
     Some(match (state, grid_shown) {
         (LibraryState::Quitting, _) => return None,
         (LibraryState::Ready, true) => (Shown::Grid, None),
+        // The first start makes the grid as the library answers, before it is Ready.
+        (LibraryState::Starting { .. }, true) if !was_ready => (Shown::Grid, None),
         (LibraryState::Starting { .. }, true) => (Shown::Grid, Some(Banner::Restarting)),
         (LibraryState::Stopped, true) => (Shown::Grid, Some(Banner::Stopped)),
         (LibraryState::Ready | LibraryState::Starting { shown: false }, false) => {
@@ -70,6 +77,16 @@ fn library_view(state: &LibraryState, grid_shown: bool) -> Option<(Shown, Option
         (LibraryState::CouldNotStart(_), _) => (Shown::CouldNotStart, None),
         (LibraryState::Stopped, false) => (Shown::Stopped, None),
     })
+}
+
+/// Whether the library is back: Ready again, after it had been Ready and went away.
+fn came_back(was_ready: bool, before: &LibraryState, now: &LibraryState) -> bool {
+    was_ready && *before != LibraryState::Ready && *now == LibraryState::Ready
+}
+
+/// Whether the user's role can add, once the role is read.
+fn can_add(state: &ShellState) -> Option<bool> {
+    state.role.map(|_| state.abilities.add)
 }
 
 /// The grid's place for a place of the sidebar: All and the Inbox have grids yet.
@@ -90,11 +107,14 @@ struct Content {
     title: adw::WindowTitle,
     could_not_start: adw::StatusPage,
     library: RefCell<LibraryState>,
+    /// Whether the library has been Ready in this run.
+    was_ready: Cell<bool>,
     place: RefCell<Place>,
     /// What grids are made with, once the core is made.
     maker: RefCell<Option<(Arc<HoardCore>, Rc<Thumbnails>)>>,
     grid: RefCell<Option<Rc<GridPage>>>,
-    can_add: Cell<bool>,
+    /// Unknown until the user's role is read.
+    can_add: Cell<Option<bool>>,
     /// The place and position kept from the last run, for its first grid.
     restore: Cell<Option<(shell::Place, u64)>>,
 }
@@ -122,21 +142,39 @@ impl Content {
             ) {
                 Ok(page) => {
                     self.grid_bin.set_child(Some(page.widget()));
-                    if focus {
-                        page.focus();
-                    }
                     *self.grid.borrow_mut() = Some(page);
                 }
                 Err(error) => eprintln!("hoard-gnome: no grid of {grid_place:?}: {error}"),
             }
         }
         self.draw();
+        // Once the grid is the stack's visible child, which it can then take focus in.
+        if focus && let Some(grid) = &*self.grid.borrow() {
+            grid.focus();
+        }
+    }
+
+    /// Takes the library's state: a library back from a restart has the grid ask again
+    /// for the thumbnails that failed while it was away.
+    fn set_library(&self, state: &LibraryState) {
+        let before = self.library.replace(state.clone());
+        if came_back(self.was_ready.get(), &before, state)
+            && let Some(grid) = &*self.grid.borrow()
+        {
+            grid.retry_thumbnails();
+        }
+        if *state == LibraryState::Ready {
+            self.was_ready.set(true);
+        }
+        self.draw();
     }
 
     fn draw(&self) {
-        let Some((shown, banner)) =
-            library_view(&self.library.borrow(), self.grid.borrow().is_some())
-        else {
+        let Some((shown, banner)) = library_view(
+            &self.library.borrow(),
+            self.grid.borrow().is_some(),
+            self.was_ready.get(),
+        ) else {
             return;
         };
         if let LibraryState::CouldNotStart(failure) = *self.library.borrow() {
@@ -238,10 +276,11 @@ impl Window {
             title,
             could_not_start,
             library: RefCell::new(LibraryState::Starting { shown: false }),
+            was_ready: Cell::new(false),
             place: RefCell::new(Place::All),
             maker: RefCell::new(None),
             grid: RefCell::new(None),
-            can_add: Cell::new(false),
+            can_add: Cell::new(None),
             restore: Cell::new(None),
         });
 
@@ -378,9 +417,11 @@ impl Window {
             }
         };
         *self.content.maker.borrow_mut() = Some((core.clone(), loader));
-        if let Some(last) = core.shell().last_shown() {
+        // Unless the person chose a place while the library started.
+        if let Some(last) = core.shell().last_shown()
+            && self.sidebar.restore(sidebar::restore(last.place))
+        {
             self.content.restore.set(Some((last.place, last.position)));
-            self.sidebar.restore(sidebar::restore(last.place));
         }
         self.content.choose(&self.sidebar.chosen(), true);
     }
@@ -419,7 +460,7 @@ impl Window {
     /// page whether the user can add.
     pub fn shell_changed(&self, state: &ShellState) {
         self.sidebar.update(state);
-        let can_add = state.abilities.add;
+        let can_add = can_add(state);
         self.content.can_add.set(can_add);
         if let Some(grid) = &*self.content.grid.borrow() {
             grid.set_can_add(can_add);
@@ -432,8 +473,7 @@ impl Window {
 
     /// Shows what the content shows for `state`.
     pub fn draw(&self, state: &LibraryState) {
-        *self.content.library.borrow_mut() = state.clone();
-        self.content.draw();
+        self.content.set_library(state);
     }
 
     /// Puts `details` on the clipboard and says so.
@@ -489,13 +529,15 @@ fn failure_page(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hoard_core::libraries::LibraryRole;
+    use hoard_core::shell::{Abilities, ShellConnection};
 
     #[test]
     fn a_grid_stays_under_a_banner_while_the_library_is_not_running() {
         let starting = LibraryState::Starting { shown: true };
         let quick = LibraryState::Starting { shown: false };
         let failed = LibraryState::CouldNotStart(Failure::Other);
-        let view = |state: &LibraryState, grid| library_view(state, grid);
+        let view = |state: &LibraryState, grid| library_view(state, grid, true);
         assert_eq!(view(&LibraryState::Ready, true), Some((Shown::Grid, None)));
         assert_eq!(
             view(&quick, true),
@@ -515,7 +557,7 @@ mod tests {
 
     #[test]
     fn with_no_grid_the_pages_of_starting_stay() {
-        let view = |state: &LibraryState| library_view(state, false);
+        let view = |state: &LibraryState| library_view(state, false, false);
         assert_eq!(view(&LibraryState::Ready), Some((Shown::Nothing, None)));
         assert_eq!(
             view(&LibraryState::Starting { shown: false }),
@@ -531,6 +573,59 @@ mod tests {
         );
         assert_eq!(view(&LibraryState::Stopped), Some((Shown::Stopped, None)));
         assert_eq!(view(&LibraryState::Quitting), None);
+    }
+
+    #[test]
+    fn the_first_start_shows_its_grid_with_no_banner() {
+        for shown in [false, true] {
+            assert_eq!(
+                library_view(&LibraryState::Starting { shown }, true, false),
+                Some((Shown::Grid, None))
+            );
+        }
+        // A stopped library says so whether or not it was ever ready.
+        assert_eq!(
+            library_view(&LibraryState::Stopped, true, false),
+            Some((Shown::Grid, Some(Banner::Stopped)))
+        );
+    }
+
+    #[test]
+    fn the_library_is_back_when_ready_again_after_going_away() {
+        let ready = LibraryState::Ready;
+        let starting = LibraryState::Starting { shown: true };
+        assert!(came_back(true, &starting, &ready));
+        assert!(came_back(true, &LibraryState::Stopped, &ready));
+        // The first start is not a return.
+        assert!(!came_back(false, &starting, &ready));
+        assert!(!came_back(true, &ready, &ready));
+        assert!(!came_back(true, &ready, &starting));
+    }
+
+    #[test]
+    fn whether_the_user_can_add_is_unknown_until_the_role_is_read() {
+        let mut state = ShellState {
+            library: Some("l".to_owned()),
+            name: String::new(),
+            user_name: String::new(),
+            server_version: None,
+            role: None,
+            abilities: Abilities {
+                add: false,
+                make_collection: false,
+                see_trash: false,
+                administer: false,
+            },
+            inbox_count: None,
+            collections: None,
+            connection: ShellConnection::Connecting,
+        };
+        assert_eq!(can_add(&state), None);
+        state.role = Some(LibraryRole::Viewer);
+        assert_eq!(can_add(&state), Some(false));
+        state.role = Some(LibraryRole::Editor);
+        state.abilities.add = true;
+        assert_eq!(can_add(&state), Some(true));
     }
 
     #[test]

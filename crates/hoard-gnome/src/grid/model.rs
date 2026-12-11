@@ -194,13 +194,21 @@ impl TileObject {
         self.imp().tile.borrow().clone()
     }
 
-    /// Takes the tile read again and says so.
+    /// Takes the tile read again, and says so if it differs.
     fn set_tile(&self, tile: Option<Tile>) {
+        if *self.imp().tile.borrow() == tile {
+            return;
+        }
         *self.imp().tile.borrow_mut() = tile;
+        self.refill();
+    }
+
+    /// Has the bound tile show its tile again.
+    pub fn refill(&self) {
         self.emit_by_name::<()>("changed", &[]);
     }
 
-    /// Calls `f` whenever the tile is read again.
+    /// Calls `f` whenever the tile changes, or the bound tiles are asked to refill.
     pub fn connect_changed(&self, f: impl Fn(&TileObject) + 'static) -> glib::SignalHandlerId {
         self.connect_local("changed", false, move |values| {
             let object = values[0].get::<TileObject>().expect("a tile object");
@@ -265,6 +273,14 @@ impl GridListModel {
         }
     }
 
+    /// Has every bound tile show its tile again: after a new generation of the
+    /// thumbnails' failures, or a change of the thumbnail size.
+    pub fn refill(&self) {
+        for (_, object) in self.imp().table.borrow().live() {
+            object.refill();
+        }
+    }
+
     /// Says which tiles are on screen, when that has changed.
     pub fn show(&self, first: u64, count: u64) {
         if self.imp().shown.replace(Some((first, count))) != Some((first, count)) {
@@ -309,6 +325,25 @@ mod tests {
         fn upgrade(&self) -> Option<Rc<u32>> {
             Weak::upgrade(self)
         }
+    }
+
+    #[test]
+    fn a_tile_says_it_changed_only_when_it_differs() {
+        use std::cell::Cell;
+        let object = TileObject::new(0, Some(Tile::Waiting));
+        let told = Rc::new(Cell::new(0));
+        object.connect_changed({
+            let told = told.clone();
+            move |_| told.set(told.get() + 1)
+        });
+        object.set_tile(Some(Tile::Waiting));
+        assert_eq!(told.get(), 0);
+        object.set_tile(None);
+        assert_eq!(told.get(), 1);
+        object.set_tile(None);
+        assert_eq!(told.get(), 1);
+        object.refill();
+        assert_eq!(told.get(), 2);
     }
 
     #[test]

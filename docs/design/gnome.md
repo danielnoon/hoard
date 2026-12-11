@@ -294,11 +294,11 @@ are `gnome-places`'s.
   states cross from the core's listener to the main loop over an unbounded channel; on
   each, a changed count is told as `items-changed` at the end, and a risen
   `tiles_version` reads the live objects' tiles again, in runs of positions no more than
-  64 apart, and each object says `changed` to the tile bound to it.
+  64 apart, and an object whose tile differs says `changed` to the tile bound to it.
 - **Showing.** The page (`grid/view.rs`, `GridPage`) works out the tiles on screen from
   the vertical adjustment, the columns and a row's height, and calls
   `GridModel::show(first, count)` whenever that range changes, so the core reads their
-  pages first.
+  pages first; the thumbnails' loader is given the same range.
 - **Selection.** M2 has none: the view is given a `gtk::NoSelection`, rubber-band
   selection is off, and the grid's CSS draws nothing under the pointer. M3 puts in its
   own `GtkSelectionModel`: a `gtk::Bitset` of positions that never asks the model for
@@ -322,23 +322,29 @@ are `gnome-places`'s.
   every tile is square. Setup builds the tile once: an overlay in a well (CSS
   `hoard-tile-well`, 9 px corners) holding a `GtkPicture` that fits the thumbnail whole,
   the kind's icon, and the badge. Bind follows the `TileObject`, shows a cached texture
-  if there is one, otherwise the empty well, and asks for the thumbnail as on screen
-  when the tile is mapped (mapping later raises it); unbind drops the texture from the
-  tile and withdraws the request. The tooltip is the title. The app's CSS is
+  if there is one, otherwise the empty well, and asks for the thumbnail with the tile's
+  position; unbind drops the texture from the tile and withdraws the request. A bound
+  tile asks again only for another URL (its item's thumbnail changed, or the size did)
+  or for one that failed in an earlier generation of the loader. The tooltip is the title. The app's CSS is
   `resources/style.css`, which `AdwApplication` loads from the GResource by itself.
 - **Thumbnails** (`grid/thumbnails.rs`). A loader the window owns and its grids share,
   made when the core is: the app's own reqwest client bound to the library's socket, and
-  a `hoard_core::runtime::Core` of its own that it sends on. Its queue serves the newest
-  request first, those of mapped tiles before the rest, at most 6 at a time; two tiles
+  a `hoard_core::runtime::Core` of its own that it sends on. Its queue serves the
+  requests of tiles in the grid's shown range first, then the rest, each newest first,
+  at most 6 at a time. Not by mapping: GTK maps every bound tile, and after a jump binds
+  the rows below the screen last, which newest-first alone would serve first. Two tiles
   wanting the same URL share one request, and a request whose tile was unbound before
   it ran is dropped. The answer waits on the main loop (it only waits: the work runs on
   the loader's runtime), is decoded on GIO's blocking pool, and goes to the tiles still
   waiting for it. A 404 (no thumbnail, or none yet) shows the kind's icon; any other
-  failure `image-missing-symbolic`. Both are remembered until the tiles' version rises,
-  which is when the server's `items_changed`, sent once thumbnails are made, has been
-  read, and are asked for again after that. Served in no particular order, the spike's
-  visible tiles filled in 0.5–1.9 s while all bound tiles took 1.9 s; that is why the
-  mapped ones go first.
+  failure `image-missing-symbolic`. Both are remembered for the loader's generation,
+  which starts anew when the grid is reloaded (F5, Try Again, and the reload a change
+  at the grid's top makes, which is how a thumbnail made after a 404 arrives) and when
+  the library is back after a restart; the bound tiles are then filled again and ask for
+  what failed. Reading tiles again on a new `tiles_version` does not: a page read, an
+  eviction or a refresh would otherwise fetch every failure again. Served in no
+  particular order, the spike's visible tiles filled in 0.5–1.9 s while all bound tiles
+  took 1.9 s; that is why the shown ones go first.
 - **Decoding.** A thumbnail's bytes (AVIF) become a texture through
   `gdk::Texture::from_bytes` on a worker thread: in GNOME 51, gdk-pixbuf 2.44 has no
   loader modules and hands AVIF to glycin's sandboxed `glycin-heif` loader. Measured in
@@ -347,32 +353,46 @@ are `gnome-places`'s.
   glycin starts its loader with `flatpak-spawn --sandbox` (owner's choice, 2026-12-10,
   with `gnome-grid`, over the glycin crate and an in-process dav1d).
 - **Texture size.** 256 px textures for grid tiles; 512 px only where tiles are drawn
-  larger than 256 device pixels (extra large tiles, or HiDPI), chosen at bind from the
-  tile's side as laid out and the widget's scale.
+  larger than 256 device pixels (extra large tiles, or HiDPI), chosen from the tile's
+  side as laid out and the widget's scale. When a resize or a change of scale changes
+  the choice, the bound tiles are filled again and ask for the other size.
 - **Cache.** Decoded textures are kept by URL in a cache bounded by bytes of decoded
   pixels (width × height × 4), 192 MiB: about 770 textures of 256 px, the least recently
   used evicted first. The spike reached 150 MB of pixels with 600 cached 256 px textures.
 - **Reload and changes.** `win.reload` (F5, Ctrl+R) calls `GridModel::reload`, as Try
-  Again does. A state with `may_have_changed` reloads at once when the grid is at its
-  top; scrolled down it does nothing yet (the New Items pill is `gnome-places`'s).
+  Again does, and starts a generation of the thumbnails' failures. A state with
+  `may_have_changed` reloads at once when the grid is at its top, once: the states
+  queued before the reload still carry the flag, and the next reload waits for a state
+  without it (`view::Changes`). Scrolled down it does nothing yet (the New Items pill is
+  `gnome-places`'s).
 - **States.** The page is a `GtkStack` of the grid and its state pages
   ([gnome-screens.md](gnome-screens.md#states)); `view::page_for` maps the core's
   `GridStatus` to one. While the status is `Loading` a one-second timer runs, and the
-  spinner shows once it fires. The library's banner (restarting, stopped) is an
-  `AdwBanner` under the content header, shown with a grid on screen (`window.rs`,
-  `library_view`); a fresh start that fails shows its page whether or not a grid is.
+  spinner shows once it fires. The empty library's page depends on whether the role can
+  add, which is unknown until the shell has read the user: until then the empty grid
+  stays. The library's banner (restarting, stopped) is an `AdwBanner` under the content
+  header, shown with a grid on screen (`window.rs`, `library_view`); "Starting it
+  again…" only for a library that was ready in this run, not while the first start
+  makes the grid. A fresh start that fails shows its page whether or not a grid is. A
+  window built after the core (the app started without one) is given the shell's
+  current state at once.
 - **Last shown.** When the window closes or the app quits, where the window's size is
   written, the app has the shell keep the place and the first tile shown
   (`keep_last_shown`, called on the main thread: a small write, as the settings file
   is). When the core is made, `last_shown` chooses the sidebar's place (a collection by
   its id once the collections are read, Tags for the tags' top level, All for anything
-  else), and an All or Inbox grid scrolls to the position once its count is known and
-  the view's height is that of its columns. The scroll is set in an idle: set from the
-  adjustment's `changed`, which comes during the view's allocation, it is put back.
+  else), unless the person has chosen one while the library started, and an All or
+  Inbox grid scrolls to the position once its count is known and the view's height is
+  that of its columns (`view::restore`). A grid that fits in the view drops the
+  position; an empty one too; one loading or failed keeps it, so that Try Again still
+  restores, and until it is scrolled to it is the position kept again. The scroll is
+  set in an idle: set from the adjustment's `changed`, which comes during the view's
+  allocation, it is put back.
 - **Frame meter** (`grid/frames.rs`). With `HOARD_FRAME_STATS` set, the window's
   `GdkFrameClock` times each frame on the main thread from `before-paint` to
-  `after-paint`. Once a second while frames are drawn the app prints a line to standard
-  error: the frame count, the cost at the median and p95, the frames over 16.7 ms, the
+  `after-paint`. At the end of each second in which frames were drawn (a GLib timeout
+  a second after the period began, or the next frame, whichever comes first) the app
+  prints a line to standard error: the frame count, the cost at the median and p95, the frames over 16.7 ms, the
   longest interval between frames and the tile widgets alive. A gap of over a second
   between frames starts a new period and is not counted as an interval. Without the
   variable nothing is measured. Issue #18's run uses it

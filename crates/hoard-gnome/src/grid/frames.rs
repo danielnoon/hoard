@@ -1,13 +1,14 @@
 //! The frame meter, on with `HOARD_FRAME_STATS` set (issue #18; docs/design/gnome.md,
 //! Grid): each frame of the window is timed on the main thread from its `before-paint`
-//! to its `after-paint`, and once a second while frames are drawn a line goes to
-//! standard error with the frame count, the cost at the median and p95, the frames over
+//! to its `after-paint`, and at the end of each second in which frames were drawn a line
+//! goes to standard error with the frame count, the cost at the median and p95, the frames over
 //! budget, the longest interval between frames and the tile widgets alive.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use gtk::glib;
 use gtk::prelude::*;
 
 use super::tile;
@@ -93,7 +94,7 @@ impl Meter {
             .is_none_or(|last| now.duration_since(last) > PERIOD);
         let full = self
             .period_start
-            .is_some_and(|start| now.duration_since(start) >= PERIOD);
+            .is_none_or(|start| now.duration_since(start) >= PERIOD);
         if idle || full {
             if !self.costs.is_empty() {
                 ended = Some(stats(&self.costs, &self.intervals));
@@ -106,6 +107,25 @@ impl Meter {
         }
         self.last_begin = Some(now);
         self.frame_begin = Some(now);
+        ended
+    }
+
+    /// When the period under way started: a period's end is checked a period after.
+    pub fn started(&self) -> Option<Instant> {
+        self.period_start
+    }
+
+    /// The time is `now`, with no frame begun: the period's statistics, if it has
+    /// lasted a period, so that the last one of a scroll is told when its second ends.
+    pub fn tick(&mut self, now: Instant) -> Option<Stats> {
+        let start = self.period_start?;
+        if now.duration_since(start) < PERIOD {
+            return None;
+        }
+        self.period_start = None;
+        let ended = (!self.costs.is_empty()).then(|| stats(&self.costs, &self.intervals));
+        self.costs.clear();
+        self.intervals.clear();
         ended
     }
 
@@ -127,8 +147,26 @@ pub fn install(window: &impl IsA<gtk::Widget>) {
         clock.connect_before_paint({
             let meter = meter.clone();
             move |_| {
-                if let Some(stats) = meter.borrow_mut().begin(Instant::now()) {
+                let (stats, started) = {
+                    let mut meter = meter.borrow_mut();
+                    let before = meter.started();
+                    let stats = meter.begin(Instant::now());
+                    (stats, meter.started().filter(|now| Some(*now) != before))
+                };
+                if let Some(stats) = stats {
                     eprintln!("{}", stats.line(tile::widgets()));
+                }
+                // A period began: its line is printed when its second ends, though no
+                // frame comes after it.
+                if started.is_some() {
+                    let meter = Rc::downgrade(&meter);
+                    glib::timeout_add_local_once(PERIOD, move || {
+                        let Some(meter) = meter.upgrade() else { return };
+                        let stats = meter.borrow_mut().tick(Instant::now());
+                        if let Some(stats) = stats {
+                            eprintln!("{}", stats.line(tile::widgets()));
+                        }
+                    });
                 }
             }
         });
@@ -198,6 +236,43 @@ mod tests {
             meter.begin(at(10_000)).map(|s| s.longest_interval),
             Some(Duration::ZERO)
         );
+    }
+
+    #[test]
+    fn the_last_period_is_told_when_its_second_ends() {
+        let start = Instant::now();
+        let at = |n: u64| start + ms(n);
+        let mut meter = Meter::default();
+        // A short scroll: ten frames, then none.
+        for frame in 0..10u64 {
+            meter.begin(at(frame * 17));
+            meter.end(at(frame * 17 + 3));
+        }
+        assert_eq!(meter.started(), Some(at(0)));
+        assert_eq!(meter.tick(at(999)), None);
+        let told = meter.tick(at(1_000)).expect("the period has ended");
+        assert_eq!(told.frames, 10);
+        assert_eq!(told.median, ms(3));
+        assert_eq!(meter.started(), None);
+        // Told once.
+        assert_eq!(meter.tick(at(2_000)), None);
+        // Drawing again starts a period, and tells nothing of the one told.
+        assert_eq!(meter.begin(at(2_100)), None);
+        assert_eq!(meter.started(), Some(at(2_100)));
+    }
+
+    #[test]
+    fn a_tick_during_a_period_does_not_end_it() {
+        let start = Instant::now();
+        let at = |n: u64| start + ms(n);
+        let mut meter = Meter::default();
+        meter.begin(at(0));
+        meter.end(at(2));
+        // The tick of a period ended by a frame finds the new one under way.
+        meter.begin(at(1_005));
+        meter.end(at(1_007));
+        assert_eq!(meter.tick(at(1_010)), None);
+        assert_eq!(meter.started(), Some(at(1_005)));
     }
 
     #[test]

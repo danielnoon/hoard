@@ -206,7 +206,8 @@ A `GtkGridView` in a `GtkScrolledWindow`, built as [gnome.md](gnome.md#grid) say
 - **Thumbnails:** a 256 px texture while the tile is at most 256 device pixels, a
   512 px one above that: extra large tiles, and every size but small on a display
   scaled to 200% ([gnome.md](gnome.md#grid), [tile-sizes](mockups/gnome/tile-sizes.png)
-  (2)).
+  (2)). A resize or a change of scale that crosses 256 device pixels has the tiles on
+  screen change to the other size.
 - **Badge**, bottom start, for what is not a still image
   ([library](mockups/gnome/library.png) (7)): `media-playback-start-symbolic` and the
   length for a video; `audio-x-generic-symbolic` and the length for a sound; a pages

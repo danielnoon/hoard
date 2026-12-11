@@ -2,10 +2,11 @@
 //! socket on a core runtime of the loader's own, and decoded off the main thread with
 //! `gdk::Texture::from_bytes` (docs/design/gnome.md, Grid).
 //!
-//! The queue and the cache are plain data, with no GTK: the queue serves the newest
-//! request first, those of tiles on screen before the rest, at most [`IN_FLIGHT`] at a
-//! time, and forgets a request whose tile was unbound before it ran; the cache keeps
-//! decoded textures up to a bound in bytes, evicting the least recently used.
+//! The queue, the cache and the failures' rules are plain data, with no GTK: the queue
+//! serves the requests of tiles in the grid's shown range first, each newest first, at
+//! most [`IN_FLIGHT`] at a time, and forgets a request whose tile was unbound before it
+//! ran; the cache keeps decoded textures up to a bound in bytes, evicting the least
+//! recently used; a failure is remembered until the loader's next generation.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
@@ -34,17 +35,21 @@ pub type Token = u64;
 struct Waiting<K, R> {
     key: K,
     request: R,
-    mapped: bool,
-    /// When it was asked for, or raised: the newest runs first.
+    /// The asking tile's position in the grid.
+    position: u64,
+    /// When it was asked for: the newest runs first.
     asked: u64,
 }
 
-/// The order requests run in: newest first, mapped tiles before bound ones, at most
-/// `limit` at a time. Two tiles that want the same key share one request.
+/// The order requests run in: those of tiles in the shown range first, then the rest,
+/// each newest first; at most `limit` at a time. Two tiles that want the same key share
+/// one request.
 pub struct Queue<K, R> {
     waiting: HashMap<Token, Waiting<K, R>>,
     /// The requests running, with the tokens waiting for each.
     running: HashMap<K, Vec<Token>>,
+    /// The tiles on screen, `(first, count)`.
+    shown: Option<(u64, u64)>,
     clock: u64,
     limit: usize,
 }
@@ -54,14 +59,15 @@ impl<K: Clone + Eq + Hash, R> Queue<K, R> {
         Queue {
             waiting: HashMap::new(),
             running: HashMap::new(),
+            shown: None,
             clock: 0,
             limit,
         }
     }
 
-    /// `token` wants `key`, fetched with `request`; `mapped` when its tile is on screen.
+    /// `token` wants `key`, fetched with `request`, for the tile at `position`.
     /// Replaces what the token wanted before.
-    pub fn want(&mut self, key: K, request: R, token: Token, mapped: bool) {
+    pub fn want(&mut self, key: K, request: R, token: Token, position: u64) {
         self.cancel(token);
         if let Some(tokens) = self.running.get_mut(&key) {
             tokens.push(token);
@@ -73,21 +79,21 @@ impl<K: Clone + Eq + Hash, R> Queue<K, R> {
             Waiting {
                 key,
                 request,
-                mapped,
+                position,
                 asked: self.clock,
             },
         );
     }
 
-    /// The tile of `token` was mapped or unmapped: a mapped one is raised to the newest.
-    pub fn mapped(&mut self, token: Token, mapped: bool) {
-        if let Some(waiting) = self.waiting.get_mut(&token) {
-            waiting.mapped = mapped;
-            if mapped {
-                self.clock += 1;
-                waiting.asked = self.clock;
-            }
-        }
+    /// The tiles on screen are `count` from `first`. GTK binds rows around them that
+    /// are not seen, and maps them all, so the grid's own range decides what is seen.
+    pub fn show(&mut self, shown: Option<(u64, u64)>) {
+        self.shown = shown;
+    }
+
+    fn on_screen(&self, position: u64) -> bool {
+        self.shown
+            .is_some_and(|(first, count)| position >= first && position - first < count)
     }
 
     /// The tile of `token` was unbound: its request, if it has not run, is dropped.
@@ -100,7 +106,7 @@ impl<K: Clone + Eq + Hash, R> Queue<K, R> {
     }
 
     /// The next request to run, if fewer than the limit are running: the newest of the
-    /// mapped tiles', else the newest of all.
+    /// tiles on screen, else the newest of all.
     pub fn next(&mut self) -> Option<(K, R)> {
         if self.running.len() >= self.limit {
             return None;
@@ -108,7 +114,7 @@ impl<K: Clone + Eq + Hash, R> Queue<K, R> {
         let token = self
             .waiting
             .iter()
-            .max_by_key(|(_, waiting)| (waiting.mapped, waiting.asked))
+            .max_by_key(|(_, waiting)| (self.on_screen(waiting.position), waiting.asked))
             .map(|(token, _)| *token)?;
         let first = self.waiting.remove(&token).expect("the token is waiting");
         let mut tokens = vec![token];
@@ -201,6 +207,69 @@ impl<K: Clone + Eq + Hash, V> Cache<K, V> {
     }
 }
 
+/// What failed, by URL, in the loader's present generation. A generation starts when
+/// the grid is reloaded and when the library is back: what failed is asked for again
+/// then, and not before, however often the tiles are read again.
+pub struct Failures<K> {
+    generation: u64,
+    missing: HashMap<K, Missing>,
+}
+
+impl<K: Eq + Hash> Default for Failures<K> {
+    fn default() -> Self {
+        Failures {
+            generation: 0,
+            missing: HashMap::new(),
+        }
+    }
+}
+
+impl<K: Eq + Hash> Failures<K> {
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// Forgets what failed.
+    pub fn new_generation(&mut self) {
+        self.generation += 1;
+        self.missing.clear();
+    }
+
+    /// Remembers that `key`, asked for in `generation`, failed; an answer to a request
+    /// of an earlier generation is not kept.
+    pub fn record(&mut self, key: K, generation: u64, missing: Missing) {
+        if generation == self.generation {
+            self.missing.insert(key, missing);
+        }
+    }
+
+    pub fn get(&self, key: &K) -> Option<Missing> {
+        self.missing.get(key).copied()
+    }
+}
+
+/// What a tile holds of its thumbnail.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Held {
+    #[default]
+    Nothing,
+    /// Asked for and not answered.
+    Asked(String),
+    Texture(String),
+    /// Shown as missing, in a generation.
+    Missing(String, u64),
+}
+
+/// Whether a tile holding `held` asks for `url` again, in `generation`: not while it
+/// waits for it or shows it, nor while it shows it missing in this generation.
+pub fn needs_asking(held: &Held, url: &str, generation: u64) -> bool {
+    match held {
+        Held::Asked(held) | Held::Texture(held) => held != url,
+        Held::Missing(held, of) => held != url || *of != generation,
+        Held::Nothing => true,
+    }
+}
+
 /// Why a tile has no thumbnail to show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Missing {
@@ -217,13 +286,13 @@ pub enum Shown {
     Missing(Missing),
 }
 
-type Deliver = Box<dyn Fn(Shown)>;
+/// Given the answer and the generation it was asked in.
+type Deliver = Box<dyn Fn(Shown, u64)>;
 
 struct State {
     queue: Queue<String, HttpRequest>,
     cache: Cache<String, gdk::Texture>,
-    /// What failed in this generation, by URL.
-    missing: HashMap<String, Missing>,
+    failures: Failures<String>,
     /// Where each bound token's answer goes.
     sinks: HashMap<Token, Deliver>,
 }
@@ -234,8 +303,6 @@ pub struct Thumbnails {
     http: Arc<ReqwestHttpClient>,
     state: RefCell<State>,
     next_token: Cell<Token>,
-    /// Rises when the tiles may have changed: failures of an earlier one are forgotten.
-    generation: Cell<u64>,
 }
 
 impl Thumbnails {
@@ -247,11 +314,10 @@ impl Thumbnails {
             state: RefCell::new(State {
                 queue: Queue::new(IN_FLIGHT),
                 cache: Cache::new(CACHE_BYTES),
-                missing: HashMap::new(),
+                failures: Failures::default(),
                 sinks: HashMap::new(),
             }),
             next_token: Cell::new(1),
-            generation: Cell::new(0),
         }))
     }
 
@@ -262,16 +328,21 @@ impl Thumbnails {
         if let Some(texture) = state.cache.get(&request.url) {
             return Some(Shown::Texture(texture.clone()));
         }
-        state.missing.get(&request.url).copied().map(Shown::Missing)
+        state.failures.get(&request.url).map(Shown::Missing)
     }
 
-    /// Asks for `request`'s thumbnail for a tile, `mapped` when it is on screen;
-    /// `deliver` is given it unless the token is cancelled first.
+    /// The present generation of failures.
+    pub fn generation(&self) -> u64 {
+        self.state.borrow().failures.generation()
+    }
+
+    /// Asks for `request`'s thumbnail for the tile at `position`; `deliver` is given it
+    /// unless the token is cancelled first.
     pub fn want(
         self: &Rc<Self>,
         request: HttpRequest,
-        mapped: bool,
-        deliver: impl Fn(Shown) + 'static,
+        position: u64,
+        deliver: impl Fn(Shown, u64) + 'static,
     ) -> Token {
         let token = self.next_token.get();
         self.next_token.set(token + 1);
@@ -280,15 +351,15 @@ impl Thumbnails {
             state.sinks.insert(token, Box::new(deliver));
             state
                 .queue
-                .want(request.url.clone(), request, token, mapped);
+                .want(request.url.clone(), request, token, position);
         }
         self.pump();
         token
     }
 
-    /// The tile of `token` was mapped or unmapped.
-    pub fn mapped(self: &Rc<Self>, token: Token, mapped: bool) {
-        self.state.borrow_mut().queue.mapped(token, mapped);
+    /// The tiles on screen, which are fetched first.
+    pub fn show(&self, shown: Option<(u64, u64)>) {
+        self.state.borrow_mut().queue.show(shown);
     }
 
     /// The tile of `token` was unbound, or wants something else.
@@ -298,10 +369,9 @@ impl Thumbnails {
         state.sinks.remove(&token);
     }
 
-    /// The tiles may have changed: what failed is asked for again.
+    /// The grid was reloaded or the library is back: what failed is asked for again.
     pub fn new_generation(&self) {
-        self.generation.set(self.generation.get() + 1);
-        self.state.borrow_mut().missing.clear();
+        self.state.borrow_mut().failures.new_generation();
     }
 
     /// Starts the requests the queue lets run.
@@ -314,7 +384,7 @@ impl Thumbnails {
             let fetched = self
                 .core
                 .run(async move { http.send(request, REQUEST_TIMEOUT).await });
-            let generation = self.generation.get();
+            let generation = self.generation();
             let loader = Rc::downgrade(self);
             glib::spawn_future_local(async move {
                 let shown = match fetched.await {
@@ -342,9 +412,7 @@ impl Thumbnails {
                     state.cache.insert(url.clone(), texture.clone(), cost);
                 }
                 Shown::Missing(missing) => {
-                    if generation == self.generation.get() {
-                        state.missing.insert(url.clone(), *missing);
-                    }
+                    state.failures.record(url.clone(), generation, *missing);
                 }
             }
             let tokens = state.queue.finish(url);
@@ -354,7 +422,7 @@ impl Thumbnails {
                 .collect()
         };
         for deliver in delivered {
-            deliver(shown.clone());
+            deliver(shown.clone(), generation);
         }
         self.pump();
     }
@@ -386,45 +454,46 @@ mod tests {
     #[test]
     fn the_newest_request_runs_first() {
         let mut queue = Queue::new(IN_FLIGHT);
-        queue.want("a", (), 1, false);
-        queue.want("b", (), 2, false);
-        queue.want("c", (), 3, false);
+        queue.want("a", (), 1, 0);
+        queue.want("b", (), 2, 1);
+        queue.want("c", (), 3, 2);
         assert_eq!(drain(&mut queue), ["c", "b", "a"]);
     }
 
     #[test]
-    fn mapped_tiles_run_before_bound_ones() {
+    fn tiles_on_screen_run_before_those_bound_around_them() {
         let mut queue = Queue::new(IN_FLIGHT);
-        queue.want("on screen", (), 1, true);
-        queue.want("bound", (), 2, false);
-        queue.want("on screen too", (), 3, true);
-        queue.want("bound too", (), 4, false);
+        queue.show(Some((100, 20)));
+        // After a jump GTK binds the rows below the screen last.
+        queue.want("on screen", (), 1, 100);
+        queue.want("above", (), 2, 99);
+        queue.want("on screen too", (), 3, 119);
+        queue.want("below", (), 4, 120);
         assert_eq!(
             drain(&mut queue),
-            ["on screen too", "on screen", "bound too", "bound"]
+            ["on screen too", "on screen", "below", "above"]
         );
     }
 
     #[test]
-    fn a_tile_mapped_later_is_raised() {
+    fn the_shown_range_is_read_when_the_next_request_is_chosen() {
         let mut queue = Queue::new(IN_FLIGHT);
-        queue.want("a", (), 1, false);
-        queue.want("b", (), 2, true);
-        queue.want("c", (), 3, false);
-        queue.mapped(1, true);
-        queue.mapped(2, false);
+        queue.want("a", (), 1, 0);
+        queue.want("b", (), 2, 50);
+        queue.want("c", (), 3, 51);
+        queue.show(Some((0, 10)));
         assert_eq!(drain(&mut queue), ["a", "c", "b"]);
     }
 
     #[test]
     fn an_unbound_tiles_request_is_dropped() {
         let mut queue = Queue::new(IN_FLIGHT);
-        queue.want("a", (), 1, true);
-        queue.want("b", (), 2, true);
+        queue.want("a", (), 1, 0);
+        queue.want("b", (), 2, 1);
         queue.cancel(2);
         assert_eq!(drain(&mut queue), ["a"]);
         // One that runs already finishes, for no one.
-        queue.want("c", (), 3, true);
+        queue.want("c", (), 3, 2);
         assert_eq!(drain(&mut queue), ["c"]);
         queue.cancel(3);
         assert!(queue.finish(&"c").is_empty());
@@ -433,8 +502,8 @@ mod tests {
     #[test]
     fn a_token_wants_one_thing_at_a_time() {
         let mut queue = Queue::new(IN_FLIGHT);
-        queue.want("small", (), 1, true);
-        queue.want("large", (), 1, true);
+        queue.want("small", (), 1, 0);
+        queue.want("large", (), 1, 0);
         assert_eq!(drain(&mut queue), ["large"]);
     }
 
@@ -443,7 +512,7 @@ mod tests {
         let mut queue = Queue::new(IN_FLIGHT);
         let keys = ["0", "1", "2", "3", "4", "5", "6", "7"];
         for (token, key) in keys.iter().enumerate() {
-            queue.want(*key, (), token as Token, true);
+            queue.want(*key, (), token as Token, token as u64);
         }
         assert_eq!(drain(&mut queue).len(), 6);
         assert_eq!(queue.running(), 6);
@@ -455,15 +524,46 @@ mod tests {
     #[test]
     fn tiles_wanting_the_same_key_share_its_request() {
         let mut queue = Queue::new(IN_FLIGHT);
-        queue.want("a", (), 1, true);
-        queue.want("a", (), 2, false);
+        queue.want("a", (), 1, 0);
+        queue.want("a", (), 2, 1);
         assert_eq!(drain(&mut queue), ["a"]);
         // Asked for while it runs: told when it finishes.
-        queue.want("a", (), 3, true);
+        queue.want("a", (), 3, 2);
         assert!(queue.next().is_none());
         let mut tokens = queue.finish(&"a");
         tokens.sort_unstable();
         assert_eq!(tokens, [1, 2, 3]);
+    }
+
+    #[test]
+    fn failures_are_kept_until_a_new_generation() {
+        let mut failures = Failures::default();
+        let asked = failures.generation();
+        failures.record("a", asked, Missing::Failed);
+        failures.record("b", asked, Missing::None);
+        assert_eq!(failures.get(&"a"), Some(Missing::Failed));
+        assert_eq!(failures.get(&"b"), Some(Missing::None));
+        failures.new_generation();
+        assert_eq!(failures.get(&"a"), None);
+        // An answer to a request of the generation before is not kept.
+        failures.record("a", asked, Missing::Failed);
+        assert_eq!(failures.get(&"a"), None);
+        failures.record("a", failures.generation(), Missing::Failed);
+        assert_eq!(failures.get(&"a"), Some(Missing::Failed));
+    }
+
+    #[test]
+    fn a_tile_asks_again_only_for_another_url_or_a_failure_of_an_earlier_generation() {
+        let url = "http://localhost/t/256";
+        assert!(needs_asking(&Held::Nothing, url, 0));
+        assert!(!needs_asking(&Held::Asked(url.into()), url, 3));
+        assert!(!needs_asking(&Held::Texture(url.into()), url, 3));
+        assert!(!needs_asking(&Held::Missing(url.into(), 3), url, 3));
+        assert!(needs_asking(&Held::Missing(url.into(), 2), url, 3));
+        // The other size, after a resize or a change of scale.
+        let large = "http://localhost/t/512";
+        assert!(needs_asking(&Held::Texture(url.into()), large, 3));
+        assert!(needs_asking(&Held::Missing(url.into(), 3), large, 3));
     }
 
     #[test]

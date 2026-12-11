@@ -3,8 +3,9 @@
 //!
 //! A tile is square: its height is the width the grid gives it. It holds the thumbnail
 //! whole in a faint well, the kind's icon when there is no thumbnail to show, and the
-//! badge at the bottom start. Bound, it asks the loader for its thumbnail, as on screen
-//! while it is mapped; unbound, it drops the texture and withdraws the request.
+//! badge at the bottom start. Bound, it asks the loader for its thumbnail, with its
+//! position, which the loader's queue weighs against the shown range; unbound, it drops
+//! the texture and withdraws the request.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -17,7 +18,7 @@ use hoard_core::grid::{ItemKind, Tile};
 
 use super::layout::{self, Badge};
 use super::model::TileObject;
-use super::thumbnails::{Missing, Shown, Thumbnails, Token};
+use super::thumbnails::{Held, Missing, Shown, Thumbnails, Token, needs_asking};
 
 thread_local! {
     /// The tile widgets alive, for the frame meter.
@@ -40,8 +41,8 @@ mod imp {
         pub badge: gtk::Box,
         pub badge_icon: gtk::Image,
         pub badge_label: gtk::Label,
-        /// The thumbnail's URL shown or asked for.
-        pub url: RefCell<Option<String>>,
+        /// What it holds of its thumbnail.
+        pub held: RefCell<Held>,
         /// The loader's token while it is asked for.
         pub token: Cell<Option<Token>>,
         /// The tile object bound, and the handler that follows it.
@@ -180,23 +181,28 @@ impl TileWidget {
                     ThumbnailSize::Small => thumbnails.small,
                     ThumbnailSize::Large => thumbnails.large,
                 };
-                // Already shown, or asked for.
-                if imp.url.borrow().as_deref() == Some(request.url.as_str())
-                    && (imp.token.get().is_some() || imp.picture.paintable().is_some())
-                {
+                if !needs_asking(&imp.held.borrow(), &request.url, loader.generation()) {
                     return;
                 }
                 self.clear_thumbnail(loader);
-                *imp.url.borrow_mut() = Some(request.url.clone());
-                let kind = item.kind;
+                let (url, kind) = (request.url.clone(), item.kind);
                 match loader.known(&request) {
-                    Some(shown) => self.show(shown, kind),
+                    Some(shown) => self.show(url, shown, kind, loader.generation()),
                     None => {
-                        let tile = self.downgrade();
-                        let token = loader.want(request, self.is_mapped(), move |shown| {
-                            if let Some(tile) = tile.upgrade() {
-                                tile.imp().token.set(None);
-                                tile.show(shown, kind);
+                        *imp.held.borrow_mut() = Held::Asked(url.clone());
+                        let (tile, weak) = (self.downgrade(), Rc::downgrade(loader));
+                        let position = u64::from(object.position());
+                        let token = loader.want(request, position, move |shown, generation| {
+                            let Some(tile) = tile.upgrade() else { return };
+                            tile.imp().token.set(None);
+                            tile.show(url.clone(), shown, kind, generation);
+                            // A failure asked for before the generation began is asked
+                            // for again.
+                            let stale = weak.upgrade().is_some_and(|loader| {
+                                needs_asking(&tile.imp().held.borrow(), &url, loader.generation())
+                            });
+                            if stale && let Some((object, _)) = &*tile.imp().bound.borrow() {
+                                object.refill();
                             }
                         });
                         imp.token.set(Some(token));
@@ -206,16 +212,20 @@ impl TileWidget {
         }
     }
 
-    /// Shows the thumbnail, or the icon of what is missing.
-    fn show(&self, shown: Shown, kind: ItemKind) {
+    /// Shows the thumbnail at `url`, or the icon of what is missing, as answered in
+    /// `generation`.
+    fn show(&self, url: String, shown: Shown, kind: ItemKind, generation: u64) {
+        let imp = self.imp();
         match shown {
             Shown::Texture(texture) => {
-                self.imp().picture.set_paintable(Some(&texture));
+                imp.picture.set_paintable(Some(&texture));
                 self.show_icon(None);
+                *imp.held.borrow_mut() = Held::Texture(url);
             }
             Shown::Missing(missing) => {
-                self.imp().picture.set_paintable(None::<&gdk::Paintable>);
+                imp.picture.set_paintable(None::<&gdk::Paintable>);
                 self.show_icon(Some(layout::kind_icon(kind, missing == Missing::Failed)));
+                *imp.held.borrow_mut() = Held::Missing(url, generation);
             }
         }
     }
@@ -226,7 +236,7 @@ impl TileWidget {
         if let Some(token) = imp.token.take() {
             loader.cancel(token);
         }
-        imp.url.borrow_mut().take();
+        *imp.held.borrow_mut() = Held::Nothing;
         imp.picture.set_paintable(None::<&gdk::Paintable>);
         self.show_icon(None);
     }
@@ -249,38 +259,15 @@ impl TileWidget {
         imp.badge_label.set_visible(badge.text.is_some());
         imp.badge.set_visible(true);
     }
-
-    /// The loader's token while the thumbnail is asked for.
-    fn token(&self) -> Option<Token> {
-        self.imp().token.get()
-    }
 }
 
 /// The factory of a grid's tiles. `side` is a tile's side as the grid lays it out, which
 /// chooses the thumbnail's size.
 pub fn factory(loader: Rc<Thumbnails>, side: Rc<Cell<i32>>) -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
-    factory.connect_setup({
-        let loader = loader.clone();
-        move |_, item| {
-            let item = item.downcast_ref::<gtk::ListItem>().expect("a list item");
-            let tile = TileWidget::new();
-            // Tiles on screen are fetched before the bound ones around them.
-            for mapped in [true, false] {
-                let loader = loader.clone();
-                let handler = move |tile: &TileWidget| {
-                    if let Some(token) = tile.token() {
-                        loader.mapped(token, mapped);
-                    }
-                };
-                if mapped {
-                    tile.connect_map(handler);
-                } else {
-                    tile.connect_unmap(handler);
-                }
-            }
-            item.set_child(Some(&tile));
-        }
+    factory.connect_setup(|_, item| {
+        let item = item.downcast_ref::<gtk::ListItem>().expect("a list item");
+        item.set_child(Some(&TileWidget::new()));
     });
     factory.connect_bind({
         let loader = loader.clone();

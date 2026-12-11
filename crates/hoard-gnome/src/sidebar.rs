@@ -1,7 +1,7 @@
 //! The window's sidebar: the places, and the library's top-level collections beside
 //! them (docs/design/gnome-screens.md, The sidebar).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -133,6 +133,9 @@ pub struct Sidebar {
     chosen: RefCell<Place>,
     /// A collection to choose once the collections are read.
     pending: RefCell<Option<i64>>,
+    /// Whether the person has chosen a place: the place kept from the last run is then
+    /// not restored.
+    person_chose: Cell<bool>,
     /// The collections' rows as shown.
     shown: RefCell<Vec<CollectionRow>>,
     menu_button: gtk::MenuButton,
@@ -194,6 +197,7 @@ impl Sidebar {
             places: RefCell::new(FIXED.to_vec()),
             chosen: RefCell::new(Place::All),
             pending: RefCell::new(None),
+            person_chose: Cell::new(false),
             shown: RefCell::new(Vec::new()),
             menu_button,
             chosen_changed: Box::new(chosen_changed),
@@ -203,6 +207,8 @@ impl Sidebar {
             let Some(this) = weak.upgrade() else { return };
             let place = this.places.borrow().get(index as usize).cloned();
             if let Some(place) = place {
+                this.person_chose.set(true);
+                this.pending.borrow_mut().take();
                 *this.chosen.borrow_mut() = place.clone();
                 (this.chosen_changed)(&place, true);
             }
@@ -224,14 +230,18 @@ impl Sidebar {
         self.chosen.borrow().clone()
     }
 
-    /// Chooses the place kept from the last run, without telling: a collection waits
-    /// for the collections to be read.
-    pub fn restore(&self, restore: Restore) {
+    /// Chooses the place kept from the last run, without telling, unless the person
+    /// has chosen one: a collection waits for the collections to be read. Whether it
+    /// was restored.
+    pub fn restore(&self, restore: Restore) -> bool {
+        if self.person_chose.get() {
+            return false;
+        }
         let place = match restore {
             Restore::Place(place) => place,
             Restore::Collection(id) => {
                 *self.pending.borrow_mut() = Some(id);
-                return;
+                return true;
             }
         };
         self.pending.borrow_mut().take();
@@ -239,6 +249,7 @@ impl Sidebar {
             self.sidebar.set_selected(index as u32);
         }
         *self.chosen.borrow_mut() = place;
+        true
     }
 
     /// Shows what `state` gives, keeping the chosen place, or choosing the collection

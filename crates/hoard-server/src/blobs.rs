@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::{Context, Poll};
 
 use tokio::io::{AsyncRead, AsyncSeekExt, AsyncWrite, AsyncWriteExt, ReadBuf};
-use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock};
+use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock, watch};
 
 /// The directory of blobs inside the library directory.
 const BLOBS_DIR: &str = "blobs";
@@ -196,6 +196,43 @@ struct Inner {
     /// Keeps removing blobs apart from storing bytes that a row is about to name: see
     /// [`BlobStore::pin`] and [`BlobStore::removal`].
     gate: Arc<RwLock<()>>,
+    /// How many pins and removals wait at the gate, for [`BlobStore::waiting`].
+    waiting: watch::Sender<Waiting>,
+}
+
+/// How many [`Pin`]s and [`Removal`]s have asked for the gate and not yet got it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Waiting {
+    pub pins: usize,
+    pub removals: usize,
+}
+
+/// Counts a pin or a removal waiting at the gate until it has the gate or is dropped.
+struct Counted<'a> {
+    waiting: &'a watch::Sender<Waiting>,
+    removal: bool,
+}
+
+impl<'a> Counted<'a> {
+    fn new(waiting: &'a watch::Sender<Waiting>, removal: bool) -> Counted<'a> {
+        waiting.send_modify(|waiting| *Counted::of(waiting, removal) += 1);
+        Counted { waiting, removal }
+    }
+
+    fn of(waiting: &mut Waiting, removal: bool) -> &mut usize {
+        if removal {
+            &mut waiting.removals
+        } else {
+            &mut waiting.pins
+        }
+    }
+}
+
+impl Drop for Counted<'_> {
+    fn drop(&mut self) {
+        self.waiting
+            .send_modify(|waiting| *Counted::of(waiting, self.removal) -= 1);
+    }
 }
 
 impl Inner {
@@ -349,6 +386,7 @@ impl BlobStore {
             root,
             next_temp: AtomicU64::new(0),
             gate: Arc::new(RwLock::new(())),
+            waiting: watch::Sender::new(Waiting::default()),
         };
         open_folders(library, &inner).map_err(|(path, source)| OpenError { path, source })?;
         Ok(BlobStore {
@@ -410,14 +448,27 @@ impl BlobStore {
     /// stores or adopts bytes and has not yet committed the row that names them, before
     /// the database's writer, and dropped once that write has committed or failed.
     pub async fn pin(&self) -> Pin {
-        Pin(self.inner.gate.clone().read_owned().await)
+        let counted = Counted::new(&self.inner.waiting, false);
+        let pin = Pin(self.inner.gate.clone().read_owned().await);
+        drop(counted);
+        pin
     }
 
     /// Holds the gate exclusively, once every pin is dropped; pins asked for meanwhile wait
     /// behind it. Held while deciding which blobs to remove, deleting their rows and
     /// removing their files, and taken before the database's writer.
     pub async fn removal(&self) -> Removal {
-        Removal(self.inner.gate.clone().write_owned().await)
+        let counted = Counted::new(&self.inner.waiting, true);
+        let removal = Removal(self.inner.gate.clone().write_owned().await);
+        drop(counted);
+        removal
+    }
+
+    /// How many pins and removals are waiting at the gate: counted from the moment they
+    /// ask, before they have it, and until they have it or are dropped. A test that must
+    /// see one parked waits for the count, with `wait_for`, instead of for a time.
+    pub fn waiting(&self) -> watch::Receiver<Waiting> {
+        self.inner.waiting.subscribe()
     }
 
     /// Removes a blob; whether it was there. A reader that had it open keeps reading it.
@@ -1039,11 +1090,60 @@ mod tests {
         );
     }
 
-    /// Whether `future` completes within a moment.
-    async fn completes<T>(future: impl std::future::Future<Output = T>) -> Option<T> {
-        tokio::time::timeout(std::time::Duration::from_millis(50), future)
-            .await
-            .ok()
+    /// Waits until the gate has `pins` pins and `removals` removals waiting.
+    async fn waits_for(store: &BlobStore, pins: usize, removals: usize) {
+        let mut waiting = store.waiting();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            waiting.wait_for(|waiting| *waiting == Waiting { pins, removals }),
+        )
+        .await
+        .expect("the waiters were counted within five seconds")
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_gate_counts_the_pins_and_removals_waiting_at_it() {
+        let (_scratch, store) = store();
+        assert_eq!(*store.waiting().borrow(), Waiting::default());
+        let removal = store.removal().await;
+        assert_eq!(*store.waiting().borrow(), Waiting::default());
+        let pins: Vec<_> = (0..2)
+            .map(|_| {
+                tokio::spawn({
+                    let store = store.clone();
+                    async move { store.pin().await }
+                })
+            })
+            .collect();
+        let queued = tokio::spawn({
+            let store = store.clone();
+            async move { store.removal().await }
+        });
+        let mut waiting = store.waiting();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            waiting.wait_for(|waiting| {
+                *waiting
+                    == Waiting {
+                        pins: 2,
+                        removals: 1,
+                    }
+            }),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        // One that is dropped while it waits is no longer counted.
+        queued.abort();
+        let _ = queued.await;
+        waits_for(&store, 2, 0).await;
+        // Those that get the gate are no longer counted.
+        drop(removal);
+        for pin in pins {
+            drop(pin.await.unwrap());
+        }
+        waits_for(&store, 0, 0).await;
     }
 
     #[tokio::test]
@@ -1055,22 +1155,26 @@ mod tests {
             let store = store.clone();
             async move { store.removal().await }
         });
-        tokio::task::yield_now().await;
+        waits_for(&store, 0, 1).await;
         drop(first);
-        assert!(!removal.is_finished());
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         assert!(!removal.is_finished(), "a pin still holds the gate");
         drop(second);
-        let removal = completes(removal)
+        let removal = tokio::time::timeout(std::time::Duration::from_secs(5), removal)
             .await
             .expect("the pins are gone")
             .unwrap();
-        assert!(
-            completes(store.pin()).await.is_none(),
-            "a removal holds the gate"
-        );
+        // A pin asked for now waits behind the removal.
+        let late = tokio::spawn({
+            let store = store.clone();
+            async move { store.pin().await }
+        });
+        waits_for(&store, 1, 0).await;
+        assert!(!late.is_finished(), "a removal holds the gate");
         drop(removal);
-        assert!(completes(store.pin()).await.is_some());
+        tokio::time::timeout(std::time::Duration::from_secs(5), late)
+            .await
+            .expect("the removal is gone")
+            .unwrap();
     }
 
     #[tokio::test]
@@ -1081,19 +1185,25 @@ mod tests {
             let store = store.clone();
             async move { store.removal().await }
         });
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        waits_for(&store, 0, 1).await;
         // A pin asked for after the removal waits behind it.
         let late = tokio::spawn({
             let store = store.clone();
             async move { store.pin().await }
         });
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        waits_for(&store, 1, 1).await;
         assert!(!late.is_finished());
         drop(pin);
-        let removal = completes(removal).await.unwrap().unwrap();
+        let removal = tokio::time::timeout(std::time::Duration::from_secs(5), removal)
+            .await
+            .unwrap()
+            .unwrap();
         assert!(!late.is_finished());
         drop(removal);
-        completes(late).await.unwrap().unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(5), late)
+            .await
+            .unwrap()
+            .unwrap();
     }
 
     #[tokio::test]

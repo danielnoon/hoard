@@ -95,7 +95,7 @@ pub fn rows(state: &ShellState) -> Rows {
                 id: collection.id,
                 name: collection.name.clone(),
                 icon: match collection.kind {
-                    ShellCollectionKind::Smart => "folder-saved-search-symbolic",
+                    ShellCollectionKind::Smart => "folder-loupe-symbolic",
                     ShellCollectionKind::Regular | ShellCollectionKind::Other => "folder-symbolic",
                 },
             })
@@ -455,7 +455,7 @@ mod tests {
             seen,
             [
                 (7, "Trips", "folder-symbolic"),
-                (2, "Recent", "folder-saved-search-symbolic"),
+                (2, "Recent", "folder-loupe-symbolic"),
                 (9, "Odd", "folder-symbolic"),
             ]
         );

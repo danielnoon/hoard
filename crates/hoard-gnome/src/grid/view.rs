@@ -426,7 +426,7 @@ impl GridPage {
             stack.add_named(&empty_collection, Some(EMPTY_COLLECTION));
             stack.add_named(
                 &status_page(
-                    "folder-saved-search-symbolic",
+                    "folder-loupe-symbolic",
                     strings::grid_empty_collection(),
                     strings::grid_empty_smart_collection_body(),
                 ),

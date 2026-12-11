@@ -36,7 +36,7 @@ made with `hoard-dev` (plan step 13), and a screenshot of each one named "screen
   holding three child collections (one smart) and items, at 1200 × 760.
 - [ ] A folder tile is the same square as an item's: in the well, the child's icon
   (`folder-symbolic` for a regular collection and for `ChildKind::Other`,
-  `folder-saved-search-symbolic` for a smart one, `tag-symbolic` for a tag), its name on
+  `folder-loupe-symbolic` for a smart one, `tag-symbolic` for a tag), its name on
   one line cut with an ellipsis, and "86 items" beneath, dimmed; no count line when the
   child's `item_count` is `None`; the tooltip is the name. Unit tests of the icon per
   `ChildKind` and of the count line (`None`, 0, 1, many).
@@ -140,7 +140,7 @@ made with `hoard-dev` (plan step 13), and a screenshot of each one named "screen
   collection ("Empty Collection", `folder-symbolic`, "Drop files here, or add them, to
   put them in Hands" with its name; for a role that cannot add, the same title with
   no body), an empty smart
-  collection ("Empty Collection", `folder-saved-search-symbolic`, "Nothing matches this
+  collection ("Empty Collection", `folder-loupe-symbolic`, "Nothing matches this
   collection's search"), a tag nothing carries ("No Items", `tag-symbolic`, "Nothing is
   tagged sketch yet"), no tags at all ("No Tags", `tag-symbolic`, "Tags appear here once
   items have them"). Unit test of `page_for` for each `(status, PageKind)`. Screenshots
@@ -415,18 +415,10 @@ clicks, Enter, double-click, mouse back and forward, the "…" menu open, the "N
   is issue #75 (no change notices for collections); the owner keeps it in the backlog.
 
 - The smart collection's icon is the Icon Development Kit's `icons/folder-loupe.svg`,
-  bundled as `folder-loupe-symbolic` in place of `folder-saved-search-symbolic` (owner,
+  bundled as `folder-loupe-symbolic` in place of `folder-loupe-symbolic` (owner,
   2026-12-11, chosen from the kit's folder-loupe, filter and magic-wand and the current one).
 
 ## Next step
 
-**The smart collection's icon.** Copy `icons/folder-loupe.svg` from the Icon Development
-Kit at the pinned commit `ec29596a6ed363cbad1f6b36ac64f76f30d41ea0`
-(https://gitlab.gnome.org/Teams/Design/icon-development-kit/-/raw/<commit>/icons/folder-loupe.svg)
-unchanged as `crates/hoard-gnome/resources/icons/scalable/actions/folder-loupe-symbolic.svg`,
-add it to the GResource XML and to that folder's README (file list, CC0-1.0), and use
-`folder-loupe-symbolic` wherever `folder-saved-search-symbolic` is used for a smart
-collection (sidebar rows, folder tiles, the path bar's menu, the empty smart collection's
-page) and in gnome-screens.md and gnome.md. Update the unit tests that name the icon.
-Check it draws (a Weston screenshot of the sidebar and Hands' folder tiles). Then the
-owner's run again on the CI Flatpak.
+The smart collection's icon is `folder-loupe-symbolic` (owner, 2026-12-11), bundled from
+the Icon Development Kit's `folder-loupe.svg`; the owner's run again on the CI Flatpak.

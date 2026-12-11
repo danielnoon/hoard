@@ -93,7 +93,7 @@ An `AdwSidebar` ([library](mockups/gnome/library.png)).
   suffix, shown while it is above zero: `AdwSidebar` has no count of its own.
 - **Second section, "Collections"** (2): the top-level collections in the library's
   order, a regular one with `folder-symbolic` and a smart one with
-  `folder-saved-search-symbolic`. The heading's suffix (`AdwSidebarSection:suffix`) is a
+  `folder-loupe-symbolic`. The heading's suffix (`AdwSidebarSection:suffix`) is a
   flat button, `list-add-symbolic`, tooltip "New Collection" (9), absent for a role that
   cannot make one. The section and its heading stay when there are no collections, so
   the plus is always reachable.
@@ -396,7 +396,7 @@ Pictures: [grid-states](mockups/gnome/grid-states.png). Each page is an
 | Empty Inbox (more: 4) | `inbox-symbolic` | Nothing in the Inbox | New items arrive here | |
 | Empty collection (5) | `folder-symbolic` | Empty Collection | Drop files here, or add them, to put them in Hands | |
 | Empty collection, for a role that cannot add | `folder-symbolic` | Empty Collection | None (owner, 2026-12-11) | |
-| Empty smart collection (more: 5) | `folder-saved-search-symbolic` | Empty Collection | Nothing matches this collection's search | |
+| Empty smart collection (more: 5) | `folder-loupe-symbolic` | Empty Collection | Nothing matches this collection's search | |
 | A tag nothing carries (more: 6) | `tag-symbolic` | No Items | Nothing is tagged sketch yet | |
 | No tags at all (more: 7) | `tag-symbolic` | No Tags | Tags appear here once items have them | |
 | Search, no matches (4) | `system-search-symbolic` | No Results | Nothing in Anatomy matches this search | Search Everywhere, when the search was scoped |
@@ -996,7 +996,7 @@ What a person sees of it:
 From the system's theme, adwaita-icon-theme 51: `open-menu`, `list-add`,
 `system-search`, `view-sort-descending`, `view-more`, `view-grid`, `sidebar-show`,
 `sidebar-show-right`, `go-previous`, `go-next`, `window-close`, `edit-clear`,
-`object-select`, `folder`, `folder-saved-search`, `user-trash`, `image-x-generic`,
+`object-select`, `folder`, `user-trash`, `image-x-generic`,
 `video-x-generic`, `audio-x-generic`, `image-missing`, `media-playback-start`,
 `media-playback-pause`, `media-playlist-repeat`, `audio-volume-high`, `-medium`, `-low`
 and `-muted`, `media-view-subtitles`, `view-fullscreen`, `view-restore`, `zoom-in`,

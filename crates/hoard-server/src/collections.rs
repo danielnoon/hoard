@@ -1386,7 +1386,7 @@ mod tests {
         let found = find(&db, smarty, SEES).unwrap().unwrap();
         assert_eq!(
             (found.query.as_deref(), found.sort.as_deref()),
-            (Some("title:dogs"), Some("Title:asc"))
+            (Some("title:dogs"), Some("title:asc"))
         );
         patch(
             &mut db,

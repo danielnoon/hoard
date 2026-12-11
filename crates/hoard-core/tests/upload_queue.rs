@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use hoard_api::{CollectionId, GridQuery, Item, ItemId, Kind, NewCollection, NewTag, SmartQuery};
 use hoard_core::api::{ApiClient, GridPlace};
+use hoard_core::http::testing::{At, GatedClient, RequestGate};
 use hoard_core::http::{
     HttpClient, HttpError, HttpMethod, HttpRequest, HttpResponse, OpenResponse, ReqwestHttpClient,
     StreamTimeouts,
@@ -26,12 +27,10 @@ use support::scratch::Scratch;
 
 const SOON: Duration = Duration::from_secs(10);
 
-/// The bundled client, with a hold on PATCHes, a way to fail them, and a way to lose a
-/// commit's answer.
+/// The bundled client behind a [`GatedClient`] the tests hold PATCHes and the making of
+/// uploads with, with a way to fail PATCHes and a way to lose a commit's answer.
 struct Tap {
-    inner: ReqwestHttpClient,
-    /// PATCHes wait while this is set.
-    hold: AtomicBool,
+    inner: Arc<GatedClient>,
     /// PATCHes from this number on (counting from 1) are lost before sending.
     fail_from: AtomicUsize,
     patches: AtomicUsize,
@@ -41,8 +40,6 @@ struct Tap {
     log: Mutex<Vec<(String, u64)>>,
     /// How many uploads were asked for.
     created: AtomicUsize,
-    /// Making an upload waits while this is set.
-    hold_create: AtomicBool,
     /// The ids of the uploads made.
     made: Mutex<Vec<String>>,
     /// The next commit is answered 503 without being sent.
@@ -54,14 +51,12 @@ struct Tap {
 impl Tap {
     fn new(harness: &Harness) -> Arc<Tap> {
         Arc::new(Tap {
-            inner: ReqwestHttpClient::unix_socket(&harness.socket),
-            hold: AtomicBool::new(false),
+            inner: GatedClient::new(Arc::new(ReqwestHttpClient::unix_socket(&harness.socket))),
             fail_from: AtomicUsize::new(usize::MAX),
             patches: AtomicUsize::new(0),
             lose_commit: AtomicBool::new(false),
             log: Mutex::default(),
             created: AtomicUsize::new(0),
-            hold_create: AtomicBool::new(false),
             made: Mutex::default(),
             unavailable_commit: AtomicBool::new(false),
             drop_commit: AtomicBool::new(false),
@@ -94,9 +89,6 @@ impl HttpClient for Shared {
                     .and_then(|h| h.value.parse().ok())
                     .unwrap_or(0);
                 tap.log.lock().unwrap().push((path, offset));
-                while tap.hold.load(Ordering::SeqCst) {
-                    tokio::time::sleep(Duration::from_millis(5)).await;
-                }
                 let n = tap.patches.fetch_add(1, Ordering::SeqCst) + 1;
                 if n >= tap.fail_from.load(Ordering::SeqCst) {
                     return Err(HttpError::ConnectionLost {
@@ -106,9 +98,6 @@ impl HttpClient for Shared {
             }
             HttpMethod::Post if path.ends_with("/api/uploads") => {
                 tap.created.fetch_add(1, Ordering::SeqCst);
-                while tap.hold_create.load(Ordering::SeqCst) {
-                    tokio::time::sleep(Duration::from_millis(5)).await;
-                }
                 let answer = tap.inner.send(request, timeout).await?;
                 if let Some(location) = answer.head.headers.iter().find(|h| h.name == "location") {
                     let id = location.value.rsplit('/').next().unwrap().to_owned();
@@ -242,6 +231,18 @@ fn bytes_of(seed: u8, length: usize) -> Vec<u8> {
 }
 
 impl Desktop {
+    /// Holds every PATCH of an upload before it is sent.
+    fn hold_patches(&self) -> Arc<RequestGate> {
+        self.tap.inner.hold(HttpMethod::Patch, "", At::Send)
+    }
+
+    /// Holds the making of every upload before it is sent.
+    fn hold_creates(&self) -> Arc<RequestGate> {
+        self.tap
+            .inner
+            .hold(HttpMethod::Post, "/api/uploads", At::Send)
+    }
+
     /// Writes a file under the scratch folder and returns its path.
     fn file(&self, path: &str, seed: u8, length: usize) -> String {
         let path = self.files.path().join(path);
@@ -463,7 +464,7 @@ async fn a_pasted_picture_is_an_image_item_under_its_name() {
 async fn cancelling_a_waiting_row_removes_it_and_uploads_nothing_of_it() {
     let harness = Harness::local_only(0).await;
     let desk = desktop(&harness).await;
-    desk.tap.hold.store(true, Ordering::SeqCst);
+    let patch = desk.hold_patches();
     desk.queue
         .add(
             vec![desk.file("a.bin", 1, 1000), desk.file("b.bin", 2, 1000)],
@@ -477,7 +478,7 @@ async fn cancelling_a_waiting_row_removes_it_and_uploads_nothing_of_it() {
     assert_eq!(state.rows[1].state, UploadRowState::Waiting);
     desk.queue.cancel(b);
     assert_eq!(names(&desk.queue.state()), ["a.bin"]);
-    desk.tap.hold.store(false, Ordering::SeqCst);
+    patch.open();
     let state = desk.settled(1).await;
     assert_eq!(state.batch.files, 1);
     assert_eq!(desk.tap.created.load(Ordering::SeqCst), 1);
@@ -493,15 +494,15 @@ async fn cancelling_an_uploading_row_deletes_its_upload_and_cancel_all_leaves_fi
         .unwrap();
     desk.settled(1).await;
 
-    desk.tap.hold.store(true, Ordering::SeqCst);
+    let patch = desk.hold_patches();
     desk.queue
         .add(vec![desk.file("a.bin", 2, 1000)], AddOptions::default())
         .unwrap();
     let state = desk
         .until("a is uploading", |s| uploading(s, "a.bin"))
         .await;
-    desk.until("a's patch is held", |_| desk.tap.patched().len() == 2)
-        .await;
+    // The gate counts from the hold: done.bin's PATCH is not among them.
+    patch.reached(1).await;
     let first = upload_of(&desk.tap.patched()[1].0);
     assert!(desk.owner.upload_state(&first).await.is_ok());
     let a = state.rows.iter().find(|r| r.name == "a.bin").unwrap().id;
@@ -523,8 +524,7 @@ async fn cancelling_an_uploading_row_deletes_its_upload_and_cancel_all_leaves_fi
         uploading(s, "b.bin") && s.rows.len() == 3
     })
     .await;
-    desk.until("b's patch is held", |_| desk.tap.patched().len() == 3)
-        .await;
+    patch.reached(2).await;
     let second = upload_of(&desk.tap.patched()[2].0);
     desk.queue.cancel_all();
     let state = desk.queue.state();
@@ -532,7 +532,7 @@ async fn cancelling_an_uploading_row_deletes_its_upload_and_cancel_all_leaves_fi
     assert!(!state.busy);
     assert_eq!(state.batch.files, 0);
     assert!(gone(&desk.owner, &second).await);
-    desk.tap.hold.store(false, Ordering::SeqCst);
+    patch.open();
     harness.stop().await;
 }
 
@@ -610,7 +610,7 @@ async fn adds_made_while_busy_are_one_batch_and_one_after_it_is_another() {
     let desk = desktop(&harness).await;
     let recorder = Arc::new(Recorder::default());
     desk.queue.watch(recorder.clone());
-    desk.tap.hold.store(true, Ordering::SeqCst);
+    let patch = desk.hold_patches();
     desk.queue
         .add(vec![desk.file("a.bin", 1, 100)], AddOptions::default())
         .unwrap();
@@ -621,16 +621,17 @@ async fn adds_made_while_busy_are_one_batch_and_one_after_it_is_another() {
         .unwrap();
     let state = desk.until("both rows", |s| s.rows.len() == 2).await;
     assert_eq!((state.batch.files, state.batch.bytes), (2, 300));
-    desk.tap.hold.store(false, Ordering::SeqCst);
+    patch.open();
     desk.settled(2).await;
-    wait_for_batches(&recorder, 1).await;
+    until_batches(&recorder, 1).await;
 
     desk.queue
         .add(vec![desk.file("c.bin", 3, 100)], AddOptions::default())
         .unwrap();
     let state = desk.settled(3).await;
     assert_eq!((state.batch.files, state.batch.bytes), (1, 100));
-    wait_for_batches(&recorder, 2).await;
+    until_batches(&recorder, 2).await;
+    no_more_batches(&desk, &recorder, 2).await;
     let batches = recorder.batches.lock().unwrap().clone();
     assert_eq!(
         batches,
@@ -648,14 +649,28 @@ async fn adds_made_while_busy_are_one_batch_and_one_after_it_is_another() {
     harness.stop().await;
 }
 
-async fn wait_for_batches(recorder: &Recorder, n: usize) {
+/// Rules out a batch beyond the first `n`, which `until_batches` has seen told.
+///
+/// Sentinel: `forget_finished`, and the state with no rows. A batch is queued in the
+/// change that finishes its last row, and `announce` (`upload_queue/mod.rs`) tells each
+/// wake's state and then the batches queued by then, one wake after another. Any further
+/// batch is queued by a change before the forgetting, since nothing else ends one, so it
+/// is told before that state, or in the same wake straight after it (where this could
+/// miss it; the batch the test sees told is queued by the same change as any duplicate of
+/// it, so both are told in the wake before).
+async fn no_more_batches(desk: &Desktop, recorder: &Recorder, n: usize) {
+    desk.queue.forget_finished();
     let until = tokio::time::Instant::now() + SOON;
-    while recorder.batches.lock().unwrap().len() < n {
-        assert!(tokio::time::Instant::now() < until, "no batch {n}");
+    while !recorder
+        .states
+        .lock()
+        .unwrap()
+        .last()
+        .is_some_and(|s| s.rows.is_empty())
+    {
+        assert!(tokio::time::Instant::now() < until, "no state with no rows");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    // None comes twice.
-    tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(recorder.batches.lock().unwrap().len(), n);
 }
 
@@ -678,7 +693,7 @@ async fn forgetting_removes_what_is_finished_and_keeps_what_waits() {
         }
     );
     assert_eq!(state.batch.failed, 1);
-    desk.tap.hold.store(true, Ordering::SeqCst);
+    let patch = desk.hold_patches();
     desk.queue
         .add(
             vec![desk.file("b.bin", 2, 100), desk.file("c.bin", 3, 100)],
@@ -689,7 +704,7 @@ async fn forgetting_removes_what_is_finished_and_keeps_what_waits() {
         .await;
     desk.queue.forget_finished();
     assert_eq!(names(&desk.queue.state()), ["b.bin", "c.bin"]);
-    desk.tap.hold.store(false, Ordering::SeqCst);
+    patch.open();
     desk.settled(2).await;
     desk.queue.forget_finished();
     assert!(desk.queue.state().rows.is_empty());
@@ -796,7 +811,7 @@ async fn a_batch_of_cancelled_rows_still_ends_once() {
     let desk = desktop(&harness).await;
     let recorder = Arc::new(Recorder::default());
     desk.queue.watch(recorder.clone());
-    desk.tap.hold.store(true, Ordering::SeqCst);
+    let patch = desk.hold_patches();
     desk.queue
         .add(vec![desk.file("a.bin", 1, 100)], AddOptions::default())
         .unwrap();
@@ -811,7 +826,7 @@ async fn a_batch_of_cancelled_rows_still_ends_once() {
             ..Default::default()
         }]
     );
-    desk.tap.hold.store(false, Ordering::SeqCst);
+    patch.open();
     harness.stop().await;
 }
 
@@ -874,29 +889,25 @@ async fn existing_after_a_lost_commit_is_added_only_if_the_upload_was_used_up() 
 async fn an_add_being_read_is_busy_and_joins_the_batch() {
     let harness = Harness::local_only(0).await;
     let desk = desktop(&harness).await;
-    desk.queue.set_add_delay(Duration::from_millis(400));
     desk.file("pics/b.bin", 2, 100);
     desk.file("pics/c.bin", 3, 100);
     let a = desk.file("a.bin", 1, 100);
     let pics = desk.path("pics");
     let recorder = Arc::new(Recorder::default());
+    // a.bin's upload is held, so the batch cannot end while pics is added.
+    let create = desk.hold_creates();
     desk.queue.add(vec![a], AddOptions::default()).unwrap();
     assert!(desk.queue.state().busy);
     desk.queue.watch(recorder.clone());
+    create.reached(1).await;
     desk.queue.add(vec![pics], AddOptions::default()).unwrap();
-    let state = desk
-        .until("all three done", |s| s.rows.len() == 3 && !s.busy)
-        .await;
+    let state = desk.until("all three rows", |s| s.rows.len() == 3).await;
+    assert!(state.busy);
     assert_eq!(state.batch.files, 3);
+    create.open();
+    desk.until("all three done", |s| s.rows.len() == 3 && !s.busy)
+        .await;
     until_batches(&recorder, 1).await;
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert_eq!(
-        *recorder.batches.lock().unwrap(),
-        [BatchSummary {
-            added: 3,
-            ..Default::default()
-        }]
-    );
     // Busy from the first call to the end.
     {
         let states = recorder.states.lock().unwrap();
@@ -904,6 +915,14 @@ async fn an_add_being_read_is_busy_and_joins_the_batch() {
         assert!(before.iter().all(|s| s.busy), "{before:#?}");
         assert!(!last.busy);
     }
+    no_more_batches(&desk, &recorder, 1).await;
+    assert_eq!(
+        *recorder.batches.lock().unwrap(),
+        [BatchSummary {
+            added: 3,
+            ..Default::default()
+        }]
+    );
     harness.stop().await;
 }
 
@@ -911,20 +930,17 @@ async fn an_add_being_read_is_busy_and_joins_the_batch() {
 async fn a_cancel_while_the_upload_is_being_made_deletes_it() {
     let harness = Harness::local_only(0).await;
     let desk = desktop(&harness).await;
-    desk.tap.hold_create.store(true, Ordering::SeqCst);
+    let create = desk.hold_creates();
     desk.queue
         .add(vec![desk.file("a.bin", 1, 100)], AddOptions::default())
         .unwrap();
     let state = desk
         .until("a is uploading", |s| uploading(s, "a.bin"))
         .await;
-    desk.until("the upload is asked for", |_| {
-        desk.tap.created.load(Ordering::SeqCst) == 1
-    })
-    .await;
+    create.reached(1).await;
     desk.queue.cancel(state.rows[0].id);
     assert!(desk.queue.state().rows.is_empty());
-    desk.tap.hold_create.store(false, Ordering::SeqCst);
+    create.open();
     desk.until("the upload is made", |_| {
         !desk.tap.made.lock().unwrap().is_empty()
     })

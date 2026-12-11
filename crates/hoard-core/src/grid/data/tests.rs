@@ -541,3 +541,47 @@ fn a_viewers_tile_is_kept_from_eviction_without_a_show_on_it() {
 fn wanted_pages(data: &Data) -> Vec<(Vec<u32>, Vec<u32>)> {
     vec![data.wanted(ListKind::Items)]
 }
+
+#[test]
+fn a_reload_is_refreshing_until_its_reads_answer() {
+    let mut data = learned(1000);
+    data.shown = Some((0, 20));
+    data.store(ListKind::Items, 0, page(0, 100));
+    data.derive();
+    assert!(!data.state.refreshing);
+    assert!(data.reload().is_none());
+    data.derive();
+    assert!(data.state.refreshing);
+    // Its reads have not answered: items first, then the fields.
+    data.items.learned = true;
+    data.derive();
+    assert!(data.state.refreshing);
+    data.fields = Step::Done;
+    data.derive();
+    assert!(!data.state.refreshing);
+}
+
+#[test]
+fn a_reload_that_fails_is_no_longer_refreshing() {
+    let mut data = learned(1000);
+    data.reload();
+    data.derive();
+    assert!(data.state.refreshing);
+    data.failure = Some(GridFailure::NoAnswer);
+    data.derive();
+    assert!(!data.state.refreshing);
+    assert!(matches!(data.state.status, GridStatus::Failed { .. }));
+}
+
+#[test]
+fn ordering_again_is_not_refreshing() {
+    let mut data = learned(1000);
+    data.begin_generation(false);
+    data.derive();
+    assert!(!data.state.refreshing);
+    // A reload cut short by an order is not refreshing either.
+    data.reload();
+    assert!(data.state.refreshing);
+    data.begin_generation(false);
+    assert!(!data.state.refreshing);
+}

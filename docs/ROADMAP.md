@@ -254,7 +254,7 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   sizes' columns, pulling down to reload, the New items pill, every
   [state](design/android-screens.md#a-grids-states) of All and the Inbox, and the place
   and position last shown restored.
-- [ ] `android-places` (medium; after `android-grid`):
+- [x] `android-places` (medium; after `android-grid`):
   [Collections and Tags](design/android-screens.md#collections-and-tags): their top
   levels of folder tiles, a place's top bar, folder tiles before the items, and each of
   the four places keeping its own back stack.

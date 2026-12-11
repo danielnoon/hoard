@@ -334,10 +334,10 @@ Review holds the rule: an implementer writes tests to it, and a slice's reviewer
 a fixed wait as a defect. Track `backlog-flaky` is removing the waits written before the
 rule, in its `waits-` slices ([roadmap](../ROADMAP.md#backlog)).
 
-**The lint**, which slice `waits-lint` adds once those slices have merged: a
-`clippy.toml` whose `disallowed-methods` names `tokio::time::sleep`,
-`tokio::time::sleep_until` and `std::thread::sleep`, so the `clippy` step fails on any
-of them, in test targets too. Each production sleep and each
+**The lint**, which slice `waits-lint` (track `backlog-waits-lint`) adds once those
+slices have merged: a `clippy.toml` whose `disallowed-methods` names
+`tokio::time::sleep`, `tokio::time::sleep_until` and `std::thread::sleep`, so the
+`clippy` step fails on any of them, in test targets too. Each production sleep and each
 poll's sleep then carries `#[allow(clippy::disallowed_methods, reason = "…")]`, and so
 does a fake that sleeps on the paused clock. The lint cannot see an absence wait written
 as a short `timeout()`, and does not read Kotlin; those stay with review.

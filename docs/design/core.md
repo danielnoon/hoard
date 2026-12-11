@@ -252,7 +252,8 @@ before any request) and `HoardCore`:
   listener watches, one task holds the active library's event stream, reads the
   library's name, the user (`GET /api/me`), the Inbox's count and every page of the
   top-level collections at each (re)connection and `reset`, and the Inbox's count again
-  at each `items_changed` naming the Inbox or a place this build does not know (a burst
+  at each `items_changed` naming the Inbox or a place this build does not know, the
+  notice that makes a new item [ready](server.md#items) included (a burst
   of notices costs one read in flight and one after it). A read that fails keeps what
   was known, to be tried at the next (re)connection, `reset` or notice. When the active
   library changes (a switch, a forget, a pairing) the stream is dropped, the state
@@ -408,10 +409,12 @@ before any request) and `HoardCore`:
     grid's own device reloads at once, keeping what is shown in place; while a generation's
     first reads are out it starts no new one but marks one more reload, begun when they
     have answered or failed, so a burst of notices costs one reload in flight and one
-    after it. Another's, or the server's own, whose items are all loaded in this
+    after it. A grid never sees a [processing](server.md#items) item, and no notice
+    names one: an item enters a grid, its thumbnail made, with the notice that makes it
+    ready. Another's, or the server's own, whose items are all loaded in this
     generation, makes the pages holding them be read again with the same snapshot; the
     page is applied in place (`tiles_version` rises) only if its count and its items,
-    in order, are the stored page's, so a title or thumbnail changes in place and an item
+    in order, are the stored page's, so a title or a badge changes in place and an item
     that left or moved sets `may_have_changed` instead. Any other that touches the place,
     and `reset` (`react_to_reset`), set `may_have_changed`, which
     `reload()` clears; counts and tiles stay as they were until then. A collection's own
@@ -499,13 +502,41 @@ before any request) and `HoardCore`:
   added. `watch(listener)` and `unwatch(id)` take an `UploadListener`
   (`on_change(state)`, `on_batch_finished`). The state is an `UploadListState`: `rows`
   (`UploadRow` with `id`, `name`, `size` and a state: `Waiting`, `Uploading { sent }`,
-  `Processing`, `Added { item }`, `AlreadyHeld { item }` (`None`: an item the user
-  cannot see) or `Failed { reason, can_retry }`), `batch` and `busy` (anything waiting,
+  `Processing`, `Added { item }` (`None`: an item purged before it was ready),
+  `AlreadyHeld { item }` (`None`: an item the user cannot see) or `Failed { reason, can_retry }`), `batch` and `busy` (anything waiting,
   uploading or processing, and any call of `add` or `add_image` whose rows are not
-  appended yet; such a call joins the running batch, or starts one). A commit's `added`
-  is `Added`; `existing` and `restored` are `AlreadyHeld`; `hidden` is `AlreadyHeld {
-  None }`; an outcome this build does not know is `Added` with its item, else
-  `AlreadyHeld { None }`. `UploadFailure` is `Unreadable`, `NoAnswer` (the send gave up,
+  appended yet; such a call joins the running batch, or starts one). `busy` keeps a
+  batch open; whether a quit would interrupt anything is whether a row is `Waiting` or
+  `Uploading`, as a `Processing` row is committed and finishes on the server. A row is `Processing` from its
+  commit until the item the commit names is [ready](server.md#items) (one state for the
+  commit request and the wait after it, which the user sees as one). A commit's `added` then makes it `Added`;
+  `existing` and `restored` make it `AlreadyHeld`, so a file whose bytes a processing
+  item already holds (another device's, or another row of the same batch) stays
+  `Processing` until that item is ready, and the batch waits for it; `hidden` is
+  `AlreadyHeld { None }` at once; an outcome this build does not know is `Added` with
+  its item, else `AlreadyHeld { None }`. **Waiting for ready** ([decision
+  0057](../decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)): the worker
+  hands the committed row to the waiter of its library (`upload_queue::wait`) and goes
+  on to the next row. There is one waiter per library with rows waiting, a task that
+  holds a `Subscription` to that library's shared stream (`Shared::streams`, by the
+  library and device the row was added under), the library active or not; it starts
+  with the first such row, opening the subscription before any read, and ends, letting
+  go of it, when none of its rows waits; once the `UploadQueue` is dropped, its waiters stop
+  and none starts. It reads the item (`GET /api/items/{id}`, with
+  the row's client) once just after the commit, so a notice published before the
+  subscription is not missed; when an `items_changed` names it; at a `reset` and when
+  the stream connects; and, while the stream is not connected, at each `Retrying`, the
+  stream's own failed attempts to reconnect. Reads at one moment run one after another.
+  It keeps no timer of its own. A
+  record with `processing: false` settles the row as the commit's outcome says. A 404
+  (the item purged while processing, after a `PATCH` put it in the Trash) makes it
+  `Added { item: None }`: it was added, and there is nothing to show, so the app offers
+  no Show for it. A read that fails is
+  tried again at the next of those moments. An `existing` after a lost commit (shown as
+  `Added`) waits the same way. A stream that ends (`Connection::Ended`, the server
+  refusing it with a 4xx such as a revoked device's 401) fails each row waiting on it
+  as `Failed { DeviceRevoked, can_retry: false }` (owner's choice, 2026-12-11, with
+  `upload-waits-ready`). `UploadFailure` is `Unreadable`, `NoAnswer` (the send gave up,
   or a commit's answer was lost), `Interrupted` (the library no longer has the upload),
   `TooLarge` (413), `NotAllowed` (403), `DeviceRevoked` (401), `Refused { status, detail
   }` (another refusal) and `Failed { detail }`; `NoAnswer`, `Interrupted`, `Failed` and
@@ -525,8 +556,10 @@ before any request) and `HoardCore`:
   `forget_finished()` removes the added, already-held and failed rows. A **batch** is
   everything added while anything was waiting, uploading or being processed; a row added
   or retried while nothing is busy starts a new one. `BatchProgress` is `files`
-  (cancelled rows not counted), `finished`, `failed`, `bytes`, `sent` (a finished or
-  failed row counts its size) and `seconds_left`: the unsent bytes over the rate of the
+  (cancelled rows not counted), `finished`, `failed`, `bytes`, `sent` (a processing,
+  finished or failed row counts its size), `finishing` (every byte of
+  the batch sent, some row still `Processing` and no `add` still being read, for the app to say so rather than sit
+  at a full bar) and `seconds_left`: the unsent bytes over the rate of the
   ten seconds before now, rounded up. The rate is of the bytes PATCHes carried, not of
   rows finishing, failing or leaving (those change the unsent bytes, not the rate; the
   first progress report of a send, the server's offset on resuming, carries none). It is
@@ -899,7 +932,8 @@ The grids of one library share one `EventStream` (`events::shared::Streams`, kep
 library id and device id with the libraries' shared state and holding each stream
 weakly), started by the first grid that subscribes and dropped after the last, each grid
 holding a `Subscription` for its whole life, so a grid in the back stack still learns that it may have changed (owner's
-choice, 2026-12-10, with `vm-library`). The shell and sharing still hold a stream each
+choice, 2026-12-10, with `vm-library`). The viewer, and the upload list while any of its
+rows waits for an item, subscribe to the same streams. The shell and sharing still hold a stream each
 (issue #98).
 
 What Kotlin receives is a view-model's state, through a listener. `vm-libraries`

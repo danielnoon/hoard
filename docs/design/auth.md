@@ -233,7 +233,7 @@ matter here; [server.md](server.md#http-api) has the rest.
 | `PATCH /api/uploads/{id}` | `edit_items` | Appends the body at `Upload-Offset`; 204. `offset_mismatch`, `unsupported_media_type`, `upload_expired` |
 | `DELETE /api/uploads/{id}` | `edit_items` | tus termination: removes the upload and its bytes; 204 |
 | `GET /api/items/{id}/files/{blob}` | `view` | One of the item's files, byte for byte, with single-range requests; `HEAD` too ([server.md](server.md#media)) |
-| `GET /api/items/{id}/files/{blob}/thumbnails/{size}` | `view` | The thumbnail made from the file, `image/avif`, `size` 256 or 512; `not_found` until made |
+| `GET /api/items/{id}/files/{blob}/thumbnails/{size}` | `view` | The thumbnail made from the file, `image/avif`, `size` 256 or 512; `not_found` for an item that has none, and for a processing item until it is made |
 | `POST /api/items` | `edit_items` | Commits finished uploads of the caller's, with tags and collections, into an item in the Inbox (201 `added`), or onto the item that holds the file already (200 `existing`, `restored`, or `hidden` naming none) ([server.md](server.md#the-commit)). A tag name no tag has needs `create_tags_and_collections` as well. `upload_expired`, `upload_incomplete` |
 | `POST /api/trash/empty` | `empty_trash` | Enqueues the `purge` job that deletes for good every item trashed up to now, and the files nothing else refers to; 202 with `{job}` ([server.md](server.md#trash)) |
 

@@ -325,7 +325,7 @@ are `gnome-places`'s.
   if there is one, otherwise the empty well, and asks for the thumbnail with the tile's
   position; unbind drops the texture from the tile and withdraws the request. A bound
   tile asks again only for another URL (its item's thumbnail changed, or the size did)
-  or for one that failed in an earlier generation of the loader. The tooltip is the title. The app's CSS is
+  or for one that failed, other than a 404, in an earlier generation of the loader. The tooltip is the title. The app's CSS is
   `resources/style.css`, which `AdwApplication` loads from the GResource by itself.
 - **Thumbnails** (`grid/thumbnails.rs`). A loader the window owns and its grids share,
   made when the core is: the app's own reqwest client bound to the library's socket, and
@@ -336,12 +336,13 @@ are `gnome-places`'s.
   wanting the same URL share one request, and a request whose tile was unbound before
   it ran is dropped. The answer waits on the main loop (it only waits: the work runs on
   the loader's runtime), is decoded on GIO's blocking pool, and goes to the tiles still
-  waiting for it. A 404 (no thumbnail, or none yet) shows the kind's icon; any other
-  failure `image-missing-symbolic`. Both are remembered for the loader's generation,
-  which starts anew when the grid is reloaded (F5, Try Again, and the reload a change
-  at the grid's top makes, which is how a thumbnail made after a 404 arrives) and when
-  the library is back after a restart; the bound tiles are then filled again and ask for
-  what failed. Reading tiles again on a new `tiles_version` does not: a page read, an
+  waiting for it. A 404 is final: every item a grid shows has its thumbnail made or has
+  none ([server.md](server.md#media)), so the tile shows its kind's icon and the
+  thumbnail is not asked for again, not even at a reload. Any other failure shows
+  `image-missing-symbolic` and is remembered for the loader's generation, which starts
+  anew when the grid is reloaded (F5, Try Again, and the reload a change at the grid's
+  top makes) and when the library is back after a restart; the bound tiles are then
+  filled again and ask for what failed. Reading tiles again on a new `tiles_version` does not: a page read, an
   eviction or a refresh would otherwise fetch every failure again. Served in no
   particular order, the spike's visible tiles filled in 0.5–1.9 s while all bound tiles
   took 1.9 s; that is why the shown ones go first.
@@ -465,7 +466,9 @@ files and folders itself and takes tags and collections up front, and from M3 "a
 one item" ([interaction.md](interaction.md#adding-files),
 [gnome-screens.md](gnome-screens.md#adding)).
 
-Nothing unfinished is kept when the app quits; no upload is resumed afterwards. Files
+Nothing unfinished is kept when the app quits; no upload is resumed afterwards. A file
+already committed and being processed is the server's: it finishes, the bundled server's
+at its next start. Files
 that arrive by a drop or a paste are readable through the file-transfer portal only
 for the session, so they could not be resumed in any case.
 

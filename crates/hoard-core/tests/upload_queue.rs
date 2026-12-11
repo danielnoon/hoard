@@ -1,5 +1,9 @@
 //! The upload list view-model, against a real `hoard-server`, with faults and holds
 //! injected by a wrapper around the real client.
+//!
+//! The server makes an item ready on its own soon after its commit. A test that needs an
+//! item to stay processing has the tap answer the queue's reads of it as processing,
+//! then lets go and sends the moment it checks.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -8,8 +12,8 @@ use std::time::Duration;
 use hoard_api::{CollectionId, GridQuery, Item, ItemId, Kind, NewCollection, NewTag, SmartQuery};
 use hoard_core::api::{ApiClient, GridPlace};
 use hoard_core::http::{
-    HttpClient, HttpError, HttpMethod, HttpRequest, HttpResponse, OpenResponse, ReqwestHttpClient,
-    StreamTimeouts,
+    HttpClient, HttpError, HttpHeader, HttpMethod, HttpRequest, HttpResponse, HttpResponseHead,
+    OpenResponse, ReqwestHttpClient, ResponseBody, StreamTimeouts,
 };
 use hoard_core::libraries::HoardCore;
 use hoard_core::listener::ListenerError;
@@ -19,6 +23,7 @@ use hoard_core::upload_queue::{
     UploadFailure, UploadListState, UploadListener, UploadQueue, UploadRowState,
 };
 use hoard_core::uploads::{UploadId, UploadSettings};
+use tokio::sync::watch;
 
 mod support;
 use support::Harness;
@@ -49,6 +54,29 @@ struct Tap {
     unavailable_commit: AtomicBool,
     /// The next commit is lost without being sent.
     drop_commit: AtomicBool,
+    /// While set, a read of an item answers it as processing.
+    hold_ready: AtomicBool,
+    /// While set, a read of an item answers 404.
+    purged: AtomicBool,
+    /// The items read, in order, each time, with the event streams open as it began.
+    reads: Mutex<Vec<(ItemId, usize)>>,
+    /// Reads of items answered, or failed.
+    answered: AtomicUsize,
+    /// Commits answered.
+    commits: AtomicUsize,
+    /// While true, a commit's answer is held after the server gave it.
+    hold_commit: watch::Sender<bool>,
+    /// While true, opening the event stream waits.
+    hold_open: watch::Sender<bool>,
+    /// While true, the event stream's connection is lost, as when the network drops:
+    /// the stream reconnects without the server stopping.
+    cut: watch::Sender<bool>,
+    /// The event stream is refused with a 401, as for a revoked device.
+    refuse_stream: AtomicBool,
+    /// Event streams open.
+    streams: Arc<AtomicUsize>,
+    /// Event streams opened, ever.
+    opened: AtomicUsize,
 }
 
 impl Tap {
@@ -65,12 +93,115 @@ impl Tap {
             made: Mutex::default(),
             unavailable_commit: AtomicBool::new(false),
             drop_commit: AtomicBool::new(false),
+            hold_ready: AtomicBool::new(false),
+            purged: AtomicBool::new(false),
+            reads: Mutex::default(),
+            answered: AtomicUsize::new(0),
+            commits: AtomicUsize::new(0),
+            hold_commit: watch::Sender::new(false),
+            hold_open: watch::Sender::new(false),
+            cut: watch::Sender::new(false),
+            refuse_stream: AtomicBool::new(false),
+            streams: Arc::default(),
+            opened: AtomicUsize::new(0),
         })
+    }
+
+    /// The distinct items read, in the order first read.
+    fn items_read(&self) -> Vec<ItemId> {
+        let mut items = Vec::new();
+        for (item, _) in self.reads.lock().unwrap().iter() {
+            if !items.contains(item) {
+                items.push(*item);
+            }
+        }
+        items
+    }
+
+    /// Lets the held reads answer as the server does.
+    fn release_ready(&self) {
+        self.hold_ready.store(false, Ordering::SeqCst);
+    }
+
+    fn read_count(&self) -> usize {
+        self.reads.lock().unwrap().len()
+    }
+
+    /// Reads an item, answering it as processing while `hold_ready` is set.
+    async fn read_item(
+        &self,
+        request: HttpRequest,
+        timeout: Duration,
+    ) -> Result<HttpResponse, HttpError> {
+        if self.purged.load(Ordering::SeqCst) {
+            return Ok(HttpResponse {
+                head: HttpResponseHead {
+                    status: 404,
+                    headers: Vec::new(),
+                },
+                body: Vec::new(),
+            });
+        }
+        let mut answer = self.inner.send(request, timeout).await?;
+        if self.hold_ready.load(Ordering::SeqCst)
+            && let Ok(mut read) = serde_json::from_slice::<serde_json::Value>(&answer.body)
+        {
+            read["processing"] = serde_json::Value::Bool(true);
+            answer.body = serde_json::to_vec(&read).unwrap();
+        }
+        Ok(answer)
     }
 
     fn patched(&self) -> Vec<(String, u64)> {
         self.log.lock().unwrap().clone()
     }
+}
+
+/// Waits until `gate` is open.
+async fn pass(gate: &watch::Sender<bool>) {
+    let mut held = gate.subscribe();
+    let _ = held.wait_for(|held| !held).await;
+}
+
+/// The item a `GET` of `path` reads, if it is one.
+fn item_read(path: &str) -> Option<ItemId> {
+    let (_, id) = path.rsplit_once("/api/items/")?;
+    id.parse().ok()
+}
+
+/// An event stream's body, whose connection is lost when the tap's `cut` is set.
+struct Cuttable {
+    body: Arc<dyn ResponseBody>,
+    cut: watch::Receiver<bool>,
+}
+
+#[async_trait::async_trait]
+impl ResponseBody for Cuttable {
+    async fn next_chunk(&self) -> Result<Option<Vec<u8>>, HttpError> {
+        let mut cut = self.cut.clone();
+        tokio::select! {
+            chunk = self.body.next_chunk() => chunk,
+            _ = cut.wait_for(|cut| *cut) => Err(HttpError::ConnectionLost {
+                detail: "cut".into(),
+            }),
+        }
+    }
+
+    fn release(&self) {
+        self.body.release();
+    }
+}
+
+/// A body with nothing in it.
+struct Empty;
+
+#[async_trait::async_trait]
+impl ResponseBody for Empty {
+    async fn next_chunk(&self) -> Result<Option<Vec<u8>>, HttpError> {
+        Ok(None)
+    }
+
+    fn release(&self) {}
 }
 
 /// Lets the core hold the tap and the test too.
@@ -145,6 +276,22 @@ impl HttpClient for Shared {
                     detail: "the answer was lost".into(),
                 });
             }
+            HttpMethod::Post if path.ends_with("/api/items") => {
+                let answer = tap.inner.send(request, timeout).await;
+                pass(&tap.hold_commit).await;
+                tap.commits.fetch_add(1, Ordering::SeqCst);
+                return answer;
+            }
+            HttpMethod::Get if item_read(&path).is_some() => {
+                let live = tap.streams.load(Ordering::SeqCst);
+                tap.reads
+                    .lock()
+                    .unwrap()
+                    .extend(item_read(&path).map(|item| (item, live)));
+                let answer = tap.read_item(request, timeout).await;
+                tap.answered.fetch_add(1, Ordering::SeqCst);
+                return answer;
+            }
             _ => {}
         }
         tap.inner.send(request, timeout).await
@@ -155,7 +302,27 @@ impl HttpClient for Shared {
         request: HttpRequest,
         timeouts: StreamTimeouts,
     ) -> Result<OpenResponse, HttpError> {
-        self.0.inner.open(request, timeouts).await
+        let tap = &self.0;
+        pass(&tap.hold_open).await;
+        if tap.refuse_stream.load(Ordering::SeqCst) {
+            return Ok(OpenResponse {
+                head: HttpResponseHead {
+                    status: 401,
+                    headers: vec![HttpHeader::new("content-type", "application/json")],
+                },
+                body: Arc::new(Empty),
+            });
+        }
+        let opened = tap.inner.open(request, timeouts).await?;
+        tap.opened.fetch_add(1, Ordering::SeqCst);
+        let opened = OpenResponse {
+            head: opened.head,
+            body: Arc::new(Cuttable {
+                body: opened.body,
+                cut: tap.cut.subscribe(),
+            }),
+        };
+        Ok(support::counted(opened, &tap.streams))
     }
 }
 
@@ -290,7 +457,7 @@ fn names(state: &UploadListState) -> Vec<&str> {
 
 fn added(state: &UploadRowState) -> &str {
     match state {
-        UploadRowState::Added { item } => item,
+        UploadRowState::Added { item: Some(item) } => item,
         other => panic!("not added: {other:?}"),
     }
 }
@@ -573,10 +740,13 @@ async fn a_commit_whose_answer_is_lost_fails_and_a_retry_ends_with_the_item_it_m
     let harness = Harness::local_only(0).await;
     let desk = desktop(&harness).await;
     desk.tap.lose_commit.store(true, Ordering::SeqCst);
+    let mut notices = harness.notices();
     desk.queue
         .add(vec![desk.file("a.bin", 1, 5000)], AddOptions::default())
         .unwrap();
     let state = desk.settled(1).await;
+    // In the Inbox once it is ready.
+    support::next_change(&mut notices).await;
     assert_eq!(
         state.rows[0].state,
         UploadRowState::Failed {
@@ -932,5 +1102,255 @@ async fn a_cancel_while_the_upload_is_being_made_deletes_it() {
     let made = UploadId::parse(&desk.tap.made.lock().unwrap()[0]).unwrap();
     assert!(gone(&desk.owner, &made).await, "the upload is still there");
     assert!(desk.tap.patched().is_empty());
+    harness.stop().await;
+}
+
+/// Whether `state` has `n` rows, each processing.
+fn all_processing(state: &UploadListState, n: usize) -> bool {
+    state.rows.len() == n
+        && state
+            .rows
+            .iter()
+            .all(|row| row.state == UploadRowState::Processing)
+}
+
+/// Tells the event streams that `items` changed, as the server does when it makes an
+/// item ready.
+fn announce(harness: &Harness, items: Vec<ItemId>) {
+    harness
+        .state
+        .events
+        .items_changed(hoard_server::events::ItemsChange {
+            items,
+            places: vec![hoard_api::Place::All, hoard_api::Place::Inbox],
+            device: None,
+            hidden: false,
+        });
+}
+
+/// Waits until the server has made an item ready, and returns it.
+async fn made_ready(owner: &ApiClient, notices: &mut hoard_server::events::Subscription) -> ItemId {
+    loop {
+        for item in support::next_change(notices).await {
+            if !owner.item(item).await.unwrap().processing {
+                return item;
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_committed_row_is_processing_until_its_item_is_ready_and_the_worker_goes_on() {
+    let harness = Harness::local_only(0).await;
+    let desk = desktop(&harness).await;
+    let recorder = Arc::new(Recorder::default());
+    desk.queue.watch(recorder.clone());
+    desk.tap.hold_ready.store(true, Ordering::SeqCst);
+    desk.queue
+        .add(
+            vec![desk.file("a.bin", 1, 1000), desk.file("b.bin", 2, 2000)],
+            AddOptions::default(),
+        )
+        .unwrap();
+    // b was sent and committed while a waited for its item.
+    let state = desk
+        .until("both committed and read", |s| {
+            all_processing(s, 2)
+                && desk.tap.commits.load(Ordering::SeqCst) == 2
+                && desk.tap.items_read().len() == 2
+        })
+        .await;
+    assert!(state.busy);
+    assert!(state.batch.finishing);
+    assert_eq!(state.batch.sent, state.batch.bytes);
+    assert_eq!(state.batch.finished, 0);
+    // One stream for the library while its rows wait.
+    desk.until("the stream is open", |_| {
+        desk.tap.streams.load(Ordering::SeqCst) == 1
+    })
+    .await;
+    // A processing row is neither cancelled nor forgotten.
+    desk.queue.cancel(state.rows[0].id);
+    desk.queue.cancel_all();
+    desk.queue.forget_finished();
+    let now = desk.queue.state();
+    assert_eq!(now.rows, state.rows);
+    assert_eq!(now.batch.files, 2);
+    assert!(recorder.batches.lock().unwrap().is_empty());
+
+    desk.tap.release_ready();
+    let items = desk.tap.items_read();
+    announce(&harness, items.clone());
+    let state = desk.settled(2).await;
+    for (row, item) in state.rows.iter().zip(&items) {
+        assert_eq!(
+            row.state,
+            UploadRowState::Added {
+                item: Some(item.to_string())
+            }
+        );
+    }
+    assert!(!state.batch.finishing);
+    until_batches(&recorder, 1).await;
+    assert_eq!(
+        *recorder.batches.lock().unwrap(),
+        [BatchSummary {
+            added: 2,
+            ..Default::default()
+        }]
+    );
+    // The batch ended after a state with nothing finishing.
+    let told_at = recorder.told_at.lock().unwrap()[0];
+    let before = recorder.states.lock().unwrap()[told_at - 1].clone();
+    assert!(!before.busy && !before.batch.finishing);
+    // None waits: the stream is closed.
+    desk.until("the stream is closed", |_| {
+        desk.tap.streams.load(Ordering::SeqCst) == 0
+    })
+    .await;
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_copy_of_a_processing_item_waits_for_it_then_is_already_held() {
+    let harness = Harness::local_only(0).await;
+    let desk = desktop(&harness).await;
+    let first = desk.file("a.bin", 1, 5000);
+    let copy = desk.path("copy.bin");
+    std::fs::copy(&first, &copy).unwrap();
+    desk.tap.hold_ready.store(true, Ordering::SeqCst);
+    desk.queue
+        .add(vec![first, copy], AddOptions::default())
+        .unwrap();
+    // Both rows wait for one item.
+    desk.until("both committed and the item read", |s| {
+        all_processing(s, 2)
+            && desk.tap.commits.load(Ordering::SeqCst) == 2
+            && desk.tap.items_read().len() == 1
+    })
+    .await;
+    let items = desk.tap.items_read();
+    desk.tap.release_ready();
+    announce(&harness, items.clone());
+    let state = desk.settled(2).await;
+    let item = Some(items[0].to_string());
+    assert_eq!(
+        state.rows[0].state,
+        UploadRowState::Added { item: item.clone() }
+    );
+    assert_eq!(state.rows[1].state, UploadRowState::AlreadyHeld { item });
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn an_item_ready_before_the_subscription_settles_from_the_read_after_the_commit() {
+    let harness = Harness::local_only(0).await;
+    let desk = desktop(&harness).await;
+    let mut notices = harness.notices();
+    // The stream never connects, so no moment but the first read comes.
+    desk.tap.hold_open.send_replace(true);
+    desk.tap.hold_commit.send_replace(true);
+    desk.queue
+        .add(vec![desk.file("a.bin", 1, 1000)], AddOptions::default())
+        .unwrap();
+    let item = made_ready(&desk.owner, &mut notices).await;
+    desk.tap.hold_commit.send_replace(false);
+    let state = desk.settled(1).await;
+    assert_eq!(added(&state.rows[0].state), item.to_string());
+    assert_eq!(desk.tap.items_read(), [item]);
+    assert_eq!(desk.tap.read_count(), 1);
+    assert_eq!(desk.tap.streams.load(Ordering::SeqCst), 0);
+    desk.tap.hold_open.send_replace(false);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn an_item_purged_while_processing_leaves_its_row_added_with_no_item() {
+    let harness = Harness::local_only(0).await;
+    let desk = desktop(&harness).await;
+    desk.tap.hold_ready.store(true, Ordering::SeqCst);
+    desk.queue
+        .add(vec![desk.file("a.bin", 1, 1000)], AddOptions::default())
+        .unwrap();
+    desk.until("committed and read, and the stream open", |s| {
+        all_processing(s, 1)
+            && desk.tap.items_read().len() == 1
+            && desk.tap.streams.load(Ordering::SeqCst) == 1
+    })
+    .await;
+    // Reads of it answer 404 from now on, the next at the stream's drop.
+    desk.tap.purged.store(true, Ordering::SeqCst);
+    desk.tap.cut.send_replace(true);
+    let state = desk.settled(1).await;
+    assert_eq!(state.rows[0].state, UploadRowState::Added { item: None });
+    assert_eq!(state.batch.finished, 1);
+    desk.tap.cut.send_replace(false);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_waiting_row_settles_once_the_stream_reconnects() {
+    let harness = Harness::local_only(0).await;
+    let desk = desktop(&harness).await;
+    let mut notices = harness.notices();
+    desk.tap.hold_ready.store(true, Ordering::SeqCst);
+    desk.queue
+        .add(vec![desk.file("a.bin", 1, 1000)], AddOptions::default())
+        .unwrap();
+    desk.until("committed and read, and the stream open", |s| {
+        all_processing(s, 1)
+            && desk.tap.read_count() >= 1
+            && desk.tap.streams.load(Ordering::SeqCst) == 1
+    })
+    .await;
+    // The server made it ready and said so; the queue was told it is processing.
+    let item = made_ready(&desk.owner, &mut notices).await;
+    // The stream's next attempt to connect waits, so it makes no `Retrying` after the
+    // one for the drop.
+    desk.tap.hold_open.send_replace(true);
+    let before = desk.tap.read_count();
+    // The connection is lost; the server goes on.
+    desk.tap.cut.send_replace(true);
+    // The read at the drop (begun with no stream open) and every read before it are
+    // answered, held, before the hold is let go.
+    desk.until("the read at the drop answered", |_| {
+        let reads = desk.tap.reads.lock().unwrap();
+        reads[before..].iter().any(|(_, live)| *live == 0)
+            && desk.tap.answered.load(Ordering::SeqCst) == reads.len()
+    })
+    .await;
+    desk.tap.release_ready();
+    desk.tap.cut.send_replace(false);
+    assert_eq!(desk.queue.state().rows[0].state, UploadRowState::Processing);
+    let (reads, opened) = (
+        desk.tap.read_count(),
+        desk.tap.opened.load(Ordering::SeqCst),
+    );
+    // Now the stream reconnects, and its read settles the row.
+    desk.tap.hold_open.send_replace(false);
+    let state = desk.settled(1).await;
+    assert_eq!(added(&state.rows[0].state), item.to_string());
+    assert!(desk.tap.read_count() > reads);
+    assert_eq!(desk.tap.opened.load(Ordering::SeqCst), opened + 1);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_stream_refused_as_revoked_fails_the_waiting_rows() {
+    let harness = Harness::local_only(0).await;
+    let desk = desktop(&harness).await;
+    desk.tap.hold_ready.store(true, Ordering::SeqCst);
+    desk.tap.refuse_stream.store(true, Ordering::SeqCst);
+    desk.queue
+        .add(vec![desk.file("a.bin", 1, 1000)], AddOptions::default())
+        .unwrap();
+    let state = desk.settled(1).await;
+    assert_eq!(
+        state.rows[0].state,
+        UploadRowState::Failed {
+            reason: UploadFailure::DeviceRevoked,
+            can_retry: false
+        }
+    );
     harness.stop().await;
 }

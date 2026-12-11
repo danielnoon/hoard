@@ -216,10 +216,12 @@ A `GtkGridView` in a `GtkScrolledWindow`, built as [gnome.md](gnome.md#grid) say
 - **Folder tiles** ([collection](mockups/gnome/collection.png) (3)): the same square,
   with the collection's or tag's icon, its name on one line and "86 items" beneath.
   They come first, and the items begin on a new row.
-- **A tile with no thumbnail yet** is the empty well. A file of a kind with no
-  thumbnail shows its kind's icon in the well (`image-x-generic-symbolic`,
-  `video-x-generic-symbolic`, `audio-x-generic-symbolic`, or `image-missing-symbolic`
-  when the thumbnail could not be made).
+- **A tile whose thumbnail is loading** is the empty well. Every item a grid shows has
+  its thumbnail made, or has none ([server.md](server.md#media)), so a thumbnail the
+  library does not have (a 404) is never asked for again: the tile shows its kind's
+  icon in the well (`image-x-generic-symbolic`, `video-x-generic-symbolic`,
+  `audio-x-generic-symbolic`), or `image-missing-symbolic` when the thumbnail could not
+  be loaded (any other failure, asked for again at a reload).
 
 ### The row above the grid
 
@@ -698,7 +700,8 @@ makes nothing in the library.
 ### Where they go
 
 Every new item arrives in the Inbox. Added while a regular collection is shown, by any
-of the ways above, the items join that collection too. A smart collection, a tag, All
+of the ways above, the items join that collection too. Each appears there, and in All,
+once it is ready ([Progress](#progress)). A smart collection, a tag, All
 and the Inbox add nothing of their own.
 
 ### Add With Options
@@ -744,12 +747,18 @@ picture is named.
 
 - **Foot of the sidebar** (1): custom, a flat button holding "Adding 7 of 12", dimmed
   "40 seconds left", and a `GtkProgressBar` for the whole batch. The time left is the
-  upload list's estimate; the line is left out until there is one. The foot is there
-  only while files are waiting or uploading, or a failure has not been looked at; then
+  upload list's estimate; the line is left out until there is one. The bar counts
+  bytes only: the batch's bytes sent, a file being processed counting all of its.
+  "Adding 7 of 12" counts a file once its item is ready. When every byte is sent and
+  files are still being processed (the upload list's `finishing`), the line reads
+  "Finishing up…" in place of the time left, and the bar pulses instead of sitting full.
+  The foot is there only while files are waiting, uploading or being processed, or a
+  failure has not been looked at; then
   it reads `dialog-warning-symbolic` "2 files couldn't be added"
   ([add-finished](mockups/gnome/add-finished.png) (2)).
 - **Under 700 sp**, where the sidebar is hidden, a header button, tooltip "Adding
-  Files", with a small ring that fills with the batch's progress takes its place
+  Files", with a small ring that fills with the batch's progress (and turns, full, while
+  finishing up; the tooltip then reads "Finishing up…") takes its place
   ([add-progress-narrow](mockups/gnome/add-progress-narrow.png) (1)), with
   `dialog-warning-symbolic` in place of the ring for a failure
   ([add-more](mockups/gnome/add-more.png) (2)).
@@ -764,9 +773,9 @@ picture is named.
 |---|---|---|
 | Waiting | Waiting | `window-close-symbolic`, tooltip "Cancel" (6) |
 | Uploading | 86 of 131 MB | An `AdwSpinner`; the same Cancel |
-| Being processed | Processing | An `AdwSpinner` |
-| Added | Added | `object-select-symbolic`; a click on the row shows the item |
-| Already in the library (3) | Already in the library | Show |
+| Being processed: from its commit until its item is ready, a file a processing item already holds included | Processing | An `AdwSpinner` |
+| Added | Added | `object-select-symbolic`; a click on the row shows the item, unless the item was purged before it was ready, when the row does nothing |
+| Already in the library (3), once that item is ready | Already in the library | Show |
 | Failed (4) | Couldn't be added: the reason | Try Again, when trying again can help |
 
 - Cancel All stops everything unfinished at once, without asking. What was already
@@ -774,7 +783,9 @@ picture is named.
 - Show on a file already held opens that item by itself in the viewer.
 - Closing the list with nothing unfinished forgets the finished rows, and the line at
   the sidebar's foot leaves.
-- A new item's tile is an empty well until its thumbnail has been made (5).
+- A new item appears in the Inbox, and in any place shown that it belongs to, once it
+  is ready, when its row turns to Added (5); until then it is in no grid
+  ([interaction.md](interaction.md#places)).
 
 ### When a batch has finished
 
@@ -805,10 +816,13 @@ picture is named.
 The question is an `AdwAlertDialog`: "Stop Adding Files?", "5 of 12 files have not been
 added yet. Closing Hoard now stops them, and they will have to be added again.", with
 "Keep Open", the default and what Escape does, and the destructive "Stop and Close".
+The count is of the files waiting or uploading. A file being processed is not asked
+about: it is committed, and the server finishes it (the bundled server at its next
+start), when it appears in the library.
 
-**Nothing unfinished is kept when Hoard quits** (owner, 2026-12-08). Files already added
-stay; the rest are dropped, and nothing resumes them when Hoard is next opened. The
-upload list is in memory only.
+**Nothing unfinished is kept when Hoard quits** (owner, 2026-12-08). Files already
+committed stay, those being processed included; the rest are dropped, and nothing
+resumes them when Hoard is next opened. The upload list is in memory only.
 
 ## Making a collection
 

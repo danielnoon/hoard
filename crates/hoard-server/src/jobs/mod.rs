@@ -24,7 +24,7 @@ use tokio::sync::{broadcast, watch};
 
 use crate::blobs::BlobStore;
 use crate::db::{self, Database};
-use crate::events::Events;
+use crate::events::{Events, ItemsChange};
 use crate::thumbnails::Thumbnails;
 
 pub use runner::{Jobs, Runner};
@@ -54,6 +54,15 @@ pub trait Job: Serialize + DeserializeOwned + Send + 'static {
     /// Does the work. A failure says whether it is worth trying again; a panic is
     /// treated as one that is.
     fn run(self, context: Context) -> impl Future<Output = Result<(), Failure>> + Send;
+
+    /// Writes in the transaction that ends this job, after its own row is written, on
+    /// success and on failing for good alike; never on a retry or a requeue. What it
+    /// answers is published on the event hub once that transaction has committed. If
+    /// the write fails, the job has not ended: it is retried.
+    fn ended(&self, tx: &Transaction<'_>) -> Result<Option<ItemsChange>, db::Error> {
+        let _ = tx;
+        Ok(None)
+    }
 }
 
 /// Every kind of job the server works, one line each. A kind that is not here is never
@@ -295,6 +304,8 @@ pub struct Kinds {
 
 type RunFuture = Pin<Box<dyn Future<Output = Result<(), Failure>> + Send>>;
 
+type Ended = fn(&str, &Transaction<'_>) -> Result<Option<ItemsChange>, db::Error>;
+
 #[derive(Clone, Copy)]
 struct Kind {
     name: &'static str,
@@ -302,6 +313,8 @@ struct Kind {
     max_attempts: u32,
     first_retry: Duration,
     run: fn(String, Context) -> RunFuture,
+    /// [`Job::ended`], given the payload again, since running consumed the job.
+    ended: Ended,
 }
 
 impl Kinds {
@@ -323,6 +336,7 @@ impl Kinds {
             max_attempts: J::MAX_ATTEMPTS,
             first_retry: J::FIRST_RETRY,
             run: run_erased::<J>,
+            ended: ended_erased::<J>,
         };
         if self.kinds.insert(J::KIND, kind).is_some() {
             panic!("the job kind {} is registered twice", J::KIND);
@@ -358,6 +372,24 @@ fn run_erased<J: Job>(payload: String, context: Context) -> RunFuture {
         })?;
         job.run(context).await
     })
+}
+
+/// A payload that no longer parses has nothing to end: that is logged, and changes
+/// nothing.
+fn ended_erased<J: Job>(
+    payload: &str,
+    tx: &Transaction<'_>,
+) -> Result<Option<ItemsChange>, db::Error> {
+    match serde_json::from_str::<J>(payload) {
+        Ok(job) => job.ended(tx),
+        Err(error) => {
+            tracing::error!(
+                kind = J::KIND,
+                "the job's payload does not parse, so its ending writes nothing: {error}"
+            );
+            Ok(None)
+        }
+    }
 }
 
 /// How long a job waits after its `attempt`th attempt failed.

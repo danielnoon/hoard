@@ -810,7 +810,13 @@ mod tests {
         // told between its first batch and its second.
         let pin = library.blobs.pin().await;
         let job = tokio::spawn(purge(context, 100, None, 1));
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        // It is counted waiting once it has asked for the gate, which a pin holds.
+        library
+            .blobs
+            .waiting()
+            .wait_for(|waiting| waiting.removals == 1)
+            .await
+            .unwrap();
         stop.send_replace(Some(std::time::Instant::now()));
         drop(pin);
         let failure = job.await.unwrap().unwrap_err();

@@ -148,18 +148,20 @@ async fn the_trash_as_it_was_asked_is_emptied_and_the_rest_kept() {
     // The purge waits at the gate while the Trash changes after the request.
     let pin = server.state().blobs.pin().await;
     empty(&server).await;
-    // Trashed in a later millisecond than the request's.
-    tokio::time::sleep(Duration::from_millis(5)).await;
-    for (id, trashed) in [(restored, false), (later, true)] {
-        let reply = server
-            .send(
-                Method::PATCH,
-                &format!("/api/items/{id}"),
-                json!({"trashed": trashed}),
-            )
-            .await;
-        assert_eq!(reply.status, 204, "{reply:?}");
-    }
+    // Restored through the API, and trashed one millisecond after the purge's `until`,
+    // which the test writes itself.
+    let until = server
+        .sql_integer("SELECT json_extract(payload, '$.until') FROM jobs WHERE kind = 'purge'")
+        .await;
+    let reply = server
+        .send(
+            Method::PATCH,
+            &format!("/api/items/{restored}"),
+            json!({"trashed": false}),
+        )
+        .await;
+    assert_eq!(reply.status, 204, "{reply:?}");
+    server.trash_item_at(later, until + 1).await;
     drop(pin);
     settled(&server).await;
 
@@ -263,7 +265,16 @@ async fn a_blob_a_commit_adopts_again_is_not_removed_under_it() {
     tokio::time::timeout(JOB_WAIT, started)
         .await
         .expect("the purge started");
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    tokio::time::timeout(
+        JOB_WAIT,
+        state
+            .blobs
+            .waiting()
+            .wait_for(|waiting| waiting.removals == 1),
+    )
+    .await
+    .expect("the purge is counted waiting at the gate")
+    .unwrap();
     assert_eq!(
         server
             .sql_integer("SELECT count(*) FROM jobs WHERE kind = 'purge'")

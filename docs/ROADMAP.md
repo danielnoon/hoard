@@ -64,7 +64,7 @@ its own session; how many run at once is the owner's call.
 | `android-library` | `android-grid`, `android-places`, `android-view-options`, `android-search` | `android-frame` |
 | `android-viewer` | `android-viewer`, `android-details`, `android-playback`, `android-background-playback` | `android-library` |
 | `android-release` | `android-release-build` | `android-viewer`, `backlog-android` |
-| `backlog-flaky` | `flaky-tests` | nothing |
+| `backlog-flaky` | `flaky-tests`, `waits-core-models`, `waits-core-runtime`, `waits-server` | nothing |
 | `backlog-tooling` | `tooling-pins` | `android-pairing` |
 | `backlog-server-organising` | `server-organising`, `names-and-values`, `search-cost` | nothing |
 | `backlog-server-storage` | `server-storage`, `purge-and-media`, `probe-and-thumbnails` | nothing |
@@ -78,6 +78,10 @@ its own session; how many run at once is the owner's call.
   tracks, and `android-release` waits for `backlog-android`. `backlog-tooling` is the
   exception: it changes the strings generator and the SDK pins, which every feature
   track only uses, so it waits only for `android-pairing`, which changed the generator.
+- `backlog-flaky`'s `waits-` slices rewrite tests across `hoard-core` and
+  `hoard-server`. A track that runs beside it writes its tests to
+  [the rule](design/tooling.md#tests-and-time) and, when it merges second, takes `main`
+  in as below.
 - A GNOME track and an Android track share no app code and run side by side. Two
   tracks of one app meet in that app's window and navigation, so they are best run one
   after the other even where the table lets both start.
@@ -265,10 +269,34 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
 Each slice closes the group of issues on its line, which the hygiene pass of 2026-12-10
 made by the code they touch; it takes no others unless the owner adds them with its
 plan. Its plan settles the design questions those issues raise with the owner first.
+The three `waits-` slices close no group: they remove the fixed waits that
+[decision 0056](decisions/0056-no-test-waits-a-fixed-time.md) bans, and each plan
+settles what replaces them.
 
 - [ ] `flaky-tests` (large): the five tests that fail under load pass reliably, each
   waiting for the state it checks rather than for a time or an order the scheduler
   picks. Takes issues #90, #97, #125, #138 and #160.
+- [ ] `waits-core-models` (medium; after `flaky-tests`): no test of the sharing, upload
+  queue, grid, viewer, shell and libraries view-models waits a fixed time. A request
+  gate shared by the fake `HttpClient`s, in `crates/hoard-core/src/http/testing/`, holds
+  a chosen request until the test lets it go; the sharing code's expiry reads a clock the
+  test drives; the upload queue's `set_add_delay` is gone. The sleeps that keep two
+  items' ids apart stay for `waits-server`.
+- [ ] `waits-core-runtime` (large; after `waits-core-models`): the core's event-stream
+  tests run on tokio's paused clock; the tests of `runtime.rs` and `http/mod.rs` wait
+  for a signal from the task they watch; the HTTP conformance suite
+  (`http/testing/cases.rs`) shows that no further request came with a sentinel request,
+  and measures time only in its cases for a time limit. Takes the timing point of issue
+  #71.
+- [ ] `waits-server` (medium; after `waits-core-runtime`): no test of `hoard-server` or
+  `hoard-gnome` waits a fixed time. A sentinel replaces `quiet_for`, `no_run_within`,
+  `is_quiet`, `woken`, `completes`, `notices` and the waits like them; the blob pin gate
+  has hooks a test waits on; the job tests drive the jobs' due times; items made in a
+  row get distinct ids without a sleep, in the core's tests too;
+  `one_core_is_made_at_a_time` holds its listener at a barrier. Last, clippy's
+  `disallowed-methods` bans `tokio::time::sleep` and `std::thread::sleep`, with each
+  production sleep and each poll allowed by name
+  ([tooling.md](design/tooling.md#tests-and-time)).
 - [ ] `tooling-pins` (medium; after `android-scanner`): the Android SDK packages and
   cargo-deny's version are each pinned in one place; the strings catalog takes labels
   on plurals and handles its title-case edge cases; `core_version` is used or removed.
@@ -293,7 +321,7 @@ plan. Its plan settles the design questions those issues raise with the owner fi
 - [ ] `probe-and-thumbnails` (medium; after `purge-and-media`): a video's date and
   rotation, probing again, thumbnails' notices for a shared blob, and AVIF originals'
   alpha. Takes issues #105, #106, #108 and #109.
-- [ ] `server-connections` (large; after `flaky-tests`, `search-cost`): the network
+- [ ] `server-connections` (large; after `waits-server`, `search-cost`): the network
   listener and the local socket bound slow clients and end their connections at the
   drain deadline, and an event stream ends when its listener closes. Takes issues #52,
   #53, #54, #59, #60 and #66.

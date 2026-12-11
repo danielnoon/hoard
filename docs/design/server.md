@@ -259,7 +259,8 @@ import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
   is [processing](#items) until both its `probe` and its `thumbnails` jobs have ended:
   succeeded (a change made, nothing to do, a file that has no thumbnail) or failed after
   their attempts. Each, in the write that ends it ([Finishing](#jobs), below;
-  `items::ready::end_job`), looks for the other job of the item still queued or running; when there is none it sets the item
+  `items::ready::end_job`), looks, through an index of the queued and running jobs by
+  the item their payload names (migration `0012-items-processing`), for the other job of the item still queued or running; when there is none it sets the item
   ready, and once that has committed publishes `items_changed` with its payload's
   device, the item's places and its sensitivity as `hidden`. So whichever ends second
   makes the item ready, and its first notice carries the device that committed it: that
@@ -284,8 +285,8 @@ import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
   dropped at the stop deadline still finishes the batch it began: take the store's
   `Removal`; in one write, `purge::batch` deletes the oldest 500 such items (by
   `trashed_at`, then ID, read from the Trash's index, which holds ready items only; once
-  the ready ones run short, the batch is filled with processing ones, read without an
-  index as they are few), which cascades to their pages,
+  the ready ones run short, the batch is filled with processing ones, read from their
+  own partial index), which cascades to their pages,
   versions, attachments, tags, collection memberships and field values, then deletes
   each `blobs` row they referred to that no version or attachment of any remaining item
   refers to; remove those blobs' files and both thumbnails; drop the guard; publish

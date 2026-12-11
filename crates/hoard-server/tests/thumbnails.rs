@@ -583,15 +583,20 @@ async fn transparency_is_kept() {
     );
 }
 
-/// Queues a `thumbnails` job for `item` and waits for it.
-async fn thumbnails_again(server: &TestServer, item: &str) {
+/// Queues a `thumbnails` job for `item`, waits for it, and answers its ID.
+async fn thumbnails_again(server: &TestServer, item: &str) -> i64 {
     server
         .sql(
             "INSERT INTO jobs (kind, payload, run_at, enqueued_at) VALUES ('thumbnails', ?1, 0, 0)",
             vec![Sql::Text(json!({"item": item}).to_string())],
         )
         .await;
+    // Nothing else enqueues meanwhile, so the last ID given is this job's.
+    let job = server
+        .sql_integer("SELECT seq FROM sqlite_sequence WHERE name = 'jobs'")
+        .await;
     probed(server).await;
+    job
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -605,7 +610,7 @@ async fn running_again_leaves_the_files_and_says_nothing() {
         .map(|f| std::fs::metadata(f).unwrap().modified().unwrap())
         .collect();
     let mut events = server.events(None).await;
-    thumbnails_again(&server, &id).await;
+    let job = thumbnails_again(&server, &id).await;
     let after: Vec<_> = files
         .iter()
         .map(|f| std::fs::metadata(f).unwrap().modified().unwrap())
@@ -613,7 +618,10 @@ async fn running_again_leaves_the_files_and_says_nothing() {
     assert_eq!(before, after);
     loop {
         let event = events.data().await;
-        if event["type"] == "job" && event["happened"]["state"] == "succeeded" {
+        if event["type"] == "job"
+            && event["job"] == job
+            && event["happened"]["state"] == "succeeded"
+        {
             break;
         }
         assert!(
@@ -632,7 +640,7 @@ async fn making_files_for_a_ready_item_publishes_nothing() {
         std::fs::remove_file(file).unwrap();
     }
     let mut events = server.events(None).await;
-    thumbnails_again(&server, &id).await;
+    let job = thumbnails_again(&server, &id).await;
     assert!(
         thumbnail_files(&server, &blob)
             .iter()
@@ -642,7 +650,10 @@ async fn making_files_for_a_ready_item_publishes_nothing() {
     // committing device, and may still be on its way.
     loop {
         let event = events.data().await;
-        if event["type"] == "job" && event["happened"]["state"] == "succeeded" {
+        if event["type"] == "job"
+            && event["job"] == job
+            && event["happened"]["state"] == "succeeded"
+        {
             break;
         }
         assert!(

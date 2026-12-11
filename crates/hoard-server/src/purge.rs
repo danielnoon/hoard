@@ -28,8 +28,8 @@ const OLDEST: &str = "SELECT id, sensitive FROM items \
      WHERE trashed_at IS NOT NULL AND processing = 0 AND trashed_at <= ?1 \
      ORDER BY trashed_at, id LIMIT ?2";
 /// The processing items in the Trash trashed by a cutoff (`?1`), at most `?2`. The
-/// Trash's index holds ready items only; processing ones are few, and are read once the
-/// ready ones run short.
+/// Trash's index holds ready items only; processing ones are few, read from their own
+/// index once the ready ones run short.
 const PROCESSING: &str = "SELECT id FROM items \
      WHERE processing = 1 AND trashed_at IS NOT NULL AND trashed_at <= ?1 \
      ORDER BY trashed_at, id LIMIT ?2";
@@ -526,7 +526,7 @@ mod tests {
     }
 
     #[test]
-    fn the_batch_and_the_count_read_the_trashs_index() {
+    fn the_batch_and_the_count_read_their_indexes() {
         let connection = new_database();
         for (sql, parameters) in [(OLDEST, params![0, 1]), (COUNT, params![0])] {
             let plan: Vec<String> = connection
@@ -540,6 +540,15 @@ mod tests {
             assert!(plan.contains("items_trash_by_trashed"), "{plan}");
             assert!(!plan.contains("TEMP B-TREE"), "{plan}");
         }
+        let plan: Vec<String> = connection
+            .prepare(&format!("EXPLAIN QUERY PLAN {PROCESSING}"))
+            .unwrap()
+            .query_map(params![0, 1], |row| row.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let plan = plan.join("; ");
+        assert!(plan.contains("items_processing"), "{plan}");
     }
 
     // The job.

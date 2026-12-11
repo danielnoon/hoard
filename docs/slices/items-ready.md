@@ -192,24 +192,14 @@ Orchestrator, 2026-12-11: acceptance checks re-run locally by named test files (
 pass); departures accepted; scope matches the plan. Review (Fable) found no defect;
 three hardening findings, below, to fix now; the fixes are not reviewed again.
 
+Review findings fixed, 2026-12-11: migration 0012 adds `items_processing` (`items (id)
+WHERE processing = 1`) and `jobs_pending_by_item` (`json_extract(payload, '$.item')`
+WHERE `state IN ('queued', 'running')`; not partial on kind, since `PENDING` binds the
+kinds as parameters, which a partial index's condition cannot match), with plan tests
+in `items::ready` and `purge`; `tests/probe.rs` and `tests/thumbnails.rs` wait for the
+re-enqueued job's own ID (read from `sqlite_sequence`), the older
+`running_again_leaves_the_files_and_says_nothing` included.
+
 ## Next step
 
-Implementer: fix the review's three findings, then report.
-
-1. **Index the pending-job test.** `items/ready.rs` `PENDING` (used by `end_job` and
-   `sweep`) scans every `jobs` row, failed ones included, inside the single writer: a
-   bulk add of N items costs about 4N² `json_extract` calls. In migration
-   `0012-items-processing.sql` add an expression index over the job's item for the
-   `probe` and `thumbnails` kinds (partial on those kinds, and on `state IN ('queued',
-   'running')` if the planner can use it), spelled exactly as `PENDING` spells its
-   expression, and a partial index `items (id) WHERE processing = 1` that serves the
-   sweep's `SELECT ... WHERE processing = 1` and purge's `PROCESSING`. Add a plan test
-   (as `grid`'s index test does) showing `PENDING`, the sweep's item query and
-   `PROCESSING` each use their index.
-2. **`tests/probe.rs`** `a_probe_that_changed_a_ready_item_publishes_one_notice_and_one_that_did_not_none`
-   / `notices_until`: it stops at any probe `succeeded`, so a late `succeeded` of the
-   commit's own probe can end it before the re-probe publishes. Wait for the re-enqueued
-   job's own ID.
-3. **`tests/thumbnails.rs`** `making_files_for_a_ready_item_publishes_nothing`: the loop
-   breaks on the first `succeeded` of any job, so it can pass vacuously. Break on the
-   re-run job's ID.
+The orchestrator's: push, read CI's full check on the head.

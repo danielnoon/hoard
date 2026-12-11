@@ -14,7 +14,12 @@ use crate::jobs::Job;
 use crate::probe::Probe;
 use crate::thumbnails::MakeThumbnails;
 
-/// Whether a job of either kind (`?2`, `?3`) for the item `?1` is queued or running.
+/// The processing items: read from their partial index (migration 0012).
+const PROCESSING: &str = "SELECT id FROM items WHERE processing = 1";
+
+/// Whether a job of either kind (`?2`, `?3`) for the item `?1` is queued or running: read
+/// from the pending jobs' index by item (migration 0012), whose expression and condition
+/// it spells as the index does.
 const PENDING: &str = "SELECT 1 FROM jobs \
      WHERE kind IN (?2, ?3) AND state IN ('queued', 'running') \
        AND json_extract(payload, '$.item') = ?1";
@@ -44,7 +49,7 @@ pub fn end_job(
 /// how many it made ready.
 pub fn sweep(tx: &Transaction<'_>) -> Result<usize, db::Error> {
     let processing = tx
-        .prepare("SELECT id FROM items WHERE processing = 1")?
+        .prepare(PROCESSING)?
         .query_map([], |row| row.get::<_, [u8; 16]>(0))?
         .map(|id| id.map(ItemId::from_bytes))
         .collect::<Result<Vec<_>, _>>()?;
@@ -226,6 +231,32 @@ mod tests {
             end(&mut connection, MakeThumbnails::KIND, item, false),
             None
         );
+    }
+
+    /// The plan of `sql` bound to `parameters`, one line per step.
+    fn plan(connection: &Connection, sql: &str, parameters: impl rusqlite::Params) -> String {
+        connection
+            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap()
+            .query_map(parameters, |row| row.get::<_, String>(3))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+            .join("; ")
+    }
+
+    #[test]
+    fn the_pending_test_and_the_processing_items_are_read_from_their_indexes() {
+        let connection = new_database();
+        let pending = plan(
+            &connection,
+            PENDING,
+            ("x", Probe::KIND, MakeThumbnails::KIND),
+        );
+        assert!(pending.contains("jobs_pending_by_item"), "{pending}");
+        assert!(!pending.contains("SCAN"), "{pending}");
+        let processing = plan(&connection, PROCESSING, []);
+        assert!(processing.contains("items_processing"), "{processing}");
     }
 
     #[test]

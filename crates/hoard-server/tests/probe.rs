@@ -216,8 +216,8 @@ async fn probed(server: &TestServer) {
         .expect("the job finished");
 }
 
-/// Queues another probe of `item`, as a commit would, and waits for it.
-async fn probe_again(server: &TestServer, item: &str, zone: Option<&str>) {
+/// Queues another probe of `item`, as a commit would, waits for it, and answers its ID.
+async fn probe_again(server: &TestServer, item: &str, zone: Option<&str>) -> i64 {
     let payload = json!({"item": item, "time_zone": zone}).to_string();
     server
         .sql(
@@ -225,7 +225,12 @@ async fn probe_again(server: &TestServer, item: &str, zone: Option<&str>) {
             vec![Sql::Text(payload)],
         )
         .await;
+    // Nothing else enqueues meanwhile, so the last ID given is this job's.
+    let job = server
+        .sql_integer("SELECT seq FROM sqlite_sequence WHERE name = 'jobs'")
+        .await;
     probed(server).await;
+    job
 }
 
 async fn item(server: &TestServer, id: &str) -> Value {
@@ -522,6 +527,21 @@ async fn a_file_ffprobe_cannot_read_stays_as_committed() {
     assert_eq!(item["content_at"], Value::Null);
 }
 
+/// The notices `events` carries until the job `job` has succeeded.
+async fn notices_until_job(events: &mut support::EventStream, job: i64) -> Vec<Value> {
+    let mut notices = Vec::new();
+    loop {
+        let event = events.data().await;
+        match event["type"].as_str().unwrap() {
+            "items_changed" => notices.push(event),
+            "job" if event["job"] == job && event["happened"]["state"] == "succeeded" => {
+                return notices;
+            }
+            _ => {}
+        }
+    }
+}
+
 /// The notices `events` carries until a job of each of `kinds` has succeeded.
 async fn notices_until(events: &mut support::EventStream, kinds: &[&str]) -> Vec<Value> {
     let mut waiting: Vec<&str> = kinds.to_vec();
@@ -571,8 +591,9 @@ async fn a_probe_that_changed_a_ready_item_publishes_one_notice_and_one_that_did
     server
         .sql("UPDATE versions SET width = NULL", Vec::new())
         .await;
-    probe_again(&server, &id, None).await;
-    // The ready notice names the committing device, and may still be on its way.
+    let job = probe_again(&server, &id, None).await;
+    // The ready notice names the committing device, and may still be on its way; the
+    // commit's own jobs' ends too, so this waits for the re-probe's.
     let by_the_server = |notices: Vec<Value>| -> Vec<Value> {
         notices
             .into_iter()
@@ -580,16 +601,16 @@ async fn a_probe_that_changed_a_ready_item_publishes_one_notice_and_one_that_did
             .collect()
     };
     assert_eq!(
-        by_the_server(notices_until(&mut events, &["probe"]).await),
+        by_the_server(notices_until_job(&mut events, job).await),
         vec![json!({
             "type": "items_changed", "items": [id], "places": ["all", "inbox"], "device": null,
         })]
     );
 
     // Nothing left to change: the job runs, and says nothing.
-    probe_again(&server, &id, None).await;
+    let job = probe_again(&server, &id, None).await;
     assert_eq!(
-        by_the_server(notices_until(&mut events, &["probe"]).await),
+        by_the_server(notices_until_job(&mut events, job).await),
         Vec::<Value>::new()
     );
 }

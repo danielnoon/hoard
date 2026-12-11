@@ -16,6 +16,8 @@ under "Out of scope" stays unbuilt, and so does anything it does not name. The s
 code that passes the acceptance checks is the right amount.
 
 - Write logic test-first: the failing test, then the code that passes it.
+- A test waits for the state or event it checks, never for a fixed time:
+  `docs/design/tooling.md`, "Tests and time".
 - Follow the patterns the design files describe and the code beside yours already uses.
 - Run the tests of what you changed until they pass, and format: `cargo test -p <crate>`
   narrowed to a test file or a name where you can, `cargo clippy -p <crate>` for a crate

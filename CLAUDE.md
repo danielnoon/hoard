@@ -57,6 +57,8 @@ Design discussion happens in its own session and ends in a document, not in code
 - Locally, run what is aimed at the code you are changing: a named test, a test file,
   one crate's tests or lints, a formatter, a generator, the build of an app you need to
   see.
+- A test waits for the state or event it checks, never for a fixed time. What to use in
+  a sleep's place: `docs/design/tooling.md`, "Tests and time".
 - State plainly what was not verified. GUI behaviour on a phone or desktop usually needs
   the owner's eyes; say so.
 - Documentation changes in the same pull request as the behaviour it describes.

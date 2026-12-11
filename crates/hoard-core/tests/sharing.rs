@@ -3,9 +3,10 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use hoard_core::api::ClientError;
+use hoard_core::http::testing::{At, GatedClient};
 use hoard_core::http::{
     HttpClient, HttpError, HttpMethod, HttpRequest, HttpResponse, OpenResponse, ReqwestHttpClient,
     ResponseBody, StreamTimeouts,
@@ -88,69 +89,32 @@ impl SharingListener for Recorder {
     }
 }
 
-/// Holds a request, before it is sent or after its answer has come back, until the test
-/// lets it go.
-#[derive(Default)]
-struct Gate {
-    reached: tokio::sync::Notify,
-    release: tokio::sync::Notify,
-}
-
-impl Gate {
-    async fn pass(&self) {
-        self.reached.notify_one();
-        self.release.notified().await;
-    }
-
-    /// Waits until a request is held.
-    async fn reached(&self) {
-        tokio::time::timeout(SOON, self.reached.notified())
-            .await
-            .expect("a request reaches the gate");
-    }
-
-    fn release(&self) {
-        self.release.notify_one();
-    }
-}
-
-/// The bundled client, as the desktop makes it, that counts the event streams open and
-/// can shorten the life of the codes it is shown.
+/// The bundled client, as the desktop makes it, behind a [`GatedClient`] the tests hold
+/// requests with. It counts the event streams open, fails what a test asks it to, and
+/// can make the first code it hands back run out at once.
 struct Tap {
     /// Fails the first request to make a code, as a connection that drops does.
     fail_first: std::sync::atomic::AtomicBool,
-    /// Holds each request to make a code this long before it goes on.
-    delay: Option<Duration>,
-    inner: ReqwestHttpClient,
+    inner: Arc<GatedClient>,
     open: Arc<AtomicUsize>,
-    /// Rewrites the `expires_at` of a made code to this long from now.
-    expiry: Option<Duration>,
-    /// Holds the first answer to `GET /api/sharing`, a read of the switch.
-    read_gate: Mutex<Option<Arc<Gate>>>,
-    /// Holds the first `PUT /api/sharing`, a change of the switch, before it is sent.
-    change_gate: Mutex<Option<Arc<Gate>>>,
+    /// The `expires_at` written into the first code made, so that it runs out at once.
+    expiry: Option<i64>,
+    /// The link of every code handed back, in order.
+    links: Arc<Mutex<Vec<String>>>,
     /// Fails the first `PUT /api/sharing`, as a connection that drops does.
     fail_change: std::sync::atomic::AtomicBool,
-    /// Holds the first event stream before it is opened.
-    open_gate: Mutex<Option<Arc<Gate>>>,
-}
-
-/// Takes the gate out of `slot`, so that it holds only one request.
-fn take(slot: &Mutex<Option<Arc<Gate>>>) -> Option<Arc<Gate>> {
-    slot.lock().unwrap().take()
 }
 
 /// What a [`Tap`] does besides passing requests on; nothing by default.
 #[derive(Default)]
 struct Taps {
-    expiry: Option<Duration>,
+    expiry: Option<i64>,
     fail_first: bool,
-    delay: Option<Duration>,
-    read_gate: Option<Arc<Gate>>,
-    change_gate: Option<Arc<Gate>>,
     fail_change: bool,
-    open_gate: Option<Arc<Gate>>,
 }
+
+/// An `expires_at` long past: the code runs out as soon as it is shown.
+const PAST: i64 = 1;
 
 #[async_trait::async_trait]
 impl HttpClient for Tap {
@@ -161,39 +125,29 @@ impl HttpClient for Tap {
     ) -> Result<HttpResponse, HttpError> {
         let makes_code =
             request.method == HttpMethod::Post && request.url.ends_with("/api/me/codes");
-        if makes_code {
-            if let Some(delay) = self.delay {
-                tokio::time::sleep(delay).await;
-            }
-            if self.fail_first.swap(false, Ordering::SeqCst) {
-                return Err(HttpError::Connect {
-                    detail: "scripted".into(),
-                });
-            }
+        if makes_code && self.fail_first.swap(false, Ordering::SeqCst) {
+            return Err(HttpError::Connect {
+                detail: "scripted".into(),
+            });
         }
-        let switch = request.url.ends_with("/api/sharing");
-        let reads_switch = switch && request.method == HttpMethod::Get;
-        if switch && request.method == HttpMethod::Put {
-            if let Some(gate) = take(&self.change_gate) {
-                gate.pass().await;
-            }
-            if self.fail_change.swap(false, Ordering::SeqCst) {
-                return Err(HttpError::Connect {
-                    detail: "scripted".into(),
-                });
-            }
+        let changes_switch =
+            request.method == HttpMethod::Put && request.url.ends_with("/api/sharing");
+        if changes_switch && self.fail_change.swap(false, Ordering::SeqCst) {
+            return Err(HttpError::Connect {
+                detail: "scripted".into(),
+            });
         }
         let mut response = self.inner.send(request, timeout).await?;
-        if let Some(gate) = reads_switch.then(|| take(&self.read_gate)).flatten() {
-            gate.pass().await;
-        }
-        if let (true, Some(expiry)) = (makes_code, self.expiry)
+        if makes_code
             && let Ok(mut made) = serde_json::from_slice::<serde_json::Value>(&response.body)
         {
-            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
-            made["expires_at"] = ((now + expiry).as_millis() as i64).into();
-            response.body = serde_json::to_vec(&made).unwrap();
-            response.head.headers.retain(|h| h.name != "content-length");
+            let mut links = self.links.lock().unwrap();
+            if let (true, Some(expiry)) = (links.is_empty(), self.expiry) {
+                made["expires_at"] = expiry.into();
+                response.body = serde_json::to_vec(&made).unwrap();
+                response.head.headers.retain(|h| h.name != "content-length");
+            }
+            links.push(made["link"].as_str().expect("a link").to_owned());
         }
         Ok(response)
     }
@@ -203,9 +157,6 @@ impl HttpClient for Tap {
         request: HttpRequest,
         timeouts: StreamTimeouts,
     ) -> Result<OpenResponse, HttpError> {
-        if let Some(gate) = take(&self.open_gate) {
-            gate.pass().await;
-        }
         let opened = self.inner.open(request, timeouts).await?;
         self.open.fetch_add(1, Ordering::SeqCst);
         Ok(OpenResponse {
@@ -243,12 +194,39 @@ struct Desktop {
     _core: Arc<HoardCore>,
     sharing: Arc<SharingModel>,
     open: Arc<AtomicUsize>,
+    /// Holds the bundled client's requests, and logs them.
+    gate: Arc<GatedClient>,
+    links: Arc<Mutex<Vec<String>>>,
     _dir: Scratch,
+}
+
+impl Desktop {
+    /// The link of the `n`th code the server made, counting from 0.
+    fn link(&self, n: usize) -> String {
+        self.link_at(n).expect("the code was made")
+    }
+
+    fn link_at(&self, n: usize) -> Option<String> {
+        self.links.lock().unwrap().get(n).cloned()
+    }
+
+    /// Waits until the streams open number `n`; nothing announces a stream closing.
+    async fn open_streams(&self, n: usize) {
+        let deadline = tokio::time::Instant::now() + SOON;
+        while self.open.load(Ordering::SeqCst) != n {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "{} streams open, not {n}",
+                self.open.load(Ordering::SeqCst)
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
 }
 
 /// A core with `harness` as its bundled library. Made off the runtime's threads, since it
 /// reads the server before it returns.
-async fn desktop(harness: &Harness, expiry: Option<Duration>) -> Desktop {
+async fn desktop(harness: &Harness, expiry: Option<i64>) -> Desktop {
     desktop_with(
         harness,
         Taps {
@@ -262,16 +240,15 @@ async fn desktop(harness: &Harness, expiry: Option<Duration>) -> Desktop {
 async fn desktop_with(harness: &Harness, taps: Taps) -> Desktop {
     let dir = Scratch::new();
     let open = Arc::new(AtomicUsize::new(0));
+    let gate = GatedClient::new(Arc::new(ReqwestHttpClient::unix_socket(&harness.socket)));
+    let links = Arc::new(Mutex::new(Vec::new()));
     let tap = Tap {
         fail_first: std::sync::atomic::AtomicBool::new(taps.fail_first),
-        delay: taps.delay,
-        inner: ReqwestHttpClient::unix_socket(&harness.socket),
+        inner: gate.clone(),
         open: open.clone(),
         expiry: taps.expiry,
-        read_gate: Mutex::new(taps.read_gate),
-        change_gate: Mutex::new(taps.change_gate),
+        links: links.clone(),
         fail_change: std::sync::atomic::AtomicBool::new(taps.fail_change),
-        open_gate: Mutex::new(taps.open_gate),
     };
     let (store, tcp) = (dir.path().join("device"), harness.tcp());
     let core = tokio::task::spawn_blocking(move || {
@@ -290,16 +267,28 @@ async fn desktop_with(harness: &Harness, taps: Taps) -> Desktop {
         _core: core,
         sharing,
         open,
+        gate,
+        links,
         _dir: dir,
     }
 }
 
-fn free_port() -> u16 {
-    std::net::TcpListener::bind(("127.0.0.1", 0))
+/// Another device, over TCP; its directory lives as long as the second value.
+async fn another_device(harness: &Harness) -> (Arc<HoardCore>, Scratch) {
+    let other = Scratch::new();
+    let (tcp, store) = (harness.tcp(), other.path().join("device"));
+    let core = tokio::task::spawn_blocking(move || {
+        HoardCore::new(
+            tcp,
+            Arc::new(MemorySecretStore::new()),
+            store.to_string_lossy().into_owned(),
+            None,
+        )
         .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    })
+    .await
+    .unwrap();
+    (core, other)
 }
 
 fn code_of(link: &str) -> String {
@@ -319,8 +308,7 @@ const SOON: Duration = Duration::from_secs(5);
 
 #[tokio::test]
 async fn the_switch_and_the_code_follow_each_other() {
-    let port = free_port();
-    let harness = Harness::local_only(port).await;
+    let harness = Harness::local_only(0).await;
     let desktop = desktop(&harness, None).await;
     let recorder = Arc::new(Recorder::default());
     let id = desktop.sharing.watch(recorder.clone());
@@ -331,7 +319,8 @@ async fn the_switch_and_the_code_follow_each_other() {
 
     let state = desktop.sharing.set_sharing(true).await.unwrap();
     assert!(state.on && !state.changing, "{state:?}");
-    assert_eq!(state.addresses, [format!("http://127.0.0.1:{port}")]);
+    // The listener took the port it was given when it opened.
+    assert_eq!(state.addresses, [harness.base()]);
     let (link, expires_at) = recorder.code(SOON).await;
     assert!(link.starts_with("hoard://pair?at="), "{link}");
     assert!(expires_at > 0);
@@ -357,24 +346,19 @@ async fn the_switch_and_the_code_follow_each_other() {
 
 #[tokio::test]
 async fn a_read_of_the_switch_from_before_a_change_does_not_undo_it() {
-    let harness = Harness::local_only(free_port()).await;
-    let gate = Arc::new(Gate::default());
-    let desktop = desktop_with(
-        &harness,
-        Taps {
-            read_gate: Some(gate.clone()),
-            ..Taps::default()
-        },
-    )
-    .await;
+    let harness = Harness::local_only(0).await;
+    let desktop = desktop(&harness, None).await;
+    // The read at the connection has its answer, off, and is held.
+    let read = desktop
+        .gate
+        .hold(HttpMethod::Get, "/api/sharing", At::Answer);
     let recorder = Arc::new(Recorder::default());
     desktop.sharing.watch(recorder.clone());
-    // The read at the connection has its answer, off, and is held.
-    gate.reached().await;
+    read.reached(1).await;
 
     let state = desktop.sharing.set_sharing(true).await.unwrap();
     assert!(state.on, "{state:?}");
-    gate.release();
+    read.open();
 
     recorder.code(SOON).await;
     assert!(recorder.last().unwrap().on);
@@ -385,27 +369,28 @@ async fn a_read_of_the_switch_from_before_a_change_does_not_undo_it() {
 async fn a_read_of_the_switch_a_failed_change_overlapped_is_taken_again() {
     // The switch is on at the server.
     let harness = Harness::start().await;
-    let gate = Arc::new(Gate::default());
     let desktop = desktop_with(
         &harness,
         Taps {
-            read_gate: Some(gate.clone()),
             fail_change: true,
             ..Taps::default()
         },
     )
     .await;
+    // The read at the connection has its answer, on, and is held.
+    let read = desktop
+        .gate
+        .hold(HttpMethod::Get, "/api/sharing", At::Answer);
     let recorder = Arc::new(Recorder::default());
     desktop.sharing.watch(recorder.clone());
-    // The read at the connection has its answer, on, and is held.
-    gate.reached().await;
+    read.reached(1).await;
 
     let state = desktop.sharing.set_sharing(false).await.unwrap();
     assert!(
         matches!(state.failure, Some(SharingFailure::Failed { .. })),
         "{state:?}"
     );
-    gate.release();
+    read.open();
 
     recorder.code(SOON).await;
     assert!(recorder.last().unwrap().on);
@@ -414,38 +399,29 @@ async fn a_read_of_the_switch_a_failed_change_overlapped_is_taken_again() {
 
 #[tokio::test]
 async fn a_read_of_the_switch_begun_during_a_change_does_not_undo_it() {
-    let harness = Harness::local_only(free_port()).await;
-    let (open, change, read) = (
-        Arc::new(Gate::default()),
-        Arc::new(Gate::default()),
-        Arc::new(Gate::default()),
-    );
-    let desktop = desktop_with(
-        &harness,
-        Taps {
-            open_gate: Some(open.clone()),
-            change_gate: Some(change.clone()),
-            read_gate: Some(read.clone()),
-            ..Taps::default()
-        },
-    )
-    .await;
+    let harness = Harness::local_only(0).await;
+    let desktop = desktop(&harness, None).await;
+    let open = desktop.gate.hold_opens();
+    let change = desktop.gate.hold(HttpMethod::Put, "/api/sharing", At::Send);
+    let read = desktop
+        .gate
+        .hold(HttpMethod::Get, "/api/sharing", At::Answer);
     let recorder = Arc::new(Recorder::default());
     desktop.sharing.watch(recorder.clone());
-    open.reached().await;
+    open.reached(1).await;
 
     // The change has begun; its request is held before it is sent.
     let sharing = desktop.sharing.clone();
     let changing = tokio::spawn(async move { sharing.set_sharing(true).await });
-    change.reached().await;
+    change.reached(1).await;
     // The stream connects, and the read it sets off is answered, off, and held.
-    open.release();
-    read.reached().await;
+    open.open();
+    read.reached(1).await;
 
-    change.release();
+    change.open();
     let state = changing.await.unwrap().unwrap();
     assert!(state.on, "{state:?}");
-    read.release();
+    read.open();
 
     recorder.code(SOON).await;
     assert!(recorder.last().unwrap().on);
@@ -454,38 +430,24 @@ async fn a_read_of_the_switch_begun_during_a_change_does_not_undo_it() {
 
 #[tokio::test]
 async fn a_device_using_the_code_is_named_and_the_code_renewed() {
-    let harness = Harness::local_only(free_port()).await;
+    let harness = Harness::local_only(0).await;
     let desktop = desktop(&harness, None).await;
     let recorder = Arc::new(Recorder::default());
     desktop.sharing.watch(recorder.clone());
     desktop.sharing.set_sharing(true).await.unwrap();
     let (link, _) = recorder.code(SOON).await;
 
-    // Another device, over TCP.
-    let other = Scratch::new();
-    let (tcp, store) = (harness.tcp(), other.path().join("device"));
-    let phone = tokio::task::spawn_blocking(move || {
-        HoardCore::new(
-            tcp,
-            Arc::new(MemorySecretStore::new()),
-            store.to_string_lossy().into_owned(),
-            None,
-        )
-        .unwrap()
-    })
-    .await
-    .unwrap();
+    let (phone, _dir) = another_device(&harness).await;
     phone.pair(link.clone(), "Phone".into()).await.unwrap();
 
-    let used = tokio::time::Instant::now();
+    // A made code lives minutes: a new one soon after the use comes from the use.
     recorder
         .until(
             "a new code",
-            Duration::from_secs(1),
+            SOON,
             |s| matches!(&s.code, CodeView::Ready { link: now, .. } if *now != link),
         )
         .await;
-    assert!(used.elapsed() < Duration::from_secs(1));
     let calls = recorder.calls();
     let added = calls
         .iter()
@@ -499,19 +461,22 @@ async fn a_device_using_the_code_is_named_and_the_code_renewed() {
 
 #[tokio::test]
 async fn a_code_that_runs_out_is_replaced() {
-    let harness = Harness::local_only(free_port()).await;
-    let desktop = desktop(&harness, Some(Duration::from_millis(600))).await;
+    let harness = Harness::local_only(0).await;
+    let desktop = desktop(&harness, Some(PAST)).await;
     let recorder = Arc::new(Recorder::default());
     desktop.sharing.watch(recorder.clone());
     desktop.sharing.set_sharing(true).await.unwrap();
-    let (first, _) = recorder.code(SOON).await;
+    // The first code ran out as it was made, and may be replaced before the listener
+    // sees it: the state to wait for shows a link other than the first.
     recorder
-        .until(
-            "another code",
-            SOON,
-            |s| matches!(&s.code, CodeView::Ready { link, .. } if *link != first),
-        )
+        .until("another code", SOON, |s| {
+            matches!(&s.code, CodeView::Ready { link, .. }
+                if desktop.link_at(0).is_some_and(|first| *link != first))
+        })
         .await;
+    // Sentinel: the state with the second code. A device's name is told before the state
+    // that follows its use, and the use of a code is what sets off a name; the state
+    // that came after the replacement's making is told after any name.
     assert!(
         !recorder.calls().iter().any(|c| c.starts_with("added")),
         "running out is not a device"
@@ -548,7 +513,7 @@ async fn a_port_in_use_is_the_failure_until_a_success_clears_it() {
 
 #[tokio::test]
 async fn a_new_code_withdraws_the_shown_one() {
-    let harness = Harness::local_only(free_port()).await;
+    let harness = Harness::local_only(0).await;
     let desktop = desktop(&harness, None).await;
     let recorder = Arc::new(Recorder::default());
     desktop.sharing.watch(recorder.clone());
@@ -568,7 +533,7 @@ async fn a_new_code_withdraws_the_shown_one() {
 
 #[tokio::test]
 async fn the_last_listener_leaving_withdraws_the_code_and_stops_the_stream() {
-    let harness = Harness::local_only(free_port()).await;
+    let harness = Harness::local_only(0).await;
     let desktop = desktop(&harness, None).await;
     let (one, two) = (Arc::new(Recorder::default()), Arc::new(Recorder::default()));
     let first = desktop.sharing.watch(one.clone());
@@ -582,27 +547,40 @@ async fn the_last_listener_leaving_withdraws_the_code_and_stops_the_stream() {
         "one stream for both"
     );
 
+    // `unwatch` with a listener left returns before it starts anything (it takes the
+    // listener out and returns, `sharing/mod.rs`), so there is nothing to wait for:
+    // nothing asynchronous could withdraw the code after this line. Sentinel for the
+    // check anyway: `new_code` runs on the core, and withdraws the shown code itself,
+    // so the log must then hold that one withdrawal, and only that one.
     desktop.sharing.unwatch(first);
-    tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(
         readable(&harness, &link).await,
         "one listener still watches"
     );
     assert_eq!(desktop.open.load(Ordering::SeqCst), 1);
-
-    desktop.sharing.unwatch(second);
-    for _ in 0..100 {
-        if !readable(&harness, &link).await && desktop.open.load(Ordering::SeqCst) == 0 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(!readable(&harness, &link).await, "the code is withdrawn");
-    assert_eq!(
-        desktop.open.load(Ordering::SeqCst),
-        0,
-        "the stream is stopped"
+    assert!(
+        !desktop.gate.log().iter().any(|r| r.starts_with("DELETE ")),
+        "{:?}",
+        desktop.gate.log()
     );
+    desktop.sharing.new_code().await.unwrap();
+    let withdrawals = |log: Vec<String>| log.iter().filter(|r| r.starts_with("DELETE ")).count();
+    assert_eq!(
+        withdrawals(desktop.gate.log()),
+        1,
+        "{:?}",
+        desktop.gate.log()
+    );
+    let second_link = desktop.link(1);
+
+    let withdrawn = desktop.gate.hold(HttpMethod::Delete, "", At::Answer);
+    desktop.sharing.unwatch(second);
+    withdrawn.reached(1).await;
+    assert!(
+        !readable(&harness, &second_link).await,
+        "the code is withdrawn"
+    );
+    desktop.open_streams(0).await;
     assert_eq!(desktop.sharing.state().code, CodeView::None);
     harness.stop().await;
 }
@@ -622,11 +600,11 @@ async fn without_a_bundled_library_there_is_nothing_to_share() {
 
 #[tokio::test]
 async fn a_code_from_new_code_after_a_failure_is_renewed_at_expiry() {
-    let harness = Harness::local_only(free_port()).await;
+    let harness = Harness::local_only(0).await;
     let desktop = desktop_with(
         &harness,
         Taps {
-            expiry: Some(Duration::from_millis(600)),
+            expiry: Some(PAST),
             fail_first: true,
             ..Taps::default()
         },
@@ -640,74 +618,77 @@ async fn a_code_from_new_code_after_a_failure_is_renewed_at_expiry() {
             matches!(s.code, CodeView::Failed { .. })
         })
         .await;
-    let state = desktop.sharing.new_code().await.unwrap();
-    let CodeView::Ready { link: first, .. } = state.code else {
-        panic!("{state:?}")
-    };
+    // The code `new_code` makes is the first the server made, so it runs out at once and
+    // may be replaced before the state `new_code` returns is read.
+    desktop.sharing.new_code().await.unwrap();
     recorder
-        .until(
-            "another code after expiry",
-            Duration::from_secs(3),
-            |s| matches!(&s.code, CodeView::Ready { link, .. } if *link != first),
-        )
+        .until("another code after expiry", SOON, |s| {
+            matches!(&s.code, CodeView::Ready { link, .. }
+                if desktop.link_at(0).is_some_and(|first| *link != first))
+        })
         .await;
     harness.stop().await;
 }
 
 #[tokio::test]
 async fn leaving_while_a_code_is_being_made_leaves_no_code() {
-    let harness = Harness::local_only(free_port()).await;
-    let desktop = desktop_with(
-        &harness,
-        Taps {
-            delay: Some(Duration::from_millis(300)),
-            ..Taps::default()
-        },
-    )
-    .await;
+    let harness = Harness::local_only(0).await;
+    let desktop = desktop(&harness, None).await;
+    let made = desktop
+        .gate
+        .hold(HttpMethod::Post, "/api/me/codes", At::Send);
+    let withdrawn = desktop.gate.hold(HttpMethod::Delete, "", At::Answer);
     let recorder = Arc::new(Recorder::default());
     let id = desktop.sharing.watch(recorder.clone());
     recorder.until("a state", SOON, |_| true).await;
     desktop.sharing.set_sharing(true).await.unwrap();
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    // The request to make the code is held before it is sent.
+    made.reached(1).await;
     desktop.sharing.unwatch(id);
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    made.release();
+    // Sentinel: `make_code` withdraws the code it made after it sees nobody watches, and
+    // the answer to that withdrawal comes after the code was made and after the state
+    // was set to none; the code is gone at the server when it comes.
+    withdrawn.reached(1).await;
+    withdrawn.open();
     assert_eq!(desktop.sharing.state().code, CodeView::None);
-    assert_eq!(desktop.open.load(Ordering::SeqCst), 0);
+    assert!(!readable(&harness, &desktop.link(0)).await);
+    desktop.open_streams(0).await;
     harness.stop().await;
 }
 
 #[tokio::test]
 async fn leaving_while_a_code_is_renewed_leaves_no_code() {
-    let harness = Harness::local_only(free_port()).await;
-    let desktop = desktop_with(
-        &harness,
-        Taps {
-            expiry: Some(Duration::from_millis(400)),
-            delay: Some(Duration::from_millis(300)),
-            ..Taps::default()
-        },
-    )
-    .await;
+    let harness = Harness::local_only(0).await;
+    let desktop = desktop(&harness, Some(PAST)).await;
+    let made = desktop
+        .gate
+        .hold(HttpMethod::Post, "/api/me/codes", At::Send);
+    let withdrawn = desktop.gate.hold(HttpMethod::Delete, "", At::Answer);
     let recorder = Arc::new(Recorder::default());
     let id = desktop.sharing.watch(recorder.clone());
+    // The first code is made at once; it has run out as it is shown, so its renewal is
+    // the second request, and it is held.
+    made.release();
     desktop.sharing.set_sharing(true).await.unwrap();
-    let (first, _) = recorder.code(SOON).await;
-    // The code runs out 400 ms after it is shown; its renewal takes 300 ms.
-    tokio::time::sleep(Duration::from_millis(550)).await;
+    made.reached(2).await;
     desktop.sharing.unwatch(id);
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    made.release();
+    // Sentinel: as above, the withdrawal of the code the renewal made.
+    withdrawn.reached(1).await;
+    withdrawn.open();
     assert_eq!(desktop.sharing.state().code, CodeView::None);
     assert!(
-        readable(&harness, &first).await,
+        readable(&harness, &desktop.link(0)).await,
         "only the one made is withdrawn"
     );
+    assert!(!readable(&harness, &desktop.link(1)).await);
     harness.stop().await;
 }
 
 #[tokio::test]
 async fn a_new_code_with_nobody_watching_makes_none() {
-    let harness = Harness::local_only(free_port()).await;
+    let harness = Harness::local_only(0).await;
     let desktop = desktop(&harness, None).await;
     desktop.sharing.set_sharing(true).await.unwrap();
     let state = desktop.sharing.new_code().await.unwrap();
@@ -730,45 +711,47 @@ async fn the_failure_goes_when_the_last_listener_does() {
 
 #[tokio::test]
 async fn a_use_of_the_code_being_replaced_is_still_named() {
-    let harness = Harness::local_only(free_port()).await;
-    let desktop = desktop_with(
-        &harness,
-        Taps {
-            expiry: Some(Duration::from_millis(500)),
-            delay: Some(Duration::from_millis(400)),
-            ..Taps::default()
-        },
-    )
-    .await;
+    let harness = Harness::local_only(0).await;
+    let desktop = desktop(&harness, Some(PAST)).await;
+    let made = desktop
+        .gate
+        .hold(HttpMethod::Post, "/api/me/codes", At::Send);
     let recorder = Arc::new(Recorder::default());
     desktop.sharing.watch(recorder.clone());
+    // The first code runs out as it is made; its renewal, the second request, is held.
+    made.release();
     desktop.sharing.set_sharing(true).await.unwrap();
-    let (link, expires_at) = recorder.code(SOON).await;
-    // The code runs out, and the server, which still holds it, takes a use while its
-    // replacement is being made.
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
-    let wait = (expires_at - now.as_millis() as i64).max(0) as u64 + 100;
-    tokio::time::sleep(Duration::from_millis(wait)).await;
-    let other = Scratch::new();
-    let (tcp, store) = (harness.tcp(), other.path().join("device"));
-    let phone = tokio::task::spawn_blocking(move || {
-        HoardCore::new(
-            tcp,
-            Arc::new(MemorySecretStore::new()),
-            store.to_string_lossy().into_owned(),
-            None,
-        )
-        .unwrap()
-    })
-    .await
-    .unwrap();
-    phone.pair(link, "Phone".into()).await.unwrap();
-    tokio::time::sleep(Duration::from_millis(800)).await;
+    made.reached(2).await;
+    // The server still holds the first code, and takes a use of it while its replacement
+    // is being made.
+    let (phone, _dir) = another_device(&harness).await;
+    phone.pair(desktop.link(0), "Phone".into()).await.unwrap();
+    made.open();
+    // Sentinel for "named once": a second phone uses the new code. Events are handled one
+    // at a time, in the order the server sent them, so the use of the first code is
+    // handled, and named or not, before the use of the second.
+    recorder
+        .until("the new code", SOON, |s| {
+            matches!(&s.code, CodeView::Ready { link, .. } if desktop.link_at(1).as_ref() == Some(link))
+        })
+        .await;
+    let (second, _second_dir) = another_device(&harness).await;
+    second.pair(desktop.link(1), "Phone2".into()).await.unwrap();
+    let deadline = tokio::time::Instant::now() + SOON;
+    while !recorder.calls().iter().any(|c| c == "added: Phone2") {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "{:?}",
+            recorder.calls()
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     let calls = recorder.calls();
-    assert_eq!(
-        calls.iter().filter(|c| *c == "added: Phone").count(),
-        1,
-        "{calls:?}"
-    );
+    let before: Vec<_> = calls
+        .iter()
+        .take_while(|c| *c != "added: Phone2")
+        .filter(|c| *c == "added: Phone")
+        .collect();
+    assert_eq!(before.len(), 1, "{calls:?}");
     harness.stop().await;
 }

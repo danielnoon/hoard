@@ -11,7 +11,7 @@ use std::future::Future;
 use std::io;
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, SocketAddrV4, UdpSocket};
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -52,6 +52,8 @@ struct Inner {
     port: AtomicU16,
     /// Addresses a test fixed, reported in place of the ones found.
     fixed_addresses: Mutex<Option<Vec<String>>>,
+    /// Whether a test fixed the address to loopback on whatever port the listener opens on.
+    fixed_loopback: AtomicBool,
 }
 
 #[derive(Debug)]
@@ -100,6 +102,7 @@ impl Sharing {
                 open_port: Mutex::new(None),
                 port: AtomicU16::new(port),
                 fixed_addresses: Mutex::new(None),
+                fixed_loopback: AtomicBool::new(false),
             }),
         }
     }
@@ -117,19 +120,28 @@ impl Sharing {
         *self.inner.fixed_addresses.lock().expect("never poisoned") = Some(addresses);
     }
 
+    /// For tests, as [`Sharing::fix_addresses`] is, for a listener opened on port 0: reports
+    /// `http://127.0.0.1:<the port it got>` while the listener is open.
+    pub fn fix_loopback(&self) {
+        self.inner.fixed_loopback.store(true, Ordering::Relaxed);
+    }
+
     /// Whether the listener is open, and where it can be reached.
     pub fn state(&self) -> hoard_api::Sharing {
         let open_port = *self.inner.open_port.lock().expect("never poisoned");
         match open_port {
             Some(port) => hoard_api::Sharing {
                 on: true,
-                addresses: self
-                    .inner
-                    .fixed_addresses
-                    .lock()
-                    .expect("never poisoned")
-                    .clone()
-                    .unwrap_or_else(|| addresses(port)),
+                addresses: if self.inner.fixed_loopback.load(Ordering::Relaxed) {
+                    vec![format!("http://127.0.0.1:{port}")]
+                } else {
+                    self.inner
+                        .fixed_addresses
+                        .lock()
+                        .expect("never poisoned")
+                        .clone()
+                        .unwrap_or_else(|| addresses(port))
+                },
             },
             None => hoard_api::Sharing {
                 on: false,
@@ -583,6 +595,18 @@ mod tests {
             pick(Some(ip("100.64.0.1")), None, 80),
             ["http://100.64.0.1:80"]
         );
+    }
+
+    #[tokio::test]
+    async fn a_fixed_loopback_address_names_the_port_the_listener_got() {
+        let sharing = Sharing::new(0);
+        sharing.fix_loopback();
+        let on = sharing.open().await.unwrap();
+        assert_eq!(
+            on.addresses,
+            [format!("http://127.0.0.1:{}", sharing.port())]
+        );
+        sharing.stop().await;
     }
 
     #[tokio::test]

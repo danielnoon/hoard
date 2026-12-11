@@ -75,8 +75,14 @@ impl Harness {
         self.task = Some(running.task);
     }
 
+    /// The port the listener has now: for a harness made with port 0, the one it got
+    /// when it opened.
+    pub fn live_port(&self) -> u16 {
+        self.state.sharing.port()
+    }
+
     pub fn base(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
+        format!("http://127.0.0.1:{}", self.live_port())
     }
 
     /// The owner's client, over the local socket.
@@ -198,11 +204,9 @@ async fn launch(library: &std::path::Path, local_only: bool, port: u16) -> Runni
     let socket = server.socket().to_owned();
     let state = server.state();
     let port = state.sharing.port();
-    // As `TestServer::sharing` does: a link's `at` then reaches the listener
-    // whatever routes the machine has.
-    state
-        .sharing
-        .fix_addresses(vec![format!("http://127.0.0.1:{port}")]);
+    // As `TestServer::sharing` does: a link's `at` then reaches the listener, on the
+    // port it gets when it opens, whatever routes the machine has.
+    state.sharing.fix_loopback();
     let (stop, stopped) = oneshot::channel();
     let task = tokio::spawn(server.run(async {
         let _ = stopped.await;

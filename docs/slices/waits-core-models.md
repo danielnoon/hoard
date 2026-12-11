@@ -191,4 +191,4 @@ Approved by the owner, 2026-12-11.
 
 ## Next step
 
-Step 2: sharing.rs (with #189), then 3 to 7. Step 1 (gate.rs) is done.
+Step 3: upload_queue.rs, then 4 to 8. Steps 1, 2 (sharing.rs, #189 via Sharing::fix_loopback + Harness::live_port) are done.

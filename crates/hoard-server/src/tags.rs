@@ -193,6 +193,36 @@ fn item_count(connection: &Connection, id: TagId, actor: Actor) -> rusqlite::Res
     Ok(u64::try_from(count).unwrap_or(0))
 }
 
+/// [`item_count`] of each of `ids` in one query: the subtrees of all of them are walked
+/// together, and the items counted per tag asked about. A tag no item carries has 0.
+fn item_counts(
+    connection: &Connection,
+    ids: &[i64],
+    actor: Actor,
+) -> rusqlite::Result<std::collections::HashMap<i64, u64>> {
+    let list = serde_json::to_string(ids).expect("a list of integers is JSON");
+    let mut statement = connection.prepare_cached(
+        "WITH RECURSIVE sub(root, id) AS ( \
+             SELECT value, value FROM json_each(?1) \
+             UNION SELECT sub.root, tags.id FROM tags JOIN sub ON tags.parent_id = sub.id) \
+         SELECT sub.root, count(DISTINCT item_tags.item_id) FROM sub \
+         JOIN item_tags ON item_tags.tag_id = sub.id \
+         JOIN items ON items.id = item_tags.item_id \
+         WHERE items.trashed_at IS NULL AND items.processing = 0 \
+           AND (?2 OR NOT items.sensitive) \
+         GROUP BY sub.root",
+    )?;
+    let rows = statement.query_map(params![list, actor.sees_sensitive], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+    })?;
+    let mut counts: std::collections::HashMap<i64, u64> = ids.iter().map(|&id| (id, 0)).collect();
+    for row in rows {
+        let (id, count) = row?;
+        counts.insert(id, u64::try_from(count).unwrap_or(0));
+    }
+    Ok(counts)
+}
+
 fn name_of(connection: &Connection, id: TagId) -> rusqlite::Result<String> {
     connection.query_row(
         "SELECT name FROM tag_names WHERE tag_id = ?1 AND alias = 0",
@@ -300,13 +330,18 @@ pub fn children(
             |row| Ok((TagId(row.get(0)?), row.get::<_, String>(1)?)),
         )?
         .collect::<Result<Vec<_>, _>>()?;
+    let counts = item_counts(
+        connection,
+        &rows.iter().map(|(id, _)| id.0).collect::<Vec<_>>(),
+        actor,
+    )?;
     let mut tags = Vec::with_capacity(rows.len());
     for (id, name) in rows {
         tags.push(TagSummary {
             id,
             name,
             aliases: aliases(connection, id)?,
-            item_count: item_count(connection, id, actor)?,
+            item_count: counts[&id.0],
         });
     }
     Ok(TagRange {
@@ -461,12 +496,17 @@ pub fn suggestions(
         .get(limit as usize - 1)
         .map(|last| last.2)
         .unwrap_or((true, true, true));
+    ranked.retain(|candidate| candidate.2 <= cut);
+    let counts = item_counts(
+        connection,
+        &ranked
+            .iter()
+            .map(|candidate| candidate.0)
+            .collect::<Vec<_>>(),
+        actor,
+    )?;
     for (id, canonical, rank, name, alias) in ranked {
-        if rank > cut {
-            break;
-        }
-        let count = item_count(connection, TagId(id), actor)?;
-        counted.push((id, canonical, rank, name, alias, count));
+        counted.push((id, canonical, rank, name, alias, counts[&id]));
     }
     counted.sort_by(|a, b| {
         a.2.cmp(&b.2)

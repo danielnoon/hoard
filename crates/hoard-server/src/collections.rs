@@ -418,6 +418,37 @@ fn item_count(connection: &Connection, id: CollectionId, actor: Actor) -> rusqli
     Ok(u64::try_from(count).unwrap_or(0))
 }
 
+/// [`item_count`] of each of `ids` in one query: the subtrees of all of them are walked
+/// together, and the items counted per collection asked about.
+fn item_counts(
+    connection: &Connection,
+    ids: &[i64],
+    actor: Actor,
+) -> rusqlite::Result<std::collections::HashMap<i64, u64>> {
+    let list = serde_json::to_string(ids).expect("a list of integers is JSON");
+    let mut statement = connection.prepare_cached(
+        "WITH RECURSIVE sub(root, id) AS ( \
+             SELECT value, value FROM json_each(?1) \
+             UNION SELECT sub.root, collections.id FROM collections \
+             JOIN sub ON collections.parent_id = sub.id) \
+         SELECT sub.root, count(DISTINCT collection_items.item_id) FROM sub \
+         JOIN collection_items ON collection_items.collection_id = sub.id \
+         JOIN items ON items.id = collection_items.item_id \
+         WHERE items.trashed_at IS NULL AND items.processing = 0 \
+           AND (?2 OR NOT items.sensitive) \
+         GROUP BY sub.root",
+    )?;
+    let rows = statement.query_map(params![list, actor.sees_sensitive], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+    })?;
+    let mut counts: std::collections::HashMap<i64, u64> = ids.iter().map(|&id| (id, 0)).collect();
+    for row in rows {
+        let (id, count) = row?;
+        counts.insert(id, u64::try_from(count).unwrap_or(0));
+    }
+    Ok(counts)
+}
+
 fn kind(smart: bool) -> CollectionKind {
     if smart {
         CollectionKind::Smart
@@ -529,6 +560,12 @@ pub fn children(
             },
         )?
         .collect::<Result<Vec<_>, _>>()?;
+    let regular: Vec<i64> = rows
+        .iter()
+        .filter(|row| row.3.is_none())
+        .map(|row| row.0.0)
+        .collect();
+    let counts = item_counts(connection, &regular, actor)?;
     let mut collections = Vec::with_capacity(rows.len());
     for (id, name, smart, query) in rows {
         collections.push(CollectionSummary {
@@ -537,7 +574,7 @@ pub fn children(
             kind: kind(smart),
             item_count: match &query {
                 Some(query) => search::count(connection, query, actor)?,
-                None => Some(item_count(connection, id, actor)?),
+                None => Some(counts[&id.0]),
             },
         });
     }

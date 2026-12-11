@@ -82,7 +82,7 @@ owner's input for issue #18.
   at a time as `add` does, printing its progress and stopping at the first failure. A
   test of the generated picture's header and that two are different.
 - [ ] Issue #18: the owner runs the CI Flatpak with the frame meter over a library
-  filled to about 10,000 items, by wheel, scrollbar drag and keyboard, at each tile size
+  filled to about 1,000 items (owner, 2026-12-11; was 10,000), by wheel, scrollbar drag and keyboard, at each tile size
   the build offers. What was observed goes into gnome.md's "Grid: measured on the
   owner's desktop" with its date; what the desktop cannot show (a touchpad, a screen
   reader, a scale above 1 if it cannot be set) moves to a new parked issue, and #18
@@ -205,7 +205,7 @@ xtask check` and no workspace-wide build, lint or test on this machine (decision
     planned).
 12. **Issue #18.** After the CI Flatpak of the slice's head is built, the orchestrator
     asks the owner to run it (`flatpak run --env=HOARD_FRAME_STATS=1 dev.beaw.Hoard`)
-    over a library filled by `hoard-dev fill 10000 --socket
+    over a library filled by `hoard-dev fill 1000 --socket
     ~/.var/app/dev.beaw.Hoard/data/hoard/library/server.sock`, and writes what the owner
     saw and what the meter printed into gnome.md.
 
@@ -216,7 +216,8 @@ xtask check` and no workspace-wide build, lint or test on this machine (decision
   (owner, 2026-12-10). Written into gnome.md, Grid.
 - Issue #18 is taken as an opt-in frame meter and `hoard-dev fill`, run by the owner
   over about 10,000 items before the slice closes; what the desktop cannot show moves
-  to a parked issue (owner, 2026-12-10).
+  to a parked issue (owner, 2026-12-10). The library is filled to about 1,000 items, not
+  10,000 (owner, 2026-12-11).
 - The empty library's page has no Add Files button until `gnome-add` (owner,
   2026-12-10). Written into gnome-screens.md, States.
 - #136 and #140 were offered and not taken; they stay with `gnome-supervisor`.

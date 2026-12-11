@@ -75,7 +75,7 @@ Rules the check enforces:
 
 A text is written in sentence case, which is Material's, Fluent's and most of the web's
 guidance and can be raised to title case by a rule, where title case cannot be lowered
-reliably ([decision 0052](../decisions/0052-strings-are-written-in-sentence-case.md)).
+reliably ([decision 0054](../decisions/0054-strings-are-written-in-sentence-case.md)).
 
 - **Android** takes `text` as it is.
 - **GNOME** takes `text` as it is, except for a `label`, which it raises to the HIG's

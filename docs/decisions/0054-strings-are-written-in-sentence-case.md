@@ -1,4 +1,4 @@
-# 0052: Strings are written in sentence case; title case is derived
+# 0054: Strings are written in sentence case; title case is derived
 
 - Date: 2026-12-10
 - Status: Accepted

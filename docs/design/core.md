@@ -818,6 +818,18 @@ shipped app never enables.
     `unrequested_encoding_is_passed_through` runs for all.
   - Every case that cancels or releases keeps the body alive until the server has seen
     the connection close: dropping a Kotlin object tells it nothing.
+- A case shows that **no further request came**, such as a retry, with a sentinel:
+  every case's server answers `/sentinel`, and once the requests it expects have
+  arrived the case sends a sentinel request through the same client and fails unless
+  exactly those came before it and it came last. A client retries before it answers
+  the call that failed, so a retry is recorded before the sentinel is sent.
+- A case waits for what the server records (a request, a gate reached, a close), or
+  for what the client returns. Only the cases of a time limit measure time: the
+  exchange limit of `send`, the head and idle limits of `open`, how soon a cancelled or
+  released exchange's connection closes, and that `release` does not block. Where the
+  client's state cannot be seen from the server, such as whether a cancelled `send` had
+  read the head yet, the case holds whichever state it is in: a read it means to
+  interrupt is started and polled once, so it waits, before the release or drop.
 - Two functions are exported through the bindings:
 
   ```rust
@@ -897,6 +909,14 @@ impl Core {
   polls it, which is what "the core owns its runtime" rules out.
 - The core holds the runtime in an `Option` so that its `Drop` can take it and call
   `shutdown_background`: dropping a runtime on a thread that is inside one panics.
+- For the crate's own tests, a test-only `Core::paused()` runs on tokio's paused clock
+  (owner's choice, 2026-12-11, over letting `Core` run on the caller's runtime): a
+  current-thread runtime, started paused, driven on a thread of its own, so `run`,
+  `spawn` and `spawn_detached` work as on the real one. Once every task on it is idle
+  the clock jumps to the next timer, so a backoff takes no time, and
+  `core.run(tokio::time::sleep(d))` ends only after every timer due before `d` has
+  fired: the sentinel for "no further attempt". A test that waits on a real socket
+  stays on `Core::new()`, since the clock would jump past its client's timeouts.
 - The generated code launches a Kotlin implementation of an async trait method on
   `GlobalScope`. The implementation moves blocking reads to `Dispatchers.IO`.
 
@@ -925,6 +945,10 @@ on a broadcast channel of 256. A subscriber that falls behind receives
 then the updates still held; if the stream ended meanwhile, it receives `Reset`, then
 `Ended`, and then `None`. The
 developer client shows them: `hoard-dev events`.
+
+The stream's tests (`events/tests.rs`) run on a paused `Core::paused()`
+([the runtime](#async-functions-and-the-runtime)) against a scripted platform client,
+so the backoff takes no time; the one against a real socket runs on `Core::new()`.
 
 The grids of one library share one `EventStream` (`events::shared::Streams`, kept by
 library id and device id with the libraries' shared state and holding each stream

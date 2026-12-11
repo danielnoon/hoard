@@ -139,13 +139,17 @@ Owner, 2026-12-11, through the question tool:
 
 ## State
 
-Approved by the owner, 2026-12-11. Steps 1 to 4 built: the dropped read in `http/mod.rs` is polled once;: `Core::paused()` (tokio's
+Approved by the owner, 2026-12-11. Steps 1 to 6 built: `Core::paused()` (tokio's
 `test-util` feature added to the dev-dependency, which `start_paused` needs) and its
 tests; the two abort tests wait on `started` and `dropped` channels; the events tests
 on a fake platform run on `Core::paused()` (the `ScriptedServer` one stays on
 `Core::new()`), the 4xx test's absence is a sentinel sleep through the paused core, and
-the fell-behind test waits for the second open through `Platform::opened`.
+the fell-behind test waits for the second open through `Platform::opened`; the dropped
+read in `http/mod.rs` is polled once; in `cases.rs`, `GRACE` and `SETTLE` are gone,
+`expect_exactly` sends a sentinel request to `/sentinel`, the cancel cases wait for the
+server's record and nothing more, and the two read cases poll their read once; each
+remaining time measurement names its limit; `core.md` and `dependencies.md` updated.
 
 ## Next step
 
-Step 5: `src/http/testing/cases.rs`, the sentinel and the `SETTLE`s.
+Step 7: the 20-run pinned loops, then report.

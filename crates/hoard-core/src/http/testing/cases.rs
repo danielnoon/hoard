@@ -5,6 +5,7 @@
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Waker};
 use std::time::Duration;
 
 use tokio::time::Instant;
@@ -75,16 +76,14 @@ cases![
 const LONG: Duration = Duration::from_secs(10);
 /// How soon the server must see a cancelled exchange's connection close.
 const CLOSE_WITHIN: Duration = Duration::from_secs(2);
-/// How long to wait for a second request that must not come.
-const GRACE: Duration = Duration::from_millis(500);
 /// How early a timeout may fire, for timer granularity.
 const EARLY: Duration = Duration::from_millis(50);
 /// How late a timeout may fire.
 const LATE: Duration = Duration::from_secs(2);
-/// How long a read must have been waiting before the case interrupts it.
-const SETTLE: Duration = Duration::from_millis(200);
 /// How long `release` may take; it never blocks.
 const RELEASE_WITHIN: Duration = Duration::from_millis(500);
+/// The path of the sentinel request, which every case's server answers.
+const SENTINEL: &str = "/sentinel";
 
 const STREAM: StreamTimeouts = StreamTimeouts {
     head: LONG,
@@ -106,7 +105,9 @@ macro_rules! ensure {
     };
 }
 
-async fn server(routes: Vec<Route>) -> Result<ScriptedServer, String> {
+/// Starts the case's server, with a route for [`SENTINEL`] beside the case's own.
+async fn server(mut routes: Vec<Route>) -> Result<ScriptedServer, String> {
+    routes.push(Route::new(SENTINEL).sized(200, 0).finish());
     ScriptedServer::start(routes)
         .await
         .map_err(|e| format!("the scripted server did not start: {e}"))
@@ -169,20 +170,37 @@ async fn expect_body(what: &str, body: &Arc<dyn ResponseBody>, expected: &[u8]) 
     Ok(())
 }
 
-/// Waits for `count` requests, then fails if more arrive within [`GRACE`].
+/// Waits for `count` requests, then shows that no further request came: it sends a
+/// sentinel request through the same client and fails unless exactly `count` requests
+/// came before it and it came last. A client that retries does so before it answers
+/// the call the case made, so its retry is recorded before the sentinel is sent.
+/// Returns the requests before the sentinel.
 async fn expect_exactly(
+    client: &dyn HttpClient,
     server: &ScriptedServer,
     count: usize,
 ) -> Result<Vec<RecordedRequest>, String> {
     server.wait_for_requests(count, LONG).await?;
-    tokio::time::sleep(GRACE).await;
-    let requests = server.requests();
+    client
+        .send(get(server.url(SENTINEL)), LONG)
+        .await
+        .map_err(|e| format!("the sentinel request failed: {e:?}"))?;
+    // The server records a request before it answers it.
+    let mut requests = server.requests();
+    let targets = || requests.iter().map(|r| &r.target).collect::<Vec<_>>();
+    let sentinel = requests.iter().position(|r| r.path() == SENTINEL);
     ensure!(
-        requests.len() == count,
-        "the server received {} requests, expected {count}: {:?}",
-        requests.len(),
-        requests.iter().map(|r| &r.target).collect::<Vec<_>>()
+        sentinel == Some(count),
+        "the server received {} requests, expected {count}, before the sentinel: {:?}",
+        sentinel.unwrap_or(requests.len()),
+        targets()
     );
+    ensure!(
+        requests.len() == count + 1,
+        "the server received requests after the sentinel: {:?}",
+        targets()
+    );
+    requests.truncate(count);
     Ok(requests)
 }
 
@@ -217,6 +235,7 @@ async fn expect_closed(server: &ScriptedServer, since: Instant) -> CaseResult {
 
 /// Calls `release` and fails if it blocked.
 fn release_quickly(body: &Arc<dyn ResponseBody>) -> CaseResult {
+    // Measures the release limit, RELEASE_WITHIN.
     let start = Instant::now();
     body.release();
     let took = start.elapsed();
@@ -283,7 +302,7 @@ async fn request_arrives_as_given(client: Arc<dyn HttpClient>) -> CaseResult {
         .send(full_request(&server), LONG)
         .await
         .map_err(|e| format!("send: {e:?}"))?;
-    expect_full_request(&server).await
+    expect_full_request(client.as_ref(), &server).await
 }
 
 async fn open_request_arrives_as_given(client: Arc<dyn HttpClient>) -> CaseResult {
@@ -293,13 +312,13 @@ async fn open_request_arrives_as_given(client: Arc<dyn HttpClient>) -> CaseResul
         .await
         .map_err(|e| format!("open: {e:?}"))?;
     expect_body("open", &opened.body, b"ok").await?;
-    expect_full_request(&server).await
+    expect_full_request(client.as_ref(), &server).await
 }
 
 /// Fails unless the server received exactly one request, [`full_request`] as given.
-async fn expect_full_request(server: &ScriptedServer) -> CaseResult {
+async fn expect_full_request(client: &dyn HttpClient, server: &ScriptedServer) -> CaseResult {
     let body: Vec<u8> = (0..=255u8).collect();
-    let requests = expect_exactly(server, 1).await?;
+    let requests = expect_exactly(client, server, 1).await?;
     let seen = &requests[0];
     ensure!(
         seen.method == "POST",
@@ -342,7 +361,7 @@ async fn every_method_arrives(client: Arc<dyn HttpClient>) -> CaseResult {
             .await
             .map_err(|e| format!("send {}: {e:?}", method.as_str()))?;
     }
-    let requests = expect_exactly(&server, methods.len()).await?;
+    let requests = expect_exactly(client.as_ref(), &server, methods.len()).await?;
     for ((method, with_body), seen) in methods.iter().zip(&requests) {
         ensure!(
             seen.method == method.as_str(),
@@ -379,7 +398,7 @@ async fn head_response_has_no_body(client: Arc<dyn HttpClient>) -> CaseResult {
     );
     let length: Vec<_> = response.head.header_values("content-length").collect();
     ensure!(length == ["5"], "content-length arrived as {length:?}");
-    let requests = expect_exactly(&server, 1).await?;
+    let requests = expect_exactly(client.as_ref(), &server, 1).await?;
     ensure!(
         requests[0].method == "HEAD",
         "HEAD arrived as {}",
@@ -394,7 +413,7 @@ async fn empty_body_is_no_body(client: Arc<dyn HttpClient>) -> CaseResult {
         .send(HttpRequest::new(HttpMethod::Post, server.url("/e")), LONG)
         .await
         .map_err(|e| format!("send: {e:?}"))?;
-    let requests = expect_exactly(&server, 1).await?;
+    let requests = expect_exactly(client.as_ref(), &server, 1).await?;
     let seen = &requests[0];
     ensure!(
         seen.body.is_empty(),
@@ -534,7 +553,7 @@ async fn large_bodies_arrive_whole(client: Arc<dyn HttpClient>) -> CaseResult {
     let (bytes, error) = read_all(&opened.body).await?;
     ensure!(error.is_none(), "open: the body failed: {error:?}");
     ensure!(bytes == pattern, "open: a 1 MiB body arrived changed");
-    let requests = expect_exactly(&server, 2).await?;
+    let requests = expect_exactly(client.as_ref(), &server, 2).await?;
     ensure!(
         requests[0].body == request.body,
         "a 1 MiB request body arrived changed"
@@ -577,7 +596,7 @@ async fn redirect_is_not_followed(client: Arc<dyn HttpClient>) -> CaseResult {
             "a {status}'s location arrived as {location:?}"
         );
     }
-    let requests = expect_exactly(&server, statuses.len()).await?;
+    let requests = expect_exactly(client.as_ref(), &server, statuses.len()).await?;
     ensure!(
         requests.iter().all(|r| r.path() != "/to"),
         "a redirect was followed"
@@ -605,7 +624,7 @@ async fn connection_dropped_before_head_is_lost_and_not_retried(
         client.open(get(url), STREAM).await,
         "ConnectionLost",
     )?;
-    expect_exactly(&server, 3).await?;
+    expect_exactly(client.as_ref(), &server, 3).await?;
     Ok(())
 }
 
@@ -623,7 +642,7 @@ async fn error_status_is_not_retried(client: Arc<dyn HttpClient>) -> CaseResult 
         "status {}",
         response.head.status
     );
-    expect_exactly(&server, 1).await?;
+    expect_exactly(client.as_ref(), &server, 1).await?;
     Ok(())
 }
 
@@ -632,13 +651,14 @@ async fn error_status_is_not_retried(client: Arc<dyn HttpClient>) -> CaseResult 
 async fn send_times_out_waiting_for_head(client: Arc<dyn HttpClient>) -> CaseResult {
     let server = server(vec![Route::new("/quiet").hang()]).await?;
     let limit = Duration::from_millis(500);
+    // Measures the exchange limit, `send`'s timeout, while the head never comes.
     let start = Instant::now();
     let result = client.send(get(server.url("/quiet")), limit).await;
     let elapsed = start.elapsed();
     expect_error("send", result, "Timeout")?;
     expect_elapsed("send", elapsed, limit)?;
     expect_closed(&server, start + elapsed).await?;
-    expect_exactly(&server, 1).await.map(drop)
+    expect_exactly(client.as_ref(), &server, 1).await.map(drop)
 }
 
 async fn send_limit_includes_the_body(client: Arc<dyn HttpClient>) -> CaseResult {
@@ -647,13 +667,14 @@ async fn send_limit_includes_the_body(client: Arc<dyn HttpClient>) -> CaseResult
     ])
     .await?;
     let limit = Duration::from_millis(500);
+    // Measures the exchange limit, `send`'s timeout, while the body never ends.
     let start = Instant::now();
     let result = client.send(get(server.url("/slow")), limit).await;
     let elapsed = start.elapsed();
     expect_error("send", result, "Timeout")?;
     expect_elapsed("send", elapsed, limit)?;
     expect_closed(&server, start + elapsed).await?;
-    expect_exactly(&server, 1).await.map(drop)
+    expect_exactly(client.as_ref(), &server, 1).await.map(drop)
 }
 
 async fn open_times_out_waiting_for_head(client: Arc<dyn HttpClient>) -> CaseResult {
@@ -663,6 +684,7 @@ async fn open_times_out_waiting_for_head(client: Arc<dyn HttpClient>) -> CaseRes
         head: limit,
         idle: LONG,
     };
+    // Measures the head limit.
     let start = Instant::now();
     let result = client.open(get(server.url("/quiet")), timeouts).await;
     let elapsed = start.elapsed();
@@ -670,7 +692,7 @@ async fn open_times_out_waiting_for_head(client: Arc<dyn HttpClient>) -> CaseRes
     expect_elapsed("open", elapsed, limit)?;
     // No body exists to release: the timeout itself must close the connection.
     expect_closed(&server, start + elapsed).await?;
-    expect_exactly(&server, 1).await.map(drop)
+    expect_exactly(client.as_ref(), &server, 1).await.map(drop)
 }
 
 async fn slow_head_within_head_limit_opens(client: Arc<dyn HttpClient>) -> CaseResult {
@@ -728,6 +750,7 @@ async fn quiet_body_times_out_after_idle(client: Arc<dyn HttpClient>) -> CaseRes
         first.as_deref() == Some(&b"a"[..]),
         "the first read returned {first:?}"
     );
+    // Measures the idle limit.
     let start = Instant::now();
     let result = opened.body.next_chunk().await;
     let elapsed = start.elapsed();
@@ -750,8 +773,11 @@ async fn idle_counts_only_while_reading(client: Arc<dyn HttpClient>) -> CaseResu
         .open(get(server.url("/early")), timeouts)
         .await
         .map_err(|e| format!("open: {e:?}"))?;
-    // The bytes arrive while the core is not reading, for longer than the idle limit.
+    // The bytes arrive while the core is not reading, for longer than the idle limit:
+    // this sleep is the case's measure of the idle limit, which must not run while no
+    // read waits.
     tokio::time::sleep(idle * 3).await;
+    // A read of bytes already there returns well within the idle limit.
     let start = Instant::now();
     let read = opened.body.next_chunk().await;
     let took = start.elapsed();
@@ -905,7 +931,7 @@ async fn send_cut_short_is_connection_lost(client: Arc<dyn HttpClient>) -> CaseR
         let result = client.send(get(server.url(path)), LONG).await;
         expect_error(&format!("send {path}"), result, "ConnectionLost")?;
     }
-    expect_exactly(&server, 2).await.map(drop)
+    expect_exactly(client.as_ref(), &server, 2).await.map(drop)
 }
 
 // Cancelling.
@@ -914,8 +940,10 @@ async fn cancelling_send_waiting_for_head_closes(client: Arc<dyn HttpClient>) ->
     let server = server(vec![Route::new("/quiet").hang()]).await?;
     let url = server.url("/quiet");
     let call = tokio::spawn(async move { client.send(get(url), LONG).await });
+    // The server has the whole request, so the client has sent it and waits for the
+    // head, or is about to: the check holds in either state.
     server.wait_for_requests(1, LONG).await?;
-    tokio::time::sleep(SETTLE).await;
+    // Measures the close limit, CLOSE_WITHIN, from the cancel.
     let cancelled = Instant::now();
     call.abort();
     let _ = call.await;
@@ -927,8 +955,10 @@ async fn cancelling_send_while_body_arrives_closes(client: Arc<dyn HttpClient>) 
     let server = server(vec![route]).await?;
     let url = server.url("/half");
     let call = tokio::spawn(async move { client.send(get(url), LONG).await });
+    // The server has sent the head and part of the body. Whether the client has read
+    // them yet nothing shows, and the check holds in either state.
     server.wait_for_gate(1, LONG).await?;
-    tokio::time::sleep(SETTLE).await;
+    // Measures the close limit, CLOSE_WITHIN, from the cancel.
     let cancelled = Instant::now();
     call.abort();
     let _ = call.await;
@@ -939,8 +969,10 @@ async fn cancelling_open_waiting_for_head_closes(client: Arc<dyn HttpClient>) ->
     let server = server(vec![Route::new("/quiet").hang()]).await?;
     let url = server.url("/quiet");
     let call = tokio::spawn(async move { client.open(get(url), STREAM).await.map(|o| o.head) });
+    // As in `cancelling_send_waiting_for_head_closes`: the client waits for the head,
+    // or is about to, and the check holds in either state.
     server.wait_for_requests(1, LONG).await?;
-    tokio::time::sleep(SETTLE).await;
+    // Measures the close limit, CLOSE_WITHIN, from the cancel.
     let cancelled = Instant::now();
     call.abort();
     let _ = call.await;
@@ -953,6 +985,7 @@ async fn release_closes_an_unread_body(client: Arc<dyn HttpClient>) -> CaseResul
         .open(get(server.url("/s")), STREAM)
         .await
         .map_err(|e| format!("open: {e:?}"))?;
+    // Measures the close limit, CLOSE_WITHIN, from the release.
     let released = Instant::now();
     release_quickly(&opened.body)?;
     // The body is kept: dropping it must not be what closes the connection.
@@ -967,19 +1000,22 @@ async fn release_ends_a_waiting_read(client: Arc<dyn HttpClient>) -> CaseResult 
         .open(get(server.url("/s")), STREAM)
         .await
         .map_err(|e| format!("open: {e:?}"))?;
-    let body = opened.body.clone();
-    let read = tokio::spawn(async move { body.next_chunk().await });
-    tokio::time::sleep(SETTLE).await;
+    // The read is started, polled once, and waits when the body is released. Whether
+    // the client has reached the socket by then nothing shows, and a released body's
+    // read ends Cancelled in either state.
+    let mut read = opened.body.next_chunk();
     ensure!(
-        !read.is_finished(),
-        "a read of a silent body returned early"
+        read.as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+            .is_pending(),
+        "a read of a silent body returned at once"
     );
+    // Measures the close limit, CLOSE_WITHIN, from the release.
     let released = Instant::now();
     release_quickly(&opened.body)?;
     let result = tokio::time::timeout(CLOSE_WITHIN, read)
         .await
-        .map_err(|_| format!("the waiting read did not end within {CLOSE_WITHIN:?} of release"))?
-        .map_err(|e| format!("the waiting read panicked: {e}"))?;
+        .map_err(|_| format!("the waiting read did not end within {CLOSE_WITHIN:?} of release"))?;
     expect_error("the waiting read", result, "Cancelled")?;
     let closed = expect_closed(&server, released).await;
     drop(opened);
@@ -997,6 +1033,7 @@ async fn release_twice_is_harmless(client: Arc<dyn HttpClient>) -> CaseResult {
         .open(get(server.url("/open")), STREAM)
         .await
         .map_err(|e| format!("open: {e:?}"))?;
+    // Measures the close limit, CLOSE_WITHIN, from the release.
     let released = Instant::now();
     release_quickly(&unfinished.body)?;
     release_quickly(&unfinished.body)?;
@@ -1019,11 +1056,17 @@ async fn dropped_read_then_release_closes(client: Arc<dyn HttpClient>) -> CaseRe
         .open(get(server.url("/s")), STREAM)
         .await
         .map_err(|e| format!("open: {e:?}"))?;
-    let body = opened.body.clone();
-    let read = tokio::spawn(async move { body.next_chunk().await });
-    tokio::time::sleep(SETTLE).await;
-    read.abort();
-    let _ = read.await;
+    // The read is started, polled once, and dropped while it waits. Whether the client
+    // had reached the socket nothing shows, and the check holds in either state.
+    let mut read = opened.body.next_chunk();
+    ensure!(
+        read.as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+            .is_pending(),
+        "a read of a silent body returned at once"
+    );
+    drop(read);
+    // Measures the close limit, CLOSE_WITHIN, from the release.
     let released = Instant::now();
     release_quickly(&opened.body)?;
     let result = expect_closed(&server, released).await;

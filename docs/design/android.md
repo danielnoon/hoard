@@ -264,7 +264,9 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   row under the search bar and banner (measured) and the last above the gesture bar, and
   the search bar and banner, over it, slide up and down by `BarScroll`, a
   `NestedScrollConnection` on the grid's area that follows what the grid consumed. The
-  pull indicator and the pill ride with the bar.
+  pull indicator and the pill ride with the bar; the pill never goes above the status
+  bar's bottom, since the status bar takes the touches over it (seen on the emulator,
+  2026-12-11).
 - **Settings and About** (`ui/settings/`, `ui/about/`). `SettingsLogic` (no Android
   types, `SettingsTest`) makes one `SettingsGroup` for each paired library, the shown one
   first and the others in the list's order, with the "You are …" role (the shell's for the

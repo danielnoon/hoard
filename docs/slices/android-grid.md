@@ -263,7 +263,30 @@ model; the ring's second restarted per count; thumbnail failures kept in the hol
 `speechOf` for the description. The JVM tests pass and `assembleDebug` builds. Nothing is
 checked on the emulator.
 
+Checks by the orchestrator (2026-12-11), on the emulator (`hoard-api37`) against a
+scratch library of 66 items (60 pictures, two videos, a sound, a GIF, a text file, a
+three-page item) and an empty second library, through a logging proxy:
+
+- Before the fixes, at adc5e41: each 404 thumbnail (the sound, the text file) asked
+  for once from a cold start and not again after a pull to reload and scrolling;
+  reopening after `am kill` on the Inbox at the item it was left at; CI passed (run
+  48865102393).
+- After the fixes, at the build of the head: the grid at four columns at 411 dp and
+  seven beside the rail at 2400x1080, badges, kind icons; the bar sliding away and
+  back; the last row above the gesture bar; tapping the shown place goes to the top
+  with the bar back; the pill on an item added from elsewhere while scrolled down, its
+  tap reloading and going to the top; Empty library and Empty Inbox in the second
+  library; switching libraries both ways reopens each where it was left; Couldn't load
+  with "The library did not answer" and Try again (grid reads dropped by the proxy);
+  the ring while the count is slow; empty wells while thumbnails are slow; with the
+  server stopped, the banner and "Couldn’t refresh. The library did not answer.".
+- Found there and fixed by the orchestrator: with the bar slid away the pill rode up
+  under the status bar, which took its taps; it now stays below the status bar.
+- The review (Opus) ran once; its thirteen findings were fixed by the implementer
+  (583e65b) and are not reviewed again. Its fourteenth is issue #213.
+- Not seen on the emulator: the pull indicator staying away from a quiet reload (its
+  logic is tested), the request log after the fixes, TalkBack itself.
+
 ## Next step
 
-The orchestrator runs the emulator checks (grid, badges, 404 request once, the bar
-sliding, pull to reload, the pill, reopening the app) and takes the screenshots.
+Close out: CI on the head, the roadmap tick, the close commit.

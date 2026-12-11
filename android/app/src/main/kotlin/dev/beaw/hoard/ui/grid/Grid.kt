@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -138,9 +140,13 @@ fun GridArea(
             GridPage.Grid -> TileGrid(holder, view!!, missing, topPadding, barBottom, bottomPadding)
         }
         if (newItemsAction(mayHaveChanged, atTop) == NewItems.ShowPill) {
-            val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
+            val density = LocalDensity.current
+            val gap = with(density) { 8.dp.roundToPx() }
+            // Never under the status bar, which takes the touches over it: with the bar
+            // slid away the pill sits below the status bar.
+            val statusBar = WindowInsets.statusBars.getTop(density)
             NewItemsPill(
-                Modifier.align(Alignment.TopCenter).offset { IntOffset(0, barBottom() + gap) },
+                Modifier.align(Alignment.TopCenter).offset { IntOffset(0, maxOf(barBottom(), statusBar) + gap) },
                 onClick = {
                     holder.reload()
                     onToTop()

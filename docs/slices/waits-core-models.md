@@ -191,4 +191,4 @@ Approved by the owner, 2026-12-11.
 
 ## Next step
 
-Step 1: write `http/testing/gate.rs` test-first.
+Step 2: sharing.rs (with #189), then 3 to 7. Step 1 (gate.rs) is done.

@@ -25,11 +25,11 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use axum::extract::ConnectInfo;
-use hoard_api::{AttachmentRole, Device, ItemId, Kind, Role, User};
+use hoard_api::{AttachmentRole, Device, ItemId, JobHappened, Kind, Role, ServerEvent, User};
 use hoard_server::accounts::{devices, users};
 use hoard_server::api::{self, AppState};
 use hoard_server::auth::Peer;
-use hoard_server::events::Events;
+use hoard_server::events::{Events, Next, Subscription};
 use hoard_server::items::{self, Actor, NewAttachment, NewItem, NewVersion};
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
@@ -89,19 +89,27 @@ impl TestServer {
         TestServer::open(local_only, port, None).await
     }
 
-    /// Opens a library, serves it, and waits until the reconcile that opening enqueues
-    /// has finished, so that its job events and its removals are not in the test's way.
+    /// Opens a library, serves it, and waits until the hub has published the end of the
+    /// reconcile that opening enqueues, so that its job events and its removals are not
+    /// in the test's way.
     async fn open(local_only: bool, port: u16, events: Option<Events>) -> TestServer {
-        let server = TestServer::serve(local_only, port, events).await;
+        let (server, mut hub) = TestServer::serve(local_only, port, events).await;
         let reconciled = async {
-            while server
-                .sql_integer(
-                    "SELECT count(*) FROM jobs WHERE kind = 'reconcile' AND state != 'failed'",
-                )
-                .await
-                > 0
-            {
-                tokio::time::sleep(Duration::from_millis(5)).await;
+            loop {
+                let published = match hub.next().await {
+                    Some(Next::Event(published)) => published,
+                    Some(Next::AccountsChanged) => continue,
+                    None => panic!("the hub stopped before the reconcile ended"),
+                };
+                if let ServerEvent::Job { kind, happened, .. } = published.event
+                    && kind == "reconcile"
+                    && matches!(
+                        happened,
+                        JobHappened::Succeeded | JobHappened::Failed { .. }
+                    )
+                {
+                    return;
+                }
             }
         };
         tokio::time::timeout(Duration::from_secs(20), reconciled)
@@ -110,7 +118,12 @@ impl TestServer {
         server
     }
 
-    async fn serve(local_only: bool, port: u16, events: Option<Events>) -> TestServer {
+    /// Serves a fresh library, with a subscription to its hub made before it runs.
+    async fn serve(
+        local_only: bool,
+        port: u16,
+        events: Option<Events>,
+    ) -> (TestServer, Subscription) {
         let scratch = Scratch::new();
         let mut server = Server::open(&ServeOptions {
             library: scratch.path().join("library"),
@@ -125,17 +138,20 @@ impl TestServer {
         }
         let socket = server.socket().to_owned();
         let state = server.state();
+        // Before the server runs, since the job runner starts only then.
+        let hub = state.events.subscribe(None);
         let (stop, stopped) = oneshot::channel();
         let task = tokio::spawn(server.run(async {
             let _ = stopped.await;
         }));
-        TestServer {
+        let server = TestServer {
             socket,
             state,
             stop: Some(stop),
             task: Some(task),
             scratch,
-        }
+        };
+        (server, hub)
     }
 
     pub fn socket(&self) -> &Path {

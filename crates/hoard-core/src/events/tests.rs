@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hoard_api::{ErrorCode, ItemId, Place};
+use tokio::sync::{Notify, watch};
 
 use super::*;
 use crate::api::DeviceToken;
@@ -29,8 +30,33 @@ enum Read {
     Fail(HttpError),
     /// Never answers.
     Silent,
-    /// Answers with the next read after this long.
-    Pause(Duration),
+    /// Answers with the next read once the test lets the gate go.
+    Gate(Arc<Gate>),
+}
+
+/// Holds a scripted read until the test lets it go.
+#[derive(Default)]
+struct Gate {
+    reached: Notify,
+    release: Notify,
+}
+
+impl Gate {
+    async fn pass(&self) {
+        self.reached.notify_one();
+        self.release.notified().await;
+    }
+
+    /// Waits until a read is held.
+    async fn reached(&self) {
+        tokio::time::timeout(Duration::from_secs(5), self.reached.notified())
+            .await
+            .expect("a read reaches the gate");
+    }
+
+    fn release(&self) {
+        self.release.notify_one();
+    }
 }
 
 /// What the scripted platform does at one open.
@@ -61,8 +87,10 @@ fn lost() -> Read {
     })
 }
 
-/// A platform client that answers the opens in turn, then waits for ever.
+/// A platform client that answers the opens in turn, then waits for ever. It answers
+/// none until its gate is opened, so that a test can subscribe first.
 struct Platform {
+    gate: watch::Sender<bool>,
     opens: Mutex<VecDeque<Open>>,
     requests: Mutex<Vec<HttpRequest>>,
     timeouts: Mutex<Vec<StreamTimeouts>>,
@@ -72,11 +100,17 @@ struct Platform {
 impl Platform {
     fn new(opens: Vec<Open>) -> Arc<Platform> {
         Arc::new(Platform {
+            gate: watch::Sender::new(false),
             opens: Mutex::new(opens.into()),
             requests: Mutex::default(),
             timeouts: Mutex::default(),
             released: Arc::default(),
         })
+    }
+
+    /// Lets this and every later open through.
+    fn open_gate(&self) {
+        self.gate.send_replace(true);
     }
 
     fn requests(&self) -> Vec<HttpRequest> {
@@ -103,6 +137,11 @@ impl HttpClient for Platform {
         request: HttpRequest,
         timeouts: StreamTimeouts,
     ) -> Result<OpenResponse, HttpError> {
+        self.gate
+            .subscribe()
+            .wait_for(|open| *open)
+            .await
+            .expect("the platform holds the gate's sender");
         self.requests.lock().unwrap().push(request);
         self.timeouts.lock().unwrap().push(timeouts);
         let open = self.opens.lock().unwrap().pop_front();
@@ -142,8 +181,8 @@ impl ResponseBody for ScriptedBody {
             Some(Read::Data(text)) => Ok(Some(text.into_bytes())),
             Some(Read::Fail(error)) => Err(error),
             Some(Read::End) => Ok(None),
-            Some(Read::Pause(wait)) => {
-                tokio::time::sleep(wait).await;
+            Some(Read::Gate(gate)) => {
+                gate.pass().await;
                 Box::pin(self.next_chunk()).await
             }
             Some(Read::Silent) | None => std::future::pending().await,
@@ -157,6 +196,15 @@ impl ResponseBody for ScriptedBody {
 
 fn client(platform: &Arc<Platform>) -> ApiClient {
     ApiClient::local(platform.clone())
+}
+
+/// Starts a stream on `platform` and subscribes to it before the platform answers the
+/// first open, so that the subscriber misses no update.
+fn started(platform: &Arc<Platform>, core: &Core) -> (EventStream, Subscription) {
+    let events = EventStream::start_with(core, client(platform), SETTINGS);
+    let updates = events.subscribe();
+    platform.open_gate();
+    (events, updates)
 }
 
 fn refused_body(code: &str) -> Vec<Read> {
@@ -207,6 +255,24 @@ async fn next(subscription: &mut Subscription) -> Update {
 }
 
 #[tokio::test]
+async fn a_subscriber_made_before_the_first_open_gets_every_update() {
+    let platform = Platform::new(vec![stream(vec![Read::Silent])]);
+    let core = Core::new().unwrap();
+    let events = EventStream::start_with(&core, client(&platform), SETTINGS);
+    let mut updates = events.subscribe();
+    assert_eq!(
+        next(&mut updates).await,
+        Update::Connection(Connection::Connecting)
+    );
+    assert!(platform.requests().is_empty());
+    platform.open_gate();
+    assert_eq!(
+        next(&mut updates).await,
+        Update::Connection(Connection::Connected)
+    );
+}
+
+#[tokio::test]
 async fn the_stream_resumes_after_the_body_ends_and_after_it_is_lost() {
     for ending in [Read::End, lost()] {
         let platform = Platform::new(vec![
@@ -219,8 +285,7 @@ async fn the_stream_resumes_after_the_body_ends_and_after_it_is_lost() {
             stream(vec![Read::Silent]),
         ]);
         let core = Core::new().unwrap();
-        let events = EventStream::start_with(&core, client(&platform), SETTINGS);
-        let mut updates = events.subscribe();
+        let (_events, mut updates) = started(&platform, &core);
 
         let mut kinds = Vec::new();
         while kinds.len() < 8 {
@@ -283,8 +348,7 @@ async fn a_4xx_ends_the_stream_and_no_further_request_is_made() {
             body: refused_body(code),
         }]);
         let core = Core::new().unwrap();
-        let events = EventStream::start_with(&core, client(&platform), SETTINGS);
-        let mut updates = events.subscribe();
+        let (events, mut updates) = started(&platform, &core);
         let mut last = next(&mut updates).await;
         while !matches!(last, Update::Connection(Connection::Ended { .. })) {
             last = next(&mut updates).await;
@@ -327,8 +391,7 @@ async fn a_failure_that_may_pass_gives_retrying_and_a_new_attempt() {
         stream(vec![Read::Silent]),
     ]);
     let core = Core::new().unwrap();
-    let events = EventStream::start_with(&core, client(&platform), SETTINGS);
-    let mut updates = events.subscribe();
+    let (_events, mut updates) = started(&platform, &core);
     let mut errors = Vec::new();
     loop {
         match next(&mut updates).await {
@@ -375,8 +438,7 @@ async fn the_waits_double_to_a_cap_with_jitter_and_start_over_once_a_stream_open
         failure(),
     ]);
     let core = Core::new().unwrap();
-    let events = EventStream::start_with(&core, client(&platform), SETTINGS);
-    let mut updates = events.subscribe();
+    let (_events, mut updates) = started(&platform, &core);
     let mut waits = Vec::new();
     while waits.len() < 6 {
         if let Update::Connection(Connection::Retrying {
@@ -410,8 +472,7 @@ async fn an_event_that_is_not_a_server_event_is_skipped_and_its_id_still_counts(
         stream(vec![Read::Silent]),
     ]);
     let core = Core::new().unwrap();
-    let events = EventStream::start_with(&core, client(&platform), SETTINGS);
-    let mut updates = events.subscribe();
+    let (_events, mut updates) = started(&platform, &core);
     let mut event_count = 0;
     loop {
         match next(&mut updates).await {
@@ -435,19 +496,19 @@ async fn a_subscriber_that_falls_behind_gets_reset_the_state_then_what_is_held_a
     let mut chunks: Vec<Read> = (1..=300)
         .map(|n| data(&changed(&format!("a-{n}"))))
         .collect();
-    chunks.push(Read::Pause(Duration::from_millis(600)));
+    let gate = Arc::new(Gate::default());
+    chunks.push(Read::Gate(gate.clone()));
     chunks.push(data(&trash_change("a-301")));
     chunks.push(Read::Silent);
     let platform = Platform::new(vec![stream(chunks)]);
     let core = Core::new().unwrap();
-    let events = EventStream::start_with(&core, client(&platform), SETTINGS);
-    let mut updates = events.subscribe();
+    let (_events, mut updates) = started(&platform, &core);
     assert_eq!(
         next(&mut updates).await,
         Update::Connection(Connection::Connecting)
     );
-    // Let the task publish all it has while this subscriber reads nothing.
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // The task has read and published all 300 while this subscriber read nothing.
+    gate.reached().await;
     assert_eq!(next(&mut updates).await, Update::Event(ServerEvent::Reset));
     assert_eq!(
         next(&mut updates).await,
@@ -457,6 +518,7 @@ async fn a_subscriber_that_falls_behind_gets_reset_the_state_then_what_is_held_a
     for _ in 0..CHANNEL_CAPACITY {
         assert_eq!(next(&mut updates).await, Update::Event(item_event()));
     }
+    gate.release();
     let live = next(&mut updates).await;
     assert!(
         matches!(&live, Update::Event(ServerEvent::ItemsChanged { places, .. }) if places == &[Place::Trash]),
@@ -479,8 +541,7 @@ async fn a_subscriber_that_fell_behind_still_learns_the_stream_ended() {
         },
     ]);
     let core = Core::new().unwrap();
-    let events = EventStream::start_with(&core, client(&platform), SETTINGS);
-    let mut updates = events.subscribe();
+    let (_events, mut updates) = started(&platform, &core);
     tokio::time::sleep(Duration::from_millis(500)).await;
     let mut last = None;
     while let Some(update) = next_or_end(&mut updates).await {
@@ -502,8 +563,7 @@ async fn next_or_end(subscription: &mut Subscription) -> Option<Update> {
 async fn a_new_subscriber_starts_from_the_current_state() {
     let platform = Platform::new(vec![stream(vec![Read::Silent])]);
     let core = Core::new().unwrap();
-    let events = EventStream::start_with(&core, client(&platform), SETTINGS);
-    let mut first = events.subscribe();
+    let (events, mut first) = started(&platform, &core);
     while next(&mut first).await != Update::Connection(Connection::Connected) {}
     let mut late = events.subscribe();
     assert_eq!(
@@ -517,8 +577,7 @@ async fn a_new_subscriber_starts_from_the_current_state() {
 async fn dropping_the_stream_releases_the_body_and_ends_the_task() {
     let platform = Platform::new(vec![stream(vec![Read::Silent])]);
     let core = Core::new().unwrap();
-    let events = EventStream::start_with(&core, client(&platform), SETTINGS);
-    let mut updates = events.subscribe();
+    let (events, mut updates) = started(&platform, &core);
     while next(&mut updates).await != Update::Connection(Connection::Connected) {}
     assert!(Arc::strong_count(&platform) > 1);
     drop(events);
@@ -579,8 +638,7 @@ async fn an_id_line_without_its_blank_line_is_not_resumed_from() {
         stream(vec![Read::Silent]),
     ]);
     let core = Core::new().unwrap();
-    let events = EventStream::start_with(&core, client(&platform), SETTINGS);
-    let mut updates = events.subscribe();
+    let (_events, mut updates) = started(&platform, &core);
     while platform.requests().len() < 2 {
         next(&mut updates).await;
     }
@@ -597,8 +655,7 @@ async fn an_empty_id_clears_the_resume_id() {
         stream(vec![Read::Silent]),
     ]);
     let core = Core::new().unwrap();
-    let events = EventStream::start_with(&core, client(&platform), SETTINGS);
-    let mut updates = events.subscribe();
+    let (_events, mut updates) = started(&platform, &core);
     while platform.requests().len() < 2 {
         next(&mut updates).await;
     }
@@ -609,8 +666,7 @@ async fn an_empty_id_clears_the_resume_id() {
 async fn a_subscription_ends_when_its_stream_is_dropped() {
     let platform = Platform::new(vec![stream(vec![Read::Silent])]);
     let core = Core::new().unwrap();
-    let events = EventStream::start_with(&core, client(&platform), SETTINGS);
-    let mut updates = events.subscribe();
+    let (events, mut updates) = started(&platform, &core);
     while next(&mut updates).await != Update::Connection(Connection::Connected) {}
     drop(events);
     let ended = tokio::time::timeout(Duration::from_secs(1), updates.next())

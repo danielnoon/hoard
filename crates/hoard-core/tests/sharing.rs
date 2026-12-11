@@ -88,6 +88,31 @@ impl SharingListener for Recorder {
     }
 }
 
+/// Holds a request after its answer has come back, until the test lets it go.
+#[derive(Default)]
+struct Gate {
+    reached: tokio::sync::Notify,
+    release: tokio::sync::Notify,
+}
+
+impl Gate {
+    async fn pass(&self) {
+        self.reached.notify_one();
+        self.release.notified().await;
+    }
+
+    /// Waits until a request is held.
+    async fn reached(&self) {
+        tokio::time::timeout(SOON, self.reached.notified())
+            .await
+            .expect("a request reaches the gate");
+    }
+
+    fn release(&self) {
+        self.release.notify_one();
+    }
+}
+
 /// The bundled client, as the desktop makes it, that counts the event streams open and
 /// can shorten the life of the codes it is shown.
 struct Tap {
@@ -99,6 +124,8 @@ struct Tap {
     open: Arc<AtomicUsize>,
     /// Rewrites the `expires_at` of a made code to this long from now.
     expiry: Option<Duration>,
+    /// Holds the first answer to `GET /api/sharing`, a read of the switch.
+    read_gate: Mutex<Option<Arc<Gate>>>,
 }
 
 #[async_trait::async_trait]
@@ -120,7 +147,15 @@ impl HttpClient for Tap {
                 });
             }
         }
+        let reads_switch =
+            request.method == HttpMethod::Get && request.url.ends_with("/api/sharing");
         let mut response = self.inner.send(request, timeout).await?;
+        let gate = reads_switch
+            .then(|| self.read_gate.lock().unwrap().take())
+            .flatten();
+        if let Some(gate) = gate {
+            gate.pass().await;
+        }
         if let (true, Some(expiry)) = (makes_code, self.expiry)
             && let Ok(mut made) = serde_json::from_slice::<serde_json::Value>(&response.body)
         {
@@ -180,7 +215,7 @@ struct Desktop {
 /// A core with `harness` as its bundled library. Made off the runtime's threads, since it
 /// reads the server before it returns.
 async fn desktop(harness: &Harness, expiry: Option<Duration>) -> Desktop {
-    desktop_with(harness, expiry, false, None).await
+    desktop_with(harness, expiry, false, None, None).await
 }
 
 async fn desktop_with(
@@ -188,6 +223,7 @@ async fn desktop_with(
     expiry: Option<Duration>,
     fail_first: bool,
     delay: Option<Duration>,
+    read_gate: Option<Arc<Gate>>,
 ) -> Desktop {
     let dir = Scratch::new();
     let open = Arc::new(AtomicUsize::new(0));
@@ -197,6 +233,7 @@ async fn desktop_with(
         inner: ReqwestHttpClient::unix_socket(&harness.socket),
         open: open.clone(),
         expiry,
+        read_gate: Mutex::new(read_gate),
     };
     let (store, tcp) = (dir.path().join("device"), harness.tcp());
     let core = tokio::task::spawn_blocking(move || {
@@ -277,6 +314,25 @@ async fn the_switch_and_the_code_follow_each_other() {
     );
 
     desktop.sharing.unwatch(id);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_read_of_the_switch_from_before_a_change_does_not_undo_it() {
+    let harness = Harness::local_only(free_port()).await;
+    let gate = Arc::new(Gate::default());
+    let desktop = desktop_with(&harness, None, false, None, Some(gate.clone())).await;
+    let recorder = Arc::new(Recorder::default());
+    desktop.sharing.watch(recorder.clone());
+    // The read at the connection has its answer, off, and is held.
+    gate.reached().await;
+
+    let state = desktop.sharing.set_sharing(true).await.unwrap();
+    assert!(state.on, "{state:?}");
+    gate.release();
+
+    recorder.code(SOON).await;
+    assert!(recorder.last().unwrap().on);
     harness.stop().await;
 }
 
@@ -451,7 +507,7 @@ async fn without_a_bundled_library_there_is_nothing_to_share() {
 #[tokio::test]
 async fn a_code_from_new_code_after_a_failure_is_renewed_at_expiry() {
     let harness = Harness::local_only(free_port()).await;
-    let desktop = desktop_with(&harness, Some(Duration::from_millis(600)), true, None).await;
+    let desktop = desktop_with(&harness, Some(Duration::from_millis(600)), true, None, None).await;
     let recorder = Arc::new(Recorder::default());
     desktop.sharing.watch(recorder.clone());
     desktop.sharing.set_sharing(true).await.unwrap();
@@ -477,7 +533,14 @@ async fn a_code_from_new_code_after_a_failure_is_renewed_at_expiry() {
 #[tokio::test]
 async fn leaving_while_a_code_is_being_made_leaves_no_code() {
     let harness = Harness::local_only(free_port()).await;
-    let desktop = desktop_with(&harness, None, false, Some(Duration::from_millis(300))).await;
+    let desktop = desktop_with(
+        &harness,
+        None,
+        false,
+        Some(Duration::from_millis(300)),
+        None,
+    )
+    .await;
     let recorder = Arc::new(Recorder::default());
     let id = desktop.sharing.watch(recorder.clone());
     recorder.until("a state", SOON, |_| true).await;
@@ -498,6 +561,7 @@ async fn leaving_while_a_code_is_renewed_leaves_no_code() {
         Some(Duration::from_millis(400)),
         false,
         Some(Duration::from_millis(300)),
+        None,
     )
     .await;
     let recorder = Arc::new(Recorder::default());
@@ -547,6 +611,7 @@ async fn a_use_of_the_code_being_replaced_is_still_named() {
         Some(Duration::from_millis(500)),
         false,
         Some(Duration::from_millis(400)),
+        None,
     )
     .await;
     let recorder = Arc::new(Recorder::default());

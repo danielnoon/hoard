@@ -14,29 +14,29 @@ rather than for a time or an order the scheduler picks.
 
 ## Acceptance checks
 
-- [ ] **#90, #97:** a new test in `crates/hoard-core/tests/sharing.rs`,
+- [x] **#90, #97:** a new test in `crates/hoard-core/tests/sharing.rs`,
   `a_read_of_the_switch_from_before_a_change_does_not_undo_it`, holds the resync's
   `GET /api/sharing` behind a gate until `set_sharing(true)` has returned, then lets it
   go; a code is then shown. It fails on the code before the fix, every run, and passes
   after it.
-- [ ] **#125, #138:** in `crates/hoard-core/src/events/tests.rs` no test can miss an
+- [x] **#125, #138:** in `crates/hoard-core/src/events/tests.rs` no test can miss an
   update published before it subscribed: the scripted `Platform` holds its first open
   until the test has subscribed. A test shows it: with the gate left shut the
   subscriber's first update is `Connecting`, and nothing has been opened.
-- [ ] **#138:** `a_subscriber_that_falls_behind_gets_reset_the_state_then_what_is_held_and_live_events`
+- [x] **#138:** `a_subscriber_that_falls_behind_gets_reset_the_state_then_what_is_held_and_live_events`
   has no `sleep` and no `Read::Pause`: it waits until the scripted body has been read
   through its 300 chunks, and the live event comes after a gate the test opens.
-- [ ] **#160:** `crates/hoard-server/tests/support/mod.rs`'s `TestServer::open` returns
+- [x] **#160:** `crates/hoard-server/tests/support/mod.rs`'s `TestServer::open` returns
   only after the start's reconcile job event (succeeded or failed) has been published on
   the hub, watched through a subscription made before the server runs. The row-count poll
   is gone.
-- [ ] **Holds under load:** each of the three test binaries below runs 50 times in a row,
+- [x] **Holds under load:** each of the three test binaries below runs 50 times in a row,
   pinned to two cores, with no failure; the counts go in **State**:
   - `hoard-core`'s `sharing` test file;
   - `hoard-core`'s lib tests filtered to `events::`;
   - `hoard-server`'s `events` test file.
-- [ ] No fixed wait is added anywhere this slice touches (decision 0056).
-- [ ] `docs/design/core.md`'s sharing paragraph says that a read of the switch begun
+- [x] No fixed wait is added anywhere this slice touches (decision 0056).
+- [x] `docs/design/core.md`'s sharing paragraph says that a read of the switch begun
   before or during a change of the switch does not undo it.
 - [ ] CI's full check passes on the track's head.
 
@@ -190,9 +190,25 @@ Owner, 2026-12-10, through the question tool:
 
 Approved by the owner, 2026-12-10.
 
-Not started. Plan written 2026-12-10 by the orchestrator. Causes found by reading the
-code; not yet reproduced.
+Built, 2026-12-10, by the implementer: steps 0 to 5 done; CI's full check is the
+orchestrator's.
+
+**Before the fix** (step 0, `taskset -c 0,1`, 50 runs, stop at the first failure):
+- `hoard-core` `sharing`: failed on run 1, `a_use_of_the_code_being_replaced_is_still_named`
+  with "no state with a ready code" (#90/#97's symptom).
+- `hoard-core` lib `events::`: failed on run 18,
+  `the_stream_resumes_after_the_body_ends_and_after_it_is_lost`, "an update arrives:
+  Elapsed" (#125).
+- `hoard-server` `events`: 50/50 passed (#160 not reproduced here).
+
+**Red test:** `a_read_of_the_switch_from_before_a_change_does_not_undo_it` failed 3 runs
+out of 3 before the fix ("no state with a ready code"), and passes after it.
+
+**After the fix** (step 4, same loops):
+- `hoard-core` `sharing`: 50/50 passed.
+- `hoard-core` lib `events::`: 50/50 passed.
+- `hoard-server` `events`: 50/50 passed.
 
 ## Next step
 
-Step 0: build the three test binaries and run the before-loops.
+Orchestrator: push, read CI's full check on the head, review and close the slice.

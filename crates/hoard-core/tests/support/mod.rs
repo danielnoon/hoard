@@ -289,15 +289,23 @@ impl HttpClient for Counting {
         timeouts: hoard_core::http::StreamTimeouts,
     ) -> Result<hoard_core::http::OpenResponse, hoard_core::http::HttpError> {
         let opened = self.inner.open(request, timeouts).await?;
-        self.open.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        Ok(hoard_core::http::OpenResponse {
-            head: opened.head,
-            body: Arc::new(CountedBody {
-                body: opened.body,
-                open: self.open.clone(),
-                released: std::sync::atomic::AtomicBool::new(false),
-            }),
-        })
+        Ok(counted(opened, &self.open))
+    }
+}
+
+/// `opened`, counted in `open` until its body is released.
+pub fn counted(
+    opened: hoard_core::http::OpenResponse,
+    open: &Arc<std::sync::atomic::AtomicUsize>,
+) -> hoard_core::http::OpenResponse {
+    open.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    hoard_core::http::OpenResponse {
+        head: opened.head,
+        body: Arc::new(CountedBody {
+            body: opened.body,
+            open: open.clone(),
+            released: std::sync::atomic::AtomicBool::new(false),
+        }),
     }
 }
 

@@ -129,8 +129,13 @@ All code is in `crates/hoard-core/src/upload_queue/`; the tests in its `mod test
 
 ## State
 
-Approved by the owner, 2026-12-11.
+Approved by the owner, 2026-12-11. Implemented, 2026-12-11: steps 1 to 7 are built and
+committed. The waiter is `crates/hoard-core/src/upload_queue/wait.rs`; the tests are the
+six new ones at the end of `crates/hoard-core/tests/upload_queue.rs` (the tap answers
+item reads as processing while `hold_ready` is set) and the rewritten
+`every_commit_outcome_is_a_row_state_once_its_item_is_ready`. The two upload_queue test
+targets, clippy for hoard-core and fmt pass locally; CI has not run.
 
 ## Next step
 
-Implement from step 1 of the plan.
+The orchestrator: push, read CI on the head, review.

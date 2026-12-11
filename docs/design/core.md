@@ -511,19 +511,27 @@ before any request) and `HoardCore`:
   `Processing` until that item is ready, and the batch waits for it; `hidden` is
   `AlreadyHeld { None }` at once; an outcome this build does not know is `Added` with
   its item, else `AlreadyHeld { None }`. **Waiting for ready** ([decision
-  0057](../decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)): while any
-  row waits for an item, the queue holds a `Subscription` to the shared stream of that
-  row's library, which stays open while any of its rows waits, the library active or
-  not. It reads the item (`GET /api/items/{id}`) once just after the commit, so a notice
-  published before the subscription is not missed; when an `items_changed` names it; at
-  a `reset` and when the stream connects; and, while the stream is not connected, at
-  each of the stream's own attempts to reconnect. It keeps no timer of its own. A
+  0057](../decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)): the worker
+  hands the committed row to the waiter of its library (`upload_queue::wait`) and goes
+  on to the next row. There is one waiter per library with rows waiting, a task that
+  holds a `Subscription` to that library's shared stream (`Shared::streams`, by the
+  library and device the row was added under), the library active or not; it starts
+  with the first such row, opening the subscription before any read, and ends, letting
+  go of it, when none of its rows waits. It reads the item (`GET /api/items/{id}`, with
+  the row's client) once just after the commit, so a notice published before the
+  subscription is not missed; when an `items_changed` names it; at a `reset` and when
+  the stream connects; and, while the stream is not connected, at each `Retrying`, the
+  stream's own failed attempts to reconnect. Reads at one moment run one after another.
+  It keeps no timer of its own. A
   record with `processing: false` settles the row as the commit's outcome says. A 404
   (the item purged while processing, after a `PATCH` put it in the Trash) makes it
   `Added { item: None }`: it was added, and there is nothing to show, so the app offers
   no Show for it. A read that fails is
   tried again at the next of those moments. An `existing` after a lost commit (shown as
-  `Added`) waits the same way. `UploadFailure` is `Unreadable`, `NoAnswer` (the send gave up,
+  `Added`) waits the same way. A stream that ends (`Connection::Ended`, the server
+  refusing it with a 4xx such as a revoked device's 401) fails each row waiting on it
+  as `Failed { DeviceRevoked, can_retry: false }` (owner's choice, 2026-12-11, with
+  `upload-waits-ready`). `UploadFailure` is `Unreadable`, `NoAnswer` (the send gave up,
   or a commit's answer was lost), `Interrupted` (the library no longer has the upload),
   `TooLarge` (413), `NotAllowed` (403), `DeviceRevoked` (401), `Refused { status, detail
   }` (another refusal) and `Failed { detail }`; `NoAnswer`, `Interrupted`, `Failed` and
@@ -919,7 +927,8 @@ The grids of one library share one `EventStream` (`events::shared::Streams`, kep
 library id and device id with the libraries' shared state and holding each stream
 weakly), started by the first grid that subscribes and dropped after the last, each grid
 holding a `Subscription` for its whole life, so a grid in the back stack still learns that it may have changed (owner's
-choice, 2026-12-10, with `vm-library`). The shell and sharing still hold a stream each
+choice, 2026-12-10, with `vm-library`). The viewer, and the upload list while any of its
+rows waits for an item, subscribe to the same streams. The shell and sharing still hold a stream each
 (issue #98).
 
 What Kotlin receives is a view-model's state, through a listener. `vm-libraries`

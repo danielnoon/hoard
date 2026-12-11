@@ -4,9 +4,11 @@
 //!
 //! One model for the core's life. `add` hands what the user gave to a task that reads
 //! folders and appends rows in the order of the calls; a second task, the worker, takes
-//! the first waiting row, sends it with the core's [`Uploader`] and commits it. Each row
-//! keeps the client of the library it was added to. Nothing is kept on disk.
+//! the first waiting row, sends it with the core's [`Uploader`] and commits it, then hands
+//! it to the waiter of its library (`wait`) until its item is ready. Each row keeps the
+//! client of the library it was added to. Nothing is kept on disk.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::pin;
@@ -15,10 +17,13 @@ use std::task::Poll;
 use std::time::Duration;
 use std::time::Instant;
 
-use hoard_api::{CollectionId, CollectionKind, CollectionSummary, CollectionsQuery, CommitRequest};
+use hoard_api::{
+    CollectionId, CollectionKind, CollectionSummary, CollectionsQuery, CommitRequest, ItemId,
+};
 use tokio::sync::{Notify, mpsc, oneshot};
 
 use crate::api::{ApiClient, ClientError};
+use crate::events::shared::Key;
 use crate::libraries::Shared;
 use crate::listener::{ListenerError, Listeners};
 use crate::runtime::{Core, Task, TaskFailed};
@@ -28,6 +33,7 @@ use crate::uploads::{
 
 mod estimate;
 mod records;
+mod wait;
 mod walk;
 
 use estimate::{Carried, Estimator};
@@ -36,9 +42,10 @@ pub use records::{
     TagToAdd, UploadFailure, UploadListState, UploadRow, UploadRowState,
 };
 use records::{
-    commit_may_have_arrived, failure_of_commit, failure_of_upload, state_of_commit,
+    Settle, commit_may_have_arrived, failure_of_commit, failure_of_upload, state_of_commit,
     upload_not_found,
 };
+use wait::{Waiter, Waiting};
 
 /// The most collections one request asks for.
 const PAGE: u32 = 500;
@@ -94,6 +101,12 @@ struct Row {
     source: Source,
     options: Arc<AddOptions>,
     client: ApiClient,
+    /// The library it was added to, and the device: the key of the stream its wait
+    /// follows.
+    library: Key,
+    /// The item its commit named, while it waits for it to be ready, and the state it
+    /// then settles in.
+    waiting_for: Option<(ItemId, UploadRowState)>,
     /// The upload made for it on the server, until it is committed or gone.
     upload: Option<UploadId>,
     /// A commit of it may have reached the server, though its answer did not.
@@ -226,6 +239,7 @@ impl Data {
             return false;
         };
         row.state = state.clone();
+        row.waiting_for = None;
         let size = row.size;
         if !matches!(state, UploadRowState::Failed { .. }) {
             row.upload = None;
@@ -239,6 +253,11 @@ impl Data {
     fn view(&self) -> UploadListState {
         let busy = self.busy();
         let sent = self.sent();
+        let finishing = self.batch.bytes > 0
+            && sent == self.batch.bytes
+            && self.rows.iter().any(|row| {
+                row.batch == self.batch_no && matches!(row.state, UploadRowState::Processing)
+            });
         UploadListState {
             rows: self
                 .rows
@@ -256,6 +275,7 @@ impl Data {
                 failed: self.batch.failed,
                 bytes: self.batch.bytes,
                 sent,
+                finishing,
                 seconds_left: self.left(),
             },
             busy,
@@ -290,11 +310,13 @@ struct NewRow {
 enum Request {
     Paths {
         client: ApiClient,
+        library: Key,
         paths: Vec<String>,
         options: Arc<AddOptions>,
     },
     Image {
         client: ApiClient,
+        library: Key,
         name: String,
         png: Vec<u8>,
         options: Arc<AddOptions>,
@@ -323,6 +345,8 @@ struct Inner {
     wake: Notify,
     /// Wakes the worker.
     work: Notify,
+    /// The waiter of each library with rows waiting for their items.
+    waiters: Mutex<HashMap<Key, Waiter>>,
 }
 
 impl Inner {
@@ -354,7 +378,13 @@ impl Inner {
     }
 
     /// Appends rows for what `request` gave, in one change.
-    fn append(&self, client: &ApiClient, options: &Arc<AddOptions>, new: Vec<NewRow>) {
+    fn append(
+        &self,
+        client: &ApiClient,
+        library: &Key,
+        options: &Arc<AddOptions>,
+        new: Vec<NewRow>,
+    ) {
         self.change(|data| {
             data.pending_adds = data.pending_adds.saturating_sub(1);
             data.begin();
@@ -384,6 +414,8 @@ impl Inner {
                     source: new.source.unwrap_or(Source::Path(PathBuf::new())),
                     options: options.clone(),
                     client: client.clone(),
+                    library: library.clone(),
+                    waiting_for: None,
                     upload: None,
                     commit_lost: false,
                     reuploaded: false,
@@ -488,6 +520,29 @@ impl Inner {
 
     fn start_processing(&self, id: u64) -> bool {
         self.on_row(id, |row| row.state = UploadRowState::Processing)
+    }
+
+    /// A committed row waits for `item` to be ready, then settles in `then`. It stays
+    /// `Processing`, and the worker goes on to the next row.
+    fn wait_until_ready(self: &Arc<Self>, id: u64, item: ItemId, then: UploadRowState) {
+        let mut key = None;
+        self.on_row(id, |row| {
+            row.waiting_for = Some((item, then));
+            row.upload = None;
+            row.commit_lost = false;
+            row.reuploaded = false;
+            key = Some((row.library.clone(), row.client.clone()));
+        });
+        if let Some((library, client)) = key {
+            self.wait_for(
+                library,
+                Waiting {
+                    row: id,
+                    item,
+                    client,
+                },
+            );
+        }
     }
 
     fn finish(&self, id: u64, state: UploadRowState) {
@@ -688,7 +743,10 @@ async fn process(inner: &Arc<Inner>, job: Job) {
         match job.client.commit(request).await {
             Ok(committed) => {
                 let own = after_lost_commit && reuploaded;
-                return inner.finish(id, state_of_commit(&committed, own));
+                return match state_of_commit(&committed, own) {
+                    Settle::Now(state) => inner.finish(id, state),
+                    Settle::WhenReady { item, then } => inner.wait_until_ready(id, item, then),
+                };
             }
             Err(error) if upload_not_found(&error) => {
                 if after_lost_commit && !restarted {
@@ -719,6 +777,7 @@ async fn adding(inner: Arc<Inner>, mut requests: mpsc::UnboundedReceiver<Request
         match request {
             Request::Paths {
                 client,
+                library,
                 paths,
                 options,
             } => {
@@ -734,10 +793,11 @@ async fn adding(inner: Arc<Inner>, mut requests: mpsc::UnboundedReceiver<Request
                         source: found.path.map(Source::Path),
                     })
                     .collect();
-                inner.append(&client, &options, rows);
+                inner.append(&client, &library, &options, rows);
             }
             Request::Image {
                 client,
+                library,
                 name,
                 png,
                 options,
@@ -748,7 +808,7 @@ async fn adding(inner: Arc<Inner>, mut requests: mpsc::UnboundedReceiver<Request
                     size: png.len() as u64,
                     source: Some(Source::Image(Arc::new(png))),
                 };
-                inner.append(&client, &options, vec![row]);
+                inner.append(&client, &library, &options, vec![row]);
             }
         }
     }
@@ -792,6 +852,7 @@ impl UploadQueue {
             listeners: Listeners::default(),
             wake: Notify::new(),
             work: Notify::new(),
+            waiters: Mutex::default(),
         });
         let (requests, receiver) = mpsc::unbounded_channel();
         Arc::new(UploadQueue {
@@ -823,12 +884,18 @@ impl UploadQueue {
         });
     }
 
-    fn client(&self) -> Result<ApiClient, AddError> {
-        self.inner
-            .shared
-            .active()
-            .and_then(|active| active.client)
-            .ok_or(AddError::NoLibrary)
+    /// The active library's client, and its key.
+    fn client(&self) -> Result<(ApiClient, Key), AddError> {
+        let active = self.inner.shared.active().ok_or(AddError::NoLibrary)?;
+        let client = active.client.ok_or(AddError::NoLibrary)?;
+        Ok((client, (active.id, active.device_id)))
+    }
+}
+
+impl Drop for UploadQueue {
+    fn drop(&mut self) {
+        // The waiters hold the model: stop them with it.
+        self.inner.waiters.lock().expect("waiters lock").clear();
     }
 }
 
@@ -854,10 +921,11 @@ impl UploadQueue {
     /// blocking thread before their rows appear, the files of each by name, those whose
     /// names start with a dot left out. Files go to the library active now.
     pub fn add(&self, paths: Vec<String>, options: AddOptions) -> Result<(), AddError> {
-        let client = self.client()?;
+        let (client, library) = self.client()?;
         self.pend();
         let _ = self.requests.send(Request::Paths {
             client,
+            library,
             paths,
             options: Arc::new(options),
         });
@@ -871,10 +939,11 @@ impl UploadQueue {
         png: Vec<u8>,
         options: AddOptions,
     ) -> Result<(), AddError> {
-        let client = self.client()?;
+        let (client, library) = self.client()?;
         self.pend();
         let _ = self.requests.send(Request::Image {
             client,
+            library,
             name,
             png,
             options: Arc::new(options),

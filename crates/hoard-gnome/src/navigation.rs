@@ -3,7 +3,7 @@
 //! (docs/design/gnome.md, Navigation; docs/design/gnome-screens.md, The row above the
 //! grid).
 
-use hoard_core::grid::{ChildKind, GridChild, PathStep};
+use hoard_core::grid::{ChildKind, GridChild, GridFailure, GridStatus, PathStep};
 use hoard_core::shell::Place;
 
 use crate::strings;
@@ -27,6 +27,90 @@ pub struct Location {
     pub path: Vec<PathStep>,
     /// `None` only for a collection restored at start, whose path is unread.
     pub top: Option<Top>,
+}
+
+impl Location {
+    /// The Location of `place` with what is known of it: `name` and `path` as given,
+    /// the top from them.
+    pub fn new(place: Place, name: Option<String>, path: Vec<PathStep>) -> Location {
+        let top = top_of(place, name.is_some(), &path);
+        Location {
+            place,
+            name,
+            path,
+            top,
+        }
+    }
+
+    /// Whether the place's own name, and with it its path, is still unread: a collection
+    /// or tag restored at start, or opened from one.
+    fn unread(&self) -> bool {
+        matches!(self.place, Place::Collection { .. } | Place::Tag { .. }) && self.name.is_none()
+    }
+}
+
+/// The location a folder tile `child` opens from `here`: under it, so with its path and
+/// its name appended to the path. While `here` is unread its path is not known, so the
+/// child's is not, nor its row if it is a collection.
+pub fn child_location(here: &Location, child: &GridChild) -> Location {
+    let place = child_place(child);
+    let name = Some(child.name.clone());
+    if here.unread() {
+        let top = match place {
+            Place::Tag { .. } => Some(Top::Tags),
+            _ => None,
+        };
+        return Location {
+            place,
+            name,
+            path: Vec::new(),
+            top,
+        };
+    }
+    let mut path = here.path.clone();
+    if let (Place::Collection { id } | Place::Tag { id }, Some(parent)) = (here.place, &here.name) {
+        path.push(PathStep {
+            id,
+            name: parent.clone(),
+        });
+    }
+    Location::new(place, name, path)
+}
+
+/// The location of the place that holds `here`; none at a top level, or while unread.
+pub fn up_location(here: &Location) -> Option<Location> {
+    let target = parent(here.place, here.name.is_some(), &here.path)?;
+    let (name, path) = match here.path.split_last() {
+        Some((last, rest)) => (Some(last.name.clone()), rest.to_vec()),
+        None => (None, Vec::new()),
+    };
+    Some(Location::new(target, name, path))
+}
+
+/// What a state does to a place restored from the last run, which waits to be found: it
+/// is `Replace`d by All when the place is gone or not for this person, and `Done` once
+/// the place is read, or fails in another way; a place not yet answered, or whose server
+/// could not be reached, `Wait`s.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Restored {
+    Wait,
+    Replace,
+    Done,
+}
+
+pub fn restored_by(status: &GridStatus) -> Restored {
+    match status {
+        GridStatus::Loading => Restored::Wait,
+        GridStatus::Failed {
+            reason: GridFailure::NoAnswer,
+            ..
+        } => Restored::Wait,
+        GridStatus::Failed {
+            reason: GridFailure::Gone | GridFailure::NotAllowed,
+            ..
+        } => Restored::Replace,
+        GridStatus::Ready | GridStatus::Empty { .. } | GridStatus::Failed { .. } => Restored::Done,
+    }
 }
 
 /// The sidebar's row of `place`; `read` is whether the place's info is read (a
@@ -258,6 +342,113 @@ pub fn follows_unprompted(location_top: Option<Top>, row: Top) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn child(id: i64, kind: ChildKind) -> GridChild {
+        GridChild {
+            id,
+            name: format!("child {id}"),
+            kind,
+            item_count: None,
+        }
+    }
+
+    #[test]
+    fn a_child_opens_under_the_place_shown() {
+        let here = Location::new(
+            Place::Collection { id: 3 },
+            Some("Hands".into()),
+            vec![step(1, "Reference"), step(2, "Anatomy")],
+        );
+        let opened = child_location(&here, &child(4, ChildKind::Regular));
+        assert_eq!(opened.place, Place::Collection { id: 4 });
+        assert_eq!(opened.name.as_deref(), Some("child 4"));
+        assert_eq!(
+            opened.path,
+            vec![step(1, "Reference"), step(2, "Anatomy"), step(3, "Hands")]
+        );
+        assert_eq!(opened.top, Some(Top::Collection(1)));
+        // From a top-level tag, and from Tags.
+        let tags = Location::new(Place::Tags, None, Vec::new());
+        let opened = child_location(&tags, &child(7, ChildKind::Tag));
+        assert_eq!(opened.path, Vec::new());
+        assert_eq!(opened.top, Some(Top::Tags));
+        // A collection that is a top level opens a child whose top is itself.
+        let top = Location::new(
+            Place::Collection { id: 1 },
+            Some("Reference".into()),
+            vec![],
+        );
+        let opened = child_location(&top, &child(2, ChildKind::Smart));
+        assert_eq!(opened.path, vec![step(1, "Reference")]);
+        assert_eq!(opened.top, Some(Top::Collection(1)));
+    }
+
+    #[test]
+    fn a_child_of_a_place_not_yet_read_has_no_row_until_it_is() {
+        // Restored at start: the place, but not its name or path.
+        let here = Location::new(Place::Collection { id: 3 }, None, Vec::new());
+        assert_eq!(here.top, None);
+        let opened = child_location(&here, &child(4, ChildKind::Regular));
+        assert_eq!(opened.path, Vec::new());
+        assert_eq!(opened.top, None, "not itself: it is not a top");
+        let opened = child_location(&here, &child(9, ChildKind::Tag));
+        assert_eq!(opened.top, Some(Top::Tags));
+    }
+
+    #[test]
+    fn up_is_the_location_of_the_parent() {
+        let here = Location::new(
+            Place::Collection { id: 3 },
+            Some("Hands".into()),
+            vec![step(1, "Reference"), step(2, "Anatomy")],
+        );
+        let up = up_location(&here).expect("a parent");
+        assert_eq!(up.place, Place::Collection { id: 2 });
+        assert_eq!(up.name.as_deref(), Some("Anatomy"));
+        assert_eq!(up.path, vec![step(1, "Reference")]);
+        assert_eq!(up.top, Some(Top::Collection(1)));
+        // A top-level tag goes to Tags, which has no name.
+        let tag = Location::new(Place::Tag { id: 5 }, Some("figure".into()), vec![]);
+        let up = up_location(&tag).expect("Tags");
+        assert_eq!((up.place, up.name), (Place::Tags, None));
+        // None at a top level, or unread.
+        let top = Location::new(
+            Place::Collection { id: 1 },
+            Some("Reference".into()),
+            vec![],
+        );
+        assert_eq!(up_location(&top), None);
+        assert_eq!(up_location(&Location::new(Place::All, None, vec![])), None);
+        let unread = Location::new(Place::Collection { id: 3 }, None, vec![]);
+        assert_eq!(up_location(&unread), None);
+    }
+
+    #[test]
+    fn a_restored_place_waits_until_it_is_found_or_gone() {
+        let failed = |reason| GridStatus::Failed {
+            reason,
+            can_retry: false,
+        };
+        assert_eq!(restored_by(&GridStatus::Loading), Restored::Wait);
+        // Not reached yet: a later answer may still say it is gone.
+        assert_eq!(restored_by(&failed(GridFailure::NoAnswer)), Restored::Wait);
+        assert_eq!(restored_by(&failed(GridFailure::Gone)), Restored::Replace);
+        assert_eq!(
+            restored_by(&failed(GridFailure::NotAllowed)),
+            Restored::Replace
+        );
+        assert_eq!(restored_by(&GridStatus::Ready), Restored::Done);
+        assert_eq!(
+            restored_by(&GridStatus::Empty {
+                kind: hoard_core::grid::EmptyKind::Place
+            }),
+            Restored::Done
+        );
+        assert_eq!(
+            restored_by(&failed(GridFailure::SavedQueryWrong)),
+            Restored::Done
+        );
+    }
 
     fn step(id: i64, name: &str) -> PathStep {
         PathStep {

@@ -992,6 +992,13 @@ impl GridPage {
             return;
         }
         self.scroll_to.set(None);
+        // A restore that ends at the top (the grid fits, or the kept place was the top)
+        // with the pill shown, which the places changing meanwhile put up: scrolling
+        // there changes no value, so it is the place's reading again that is owed here.
+        if adjustment.value() <= 0.0 && self.changes.borrow_mut().reached_top() {
+            self.pill.set_visible(false);
+            self.reload();
+        }
         if let Some(core) = self.focus_to.take() {
             let (view, list) = (self.view.clone(), spaced.to_list(core));
             glib::idle_add_local_once(move || {
@@ -1292,6 +1299,22 @@ mod tests {
         assert!(!changes.reached_top());
         assert_eq!(changes.take(false, true), Change::Clear);
         assert_eq!(changes.take(true, false), Change::Pill);
+    }
+
+    #[test]
+    fn a_restore_that_ends_at_the_top_reloads_a_pill_put_up_meanwhile() {
+        let mut changes = Changes::default();
+        // The kept position is still to scroll to, so the place says so with the pill.
+        assert_eq!(changes.take(true, false), Change::Pill);
+        assert_eq!(changes.take(true, false), Change::Pill);
+        // The restore ends at the top: reload once, the pill going with the reload's
+        // state, and nothing reloads twice.
+        assert!(changes.reached_top());
+        assert!(!changes.reached_top());
+        assert_eq!(changes.take(true, false), Change::Nothing);
+        assert_eq!(changes.take(false, true), Change::Clear);
+        // A restore that ends at the top with no pill reloads nothing.
+        assert!(!changes.reached_top());
     }
 
     #[test]

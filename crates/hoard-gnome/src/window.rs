@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use adw::prelude::*;
 use gtk::{gio, glib};
-use hoard_core::grid::{GridChild, GridFailure, GridModel, GridState, GridStatus, PathStep};
+use hoard_core::grid::{GridChild, GridModel, GridState};
 use hoard_core::libraries::HoardCore;
 use hoard_core::query::TextUnits;
 use hoard_core::shell::{self, ShellState};
@@ -17,7 +17,8 @@ use crate::grid::frames;
 use crate::grid::thumbnails::Thumbnails;
 use crate::grid::view::{GridPage, Kept, PageEvents, utc_offset_minutes};
 use crate::navigation::{
-    History, Location, child_place, follows_unprompted, parent, path_parts, top_of,
+    History, Location, Restored, child_location, follows_unprompted, parent, path_parts,
+    restored_by, top_of, up_location,
 };
 use crate::settings::WindowSize;
 use crate::sidebar::{self, Place, Sidebar};
@@ -146,17 +147,6 @@ impl Content {
         }
     }
 
-    /// The Location of `place` as a folder tile, the path bar, up or a visit gives it.
-    fn location_of(place: shell::Place, name: Option<String>, path: Vec<PathStep>) -> Location {
-        let top = top_of(place, name.is_some(), &path);
-        Location {
-            place,
-            name,
-            path,
-            top,
-        }
-    }
-
     /// The window title of a place: its name, once it has one.
     fn title_of(location: &Location) -> String {
         match location.place {
@@ -248,39 +238,19 @@ impl Content {
     }
 
     /// Goes to a new place, leaving the one shown to come back to.
-    fn go_to(self: &Rc<Self>, place: shell::Place, name: Option<String>, path: Vec<PathStep>) {
+    fn go_to(self: &Rc<Self>, location: Location) {
         self.restored.set(false);
         if let Some(visit) = self.leaving() {
             self.history.borrow_mut().visit(visit);
         }
-        let location = Self::location_of(place, name, path);
         self.follow(&location);
         self.show(location, None, None, true);
     }
 
     /// Opens a folder tile: the child's place, under the one shown.
     fn open_child(self: &Rc<Self>, child: &GridChild) {
-        let (mut path, here) = {
-            let location = self.location.borrow();
-            (location.path.clone(), location.clone())
-        };
-        // The path of the child is the ancestors of the place shown and the place itself.
-        if let Some(name) = &here.name
-            && matches!(
-                here.place,
-                shell::Place::Collection { .. } | shell::Place::Tag { .. }
-            )
-        {
-            let id = match here.place {
-                shell::Place::Collection { id } | shell::Place::Tag { id } => id,
-                _ => unreachable!("a collection or a tag"),
-            };
-            path.push(PathStep {
-                id,
-                name: name.clone(),
-            });
-        }
-        self.go_to(child_place(child), Some(child.name.clone()), path);
+        let location = child_location(&self.location.borrow(), child);
+        self.go_to(location);
     }
 
     /// Goes to the part of the path bar at `index`.
@@ -294,20 +264,15 @@ impl Content {
             return;
         }
         let name = (part.place != shell::Place::Tags).then_some(part.name);
-        self.go_to(part.place, name, part.path);
+        self.go_to(Location::new(part.place, name, part.path));
     }
 
     /// Goes to the parent place (Alt+Up).
     fn up(self: &Rc<Self>) {
-        let location = self.location.borrow().clone();
-        let Some(target) = parent(location.place, location.name.is_some(), &location.path) else {
-            return;
-        };
-        let (name, path) = match location.path.split_last() {
-            Some((last, rest)) => (Some(last.name.clone()), rest.to_vec()),
-            None => (None, Vec::new()),
-        };
-        self.go_to(target, name, path);
+        let target = up_location(&self.location.borrow());
+        if let Some(target) = target {
+            self.go_to(target);
+        }
     }
 
     /// Goes back to the place before (Alt+Left, the mouse's back button).
@@ -349,7 +314,7 @@ impl Content {
             return;
         }
         let location = Self::row_location(place);
-        self.go_to(target, location.name, Vec::new());
+        self.go_to(Location::new(target, location.name, Vec::new()));
     }
 
     /// The sidebar's chosen row changed under the person (a collection renamed or gone):
@@ -369,20 +334,17 @@ impl Content {
             return;
         }
         if self.restored.get() {
-            match &state.status {
+            match restored_by(&state.status) {
                 // The place kept from the last run is gone, or not for this person.
-                GridStatus::Failed {
-                    reason: GridFailure::Gone | GridFailure::NotAllowed,
-                    ..
-                } => {
+                Restored::Replace => {
                     self.restored.set(false);
                     let all = Self::row_location(&Place::All);
                     self.follow(&all);
                     self.show(all, None, None, true);
                     return;
                 }
-                GridStatus::Loading => {}
-                _ => self.restored.set(false),
+                Restored::Wait => {}
+                Restored::Done => self.restored.set(false),
             }
         }
         let location = {
@@ -763,7 +725,7 @@ impl Window {
         if let Some(last) = core.shell().last_shown() {
             let (place, row) = sidebar::restore(last.place);
             if self.sidebar.restore(row) {
-                let location = Content::location_of(place, None, Vec::new());
+                let location = Location::new(place, None, Vec::new());
                 self.content.restored.set(true);
                 let kept = Kept {
                     first_shown: last.position,

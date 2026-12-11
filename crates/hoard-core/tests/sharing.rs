@@ -722,6 +722,9 @@ async fn a_use_of_the_code_being_replaced_is_still_named() {
     made.release();
     desktop.sharing.set_sharing(true).await.unwrap();
     made.reached(2).await;
+    // The use must come after the event stream is subscribed, or its event is never seen:
+    // the server subscribes before it answers the head, and an open is counted after it.
+    desktop.open_streams(1).await;
     // The server still holds the first code, and takes a use of it while its replacement
     // is being made.
     let (phone, _dir) = another_device(&harness).await;

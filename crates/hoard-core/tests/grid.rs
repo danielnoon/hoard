@@ -808,10 +808,15 @@ async fn two_grids_of_a_library_share_one_event_stream_closed_with_the_last() {
     ready(&two).await;
     wait_for_stream(&desktop).await;
     assert_eq!(desktop.open.load(Ordering::SeqCst), 1);
-    // Sentinel: a marker between the two drops. Letting the stream go is asynchronous and
-    // the same for either drop, so a release the first drop caused comes before the
-    // marker; the one the last drop causes, after it.
+    // The stream's share of `one` is dropped later, on the core's runtime, so a marker
+    // would not order after it. Sentinel: an item announced on the stream after the drop,
+    // and the other grid noticing it (`may_have_changed`). It arrives over the stream, so the stream is still
+    // open, and the log holds the one open and no release. Then a marker, so that the
+    // release the last drop causes is told to come after it.
     drop(one);
+    harness.add_item_announced().await;
+    until(&two, "the change noticed", |s| s.may_have_changed).await;
+    assert_eq!(*desktop.events.lock().unwrap(), ["open"]);
     desktop.events.lock().unwrap().push("marker".into());
     drop(two);
     let deadline = tokio::time::Instant::now() + SOON;
@@ -843,10 +848,12 @@ async fn a_grid_dropped_with_a_read_out_starts_no_read_when_it_answers() {
     drop(grid);
     fields.open();
     fields.passed(1).await;
-    // Sentinel: a request of the test's own through the same client. `run` checks
-    // `stopped`, which the drop has set, after the answer and before it starts anything,
-    // with no await between (`grid/mod.rs`), so nothing of the grid's can follow the
-    // held answer; the sentinel's round trip comes after any that would.
+    // What is guaranteed: the drop set `stopped` before the answer was let go, and `run`
+    // checks it after the answer and before starting anything, with no await between
+    // (`grid/mod.rs`), so no request can follow the held answer. What is not: the request
+    // below is the test's own, not the grid's task, so it is not ordered after a request
+    // that task might still send; it is a look through the same client that makes a stray
+    // request likely to show, not a proof.
     ApiClient::local(desktop.gate.clone())
         .fields()
         .await
@@ -1456,9 +1463,11 @@ async fn a_search_over_a_place_already_read_costs_one_request_and_is_empty_at_on
     })
     .await;
     assert_eq!(state.item_count, Some(0));
-    // Sentinel: a request of the test's own, sent after the state with no matches. Any
-    // other the search caused is sent before that state is told or with it, so it is in
-    // the log before the sentinel.
+    // Not a proof, a look: the request below is the test's own, so it is not ordered after
+    // a request the grid's task might send once the state is told (`pump` spawns the
+    // reads after the change that announces it). What the search is known to send is
+    // before that state; a further read would be seen here only if it was quicker than
+    // this round trip.
     ApiClient::local(desktop.gate.clone())
         .fields()
         .await

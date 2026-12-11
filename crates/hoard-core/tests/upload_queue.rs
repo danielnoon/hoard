@@ -649,29 +649,40 @@ async fn adds_made_while_busy_are_one_batch_and_one_after_it_is_another() {
     harness.stop().await;
 }
 
-/// Rules out a batch beyond the first `n`, which `until_batches` has seen told.
+/// Rules out a batch beyond the first `n`, which `until_batches` has seen told. Leaves
+/// the queue holding one file whose upload is held, so a test calls it last.
 ///
-/// Sentinel: `forget_finished`, and the state with no rows. A batch is queued in the
-/// change that finishes its last row, and `announce` (`upload_queue/mod.rs`) tells each
-/// wake's state and then the batches queued by then, one wake after another. Any further
-/// batch is queued by a change before the forgetting, since nothing else ends one, so it
-/// is told before that state, or in the same wake straight after it (where this could
-/// miss it; the batch the test sees told is queued by the same change as any duplicate of
-/// it, so both are told in the wake before).
+/// Sentinel: a change made after everything that could end a batch, and its state. A
+/// batch is queued by the change that finishes its last row, and `announce`
+/// (`upload_queue/mod.rs`) tells a wake's state and then the batches queued by the time
+/// it took its snapshot, one wake after another. So `forget_finished` and the state with
+/// no rows come first, to be sure the wake that told the `n`th batch is over (any further
+/// batch queued before it was taken in that wake or an earlier one, and told in it). Then
+/// a file is added with its upload held, which makes a state with one row in a later
+/// wake: nothing queued before it is told after it.
 async fn no_more_batches(desk: &Desktop, recorder: &Recorder, n: usize) {
+    let create = desk.hold_creates();
     desk.queue.forget_finished();
+    recorder_has(recorder, "no rows", |s| s.rows.is_empty()).await;
+    desk.queue
+        .add(
+            vec![desk.file("sentinel.bin", 99, 10)],
+            AddOptions::default(),
+        )
+        .unwrap();
+    recorder_has(recorder, "the sentinel's row", |s| s.rows.len() == 1).await;
+    assert_eq!(recorder.batches.lock().unwrap().len(), n);
+    // Held until the queue goes with the test.
+    drop(create);
+}
+
+/// Waits until the last state the listener was told satisfies `ok`.
+async fn recorder_has(recorder: &Recorder, what: &str, ok: impl Fn(&UploadListState) -> bool) {
     let until = tokio::time::Instant::now() + SOON;
-    while !recorder
-        .states
-        .lock()
-        .unwrap()
-        .last()
-        .is_some_and(|s| s.rows.is_empty())
-    {
-        assert!(tokio::time::Instant::now() < until, "no state with no rows");
+    while !recorder.states.lock().unwrap().last().is_some_and(&ok) {
+        assert!(tokio::time::Instant::now() < until, "no state with {what}");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    assert_eq!(recorder.batches.lock().unwrap().len(), n);
 }
 
 #[tokio::test]
@@ -819,6 +830,7 @@ async fn a_batch_of_cancelled_rows_still_ends_once() {
         .await;
     desk.queue.cancel_all();
     until_batches(&recorder, 1).await;
+    no_more_batches(&desk, &recorder, 1).await;
     assert_eq!(
         *recorder.batches.lock().unwrap(),
         [BatchSummary {

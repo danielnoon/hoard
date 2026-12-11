@@ -46,7 +46,9 @@ impl RequestGate {
         self.counts.send_modify(|counts| counts.passed += 1);
     }
 
-    /// Waits until `n` requests in all have arrived, however many have gone on since.
+    /// Waits until `n` requests in all have arrived, however many have gone on since. Not
+    /// for a test on tokio's paused clock: the 10 s limit would elapse at once, since the
+    /// clock auto-advances while the test waits.
     pub async fn reached(&self, n: usize) {
         self.wait(n, |counts| counts.arrived).await;
     }
@@ -56,7 +58,8 @@ impl RequestGate {
         self.wait(n, |counts| counts.passed).await;
     }
 
-    /// Lets one request through: the one held, or the next to arrive.
+    /// Lets one request through: one of those held, not necessarily the earliest, or the
+    /// next to arrive.
     pub fn release(&self) {
         self.permits.add_permits(1);
     }

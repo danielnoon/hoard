@@ -750,7 +750,9 @@ and cancellation on 2026-12-08
   At::Answer)`, before the request goes or after its answer has come back) and, with
   `hold_opens`, the `open`s. Each rule returns a `RequestGate`: `reached(n)` waits for
   the `n`th request to arrive, `release()` lets one go, `open()` lets every one go,
-  `passed(n)` waits for `n` to have gone. A wait that does not end in 10 s panics. They
+  `passed(n)` waits for `n` to have gone; `release()` frees one of several held, not
+  necessarily the earliest. A wait that does not end in 10 s panics, on tokio's timer, so
+  the gate is not for `start_paused` tests. They
   are not exported through the bindings.
 - **`OkHttpHttpClient`**, in the Android app, is Android's. How it meets the contract,
   and what OkHttp needed beyond its settings, is in

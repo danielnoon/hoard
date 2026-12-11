@@ -550,10 +550,13 @@ async fn a_revoked_device_ends_with_its_reason() {
             reason: ConnectionEnd::DeviceRevoked
         }
     );
-    // The last unwatch leaves an end as it is. No sentinel orders after what the unwatch
-    // could set off, so none is waited for: it sets off nothing that writes the state.
-    // The follower (`shell/mod.rs`, `follow`) drops the session on the toggle, and its
-    // loop starts the state over only for another active library, which none is here.
+    // The last unwatch leaves an end as it is. This check has no sentinel: nothing
+    // observable orders after the follower's handling of the toggle (it drops the session
+    // and loops; a change of library would reset the state, which is not the case under
+    // test, and a toggle back makes it end again, which looks the same). So it holds by
+    // the code, not by waiting: `follow` (`shell/mod.rs`) starts the state over only for
+    // another active library, and none is here. A follower that reset on a toggle would
+    // go unseen here (an issue to file).
     desktop.shell.unwatch(id);
     assert_eq!(desktop.shell.state().connection, state.connection);
     harness.stop().await;
@@ -581,8 +584,9 @@ async fn a_library_with_no_token_kept_shows_an_end_however_often_it_is_watched()
     shell.unwatch(first);
     shell.unwatch(second);
     shell.watch(Arc::new(Recorder::default()));
-    // As above, no sentinel: with no token kept the follower runs no session, whatever
-    // the toggles, and starts the state over only for another active library.
+    // As above, no sentinel, and a follower that reset on a toggle would go unseen: with
+    // no token kept the follower runs no session, whatever the toggles, and starts the
+    // state over only for another active library.
     assert_eq!(shell.state().connection, ended);
     harness.stop().await;
 }
@@ -627,7 +631,9 @@ async fn the_last_listener_to_unwatch_closes_the_stream() {
     let first = desktop.shell.watch(one.clone());
     let second = desktop.shell.watch(two.clone());
     one.until("read", SOON, connected).await;
-    two.until("read", SOON, connected).await;
+    // `Connected` is told before the inbox is read.
+    two.until("read", SOON, |s| connected(s) && s.inbox_count.is_some())
+        .await;
     assert_eq!(desktop.open.load(Ordering::SeqCst), 1);
 
     let inbox = two.last().unwrap().inbox_count.unwrap();

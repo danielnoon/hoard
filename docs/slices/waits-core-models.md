@@ -195,42 +195,7 @@ accepted as the plan's "if needed" change to `Sharing`.
 
 ## Next step
 
-Review fixes, to the implementer (each one not reviewed again):
-
-1. `tests/shell.rs` ~633: `two.last().unwrap().inbox_count.unwrap()` can see `None`:
-   `session` tells `Connected` before `reload` reads the inbox. Wait with
-   `|s| connected(s) && s.inbox_count.is_some()`.
-2. `tests/sharing.rs` `a_use_of_the_code_being_replaced_is_still_named`: nothing waits
-   for the event stream before `phone.pair(link(0))`; if the stream connects after, the
-   `CodeUsed` is never seen (resync looks only at the shown code). Wait for
-   `desktop.open_streams(1)` (or equivalent) before pairing.
-3. `tests/grid.rs` ~811 `two_grids_…_share_one_event_stream_closed_with_the_last`: the
-   marker does not rule out a close caused by `drop(one)`, since the stream's share is
-   dropped later on the core's runtime. After `drop(one)`, `harness.add_item_announced()`
-   and wait for `two` to react; assert `events == ["open"]`; then the marker and
-   `drop(two)`.
-4. `tests/upload_queue.rs` `no_more_batches`: a duplicate pushed by the `forget_finished`
-   change is told after the empty-rows state in the same wake, so it can be missed. After
-   the empty state, make one more change in a later wake and wait for its state (e.g.
-   hold the upload creates, add a file, wait for the one-row state), then assert the
-   count, then let it go. Fix its doc comment. Use it also in
-   `a_batch_of_cancelled_rows_still_ends_once` (~809), which checks no second batch today.
-5. `tests/shell.rs` ~553 and ~584 (revoked end; no token kept): they have no sentinel, so
-   a follower that restarted the state on a toggle would go unseen. Find an action that
-   wakes the follower without changing its library (e.g. a change on the active-library
-   watch for the same library, or another toggle whose effect is observable) and wait
-   for its effect before asserting `Ended`. If the code offers no observable one, leave
-   the assert as is, say so in the test's comment, and say so in your report (it
-   becomes an issue).
-6. `tests/grid.rs` ~836 and ~1459: a request of the test's own is not ordered after a
-   request the grid's task might still send. Find an order that holds (e.g. a sentinel
-   that goes through the grid's own task), or reword the comments to say what is and is
-   not guaranteed.
-7. `gate.rs`: (a) `reached`/`passed`'s 10 s limit uses tokio's timer, which a paused
-   clock auto-advances: say in the doc comment and in `core.md` that the gate is not for
-   `start_paused` tests (or measure the limit with a clock that is not paused). (b) Say
-   in `release()`'s doc that with several held it lets one go, not necessarily the
-   earliest.
-
-Then run the changed test files, the 20-run pinned loop for each file changed in this
-round, clippy and fmt, and report.
+The seven review fixes are made (shell items 1 and 5, sharing item 2, grid items 3 and 6, upload_queue item 4,
+gate.rs and core.md item 7); the four changed test files pass 20 pinned runs each. Left for the orchestrator:
+CI, the roadmap, the issues, deleting this file, the pull request. Item 5 found no observable sentinel; the
+two shell "end stays" checks say so in their comments (to file as an issue).

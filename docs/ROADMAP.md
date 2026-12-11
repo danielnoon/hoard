@@ -301,7 +301,7 @@ settles what replaces them.
   is handed one already expired, and a gate holds its renewal; the upload queue's
   `set_add_delay` is gone. The sleeps that keep two
   items' ids apart stay for `waits-server`.
-- [ ] `waits-core-runtime` (large; after `waits-core-models`): the core's event-stream
+- [x] `waits-core-runtime` (large; after `waits-core-models`): the core's event-stream
   tests run on tokio's paused clock; the tests of `runtime.rs` and `http/mod.rs` wait
   for a signal from the task they watch; the HTTP conformance suite
   (`http/testing/cases.rs`) shows that no further request came with a sentinel request,

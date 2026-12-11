@@ -4,6 +4,6 @@
   "name": "ryu",
   "website": "https://github.com/dtolnay/ryu",
   "licenses": [
-    "rust:ryu"
+    "rust:752a00b2c6dd8fb6"
   ]
 }

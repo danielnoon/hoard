@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:http",
-  "artifactVersion": "1.6.0",
-  "name": "http",
-  "website": "https://github.com/hyperium/http",
-  "licenses": [
-    "rust:http"
-  ]
-}

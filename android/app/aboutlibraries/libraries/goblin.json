@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:goblin",
-  "artifactVersion": "0.8.2",
-  "name": "goblin",
-  "website": "https://github.com/m4b/goblin",
-  "licenses": [
-    "rust:goblin"
-  ]
-}

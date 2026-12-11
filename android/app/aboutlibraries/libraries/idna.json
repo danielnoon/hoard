@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:idna",
-  "artifactVersion": "1.1.0",
-  "name": "idna",
-  "website": "https://github.com/servo/rust-url/",
-  "licenses": [
-    "rust:idna"
-  ]
-}

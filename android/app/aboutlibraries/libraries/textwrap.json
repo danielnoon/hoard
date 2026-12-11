@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:textwrap",
-  "artifactVersion": "0.16.4",
-  "name": "textwrap",
-  "website": "https://github.com/mgeisler/textwrap",
-  "licenses": [
-    "rust:textwrap"
-  ]
-}

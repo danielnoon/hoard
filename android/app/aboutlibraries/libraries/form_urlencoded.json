@@ -4,6 +4,6 @@
   "name": "form_urlencoded",
   "website": "https://github.com/servo/rust-url",
   "licenses": [
-    "rust:form_urlencoded"
+    "rust:d45e31a905aeefd4"
   ]
 }

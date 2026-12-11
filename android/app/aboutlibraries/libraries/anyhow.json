@@ -4,6 +4,6 @@
   "name": "anyhow",
   "website": "https://github.com/dtolnay/anyhow",
   "licenses": [
-    "rust:anyhow"
+    "rust:a9043d6f5cffa14b"
   ]
 }

@@ -4,6 +4,6 @@
   "name": "errno",
   "website": "https://github.com/lambda-fairy/rust-errno",
   "licenses": [
-    "rust:errno"
+    "rust:724d1772afc1a9bf"
   ]
 }

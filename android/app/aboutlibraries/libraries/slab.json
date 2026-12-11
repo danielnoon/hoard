@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:slab",
-  "artifactVersion": "0.4.12",
-  "name": "slab",
-  "website": "https://github.com/tokio-rs/slab",
-  "licenses": [
-    "rust:slab"
-  ]
-}

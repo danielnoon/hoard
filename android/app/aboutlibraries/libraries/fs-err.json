@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:fs-err",
-  "artifactVersion": "3.3.2",
-  "name": "fs-err",
-  "website": "https://github.com/andrewhickman/fs-err",
-  "licenses": [
-    "rust:fs-err"
-  ]
-}

@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:futures-channel",
-  "artifactVersion": "0.3.34",
-  "name": "futures-channel",
-  "website": "https://github.com/rust-lang/futures-rs",
-  "licenses": [
-    "rust:futures-channel"
-  ]
-}

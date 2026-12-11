@@ -4,6 +4,6 @@
   "name": "cargo_metadata",
   "website": "https://github.com/oli-obk/cargo_metadata",
   "licenses": [
-    "rust:cargo_metadata"
+    "rust:50ffe274fa10d92b"
   ]
 }

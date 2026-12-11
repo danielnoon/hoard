@@ -4,6 +4,6 @@
   "name": "serde_core",
   "website": "https://github.com/serde-rs/serde",
   "licenses": [
-    "rust:serde_core"
+    "rust:a9043d6f5cffa14b"
   ]
 }

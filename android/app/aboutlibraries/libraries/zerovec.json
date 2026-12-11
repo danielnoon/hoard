@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:zerovec",
-  "artifactVersion": "0.11.9",
-  "name": "zerovec",
-  "website": "https://github.com/unicode-org/icu4x",
-  "licenses": [
-    "rust:zerovec"
-  ]
-}

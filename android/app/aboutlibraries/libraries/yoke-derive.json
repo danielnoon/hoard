@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:yoke-derive",
-  "artifactVersion": "0.8.4",
-  "name": "yoke-derive",
-  "website": "https://github.com/unicode-org/icu4x",
-  "licenses": [
-    "rust:yoke-derive"
-  ]
-}

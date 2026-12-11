@@ -4,6 +4,6 @@
   "name": "tempfile",
   "website": "https://github.com/Stebalien/tempfile",
   "licenses": [
-    "rust:tempfile"
+    "rust:a8f8840f15840359"
   ]
 }

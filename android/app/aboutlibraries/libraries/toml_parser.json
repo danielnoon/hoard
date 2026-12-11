@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:toml_parser",
-  "artifactVersion": "1.1.7+spec-1.1.0",
-  "name": "toml_parser",
-  "website": "https://github.com/toml-rs/toml",
-  "licenses": [
-    "rust:toml_parser"
-  ]
-}

@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:unicode-width",
-  "artifactVersion": "0.2.3",
-  "name": "unicode-width",
-  "website": "https://github.com/unicode-rs/unicode-width",
-  "licenses": [
-    "rust:unicode-width"
-  ]
-}

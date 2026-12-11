@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:quote",
-  "artifactVersion": "1.0.47",
-  "name": "quote",
-  "website": "https://github.com/dtolnay/quote",
-  "licenses": [
-    "rust:quote"
-  ]
-}

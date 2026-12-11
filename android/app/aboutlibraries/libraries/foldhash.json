@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:foldhash",
-  "artifactVersion": "0.2.0",
-  "name": "foldhash",
-  "website": "https://github.com/orlp/foldhash",
-  "licenses": [
-    "rust:foldhash"
-  ]
-}

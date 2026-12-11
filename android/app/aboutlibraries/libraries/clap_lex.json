@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:clap_lex",
-  "artifactVersion": "1.1.2",
-  "name": "clap_lex",
-  "website": "https://github.com/clap-rs/clap",
-  "licenses": [
-    "rust:clap_lex"
-  ]
-}

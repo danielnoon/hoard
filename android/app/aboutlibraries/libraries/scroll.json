@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:scroll",
-  "artifactVersion": "0.12.0",
-  "name": "scroll",
-  "website": "https://github.com/m4b/scroll",
-  "licenses": [
-    "rust:scroll"
-  ]
-}

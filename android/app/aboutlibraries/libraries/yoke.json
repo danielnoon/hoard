@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:yoke",
-  "artifactVersion": "0.8.4",
-  "name": "yoke",
-  "website": "https://github.com/unicode-org/icu4x",
-  "licenses": [
-    "rust:yoke"
-  ]
-}

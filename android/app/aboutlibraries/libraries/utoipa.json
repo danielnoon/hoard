@@ -4,6 +4,6 @@
   "name": "utoipa",
   "website": "https://github.com/juhaku/utoipa",
   "licenses": [
-    "rust:utoipa"
+    "rust:d65b7f70fecbae08"
   ]
 }

@@ -4,6 +4,6 @@
   "name": "cargo-platform",
   "website": "https://github.com/rust-lang/cargo",
   "licenses": [
-    "rust:cargo-platform"
+    "rust:f7594edd02ba85c9"
   ]
 }

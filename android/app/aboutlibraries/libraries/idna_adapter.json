@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:idna_adapter",
-  "artifactVersion": "1.2.2",
-  "name": "idna_adapter",
-  "website": "https://github.com/hsivonen/idna_adapter",
-  "licenses": [
-    "rust:idna_adapter"
-  ]
-}

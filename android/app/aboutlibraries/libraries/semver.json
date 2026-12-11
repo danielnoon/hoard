@@ -4,6 +4,6 @@
   "name": "semver",
   "website": "https://github.com/dtolnay/semver",
   "licenses": [
-    "rust:semver"
+    "rust:a9043d6f5cffa14b"
   ]
 }

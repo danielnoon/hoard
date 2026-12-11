@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:ipnet",
-  "artifactVersion": "2.12.3",
-  "name": "ipnet",
-  "website": "https://github.com/krisprice/ipnet",
-  "licenses": [
-    "rust:ipnet"
-  ]
-}

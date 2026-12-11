@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:futures-util",
-  "artifactVersion": "0.3.34",
-  "name": "futures-util",
-  "website": "https://github.com/rust-lang/futures-rs",
-  "licenses": [
-    "rust:futures-util"
-  ]
-}

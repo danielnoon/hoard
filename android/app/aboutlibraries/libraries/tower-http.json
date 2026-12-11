@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:tower-http",
-  "artifactVersion": "0.6.11",
-  "name": "tower-http",
-  "website": "https://github.com/tower-rs/tower-http",
-  "licenses": [
-    "rust:tower-http"
-  ]
-}

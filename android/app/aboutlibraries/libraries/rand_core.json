@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:rand_core",
-  "artifactVersion": "0.10.1",
-  "name": "rand_core",
-  "website": "https://github.com/rust-random/rand_core",
-  "licenses": [
-    "rust:rand_core"
-  ]
-}

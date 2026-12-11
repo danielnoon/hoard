@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:tinystr",
-  "artifactVersion": "0.8.5",
-  "name": "tinystr",
-  "website": "https://github.com/unicode-org/icu4x",
-  "licenses": [
-    "rust:tinystr"
-  ]
-}

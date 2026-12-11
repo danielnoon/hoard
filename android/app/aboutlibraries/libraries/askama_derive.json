@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:askama_derive",
-  "artifactVersion": "0.16.1",
-  "name": "askama_derive",
-  "website": "https://github.com/askama-rs/askama",
-  "licenses": [
-    "rust:askama_derive"
-  ]
-}

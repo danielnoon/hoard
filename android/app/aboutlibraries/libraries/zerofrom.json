@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:zerofrom",
-  "artifactVersion": "0.1.8",
-  "name": "zerofrom",
-  "website": "https://github.com/unicode-org/icu4x",
-  "licenses": [
-    "rust:zerofrom"
-  ]
-}

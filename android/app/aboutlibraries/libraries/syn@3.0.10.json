@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:syn@3.0.10",
-  "artifactVersion": "3.0.10",
-  "name": "syn",
-  "website": "https://github.com/dtolnay/syn",
-  "licenses": [
-    "rust:syn@3.0.10"
-  ]
-}

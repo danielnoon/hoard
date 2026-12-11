@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:colorchoice",
-  "artifactVersion": "1.0.6",
-  "name": "colorchoice",
-  "website": "https://github.com/rust-cli/anstyle.git",
-  "licenses": [
-    "rust:colorchoice"
-  ]
-}

@@ -5,8 +5,9 @@
 //!
 //! AboutLibraries lists the Gradle dependencies itself; the Rust crates are added to its
 //! list as JSON files in its config directory, [`DIR`]: one library under `libraries/`
-//! for each crate, and, for each crate that ships licence files, one licence under
-//! `licenses/` holding their text, so a copyright line the licence requires is shown.
+//! for each crate, and, for each distinct text of the licence files crates ship, one
+//! licence under `licenses/` holding it, so a copyright line the licence requires is
+//! shown.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -29,14 +30,26 @@ const ROOT_CRATE: &str = "hoard-core";
 /// Writes the entries into [`DIR`], removing the files that are no longer produced.
 pub fn run(root: &Path) -> Result<(), String> {
     let wanted = generate(root)?;
-    let dir = root.join(DIR);
-    let present = present(&dir)?;
+    let (written, removed) = write(&root.join(DIR), &wanted)?;
+    eprintln!(
+        "{} files in {DIR}, {written} written, {removed} removed",
+        wanted.len()
+    );
+    Ok(())
+}
+
+/// Makes `dir` hold `wanted` and nothing else, touching only what differs. Returns how
+/// many files were written and how many removed.
+fn write(dir: &Path, wanted: &BTreeMap<String, String>) -> Result<(usize, usize), String> {
+    let present = present(dir)?;
+    let mut removed = 0;
     for stale in present.keys().filter(|path| !wanted.contains_key(*path)) {
         fs::remove_file(dir.join(stale))
             .map_err(|error| format!("could not remove {DIR}/{stale}: {error}"))?;
+        removed += 1;
     }
     let mut written = 0;
-    for (path, contents) in &wanted {
+    for (path, contents) in wanted {
         if present.get(path) == Some(contents) {
             continue;
         }
@@ -49,15 +62,7 @@ pub fn run(root: &Path) -> Result<(), String> {
             .map_err(|error| format!("could not write {DIR}/{path}: {error}"))?;
         written += 1;
     }
-    eprintln!(
-        "{} files in {DIR}, {written} written, {} removed",
-        wanted.len(),
-        present
-            .keys()
-            .filter(|path| !wanted.contains_key(*path))
-            .count()
-    );
-    Ok(())
+    Ok((written, removed))
 }
 
 /// Fails when the files in [`DIR`] differ from what the crates' metadata gives.
@@ -118,16 +123,40 @@ fn present(dir: &Path) -> Result<BTreeMap<String, String>, String> {
     Ok(files)
 }
 
-/// Every file the entries consist of, from `cargo metadata` for [`TARGET`].
+/// Every file the entries consist of: the packages `cargo tree` says `hoard-core` is
+/// built with for [`TARGET`], described by `cargo metadata`.
 fn generate(root: &Path) -> Result<BTreeMap<String, String>, String> {
-    let args = [
-        "metadata",
-        "--format-version",
-        "1",
-        "--locked",
-        "--filter-platform",
-        TARGET,
-    ];
+    let metadata = cargo_output(
+        root,
+        &[
+            "metadata",
+            "--format-version",
+            "1",
+            "--locked",
+            "--filter-platform",
+            TARGET,
+        ],
+    )?;
+    let tree = cargo_output(
+        root,
+        &[
+            "tree",
+            "--package",
+            ROOT_CRATE,
+            "--locked",
+            "--target",
+            TARGET,
+            "--edges",
+            "normal",
+            "--prefix",
+            "depth",
+            "--no-dedupe",
+        ],
+    )?;
+    files(&parse(&metadata)?, &tree)
+}
+
+fn cargo_output(root: &Path, args: &[&str]) -> Result<String, String> {
     eprintln!("    cargo {}", args.join(" "));
     let output = cargo_command(root)
         .args(args)
@@ -141,9 +170,8 @@ fn generate(root: &Path) -> Result<BTreeMap<String, String>, String> {
             String::from_utf8_lossy(&output.stderr)
         ));
     }
-    let json = String::from_utf8(output.stdout)
-        .map_err(|_| "cargo metadata printed output that is not UTF-8".to_owned())?;
-    files(&parse(&json)?)
+    String::from_utf8(output.stdout)
+        .map_err(|_| "cargo printed output that is not UTF-8".to_owned())
 }
 
 // ---------------------------------------------------------------------------------
@@ -153,14 +181,11 @@ fn generate(root: &Path) -> Result<BTreeMap<String, String>, String> {
 #[derive(Deserialize)]
 struct Metadata {
     packages: Vec<Package>,
-    workspace_members: Vec<String>,
-    resolve: Resolve,
 }
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(Debug))]
 struct Package {
-    id: String,
     name: String,
     version: String,
     license: Option<String>,
@@ -169,87 +194,83 @@ struct Package {
     manifest_path: PathBuf,
 }
 
-#[derive(Deserialize)]
-struct Resolve {
-    nodes: Vec<Node>,
-}
-
-#[derive(Deserialize)]
-struct Node {
-    id: String,
-    deps: Vec<Dep>,
-}
-
-#[derive(Deserialize)]
-struct Dep {
-    pkg: String,
-    dep_kinds: Vec<DepKind>,
-}
-
-#[derive(Deserialize)]
-struct DepKind {
-    /// `null` for a normal dependency, else `"dev"` or `"build"`.
-    kind: Option<String>,
-}
-
 fn parse(json: &str) -> Result<Metadata, String> {
     serde_json::from_str(json).map_err(|error| format!("could not read cargo metadata: {error}"))
 }
 
-/// The packages `hoard-core` reaches through normal dependencies, other than the
-/// workspace's own, by name and version.
-fn shipped(metadata: &Metadata) -> Result<Vec<&Package>, String> {
-    let by_id: BTreeMap<&str, &Package> = metadata
-        .packages
-        .iter()
-        .map(|package| (package.id.as_str(), package))
-        .collect();
-    let nodes: BTreeMap<&str, &Node> = metadata
-        .resolve
-        .nodes
-        .iter()
-        .map(|node| (node.id.as_str(), node))
-        .collect();
-    let start = metadata
-        .workspace_members
-        .iter()
-        .find(|id| {
-            by_id
-                .get(id.as_str())
-                .is_some_and(|package| package.name == ROOT_CRATE)
-        })
-        .ok_or_else(|| format!("the workspace has no crate named {ROOT_CRATE}"))?;
-
-    let mut seen: BTreeSet<&str> = BTreeSet::new();
-    let mut pending = vec![start.as_str()];
-    while let Some(id) = pending.pop() {
-        if !seen.insert(id) {
+/// The crates in the output of `cargo tree --prefix depth --no-dedupe`, as name and
+/// version: every one but the workspace's own (they are shown with their path) and the
+/// proc macros with what only they build on, which do not end up in the library.
+fn tree_crates(tree: &str) -> BTreeSet<(String, String)> {
+    let mut crates = BTreeSet::new();
+    // The depth of the proc macro whose dependencies are being passed over.
+    let mut skipping: Option<usize> = None;
+    for line in tree.lines() {
+        let digits = line.bytes().take_while(u8::is_ascii_digit).count();
+        let Ok(depth) = line[..digits].parse::<usize>() else {
+            continue;
+        };
+        if skipping.is_some_and(|proc_macro| depth > proc_macro) {
             continue;
         }
-        let Some(node) = nodes.get(id) else { continue };
-        for dep in &node.deps {
-            if dep.dep_kinds.iter().any(|kind| kind.kind.is_none()) {
-                pending.push(dep.pkg.as_str());
+        skipping = None;
+        let rest = &line[digits..];
+        if rest.contains("(proc-macro)") {
+            skipping = Some(depth);
+            continue;
+        }
+        let mut words = rest.split(' ');
+        let (Some(name), Some(version)) = (words.next(), words.next()) else {
+            continue;
+        };
+        // A crate of the workspace is shown with the path it is at.
+        if words.next().is_some_and(|source| source.starts_with("(/")) {
+            continue;
+        }
+        crates.insert((name.to_owned(), version.trim_start_matches('v').to_owned()));
+    }
+    crates
+}
+
+/// The packages `tree` lists, by name and version.
+fn shipped<'a>(metadata: &'a Metadata, tree: &str) -> Result<Vec<&'a Package>, String> {
+    let by_name: BTreeMap<(&str, &str), &Package> = metadata
+        .packages
+        .iter()
+        .map(|package| ((package.name.as_str(), package.version.as_str()), package))
+        .collect();
+    tree_crates(tree)
+        .into_iter()
+        .map(|(name, version)| {
+            by_name
+                .get(&(name.as_str(), version.as_str()))
+                .copied()
+                .ok_or_else(|| {
+                    format!("cargo tree lists {name} {version}, which cargo metadata does not")
+                })
+        })
+        .collect()
+}
+
+/// The SPDX ids in a licence expression: its `OR` and `AND` split, sorted, each once. The
+/// exception after a `WITH` is not a licence of its own and is left out (a crate's own
+/// files carry its text); a `/` between ids, which older crates use, splits too.
+fn spdx_ids(expression: &str) -> Vec<String> {
+    let mut ids = BTreeSet::new();
+    let mut after_with = false;
+    for token in expression
+        .split(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | '/'))
+        .filter(|token| !token.is_empty())
+    {
+        match token {
+            "OR" | "AND" => {}
+            "WITH" => after_with = true,
+            _ if after_with => after_with = false,
+            id => {
+                ids.insert(id);
             }
         }
     }
-
-    let mut packages: Vec<&Package> = seen
-        .into_iter()
-        .filter(|id| !metadata.workspace_members.iter().any(|member| member == id))
-        .filter_map(|id| by_id.get(id).copied())
-        .collect();
-    packages.sort_by(|a, b| (&a.name, &a.version).cmp(&(&b.name, &b.version)));
-    Ok(packages)
-}
-
-/// The SPDX ids in a licence expression: its `OR`, `AND` and `WITH` split, sorted, each
-/// once. A `/` between ids, which older crates use, splits too.
-fn spdx_ids(expression: &str) -> Vec<String> {
-    let ids: BTreeSet<&str> = expression
-        .split(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | '/'))
-        .filter(|token| !token.is_empty() && !matches!(*token, "OR" | "AND" | "WITH"))
-        .collect();
     ids.into_iter().map(str::to_owned).collect()
 }
 
@@ -300,15 +321,25 @@ struct Licence {
     content: String,
 }
 
-/// The files of the entries, by path relative to [`DIR`].
-fn files(metadata: &Metadata) -> Result<BTreeMap<String, String>, String> {
-    let packages = shipped(metadata)?;
+/// FNV-1a, which names a licence text: written out so the name never depends on a
+/// toolchain's hasher.
+fn fnv1a(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// The files of the entries, by path relative to [`DIR`]. A licence text that several
+/// crates ship is one licence they all name.
+fn files(metadata: &Metadata, tree: &str) -> Result<BTreeMap<String, String>, String> {
+    let packages = shipped(metadata, tree)?;
     let mut versions: BTreeMap<&str, usize> = BTreeMap::new();
     for package in &packages {
         *versions.entry(package.name.as_str()).or_default() += 1;
     }
 
     let mut files = BTreeMap::new();
+    let mut licences: BTreeMap<String, Licence> = BTreeMap::new();
     for package in packages {
         // Two versions of a crate are two entries; the version tells them apart.
         let key = if versions[package.name.as_str()] > 1 {
@@ -316,29 +347,30 @@ fn files(metadata: &Metadata) -> Result<BTreeMap<String, String>, String> {
         } else {
             package.name.clone()
         };
-        let unique_id = format!("rust:{key}");
         let expression = package.license.clone().unwrap_or_default();
         // A crate that ships its licence's text has it shown, with its copyright line;
         // otherwise its entry names the SPDX ids, whose standard texts AboutLibraries
         // knows.
-        let licences = match licence_text(&package.manifest_path) {
+        let named = match licence_text(&package.manifest_path) {
             Some(content) => {
-                let licence = Licence {
+                let file = format!("{:016x}", fnv1a(&content));
+                let hash = format!("rust:{file}");
+                // Named after the first crate that ships it, in the order of the crates.
+                licences.entry(file).or_insert_with(|| Licence {
                     name: if expression.is_empty() {
-                        package.name.clone()
+                        "Licence".to_owned()
                     } else {
                         expression
                     },
-                    hash: unique_id.clone(),
+                    hash: hash.clone(),
                     content,
-                };
-                files.insert(format!("licenses/{key}.json"), json(&licence)?);
-                vec![unique_id.clone()]
+                });
+                vec![hash]
             }
             None => spdx_ids(&expression),
         };
         let library = Library {
-            unique_id,
+            unique_id: format!("rust:{key}"),
             artifact_version: package.version.clone(),
             name: package.name.clone(),
             website: package
@@ -346,9 +378,12 @@ fn files(metadata: &Metadata) -> Result<BTreeMap<String, String>, String> {
                 .clone()
                 .or_else(|| package.homepage.clone())
                 .filter(|website| !website.is_empty()),
-            licenses: licences,
+            licenses: named,
         };
         files.insert(format!("libraries/{key}.json"), json(&library)?);
+    }
+    for (file, licence) in &licences {
+        files.insert(format!("licenses/{file}.json"), json(licence)?);
     }
     Ok(files)
 }
@@ -365,15 +400,27 @@ mod tests {
     use super::*;
     use crate::scratch::Scratch;
 
-    /// A workspace of `hoard-core` and `hoard-query`; `core` reaches `alpha` (normal),
-    /// which reaches `beta` and, in another version, `beta` 2; `core` has `dev-only` as
-    /// a dev dependency and `build-only` as a build dependency, `beta` has
-    /// `deep-dev` as a dev dependency. `query` is the workspace's own.
-    fn fixture(dir: &Path) -> Metadata {
+    /// What `cargo tree --prefix depth --no-dedupe` prints for a workspace: `hoard-core`
+    /// builds on `hoard-query` (the workspace's own), `alpha` and `macros`, a proc
+    /// macro that builds on `only-for-macros` and on `beta` 1.2.0, which `alpha`
+    /// builds on too; `hoard-query` builds on `beta` 2.0.0.
+    const TREE: &str = "\
+0hoard-core v0.0.0 (/work/crates/hoard-core)
+1hoard-query v0.0.0 (/work/crates/hoard-query)
+2beta v2.0.0
+1alpha v1.0.0
+2beta v1.2.0
+1macros v1.0.0 (proc-macro)
+2only-for-macros v1.0.0
+2beta v1.2.0
+3deep v1.0.0
+1alpha v1.0.0
+";
+
+    fn metadata(dir: &Path) -> Metadata {
         let package =
             |name: &str, version: &str, license: Option<&str>, repository: Option<&str>| {
                 serde_json::json!({
-                    "id": format!("{name}@{version}"),
                     "name": name,
                     "version": version,
                     "license": license,
@@ -382,45 +429,21 @@ mod tests {
                     "manifest_path": dir.join(format!("{name}-{version}")).join("Cargo.toml"),
                 })
             };
-        let dep = |pkg: &str, kinds: &[Option<&str>]| {
-            serde_json::json!({
-                "pkg": pkg,
-                "dep_kinds": kinds.iter().map(|kind| serde_json::json!({ "kind": kind })).collect::<Vec<_>>(),
-            })
-        };
-        let json = serde_json::json!({
-            "packages": [
-                package("hoard-core", "0.0.0", Some("MIT OR Apache-2.0"), None),
-                package("hoard-query", "0.0.0", Some("MIT OR Apache-2.0"), None),
-                package("alpha", "1.0.0", Some("MIT OR Apache-2.0"), Some("https://example.org/alpha")),
-                package("beta", "1.2.0", Some("(MIT AND Zlib) OR Apache-2.0 WITH LLVM-exception"), None),
-                package("beta", "2.0.0", Some("MIT/Apache-2.0"), Some("")),
-                package("dev-only", "1.0.0", Some("MIT"), None),
-                package("build-only", "1.0.0", Some("MIT"), None),
-                package("deep-dev", "1.0.0", Some("MIT"), None),
-            ],
-            "workspace_members": ["hoard-core@0.0.0", "hoard-query@0.0.0"],
-            "resolve": { "nodes": [
-                { "id": "hoard-core@0.0.0", "deps": [
-                    dep("hoard-query@0.0.0", &[None]),
-                    dep("alpha@1.0.0", &[None, Some("dev")]),
-                    dep("dev-only@1.0.0", &[Some("dev")]),
-                    dep("build-only@1.0.0", &[Some("build")]),
-                ] },
-                { "id": "hoard-query@0.0.0", "deps": [dep("beta@2.0.0", &[None])] },
-                { "id": "alpha@1.0.0", "deps": [dep("beta@1.2.0", &[None])] },
-                { "id": "beta@1.2.0", "deps": [dep("deep-dev@1.0.0", &[Some("dev")])] },
-                { "id": "beta@2.0.0", "deps": [] },
-                { "id": "dev-only@1.0.0", "deps": [] },
-                { "id": "build-only@1.0.0", "deps": [] },
-                { "id": "deep-dev@1.0.0", "deps": [] },
-            ] },
-        });
+        let json = serde_json::json!({ "packages": [
+            package("hoard-core", "0.0.0", Some("MIT OR Apache-2.0"), None),
+            package("hoard-query", "0.0.0", Some("MIT OR Apache-2.0"), None),
+            package("alpha", "1.0.0", Some("MIT OR Apache-2.0"), Some("https://example.org/alpha")),
+            package("beta", "1.2.0", Some("(MIT AND Zlib) OR Apache-2.0 WITH LLVM-exception"), None),
+            package("beta", "2.0.0", Some("MIT/Apache-2.0"), Some("")),
+            package("macros", "1.0.0", Some("MIT"), None),
+            package("only-for-macros", "1.0.0", Some("MIT"), None),
+            package("deep", "1.0.0", Some("MIT"), None),
+        ] });
         parse(&json.to_string()).unwrap()
     }
 
     fn names(metadata: &Metadata) -> Vec<String> {
-        shipped(metadata)
+        shipped(metadata, TREE)
             .unwrap()
             .iter()
             .map(|package| format!("{} {}", package.name, package.version))
@@ -428,98 +451,147 @@ mod tests {
     }
 
     #[test]
-    fn the_walk_follows_normal_dependencies_only_and_leaves_out_the_workspace() {
+    fn the_crates_are_those_the_tree_lists_without_the_workspace_and_without_proc_macros_and_what_only_they_use()
+     {
         let scratch = Scratch::new();
-        let metadata = fixture(&scratch.0);
+        // beta 1.2.0 is listed under the proc macro and under alpha: it is shipped.
         assert_eq!(
-            names(&metadata),
+            names(&metadata(&scratch.0)),
             ["alpha 1.0.0", "beta 1.2.0", "beta 2.0.0"]
         );
     }
 
     #[test]
-    fn a_workspace_without_the_core_is_an_error() {
+    fn a_crate_the_tree_lists_and_metadata_does_not_is_an_error() {
         let scratch = Scratch::new();
-        let mut metadata = fixture(&scratch.0);
-        metadata
-            .workspace_members
-            .retain(|id| id != "hoard-core@0.0.0");
-        assert!(shipped(&metadata).unwrap_err().contains("hoard-core"));
+        let error = shipped(
+            &metadata(&scratch.0),
+            "0hoard-core v0.0.0 (/w)\n1gone v1.0.0\n",
+        )
+        .unwrap_err();
+        assert!(error.contains("gone 1.0.0"), "{error}");
     }
 
     #[test]
-    fn an_expression_is_split_into_its_ids() {
+    fn an_expression_is_split_into_its_ids_and_an_exception_is_left_out() {
         assert_eq!(spdx_ids("MIT OR Apache-2.0"), ["Apache-2.0", "MIT"]);
         assert_eq!(
             spdx_ids("(MIT AND Zlib) OR Apache-2.0 WITH LLVM-exception"),
-            ["Apache-2.0", "LLVM-exception", "MIT", "Zlib"]
+            ["Apache-2.0", "MIT", "Zlib"]
         );
         assert_eq!(spdx_ids("MIT/Apache-2.0"), ["Apache-2.0", "MIT"]);
         assert_eq!(spdx_ids("MIT OR MIT"), ["MIT"]);
         assert!(spdx_ids("").is_empty());
     }
 
+    fn licence_files(scratch: &Scratch, crate_dir: &str, files: &[(&str, &str)]) {
+        let dir = scratch.0.join(crate_dir);
+        fs::create_dir_all(&dir).unwrap();
+        for (name, text) in files {
+            fs::write(dir.join(name), text).unwrap();
+        }
+    }
+
+    fn value(files: &BTreeMap<String, String>, path: &str) -> serde_json::Value {
+        serde_json::from_str(&files[path]).unwrap()
+    }
+
     #[test]
-    fn a_crate_without_licence_files_names_its_ids_and_a_crate_with_them_carries_their_text() {
+    fn a_crate_without_licence_files_names_its_ids_and_one_with_them_names_their_text() {
         let scratch = Scratch::new();
-        let metadata = fixture(&scratch.0);
-        let alpha = scratch.0.join("alpha-1.0.0");
-        fs::create_dir_all(&alpha).unwrap();
-        fs::write(
-            alpha.join("LICENSE-MIT"),
-            "MIT\r\n\r\nCopyright (c) Alpha\r\n",
-        )
-        .unwrap();
-        fs::write(alpha.join("LICENSE-APACHE"), "Apache text\n").unwrap();
-        fs::write(alpha.join("README.md"), "not a licence").unwrap();
-
-        let files = files(&metadata).unwrap();
-
-        let library = &files["libraries/alpha.json"];
-        assert!(library.contains(r#""uniqueId": "rust:alpha""#), "{library}");
-        assert!(
-            library.contains(r#""artifactVersion": "1.0.0""#),
-            "{library}"
+        licence_files(
+            &scratch,
+            "alpha-1.0.0",
+            &[
+                ("LICENSE-MIT", "MIT\r\n\r\nCopyright (c) Alpha\r\n"),
+                ("LICENCE-APACHE", "Apache text\n"),
+                ("COPYING", "Copying text\n"),
+                ("license-extra", "lower case\n"),
+                ("README.md", "not a licence"),
+            ],
         );
-        assert!(
-            library.contains(r#""website": "https://example.org/alpha""#),
-            "{library}"
+        let files = files(&metadata(&scratch.0), TREE).unwrap();
+
+        let library = value(&files, "libraries/alpha.json");
+        assert_eq!(library["uniqueId"], "rust:alpha");
+        assert_eq!(library["artifactVersion"], "1.0.0");
+        assert_eq!(library["website"], "https://example.org/alpha");
+        let hash = library["licenses"][0].as_str().unwrap();
+        assert!(hash.starts_with("rust:"), "{hash}");
+        let licence = value(
+            &files,
+            &format!("licenses/{}.json", hash.trim_start_matches("rust:")),
         );
-        assert!(library.contains(r#""rust:alpha""#), "{library}");
-        let licence: serde_json::Value =
-            serde_json::from_str(&files["licenses/alpha.json"]).unwrap();
-        assert_eq!(licence["hash"], "rust:alpha");
+        assert_eq!(licence["hash"], hash);
         assert_eq!(licence["name"], "MIT OR Apache-2.0");
+        // The names sort with capitals before lower case; CRLF is made LF.
         assert_eq!(
             licence["content"],
-            "LICENSE-APACHE\n\nApache text\n\n\nLICENSE-MIT\n\nMIT\n\nCopyright (c) Alpha"
+            "COPYING\n\nCopying text\n\n\nLICENCE-APACHE\n\nApache text\n\n\nLICENSE-MIT\n\nMIT\n\nCopyright (c) Alpha\n\n\nlicense-extra\n\nlower case"
         );
 
         // Two versions of beta, with no licence files: told apart, naming ids.
-        let old: serde_json::Value =
-            serde_json::from_str(&files["libraries/beta@1.2.0.json"]).unwrap();
+        let old = value(&files, "libraries/beta@1.2.0.json");
         assert_eq!(old["uniqueId"], "rust:beta@1.2.0");
         assert_eq!(
             old["licenses"],
-            serde_json::json!(["Apache-2.0", "LLVM-exception", "MIT", "Zlib"])
+            serde_json::json!(["Apache-2.0", "MIT", "Zlib"])
         );
         assert!(old.get("website").is_none());
-        let new: serde_json::Value =
-            serde_json::from_str(&files["libraries/beta@2.0.0.json"]).unwrap();
+        let new = value(&files, "libraries/beta@2.0.0.json");
         assert_eq!(new["licenses"], serde_json::json!(["Apache-2.0", "MIT"]));
         assert!(
             new.get("website").is_none(),
             "an empty repository is no website"
         );
-        assert!(!files.contains_key("licenses/beta@1.2.0.json"));
         assert_eq!(files.len(), 4);
+    }
+
+    #[test]
+    fn crates_that_ship_the_same_text_share_one_licence_and_a_missing_license_field_is_named_licence()
+     {
+        let scratch = Scratch::new();
+        licence_files(&scratch, "alpha-1.0.0", &[("LICENSE", "Same text\n")]);
+        licence_files(&scratch, "beta-1.2.0", &[("LICENSE", "Same text\n")]);
+        licence_files(&scratch, "beta-2.0.0", &[("LICENSE", "Other text\n")]);
+        let mut metadata = metadata(&scratch.0);
+        for package in &mut metadata.packages {
+            if package.name == "beta" && package.version == "2.0.0" {
+                package.license = None;
+            }
+        }
+        let files = files(&metadata, TREE).unwrap();
+
+        let licences =
+            |library: &str| value(&files, &format!("libraries/{library}.json"))["licenses"].clone();
+        assert_eq!(licences("alpha"), licences("beta@1.2.0"));
+        assert_ne!(licences("alpha"), licences("beta@2.0.0"));
+        assert_eq!(
+            files
+                .keys()
+                .filter(|path| path.starts_with("licenses/"))
+                .count(),
+            2
+        );
+        let other = licences("beta@2.0.0")[0]
+            .as_str()
+            .unwrap()
+            .trim_start_matches("rust:")
+            .to_owned();
+        assert_eq!(
+            value(&files, &format!("licenses/{other}.json"))["name"],
+            "Licence"
+        );
     }
 
     #[test]
     fn the_output_is_the_same_when_made_again() {
         let scratch = Scratch::new();
-        let metadata = fixture(&scratch.0);
-        assert_eq!(files(&metadata).unwrap(), files(&metadata).unwrap());
+        let metadata = metadata(&scratch.0);
+        assert_eq!(
+            files(&metadata, TREE).unwrap(),
+            files(&metadata, TREE).unwrap()
+        );
     }
 
     #[test]
@@ -532,11 +604,7 @@ mod tests {
         ]
         .into();
         assert_eq!(differing(&wanted, &present(&dir).unwrap()).len(), 2);
-
-        for (path, contents) in &wanted {
-            fs::create_dir_all(dir.join(path).parent().unwrap()).unwrap();
-            fs::write(dir.join(path), contents).unwrap();
-        }
+        write(&dir, &wanted).unwrap();
         assert!(differing(&wanted, &present(&dir).unwrap()).is_empty());
 
         fs::write(dir.join("libraries/a.json"), "{\"x\": 1}\n").unwrap();
@@ -545,5 +613,26 @@ mod tests {
             differing(&wanted, &present(&dir).unwrap()),
             ["libraries/a.json", "libraries/old.json"]
         );
+    }
+
+    #[test]
+    fn writing_removes_stale_files_and_leaves_current_ones_alone() {
+        let scratch = Scratch::new();
+        let dir = scratch.0.join("out");
+        let wanted: BTreeMap<String, String> = [
+            ("libraries/a.json".to_owned(), "{}\n".to_owned()),
+            ("licenses/a.json".to_owned(), "{ }\n".to_owned()),
+        ]
+        .into();
+        assert_eq!(write(&dir, &wanted).unwrap(), (2, 0));
+        fs::write(dir.join("libraries/old.json"), "{}\n").unwrap();
+        fs::write(dir.join("libraries/a.json"), "changed\n").unwrap();
+        assert_eq!(write(&dir, &wanted).unwrap(), (1, 1));
+        assert!(!dir.join("libraries/old.json").exists());
+        assert_eq!(
+            fs::read_to_string(dir.join("libraries/a.json")).unwrap(),
+            "{}\n"
+        );
+        assert_eq!(write(&dir, &wanted).unwrap(), (0, 0));
     }
 }

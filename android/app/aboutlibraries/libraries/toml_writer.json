@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:toml_writer",
-  "artifactVersion": "1.2.0+spec-1.1.0",
-  "name": "toml_writer",
-  "website": "https://github.com/toml-rs/toml",
-  "licenses": [
-    "rust:toml_writer"
-  ]
-}

@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:utf8_iter",
-  "artifactVersion": "1.1.0",
-  "name": "utf8_iter",
-  "website": "https://github.com/hsivonen/utf8_iter",
-  "licenses": [
-    "rust:utf8_iter"
-  ]
-}

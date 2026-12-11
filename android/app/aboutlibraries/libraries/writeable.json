@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:writeable",
-  "artifactVersion": "0.6.4",
-  "name": "writeable",
-  "website": "https://github.com/unicode-org/icu4x",
-  "licenses": [
-    "rust:writeable"
-  ]
-}

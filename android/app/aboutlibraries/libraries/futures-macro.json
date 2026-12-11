@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:futures-macro",
-  "artifactVersion": "0.3.34",
-  "name": "futures-macro",
-  "website": "https://github.com/rust-lang/futures-rs",
-  "licenses": [
-    "rust:futures-macro"
-  ]
-}

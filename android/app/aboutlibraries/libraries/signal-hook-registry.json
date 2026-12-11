@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:signal-hook-registry",
-  "artifactVersion": "1.4.9",
-  "name": "signal-hook-registry",
-  "website": "https://github.com/vorner/signal-hook",
-  "licenses": [
-    "rust:signal-hook-registry"
-  ]
-}

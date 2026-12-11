@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:base64",
-  "artifactVersion": "0.23.1",
-  "name": "base64",
-  "website": "https://github.com/marshallpierce/rust-base64",
-  "licenses": [
-    "rust:base64"
-  ]
-}

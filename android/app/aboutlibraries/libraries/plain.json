@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:plain",
-  "artifactVersion": "0.2.3",
-  "name": "plain",
-  "website": "https://github.com/randomites/plain",
-  "licenses": [
-    "rust:plain"
-  ]
-}

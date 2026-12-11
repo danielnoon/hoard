@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:clap_derive",
-  "artifactVersion": "4.6.9",
-  "name": "clap_derive",
-  "website": "https://github.com/clap-rs/clap",
-  "licenses": [
-    "rust:clap_derive"
-  ]
-}

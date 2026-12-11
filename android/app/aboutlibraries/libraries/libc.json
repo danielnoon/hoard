@@ -4,6 +4,6 @@
   "name": "libc",
   "website": "https://github.com/rust-lang/libc",
   "licenses": [
-    "rust:libc"
+    "rust:9aad3fd6c8f058d1"
   ]
 }

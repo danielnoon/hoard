@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:atomic-waker",
-  "artifactVersion": "1.1.2",
-  "name": "atomic-waker",
-  "website": "https://github.com/smol-rs/atomic-waker",
-  "licenses": [
-    "rust:atomic-waker"
-  ]
-}

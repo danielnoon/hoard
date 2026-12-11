@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:displaydoc",
-  "artifactVersion": "0.2.7",
-  "name": "displaydoc",
-  "website": "https://github.com/yaahc/displaydoc",
-  "licenses": [
-    "rust:displaydoc"
-  ]
-}

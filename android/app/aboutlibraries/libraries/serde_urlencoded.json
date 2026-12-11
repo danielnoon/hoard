@@ -4,6 +4,6 @@
   "name": "serde_urlencoded",
   "website": "https://github.com/nox/serde_urlencoded",
   "licenses": [
-    "rust:serde_urlencoded"
+    "rust:878f6046ce9c44f2"
   ]
 }

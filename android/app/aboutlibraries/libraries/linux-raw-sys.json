@@ -4,6 +4,6 @@
   "name": "linux-raw-sys",
   "website": "https://github.com/sunfishcode/linux-raw-sys",
   "licenses": [
-    "rust:linux-raw-sys"
+    "rust:bf59de0819934d18"
   ]
 }

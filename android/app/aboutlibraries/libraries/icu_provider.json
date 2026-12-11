@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:icu_provider",
-  "artifactVersion": "2.4.0",
-  "name": "icu_provider",
-  "website": "https://github.com/unicode-org/icu4x",
-  "licenses": [
-    "rust:icu_provider"
-  ]
-}

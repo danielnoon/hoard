@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:zerovec-derive",
-  "artifactVersion": "0.11.7",
-  "name": "zerovec-derive",
-  "website": "https://github.com/unicode-org/icu4x",
-  "licenses": [
-    "rust:zerovec-derive"
-  ]
-}

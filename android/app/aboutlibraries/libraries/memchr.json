@@ -4,6 +4,6 @@
   "name": "memchr",
   "website": "https://github.com/BurntSushi/memchr",
   "licenses": [
-    "rust:memchr"
+    "rust:b68b75e3d675a0f8"
   ]
 }

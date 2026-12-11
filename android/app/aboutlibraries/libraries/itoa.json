@@ -4,6 +4,6 @@
   "name": "itoa",
   "website": "https://github.com/dtolnay/itoa",
   "licenses": [
-    "rust:itoa"
+    "rust:a9043d6f5cffa14b"
   ]
 }

@@ -4,6 +4,6 @@
   "name": "bytes",
   "website": "https://github.com/tokio-rs/bytes",
   "licenses": [
-    "rust:bytes"
+    "rust:709b9b03327a9965"
   ]
 }

@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:want",
-  "artifactVersion": "0.3.2",
-  "name": "want",
-  "website": "https://github.com/seanmonstar/want",
-  "licenses": [
-    "rust:want"
-  ]
-}

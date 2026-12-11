@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:uniffi_macros",
-  "artifactVersion": "0.33.0",
-  "name": "uniffi_macros",
-  "website": "https://github.com/mozilla/uniffi-rs",
-  "licenses": [
-    "MPL-2.0"
-  ]
-}

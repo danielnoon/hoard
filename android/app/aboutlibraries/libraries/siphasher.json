@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:siphasher",
-  "artifactVersion": "1.0.4",
-  "name": "siphasher",
-  "website": "https://github.com/jedisct1/rust-siphash",
-  "licenses": [
-    "rust:siphasher"
-  ]
-}

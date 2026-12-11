@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:reqwest",
-  "artifactVersion": "0.13.5",
-  "name": "reqwest",
-  "website": "https://github.com/seanmonstar/reqwest",
-  "licenses": [
-    "rust:reqwest"
-  ]
-}

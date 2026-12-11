@@ -4,6 +4,6 @@
   "name": "tokio",
   "website": "https://github.com/tokio-rs/tokio",
   "licenses": [
-    "rust:tokio"
+    "rust:2005b882dd3707e6"
   ]
 }

@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:serde_derive",
-  "artifactVersion": "1.0.228",
-  "name": "serde_derive",
-  "website": "https://github.com/serde-rs/serde",
-  "licenses": [
-    "rust:serde_derive"
-  ]
-}

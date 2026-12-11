@@ -4,6 +4,6 @@
   "name": "bitflags",
   "website": "https://github.com/bitflags/bitflags",
   "licenses": [
-    "rust:bitflags"
+    "rust:0f17516a13505a64"
   ]
 }

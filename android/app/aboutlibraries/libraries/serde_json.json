@@ -4,6 +4,6 @@
   "name": "serde_json",
   "website": "https://github.com/serde-rs/json",
   "licenses": [
-    "rust:serde_json"
+    "rust:a9043d6f5cffa14b"
   ]
 }

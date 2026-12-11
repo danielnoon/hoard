@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:is_terminal_polyfill",
-  "artifactVersion": "1.70.2",
-  "name": "is_terminal_polyfill",
-  "website": "https://github.com/polyfill-rs/is_terminal_polyfill",
-  "licenses": [
-    "rust:is_terminal_polyfill"
-  ]
-}

@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:synstructure",
-  "artifactVersion": "0.14.0",
-  "name": "synstructure",
-  "website": "https://github.com/mystor/synstructure",
-  "licenses": [
-    "rust:synstructure"
-  ]
-}

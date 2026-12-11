@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:minimal-lexical",
-  "artifactVersion": "0.2.1",
-  "name": "minimal-lexical",
-  "website": "https://github.com/Alexhuszagh/minimal-lexical",
-  "licenses": [
-    "rust:minimal-lexical"
-  ]
-}

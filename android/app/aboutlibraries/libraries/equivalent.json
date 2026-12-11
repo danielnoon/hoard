@@ -4,6 +4,6 @@
   "name": "equivalent",
   "website": "https://github.com/indexmap-rs/equivalent",
   "licenses": [
-    "rust:equivalent"
+    "rust:f825c60ead4d4214"
   ]
 }

@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:hyper-util",
-  "artifactVersion": "0.1.21",
-  "name": "hyper-util",
-  "website": "https://github.com/hyperium/hyper-util",
-  "licenses": [
-    "rust:hyper-util"
-  ]
-}

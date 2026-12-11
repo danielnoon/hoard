@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:socket2",
-  "artifactVersion": "0.6.5",
-  "name": "socket2",
-  "website": "https://github.com/rust-lang/socket2",
-  "licenses": [
-    "rust:socket2"
-  ]
-}

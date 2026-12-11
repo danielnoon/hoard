@@ -4,6 +4,6 @@
   "name": "hashbrown",
   "website": "https://github.com/rust-lang/hashbrown",
   "licenses": [
-    "rust:hashbrown"
+    "rust:0eed3771448b7c2f"
   ]
 }

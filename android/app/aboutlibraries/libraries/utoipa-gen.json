@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:utoipa-gen",
-  "artifactVersion": "6.0.1",
-  "name": "utoipa-gen",
-  "website": "https://github.com/juhaku/utoipa",
-  "licenses": [
-    "rust:utoipa-gen"
-  ]
-}

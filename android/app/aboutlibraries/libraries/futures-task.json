@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:futures-task",
-  "artifactVersion": "0.3.34",
-  "name": "futures-task",
-  "website": "https://github.com/rust-lang/futures-rs",
-  "licenses": [
-    "rust:futures-task"
-  ]
-}

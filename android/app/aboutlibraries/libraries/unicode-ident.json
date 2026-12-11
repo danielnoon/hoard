@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:unicode-ident",
-  "artifactVersion": "1.0.27",
-  "name": "unicode-ident",
-  "website": "https://github.com/dtolnay/unicode-ident",
-  "licenses": [
-    "rust:unicode-ident"
-  ]
-}

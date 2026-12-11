@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:anstyle-parse",
-  "artifactVersion": "1.0.1",
-  "name": "anstyle-parse",
-  "website": "https://github.com/rust-cli/anstyle.git",
-  "licenses": [
-    "rust:anstyle-parse"
-  ]
-}

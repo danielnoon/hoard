@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:zerotrie",
-  "artifactVersion": "0.2.5",
-  "name": "zerotrie",
-  "website": "https://github.com/unicode-org/icu4x",
-  "licenses": [
-    "rust:zerotrie"
-  ]
-}

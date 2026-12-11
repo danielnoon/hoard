@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:stable_deref_trait",
-  "artifactVersion": "1.2.1",
-  "name": "stable_deref_trait",
-  "website": "https://github.com/storyyeller/stable_deref_trait",
-  "licenses": [
-    "rust:stable_deref_trait"
-  ]
-}

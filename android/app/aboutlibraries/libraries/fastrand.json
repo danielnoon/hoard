@@ -4,6 +4,6 @@
   "name": "fastrand",
   "website": "https://github.com/smol-rs/fastrand",
   "licenses": [
-    "rust:fastrand"
+    "rust:1b402475f153e831"
   ]
 }

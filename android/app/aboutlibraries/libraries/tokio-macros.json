@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:tokio-macros",
-  "artifactVersion": "2.7.2",
-  "name": "tokio-macros",
-  "website": "https://github.com/tokio-rs/tokio",
-  "licenses": [
-    "rust:tokio-macros"
-  ]
-}

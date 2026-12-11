@@ -239,22 +239,23 @@ request, which is open as a draft from the track's first push.
 - `cargo xtask licences` writes AboutLibraries' entries for the Rust crates the app
   ships ([android-screens.md](android-screens.md#about-hoard)) into
   `android/app/aboutlibraries/`, which the app's Gradle build reads as the plugin's
-  `configPath`. It runs `cargo metadata --format-version 1 --locked --filter-platform
-  aarch64-linux-android` (x86_64's graph is the same for these crates) and walks the
-  resolved graph from `hoard-core` through normal dependencies only, leaving out the
-  workspace's own crates. Cargo unifies features across the workspace, so the graph holds
-  what other crates turn on in `hoard-core` too (the desktop's `reqwest`, for one): a list
-  that is longer than what ships, never shorter. For each crate it writes
+  `configPath`. The crates are those `cargo tree --package hoard-core --target
+  aarch64-linux-android --edges normal --prefix depth --no-dedupe` lists (x86_64's graph is
+  the same for these crates; the package's own features only, so the desktop's `reqwest`
+  is not in it): normal dependencies, without the workspace's own crates and without proc
+  macros and what only they build on, which are not in the library. `cargo metadata
+  --filter-platform aarch64-linux-android` describes them. For each crate it writes
   `libraries/<name>.json` (`uniqueId` `rust:<name>`, `name`, `artifactVersion`, `website`
   from `repository`, else `homepage`, and `licenses`); two versions of a crate are
   `<name>@<version>`. Where the crate's own directory holds `LICENSE*`, `LICENCE*` or
-  `COPYING*` files, their text goes into `licenses/<name>.json` and the library names
-  that licence, so a copyright line the licence requires is shown; else the library
-  names the SPDX ids of its `license` expression (split at `OR`, `AND`, `WITH`), whose
-  standard texts AboutLibraries' plugin knows and fetches at build time. The output is
-  sorted and stable, and files no longer produced are removed. The `licences` step does
-  the same in memory and fails, naming the files that differ, when the committed ones
-  are not what it makes.
+  `COPYING*` files (any case), their text goes into `licenses/<hash>.json`, named by a
+  hash of the text, so crates that ship the same text share one licence, and the library
+  names that licence, so a copyright line the licence requires is shown; else the library
+  names the SPDX ids of its `license` expression (split at `OR` and `AND`; the exception
+  after a `WITH` is left out), whose standard texts AboutLibraries' plugin knows and
+  fetches at build time. The output is sorted and stable, and files no longer produced
+  are removed. The `licences` step does the same in memory and fails, naming the files
+  that differ, when the committed ones are not what it makes.
 - `cargo xtask openapi` rewrites the OpenAPI document by running `hoard-server openapi`;
   the `openapi` step runs the same and, when the file differs, says to run it. xtask
   runs the server's binary rather than linking the server, so its other commands do not

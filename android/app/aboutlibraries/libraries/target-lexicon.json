@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:target-lexicon",
-  "artifactVersion": "0.13.6",
-  "name": "target-lexicon",
-  "website": "https://github.com/bytecodealliance/target-lexicon",
-  "licenses": [
-    "rust:target-lexicon"
-  ]
-}

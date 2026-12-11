@@ -1,9 +1,0 @@
-{
-  "uniqueId": "rust:log",
-  "artifactVersion": "0.4.35",
-  "name": "log",
-  "website": "https://github.com/rust-lang/log",
-  "licenses": [
-    "rust:log"
-  ]
-}

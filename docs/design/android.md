@@ -155,7 +155,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   theme's background, follows the system too. The launcher icon is a placeholder
   (`inventory_2` on a plain colour) until issue #46.
 - **Destinations** (`ui/Destinations.kt`): each screen's key is a `@Serializable`
-  `NavKey`: the data objects `FirstPairing`, `PairWithLink` and `Library`, and
+  `NavKey`: the data objects `FirstPairing`, `Scanner`, `PairWithLink` and `Library`, and
   `ConfirmPairing(link, look, origin)` and `PairingProblem(problem, link, origin,
   deviceName)`. `look` is a `@Serializable` copy of the core's `CodeLook`
   (`LookedCode`), so the confirmation needs no second look; `problem` is one row of
@@ -164,12 +164,12 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   pairing, not the look, and `look` is what the code said then, so a retried pairing
   has its facts (a name the library refuses on a retry returns to the confirmation, its
   key carrying `refusedName`); `origin` is where pairing was started (`PairingOrigin`: `Link`,
-  `FirstScreen`, `External`). `HoardNavigation` holds them on `rememberNavBackStack`,
+  `Scanner`, `External`). `HoardNavigation` holds them on `rememberNavBackStack`,
   starting at `FirstPairing` when the core's state lists no library and at `Library`
   otherwise, in a `NavDisplay` with the saveable-state and ViewModel-store entry
   decorators. Back pops; with one screen left, Navigation 3 lets back through and it
   leaves the app. `Library` is a stand-in for now: the active library's name, centred.
-- **The pairing flow.** The first screen's link button pushes `PairWithLink`. Its
+- **The pairing flow.** The first screen's Scan a code pushes `Scanner` (unless it is on top) and its link button pushes `PairWithLink`. A look at a code the scanner read is shown like one from Pair with a link, over the `Scanner` entry, with origin `Scanner`, so back from its page returns to the scanner. A page's "Scan another code" for a link from another app is `scanAnother(hasCamera)`: it leaves that link's entries as back does and pushes `Scanner`, or `PairWithLink` on a device with no camera. Pair with a link's
   Continue looks at the code (`core.look`), in its ViewModel, and pushes `ConfirmPairing`
   or `PairingProblem`; a code of kind `Other` is the "Update Hoard to pair" page. The
   confirmation's Pair pairs, and on success replaces the whole back stack with `Library`;
@@ -186,6 +186,26 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `pairing_link_address(text)` from the core tells a pairing link from other text and
   gives its address before any request. The detail of a failure that has no page of its
   own ("Couldn't pair") is logged under the tag `Pairing` (issue #159).
+- **The scanner** (`ui/pairing/ScannerScreen.kt`, `Scanner.kt`). CameraX 1.7.0
+  (`ProcessCameraProvider.awaitInstance`, `bindToLifecycle` to the composition's
+  lifecycle owner in a `LaunchedEffect`, unbound when it leaves composition) gives a
+  `Preview` to `CameraXViewfinder` (tap to focus and pinch to zoom on, in `EMBEDDED`
+  mode: a texture view, because the opaque black behind the scanner would cover the
+  surface view of the default mode) and an `ImageAnalysis` with
+  `STRATEGY_KEEP_ONLY_LATEST`, on one background executor, whose analyzer is zxing-cpp's
+  `BarcodeReader` asked for `QR_CODE` only. `ScanState` (no Android types, `ScannerTest`)
+  decides what a read text means: a pairing link once, then nothing until `resume()`;
+  other text the not-Hoard's note for three seconds from its first showing. A pairing
+  link vibrates (`HapticFeedbackType.Confirm`, no permission) and `ScannerViewModel` looks
+  at it with the local-network ask while the picture dims; back during the look cancels
+  it and scanning resumes. The camera permission is asked on entering, once per entry,
+  through `rememberLauncherForActivityResult`; the refused page and its Open settings
+  follow the local-network page's rule (`showOpenSettings`, with its own
+  `camera-rationale-seen` key in the same `SharedPreferences`), and `ON_RESUME` with the
+  camera held starts the scanner. The scanner is always in the dark scheme
+  (`HoardTheme(dark = true)`). The manifest declares `CAMERA` and `camera.any` as not
+  required. `QrDecodeTest` (device) decodes a QR image, `androidTest/assets/pairing-link.png`,
+  with zxing-cpp.
 - **A link from another app.** `MainActivity` is `singleTask` and filters VIEW for
   `hoard://pair` (DEFAULT, BROWSABLE), so a link reaches the one running instance through
   `onNewIntent`, and a cold start through `onCreate` (only when the activity is not

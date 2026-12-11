@@ -152,8 +152,11 @@ when the camera is refused.
 
 ## State
 
-Approved by the owner, 2026-12-10.
+Built and tested; documents updated. Host tests `ScannerTest` (4) and `PairingStackTest` (9)
+pass; `QrDecodeTest` passes on the emulator. Emulator screenshots in
+`/tmp/claude-1000/s/843517606481/scratchpad/shots/scanner/`. Not done: scanning a code
+from the emulator's virtual scene (the posters cannot be brought into view headless).
 
 ## Next step
 
-The implementer builds the plan from step 1.
+The orchestrator reviews and closes the slice; then the owner's phone check.

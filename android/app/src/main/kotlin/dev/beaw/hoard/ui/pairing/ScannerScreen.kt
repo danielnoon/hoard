@@ -18,6 +18,7 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.core.SurfaceRequest
+import androidx.camera.viewfinder.core.ImplementationMode
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
 import androidx.compose.foundation.background
@@ -322,6 +323,9 @@ private fun CameraPicture(onText: (String) -> Unit, onCamera: (Camera?) -> Unit)
         CameraXViewfinder(
             surfaceRequest = it,
             modifier = Modifier.fillMaxSize(),
+            // A texture view, so the black behind the scanner's content does not cover
+            // the picture, as it would a surface view beneath the window.
+            implementationMode = ImplementationMode.EMBEDDED,
             isTapToFocusEnabled = true,
             isPinchToZoomEnabled = true,
         )

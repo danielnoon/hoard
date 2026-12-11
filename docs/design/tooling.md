@@ -95,6 +95,14 @@ with `avdmanager create avd -n hoard-api37 -k "system-images;android-37.0;google
 - **The owner's phone may be attached at the same time**, through mDNS. Set
   `ANDROID_SERIAL=emulator-5554` for every `adb` command and every Gradle `connected…`
   task, which would otherwise install on both.
+- **The camera.** `hw.camera.back=emulated` in the AVD's `config.ini` gives a plain
+  picture; `virtualscene` gives a 3D room (the stock Camera app, and an app's preview,
+  show it in a screenshot), whose two posters are `Toren1BD.posters` in the emulator's
+  `resources` (`poster.png`, and a second image for the table, which has none by
+  default). A QR image put there is a code to scan, but the view cannot be moved
+  headless (the virtual sensors do not turn it; it takes the window's keys), and the
+  default view shows neither poster, so a code could not be scanned from it on
+  2026-12-10. A preview takes several seconds to start (`CameraValidator` retries first).
 - A screenshot is `adb exec-out screencap -p > shot.png`. Dark mode is
   `adb shell cmd uimode night yes`; a window 600 dp or wider is
   `adb shell wm size 2400x1080` (or `wm size reset`).

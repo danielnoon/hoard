@@ -718,7 +718,10 @@ answers no list of sorts. A thumbnail's address is made of the item's ID and `fi
   bound). Text, and a user's name, sort by `hoard_sort_key(text)`, a blob folded by
   `names::fold` with each run of ASCII digits written as a `0`, its length without
   leading zeros in four bytes, then those digits, so that case is ignored and "Part 2"
-  comes before "Part 10"; a single choice by its position among the field's choices;
+  comes before "Part 10". Letters compare by their base letter first: the key is that
+  of the folded text decomposed with its combining marks removed, then the folded text
+  itself breaks ties, so "Émile" sorts among the E's (owner's choice, 2026-12-11, issue
+  #92; text that is all ASCII skips the decomposition); a single choice by its position among the field's choices;
   `kind` by its name; yes/no as 0 and 1, no first. Random sorts by
   `hoard_shuffle(seed, id)`, SplitMix64's finalizer over the seed and the two halves of
   the item's ID, ties by the ID. Both functions are registered on every connection by

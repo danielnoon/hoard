@@ -73,8 +73,11 @@ Owner's choices, 2026-12-09, with `ingest-commit`
   "Élan" and "élan" are one name (owner's choice, 2026-12-09). The comparison goes
   through uppercase and back to lowercase, so that "ΟΔΟΣ", "οδος" and "οδοσ" (final
   sigma) are one name, and "ß" and "ss" too, as Unicode case folding has it
-  ([decision 0039](../decisions/0039-tag-names-fold-upper-then-lower.md)). Names are not normalized
-  otherwise (issue #69).
+  ([decision 0039](../decisions/0039-tag-names-fold-upper-then-lower.md)). Names are
+  stored and compared in Unicode NFC, with zero-width spaces (U+200B, U+2060, U+FEFF)
+  and bidi controls (U+202A to U+202E, U+2066 to U+2069) removed, so that names that
+  look alike are one name (owner's choice, 2026-12-11, issue #69); the joiners U+200C
+  and U+200D stay, as emoji sequences and some scripts need them.
 - Single parent only. The structure is a forest: a tag cannot be moved under itself or
   a tag beneath it. An alias that another tag holds as a name or alias is refused; adding
   an alias the tag already has changes nothing.
@@ -202,7 +205,7 @@ at most 128 characters. A value is:
 
 | Type | A value | Stored in |
 |---|---|---|
-| text | a string; the empty string is no value | `text_value` |
+| text | a string; a string that is blank once trimmed is no value (owner's choice, 2026-12-11, issue #92) | `text_value` |
 | number | a finite decimal; an integer is accepted up to 2^53 in size, which a decimal holds exactly, and is answered as a decimal (`3` reads back as `3.0`) | `number_value` (a real) |
 | date | an integer of milliseconds since the Unix epoch, UTC, like every time in the API; clients show it in local time | `integer_value` |
 | URL | an absolute URL: a scheme (an ASCII letter, then letters, digits, `+`, `-` or `.`), a `:` and at least one more character, with no whitespace or control character, at most 2048 characters. Not checked beyond that | `text_value` |

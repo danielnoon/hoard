@@ -47,4 +47,19 @@ class ScannerTest {
         assertEquals(ScanEvent.NotHoards, scan.read("nope"))
         assertTrue(scan.notHoardsShowing())
     }
+
+    @Test
+    fun a_pairing_link_among_several_codes_in_a_frame_wins() {
+        assertEquals(
+            ScanEvent.Pairing(PAIRING_LINK),
+            scan.readAll(listOf("https://example.com", PAIRING_LINK, "other")),
+        )
+    }
+
+    @Test
+    fun several_other_codes_in_a_frame_give_the_note_once() {
+        assertEquals(ScanEvent.NotHoards, scan.readAll(listOf("a", "b")))
+        assertNull(scan.readAll(listOf("a", "b")))
+        assertNull(scan.readAll(emptyList()))
+    }
 }

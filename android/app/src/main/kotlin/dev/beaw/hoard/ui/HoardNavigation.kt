@@ -114,11 +114,10 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
                     }
                     ScannerScreen(
                         checking = model.working,
-                        idle = !model.working && model.outcome == null,
                         onLink = { model.look(it, ask) },
                         onCancelCheck = model::cancel,
                         onPasteLink = { if (backStack.lastOrNull() !is PairWithLink) backStack.add(PairWithLink) },
-                        onClose = { backStack.removeLastOrNull() },
+                        onClose = { if (backStack.lastOrNull() is Scanner) backStack.removeLastOrNull() },
                     )
                 }
                 entry<PairWithLink> {
@@ -132,7 +131,8 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
                     PairWithLinkScreen(
                         looking = model.working,
                         onContinue = { model.look(it, ask) },
-                        onBack = { backStack.removeLastOrNull() },
+                        // A second tap during the fade must not pop what is beneath.
+                        onBack = { if (backStack.lastOrNull() is PairWithLink) backStack.removeLastOrNull() },
                     )
                 }
                 entry<ConfirmPairing> { key ->
@@ -151,7 +151,7 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
                         initialName = key.refusedName ?: Build.MODEL,
                         onNameEdited = { model.nameRefused = false; model.refusedCleared = true },
                         onPair = { model.pair(key.link, key.look, it, ask) },
-                        onBack = { backStack.removeLastOrNull() },
+                        onBack = { if (backStack.lastOrNull() == key) backStack.removeLastOrNull() },
                     )
                 }
                 entry<PairingProblem> { key ->

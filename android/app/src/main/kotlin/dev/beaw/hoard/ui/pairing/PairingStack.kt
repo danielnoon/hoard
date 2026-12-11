@@ -82,8 +82,20 @@ fun MutableList<NavKey>.leavePairing(origin: PairingOrigin) {
     }
 }
 
-/** Scan a code: opens the scanner unless it is already on top. */
-fun MutableList<NavKey>.openScanner() = pushed(Scanner)
+/**
+ * Opens the scanner: back to it, off what was pushed over it, when one is in the stack
+ * already (never two equal keys), else pushed.
+ */
+private fun MutableList<NavKey>.showScanner() {
+    if (Scanner in this) {
+        while (last() != Scanner) removeAt(lastIndex)
+    } else {
+        add(Scanner)
+    }
+}
+
+/** Scan a code. */
+fun MutableList<NavKey>.openScanner() = showScanner()
 
 /**
  * A page's second button for a link from another app: leaves that link's entries, then
@@ -91,5 +103,5 @@ fun MutableList<NavKey>.openScanner() = pushed(Scanner)
  */
 fun MutableList<NavKey>.scanAnother(hasCamera: Boolean) {
     leavePairing(PairingOrigin.External)
-    pushed(if (hasCamera) Scanner else PairWithLink)
+    if (hasCamera) showScanner() else pushed(PairWithLink)
 }

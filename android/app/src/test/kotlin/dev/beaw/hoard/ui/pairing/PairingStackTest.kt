@@ -107,4 +107,19 @@ class PairingStackTest {
         stack.openScanner()
         assertEquals(listOf(FirstPairing, Scanner), stack)
     }
+
+    @Test
+    fun scan_another_code_returns_to_a_scanner_deeper_in_the_stack() {
+        val page = PairingProblem(Problem.Used, "x", PairingOrigin.External)
+        val stack = mutableListOf<NavKey>(FirstPairing, Scanner, PairWithLink, page)
+        stack.scanAnother(hasCamera = true)
+        assertEquals(listOf(FirstPairing, Scanner), stack)
+    }
+
+    @Test
+    fun opening_the_scanner_with_one_deeper_in_the_stack_returns_to_it() {
+        val stack = mutableListOf<NavKey>(FirstPairing, Scanner, PairWithLink)
+        stack.openScanner()
+        assertEquals(listOf(FirstPairing, Scanner), stack)
+    }
 }

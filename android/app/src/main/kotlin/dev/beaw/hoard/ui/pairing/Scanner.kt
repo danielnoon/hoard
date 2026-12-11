@@ -37,6 +37,13 @@ class ScanState(private val now: () -> Long) {
         return ScanEvent.NotHoards
     }
 
+    /** Every text decoded in one frame: a pairing link wins over the others. */
+    @Synchronized
+    fun readAll(texts: List<String>): ScanEvent? {
+        val text = texts.firstOrNull { pairingLinkAddress(it) != null } ?: texts.firstOrNull() ?: return null
+        return read(text)
+    }
+
     @Synchronized
     fun notHoardsShowing(): Boolean = now() < noteUntil
 

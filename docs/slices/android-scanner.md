@@ -163,7 +163,7 @@ screenshots match the design, except that the status bar's icons are dark over t
 always-dark scanner (invisible on the refused page). Scope matches the plan
 (`PairingProblemScreen`'s `hasCamera` and `HoardTheme`'s `dark` are the plan's steps 3
 and 5). android.md and tooling.md match. Process change (owner, 2026-12-11): no local
-`cargo xtask check`; CI reports it. Review on Opus: defects R1–R8 below, fixed now. To be filed at close: no scrim
+`cargo xtask check`; CI reports it. Review on Opus: defects R1–R8, fixed (see the commit). To be filed at close: no scrim
 under Close, Torch and the hint over a bright picture; a code still in view read again
 on returning to the scanner (a design question); rotation during a check vibrates twice;
 analysis resolution for a small code; a 180° turn may leave the preview upside down; the
@@ -173,47 +173,5 @@ column at 840 dp (the scanner fills the window by design).
 
 ## Next step
 
-The implementer fixes R1–R8, test-first where there is logic (`ScanState`,
-`PairingStack`), runs the host tests and `QrDecodeTest` on `emulator-5554` (no
-`cargo xtask check`: CI reports it), rechecks on the emulator what can be seen there
-(R1 by revoking the camera with `pm revoke` after allowing it, then relaunching; R2;
-R6 with a screenshot of the refused page in light mode), keeps State current and
-reports. The phone stays the orchestrator's.
-
-- **R1. A revoked camera gives a black scanner** (`ScannerScreen.kt` ~108–166): after
-  the camera was allowed, revoked in settings (the process dies) and the app reopened,
-  `asked` is restored true, so nothing asks and no page shows. Rule: whenever the camera
-  is not held and no request is in flight, the screen either asks (first time in this
-  composition) or shows the refused page; a restored `asked` must not leave it blank.
-- **R2. A double tap on Close crashes** (`HoardNavigation.kt` ~121): the second tap,
-  during the 700 ms fade, pops `FirstPairing` and Navigation 3 throws on an empty stack.
-  Close pops only when the top is `Scanner`. The same guard for the other arrows in that
-  file that call `removeLastOrNull` (Pair with a link's and the confirmation's): pop
-  only when the top is that screen's key.
-- **R3. Scanning resumes while the scanner fades out** (`ScannerScreen.kt` ~141,
-  `LaunchedEffect(idle) { if (idle) scan.resume() }`): after a look's outcome is
-  consumed the scanner is still composed and STARTED for the crossfade, so the code in
-  view is read and looked at again, possibly in a loop, or its outcome is pushed again on
-  returning. Resume only when a check is cancelled (back during the check) and when the
-  scanner entry is shown again after being covered, not on every idle.
-- **R4. No back camera crashes** (`ScannerScreen.kt` ~313): `hasCamera` is
-  `FEATURE_CAMERA_ANY`, but binding uses `DEFAULT_BACK_CAMERA` and an exception from
-  `bindToLifecycle` or `awaitInstance` is uncaught. Use the back camera when there is
-  one, else the first available; catch a failure to open the camera, log it under the
-  `Pairing` tag, and leave the scanner (Close still works) rather than crash.
-- **R5. The torch icon goes out of step** (`ScannerScreen.kt` ~113, ~189–197): the
-  icon is local state; CameraX turns the torch off when the camera closes (Home, screen
-  off). Drive the icon from `cameraInfo.torchState`, and the tap from it.
-- **R6. Dark status-bar icons over the always-dark scanner**: invisible on the refused
-  page when the system is light. While the scanner is shown, the bars' icons are light
-  (`WindowInsetsControllerCompat.isAppearanceLightStatusBars = false` and the navigation
-  bar's likewise), restored when it leaves.
-- **R7. Two equal `Scanner` keys** (`PairingStack.kt` `scanAnother`, `openScanner`): e.g.
-  scanner → Paste a link instead → a link from another app → its page → Scan another
-  code gives [FirstPairing, Scanner, PairWithLink, Scanner], two entries sharing saved
-  state and ViewModels, which the file's own rule forbids. When a `Scanner` entry is
-  already in the stack, Scan another code returns to it (popping what is above it)
-  instead of pushing another. Test.
-- **R8. Only the first code in a frame is considered** (`ScannerScreen.kt` ~308): a Hoard
-  code beside another QR code may never be acted on. Give every decoded text in the
-  frame to `ScanState`, a pairing link winning over others. Test in `ScannerTest`.
+R1-R8 fixed (2026-12-11); host tests and `QrDecodeTest` (emulator-5554) pass. The
+orchestrator rechecks and closes the slice; then the owner's phone check.

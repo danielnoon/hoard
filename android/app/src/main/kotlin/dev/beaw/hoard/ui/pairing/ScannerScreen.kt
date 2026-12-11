@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.SystemClock
+import android.util.Log
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -18,6 +19,7 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.core.SurfaceRequest
+import androidx.camera.core.TorchState
 import androidx.camera.viewfinder.core.ImplementationMode
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
@@ -45,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,13 +66,16 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.beaw.hoard.R
 import dev.beaw.hoard.net.showOpenSettings
 import dev.beaw.hoard.ui.theme.HoardTheme
 import java.util.concurrent.Executors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -85,15 +91,13 @@ private tailrec fun Context.activity(): Activity? =
 
 /**
  * The scanner ([docs/design/android-screens.md], "Scanning"): the camera's picture over
- * the whole window, always dark. [checking] is a code's look in flight, with [idle] true
- * when there is neither that nor an outcome waiting; [onLink] gets a pairing link once
- * and [onCancelCheck] gives the look up. When the camera is refused a page takes the
+ * the whole window, always dark. [checking] is a code's look in flight; [onLink] gets a
+ * pairing link once and [onCancelCheck] gives the look up, after which scanning goes on. When the camera is refused a page takes the
  * picture's place, whose second button is [onPasteLink].
  */
 @Composable
 fun ScannerScreen(
     checking: Boolean,
-    idle: Boolean,
     onLink: (String) -> Unit,
     onCancelCheck: () -> Unit,
     onPasteLink: () -> Unit,
@@ -106,7 +110,10 @@ fun ScannerScreen(
         val scan = remember { ScanState(SystemClock::elapsedRealtime) }
         var granted by remember { mutableStateOf(held(context)) }
         var asked by rememberSaveable { mutableStateOf(false) }
-        var refused by rememberSaveable { mutableStateOf(false) }
+        // Android's prompt is up, from this composition's own ask. Whenever the camera
+        // is not held and this is false, the refused page shows: a restored `asked`
+        // (the camera revoked, the process gone) must not leave the screen blank.
+        var prompting by remember { mutableStateOf(!granted && !asked) }
         var openSettings by rememberSaveable { mutableStateOf(false) }
         var note by remember { mutableStateOf(false) }
         var camera by remember { mutableStateOf<Camera?>(null) }
@@ -114,7 +121,7 @@ fun ScannerScreen(
 
         val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
             granted = ok
-            refused = !ok
+            prompting = false
             // Android shows no prompt once the camera has been refused twice, and the
             // rationale is false before any refusal too, so it counts only after it was
             // true once (the same rule as for the local network).
@@ -125,24 +132,42 @@ fun ScannerScreen(
             openSettings = showOpenSettings(!ok, rationale, seen)
         }
         LaunchedEffect(Unit) {
-            if (!granted && !asked) {
+            if (prompting) {
                 asked = true
                 launcher.launch(CAMERA)
             }
         }
         // Returning from Android's settings with the camera allowed starts the scanner.
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-            if (held(context)) {
-                granted = true
-                refused = false
+            if (held(context)) granted = true
+        }
+        // Dark status and navigation bar icons would vanish over the dark scanner when
+        // the system is light; light ones while it shows, as they were after.
+        val window = context.activity()?.window
+        DisposableEffect(window) {
+            val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+            val wasStatus = controller?.isAppearanceLightStatusBars
+            val wasNavigation = controller?.isAppearanceLightNavigationBars
+            controller?.isAppearanceLightStatusBars = false
+            controller?.isAppearanceLightNavigationBars = false
+            onDispose {
+                if (wasStatus != null) controller.isAppearanceLightStatusBars = wasStatus
+                if (wasNavigation != null) controller.isAppearanceLightNavigationBars = wasNavigation
             }
         }
-        // A look that came to nothing (back during it): scanning goes on.
-        LaunchedEffect(idle) { if (idle) scan.resume() }
+        // The icon follows the camera's own torch state: CameraX turns the torch off when
+        // the camera closes (Home, the screen off).
+        DisposableEffect(camera) {
+            torch = false
+            val state = camera?.cameraInfo?.torchState
+            val observer = Observer<Int> { torch = it == TorchState.ON }
+            state?.observeForever(observer)
+            onDispose { state?.removeObserver(observer) }
+        }
 
-        val onText: (String) -> Unit = { text ->
+        val onTexts: (List<String>) -> Unit = { texts ->
             // Called on the analysis thread; the screen acts on the main one.
-            scan.read(text)?.let { event ->
+            scan.readAll(texts)?.let { event ->
                 scope.launch {
                     when (event) {
                         is ScanEvent.Pairing -> {
@@ -161,9 +186,9 @@ fun ScannerScreen(
 
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             if (granted) {
-                CameraPicture(onText = onText, onCamera = { camera = it; torch = false })
+                CameraPicture(onTexts = onTexts, onCamera = { camera = it })
                 Frame(note)
-            } else if (refused) {
+            } else if (!prompting) {
                 RefusedPage(
                     openSettings = openSettings,
                     onAllow = {
@@ -188,8 +213,7 @@ fun ScannerScreen(
                 Spacer(Modifier.weight(1f))
                 if (granted && camera?.cameraInfo?.hasFlashUnit() == true) {
                     IconButton(onClick = {
-                        torch = !torch
-                        camera?.cameraControl?.enableTorch(torch)
+                        camera?.cameraControl?.enableTorch(!torch)
                     }) {
                         Icon(
                             painterResource(if (torch) R.drawable.flashlight_on else R.drawable.flashlight_off),
@@ -200,7 +224,11 @@ fun ScannerScreen(
                 }
             }
             if (checking) {
-                BackHandler(onBack = onCancelCheck)
+                BackHandler {
+                    onCancelCheck()
+                    // Gives the look up: scanning goes on.
+                    scan.resume()
+                }
                 Column(
                     Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).clickable(enabled = true, onClick = {}),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -284,37 +312,56 @@ private fun RefusedPage(openSettings: Boolean, onAllow: () -> Unit, onPasteLink:
 /**
  * The camera, bound to the composition's lifecycle for as long as this is composed:
  * CameraX's picture, and each frame read for QR codes by zxing-cpp on one background
- * thread, the newest frame only. [onText] is called on that thread.
+ * thread, the newest frame only. [onTexts] is called on that thread with every text one frame holds.
  */
 @Composable
-private fun CameraPicture(onText: (String) -> Unit, onCamera: (Camera?) -> Unit) {
+private fun CameraPicture(onTexts: (List<String>) -> Unit, onCamera: (Camera?) -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var request by remember { mutableStateOf<SurfaceRequest?>(null) }
-    val currentText by rememberUpdatedState(onText)
+    val currentTexts by rememberUpdatedState(onTexts)
     val currentCamera by rememberUpdatedState(onCamera)
 
     LaunchedEffect(lifecycleOwner) {
-        val provider = ProcessCameraProvider.awaitInstance(context)
-        val executor = Executors.newSingleThreadExecutor()
-        val reader = BarcodeReader(BarcodeReader.Options(formats = setOf(BarcodeReader.Format.QR_CODE)))
-        val preview = Preview.Builder().build().apply { setSurfaceProvider { request = it } }
-        val analysis = ImageAnalysis.Builder()
-            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-            .build()
-            .apply {
-                setAnalyzer(executor) { image ->
-                    image.use {
-                        reader.read(it).firstNotNullOfOrNull { result -> result.text }?.let(currentText)
+        var provider: ProcessCameraProvider? = null
+        var executor: java.util.concurrent.ExecutorService? = null
+        var bound = emptyArray<androidx.camera.core.UseCase>()
+        try {
+            val cameras = ProcessCameraProvider.awaitInstance(context)
+            provider = cameras
+            // The back camera when there is one, else the first there is (a device may
+            // have only a front or an external one).
+            val selector = if (cameras.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)) {
+                CameraSelector.DEFAULT_BACK_CAMERA
+            } else {
+                CameraSelector.Builder().addCameraFilter { it.take(1) }.build()
+            }
+            val analysisExecutor = Executors.newSingleThreadExecutor()
+            executor = analysisExecutor
+            val reader = BarcodeReader(BarcodeReader.Options(formats = setOf(BarcodeReader.Format.QR_CODE)))
+            val preview = Preview.Builder().build().apply { setSurfaceProvider { request = it } }
+            val analysis = ImageAnalysis.Builder()
+                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .build()
+                .apply {
+                    setAnalyzer(analysisExecutor) { image ->
+                        image.use {
+                            currentTexts(reader.read(it).mapNotNull { result -> result.text })
+                        }
                     }
                 }
-            }
-        try {
-            currentCamera(provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis))
+            bound = arrayOf(preview, analysis)
+            currentCamera(cameras.bindToLifecycle(lifecycleOwner, selector, preview, analysis))
             awaitCancellation()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // A camera that cannot be opened leaves the scanner without a picture; Close
+            // still works.
+            Log.w("Pairing", "The camera could not be opened", e)
         } finally {
-            provider.unbind(preview, analysis)
-            executor.shutdown()
+            if (bound.isNotEmpty()) provider?.unbind(*bound)
+            executor?.shutdown()
             currentCamera(null)
         }
     }

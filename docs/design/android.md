@@ -196,13 +196,13 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `BarcodeReader` asked for `QR_CODE` only. `ScanState` (no Android types, `ScannerTest`)
   decides what a read text means: a pairing link once, then nothing until `resume()`;
   other text the not-Hoard's note for three seconds from its first showing. A pairing
-  link vibrates (`HapticFeedbackType.Confirm`, no permission) and `ScannerViewModel` looks
+  link (one among the codes of a frame wins) vibrates (`HapticFeedbackType.Confirm`, no permission) and `ScannerViewModel` looks
   at it with the local-network ask while the picture dims; back during the look cancels
   it and scanning resumes. The camera permission is asked on entering, once per entry,
   through `rememberLauncherForActivityResult`; the refused page and its Open settings
   follow the local-network page's rule (`showOpenSettings`, with its own
   `camera-rationale-seen` key in the same `SharedPreferences`), and `ON_RESUME` with the
-  camera held starts the scanner. The scanner is always in the dark scheme
+  camera held starts the scanner; when it is not held and no prompt of this composition is up, the page shows, so a restored scanner is never blank. The bars' icons are light while the scanner shows. The scanner is always in the dark scheme
   (`HoardTheme(dark = true)`). The manifest declares `CAMERA` and `camera.any` as not
   required. `QrDecodeTest` (device) decodes a QR image, `androidTest/assets/pairing-link.png`,
   with zxing-cpp.

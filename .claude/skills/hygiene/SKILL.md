@@ -89,12 +89,12 @@ resolve.
 Collapse the finished milestone to a single line. With the owner, cut the next milestone
 into slices, each with a one-line goal, the slices it waits for, a proposed size for its
 implementer and the open issues it takes. Group the slices into tracks of four at most,
-in an order that satisfies what each waits for, and give each track the tracks that
-must have merged before it starts. Write down any gate a decision record puts on the
-order. Leave later milestones coarse. A milestone the roadmap already has cut (M2 was,
-by decision 0047) is checked against what the finished milestone built instead: its
-slice lines and tracks are corrected, and the finished milestone's slices and tracks are
-taken off its "after" lists and "Starts after" column.
+in an order that satisfies what each waits for, and give each track the tracks that must
+have merged before it starts. Write down any gate a decision record puts on the order.
+Leave later milestones coarse. A milestone the roadmap already has cut is checked
+against what the finished milestone built instead: its slice lines and tracks are
+corrected, and the finished milestone's slices and tracks are taken off its "after"
+lists and "Starts after" column.
 
 With the owner, cut step 3's groups into **backlog tracks** in the milestone now
 current: a track `backlog-<slug>` of four slices at most, each slice one group, with a

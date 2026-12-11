@@ -242,7 +242,7 @@ import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
 
 - **`probe`** (`hoard_server::probe`, `probe-and-metadata`): one job per new item,
   enqueued by the commit that makes it, payload `{item, time_zone}`; concurrency 2, the
-  other settings the defaults. It reads every file of the item, sets each version's
+  other settings the defaults. It reads every version of every page, sets each version's
   kind, media type, width, height and duration where they differ, and fills the item's
   content date, title and artist where they are empty, then publishes `items_changed`
   with `device: null` when it changed anything. Details under
@@ -778,7 +778,7 @@ rules of keys, types and values are in [data-model.md](data-model.md#fields).
 | `POST /api/fields` | `define_fields` | 201 with the `Field` made from `key`, `name`, `type` and, for `choice`, `choices` (names, at least one). `invalid_request` for a key the query language cannot write or that holds a control character, a built-in key or query keyword, one over 64 characters, an empty, over-long or control-character name, `choices` on another type or none on a choice, an unknown type; `name_taken` for a key or name another field has, or two choices the same ignoring case |
 | `PATCH /api/fields/{id}` | `define_fields` | Renames (`name`), changes the key (`key`) and the type (`type`), and adds (`add_choices`, names), renames (`rename_choices`, `id` and `name`) and removes (`remove_choices`, IDs) choices, all or none, applied in the order choices removed, renamed, added, then name, key, type; the `Field`. A type that differs while any item has a value for the field, and removing a choice an item uses, are `in_use`; a choice that is not the field's, choices added to a field that is not a choice after the change, and a change that would leave a choice field with no choice are `invalid_request`; a key or name another field has is `name_taken` |
 | `DELETE /api/fields/{id}` | `define_fields` | 204; the field, its choices and every item's value for it are deleted |
-| `PATCH /api/items/{id}/fields` | `edit_items` | `clear` (keys) then `set` (`key` and `value`), all or none, answering 204; a key at most once in the request, ignoring case. A value is checked against the field's type: a string for text (the empty string clears), a number for a number (an integer only up to 2^53 in size; answered as a decimal), an integer of milliseconds for a date, an absolute URL for a URL, the name of one of the choices for a choice, a boolean for yes/no. The editable built-in keys are `title`, `description`, `artist` (strings; empty clears), `source` (a URL), `rating` (an integer 1 to 5) and `date` (an integer of milliseconds, the content date). An unknown key, a built-in key that cannot be edited, a key given twice and a value of the wrong type are `invalid_request`; an item the caller does not see (a trashed one without `triage`) is `not_found`, also for an empty body |
+| `PATCH /api/items/{id}/fields` | `edit_items` | `clear` (keys) then `set` (`key` and `value`), all or none, answering 204; a key at most once in the request, ignoring case. A value is checked against the field's type: a string for text (the empty string clears), a number for a number (an integer only up to 2^53 in size; answered as a decimal), an integer of milliseconds for a date, an absolute URL for a URL (at most 2048 characters, with no whitespace or control characters), the name of one of the choices for a choice, a boolean for yes/no. The editable built-in keys are `title`, `description`, `artist` (strings; empty clears), `source` (a URL), `rating` (an integer 1 to 5) and `date` (an integer of milliseconds, the content date). An unknown key, a built-in key that cannot be edited, a key given twice and a value of the wrong type are `invalid_request`; an item the caller does not see (a trashed one without `triage`) is `not_found`, also for an empty body |
 
 - **Values.** Each custom value is a row of `item_fields` with one typed column
   ([data-model.md](data-model.md#fields)); `fields::change_item` resolves each key by fold
@@ -1016,13 +1016,14 @@ Built by `trash-purge`, in `api::trash` ([decision
 0049](../decisions/0049-the-trash-is-emptied-by-a-job-behind-a-gate.md)). The Trash's grid
 is under [Grids](#grids).
 
-`POST /api/trash/empty` (`empty_trash`, operation `empty_trash`) takes no body and, in one
-write, enqueues a [`purge`](#jobs) job for the items trashed up to that moment (the
-request's millisecond: an item trashed later in that same millisecond, or under a wall
-clock stepped back, is purged too), with the asking device, and answers 202 `{"job": <id>}`, `hoard_api::TrashEmptying`. The job's
+`POST /api/trash/empty` (`empty_trash`, which only an admin has; operation
+`empty_trash`) takes no body and, in one write, enqueues a [`purge`](#jobs) job for the
+items trashed up to that moment (the request's millisecond: an item trashed later in
+that same millisecond, or under a wall clock stepped back, is purged too), with the
+asking device, and answers 202 `{"job": <id>}`, `hoard_api::TrashEmptying`. The job's
 progress comes as `job` events and each batch it deletes as `items_changed`
-([Events](#events)). Deleting one item for good is not offered: the Trash has Restore and
-Empty only ([interaction.md](interaction.md)).
+([Events](#events)). Deleting one item for good is not offered: the Trash has Restore
+and Empty only ([interaction.md](interaction.md)).
 
 ### Errors
 
@@ -1456,7 +1457,8 @@ adds its kind and its line there.
 
 ## Export
 
-An export is a directory, optionally archived:
+Built in M3; the binary has no `export` or `import` command yet. An export is a
+directory, optionally archived:
 
 - original files under their own names;
 - documented JSON describing items, their pages, versions and attachments, tags and
@@ -1469,7 +1471,7 @@ Export and import are the supported way to back up and to move a library.
 
 ## wtag import
 
-A separate tool pulls a library from a running wtag server through its API.
+Built in M3. A separate tool pulls a library from a running wtag server through its API.
 
 - wtag's sensitive marker becomes the sensitive flag.
 - Its "untagged" marker is dropped; those items stay in the Inbox. All other imported

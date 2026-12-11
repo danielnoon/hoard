@@ -67,7 +67,7 @@ androidComponents {
 
 - `cargoNdk` reads the root `Cargo.toml` and `Cargo.lock`, `rust-toolchain.toml`,
   `.cargo/`, `hoard-core` with its `uniffi.toml`, and `hoard-api` and `hoard-query`,
-  which the core is meant to depend on though it does not yet. `uniffiBindgen` reads
+  which the core depends on. `uniffiBindgen` reads
   the same plus `hoard-uniffi-bindgen`. The same crates make CI's `android` job run
   ([tooling.md](tooling.md#path-filters)); a crate the core comes to depend on joins
   both lists. A second build reports both tasks `UP-TO-DATE`; a

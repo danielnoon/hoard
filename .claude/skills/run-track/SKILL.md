@@ -93,8 +93,8 @@ implementer, do that yourself too.
 
 `main` takes only a branch that is up to date with it: merge `origin/main` in.
 
-When `core-api-client` is on `main` by now, add the core's call for each endpoint this
-track built, and its command in the developer client, before the pull request.
+Add the core's call for each endpoint this track built, and its command in the developer
+client, before the pull request.
 
 Write the draft's description from the repository's template, with one section per
 slice taken from that slice's close-out commit (`gh pr edit --body-file`). Fill in "Not

@@ -15,7 +15,7 @@ before it is added.
 
 | Slot | Choice | Version seen | Why |
 |---|---|---|---|
-| HTTP framework | axum, tower-http | 0.8.9, 0.7.1 | Built-in event streams and streaming bodies; tower-http serves files with range requests; largest ecosystem. axum is in `hoard-server` since `server-skeleton` (owner's choice, 2026-12-08), without default features: `http1`, `json`, `tokio`, and a slice adds the others it uses: `matched-path` since `auth-principals`, for the boundary to know which operation a request is for, and `query` since `items-api`, for a grid's query string (it adds serde_urlencoded 0.7.1, MIT OR Apache-2.0, over `form_urlencoded`, already in `Cargo.lock`; owner's choice, 2026-12-09). `event-stream` serves its event stream with axum's `Sse` and keep-alive, which need no feature beyond `tokio`. Its router, matchit 0.8.4, is MIT AND BSD-3-Clause, which brought BSD-3-Clause onto the allow-list. tower-http is not added yet |
+| HTTP framework | axum, tower-http | 0.8.9, 0.7.1 | Built-in event streams and streaming bodies; largest ecosystem. tower-http is for the layer that turns a panic into `internal` ([server.md](server.md#errors)), when a slice adds it; media serving reads ranges itself. axum is in `hoard-server` since `server-skeleton` (owner's choice, 2026-12-08), without default features: `http1`, `json`, `tokio`, and a slice adds the others it uses: `matched-path` since `auth-principals`, for the boundary to know which operation a request is for, and `query` since `items-api`, for a grid's query string (it adds serde_urlencoded 0.7.1, MIT OR Apache-2.0, over `form_urlencoded`, already in `Cargo.lock`; owner's choice, 2026-12-09). `event-stream` serves its event stream with axum's `Sse` and keep-alive, which need no feature beyond `tokio`. Its router, matchit 0.8.4, is MIT AND BSD-3-Clause, which brought BSD-3-Clause onto the allow-list. tower-http is not added yet |
 | OpenAPI | utoipa, utoipa-axum | 6.0.0, 0.3.0 | Generated from the shared types; current with axum 0.8. In use since `server-skeleton` (owner's choice, 2026-12-08). `hoard-api` derives `ToSchema` unconditionally, so the core compiles utoipa too, which costs build time and nothing in the Android library; a feature for it was ruled out below |
 | Async runtime | tokio | 1.54.1 | The core's choice. In `hoard-server` with only the features it uses (owner's choice, 2026-12-08): `rt-multi-thread`, `net`, `signal`, `macros`, and `sync` and `time` for the deadline on stopping, and `fs` and `io-util` for the blob store; a slice adds the ones it needs |
 | Streams | futures-util, default features off | 0.3.34 | Owner's choice, 2026-12-09, with `event-stream`: `stream::unfold` builds the event stream that axum's `Sse` sends. Already in `Cargo.lock` through axum; a direct dependency of `hoard-server` with no features of its own. MIT OR Apache-2.0. Checked against crates.io 2026-12-09 |
@@ -225,9 +225,6 @@ the hygiene pass checks against upstream:
   the server is built (dev container, CI, the Flatpak build); without it AVIF encoding
   is 2.5× slower. The dev container and CI's check job have it since `derivatives`
   (2026-12-09); the Flatpak build's is for M2 packaging. Seen 2026-12-06.
-- `image`'s `avif-native` feature (AVIF decoding through dav1d) needs the libdav1d
-  system library and pulls mp4parse 0.17.0, which is MPL-2.0 (allowed since
-  2026-12-08). Seen 2026-12-06.
 - ravif always encodes 4:4:4 chroma. `image` 0.25.10's AVIF encoder fixes 8-bit output
   and sets alpha quality equal to colour quality, with no setting for either; ravif's
   own default would be 10-bit.

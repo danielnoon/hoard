@@ -40,7 +40,8 @@ A user's name is unique in the library, ignoring ASCII case (SQLite's `NOCASE`; 
 and "élan" are two names); a name of a user or a device
 is trimmed, not empty, at most 64 characters and without control characters. A user's
 id is never given to another, even after they are removed. A role change applies from
-the next request. Removing a user removes their devices with them.
+the next request. Removing a user removes their devices and the codes they made with
+them.
 
 ### The owner
 
@@ -64,7 +65,8 @@ they are revoked. The server records when each device was last seen. Admins can 
 revoke any device.
 
 - A token is 32 bytes from the operating system's random-number generator (getrandom),
-  written as 64 lowercase hex characters, and sent as `Authorization: Bearer <token>`.
+  written as 64 lowercase hex characters (read in either case), and sent as
+  `Authorization: Bearer <token>`.
   The server keeps only its BLAKE3 hash, in a unique column, and looks the device up by
   it; a token is as long as its hash and random, so a fast hash is enough. A token is
   shown once, to the device it is issued to (`pairing` issues them through
@@ -129,8 +131,9 @@ Pairing codes are single-use, short-lived, and consumed atomically.
 - A client shows what a code carries before using it: the library's name, the user and
   the role, which it asks the server for. Reading a code does not consume it, and
   neither does a server that cannot be reached ([interaction.md](interaction.md#pairing)).
-- A code is 128 random bits written as 32 lowercase hex characters; the server keeps
-  only its BLAKE3 hash, as for tokens. Its link, which the QR code holds too, is
+- A code is 128 random bits written as 32 lowercase hex characters (read in either
+  case); the server keeps only its BLAKE3 hash, as for tokens. Its link, which the QR
+  code holds too, is
   `hoard://pair?at=<base URL, percent-encoded>&code=<code>`, with the first address the
   [network listener](server.md#listening) reports as `at`; a full URL leaves room for
   an `https://` address later. Android opens an app from a link to a self-hosted server
@@ -143,7 +146,8 @@ Pairing codes are single-use, short-lived, and consumed atomically.
 - The command-line invite asks the running server over its local socket, as the owner,
   and prints the link (owner's choice, 2026-12-09).
 - A code is made only while the network listener is open, since its link carries an
-  address: with it closed the answer is 409 `not_sharing`.
+  address: with it closed, or open but with no address to reach it at, the answer is
+  409 `not_sharing`.
 - **Using a code is one write.** It finds the row by the code's hash, refuses one used
   (410 `code_used`), past its time (410 `code_expired`, from the moment `expires_at` is
   reached) or unknown or withdrawn (404 `not_found`), makes the user (for an invite) and
@@ -151,8 +155,9 @@ Pairing codes are single-use, short-lived, and consumed atomically.
   is unused and must change exactly one. Any refusal rolls the whole write back, the
   code included: an invite whose name another user took meanwhile is 409 `name_taken`
   and stays unused, as does a use with an invalid device name (400). Of any number of
-  uses at once, one succeeds and the rest are `code_used`. The code is looked up by its
-  hash and sent in a request body, never in a path.
+  uses at once, one succeeds and the rest are `code_used`. A code that is not 32 hex
+  characters is 400 `invalid_request`. The code is looked up by its hash and sent in a
+  request body, never in a path.
 - An invite works only while its maker can still `administer`: read and use answer 404
   `not_found` for one whose maker has lost the right, and leave it unused, so it works
   again if the maker is made an admin again (owner's choice, 2026-12-09).
@@ -175,7 +180,8 @@ Pairing codes are single-use, short-lived, and consumed atomically.
   by the server's own user only, before it accepts a connection
   ([server.md](server.md#listening)), so only that user's processes can connect.
 - A standalone server's first admin is created by an invite generated on its command
-  line. There is no unauthenticated bootstrap endpoint.
+  line, which needs the network listener open, so a server started with `--local-only`
+  has an admin open it first. There is no unauthenticated bootstrap endpoint.
 - Recovery when every device is lost is the same: an invite from the command line, or
   from the desktop app on the server's own machine.
 
@@ -199,7 +205,8 @@ see sensitive items, as is a trashed item's for one without `triage`.
 
 Lists of users and devices are returned whole, not paginated: they are bounded by the
 number of people (owner's choice, 2026-12-08). Times are integer milliseconds since the
-epoch ([server.md](server.md#http-api)).
+epoch ([server.md](server.md#http-api)). The table lists the operations whose rules
+matter here; [server.md](server.md#http-api) has the rest.
 
 | Operation | Requires | Does |
 |---|---|---|
@@ -246,7 +253,7 @@ epoch ([server.md](server.md#http-api)).
   no TCP listener exists. The host's firewall is not relied on: on the owner's Bazzite
   the default zone admits high ports on every interface, the tailnet's included
   ([gnome.md](gnome.md#observed-on-the-owners-desktop)). The listener binds every
-  interface, and a code carries the Tailscale address before a local-network one
+  IPv4 interface, and a code carries the Tailscale address before a local-network one
   ([server.md](server.md#listening)). A standalone server listens from the start.
 - When a server is reached at an address on the local network, nothing encrypts the
   plain HTTP, and Android asks for the local-network permission before the app can

@@ -565,20 +565,23 @@ Given by the app:
 - The place: All, Inbox, Trash, a collection, a tag, the top level of collections, the
   top level of tags.
 - A search, if there is one: the query text and the scope (this place, or everywhere).
+  Only the Inbox, a collection and a tag have a scope to choose; elsewhere a search is
+  of the whole library. The Trash cannot be searched.
 - The order: field, direction, and for a random order the seed. The core remembers the
   order per place on this device. Every place offers every field sort and random, a
   regular collection also its own order, the Trash also when trashed: the sortable
   fields are the built-in keys and the custom fields of `GET /api/fields`, and each
   range the server answers carries the sort in force and the place's default
-  ([server.md](server.md#grids)).
+  ([server.md](server.md#grids)). A search's order lasts for that search and is not
+  kept, and a collection's own order is not offered during one.
 - Which positions are on screen. This is what drives loading, the visible ones first.
 
 Given back:
 
 - The place's name and the path to it from its top-level place (ids and names).
-- The children: id, name, regular or smart, item count. A collection's are few, but
-  the top level of tags can hold thousands after an import, so children are loaded by
-  position as items are.
+- The children: id, name, kind (regular collection, smart collection or tag), item
+  count. A collection's are few, but the top level of tags can hold thousands after an
+  import, so children are loaded by position as items are.
 - The item count, or that it is not known yet.
 - Per loaded position: the item's id, its kind, where its thumbnail loads from (the
   platform's image loader fetches it, with the headers the core supplies), what its
@@ -590,17 +593,22 @@ Given back:
   good result stays loaded while the query is not good.
 - Suggestions for a query text and cursor position: what to show, a second line (a
   tag's parent, how many items carry it), what it replaces, whether it matched an
-  alias. The same suggestions, tags only, serve the tag field of Add With Options.
+  alias. Search keys are suggested too, and nothing where a value is typed. The same
+  suggestions, tags only, serve the tag field of Add With Options.
 - "May have changed": set when the event stream says the result could differ through
   another device's doing. The app reloads at once when at the top, and shows the pill
-  otherwise. A change this device made (an upload finishing) reloads the grid at once,
-  keeping what is on screen in place.
+  otherwise. When the change touches only items already loaded, they refresh in place
+  and the flag is set only if something moved. A change this device made (an upload
+  finishing) reloads the grid at once, keeping what is on screen in place, except
+  while a viewer is open, when the flag is set instead.
 
 Commands: reload; change query, scope or order.
 
 Kept from one use to the next, in a per-device store that holds nothing secret: the
-place and scroll position last shown, per library (the app asks for them at start); the
-order per place; recent searches (Android). The store is a platform seam beside secure
+place and scroll position last shown, per library (the app asks for them at start and
+says when to keep them); the order per place; the ten most recent searches per library,
+kept when the app asks, newest first, offered with their place and scope (Android). The
+store is a platform seam beside secure
 storage ([core.md](core.md#platform-seams)); `vm-shell` is the first slice to need it.
 
 Selection is not here in M2. It is added in M3, with the
@@ -617,9 +625,11 @@ Selection is not here in M2. It is added in M3, with the
   platform's to fetch), its type and size, and for video and sound the subtitle and
   cover attachments.
 - Details: title, description, tags and collections (each with its path and id, so it
-  can be navigated to), fields with their values, and the item's files.
-- State: loading; ready; failed; gone (deleted elsewhere). "This device cannot decode
-  it" is found by the platform's decoder, not the core.
+  can be navigated to), fields with their values, and a summary of the item's files
+  (type, size, pages, versions, attachments).
+- State: loading; ready; failed; gone (deleted elsewhere, or trashed and not viewed
+  from the Trash). "This device cannot decode it" is found by the platform's decoder,
+  not the core. An item that changes elsewhere is read again in place.
 - Playback (position, volume, speed, track, fullscreen) is the platform's. Whether the
   details pane is open is the app's, remembered by the app.
 
@@ -628,14 +638,19 @@ Selection is not here in M2. It is added in M3, with the
 - Accepts files, and folders read through to their files, in any mix, with: the
   collection being shown if it is a regular one, and the options of Add With Options
   (tags, some of which may not exist yet; collections; as one item from M3). A pasted
-  picture has no name and is given one.
-- For Add With Options: the collections as a tree to choose from, loaded as it is
-  opened.
+  picture has no name; the app gives it one. A folder's files are taken by name, with
+  names starting with a dot left out.
+- For Add With Options: the regular collections as a tree to choose from.
 - Per file: name, size, and a state: waiting; uploading, with progress; being
   processed; added, with the item's id; already in the library, with the existing
-  item's id; failed, with the reason and whether trying again can help.
-- For the whole: how many of how many, overall progress, whether anything failed.
-- Commands: cancel all, cancel one, try one again, forget the finished ones.
+  item's id, or none when the user cannot see that item; failed, with the reason and
+  whether trying again can help.
+- For the whole: how many of how many, overall progress, the time left when it can be
+  estimated, whether anything failed, and whether anything is unfinished (the app warns
+  before a quit).
+- Commands: cancel all, cancel one, try one again, forget the finished ones. Only a
+  waiting or uploading file can be cancelled; one tried again goes to the end of the
+  queue.
 - An event per finished batch (how many were added) for the toast. A batch is
   everything added while anything was waiting, uploading or being processed: files
   added while a batch runs join it, and it ends when nothing is left unfinished
@@ -655,18 +670,20 @@ that would interrupt one.
   when the library can be reached. On the desktop the bundled library is the first and
   needs no pairing.
 - Pairing (Android M2): take a scanned code or a link; **look at it without using it**,
-  which asks the library (library name, user, role; the address is in the code); pair
-  with a device name. Looking and pairing each end well or as one of: used, expired,
-  not a Hoard code, no answer. Whether the local-network permission is missing is the
-  platform's to find out.
+  which asks the library (library name, user, role, whether it adds a user or a device,
+  when it runs out; the address is in the code); pair with a device name. Looking and
+  pairing each end well or as one of: used, expired, not a Hoard code, no answer, the
+  app or the library too old; pairing also: device name taken or not valid. Whether the
+  local-network permission is missing is the platform's to find out.
 - Sharing (GNOME M2): whether the bundled server's network listener is on, and where it
-  can be reached, or why it could not be turned on; turn it on and off; make an
-  add-a-device code (as a link; the app draws the QR), know when it runs out, and
-  learn when it has been used, and by which device, or has expired.
+  can be reached, or why it could not be turned on; turn it on and off. While sharing
+  is on and the screen is watching, an add-a-device code is kept ready (as a link; the
+  app draws the QR) with the time it runs out; a new one replaces it when it is used or
+  runs out, or when asked for. The screen learns which device used a code.
 
 ### The cut of the view-model slices
 
-The view-model slices on the [roadmap](../ROADMAP.md#core) are cut from this file:
+The view-model slices of M1 ([roadmap](../ROADMAP.md#done)) were cut from this file:
 
 | Slice | Holds |
 |---|---|

@@ -81,7 +81,7 @@ Size the model to the **hardest decision** in the work. Length and volume do not
 | Medium | Implementation that follows an approved plan and established patterns; research and summarising documentation |
 | Small | Mechanical work: renames, regenerating files, pruning; file search and exploration |
 
-As of 2026-12-08 the models are, smallest first: Haiku, Sonnet, Opus, Fable. Extra
+As of 2026-12-10 the models are, smallest first: Haiku, Sonnet, Opus, Fable. Extra
 large is Fable. Large is Opus. Medium is Sonnet. Small is Haiku.
 
 - **Orchestrator:** a track's session runs on the large model. A track of design

@@ -157,6 +157,14 @@ pass; `QrDecodeTest` passes on the emulator. Emulator screenshots in
 `/tmp/claude-1000/s/843517606481/scratchpad/shots/scanner/`. Not done: scanning a code
 from the emulator's virtual scene (the posters cannot be brought into view headless).
 
+Finish-slice (orchestrator, 2026-12-11): host tests rerun (ScannerTest 4, PairingStackTest
+9, all pass); the merged manifest declares CAMERA and camera.any not required; the
+screenshots match the design, except that the status bar's icons are dark over the
+always-dark scanner (invisible on the refused page). Scope matches the plan
+(`PairingProblemScreen`'s `hasCamera` and `HoardTheme`'s `dark` are the plan's steps 3
+and 5). android.md and tooling.md match. Process change (owner, 2026-12-11): no local
+`cargo xtask check`; CI reports it. Review: running on Opus.
+
 ## Next step
 
 The orchestrator reviews and closes the slice; then the owner's phone check.

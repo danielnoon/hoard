@@ -114,7 +114,7 @@ one `./gradlew :app:assembleProfile`. No emulator, no device.
 
 ## State
 
-Planned 2026-12-11; awaiting the owner's approval, and #217's merge before any code.
+Approved by the owner, 2026-12-11. Code waits for #217's merge.
 
 ## Next step
 

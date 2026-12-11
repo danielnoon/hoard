@@ -283,19 +283,22 @@ class GridLogicTest {
     fun the_ring_waits_its_second_again_each_time_the_count_starts_over() {
         pair()
         http.down = true
-        val calls = java.util.concurrent.atomic.AtomicInteger()
+        // The first read can fail before the logic sees it loading, so its second may or may
+        // not have started; only the seconds from Try again on wait at the gate.
+        val held = java.util.concurrent.atomic.AtomicBoolean(false)
         val gate = CompletableDeferred<Unit>()
-        val logic = logic { if (calls.incrementAndGet() > 1) gate.await() }
+        val logic = logic { if (held.get()) gate.await() }
         val latest = collect(logic)
         within { latest.first { it?.page is GridPage.CouldntLoad } }
         // Try again: a count with none starts over, and its second with it.
+        held.set(true)
         http.down = false
         http.extra["/api/places/all/items"] = items(2)
         http.holdPath = "/api/places/all/items"
         logic.reload()
         within { http.reached.await() }
         within { latest.first { it?.page == GridPage.Blank } }
-        assertEquals(2, calls.get())
+        // The ring comes only once the second that started over has passed.
         gate.complete(Unit)
         within { latest.first { it?.page == GridPage.Ring } }
         http.release.complete(Unit)

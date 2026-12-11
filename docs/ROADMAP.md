@@ -108,7 +108,7 @@ its own session; how many run at once is the owner's call.
   and `thumbnails` ends second sets the item ready and announces it with the
   committing device; the ready sweep at server open; and no notice naming a processing
   item. Takes issue #108's notice for a second item sharing a blob.
-- [ ] `upload-waits-ready` (large; after `items-ready`): the core's upload list keeps a
+- [x] `upload-waits-ready` (large; after `items-ready`): the core's upload list keeps a
   file Processing from its commit until its item is ready, a file a processing item
   already holds included, learning it from the event stream with no timer of its own;
   a batch ends only then; `finishing` for a full bar while files are still processed

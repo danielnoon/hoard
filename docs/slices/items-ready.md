@@ -56,7 +56,7 @@ device that committed it.
   write items straight to the database make them ready with `items::make_ready`; tests
   that commit through the API wait for the item's ready notice (an event, never a fixed
   time, decision 0056).
-- [x] `cargo test -p hoard-server`, `cargo test -p hoard-core` for the test files touched,
+- [ ] `cargo test -p hoard-server`, `cargo test -p hoard-core` for the test files touched,
   `cargo clippy -p hoard-server -p hoard-api -p hoard-core` and `cargo fmt --all` pass
   locally; CI's full check passes on the pushed head.
 

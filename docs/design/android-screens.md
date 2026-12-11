@@ -450,6 +450,7 @@ and the navigation stay.
 | Could not load (8) | `warning` | Couldn’t load this place | The reason in a sentence | Try again, when trying again can help |
 | The library does not answer, nothing on screen (3) | `cloud_off` | Can’t reach Home library | Nothing answered at 100.101.12.7, port 4673 | Try again |
 | The library no longer accepts this phone (4) | `devices` | This device is no longer paired | Home library stopped accepting it. It may have been removed from the library’s devices. | Pair again; Forget this library |
+| The library refuses this device otherwise | `warning` | Couldn’t open Home library | The library answered in a way Hoard didn’t understand | |
 
 - **The connection drops with a grid on screen** (2): the grid stays, and a banner sits
   between the bar and the grid until the library answers again: a custom row in the
@@ -464,6 +465,10 @@ and the navigation stay.
   because the phone was removed from the library's devices (owner, 2026-12-09). Pair
   again opens the scanner; pairing with the same library replaces the old pairing.
   Forget this library asks as [Settings](#settings) does.
+- **Couldn’t open** is shown when the library ends the connection with a refusal
+  other than refusing this device's token. It stays until another library is shown,
+  so it has no button; the avatar leads to the other libraries, and the refusal is
+  written to the log (owner, 2026-12-10).
 
 ## Search
 

@@ -181,8 +181,10 @@ Orchestrator's calls under the design as it stands, shown to the owner with the 
 
 ## State
 
-Planned 2026-12-11; awaiting the owner's approval.
+Approved by the owner, 2026-12-11.
+
+Planned 2026-12-11. Nothing built yet.
 
 ## Next step
 
-Show the owner the plan for approval.
+Step 1 of the plan: saved sorts follow a key rename, test first.

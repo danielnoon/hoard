@@ -146,6 +146,23 @@ async fn a_name_any_tag_uses_as_name_or_alias_is_taken_ignoring_unicode_case() {
 }
 
 #[tokio::test]
+async fn a_name_is_kept_in_nfc_without_invisible_characters_and_compared_so() {
+    let server = TestServer::start().await;
+    let id = make(&server, "Poke\u{301}mon", None).await;
+    assert_eq!(tag(&server, id).await["name"], "Pok\u{e9}mon");
+    for name in ["Pok\u{e9}mon", "Pok\u{e9}\u{200b}mon", "POKE\u{301}MON"] {
+        let reply = server
+            .send(Method::POST, "/api/tags", json!({"name": name}))
+            .await;
+        assert_error(&reply, 409, "name_taken");
+    }
+    let reply = server
+        .send(Method::POST, "/api/tags", json!({"name": "\u{200b}\u{feff}"}))
+        .await;
+    assert_error(&reply, 400, "invalid_request");
+}
+
+#[tokio::test]
 async fn a_name_that_is_not_valid_or_a_parent_that_is_no_tag_is_refused() {
     let server = TestServer::start().await;
     for body in [

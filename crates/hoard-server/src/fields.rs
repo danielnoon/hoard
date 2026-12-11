@@ -873,6 +873,8 @@ mod tests {
     #[test]
     fn a_key_is_one_the_query_language_writes_and_not_a_built_in_key_or_keyword() {
         assert_eq!(valid_key("Mood").unwrap(), "Mood");
+        assert_eq!(valid_key("Poke\u{301}mon\u{200b}").unwrap(), "Pok\u{e9}mon");
+        assert!(valid_key("\u{200b}").is_err());
         assert!(valid_key(&"k".repeat(MAX_KEY_CHARS)).is_ok());
         for bad in [
             "",

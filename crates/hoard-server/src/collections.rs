@@ -1159,6 +1159,22 @@ mod tests {
     }
 
     #[test]
+    fn a_name_is_kept_in_nfc_without_invisible_characters_and_compared_so() {
+        let mut db = new_database();
+        let a = collection(&mut db, "Poke\u{301}mon\u{200b}", None);
+        assert_eq!(find(&db, a, SEES).unwrap().unwrap().name, "Pok\u{e9}mon");
+        let again = make(
+            &mut db,
+            &NewCollection {
+                name: "Pok\u{e9}mon".into(),
+                parent: None,
+                smart: None,
+            },
+        );
+        assert!(matches!(again, Err(Error::NameTaken)));
+    }
+
+    #[test]
     fn renaming_to_another_case_changes_the_spelling_and_a_sibling_name_is_taken() {
         let mut db = new_database();
         let a = collection(&mut db, "Holidays", None);

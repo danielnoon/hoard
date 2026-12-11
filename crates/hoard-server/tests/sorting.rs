@@ -239,6 +239,16 @@ async fn text_compares_digit_runs_as_numbers() {
 }
 
 #[tokio::test]
+async fn text_sorts_an_accented_letter_with_its_base_letter() {
+    let server = TestServer::start().await;
+    for title in ["Fay", "\u{c9}mile", "Eli", "Emile"] {
+        add(&server, title).await;
+    }
+    let body = range(&server, "/api/places/all/items?sort=title:asc").await;
+    assert_eq!(titles(&body), ["Eli", "Emile", "\u{c9}mile", "Fay"]);
+}
+
+#[tokio::test]
 async fn numbers_sort_both_ways_with_no_value_last() {
     let server = TestServer::start().await;
     let mut items = Vec::new();

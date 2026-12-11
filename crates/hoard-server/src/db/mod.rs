@@ -292,11 +292,19 @@ fn configure(connection: &Connection, query_only: bool) -> Result<(), Error> {
     add_functions(connection)
 }
 
-/// Adds Hoard's SQL functions to a connection: `hoard_fold(text)`, which is
-/// [`crate::names::fold`], and null for null (a search's text contains compares the
-/// folded value with a folded needle); `hoard_sort_key(text)`, the blob a text sorts by
-/// ([`crate::items::order::sort_key`]), and null for null; and `hoard_shuffle(seed, id)`,
-/// a random sort's key for an item ([`crate::items::order::shuffle`]).
+/// Adds Hoard's SQL functions to a connection:
+/// - `hoard_fold(text)`, [`crate::names::fold`], and null for null;
+/// - `hoard_fold_value(text)`, [`crate::names::fold_value`], remembering its last text so
+///   that a search's terms on one column fold it once: a search's text contains
+///   compares the value so folded with a needle folded the same way;
+/// - `hoard_name(text)` and `hoard_key(text)`, what [`crate::names::valid_name`] and
+///   [`crate::fields::valid_key`] keep, or null where they refuse, for the migration
+///   that normalizes names;
+/// - `hoard_blank(text)`, 1 when the text trims to nothing;
+/// - `hoard_sort_key(text)`, the blob a text sorts by
+///   ([`crate::items::order::sort_key`]), and null for null;
+/// - `hoard_shuffle(seed, id)`, a random sort's key for an item
+///   ([`crate::items::order::shuffle`]).
 pub(crate) fn add_functions(connection: &Connection) -> Result<(), Error> {
     use crate::items::order::{shuffle, sort_key};
     use rusqlite::functions::FunctionFlags;
@@ -305,6 +313,38 @@ pub(crate) fn add_functions(connection: &Connection) -> Result<(), Error> {
         Ok(context
             .get::<Option<String>>(0)?
             .map(|text| crate::names::fold(&text)))
+    })?;
+    // A query with many terms on one column asks for the same text folded once per term,
+    // item after item; the last answer is kept, so each text is folded once however many
+    // terms name its column.
+    let last_folded = std::sync::Mutex::new((String::new(), String::new()));
+    connection.create_scalar_function("hoard_fold_value", 1, flags, move |context| {
+        let Some(text) = context.get::<Option<String>>(0)? else {
+            return Ok(None);
+        };
+        let mut last = last_folded
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if last.0 != text {
+            let folded = crate::names::fold_value(&text);
+            *last = (text, folded);
+        }
+        Ok(Some(last.1.clone()))
+    })?;
+    connection.create_scalar_function("hoard_name", 1, flags, |context| {
+        Ok(context
+            .get::<Option<String>>(0)?
+            .and_then(|text| crate::names::valid_name(&text).ok()))
+    })?;
+    connection.create_scalar_function("hoard_key", 1, flags, |context| {
+        Ok(context
+            .get::<Option<String>>(0)?
+            .and_then(|text| crate::fields::valid_key(&text).ok()))
+    })?;
+    connection.create_scalar_function("hoard_blank", 1, flags, |context| {
+        Ok(context
+            .get::<Option<String>>(0)?
+            .is_some_and(|text| text.trim().is_empty()))
     })?;
     connection.create_scalar_function("hoard_sort_key", 1, flags, |context| {
         Ok(context
@@ -407,6 +447,34 @@ mod tests {
 
     use super::*;
     use crate::scratch::Scratch;
+
+    /// `hoard_fold_value` answers each text its own fold, whatever the texts before it.
+    #[test]
+    fn fold_value_answers_each_text_its_own_fold_in_any_order() {
+        let connection = Connection::open_in_memory().unwrap();
+        add_functions(&connection).unwrap();
+        let mut statement = connection
+            .prepare("SELECT hoard_fold_value(?1), hoard_fold_value(?1), hoard_fold_value(?2)")
+            .unwrap();
+        for (first, second) in [
+            ("ÉCOLE", "Abc"),
+            ("Abc", "ÉCOLE"),
+            ("Abc", "Abc"),
+            ("", "X"),
+        ] {
+            let found: (Option<String>, Option<String>, Option<String>) = statement
+                .query_row([first, second], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                })
+                .unwrap();
+            let fold = |text: &str| Some(crate::names::fold_value(text));
+            assert_eq!(found, (fold(first), fold(first), fold(second)));
+        }
+        let null: Option<String> = connection
+            .query_row("SELECT hoard_fold_value(NULL)", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(null, None);
+    }
 
     const COUNTER: Migration = Migration {
         name: "0001-counter",

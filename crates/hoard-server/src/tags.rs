@@ -110,8 +110,8 @@ pub fn subtree(connection: &Connection, id: TagId) -> rusqlite::Result<Vec<i64>>
 /// `tag_parameter` or any tag beneath it: ancestors are implied here, never copied.
 pub fn carries_sql(item_column: &str, tag_parameter: &str) -> String {
     format!(
-        "EXISTS (SELECT 1 FROM item_tags WHERE item_tags.item_id = {item_column} \
-         AND item_tags.tag_id IN (WITH RECURSIVE sub(id) AS ( \
+        "{item_column} IN (SELECT item_tags.item_id FROM item_tags \
+         WHERE item_tags.tag_id IN (WITH RECURSIVE sub(id) AS ( \
              SELECT {tag_parameter} UNION SELECT tags.id FROM tags \
              JOIN sub ON tags.parent_id = sub.id) SELECT id FROM sub))"
     )
@@ -191,6 +191,58 @@ fn item_count(connection: &Connection, id: TagId, actor: Actor) -> rusqlite::Res
         )?
         .query_row(params![id.0, actor.sees_sensitive], |row| row.get(0))?;
     Ok(u64::try_from(count).unwrap_or(0))
+}
+
+/// How many pairs in `item_tags` each of `ids` has itself, not its descendants, read by
+/// the key of `item_tags` whatever the items' state. A tag with none has 0.
+fn own_pair_counts(
+    connection: &Connection,
+    ids: &[i64],
+) -> rusqlite::Result<std::collections::HashMap<i64, u64>> {
+    let list = serde_json::to_string(ids).expect("a list of integers is JSON");
+    let mut statement = connection.prepare_cached(
+        "SELECT tag_id, count(*) FROM item_tags \
+         WHERE tag_id IN (SELECT value FROM json_each(?1)) GROUP BY tag_id",
+    )?;
+    let rows = statement.query_map([list], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+    })?;
+    let mut counts: std::collections::HashMap<i64, u64> = ids.iter().map(|&id| (id, 0)).collect();
+    for row in rows {
+        let (id, count) = row?;
+        counts.insert(id, u64::try_from(count).unwrap_or(0));
+    }
+    Ok(counts)
+}
+
+/// [`item_count`] of each of `ids` in one query: the subtrees of all of them are walked
+/// together, and the items counted per tag asked about. A tag no item carries has 0.
+fn item_counts(
+    connection: &Connection,
+    ids: &[i64],
+    actor: Actor,
+) -> rusqlite::Result<std::collections::HashMap<i64, u64>> {
+    let list = serde_json::to_string(ids).expect("a list of integers is JSON");
+    let mut statement = connection.prepare_cached(
+        "WITH RECURSIVE sub(root, id) AS ( \
+             SELECT value, value FROM json_each(?1) \
+             UNION SELECT sub.root, tags.id FROM tags JOIN sub ON tags.parent_id = sub.id) \
+         SELECT sub.root, count(DISTINCT item_tags.item_id) FROM sub \
+         JOIN item_tags ON item_tags.tag_id = sub.id \
+         JOIN items ON items.id = item_tags.item_id \
+         WHERE items.trashed_at IS NULL AND items.processing = 0 \
+           AND (?2 OR NOT items.sensitive) \
+         GROUP BY sub.root",
+    )?;
+    let rows = statement.query_map(params![list, actor.sees_sensitive], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+    })?;
+    let mut counts: std::collections::HashMap<i64, u64> = ids.iter().map(|&id| (id, 0)).collect();
+    for row in rows {
+        let (id, count) = row?;
+        counts.insert(id, u64::try_from(count).unwrap_or(0));
+    }
+    Ok(counts)
 }
 
 fn name_of(connection: &Connection, id: TagId) -> rusqlite::Result<String> {
@@ -300,13 +352,18 @@ pub fn children(
             |row| Ok((TagId(row.get(0)?), row.get::<_, String>(1)?)),
         )?
         .collect::<Result<Vec<_>, _>>()?;
+    let counts = item_counts(
+        connection,
+        &rows.iter().map(|(id, _)| id.0).collect::<Vec<_>>(),
+        actor,
+    )?;
     let mut tags = Vec::with_capacity(rows.len());
     for (id, name) in rows {
         tags.push(TagSummary {
             id,
             name,
             aliases: aliases(connection, id)?,
-            item_count: item_count(connection, id, actor)?,
+            item_count: counts[&id.0],
         });
     }
     Ok(TagRange {
@@ -322,13 +379,19 @@ pub fn children(
 /// later word, then a name before an alias.
 type Rank = (bool, bool, bool);
 
+/// Whether `c` is part of a word: alphanumeric, or a combining mark (general category M),
+/// which folding can leave on its own, as the dot of "İ" lowercased.
+fn in_word(c: char) -> bool {
+    c.is_alphanumeric() || crate::names::is_mark(c)
+}
+
 /// Whether `folded` starts with `text` at its beginning, or at the start of a word: after
-/// a character that is not alphanumeric. Answers the rank's second part: `Some(false)` for
+/// a character that is not part of a word ([`in_word`]). Answers the rank's second part: `Some(false)` for
 /// the beginning, `Some(true)` for a later word.
 fn word_match(folded: &str, text: &str) -> Option<bool> {
     let mut previous: Option<char> = None;
     for (at, c) in folded.char_indices() {
-        let starts_word = previous.is_none_or(|p| !p.is_alphanumeric());
+        let starts_word = previous.is_none_or(|p| !in_word(p));
         if starts_word && folded[at..].starts_with(text) {
             return Some(previous.is_some());
         }
@@ -354,7 +417,7 @@ fn loose(folded: &str) -> String {
 fn matched_run(shown: &str, text: &str) -> MatchedRun {
     let mut previous: Option<char> = None;
     for (start, c) in shown.char_indices() {
-        let starts_word = previous.is_none_or(|p| !p.is_alphanumeric());
+        let starts_word = previous.is_none_or(|p| !in_word(p));
         previous = Some(c);
         if !starts_word || !fold_run(&shown[start..]).starts_with(text) {
             continue;
@@ -370,7 +433,7 @@ fn matched_run(shown: &str, text: &str) -> MatchedRun {
             .find(|&end| fold_run(&rest[..end]) == text)
             .unwrap_or_else(|| {
                 rest.char_indices()
-                    .find(|&(at, c)| at > 0 && !c.is_alphanumeric())
+                    .find(|&(at, c)| at > 0 && !in_word(c))
                     .map_or(rest.len(), |(at, _)| at)
             });
         return run(start, start + end);
@@ -387,8 +450,8 @@ fn run(start: usize, end: usize) -> MatchedRun {
 
 /// The tags whose name or an alias, or any word in one, starts with `text`, ignoring
 /// case, best first: an exact name, then a name or alias starting with the text, then one
-/// with a later word that does, a name before an alias at each; then by item count,
-/// descending, and the folded name. One entry per tag, by its best match; at most `limit`.
+/// with a later word that does, a name before an alias at each; then by the pairs the tag
+/// has itself (`item_tags`, whatever its items' state), descending, and the folded name. One entry per tag, by its best match; at most `limit`.
 /// Blank text answers nothing.
 pub fn suggestions(
     connection: &Connection,
@@ -447,28 +510,42 @@ pub fn suggestions(
         .into_iter()
         .map(|(id, (canonical, rank, name, alias))| (id, canonical, rank, name, alias))
         .collect();
-    // Item counts only break ties, so they are read for the tags that could be answered:
-    // all those of the best ranks that fit in `limit`, and the ties at the last.
+    // Ties on the match go to the tag carrying more items itself, counted from its own
+    // pairs by key (no read of `items`: the Trash, readiness and sensitivity are not
+    // looked at), so only the candidates of the ranks that fit in `limit` are counted.
     ranked.sort_by(|a, b| (a.2, &a.1, a.0).cmp(&(b.2, &b.1, b.0)));
-    let mut counted: Vec<(i64, String, Rank, String, bool, u64)> = Vec::new();
     let cut = ranked
         .get(limit as usize - 1)
         .map(|last| last.2)
         .unwrap_or((true, true, true));
-    for (id, canonical, rank, name, alias) in ranked {
-        if rank > cut {
-            break;
-        }
-        let count = item_count(connection, TagId(id), actor)?;
-        counted.push((id, canonical, rank, name, alias, count));
-    }
-    counted.sort_by(|a, b| {
+    ranked.retain(|candidate| candidate.2 <= cut);
+    let own = own_pair_counts(
+        connection,
+        &ranked
+            .iter()
+            .map(|candidate| candidate.0)
+            .collect::<Vec<_>>(),
+    )?;
+    ranked.sort_by(|a, b| {
         a.2.cmp(&b.2)
-            .then(b.5.cmp(&a.5))
+            .then(own[&b.0].cmp(&own[&a.0]))
             .then_with(|| a.1.cmp(&b.1))
             .then(a.0.cmp(&b.0))
     });
-    counted.truncate(limit as usize);
+    ranked.truncate(limit as usize);
+    // The item counts shown are those a tag's tile shows, read for the tags answered.
+    let counts = item_counts(
+        connection,
+        &ranked
+            .iter()
+            .map(|candidate| candidate.0)
+            .collect::<Vec<_>>(),
+        actor,
+    )?;
+    let counted: Vec<(i64, String, Rank, String, bool, u64)> = ranked
+        .into_iter()
+        .map(|(id, canonical, rank, name, alias)| (id, canonical, rank, name, alias, counts[&id]))
+        .collect();
     let mut answer = Vec::with_capacity(counted.len());
     for (id, _, _, shown, alias, item_count) in counted {
         let id = TagId(id);
@@ -735,6 +812,18 @@ mod tests {
         user: 1,
         sees_sensitive: false,
     };
+
+    #[test]
+    fn a_combining_mark_is_part_of_the_word_it_follows() {
+        let dotted = fold("\u{130}stanbul");
+        assert_eq!(word_match(&dotted, "stanbul"), None);
+        assert_eq!(word_match(&dotted, &fold("\u{130}st")), Some(false));
+        let decomposed = "poke\u{301}mon";
+        assert_eq!(word_match(decomposed, "mon"), None);
+        assert_eq!(word_match("a-b", "b"), Some(true));
+        // The run of "İst" on "İstanbul" is the İ and "st".
+        assert_eq!(matched_run("\u{130}stanbul", &fold("\u{130}st")), run(0, 4));
+    }
 
     fn tag(connection: &mut Connection, name: &str, parent: Option<TagId>) -> TagId {
         let tx = connection.transaction().unwrap();
@@ -1081,6 +1170,135 @@ mod tests {
         let count = |tag, actor| find(&db, tag, actor).unwrap().unwrap().item_count;
         assert_eq!((count(animals, SEES), count(cats, SEES)), (3, 2));
         assert_eq!((count(animals, BLIND), count(cats, BLIND)), (2, 2));
+    }
+
+    /// The batch counts equal each tag's own `item_count`, for a caller who sees
+    /// sensitive items and one who does not, over trashed, processing and sensitive
+    /// items and a nested subtree.
+    #[test]
+    fn counts_of_a_batch_equal_the_counts_one_by_one() {
+        let mut db = new_database();
+        let animals = tag(&mut db, "Animals", None);
+        let cats = tag(&mut db, "Cats", Some(animals));
+        let kittens = tag(&mut db, "Kittens", Some(cats));
+        let dogs = tag(&mut db, "Dogs", Some(animals));
+        let empty = tag(&mut db, "Empty", None);
+        let items: Vec<ItemId> = (1..=8).map(|seed| item(&mut db, seed)).collect();
+        tagged(&mut db, items[0], &[animals, cats]);
+        tagged(&mut db, items[1], &[kittens]);
+        tagged(&mut db, items[2], &[kittens, cats]);
+        tagged(&mut db, items[3], &[dogs]);
+        tagged(&mut db, items[4], &[dogs, kittens]);
+        tagged(&mut db, items[5], &[cats]);
+        tagged(&mut db, items[6], &[animals]);
+        for (position, column) in [
+            (2, "trashed_at = 9"),
+            (4, "sensitive = 1"),
+            (5, "processing = 1"),
+        ] {
+            db.execute(
+                &format!("UPDATE items SET {column} WHERE id = ?1"),
+                [items[position].as_bytes().as_slice()],
+            )
+            .unwrap();
+        }
+        let all = [animals, cats, kittens, dogs, empty];
+        let ids: Vec<i64> = all.iter().map(|tag| tag.0).collect();
+        for actor in [SEES, BLIND] {
+            let batch = item_counts(&db, &ids, actor).unwrap();
+            for tag in all {
+                assert_eq!(
+                    batch[&tag.0],
+                    item_count(&db, tag, actor).unwrap(),
+                    "{tag:?} {actor:?}"
+                );
+            }
+            // A subset is counted the same as within the whole.
+            let some = item_counts(&db, &[cats.0, empty.0], actor).unwrap();
+            assert_eq!(some[&cats.0], batch[&cats.0]);
+            assert_eq!(some[&empty.0], 0);
+        }
+        assert_eq!(item_count(&db, animals, SEES).unwrap(), 5);
+    }
+
+    /// With a limit of 2, one exact match and three tied starts: the own pairs decide
+    /// which tied tag is answered.
+    #[test]
+    fn own_pairs_decide_which_tied_suggestion_fits_the_limit() {
+        let mut db = new_database();
+        let exact = tag(&mut db, "Bird", None);
+        let few = tag(&mut db, "Birdie", None);
+        let most = tag(&mut db, "Birdy", None);
+        let middle = tag(&mut db, "Birdzone", None);
+        let items: Vec<ItemId> = (1..=3).map(|seed| item(&mut db, seed)).collect();
+        tagged(&mut db, items[0], &[few, most, middle]);
+        tagged(&mut db, items[1], &[most, middle]);
+        tagged(&mut db, items[2], &[most]);
+        let found = suggestions(&db, "bird", 2, SEES).unwrap();
+        assert_eq!(
+            found.iter().map(|s| s.id).collect::<Vec<_>>(),
+            [exact, most]
+        );
+        let found = suggestions(&db, "bird", 3, SEES).unwrap();
+        assert_eq!(
+            found.iter().map(|s| s.id).collect::<Vec<_>>(),
+            [exact, most, middle]
+        );
+    }
+
+    /// A scope's tag condition reads the tag's pairs by key and looks the items up.
+    #[test]
+    fn a_tags_scope_reads_its_pairs_by_key() {
+        let db = new_database();
+        let sql = format!(
+            "EXPLAIN QUERY PLAN SELECT id FROM items WHERE {}",
+            carries_sql("items.id", "?1")
+        );
+        let plan: Vec<String> = db
+            .prepare(&sql)
+            .unwrap()
+            .query_map([1], |row| row.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(
+            plan.iter().any(|line| line.starts_with("SEARCH item_tags")),
+            "{plan:?}"
+        );
+        assert!(
+            !plan.iter().any(|line| line.starts_with("SCAN items")),
+            "{plan:?}"
+        );
+    }
+
+    /// Ties on the match go by the pairs a tag has itself, whatever state their items are
+    /// in, and the count shown is the filtered one.
+    #[test]
+    fn suggestions_tied_on_the_match_go_by_the_tags_own_pairs() {
+        let mut db = new_database();
+        let few = tag(&mut db, "Bird a", None);
+        let many = tag(&mut db, "Bird b", None);
+        let child = tag(&mut db, "Bird c", Some(many));
+        let one = item(&mut db, 1);
+        let two = item(&mut db, 2);
+        let three = item(&mut db, 3);
+        tagged(&mut db, one, &[few]);
+        tagged(&mut db, two, &[many]);
+        tagged(&mut db, three, &[many, child]);
+        db.execute(
+            "UPDATE items SET trashed_at = 9 WHERE id != ?1",
+            [one.as_bytes().as_slice()],
+        )
+        .unwrap();
+        let found = suggestions(&db, "bird", 8, SEES).unwrap();
+        // "Bird b" has two pairs of its own though both its items are trashed.
+        assert_eq!(
+            found
+                .iter()
+                .map(|s| (s.id, s.item_count))
+                .collect::<Vec<_>>(),
+            [(many, 0), (few, 1), (child, 0)]
+        );
     }
 
     #[test]

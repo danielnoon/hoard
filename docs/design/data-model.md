@@ -75,8 +75,12 @@ Owner's choices, 2026-12-09, with `ingest-commit`
   "Élan" and "élan" are one name (owner's choice, 2026-12-09). The comparison goes
   through uppercase and back to lowercase, so that "ΟΔΟΣ", "οδος" and "οδοσ" (final
   sigma) are one name, and "ß" and "ss" too, as Unicode case folding has it
-  ([decision 0039](../decisions/0039-tag-names-fold-upper-then-lower.md)). Names are not normalized
-  otherwise (issue #69).
+  ([decision 0039](../decisions/0039-tag-names-fold-upper-then-lower.md)). Names are
+  stored and compared in Unicode NFC, with zero-width spaces (U+200B, U+2060, U+FEFF)
+  and bidi controls (U+202A to U+202E, U+2066 to U+2069) removed, so that names that
+  look alike are one name (owner's choice, 2026-12-11, issue #69,
+  [decision 0060](../decisions/0060-names-are-compared-in-nfc-without-invisible-characters.md)); the joiners U+200C
+  and U+200D stay, as emoji sequences and some scripts need them.
 - Single parent only. The structure is a forest: a tag cannot be moved under itself or
   a tag beneath it. An alias that another tag holds as a name or alias is refused; adding
   an alias the tag already has changes nothing.
@@ -143,12 +147,13 @@ whether it is and what it does with the merged tag's aliases and children
   positions with gaps, kept in tables of their own (`collections.position`,
   `collection_items.position`), not on items: an item has a position in each collection it
   is in. A regular collection keeps who filed each item and when
-  (`collection_items.added_by`, `added_at`). A smart collection's query and sort are
-  stored as the text given; the query is checked against the library when it is given
-  and run for the collection's items and count. The sort is checked when it is given
-  (it parses, its key names a field, and it is neither `collection` nor `trashed`) and
-  is the default of the collection's items; a field it names may be deleted later, and
-  they then fall back to `added:desc`. Its kind is fixed when it is made
+  (`collection_items.added_by`, `added_at`). A smart collection's query is
+  stored as the text given; it is checked against the library when it is given and run
+  for the collection's items and count. Its sort is checked when it is given (it parses,
+  its key names a field, and it is neither `collection` nor `trashed`), stored in the
+  library's spelling, and is the default of the collection's items. Renaming the key of
+  the field it names rewrites it (owner's choice, 2026-12-11, issue #91); the field may
+  be deleted later, and the items then fall back to `added:desc`. Its kind is fixed when it is made
   ([server.md](server.md#collections)).
 - A smart collection's count is how many items its query matches, as the caller sees
   them; it has none while its query has mistakes, as when a tag it names was deleted.
@@ -191,18 +196,19 @@ source URL and rating are never filled from a file.
 `height`, `duration`, `pages` (the page count). Of these, `title`, `description`,
 `artist`, `source`, `rating` and `date` are edited by hand; the rest are the library's
 or the file's. A custom field's key may not be one of them, nor a keyword of the query
-language (`is`, `in`, `text`).
+language (`is`, `in`, `text`), nor a sort word (`random`, `trashed`). A field made with such a key before the rule
+keeps it, and cannot be sorted by.
 
 **Custom field types** (owner's choice, 2026-12-09): each value may be empty, and there
 are no fields of several values in v1. A field has a key, a name, a type and, for a single
 choice, its choices; keys and names are each unique among fields, compared as tag names
 are (Unicode case folding, uppercase then lowercase); a key is at most 64 characters, one
-the query language can write, with no control character, and neither a built-in key nor a query keyword; a name is
+the query language can write, with no control character, and neither a built-in key, a query keyword nor a sort word; a name is
 at most 128 characters. A value is:
 
 | Type | A value | Stored in |
 |---|---|---|
-| text | a string; the empty string is no value | `text_value` |
+| text | a string; a string that is blank once trimmed is no value (owner's choice, 2026-12-11, issue #92) | `text_value` |
 | number | a finite decimal; an integer is accepted up to 2^53 in size, which a decimal holds exactly, and is answered as a decimal (`3` reads back as `3.0`) | `number_value` (a real) |
 | date | an integer of milliseconds since the Unix epoch, UTC, like every time in the API; clients show it in local time | `integer_value` |
 | URL | an absolute URL: a scheme (an ASCII letter, then letters, digits, `+`, `-` or `.`), a `:` and at least one more character, with no whitespace or control character, at most 2048 characters. Not checked beyond that | `text_value` |

@@ -771,3 +771,14 @@ async fn an_item_says_whether_it_is_processing() {
         true
     );
 }
+
+#[tokio::test]
+async fn marking_an_item_sensitive_without_seeing_sensitive_items_hides_it_from_the_caller() {
+    let server = TestServer::start().await;
+    let id = server.add_item(ItemSpec::titled("a")).await;
+    let reply = server
+        .send(Method::PATCH, &item_path(id), json!({"sensitive": true}))
+        .await;
+    assert_eq!(reply.status, 204, "{reply:?}");
+    assert_error(&server.get(&item_path(id)).await, 404, "not_found");
+}

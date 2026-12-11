@@ -1134,3 +1134,157 @@ async fn a_collections_name_may_not_hold_a_slash() {
     assert_error(&reply, 400, "invalid_request");
     assert_eq!(collection(&server, c).await["name"], "Reference");
 }
+
+#[tokio::test]
+async fn an_older_item_filed_after_a_first_range_is_inside_its_added_order_snapshot() {
+    let server = TestServer::start().await;
+    let c = make(&server, "C", None).await;
+    let old = item(&server, "old", 10).await;
+    let new = item(&server, "new", 30).await;
+    file(&server, c, &[old, new]).await;
+    let first = server
+        .get(&format!("{}?sort=added:desc", items_path(c)))
+        .await;
+    assert_eq!(titles(&first), ["new", "old"]);
+    let body = first.json();
+    assert_eq!(body["until"], 30);
+
+    let between = item(&server, "between", 20).await;
+    let after = item(&server, "after", 40).await;
+    file(&server, c, &[between, after]).await;
+    let kept = server
+        .get(&format!("{}?sort=added:desc&until=30", items_path(c)))
+        .await;
+    assert_eq!(titles(&kept), ["new", "between", "old"]);
+    assert_eq!(kept.json()["total"], 3);
+    let reload = server
+        .get(&format!("{}?sort=added:desc", items_path(c)))
+        .await;
+    assert_eq!(titles(&reload), ["after", "new", "between", "old"]);
+    assert_eq!(reload.json()["total"], 4);
+}
+
+async fn make_field(server: &TestServer, key: &str) -> i64 {
+    let reply = server
+        .send(
+            Method::POST,
+            "/api/fields",
+            json!({"key": key, "name": key, "type": "number"}),
+        )
+        .await;
+    assert_eq!(reply.status, 201, "{reply:?}");
+    reply.json()["id"].as_i64().unwrap()
+}
+
+#[tokio::test]
+async fn a_smart_collections_sort_is_stored_in_the_librarys_spelling() {
+    let server = TestServer::start().await;
+    make_field(&server, "Mood").await;
+    let reply = post(
+        &server,
+        json!({"name": "S", "smart": {"query": "title:x", "sort": "MOOD:DESC"}}),
+    )
+    .await;
+    assert_eq!(reply.status, 201, "{reply:?}");
+    let id = reply.json()["id"].as_i64().unwrap();
+    assert_eq!(collection(&server, id).await["sort"], "Mood:desc");
+
+    let reply = server
+        .send(Method::PATCH, &path(id), json!({"sort": "mood:asc"}))
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    assert_eq!(collection(&server, id).await["sort"], "Mood:asc");
+}
+
+#[tokio::test]
+async fn renaming_a_field_key_rewrites_the_saved_sorts_that_name_it() {
+    let server = TestServer::start().await;
+    let field = make_field(&server, "Mood").await;
+    make_field(&server, "Other").await;
+    // Added in an order unlike the field's.
+    let mut ids = Vec::new();
+    for (title, added, mood) in [("low", 10, 1), ("high", 20, 3), ("mid", 30, 2)] {
+        let id = item(&server, title, added).await;
+        let reply = server
+            .send(
+                Method::PATCH,
+                &format!("/api/items/{id}/fields"),
+                json!({"set": [{"key": "Mood", "value": mood}]}),
+            )
+            .await;
+        assert_eq!(reply.status, 204, "{reply:?}");
+        ids.push(id);
+    }
+    let by_mood = post(
+        &server,
+        json!({"name": "A", "smart": {"query": "", "sort": "mood:desc"}}),
+    )
+    .await
+    .json()["id"]
+        .as_i64()
+        .unwrap();
+    let by_other = post(
+        &server,
+        json!({"name": "B", "smart": {"query": "title:a", "sort": "Other:asc"}}),
+    )
+    .await
+    .json()["id"]
+        .as_i64()
+        .unwrap();
+    let by_title = make_smart(&server, "C", None).await;
+
+    let reply = server
+        .send(
+            Method::PATCH,
+            &format!("/api/fields/{field}"),
+            json!({"key": "Feeling"}),
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    assert_eq!(collection(&server, by_mood).await["sort"], "Feeling:desc");
+    assert_eq!(collection(&server, by_other).await["sort"], "Other:asc");
+    assert_eq!(collection(&server, by_title).await["sort"], "title:asc");
+    assert_eq!(grid(&server, by_mood, "").await, ["high", "mid", "low"]);
+    let grid = server.get(&items_path(by_mood)).await.json();
+    assert_eq!(
+        (grid["default_sort"].clone(), grid["sort"].clone()),
+        (json!("Feeling:desc"), json!("Feeling:desc"))
+    );
+}
+
+#[tokio::test]
+async fn a_null_sort_clears_the_saved_sort() {
+    let server = TestServer::start().await;
+    let smart = make_smart(&server, "S", None).await;
+    assert_eq!(collection(&server, smart).await["sort"], "title:asc");
+    let reply = server
+        .send(Method::PATCH, &path(smart), json!({"sort": null}))
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    assert_eq!(collection(&server, smart).await["sort"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_refused_field_change_leaves_the_saved_sorts_alone() {
+    let server = TestServer::start().await;
+    let mood = make_field(&server, "Mood").await;
+    make_field(&server, "Taken").await;
+    let smart = post(
+        &server,
+        json!({"name": "S", "smart": {"query": "", "sort": "Mood:asc"}}),
+    )
+    .await
+    .json()["id"]
+        .as_i64()
+        .unwrap();
+    // The new key is free, but the name another field has is refused.
+    let reply = server
+        .send(
+            Method::PATCH,
+            &format!("/api/fields/{mood}"),
+            json!({"key": "Feeling", "name": "Taken"}),
+        )
+        .await;
+    assert_error(&reply, 409, "name_taken");
+    assert_eq!(collection(&server, smart).await["sort"], "Mood:asc");
+}

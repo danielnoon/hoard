@@ -472,6 +472,7 @@ pub fn set_inbox(tx: &Transaction<'_>, id: ItemId, inbox: bool, actor: Actor) ->
         |state| state.inbox != inbox,
         "inbox = ?2, ",
         inbox.into(),
+        now(),
     )
 }
 
@@ -489,18 +490,25 @@ pub fn set_sensitive(
         |state| state.sensitive != sensitive,
         "sensitive = ?2, ",
         sensitive.into(),
+        now(),
     )
 }
 
 /// Moves the item to the Trash, recording when. Its other state stays.
 pub fn trash(tx: &Transaction<'_>, id: ItemId, actor: Actor) -> Result<(), Error> {
+    trash_at(tx, id, actor, now())
+}
+
+/// [`trash`] at the moment `at`: it is both `trashed_at` and `changed_at`.
+fn trash_at(tx: &Transaction<'_>, id: ItemId, actor: Actor, at: i64) -> Result<(), Error> {
     change(
         tx,
         id,
         actor,
         |state| state.trashed_at.is_none(),
         "trashed_at = ?2, ",
-        now().into(),
+        at.into(),
+        at,
     )
 }
 
@@ -513,6 +521,7 @@ pub fn restore(tx: &Transaction<'_>, id: ItemId, actor: Actor) -> Result<(), Err
         |state| state.trashed_at.is_some(),
         "trashed_at = ?2, ",
         rusqlite::types::Value::Null,
+        now(),
     )
 }
 
@@ -625,8 +634,9 @@ pub fn file(
         .optional()
 }
 
-/// Sets one column (`assignment`, taking `value` as `?2`) and `changed_*`, if `differs`
-/// says the item's state is not already as asked. Writes nothing otherwise.
+/// Sets one column (`assignment`, taking `value` as `?2`) and `changed_*`, the date being
+/// `at`, if `differs` says the item's state is not already as asked. Writes nothing
+/// otherwise.
 fn change(
     tx: &Transaction<'_>,
     id: ItemId,
@@ -634,12 +644,13 @@ fn change(
     differs: impl FnOnce(&State) -> bool,
     assignment: &str,
     value: rusqlite::types::Value,
+    at: i64,
 ) -> Result<(), Error> {
     let state = state(tx, id, actor)?.ok_or(Error::NotFound)?;
     if differs(&state) {
         tx.execute(
             &format!("UPDATE items SET {assignment}changed_at = ?3, changed_by = ?4 WHERE id = ?1"),
-            params![id.as_bytes().as_slice(), value, now(), actor.user],
+            params![id.as_bytes().as_slice(), value, at, actor.user],
         )?;
     }
     Ok(())
@@ -1043,6 +1054,54 @@ mod tests {
                 .unwrap();
             assert_eq!(count, 0, "{table}");
         }
+    }
+
+    fn counts(connection: &Connection) -> Vec<i64> {
+        ["items", "pages", "versions", "attachments", "blobs"]
+            .iter()
+            .map(|table| {
+                connection
+                    .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+                        row.get(0)
+                    })
+                    .unwrap()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_unknown_kind_or_role_is_invalid_and_writes_nothing() {
+        let mut connection = new_database();
+        let unknown_kind = NewItem {
+            pages: vec![page(1, Kind::Image), page(2, Kind::Unknown)],
+            attachments: vec![],
+        };
+        let unknown_role = NewItem {
+            pages: vec![page(1, Kind::Image)],
+            attachments: vec![NewAttachment {
+                role: AttachmentRole::Unknown,
+                blob: blob(9),
+                file_name: None,
+                media_type: None,
+            }],
+        };
+        for new in [unknown_kind, unknown_role] {
+            let tx = connection.transaction().unwrap();
+            assert!(matches!(create(&tx, &new, 1), Err(Error::Invalid(_))));
+            tx.commit().unwrap();
+            assert_eq!(counts(&connection), [0; 5]);
+        }
+    }
+
+    #[test]
+    fn trashing_sets_both_dates_to_the_one_moment() {
+        let mut connection = new_database();
+        let id = made(&mut connection, &one_page());
+        let tx = connection.transaction().unwrap();
+        trash_at(&tx, id, SEEING, 12_345).unwrap();
+        tx.commit().unwrap();
+        let item = find(&connection, id, SEEING).unwrap().unwrap();
+        assert_eq!((item.trashed_at, item.changed_at), (Some(12_345), 12_345));
     }
 
     #[test]

@@ -41,6 +41,8 @@ pub const MIGRATIONS: &[Migration] = &[
     migration!("0010-fields"),
     migration!("0011-search"),
     migration!("0012-items-processing"),
+    migration!("0013-names-normalized"),
+    migration!("0014-item-text-key"),
 ];
 
 /// Applies every migration in `migrations` after the database's version, each in its own
@@ -53,6 +55,8 @@ pub fn migrate(
     connection: &mut Connection,
     migrations: &[Migration],
 ) -> Result<(), MigrationError> {
+    // Some migrations call them.
+    super::add_functions(connection)?;
     let found = version(connection)?;
     let applied = match usize::try_from(found) {
         Ok(applied) if applied <= migrations.len() => applied,
@@ -442,6 +446,411 @@ mod tests {
             .query_row("SELECT processing FROM items", [], |row| row.get(0))
             .unwrap();
         assert_eq!(processing, 0);
+    }
+
+    /// The items whose `text:` search finds `word`, as their titles, sorted.
+    fn found_by_text(connection: &Connection, word: &str) -> Vec<String> {
+        let mut statement = connection
+            .prepare(
+                "SELECT title FROM items WHERE items.text_key IN \
+                 (SELECT rowid FROM item_text WHERE item_text MATCH ?1) ORDER BY title",
+            )
+            .unwrap();
+        statement
+            .query_map([word], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    /// Migration 0014 keys the full-text table of the items already in a library, and a
+    /// new item takes the greatest key plus one, which is not cleared.
+    #[test]
+    fn items_made_before_the_text_key_are_found_and_new_ones_get_keys() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        let before = MIGRATIONS
+            .iter()
+            .position(|migration| migration.name == "0014-item-text-key")
+            .unwrap();
+        migrate(&mut connection, &MIGRATIONS[..before]).unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO items (id, title, added_at, changed_at)
+                 VALUES (zeroblob(16), 'old cat', 1, 1);",
+            )
+            .unwrap();
+        migrate(&mut connection, MIGRATIONS).unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO items (id, title, added_at, changed_at)
+                 VALUES (x'01000000000000000000000000000000', 'new cat', 1, 1);",
+            )
+            .unwrap();
+        assert_eq!(found_by_text(&connection, "cat"), ["new cat", "old cat"]);
+        let keys: Vec<i64> = connection
+            .prepare("SELECT text_key FROM items ORDER BY text_key")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(keys, [1, 2]);
+        assert!(
+            connection
+                .execute("UPDATE items SET text_key = NULL", [])
+                .is_err()
+        );
+    }
+
+    /// An item's key never changes once set, and the triggers that read it exist.
+    #[test]
+    fn the_text_key_never_changes_and_its_triggers_exist() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        migrate(&mut connection, MIGRATIONS).unwrap();
+        connection
+            .execute(
+                "INSERT INTO items (id, title, added_at, changed_at) \
+                 VALUES (zeroblob(16), 'cat', 1, 1)",
+                [],
+            )
+            .unwrap();
+        for change in ["NULL", "text_key + 1", "5"] {
+            assert!(
+                connection
+                    .execute(&format!("UPDATE items SET text_key = {change}"), [])
+                    .is_err(),
+                "{change}"
+            );
+        }
+        // Setting it to what it is changes nothing.
+        connection
+            .execute("UPDATE items SET text_key = text_key", [])
+            .unwrap();
+        let mut found: Vec<String> = connection
+            .prepare("SELECT name FROM sqlite_schema WHERE type = 'trigger' ORDER BY name")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        found
+            .retain(|name| name.starts_with("item_text_on_") || name.starts_with("items_text_key"));
+        assert_eq!(
+            found,
+            [
+                "item_text_on_delete",
+                "item_text_on_field_delete",
+                "item_text_on_field_insert",
+                "item_text_on_field_update",
+                "item_text_on_insert",
+                "item_text_on_update",
+                "items_text_key_on_update",
+            ]
+        );
+    }
+
+    /// Migration 0014 keeps the custom text values of the items already in a library
+    /// findable by `text:`.
+    #[test]
+    fn custom_text_values_made_before_the_text_key_are_found_after_it() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        let before = MIGRATIONS
+            .iter()
+            .position(|migration| migration.name == "0014-item-text-key")
+            .unwrap();
+        migrate(&mut connection, &MIGRATIONS[..before]).unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO items (id, title, added_at, changed_at)
+                 VALUES (x'01000000000000000000000000000000', 'first', 1, 1),
+                        (x'02000000000000000000000000000000', 'second', 1, 1);
+                 DELETE FROM items WHERE title = 'first';
+                 INSERT INTO fields (id, key, key_folded, name, name_folded, type, created_at)
+                 VALUES (1, 'note', 'note', 'Note', 'note', 'text', 1);
+                 INSERT INTO item_fields (item_id, field_id, text_value)
+                 VALUES (x'02000000000000000000000000000000', 1, 'zebra crossing');",
+            )
+            .unwrap();
+        migrate(&mut connection, MIGRATIONS).unwrap();
+        assert_eq!(searched(&connection, "zebra"), ["second"]);
+        // The trigger on the field keeps working through the key.
+        connection
+            .execute("UPDATE item_fields SET text_value = 'okapi'", [])
+            .unwrap();
+        assert!(searched(&connection, "zebra").is_empty());
+        assert_eq!(searched(&connection, "okapi"), ["second"]);
+    }
+
+    /// The titles `text:word` finds through the search, sorted.
+    fn searched(connection: &Connection, word: &str) -> Vec<String> {
+        use crate::items::Actor;
+        use crate::search::{SearchRequest, search};
+        use hoard_api::SearchScope;
+        let request = SearchRequest {
+            query: format!("text:{word}"),
+            scope: SearchScope::All,
+            utc_offset: 0,
+            sort: None,
+            saved_sort: None,
+            offset: 0,
+            limit: 200,
+            until: None,
+        };
+        let actor = Actor {
+            user: 1,
+            sees_sensitive: true,
+        };
+        let mut titles: Vec<String> = search(connection, &request, actor)
+            .unwrap()
+            .items
+            .into_iter()
+            .map(|item| item.title.unwrap_or_default())
+            .collect();
+        titles.sort();
+        titles
+    }
+
+    /// `text:` finds the right items by their `text_key`, not their rowid: with the rowids
+    /// moved off the keys, and after a `VACUUM` (issue #86).
+    #[test]
+    fn text_matches_the_right_items_by_key_not_rowid_and_after_a_vacuum() {
+        let directory = crate::scratch::Scratch::new();
+        let mut connection = Connection::open(directory.path().join("library.db")).unwrap();
+        migrate(&mut connection, MIGRATIONS).unwrap();
+        for number in 0..40_u32 {
+            let word = if number % 2 == 0 { "even" } else { "odd" };
+            connection
+                .execute(
+                    "INSERT INTO items (id, title, added_at, changed_at) VALUES (?1, ?2, 1, 1)",
+                    rusqlite::params![
+                        [&[0_u8; 12][..], &number.to_be_bytes()[..]].concat(),
+                        format!("{word} {number:02}")
+                    ],
+                )
+                .unwrap();
+        }
+        connection
+            .execute(
+                "DELETE FROM items WHERE title LIKE '% 0%' OR title LIKE '% 1_'",
+                [],
+            )
+            .unwrap();
+        let before = (searched(&connection, "even"), searched(&connection, "odd"));
+        assert!(!before.0.is_empty() && !before.1.is_empty());
+        // Rowids that are not the keys.
+        connection
+            .execute("UPDATE items SET rowid = rowid + 1000", [])
+            .unwrap();
+        let differing: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM items WHERE rowid != text_key",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(differing, before.0.len() as i64 + before.1.len() as i64);
+        connection.execute_batch("VACUUM").unwrap();
+        let after = (searched(&connection, "even"), searched(&connection, "odd"));
+        assert_eq!(before, after);
+        assert!(after.0.iter().all(|title| title.starts_with("even")));
+        assert!(after.1.iter().all(|title| title.starts_with("odd")));
+    }
+
+    /// Migration 0013 rewrites names and keys to the form the validators store, leaves a
+    /// row they would refuse or whose new form would collide, and clears blank text
+    /// values.
+    #[test]
+    fn names_are_normalized_and_blank_values_cleared() {
+        use crate::items::Actor;
+        use hoard_api::{TagChange, TagId};
+
+        let mut connection = Connection::open_in_memory().unwrap();
+        let before = MIGRATIONS
+            .iter()
+            .position(|migration| migration.name == "0013-names-normalized")
+            .unwrap();
+        migrate(&mut connection, &MIGRATIONS[..before]).unwrap();
+        let old_fold = |text: &str| text.to_lowercase();
+        connection
+            .execute_batch(
+                "INSERT INTO tags (id, created_at) VALUES (1, 1), (2, 1), (3, 1), (4, 1),
+                                                           (5, 1), (6, 1), (7, 1);
+                 INSERT INTO items (id, title, description, artist, added_at, changed_at)
+                 VALUES (zeroblob(16), '   ', 'kept', char(8195), 1, 1);
+                 INSERT INTO fields (id, key, key_folded, name, name_folded, type, created_at)
+                 VALUES (1, 'note', 'note', 'Note', 'note', 'text', 1);
+                 INSERT INTO item_fields (item_id, field_id, text_value)
+                 VALUES (zeroblob(16), 1, ' ');",
+            )
+            .unwrap();
+        let tag_names = [
+            (1, "Poke\u{301}mon", 0),
+            (2, "Ame\u{301}lie", 0),
+            (3, "Am\u{e9}lie", 0),
+            (4, "Cafe\u{301}", 0),
+            (5, "Cafe\u{301}\u{200b}", 0),
+            (6, "Cats \u{200b}", 0),
+            (7, "\u{200b}\u{200b}", 0),
+            (1, "Pi\u{301}ka", 1),
+        ];
+        for (id, name, alias) in tag_names {
+            connection
+                .execute(
+                    "INSERT INTO tag_names (folded, name, tag_id, alias) VALUES (?1, ?2, ?3, ?4)",
+                    rusqlite::params![old_fold(name), name, id, alias],
+                )
+                .unwrap();
+        }
+        let spaced = "Cats\u{200b}";
+        connection
+            .execute(
+                "INSERT INTO collections (name, folded, position, smart, created_at) \
+                 VALUES (?1, ?2, 0, 0, 1)",
+                rusqlite::params![spaced, old_fold(spaced)],
+            )
+            .unwrap();
+        for (id, key, name) in [
+            (2, "Mo\u{301}od", "Name\u{301}"),
+            (3, "title\u{200b}", "Second"),
+            (4, "\u{200b}-x", "Third"),
+        ] {
+            connection
+                .execute(
+                    "INSERT INTO fields (id, key, key_folded, name, name_folded, type, created_at) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, 'choice', 1)",
+                    rusqlite::params![id, key, old_fold(key), name, old_fold(name)],
+                )
+                .unwrap();
+        }
+        let choice = "Ca\u{301}lm";
+        connection
+            .execute(
+                "INSERT INTO field_choices (field_id, name, folded, position) VALUES (2, ?1, ?2, 0)",
+                rusqlite::params![choice, old_fold(choice)],
+            )
+            .unwrap();
+        migrate(&mut connection, MIGRATIONS).unwrap();
+
+        let tag_names: Vec<(i64, String, String)> = connection
+            .prepare("SELECT tag_id, name, folded FROM tag_names ORDER BY tag_id, alias, name")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let name = |id: i64, alias: &str| {
+            tag_names
+                .iter()
+                .filter(|row| row.0 == id)
+                .map(|row| row.1.as_str())
+                .find(|name| *name == alias)
+                .is_some()
+        };
+        assert!(name(1, "Pok\u{e9}mon"));
+        assert!(name(1, "P\u{ed}ka"));
+        assert!(name(3, "Am\u{e9}lie"));
+        // The old text stays where the new form collides.
+        assert!(name(2, "Ame\u{301}lie"));
+        let cafe: Vec<&str> = [4, 5]
+            .iter()
+            .flat_map(|id| tag_names.iter().filter(move |row| row.0 == *id))
+            .map(|row| row.1.as_str())
+            .collect();
+        assert_eq!(cafe.iter().filter(|name| **name == "Caf\u{e9}").count(), 1);
+        assert_eq!(cafe.len(), 2);
+        // Trimmed once the invisible character is gone; blank, left as it was.
+        assert!(name(6, "Cats"));
+        assert!(name(7, "\u{200b}\u{200b}"));
+        let folded = tag_names
+            .iter()
+            .find(|row| row.0 == 1 && row.1 == "Pok\u{e9}mon");
+        assert_eq!(folded.unwrap().2, "pok\u{e9}mon");
+
+        let collection: (String, String) = connection
+            .query_row("SELECT name, folded FROM collections", [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(collection, ("Cats".to_owned(), "cats".to_owned()));
+        let fields: Vec<(i64, String, String, String)> = connection
+            .prepare("SELECT id, key, key_folded, name FROM fields WHERE id > 1 ORDER BY id")
+            .unwrap()
+            .query_map([], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            fields,
+            [
+                (
+                    2,
+                    "M\u{f3}od".into(),
+                    "m\u{f3}od".into(),
+                    "Nam\u{e9}".into()
+                ),
+                (
+                    3,
+                    "title\u{200b}".into(),
+                    "title\u{200b}".into(),
+                    "Second".into()
+                ),
+                (4, "\u{200b}-x".into(), "\u{200b}-x".into(), "Third".into()),
+            ]
+        );
+        let choice: String = connection
+            .query_row("SELECT name FROM field_choices", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(choice, "C\u{e1}lm");
+
+        let (title, description, artist): (Option<String>, Option<String>, Option<String>) =
+            connection
+                .query_row("SELECT title, description, artist FROM items", [], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                })
+                .unwrap();
+        assert_eq!(
+            (title, description.as_deref(), artist),
+            (None, Some("kept"), None)
+        );
+        let values: i64 = connection
+            .query_row("SELECT count(*) FROM item_fields", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(values, 0);
+
+        // A tag left as it was still answers by ID and can be renamed.
+        let actor = Actor {
+            user: 1,
+            sees_sensitive: true,
+        };
+        let left = [4, 5]
+            .into_iter()
+            .find(|id| {
+                !tag_names
+                    .iter()
+                    .any(|row| row.0 == *id && row.1 == "Caf\u{e9}")
+            })
+            .unwrap();
+        let found = crate::tags::find(&connection, TagId(left), actor)
+            .unwrap()
+            .unwrap();
+        assert_eq!(found.id, TagId(left));
+        let tx = connection.transaction().unwrap();
+        crate::tags::change(
+            &tx,
+            TagId(left),
+            &TagChange {
+                name: Some("Espresso".into()),
+                ..TagChange::default()
+            },
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        let renamed = crate::tags::find(&connection, TagId(left), actor)
+            .unwrap()
+            .unwrap();
+        assert_eq!(renamed.name, "Espresso");
     }
 
     #[test]

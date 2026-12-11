@@ -1,0 +1,203 @@
+//! The rules of background running, without GTK (docs/design/gnome.md, Background
+//! permission; docs/design/gnome-screens.md, Preferences).
+
+use crate::portal::System;
+use crate::settings::Background;
+use crate::strings;
+
+/// What closing the window does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Close {
+    /// Hide the window and keep the library running.
+    Hide,
+    /// Stop the library and quit.
+    Quit,
+}
+
+/// Closing hides only when Run in Background is on and the system does not refuse it;
+/// with no portal to answer it counts as allowed.
+pub fn on_close(run: bool, system: &System) -> Close {
+    match (run, system) {
+        (true, System::Allowed { .. } | System::NoPortal) => Close::Hide,
+        _ => Close::Quit,
+    }
+}
+
+/// Whether the answer to a request made when Start at Login was flipped to `on` turns
+/// it off: it was switched on, is still stored on, and the portal did not set up
+/// autostart.
+pub fn turn_login_off(on: bool, stored: bool, system: &System) -> bool {
+    on && stored && *system != (System::Allowed { autostart: true })
+}
+
+/// One switch of Preferences.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Switch {
+    pub active: bool,
+    pub sensitive: bool,
+}
+
+/// What Preferences' two switches and the note under them show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Switches {
+    pub run: Switch,
+    pub at_login: Switch,
+    /// Whether the note that the system refuses background running is shown.
+    pub refused_note: bool,
+}
+
+/// The switches for the stored `settings` and what the system `system` says. A refusal
+/// does not change what is stored.
+pub fn switches(settings: Background, system: &System) -> Switches {
+    let off = Switch {
+        active: false,
+        sensitive: false,
+    };
+    match system {
+        System::Refused => Switches {
+            run: off,
+            at_login: off,
+            refused_note: true,
+        },
+        System::NoPortal => Switches {
+            run: Switch {
+                active: settings.run,
+                sensitive: true,
+            },
+            at_login: off,
+            refused_note: false,
+        },
+        System::Allowed { .. } => Switches {
+            run: Switch {
+                active: settings.run,
+                sensitive: true,
+            },
+            at_login: Switch {
+                active: settings.at_login,
+                sensitive: settings.run,
+            },
+            refused_note: false,
+        },
+    }
+}
+
+/// The line Background Apps shows while Hoard has no window.
+pub fn status_line(shared: bool) -> &'static str {
+    if shared {
+        strings::background_shared()
+    } else {
+        strings::background_library_running()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ALLOWED: System = System::Allowed { autostart: false };
+
+    fn stored(run: bool, at_login: bool) -> Background {
+        Background { run, at_login }
+    }
+
+    #[test]
+    fn closing_hides_only_when_run_is_on_and_the_system_does_not_refuse() {
+        assert_eq!(on_close(true, &ALLOWED), Close::Hide);
+        assert_eq!(on_close(true, &System::NoPortal), Close::Hide);
+        assert_eq!(on_close(true, &System::Refused), Close::Quit);
+        assert_eq!(on_close(false, &ALLOWED), Close::Quit);
+        assert_eq!(on_close(false, &System::NoPortal), Close::Quit);
+        assert_eq!(on_close(false, &System::Refused), Close::Quit);
+    }
+
+    #[test]
+    fn refused_turns_both_switches_off_and_shows_the_note() {
+        let shown = switches(stored(true, true), &System::Refused);
+        let off = Switch {
+            active: false,
+            sensitive: false,
+        };
+        assert_eq!(
+            (shown.run, shown.at_login, shown.refused_note),
+            (off, off, true)
+        );
+    }
+
+    #[test]
+    fn with_no_portal_start_at_login_is_unavailable() {
+        let shown = switches(stored(true, true), &System::NoPortal);
+        assert_eq!(
+            shown.run,
+            Switch {
+                active: true,
+                sensitive: true
+            }
+        );
+        assert_eq!(
+            shown.at_login,
+            Switch {
+                active: false,
+                sensitive: false
+            }
+        );
+        assert!(!shown.refused_note);
+        assert!(!switches(stored(false, false), &System::NoPortal).run.active);
+    }
+
+    #[test]
+    fn allowed_shows_both_as_set_and_login_needs_run() {
+        let shown = switches(stored(true, true), &ALLOWED);
+        assert_eq!(
+            shown.run,
+            Switch {
+                active: true,
+                sensitive: true
+            }
+        );
+        assert_eq!(
+            shown.at_login,
+            Switch {
+                active: true,
+                sensitive: true
+            }
+        );
+        assert!(!shown.refused_note);
+        let shown = switches(stored(false, false), &ALLOWED);
+        assert_eq!(
+            shown.run,
+            Switch {
+                active: false,
+                sensitive: true
+            }
+        );
+        assert_eq!(
+            shown.at_login,
+            Switch {
+                active: false,
+                sensitive: false
+            }
+        );
+    }
+
+    #[test]
+    fn start_at_login_is_turned_off_only_when_on_still_stored_and_not_granted() {
+        let granted = System::Allowed { autostart: true };
+        assert!(!turn_login_off(true, true, &granted));
+        assert!(turn_login_off(
+            true,
+            true,
+            &System::Allowed { autostart: false }
+        ));
+        assert!(turn_login_off(true, true, &System::Refused));
+        assert!(turn_login_off(true, true, &System::NoPortal));
+        // Switched off meanwhile, or the flip was to off: nothing to turn off.
+        assert!(!turn_login_off(true, false, &System::Refused));
+        assert!(!turn_login_off(false, true, &System::Refused));
+    }
+
+    #[test]
+    fn the_status_line_says_the_library_runs_and_whether_it_is_shared() {
+        assert_eq!(status_line(false), "Library running");
+        assert_eq!(status_line(true), "Shared on the network");
+    }
+}

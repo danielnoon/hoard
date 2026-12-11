@@ -14,15 +14,14 @@ import dev.beaw.hoard.core.Tile
 import dev.beaw.hoard.flows.states
 import java.time.Instant
 import java.time.ZoneId
-import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.flow.scan
-import kotlinx.coroutines.flow.filterNotNull
 
 /** How long a count may take before a progress ring says so, in milliseconds. */
 const val COUNT_SLOW_MS = 1000L
@@ -76,7 +75,13 @@ fun gridPage(state: GridState, place: Place, countSlow: Boolean, shownSomething:
 }
 
 /** What a grid draws, and whether it has shown anything yet. */
-data class GridView(val state: GridState, val page: GridPage, val shownSomething: Boolean)
+data class GridView(
+    val state: GridState,
+    val page: GridPage,
+    val shownSomething: Boolean,
+    /** A reload the user asked for is under way; a quiet reload is not one. */
+    val pulling: Boolean = false,
+)
 
 /** A reload the user asked for failed. */
 data class RefreshFailed(val reason: GridReason)
@@ -100,6 +105,11 @@ fun newItemsAction(mayHaveChanged: Boolean, atTop: Boolean, viewerOpen: Boolean 
  */
 class NewItemsRule {
     private var reloaded = false
+
+    /** Forgets that a quiet reload was issued: the flag is already gone, so the next one reloads. */
+    fun reset() {
+        reloaded = false
+    }
 
     fun next(mayHaveChanged: Boolean, atTop: Boolean, viewerOpen: Boolean = false): NewItems {
         if (!mayHaveChanged) reloaded = false
@@ -127,10 +137,8 @@ class GridLogic(
     private val model: GridModel = core.grid(place, utcOffsetMinutes, TextUnits.UTF16)
     private val reports = Channel<RefreshFailed>(Channel.UNLIMITED)
 
-    /** Where a refresh the user asked for stands: its reads not yet seen, running, or over. */
-    private enum class Refresh { Idle, Armed, Running }
-
-    private val refresh = AtomicReference(Refresh.Idle)
+    /** Whether a refresh the user asked for is running: its reads have not all answered. */
+    private val running = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** The reloads asked for so far, which tell a tile its earlier failure is over. */
     @Volatile
@@ -140,32 +148,56 @@ class GridLogic(
     /** The reloads the user asked for that failed, each once. */
     val failures: Flow<RefreshFailed> = reports.receiveAsFlow()
 
+    /** Whether the core says another device changed what the place shows, as of now. */
+    fun mayHaveChanged(): Boolean = model.state().mayHaveChanged
+
     /**
      * What to draw, from now on. Collect it once for the life of the logic: it remembers
-     * whether the grid has shown anything and whether a refresh is under way.
+     * whether the grid has shown anything and whether a refresh is under way. The ring's
+     * second starts each time the state enters Loading with no count.
      */
-    fun views(): Flow<GridView> {
-        val slow = flow {
-            emit(false)
-            slowAfter()
-            emit(true)
-        }
-        return combine(model.states(), slow) { state, countSlow -> state to countSlow }
-            .scan(null as GridView?) { before, (state, countSlow) ->
-                val shown = before?.shownSomething == true ||
-                    state.status is GridStatus.Ready || state.status is GridStatus.Empty
-                noteRefresh(state)
-                GridView(state, gridPage(state, place, countSlow, shown), shown)
+    fun views(): Flow<GridView> = flow {
+        coroutineScope {
+            val events = Channel<Any>(Channel.UNLIMITED)
+            launch { model.states().collect { events.send(it) } }
+            var timer: Job? = null
+            var epoch = 0
+            var counting = false
+            var slow = false
+            var shown = false
+            var last: GridState? = null
+            for (event in events) {
+                if (event is GridState) {
+                    val now = event.status is GridStatus.Loading && event.itemCount == null
+                    if (now && !counting) {
+                        slow = false
+                        timer?.cancel()
+                        val mine = ++epoch
+                        timer = launch {
+                            slowAfter()
+                            events.send(Slow(mine))
+                        }
+                    } else if (!now) {
+                        timer?.cancel()
+                    }
+                    counting = now
+                    last = event
+                    shown = shown || event.status is GridStatus.Ready || event.status is GridStatus.Empty
+                    noteRefresh(event)
+                    emit(GridView(event, gridPage(event, place, slow, shown), shown, running.get()))
+                } else if (event is Slow && event.epoch == epoch && counting) {
+                    slow = true
+                    last?.let { emit(GridView(it, gridPage(it, place, slow, shown), shown, running.get())) }
+                }
             }
-            .filterNotNull()
+        }
     }
 
-    /** Reports a refresh that ended in failure, once. */
+    private class Slow(val epoch: Int)
+
+    /** Ends the refresh the user asked for when its reads have answered, reporting a failure once. */
     private fun noteRefresh(state: GridState) {
-        if (refresh.get() == Refresh.Armed && state.refreshing) {
-            refresh.compareAndSet(Refresh.Armed, Refresh.Running)
-        } else if (refresh.get() == Refresh.Running && !state.refreshing) {
-            refresh.set(Refresh.Idle)
+        if (!state.refreshing && running.compareAndSet(true, false)) {
             (state.status as? GridStatus.Failed)?.let { reports.trySend(RefreshFailed(reasonOf(it.reason))) }
         }
     }
@@ -189,9 +221,13 @@ class GridLogic(
 
     /** A reload the user asked for, whose failure is reported once in [failures]. */
     fun refresh() {
-        refresh.set(Refresh.Armed)
         reload()
+        // Set under the core's lock by the reload, so it is seen even if the states are not.
+        running.set(!closed && model.state().refreshing)
     }
+
+    /** Whether a refresh the user asked for is running. */
+    fun refreshRunning(): Boolean = running.get()
 
     /** Stops the grid: its watchers go and the model with them. */
     fun close() {

@@ -82,3 +82,41 @@ class MissingThumbnails {
         missing.add(url)
     }
 }
+
+/** What a screen reader says of an item, apart from the words: its kind and what it adds. */
+sealed interface TileSpeech {
+    /** A still image or any other file: the title alone. */
+    data object Plain : TileSpeech
+
+    /** A video, with its length when it is known. */
+    data class Video(val lengthMs: ULong?) : TileSpeech
+
+    /** A sound, with its length when it is known. */
+    data class Sound(val lengthMs: ULong?) : TileSpeech
+    data object Animation : TileSpeech
+    data class Pages(val count: UInt) : TileSpeech
+}
+
+/** The parts of an item's description after its title (docs/design/android-screens.md, "Tiles"). */
+fun speechOf(item: GridItem): TileSpeech = when {
+    item.kind == ItemKind.VIDEO -> TileSpeech.Video(item.durationMs)
+    item.kind == ItemKind.AUDIO -> TileSpeech.Sound(item.durationMs)
+    item.kind == ItemKind.ANIMATION -> TileSpeech.Animation
+    item.pageCount > 1u -> TileSpeech.Pages(item.pageCount)
+    else -> TileSpeech.Plain
+}
+
+/**
+ * The thumbnails that failed for a reason other than 404, with the reload count each
+ * failed at: one is shown as failed until the grid's next reload, wherever the tile
+ * has been scrolled to meanwhile.
+ */
+class ThumbnailFailures {
+    private val failedAt = ConcurrentHashMap<String, Int>()
+
+    fun fail(url: String, reloads: Int) {
+        failedAt[url] = reloads
+    }
+
+    fun failed(url: String, reloads: Int): Boolean = failedAt[url] == reloads
+}

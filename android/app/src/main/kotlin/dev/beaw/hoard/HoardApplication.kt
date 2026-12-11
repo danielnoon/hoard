@@ -19,8 +19,19 @@ import okhttp3.OkHttpClient
  */
 class HoardApplication : Application(), SingletonImageLoader.Factory {
 
-    /** The app's OkHttp client, kept here so the image loader and player can share its pool. */
-    val okHttp: OkHttpClient by lazy { OkHttpClient() }
+    /**
+     * The app's one OkHttp client, which the core's client, the image loader and the player
+     * share: no proxy (a proxy set for the network would carry the device's token to
+     * somewhere that is not the library), no redirects, a 10-second connect limit.
+     */
+    val okHttp: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .proxy(java.net.Proxy.NO_PROXY)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+    }
 
     /** The thumbnails the library answered 404 for, never asked for again in this process. */
     val missingThumbnails = MissingThumbnails()

@@ -31,7 +31,33 @@ class GridHolder(val logic: GridLogic, startPosition: Int, scope: kotlinx.corout
     var reloads by mutableIntStateOf(0)
         private set
 
-    private val job: Job = logic.views().onEach { view = it }.launchIn(scope)
+    /** A reload the user asked for is under way: what the pull indicator shows. A quiet reload is not. */
+    var pulling by mutableStateOf(false)
+        private set
+
+    /** The thumbnails that failed other than by 404, until the next reload. */
+    val thumbnailFailures = ThumbnailFailures()
+
+    private val rule = NewItemsRule()
+
+    private val job: Job = logic.views().onEach {
+        view = it
+        pulling = it.pulling
+        checkNewItems()
+    }.launchIn(scope)
+
+    /**
+     * Another device's change reloads quietly when the grid is at the top, once per flag.
+     * Run on every state and when the grid is scrolled to or from the top.
+     */
+    fun checkNewItems() {
+        val flagged = view?.state?.mayHaveChanged ?: return
+        if (rule.next(flagged, atTop = !listState.canScrollBackward) == NewItems.ReloadQuietly) {
+            reload()
+            // The flag fell and rose again unseen, or the reload cleared it already: the next flag reloads.
+            if (!logic.mayHaveChanged()) rule.reset()
+        }
+    }
 
     fun reload() {
         logic.reload()
@@ -41,6 +67,7 @@ class GridHolder(val logic: GridLogic, startPosition: Int, scope: kotlinx.corout
     fun refresh() {
         logic.refresh()
         reloads = logic.reloads
+        pulling = logic.refreshRunning()
     }
 
     fun close() {

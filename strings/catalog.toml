@@ -614,6 +614,16 @@ note = "Android grid, what a screen reader says for a sound's tile: its title, t
 args = { title = "text", length = "text" }
 text = "{title}, sound, {length}"
 
+[tile_video_unknown_length]
+note = "Android grid, what a screen reader says for a video's tile when its length is not known"
+args = { title = "text" }
+text = "{title}, video"
+
+[tile_sound_unknown_length]
+note = "Android grid, what a screen reader says for a sound's tile when its length is not known"
+args = { title = "text" }
+text = "{title}, sound"
+
 [tile_animation]
 note = "Android grid, what a screen reader says for an animated image's tile"
 args = { title = "text" }

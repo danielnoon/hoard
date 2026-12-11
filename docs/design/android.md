@@ -188,7 +188,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   app sets, `NavigationBar` under 600 dp and `NavigationRail` from 600 dp, holding the four
   `PlaceTab`s (`All`, `Inbox`, `Collections`, `Tags`) with labels always shown and the
   filled icon on the chosen one; the Inbox's `Badge` is `inboxBadge(count)`. The chosen
-  place is `rememberSaveable` keyed by the library, so a switch shows All. Inside, a
+  place is `rememberSaveable` keyed by the library and starts at the place last kept for it (`startPlace`), so a switch opens the library where it was left; the place and position shown are kept before a switch or Pair with another library, on a serial IO queue in `LibraryViewModel` (the write syncs a file). Inside, a
   Material `SearchBar` drawn inert (its field read-only, given a search-bar state that no
   bar draws, so a tap expands nothing and TalkBack does not read it as disabled) with the avatar (`AvatarButton`: `avatarLetter` of the user's name) as its
   trailing icon, over the place (the grid, below). The avatar opens `AccountList`, a
@@ -238,8 +238,10 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   real core with canned HTTP) makes the `GridModel` for a place, offers its states as a
   Flow, `views()`, of `GridView` (the state, the `GridPage` to draw by `gridPage`, and
   `shownSomething`), `show`, `tiles`, `reload` and `refresh` (a reload the user asked
-  for, whose failure comes once on `failures`, from `GridState.refreshing` ending with a
-  `Failed` status). Nothing is drawn for the first second of a count with none
+  for: running from the call, read from `GridState.refreshing` under the core's lock, until
+  a state without it, and a `Failed` status then comes once on `failures`; `GridView.pulling`
+  drives the pull indicator, which a quiet reload does not). Nothing is drawn for the
+  first second of a count with none, restarted each time the count starts over
   (`COUNT_SLOW_MS`, a function the logic is given so a test needs no clock), then a
   progress ring; a known count is the grid, its tiles empty wells until they load.
   `NewItemsRule` is the rule for `may_have_changed`: a quiet reload at the top, once per

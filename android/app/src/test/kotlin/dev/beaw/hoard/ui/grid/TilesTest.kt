@@ -110,4 +110,26 @@ class TilesTest {
             pool.shutdownNow()
         }
     }
+
+    @Test
+    fun a_screen_reader_says_the_kind_and_the_length_when_it_is_known() {
+        assertEquals(TileSpeech.Video(5000uL), speechOf(item(ItemKind.VIDEO, 5000uL)))
+        assertEquals(TileSpeech.Video(null), speechOf(item(ItemKind.VIDEO)))
+        assertEquals(TileSpeech.Sound(7uL), speechOf(item(ItemKind.AUDIO, 7uL)))
+        assertEquals(TileSpeech.Sound(null), speechOf(item(ItemKind.AUDIO, pages = 2u)))
+        assertEquals(TileSpeech.Animation, speechOf(item(ItemKind.ANIMATION)))
+        assertEquals(TileSpeech.Pages(3u), speechOf(item(ItemKind.IMAGE, pages = 3u)))
+        assertEquals(TileSpeech.Plain, speechOf(item(ItemKind.IMAGE)))
+        assertEquals(TileSpeech.Plain, speechOf(item(ItemKind.OTHER)))
+    }
+
+    @Test
+    fun a_thumbnail_that_failed_stays_failed_until_the_reload_count_moves() {
+        val failures = ThumbnailFailures()
+        assertFalse(failures.failed("http://x/a", 0))
+        failures.fail("http://x/a", 0)
+        assertTrue(failures.failed("http://x/a", 0))
+        assertFalse(failures.failed("http://x/b", 0))
+        assertFalse(failures.failed("http://x/a", 1))
+    }
 }

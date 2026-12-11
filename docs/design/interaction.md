@@ -597,8 +597,9 @@ Given back:
   badge needs (duration, page count, animated), a title for accessibility, and the
   value it is sorted by, which the scroll handle shows while it is dragged.
 - The state: loading; ready; empty, with which kind of empty; failed, with whether
-  trying again can help; and whether a reload the app asked for is under way, which a
-  pull to reload shows until it ends, whether in tiles or in failure.
+  trying again can help; and whether a reload is under way, from `reload()` until its reads have
+  answered or one failed. The app shows its pull indicator for the reload the user asked
+  for only; the quiet reloads (at the top, the pill's, Try again) show none.
 - The query's state: good; incomplete; wrong, with the span and the reason. The last
   good result stays loaded while the query is not good.
 - Suggestions for a query text and cursor position: what to show, a second line (a

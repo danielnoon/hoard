@@ -61,7 +61,9 @@ import dev.beaw.hoard.ui.StatusButton
 import dev.beaw.hoard.ui.Notice
 import dev.beaw.hoard.ui.StatusPage
 import dev.beaw.hoard.ui.windowWidthDp
+import dev.beaw.hoard.core.LastShown
 import dev.beaw.hoard.ui.grid.GridArea
+import dev.beaw.hoard.ui.grid.GridPage
 import dev.beaw.hoard.ui.grid.GridsViewModel
 import dev.beaw.hoard.ui.grid.MissingThumbnails
 import dev.beaw.hoard.ui.grid.text
@@ -122,7 +124,8 @@ fun LibraryFrame(
         null
     }
     val scope = rememberCoroutineScope()
-    val keepPlace = { if (libraryId != null) model.keepLastShown(placeOf(tab), holder?.listState?.firstVisibleItemIndex ?: 0) }
+    val shownNow = { LastShown(placeOf(tab), (holder?.listState?.firstVisibleItemIndex ?: 0).toULong()) }
+    val keepPlace = { if (libraryId != null) shownNow().let { model.keepLastShown(it.place, it.position.toInt()) } }
     LaunchedEffect(libraryId, tab) { keepPlace() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { keepPlace() }
     // The search bar slides up out of view as the grid scrolls down and returns at once as
@@ -132,7 +135,8 @@ fun LibraryFrame(
     val gridView = holder?.view
     val page = state.pageFor(tab, gridView?.shownSomething == true)
     val showsGrid = gridTab && (page == FramePage.None || page == FramePage.Banner)
-    LaunchedEffect(tab, libraryId, showsGrid) { bar.reset() }
+    val listPage = showsGrid && gridView?.page == GridPage.Grid
+    LaunchedEffect(tab, libraryId, listPage) { bar.reset() }
     var listOpen by rememberSaveable { mutableStateOf(false) }
     // A row's action closes the list at once as far as the saved state goes, and the sheet
     // slides away over what the action opens: it stays drawn while leaving, until hidden.
@@ -154,6 +158,7 @@ fun LibraryFrame(
                     selected = chosen,
                     onClick = {
                         if (place == tab) {
+                            bar.reset()
                             scope.launch { holder?.listState?.animateScrollToItem(0) }
                         } else {
                             tab = place
@@ -195,6 +200,7 @@ fun LibraryFrame(
                                 topPadding = topDp,
                                 barBottom = barBottom,
                                 bottomPadding = gestureBar,
+                                onToTop = bar::reset,
                             )
                         }
                     }
@@ -242,8 +248,10 @@ fun LibraryFrame(
                         onCloseList = { listOpen = false },
                         onLeaveList = leaveList,
                         onListGone = { listLeaving = false },
-                        onSwitch = model::switch,
+                        onSwitch = { id -> model.switch(id, shownNow()) },
                         onPairAnother = {
+                            // Pairing may show another library: keep this one's place first.
+                            keepPlace()
                             leaveList()
                             onPairAnother()
                         },

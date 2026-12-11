@@ -646,6 +646,16 @@ pub fn tile_sound(title: &str, length: &str) -> String {
     format!("{title}, sound, {length}")
 }
 
+/// Android grid, what a screen reader says for a video's tile when its length is not known
+pub fn tile_video_unknown_length(title: &str) -> String {
+    format!("{title}, video")
+}
+
+/// Android grid, what a screen reader says for a sound's tile when its length is not known
+pub fn tile_sound_unknown_length(title: &str) -> String {
+    format!("{title}, sound")
+}
+
 /// Android grid, what a screen reader says for an animated image's tile
 pub fn tile_animation(title: &str) -> String {
     format!("{title}, animation")

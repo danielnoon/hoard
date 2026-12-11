@@ -48,7 +48,8 @@ fun GridModel.states(): Flow<GridState> = callbackFlow {
             trySend(state)
         }
     })
-    awaitClose { unwatch(id) }
+    // A late unwatch on a model that was closed meanwhile has nothing left to stop.
+    awaitClose { try { unwatch(id) } catch (_: IllegalStateException) {} }
 }.conflate()
 
 /**

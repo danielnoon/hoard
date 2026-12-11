@@ -35,7 +35,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -103,6 +102,7 @@ fun GridArea(
     topPadding: Dp,
     barBottom: () -> Int,
     bottomPadding: Dp,
+    onToTop: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val view = holder.view
@@ -110,11 +110,7 @@ fun GridArea(
     val scope = rememberCoroutineScope()
     val atTop by remember { derivedStateOf { !listState.canScrollBackward } }
     val mayHaveChanged = view?.state?.mayHaveChanged == true
-    val rule = remember(holder) { NewItemsRule() }
-    // Another device's change reloads quietly at the top, once per flag.
-    LaunchedEffect(holder, mayHaveChanged, atTop) {
-        if (rule.next(mayHaveChanged, atTop) == NewItems.ReloadQuietly) holder.reload()
-    }
+    LaunchedEffect(holder, atTop) { holder.checkNewItems() }
 
     Box(modifier.fillMaxSize()) {
         when (val page = view?.page ?: GridPage.Blank) {
@@ -147,6 +143,7 @@ fun GridArea(
                 Modifier.align(Alignment.TopCenter).offset { IntOffset(0, barBottom() + gap) },
                 onClick = {
                     holder.reload()
+                    onToTop()
                     scope.launch { listState.animateScrollToItem(0) }
                 },
             )
@@ -179,13 +176,13 @@ private fun TileGrid(
     val listState = holder.listState
     val pull = rememberPullToRefreshState()
     PullToRefreshBox(
-        isRefreshing = state.refreshing,
+        isRefreshing = holder.pulling,
         onRefresh = holder::refresh,
         state = pull,
         indicator = {
             PullToRefreshDefaults.Indicator(
                 state = pull,
-                isRefreshing = state.refreshing,
+                isRefreshing = holder.pulling,
                 modifier = Modifier.align(Alignment.TopCenter).offset { IntOffset(0, barBottom()) },
             )
         },
@@ -217,7 +214,7 @@ private fun TileGrid(
                 verticalArrangement = Arrangement.spacedBy(TILE_GAP_DP.dp),
                 horizontalArrangement = Arrangement.spacedBy(TILE_GAP_DP.dp),
             ) {
-                items(total) { position -> TileView(window.at(position), tilePx, missing, holder.reloads) }
+                items(total) { position -> TileView(window.at(position), tilePx, missing, holder.thumbnailFailures, holder.reloads) }
             }
         }
     }
@@ -225,7 +222,7 @@ private fun TileGrid(
 
 /** A tile: the well, with its item's thumbnail and badge once loaded. */
 @Composable
-private fun TileView(tile: Tile, tilePx: Int, missing: MissingThumbnails, reloads: Int) {
+private fun TileView(tile: Tile, tilePx: Int, missing: MissingThumbnails, failures: ThumbnailFailures, reloads: Int) {
     val item = (tile as? Tile.Item)?.item
     val speech = if (item != null) tileDescription(item) else null
     Box(
@@ -237,7 +234,7 @@ private fun TileView(tile: Tile, tilePx: Int, missing: MissingThumbnails, reload
             .then(if (speech != null) Modifier.semantics(mergeDescendants = true) { contentDescription = speech } else Modifier),
     ) {
         if (item != null) {
-            Thumbnail(item, tilePx, missing, reloads)
+            Thumbnail(item, tilePx, missing, failures, reloads)
             badgeOf(item)?.let { Badge(it) }
         }
     }
@@ -247,12 +244,16 @@ private fun TileView(tile: Tile, tilePx: Int, missing: MissingThumbnails, reload
 @Composable
 private fun tileDescription(item: GridItem): String {
     val title = item.title ?: stringResource(R.string.tile_untitled)
-    return when (val badge = badgeOf(item)) {
-        is TileBadge.Video -> stringResource(R.string.tile_video, title, lengthText(badge.lengthMs))
-        is TileBadge.Sound -> stringResource(R.string.tile_sound, title, lengthText(badge.lengthMs))
-        TileBadge.Animation -> stringResource(R.string.tile_animation, title)
-        is TileBadge.Pages -> pluralStringResource(R.plurals.tile_pages, badge.count.toInt(), title, badge.count.toInt())
-        null -> title
+    return when (val speech = speechOf(item)) {
+        is TileSpeech.Video ->
+            speech.lengthMs?.let { stringResource(R.string.tile_video, title, lengthText(it)) }
+                ?: stringResource(R.string.tile_video_unknown_length, title)
+        is TileSpeech.Sound ->
+            speech.lengthMs?.let { stringResource(R.string.tile_sound, title, lengthText(it)) }
+                ?: stringResource(R.string.tile_sound_unknown_length, title)
+        TileSpeech.Animation -> stringResource(R.string.tile_animation, title)
+        is TileSpeech.Pages -> pluralStringResource(R.plurals.tile_pages, speech.count.toInt(), title, speech.count.toInt())
+        TileSpeech.Plain -> title
     }
 }
 
@@ -262,13 +263,14 @@ private fun tileDescription(item: GridItem): String {
  * until the grid's next reload ([reloads]).
  */
 @Composable
-private fun BoxScope.Thumbnail(item: GridItem, tilePx: Int, missing: MissingThumbnails, reloads: Int) {
+private fun BoxScope.Thumbnail(item: GridItem, tilePx: Int, missing: MissingThumbnails, failures: ThumbnailFailures, reloads: Int) {
     val request = remember(item.thumbnail, tilePx) { item.thumbnail?.let { thumbnailRequest(it, tilePx) } }
     var notFound by remember(request?.url) { mutableStateOf(false) }
-    var failedAt by remember(request?.url) { mutableIntStateOf(-1) }
+    // The failure is kept with the grid, so a tile scrolled off and back does not ask again.
+    var failedNow by remember(request?.url, reloads) { mutableStateOf(false) }
     when {
         request == null || notFound || missing.isMissing(request.url) -> Glyph(kindIcon(item.kind).drawable)
-        failedAt == reloads -> Glyph(R.drawable.broken_image)
+        failedNow || (request != null && failures.failed(request.url, reloads)) -> Glyph(R.drawable.broken_image)
         else -> {
             val context = LocalContext.current
             val model = remember(request) { imageRequest(context, request) }
@@ -282,7 +284,8 @@ private fun BoxScope.Thumbnail(item: GridItem, tilePx: Int, missing: MissingThum
                         missing.markMissing(request.url)
                         notFound = true
                     } else {
-                        failedAt = reloads
+                        failures.fail(request.url, reloads)
+                        failedNow = true
                     }
                 },
             )

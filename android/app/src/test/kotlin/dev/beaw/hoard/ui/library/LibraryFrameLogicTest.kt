@@ -104,6 +104,16 @@ class LibraryFrameLogicTest {
     }
 
     @Test
+    fun a_switch_keeps_the_place_shown_in_the_library_it_leaves() {
+        pair("10.0.0.5", "10.0.0.6")
+        core.switch(id("10.0.0.5"))
+        logic.switch(id("10.0.0.6"), LastShown(Place.Inbox, 12uL))
+        assertNull(logic.lastShown())
+        logic.switch(id("10.0.0.5"))
+        assertEquals(LastShown(Place.Inbox, 12uL), logic.lastShown())
+    }
+
+    @Test
     fun a_refusal_that_ended_the_connection_is_logged_once_however_often_the_state_is_read() {
         http.streamRefusal = 403 to "forbidden"
         pair("10.0.0.5")

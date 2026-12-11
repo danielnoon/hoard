@@ -14,7 +14,6 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -128,7 +127,8 @@ class GridLogicTest {
 
     @After
     fun stop() {
-        scope.cancel()
+        // The watchers unwatch as they cancel, before the models are closed.
+        runBlocking { scope.coroutineContext[kotlinx.coroutines.Job]!!.let { it.cancel(); it.join() } }
         logics.forEach { it.close() }
     }
 
@@ -178,8 +178,9 @@ class GridLogicTest {
         pair()
         val all = logic(Place.All)
         val inbox = logic(Place.Inbox)
-        assertEquals(GridPage.EmptyLibrary, within { all.views().first { it.page != GridPage.Blank } }.page)
-        assertEquals(GridPage.EmptyInbox, within { inbox.views().first { it.page != GridPage.Blank } }.page)
+        // The items read may answer before the fields: wait for the page itself.
+        within { all.views().first { it.page == GridPage.EmptyLibrary } }
+        within { inbox.views().first { it.page == GridPage.EmptyInbox } }
     }
 
     @Test
@@ -196,6 +197,55 @@ class GridLogicTest {
         within { latest.first { it?.page == GridPage.Ring } }
         http.release.complete(Unit)
         within { latest.first { it?.page == GridPage.Grid } }
+    }
+
+    @Test
+    fun the_ring_waits_its_second_again_each_time_the_count_starts_over() {
+        pair()
+        http.down = true
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val gate = CompletableDeferred<Unit>()
+        val logic = logic { if (calls.incrementAndGet() > 1) gate.await() }
+        val latest = collect(logic)
+        within { latest.first { it?.page is GridPage.CouldntLoad } }
+        // Try again: a count with none starts over, and its second with it.
+        http.down = false
+        http.extra["/api/places/all/items"] = items(2)
+        http.holdPath = "/api/places/all/items"
+        logic.reload()
+        within { http.reached.await() }
+        within { latest.first { it?.page == GridPage.Blank } }
+        assertEquals(2, calls.get())
+        gate.complete(Unit)
+        within { latest.first { it?.page == GridPage.Ring } }
+        http.release.complete(Unit)
+        within { latest.first { it?.page == GridPage.Grid } }
+    }
+
+    @Test
+    fun a_refresh_is_running_from_the_call_until_its_reads_answer_and_a_quiet_reload_is_not() {
+        http.extra["/api/places/all/items"] = items(2)
+        pair()
+        val logic = logic()
+        logic.show(0, 2)
+        val latest = collect(logic)
+        within { latest.first { it?.state?.status == GridStatus.Ready } }
+        http.holdPath = "/api/places/all/items"
+        logic.reload()
+        within { http.reached.await() }
+        assertFalse(logic.refreshRunning())
+        assertFalse(within { latest.first { it?.state?.refreshing == true } }!!.pulling)
+        http.release.complete(Unit)
+        within { latest.first { it?.state?.refreshing == false } }
+    }
+
+    @Test
+    fun a_flag_that_is_gone_after_a_quiet_reload_lets_the_next_flag_reload() {
+        val rule = NewItemsRule()
+        assertEquals(NewItems.ReloadQuietly, rule.next(true, atTop = true))
+        // The reload cleared the flag before any state without it was seen.
+        rule.reset()
+        assertEquals(NewItems.ReloadQuietly, rule.next(true, atTop = true))
     }
 
     @Test

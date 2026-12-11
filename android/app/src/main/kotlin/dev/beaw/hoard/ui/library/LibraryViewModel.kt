@@ -21,7 +21,9 @@ import dev.beaw.hoard.flows.states
 import dev.beaw.hoard.net.holdsLocalNetwork
 import dev.beaw.hoard.net.isLocal
 import dev.beaw.hoard.ui.pairing.LocalNetworkGate
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -98,7 +100,12 @@ class LibraryFrameLogic(
     /** Asks again whether the local network is the trouble, after the permission was answered. */
     fun recheckLocalNetwork() = recheck.update { it + 1 }
 
-    fun switch(id: String) {
+    /**
+     * Shows another library, first keeping [keep], the place and position shown in the one
+     * leaving: what is kept is the active library's, so it is kept before the switch.
+     */
+    fun switch(id: String, keep: LastShown? = null) {
+        if (keep != null) keepLastShown(keep.place, keep.position.toInt())
         try {
             core.switch(id)
         } catch (e: LibraryException) {
@@ -124,6 +131,12 @@ class LibraryFrameLogic(
 
 /** The frame's [FrameState], kept across rotation and the commands that need a scope. */
 class LibraryViewModel(private val logic: LibraryFrameLogic) : ViewModel() {
+    /**
+     * Writing what the device keeps syncs a file, so it is off the main thread, in order:
+     * a switch queued after a keep happens after it. A scope that outlives the composition.
+     */
+    private val disk = Dispatchers.IO.limitedParallelism(1)
+
     var state by mutableStateOf(logic.initial())
         private set
 
@@ -131,13 +144,18 @@ class LibraryViewModel(private val logic: LibraryFrameLogic) : ViewModel() {
         logic.states().onEach { state = it }.launchIn(viewModelScope)
     }
 
-    fun switch(id: String) = logic.switch(id)
+    /** Keeps [keep], the place shown, then shows the library [id]. */
+    fun switch(id: String, keep: LastShown?) {
+        viewModelScope.launch(disk) { logic.switch(id, keep) }
+    }
 
     fun retryNow() = logic.retryNow()
 
     fun lastShown() = logic.lastShown()
 
-    fun keepLastShown(place: Place, position: Int) = logic.keepLastShown(place, position)
+    fun keepLastShown(place: Place, position: Int) {
+        viewModelScope.launch(disk) { logic.keepLastShown(place, position) }
+    }
 
     fun recheckLocalNetwork() = logic.recheckLocalNetwork()
 }

@@ -259,6 +259,10 @@
     <string name="tile_video">%1$s, video, %2$s</string>
     <!-- Android grid, what a screen reader says for a sound's tile: its title, then its length such as 1:02 -->
     <string name="tile_sound">%1$s, sound, %2$s</string>
+    <!-- Android grid, what a screen reader says for a video's tile when its length is not known -->
+    <string name="tile_video_unknown_length">%1$s, video</string>
+    <!-- Android grid, what a screen reader says for a sound's tile when its length is not known -->
+    <string name="tile_sound_unknown_length">%1$s, sound</string>
     <!-- Android grid, what a screen reader says for an animated image's tile -->
     <string name="tile_animation">%1$s, animation</string>
     <!-- Android grid, what a screen reader says for the tile of an item of several pages -->

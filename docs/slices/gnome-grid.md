@@ -234,8 +234,10 @@ Approved by the owner, 2026-12-10. Implementing.
 - Run by the implementer under headless Weston (pixman renderer, `weston-screenshooter`)
   with `XDG_*_HOME` in a scratch directory, over a library of 150 `fill` pictures, a
   video and a sound: the grid, badges, kind icons, decoded thumbnails, the frame meter's
-  lines, quitting through `app.quit` over D-Bus keeping `last_shown`, and a restart
-  scrolled to the kept position were seen.
+  lines, quitting through `app.quit` over D-Bus keeping `last_shown`, a restart
+  scrolled to the kept position, the "The library stopped" banner with Start Again after
+  four kills of the server, and the empty library's page were seen. Weston needs
+  `--renderer=pixman --idle-time=0` for `weston-screenshooter` to answer.
 
 ## Next step
 

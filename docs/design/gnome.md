@@ -311,7 +311,8 @@ are `gnome-places`'s.
   The width is read in an idle after the horizontal adjustment's page size changes, so
   the property is not set during an allocation. The grid's margin is CSS padding on the
   grid view (its margin less the 6 px each tile has around it), 6 px under a 500 px
-  wide content and 12 px otherwise, so the gaps are 12 px everywhere. GTK keeps
+  wide content and 12 px otherwise, so the gaps are 12 px everywhere; the vertical
+  adjustment does not count it. GTK keeps
   `max-columns × 32` tile widgets alive however many fit on screen
   (`GTK_GRID_VIEW_MAX_VISIBLE_ROWS` is 30, plus a row above and below; `gtkgridview.c`,
   GTK 4.24.1). With the default of 7 a wide window gets 7 stretched columns; a generous
@@ -366,7 +367,8 @@ are `gnome-places`'s.
   is). When the core is made, `last_shown` chooses the sidebar's place (a collection by
   its id once the collections are read, Tags for the tags' top level, All for anything
   else), and an All or Inbox grid scrolls to the position once its count is known and
-  it is laid out.
+  the view's height is that of its columns. The scroll is set in an idle: set from the
+  adjustment's `changed`, which comes during the view's allocation, it is put back.
 - **Frame meter** (`grid/frames.rs`). With `HOARD_FRAME_STATS` set, the window's
   `GdkFrameClock` times each frame on the main thread from `before-paint` to
   `after-paint`. Once a second while frames are drawn the app prints a line to standard

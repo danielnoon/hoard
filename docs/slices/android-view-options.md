@@ -119,7 +119,76 @@ Built by the implementer, 2026-12-11: steps 1 to 8 are in; the JVM tests of `ui.
 `assembleDebug` and `assembleProfile` build. Not seen on a screen: the sheet, the card, the
 handle and its label are for the orchestrator's device checks.
 
+Checks by the orchestrator (2026-12-11, emulator, debug build of 76c9326):
+- The button is in the search bar on All, in Anatomy's top bar, and not at Collections'
+  top level.
+- The sheet at 411 dp: the sort list in the data model's order, scrolling, Date added
+  chosen; Title gives A to Z; Small gives five columns.
+- Anatomy: Collection order first and chosen, no direction. Random shows "Shuffle again".
+- The card at 1800x2400: anchored under the button, list, direction and tile size. A tap
+  outside and Escape close it. Resizing below 600 dp while it is open shows it as the
+  sheet.
+- Extra large gives two columns, folder tiles included. The tile size and Anatomy's
+  Random order survive `am force-stop`.
+- Scroll handle: shown at the end edge while scrolling, and a drag to the bottom moves
+  the grid to its end. While dragging in a Date added order the label says "December
+  2026". In a Title order it says nothing, because the test library's items have no
+  titles (`sort_value` is null).
+- Found on screen: in a 2400x1080 window the card's sort list has no height ("Sort by",
+  then the direction at once), and "Extra large" wraps to two lines in the card.
+- Review (Opus, one pass) done. Its findings and the two above are under Next step, all
+  fixed in this round and not reviewed again.
+
 ## Next step
 
-The orchestrator pushes, checks the device (both forms of the view options, tile sizes,
-the handle and its label while dragged), and closes the slice.
+The implementer fixes these findings, each with a JVM test where the logic allows one.
+Run only aimed tests, then `:app:assembleDebug -Pabis=arm64-v8a,x86_64` and
+`:app:assembleProfile`. No workspace-wide build, no fixed waits, no emulator or device.
+
+1. **The card in a short window.** In a 2400x1080 window (about 411 dp tall) the card's
+   sort list gets no height. The card is at most the window's height less its margins;
+   the list takes the space left over (weight) with a minimum of about three rows, and
+   scrolls.
+2. **The touch strip swallows the grid's touches** (`ScrollHandle.kt`). The
+   `pointerInput` on the 48 dp full-height track takes every touch in it while the handle
+   is visible: a tap on the end-column tile, a fling or a pull that starts there is lost.
+   Put the touch target on the moving handle only (48 dp wide, the handle's length, at
+   its top).
+3. **The drag must land where the handle says.** The geometry's fraction is
+   `offset / (content − viewport)`, but the drag maps the fraction to a position
+   `fraction·(count−1)` at the top of the view, so the handle jumps on release and the
+   last part of a drag does nothing. Map a fraction `f` to the target offset
+   `f·(content − viewport)`, then to a row (offset ÷ pitch), then to that row's first
+   lazy index (the inverse of `lazyRow`, folder tiles and the filler included), and
+   `requestScrollToItem(index, offset − row·pitch)`. Test as a pure function that a drag
+   to `f` gives the geometry fraction `f` back, with folder tiles and a filler. Use the
+   grid's real pitch: the gap with `roundToPx`, and the widest cell (`ceil`) for the row
+   height.
+4. **Direction and tile size are connected button groups.** Keep a `Row` (M3 1.5.0's
+   `ButtonGroup` puts items that don't fit into an overflow menu), spaced by
+   `ButtonGroupDefaults.ConnectedSpaceBetween`, with `connectedLeadingButtonShapes()`,
+   `connectedMiddleButtonShapes()` and `connectedTrailingButtonShapes()`, and
+   `semantics { role = Role.RadioButton }` on each. Every label fits on one line in the
+   card (312 dp inside) and the sheet: give the buttons a smaller horizontal content
+   padding if that is what it takes. Record in android-screens.md "View options" that the
+   groups are connected button groups built as a `Row`, and why.
+5. **The date label's order follows the locale.** `"LLLL y"` puts the month first in every
+   language. Use the locale's best pattern for the skeleton "yLLLL"
+   (`DateFormat.getBestDateTimePattern`), passed into `handleLabel`, so the rule stays
+   JVM-testable. Test it with a year-first pattern.
+6. **No card at x = 0.** `optionsAnchor` starts at `IntRect.Zero`, so after turning to
+   600 dp while open the card shows against the left edge for a frame. Don't show the
+   `Popup` until the anchor is known.
+7. **The sort list is one radio group.** Add `Modifier.selectableGroup()` to it.
+8. **Tests.**
+   - `ViewOptionsTest`'s order test asserts on `http.paths.last()`, which a later request
+     can follow. Assert that some items path carries `sort=title`.
+   - A `PreferencesTileSizeStore` round trip through a fake `SharedPreferences`: file
+     `view`, key `tile-size`, read back by a new instance.
+   - Over the core with canned HTTP: `own_order` true in a regular collection,
+     `set_order(Collection)` accepted there, and the order kept for the place (a second
+     grid of it reads the kept order).
+   - The chosen sort and the direction group when the order's key is not in `sortable`.
+
+Update android.md where these change it, write what was done into State below my notes,
+and commit with a message naming the slice.

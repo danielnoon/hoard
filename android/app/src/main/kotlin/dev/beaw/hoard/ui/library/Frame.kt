@@ -108,3 +108,29 @@ fun shownAfterForget(before: List<LibraryEntry>, forgotten: String): String? {
     if (at == -1) return null
     return (before.getOrNull(at + 1) ?: before.getOrNull(at - 1))?.id
 }
+
+/** Where the account card goes: its [x] and [y], and the [maxHeight] it may have there. */
+data class CardPlace(val x: Int, val y: Int, val maxHeight: Int)
+
+/**
+ * The card's place under an anchor: its top [gap] under the anchor's bottom, its end at
+ * the anchor's end, kept in the window, and no taller than the room from there to the
+ * window's bottom less [bottomInset] (its content scrolls), so it never moves up over the
+ * anchor.
+ */
+fun cardPlace(
+    anchorLeft: Int,
+    anchorRight: Int,
+    anchorBottom: Int,
+    windowWidth: Int,
+    windowHeight: Int,
+    cardWidth: Int,
+    gap: Int,
+    bottomInset: Int,
+    ltr: Boolean,
+): CardPlace {
+    val end = if (ltr) anchorRight - cardWidth else anchorLeft
+    val x = end.coerceIn(0, (windowWidth - cardWidth).coerceAtLeast(0))
+    val y = anchorBottom + gap
+    return CardPlace(x, y, (windowHeight - bottomInset - y).coerceAtLeast(0))
+}

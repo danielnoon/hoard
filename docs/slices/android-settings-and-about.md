@@ -243,11 +243,4 @@ finish-slice, 2026-12-11:
 
 ## Next step
 
-The implementer fixes one thing, then reports:
-
-1. **The account card in a short window** (`ui/library/AccountList.kt`, `BelowEnd`):
-   the card's height is limited to the space between the avatar's bottom (plus the gap)
-   and the window's bottom inset, and its content scrolls inside it, so it never moves
-   up over the avatar and every row can be reached. A test of the position provider
-   (a plain function computing the offset and the height limit from the anchor, the
-   window and the popup's size) shows it at 411 dp and at 914 dp high.
+The account card is held to the room under the avatar (`cardPlace`, tested); the orchestrator re-checks it at 2400x1080 on the emulator.

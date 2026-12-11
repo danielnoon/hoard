@@ -3,6 +3,9 @@ package dev.beaw.hoard.ui.library
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -20,7 +23,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -119,18 +125,21 @@ fun AccountList(
     onClose: () -> Unit,
 ) {
     val gapPx = with(LocalDensity.current) { 4.dp.roundToPx() }
+    val bottomInsetPx = WindowInsets.navigationBars.getBottom(LocalDensity.current)
+    // The room under the avatar, which the card's height is held to: known once placed.
+    var available by remember { mutableIntStateOf(Int.MAX_VALUE) }
     val choose = { id: String ->
         onClose()
         if (id != state.shell.library) onSwitch(id)
     }
     if (wide) {
         Popup(
-            popupPositionProvider = remember(gapPx) { BelowEnd(gapPx) },
+            popupPositionProvider = remember(gapPx, bottomInsetPx) { BelowEnd(gapPx, bottomInsetPx) { available = it } },
             onDismissRequest = onClose,
             properties = PopupProperties(focusable = true),
         ) {
             Surface(
-                Modifier.width(360.dp),
+                Modifier.width(360.dp).heightIn(max = with(LocalDensity.current) { available.toDp() }),
                 shape = MaterialTheme.shapes.large,
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 tonalElevation = 3.dp,
@@ -153,15 +162,22 @@ fun AccountList(
 }
 
 /** The card's place: its top a little under the anchor's bottom, its end at the anchor's end. */
-private class BelowEnd(private val gapPx: Int) : PopupPositionProvider {
+private class BelowEnd(
+    private val gapPx: Int,
+    private val bottomInsetPx: Int,
+    private val onAvailable: (Int) -> Unit,
+) : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect,
         windowSize: IntSize,
         layoutDirection: LayoutDirection,
         popupContentSize: IntSize,
     ): IntOffset {
-        val end = if (layoutDirection == LayoutDirection.Ltr) anchorBounds.right - popupContentSize.width else anchorBounds.left
-        val x = end.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
-        return IntOffset(x, anchorBounds.bottom + gapPx)
+        val place = cardPlace(
+            anchorBounds.left, anchorBounds.right, anchorBounds.bottom, windowSize.width, windowSize.height,
+            popupContentSize.width, gapPx, bottomInsetPx, layoutDirection == LayoutDirection.Ltr,
+        )
+        onAvailable(place.maxHeight)
+        return IntOffset(place.x, place.y)
     }
 }

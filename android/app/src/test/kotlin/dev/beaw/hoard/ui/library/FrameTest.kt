@@ -153,4 +153,33 @@ class FrameTest {
         assertEquals(true, answeredSinceShown(false, shell(retrying, inbox = 0uL)))
         assertEquals(true, answeredSinceShown(false, shell(retrying, role = LibraryRole.VIEWER)))
     }
+
+    // 2.625 px per dp: a 2400x1080 window is 411 dp high, a 914 dp one 2400 px.
+    private fun place(windowHeight: Int) = cardPlace(
+        anchorLeft = 2000, anchorRight = 2200, anchorBottom = 300, windowWidth = 2400,
+        windowHeight = windowHeight, cardWidth = 945, gap = 10, bottomInset = 60, ltr = true,
+    )
+
+    @Test
+    fun the_card_sits_under_the_anchor_with_its_end_at_the_anchors_end() {
+        assertEquals(CardPlace(x = 1255, y = 310, maxHeight = 1080 - 60 - 310), place(1080))
+    }
+
+    @Test
+    fun in_a_short_window_the_card_is_held_to_the_room_under_the_anchor_and_never_moves_up() {
+        val short = place(1080)
+        assertEquals(310, short.y)
+        assertEquals(710, short.maxHeight)
+        val tall = place(2400)
+        assertEquals(310, tall.y)
+        assertEquals(2030, tall.maxHeight)
+    }
+
+    @Test
+    fun the_card_stays_in_the_window_sideways_and_has_no_negative_height() {
+        val edge = cardPlace(0, 100, 300, 2400, 350, 945, 10, 60, ltr = true)
+        assertEquals(0, edge.x)
+        assertEquals(0, edge.maxHeight)
+        assertEquals(0, cardPlace(0, 100, 300, 2400, 1000, 945, 10, 60, ltr = false).x)
+    }
 }

@@ -85,8 +85,8 @@ impl From<Error> for ApiFailure {
 }
 
 /// A key as it is kept: one the query language can write, at most [`MAX_KEY_CHARS`]
-/// characters, without control characters, and neither a built-in key nor a query keyword
-/// once folded.
+/// characters, without control characters, and neither a built-in key, a query keyword nor
+/// a sort word (`random`, `trashed`) once folded.
 pub fn valid_key(text: &str) -> Result<String, Error> {
     if !hoard_query::is_valid_key(text) {
         return Err(Error::Invalid(
@@ -110,8 +110,14 @@ pub fn valid_key(text: &str) -> Result<String, Error> {
             "`{text}` is a built-in key or a query keyword"
         )));
     }
+    if SORT_WORDS.contains(&folded.as_str()) {
+        return Err(Error::Invalid(format!("`{text}` is a sort word")));
+    }
     Ok(text.to_owned())
 }
+
+/// Whole-word sorts a key would clash with: `random:<seed>` and `trashed:asc`.
+const SORT_WORDS: &[&str] = &["random", "trashed"];
 
 /// Whether `text` is an absolute URL by the rule of docs/design/data-model.md: a scheme (an
 /// ASCII letter, then letters, digits, `+`, `-` or `.`), a `:`, and at least one more
@@ -424,6 +430,7 @@ pub fn change(tx: &Transaction<'_>, id: FieldId, change: &FieldChange) -> Result
             "UPDATE fields SET key = ?2, key_folded = ?3 WHERE id = ?1",
             params![id.0, key, fold(&key)],
         )?;
+        crate::collections::rename_sort_key(tx, &fold(&field.key), &key)?;
     }
     if new_type != field.r#type {
         tx.execute(
@@ -851,6 +858,10 @@ mod tests {
             "is",
             "In",
             "TEXT",
+            "random",
+            "Random",
+            "trashed",
+            "TRASHED",
         ] {
             assert!(
                 matches!(valid_key(bad), Err(Error::Invalid(_))),

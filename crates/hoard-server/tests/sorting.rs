@@ -783,6 +783,24 @@ async fn the_added_snapshot_holds_in_a_field_sort_and_in_random() {
 }
 
 #[tokio::test]
+async fn the_trash_in_trashed_asc_answers_the_oldest_trashed_first() {
+    let server = TestServer::start().await;
+    server
+        .add_item(ItemSpec::titled("newer").added_at(1).trashed_at(300))
+        .await;
+    server
+        .add_item(ItemSpec::titled("older").added_at(2).trashed_at(100))
+        .await;
+    server
+        .add_item(ItemSpec::titled("middle").added_at(3).trashed_at(200))
+        .await;
+    let body = range(&server, "/api/places/trash/items?sort=trashed:asc").await;
+    assert_eq!(titles(&body), ["older", "middle", "newer"]);
+    let body = range(&server, "/api/places/trash/items?sort=trashed:desc").await;
+    assert_eq!(titles(&body), ["newer", "middle", "older"]);
+}
+
+#[tokio::test]
 async fn the_trashed_snapshot_holds_in_the_trashs_own_sort() {
     let server = TestServer::start().await;
     server

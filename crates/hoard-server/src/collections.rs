@@ -117,10 +117,43 @@ pub fn smart_query(
 }
 
 /// Refuses a smart collection's sort that does not parse, names a key the library does
-/// not have, or is one a search does not offer (`collection`, `trashed`).
-fn check_sort(connection: &Connection, sort: &str) -> Result<(), Error> {
+/// not have, or is one a search does not offer (`collection`, `trashed`). The sort it
+/// answers is the one to store, in the library's spelling.
+fn check_sort(connection: &Connection, sort: &str) -> Result<String, Error> {
     let sort = sort.parse::<hoard_api::Sort>().map_err(Error::Invalid)?;
-    search::resolve_sort(connection, &sort)?.map_err(Error::Invalid)?;
+    let resolved = search::resolve_sort(connection, &sort)?.map_err(Error::Invalid)?;
+    Ok(resolved.sort.to_string())
+}
+
+/// Rewrites every smart collection's saved sort that names the field whose key folded
+/// to `old_folded` so that it names `new_key`. A sort that does not parse, or names
+/// another key, is left alone.
+pub fn rename_sort_key(
+    tx: &Connection,
+    old_folded: &str,
+    new_key: &str,
+) -> rusqlite::Result<()> {
+    let saved = tx
+        .prepare("SELECT id, sort FROM collections WHERE smart = 1 AND sort IS NOT NULL")?
+        .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (id, text) in saved {
+        let Ok(hoard_api::Sort::Field { key, descending }) = text.parse::<hoard_api::Sort>()
+        else {
+            continue;
+        };
+        if fold(&key) != old_folded {
+            continue;
+        }
+        let renamed = hoard_api::Sort::Field {
+            key: new_key.to_owned(),
+            descending,
+        };
+        tx.execute(
+            "UPDATE collections SET sort = ?2 WHERE id = ?1",
+            params![id, renamed.to_string()],
+        )?;
+    }
     Ok(())
 }
 
@@ -344,10 +377,11 @@ pub fn create(tx: &Transaction<'_>, new: &NewCollection, now: i64) -> Result<Col
     if let Some(parent) = new.parent {
         check_parent(tx, parent)?;
     }
+    let mut sort = None;
     if let Some(smart) = &new.smart {
         check_query(tx, &smart.query)?;
-        if let Some(sort) = &smart.sort {
-            check_sort(tx, sort)?;
+        if let Some(given) = &smart.sort {
+            sort = Some(check_sort(tx, given)?);
         }
     }
     refuse_taken(tx, new.parent, &fold(&name), None)?;
@@ -362,7 +396,7 @@ pub fn create(tx: &Transaction<'_>, new: &NewCollection, now: i64) -> Result<Col
             position,
             new.smart.is_some(),
             new.smart.as_ref().map(|smart| &smart.query),
-            new.smart.as_ref().and_then(|smart| smart.sort.as_ref()),
+            sort,
             now,
         ],
     )?;
@@ -539,9 +573,11 @@ pub fn change(
     if let Some(query) = &change.query {
         check_query(tx, query)?;
     }
-    if let Some(Some(sort)) = &change.sort {
-        check_sort(tx, sort)?;
-    }
+    let sort = match &change.sort {
+        Some(Some(sort)) => Some(Some(check_sort(tx, sort)?)),
+        Some(None) => Some(None),
+        None => None,
+    };
 
     let new_parent = change.parent.unwrap_or(parent);
     let moved = new_parent != parent;
@@ -622,7 +658,7 @@ pub fn change(
             params![id.0, query],
         )?;
     }
-    if let Some(sort) = &change.sort {
+    if let Some(sort) = &sort {
         tx.execute(
             "UPDATE collections SET sort = ?2 WHERE id = ?1",
             params![id.0, sort],

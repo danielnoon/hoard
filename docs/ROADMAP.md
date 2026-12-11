@@ -333,7 +333,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   switch, the addresses, the add-a-device code as a QR code and a link, its countdown
   and renewal, and the toast naming a device that used it; its row in Preferences, and
   "Shared on the network" in Background Apps.
-- [ ] `gnome-share-dialog-fit` (medium; after `gnome-share-dialog`): the owner's review
+- [x] `gnome-share-dialog-fit` (medium; after `gnome-share-dialog`): the owner's review
   of #169 (2026-12-10): Share With Other Devices as tall as its content, 520 wide, the
   QR code about 260 across on a white rounded square in a card that follows the light
   or dark style.

@@ -618,3 +618,57 @@ async fn a_subscription_ends_when_its_stream_is_dropped() {
         .expect("next() does not wait for ever");
     assert_eq!(ended, None);
 }
+
+fn refused() -> Open {
+    Open::Fail(HttpError::Connect {
+        detail: "refused".into(),
+    })
+}
+
+#[tokio::test]
+async fn retry_now_starts_the_next_attempt_at_once_while_a_long_backoff_is_waited_out() {
+    let platform = Platform::new(vec![refused(), stream(vec![Read::Silent])]);
+    let core = Core::new().unwrap();
+    let long = EventSettings {
+        first_wait: Duration::from_secs(60),
+        longest_wait: Duration::from_secs(60),
+    };
+    let events = EventStream::start_with(&core, client(&platform), long);
+    let mut updates = events.subscribe();
+    while !matches!(
+        next(&mut updates).await,
+        Update::Connection(Connection::Retrying { .. })
+    ) {}
+    assert_eq!(platform.requests().len(), 1);
+    events.retry_now();
+    while next(&mut updates).await != Update::Connection(Connection::Connected) {}
+    assert_eq!(platform.requests().len(), 2);
+}
+
+#[tokio::test]
+async fn retry_now_while_connected_does_not_cut_a_later_backoff_short() {
+    let platform = Platform::new(vec![
+        stream(vec![Read::Pause(Duration::from_millis(100)), lost()]),
+        refused(),
+        stream(vec![Read::Silent]),
+    ]);
+    let core = Core::new().unwrap();
+    let settings = EventSettings {
+        first_wait: Duration::from_millis(500),
+        longest_wait: Duration::from_millis(500),
+    };
+    let events = EventStream::start_with(&core, client(&platform), settings);
+    let mut updates = events.subscribe();
+    while next(&mut updates).await != Update::Connection(Connection::Connected) {}
+    events.retry_now();
+    while !matches!(
+        next(&mut updates).await,
+        Update::Connection(Connection::Retrying { .. })
+    ) {}
+    // The press was made before this backoff began: the wait runs its course (at least
+    // 400 ms with the jitter), and only then is the next attempt made.
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    assert_eq!(platform.requests().len(), 1);
+    while next(&mut updates).await != Update::Connection(Connection::Connected) {}
+    assert_eq!(platform.requests().len(), 3);
+}

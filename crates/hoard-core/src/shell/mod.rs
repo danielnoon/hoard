@@ -17,7 +17,7 @@ use hoard_api::{CollectionsQuery, GridQuery, NewCollection, Place as ApiPlace, S
 use tokio::sync::{Notify, watch};
 
 use crate::api::{ApiClient, ClientError, GridPlace};
-use crate::events::{Connection, EventStream, Subscription, Update};
+use crate::events::{Connection, EventStream, RetryHandle, Subscription, Update};
 use crate::kept::Kept;
 use crate::libraries::{Active, LibraryRole, Shared};
 use crate::listener::{ListenerError, Listeners};
@@ -64,6 +64,31 @@ struct Inner {
     listeners: Listeners<dyn ShellListener>,
     /// Wakes the notifier.
     wake: Notify,
+    /// The stream the running session holds, for `retry_now`.
+    retry: Mutex<Option<RetryHandle>>,
+}
+
+/// Holds the session's retry handle in `Inner` for as long as the session lives, and
+/// takes out only its own at the end.
+struct Registered<'a> {
+    inner: &'a Inner,
+    handle: RetryHandle,
+}
+
+impl<'a> Registered<'a> {
+    fn new(inner: &'a Inner, handle: RetryHandle) -> Self {
+        *inner.retry.lock().expect("retry lock") = Some(handle.clone());
+        Registered { inner, handle }
+    }
+}
+
+impl Drop for Registered<'_> {
+    fn drop(&mut self) {
+        let mut slot = self.inner.retry.lock().expect("retry lock");
+        if slot.as_ref().is_some_and(|held| held.is(&self.handle)) {
+            *slot = None;
+        }
+    }
 }
 
 impl Inner {
@@ -249,6 +274,7 @@ async fn ready(updates: &mut Subscription) -> Option<Option<Update>> {
 /// read in flight and one after it.
 async fn session(inner: Arc<Inner>, client: ApiClient, key: Key) {
     let stream = EventStream::start(&inner.core, client.clone());
+    let registered = Registered::new(&inner, stream.retry_handle());
     let mut updates = stream.subscribe();
     let mut todo = Todo::default();
     loop {
@@ -284,6 +310,7 @@ async fn session(inner: Arc<Inner>, client: ApiClient, key: Key) {
             }
         }
     }
+    drop(registered);
     drop(stream);
     std::future::pending::<()>().await;
 }
@@ -375,6 +402,7 @@ impl ShellModel {
             }),
             listeners: Listeners::default(),
             wake: Notify::new(),
+            retry: Mutex::new(None),
         });
         let (watching, watched) = watch::channel(false);
         let announcer = core.spawn(inner.clone().announce());
@@ -415,6 +443,16 @@ impl ShellModel {
         self.inner.listeners.remove(id);
         if self.inner.listeners.is_empty() {
             watching.send_if_modified(|on| std::mem::replace(on, false));
+        }
+    }
+
+    /// Ends the active library's wait before its next attempt to reach the server, so
+    /// that the attempt is made at once. Does nothing while the library is connected,
+    /// is not watched, or has none.
+    pub fn retry_now(&self) {
+        let handle = self.inner.retry.lock().expect("retry lock").clone();
+        if let Some(handle) = handle {
+            handle.retry_now();
         }
     }
 

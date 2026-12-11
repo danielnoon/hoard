@@ -6,11 +6,14 @@
 //! reconnects with backoff, and gives every [`Subscription`] the events and the
 //! connection's state.
 
+use std::future::Future;
+use std::pin::pin;
 use std::sync::{Arc, Mutex};
+use std::task::Poll;
 use std::time::Duration;
 
 use hoard_api::ServerEvent;
-use tokio::sync::broadcast;
+use tokio::sync::{Notify, broadcast};
 
 use crate::api::{ApiClient, ClientError};
 use crate::backoff::Jitter;
@@ -80,6 +83,9 @@ struct Shared {
     /// The latest connection state. Held while publishing and while subscribing, so a
     /// subscriber's first update and the updates after it leave no gap.
     connection: Mutex<Connection>,
+    /// Wakes the stream's task while it waits out a backoff. `notify_waiters` stores no
+    /// permit, so a wake with no wait under way leaves nothing behind.
+    retry: Notify,
 }
 
 impl Shared {
@@ -124,6 +130,7 @@ impl EventStream {
         let shared = Arc::new(Shared {
             updates: updates.downgrade(),
             connection: Mutex::new(Connection::Connecting),
+            retry: Notify::new(),
         });
         let task = core.spawn(run(
             client,
@@ -137,6 +144,19 @@ impl EventStream {
             shared,
             _task: task,
         }
+    }
+
+    /// Ends the backoff the stream is waiting out, if it is, and so starts the next
+    /// attempt at once. While the stream is connected, connecting or ended it does
+    /// nothing, and cannot shorten a later backoff.
+    pub fn retry_now(&self) {
+        self.shared.retry.notify_waiters();
+    }
+
+    /// A handle that does what [`EventStream::retry_now`] does, for a holder that does
+    /// not own the stream.
+    pub(crate) fn retry_handle(&self) -> RetryHandle {
+        RetryHandle(self.shared.clone())
     }
 
     /// The latest state of the connection.
@@ -159,6 +179,20 @@ impl EventStream {
             catch_up: false,
             done: false,
         }
+    }
+}
+
+/// Wakes a stream's backoff; see [`EventStream::retry_now`].
+#[derive(Clone)]
+pub(crate) struct RetryHandle(Arc<Shared>);
+
+impl RetryHandle {
+    pub(crate) fn retry_now(&self) {
+        self.0.retry.notify_waiters();
+    }
+
+    pub(crate) fn is(&self, other: &RetryHandle) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
     }
 }
 
@@ -230,9 +264,26 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
             error,
             next_attempt_in,
         });
-        tokio::time::sleep(next_attempt_in).await;
+        wait_or_retry(&shared.shared, next_attempt_in).await;
         wait = (wait * 2).min(settings.longest_wait);
     }
+}
+
+/// Waits `wait`, or until `retry_now` is called. Not tokio's `select!`, which the
+/// Android build leaves out.
+async fn wait_or_retry(shared: &Shared, wait: Duration) {
+    let mut retry = pin!(shared.retry.notified());
+    // Registered now, so a `retry_now` from here on is not missed.
+    retry.as_mut().enable();
+    let mut slept = pin!(tokio::time::sleep(wait));
+    std::future::poll_fn(|cx| {
+        if slept.as_mut().poll(cx).is_ready() || retry.as_mut().poll(cx).is_ready() {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    })
+    .await;
 }
 
 /// Reads the body to its end or failure, sending the events and keeping `last_id`.

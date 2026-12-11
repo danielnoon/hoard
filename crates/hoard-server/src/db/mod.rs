@@ -820,7 +820,7 @@ mod tests {
     /// Whether `notify` has been woken, which is asked at once: a write wakes before it
     /// returns, so a wake that is coming has come by the time the test asks, and one
     /// that is not there is not on its way.
-    async fn woken(notify: &Notify) -> bool {
+    async fn has_been_woken(notify: &Notify) -> bool {
         use futures_util::FutureExt;
         notify.notified().now_or_never().is_some()
     }
@@ -848,17 +848,20 @@ mod tests {
             }
         });
         has_started.await.unwrap();
-        assert!(!woken(&parents).await, "woken before the commit");
+        assert!(!has_been_woken(&parents).await, "woken before the commit");
         finish.send(()).unwrap();
         write.await.unwrap().unwrap();
         // Woken even though nothing was waiting at the commit.
-        assert!(woken(&parents).await);
-        assert!(woken(&also_parents).await);
+        assert!(has_been_woken(&parents).await);
+        assert!(has_been_woken(&also_parents).await);
         assert!(
-            !woken(&children).await,
+            !has_been_woken(&children).await,
             "another table's subscriber was woken"
         );
-        assert!(!woken(&parents).await, "woken twice for one commit");
+        assert!(
+            !has_been_woken(&parents).await,
+            "woken twice for one commit"
+        );
     }
 
     #[tokio::test]
@@ -873,13 +876,13 @@ mod tests {
             })
             .await
             .unwrap_err();
-        assert!(!woken(&parents).await);
+        assert!(!has_been_woken(&parents).await);
         // Nor does the rolled-back insert reach the next write's commit.
         database
             .write(|tx| tx.execute("UPDATE counter SET n = 1", []))
             .await
             .unwrap();
-        assert!(!woken(&parents).await);
+        assert!(!has_been_woken(&parents).await);
     }
 
     #[tokio::test]
@@ -898,7 +901,7 @@ mod tests {
             })
             .await
             .unwrap();
-        assert!(!woken(&parents).await);
+        assert!(!has_been_woken(&parents).await);
     }
 
     #[tokio::test]

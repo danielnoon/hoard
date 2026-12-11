@@ -635,7 +635,7 @@ mod tests {
     /// The `items_changed` notices published so far, with whether each is hidden. The
     /// purge has returned and publishes before it does, so a sentinel published now
     /// comes after every notice it made; the notices are what is read before it.
-    async fn notices(
+    async fn notices_before_a_sentinel(
         hub: &Events,
         subscription: &mut crate::events::Subscription,
     ) -> Vec<(ServerEvent, bool)> {
@@ -706,7 +706,7 @@ mod tests {
         // The sensitive item is purged but not counted.
         assert_eq!(progress(&mut events), vec![(1, 1)]);
         assert_eq!(
-            notices(&library.hub, &mut subscription).await,
+            notices_before_a_sentinel(&library.hub, &mut subscription).await,
             vec![
                 (
                     ServerEvent::ItemsChanged {
@@ -743,7 +743,10 @@ mod tests {
         .unwrap();
         assert_eq!(library.items().await, 1);
         assert_eq!(progress(&mut events), vec![]);
-        assert_eq!(notices(&library.hub, &mut subscription).await, vec![]);
+        assert_eq!(
+            notices_before_a_sentinel(&library.hub, &mut subscription).await,
+            vec![]
+        );
     }
 
     #[tokio::test]
@@ -771,7 +774,7 @@ mod tests {
         .unwrap();
         assert_eq!(library.items().await, 0);
         assert_eq!(progress(&mut events), vec![(500, 501), (501, 501)]);
-        let sizes: Vec<usize> = notices(&library.hub, &mut subscription)
+        let sizes: Vec<usize> = notices_before_a_sentinel(&library.hub, &mut subscription)
             .await
             .into_iter()
             .map(|(event, _)| match event {

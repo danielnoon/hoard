@@ -948,6 +948,36 @@ mod tests {
     }
 
     #[test]
+    fn an_edit_naming_an_unknown_key_is_refused_while_other_fields_exist() {
+        let mut connection = new_database();
+        field(&mut connection, "Mood", FieldType::Text, &[]);
+        let id = item(&mut connection, 1);
+        let tx = connection.transaction().unwrap();
+        let result = change_item(
+            &tx,
+            id,
+            &ItemFieldsChange {
+                set: vec![
+                    ItemFieldSet {
+                        key: "mood".into(),
+                        value: text("x"),
+                    },
+                    ItemFieldSet {
+                        key: "ghost".into(),
+                        value: text("y"),
+                    },
+                ],
+                clear: vec![],
+            },
+            SEES,
+            true,
+        );
+        assert!(matches!(result, Err(Error::Invalid(_))));
+        drop(tx);
+        assert_eq!(values(&connection, id), []);
+    }
+
+    #[test]
     fn an_absolute_url_has_a_scheme_a_colon_and_more_and_no_whitespace() {
         for good in [
             "https://example.com/a?b=c",

@@ -203,42 +203,5 @@ Built (772c77e, 07b0666, 3773ef9). Finish-slice, 2026-12-11:
 
 ## Next step
 
-The review round, for the implementer. Fix each, test-first where it is a test, then
-run the touched tests, `cargo clippy -p hoard-server -p hoard-api --all-targets`,
-`cargo fmt --all` and `cargo xtask openapi`:
-
-1. `crates/hoard-api/src/lib.rs` about line 738, `Collection::sort`: say "A smart
-   collection's sort, in the library's spelling; null for the default and for a regular
-   collection" (or what it now is). Regenerate the OpenAPI document.
-2. `crates/hoard-server/src/api/codes.rs` about lines 95 and 123: the route
-   descriptions say `not_sharing` "when the network listener is closed"; make them
-   "closed, or open with no address to report". Regenerate.
-3. server.md, Grids, the snapshot's list of accepted shifts: add "an item filed into a
-   collection after the first read, in any sort but `collection` (its added date is
-   old)".
-4. `tests/collections.rs`, `renaming_a_field_key_rewrites_the_saved_sorts_that_name_it`:
-   the smart collection matches one item, so no order is shown. Give it two or three
-   items with different values of the field, added in an order unlike the field's, and
-   assert the titles' order after the rename.
-5. `tests/collections.rs`,
-   `an_older_item_filed_after_a_first_range_is_inside_its_added_order_snapshot`: as
-   written it passes with `until` ignored. Also file an item added after `until` (at 40)
-   after the first read; assert it is absent from the `until=30` range and total, and
-   present after a reload.
-6. `items::trash`'s clock: add `trash_at(tx, id, actor, at)` that `trash` wraps with one
-   `now()`, and replace `trashing_reads_the_clock_once` with a test of `trash_at` at a
-   fixed time showing `trashed_at == changed_at == at`.
-7. Unit tests of `collections::rename_sort_key`: a stored sort that does not parse is
-   left alone; a non-canonical row written directly (`" mood :DESC"`) is rewritten to
-   `Feeling:desc`; a case-only rename (`Mood` to `MOOD`); a built-in key's and another
-   field's sort untouched.
-8. A test that `PATCH /api/collections/{id}` with `sort: null` clears the stored sort
-   (the `Some(None)` branch).
-9. A test that a field `PATCH` carrying `key` that is refused (e.g. `name_taken` on its
-   `name`) leaves saved sorts unchanged.
-10. A test that `change_item` refuses an unknown key while another field exists (the
-    path through `by_keys`).
-11. data-model.md, where the refused keys are listed: a field made with `random` or
-    `trashed` before this rule keeps its key, and cannot be sorted by.
-
-Commit, update this file's State, and report.
+The review round's eleven findings are fixed and committed (2026-12-11). The
+orchestrator pushes and reads CI.

@@ -1353,6 +1353,47 @@ mod tests {
         assert_eq!(children_of(&db, Some(a)), ["B", "B2"]);
     }
 
+    fn smart_sorted(db: &mut Connection, name: &str, sort: &str) -> CollectionId {
+        let id = smart(db, name, None);
+        db.execute(
+            "UPDATE collections SET sort = ?2 WHERE id = ?1",
+            params![id.0, sort],
+        )
+        .unwrap();
+        id
+    }
+
+    fn saved_sort(db: &Connection, id: CollectionId) -> Option<String> {
+        db.query_row(
+            "SELECT sort FROM collections WHERE id = ?1",
+            [id.0],
+            |row| row.get(0),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn renaming_a_sort_key_rewrites_only_the_sorts_that_name_it() {
+        let mut db = new_database();
+        let garbage = smart_sorted(&mut db, "G", "no sort at all");
+        let spaced = smart_sorted(&mut db, "S", " mood :DESC");
+        let plain = smart_sorted(&mut db, "P", "Mood:asc");
+        let built_in = smart_sorted(&mut db, "B", "title:asc");
+        let other = smart_sorted(&mut db, "O", "Other:desc");
+        let regular = collection(&mut db, "R", None);
+        rename_sort_key(&db, "mood", "Feeling").unwrap();
+        assert_eq!(saved_sort(&db, garbage).as_deref(), Some("no sort at all"));
+        assert_eq!(saved_sort(&db, spaced).as_deref(), Some("Feeling:desc"));
+        assert_eq!(saved_sort(&db, plain).as_deref(), Some("Feeling:asc"));
+        assert_eq!(saved_sort(&db, built_in).as_deref(), Some("title:asc"));
+        assert_eq!(saved_sort(&db, other).as_deref(), Some("Other:desc"));
+        assert_eq!(saved_sort(&db, regular), None);
+
+        // A rename that only changes case.
+        rename_sort_key(&db, "feeling", "FEELING").unwrap();
+        assert_eq!(saved_sort(&db, plain).as_deref(), Some("FEELING:asc"));
+    }
+
     #[test]
     fn a_query_and_sort_belong_to_smart_collections_only() {
         let mut db = new_database();

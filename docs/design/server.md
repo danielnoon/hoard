@@ -738,7 +738,8 @@ answers no list of sorts. A thumbnail's address is made of the item's ID and `fi
   of the Inbox, marked sensitive for a caller who does not see them), and one that comes
   in with a snapshot value no greater than `until` shifts them too: a restore from the
   Trash (its added date is old), an item tagged after the first read (its added date is
-  old too), an item that became ready after the first read (its added date is its
+  old too), an item filed into a collection after the first read, in any sort but
+  `collection` (its added date is old), an item that became ready after the first read (its added date is its
   commit's), an item put back in the Inbox, an item un-marked sensitive for such a
   caller, in the Trash in any sort but `trashed` an item trashed after the first read,
   in `trashed` two items trashed in one millisecond, and an item added while the wall

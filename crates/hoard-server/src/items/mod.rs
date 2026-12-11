@@ -471,7 +471,11 @@ pub fn set_sensitive(
 
 /// Moves the item to the Trash, recording when. Its other state stays.
 pub fn trash(tx: &Transaction<'_>, id: ItemId, actor: Actor) -> Result<(), Error> {
-    let at = now();
+    trash_at(tx, id, actor, now())
+}
+
+/// [`trash`] at the moment `at`: it is both `trashed_at` and `changed_at`.
+fn trash_at(tx: &Transaction<'_>, id: ItemId, actor: Actor, at: i64) -> Result<(), Error> {
     change(
         tx,
         id,
@@ -1053,23 +1057,14 @@ mod tests {
     }
 
     #[test]
-    fn trashing_reads_the_clock_once() {
+    fn trashing_sets_both_dates_to_the_one_moment() {
         let mut connection = new_database();
-        for seed in 0..50 {
-            let id = made(&mut connection, &one_page_of(seed));
-            let tx = connection.transaction().unwrap();
-            trash(&tx, id, SEEING).unwrap();
-            tx.commit().unwrap();
-            let item = find(&connection, id, SEEING).unwrap().unwrap();
-            assert_eq!(item.trashed_at, Some(item.changed_at));
-        }
-    }
-
-    fn one_page_of(seed: u8) -> NewItem {
-        NewItem {
-            pages: vec![page(seed, Kind::Image)],
-            attachments: vec![],
-        }
+        let id = made(&mut connection, &one_page());
+        let tx = connection.transaction().unwrap();
+        trash_at(&tx, id, SEEING, 12_345).unwrap();
+        tx.commit().unwrap();
+        let item = find(&connection, id, SEEING).unwrap().unwrap();
+        assert_eq!((item.trashed_at, item.changed_at), (Some(12_345), 12_345));
     }
 
     #[test]

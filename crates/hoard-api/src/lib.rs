@@ -735,8 +735,8 @@ pub struct Collection {
     pub item_count: Option<u64>,
     /// A smart collection's query, as it was given; null for a regular one.
     pub query: Option<String>,
-    /// A smart collection's sort, as it was given; null for the default and for a regular
-    /// collection.
+    /// A smart collection's sort, in the library's spelling; null for the default and for a
+    /// regular collection.
     pub sort: Option<String>,
 }
 

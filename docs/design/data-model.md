@@ -190,7 +190,8 @@ source URL and rating are never filled from a file.
 `height`, `duration`, `pages` (the page count). Of these, `title`, `description`,
 `artist`, `source`, `rating` and `date` are edited by hand; the rest are the library's
 or the file's. A custom field's key may not be one of them, nor a keyword of the query
-language (`is`, `in`, `text`), nor a sort word (`random`, `trashed`).
+language (`is`, `in`, `text`), nor a sort word (`random`, `trashed`). A field made with such a key before the rule
+keeps it, and cannot be sorted by.
 
 **Custom field types** (owner's choice, 2026-12-09): each value may be empty, and there
 are no fields of several values in v1. A field has a key, a name, a type and, for a single

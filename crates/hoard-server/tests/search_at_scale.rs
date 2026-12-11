@@ -8,7 +8,8 @@
 //! ```
 //!
 //! The library is one page and one version per item, 5 % sensitive, 2 % trashed and 30 %
-//! in the Inbox, with titles of a few words, a custom text field on half, one tag per 20
+//! in the Inbox, with titles of a few words (one in ten holding an accented one, so the
+//! text sort's decomposition is measured), a custom text field on half, one tag per 20
 //! items in a tree three deep with two on each item, and one collection per 50 items,
 //! regular and smart, written straight to the tables with blobs as rows only. Each figure
 //! is the median of five runs.
@@ -90,7 +91,8 @@ async fn search_suggestions_the_trash_and_the_lists_at_scale() {
                             (SELECT w FROM vocab WHERE i = n % 60) || ' '
                                 || (SELECT w FROM vocab WHERE i = (n * 7) % 60)
                                 || CASE WHEN n % 3 = 0 THEN ' the' ELSE '' END
-                                || CASE WHEN n % 1000 = 7 THEN ' zebra' ELSE '' END,
+                                || CASE WHEN n % 1000 = 7 THEN ' zebra' ELSE '' END
+                                || CASE WHEN n % 10 = 5 THEN ' Émile' ELSE '' END,
                             n % 10 < 3, n % 20 = 0,
                             CASE WHEN n % 50 = 1 THEN 1700000000000 + n * 60000 + 1 END,
                             1700000000000 + n * 60000, 1700000000000 + n * 60000

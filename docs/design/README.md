@@ -41,7 +41,7 @@ is [decision 0023](../decisions/0023-mockups-are-html-rendered-to-png.md). A pla
 that draws no screen is not held by that gate
 ([decision 0019](../decisions/0019-adapters-without-a-screen-are-not-gated.md)). The
 design slices
-are on the [roadmap](../ROADMAP.md#m1-server-and-core), and the slices that build each
+were M1's ([roadmap](../ROADMAP.md#done)), and the slices that build each
 app to its design are [M2's](../ROADMAP.md#m2-basic-clients). A slice that would write a
 view-model or app code with no approved design behind it stops and says so.
 

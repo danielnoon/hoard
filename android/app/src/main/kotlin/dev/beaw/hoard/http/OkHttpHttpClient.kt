@@ -14,10 +14,12 @@ import java.io.IOException
 import java.net.Proxy
 import java.net.SocketTimeoutException
 import java.util.Locale
+import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.toKotlinDuration
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.asExecutor
@@ -42,10 +44,18 @@ import okhttp3.Response
  *
  * Every time limit the core gives is a coroutine timeout that cancels the OkHttp call,
  * which closes its connection; OkHttp's own read, write and call timeouts are off, and
- * only its connect timeout is set. Blocking work runs on [Dispatchers.IO], and a
+ * only its connect timeout is set. Blocking work runs on its own budget of threads, and a
  * coroutine cancelled while it waits cancels the call.
  */
-class OkHttpHttpClient(base: OkHttpClient = OkHttpClient()) : HttpClient {
+class OkHttpHttpClient(
+    base: OkHttpClient = OkHttpClient(),
+    /**
+     * Where the blocking work runs: a view of [Dispatchers.IO] with a budget of its own,
+     * whose threads do not count against the 64 of `Dispatchers.IO` itself, so a read
+     * that waits cannot starve the rest of the app, nor the rest the reads (issue #38).
+     */
+    private val blocking: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(BLOCKING_THREADS),
+) : HttpClient {
 
     private val client: OkHttpClient = base.newBuilder()
         // As the desktop's client: a proxy set for the network would not reach a server
@@ -106,11 +116,12 @@ class OkHttpHttpClient(base: OkHttpClient = OkHttpClient()) : HttpClient {
         val state = CallState()
         val call = client.newCall(okRequest)
         call.addEventListener(ConnectionTracker(state))
-        return Exchange(call, state)
+        return Exchange(call, state, blocking.asExecutor())
     }
 
     private companion object {
         const val CONNECT_LIMIT_SECONDS = 10L
+        const val BLOCKING_THREADS = 64
     }
 }
 
@@ -181,12 +192,12 @@ private class OkHttpResponseBody(
 }
 
 /** One call, and what is known about it. */
-private class Exchange(val call: Call, val state: CallState) {
+private class Exchange(val call: Call, val state: CallState, private val executor: Executor) {
     @Volatile
     var released = false
 
     /**
-     * Runs [work] on [Dispatchers.IO] and waits for it. If the waiting coroutine is
+     * Runs [work] on the client's blocking dispatcher and waits for it. If the waiting coroutine is
      * cancelled, the call is cancelled, which ends the work; its result is then passed
      * to [onDiscard]. [onEnd] runs on the working thread when the work is over. Failures
      * are classified by [classify].
@@ -197,7 +208,7 @@ private class Exchange(val call: Call, val state: CallState) {
         work: () -> T,
     ): T = suspendCancellableCoroutine { continuation ->
         continuation.invokeOnCancellation { call.cancel() }
-        Dispatchers.IO.asExecutor().execute {
+        executor.execute {
             val result = try {
                 Result.success(work())
             } catch (e: Throwable) {

@@ -26,6 +26,8 @@ pub fn shortcuts() -> adw::ShortcutsDialog {
         (strings::shortcut_forward(), "<Alt>Right"),
         (strings::shortcut_up(), "<Alt>Up"),
         (strings::shortcut_reload(), "F5 <Control>r"),
+        (strings::shortcut_larger_tiles(), "<Control>plus"),
+        (strings::shortcut_smaller_tiles(), "<Control>minus"),
     ] {
         library.add(adw::ShortcutsItem::new(title, accelerator));
     }

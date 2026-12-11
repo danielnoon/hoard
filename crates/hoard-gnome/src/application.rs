@@ -213,6 +213,14 @@ impl App {
             ("win.go-back", &["<Alt>Left"]),
             ("win.go-forward", &["<Alt>Right"]),
             ("win.go-up", &["<Alt>Up"]),
+            (
+                "win.tile-larger",
+                &["<Control>plus", "<Control>equal", "<Control>KP_Add"],
+            ),
+            (
+                "win.tile-smaller",
+                &["<Control>minus", "<Control>KP_Subtract"],
+            ),
         ] {
             self.application.set_accels_for_action(action, keys);
         }
@@ -299,6 +307,17 @@ impl App {
         menu.append(Some(strings::keyboard_shortcuts()), Some("app.shortcuts"));
         menu.append(Some(strings::about_hoard()), Some("app.about"));
         let size = self.settings.borrow().window();
+        let tile_size = self.settings.borrow().tile_size();
+        let on_tile_size = {
+            let app = Rc::downgrade(self);
+            move |size| {
+                if let Some(app) = app.upgrade()
+                    && let Err(error) = app.settings.borrow_mut().set_tile_size(size)
+                {
+                    eprintln!("hoard-gnome: could not keep the settings: {error}");
+                }
+            }
+        };
         let window = Window::new(
             &self.application,
             size,
@@ -306,6 +325,8 @@ impl App {
             try_again,
             copy_details,
             on_close,
+            tile_size,
+            on_tile_size,
         );
         window.draw(self.supervisor.borrow().state());
         if let Some(core) = &*self.core.borrow() {

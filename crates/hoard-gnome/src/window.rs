@@ -14,8 +14,11 @@ use hoard_core::query::TextUnits;
 use hoard_core::shell::{self, ShellState};
 
 use crate::grid::frames;
+use crate::grid::layout::TileSize;
+use crate::grid::order::{self, DirectionRow};
 use crate::grid::thumbnails::Thumbnails;
 use crate::grid::view::{GridPage, Kept, PageEvents, utc_offset_minutes};
+use crate::grid::view_options::ViewOptions;
 use crate::navigation::{
     History, Location, Restored, child_location, follows_unprompted, parent, path_parts,
     restored_by, top_of, up_location,
@@ -131,6 +134,17 @@ struct Content {
     back: gio::SimpleAction,
     forward: gio::SimpleAction,
     up: gio::SimpleAction,
+    /// The tile size of every grid shown.
+    tile_size: Cell<TileSize>,
+    /// Called with each size chosen, to keep it.
+    on_tile_size: Box<dyn Fn(TileSize)>,
+    view_options: Rc<ViewOptions>,
+    sort: gio::SimpleAction,
+    sort_direction: gio::SimpleAction,
+    shuffle_again: gio::SimpleAction,
+    size_action: gio::SimpleAction,
+    larger: gio::SimpleAction,
+    smaller: gio::SimpleAction,
 }
 
 impl Content {
@@ -202,6 +216,7 @@ impl Content {
                         loader.clone(),
                         self.can_add.get(),
                         kept,
+                        self.tile_size.get(),
                         self.narrow.get(),
                         width,
                         events,
@@ -213,6 +228,7 @@ impl Content {
             }
         }
         self.update_actions();
+        self.refresh_view_options(false);
         self.draw();
         // Once the grid is the stack's visible child, which it can then take focus in.
         if focus && let Some(grid) = &*self.grid.borrow() {
@@ -363,6 +379,80 @@ impl Content {
         self.title.set_title(&Self::title_of(&location));
         self.follow(&location);
         self.update_actions();
+        self.refresh_view_options(false);
+    }
+
+    /// The state of the grid shown, none with no grid or before it has one.
+    fn grid_state(&self) -> Option<GridState> {
+        self.grid.borrow().as_ref().and_then(|page| page.state())
+    }
+
+    /// Shows the sort and direction the grid's state offers in the popover, and sets the
+    /// actions' states to follow it, which activates none. `force` sets them anew even to
+    /// the values they hold, which has a radio item that was clicked in vain go back.
+    fn refresh_view_options(&self, force: bool) {
+        let options = self.grid_state().as_ref().and_then(order::options);
+        self.view_options.show(options.as_ref());
+        for action in [&self.sort, &self.sort_direction, &self.shuffle_again] {
+            action.set_enabled(options.is_some());
+        }
+        let chosen = options
+            .as_ref()
+            .and_then(|options| options.chosen.clone())
+            .unwrap_or_default();
+        let direction = match options.as_ref().map(|options| &options.direction) {
+            Some(DirectionRow::Pair {
+                chosen_descending, ..
+            }) => {
+                if *chosen_descending {
+                    "desc"
+                } else {
+                    "asc"
+                }
+            }
+            _ => "",
+        };
+        for (action, value) in [
+            (&self.sort, chosen.as_str()),
+            (&self.sort_direction, direction),
+        ] {
+            if force {
+                action.set_state(&"".to_variant());
+            }
+            action.set_state(&value.to_variant());
+        }
+    }
+
+    /// Orders the grid shown by `order`, which is none when it is in force already. A
+    /// grid that cannot keep it is logged, and the popover goes back to the order in force.
+    fn set_order(&self, order: impl FnOnce(&GridState) -> Option<hoard_core::grid::GridOrder>) {
+        let grid = self.grid.borrow().clone();
+        let Some((page, state)) = grid.and_then(|page| page.state().map(|state| (page, state)))
+        else {
+            return;
+        };
+        let Some(order) = order(&state) else {
+            return;
+        };
+        if let Err(error) = page.set_order(order) {
+            eprintln!("hoard-gnome: could not set the order: {error}");
+            self.refresh_view_options(true);
+        }
+    }
+
+    /// Lays out the grids at `size`, in the popover and in what is kept.
+    fn set_tile_size(&self, size: TileSize) {
+        if self.tile_size.replace(size) == size {
+            return;
+        }
+        if let Some(page) = &*self.grid.borrow() {
+            page.set_size(size);
+        }
+        self.view_options.set_size(size);
+        self.size_action.set_state(&size.name().to_variant());
+        self.larger.set_enabled(size.larger().is_some());
+        self.smaller.set_enabled(size.smaller().is_some());
+        (self.on_tile_size)(size);
     }
 
     /// Enables back, forward and up when they can act.
@@ -443,6 +533,10 @@ impl Window {
     /// Builds the window. `try_again` is called by Try Again and both Start Agains,
     /// `copy_details` by Copy Details, `on_close` when the window is asked to close, by
     /// its close button or Ctrl+W; the window stays until `on_close` hides it.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "each is one thing the caller has at hand, and a record of them would only be built to be taken apart"
+    )]
     pub fn new(
         application: &adw::Application,
         size: WindowSize,
@@ -450,6 +544,8 @@ impl Window {
         try_again: impl Fn() + Clone + 'static,
         copy_details: impl Fn() + Clone + 'static,
         on_close: impl Fn() + 'static,
+        tile_size: TileSize,
+        on_tile_size: impl Fn(TileSize) + 'static,
     ) -> Window {
         let stack = gtk::Stack::new();
         stack.add_named(&adw::Bin::new(), Some(NOTHING));
@@ -493,6 +589,8 @@ impl Window {
             .build();
         let content_header = adw::HeaderBar::builder().title_widget(&title).build();
         content_header.pack_start(&sidebar_button);
+        let view_options = Rc::new(ViewOptions::new());
+        content_header.pack_end(view_options.button());
         let content_view = adw::ToolbarView::new();
         content_view.add_top_bar(&content_header);
         content_view.add_top_bar(&banner);
@@ -517,8 +615,33 @@ impl Window {
             back: gio::SimpleAction::new("go-back", None),
             forward: gio::SimpleAction::new("go-forward", None),
             up: gio::SimpleAction::new("go-up", None),
+            tile_size: Cell::new(tile_size),
+            on_tile_size: Box::new(on_tile_size),
+            view_options: view_options.clone(),
+            sort: gio::SimpleAction::new_stateful(
+                "sort",
+                Some(glib::VariantTy::STRING),
+                &"".to_variant(),
+            ),
+            sort_direction: gio::SimpleAction::new_stateful(
+                "sort-direction",
+                Some(glib::VariantTy::STRING),
+                &"".to_variant(),
+            ),
+            shuffle_again: gio::SimpleAction::new("shuffle-again", None),
+            size_action: gio::SimpleAction::new_stateful(
+                "tile-size",
+                Some(glib::VariantTy::STRING),
+                &tile_size.name().to_variant(),
+            ),
+            larger: gio::SimpleAction::new("tile-larger", None),
+            smaller: gio::SimpleAction::new("tile-smaller", None),
         });
         content.update_actions();
+        content.larger.set_enabled(tile_size.larger().is_some());
+        content.smaller.set_enabled(tile_size.smaller().is_some());
+        view_options.set_size(tile_size);
+        content.refresh_view_options(false);
 
         let split = adw::OverlaySplitView::builder()
             .content(&content_view)
@@ -667,6 +790,101 @@ impl Window {
             }
         });
         window.add_action(&go_to_path);
+
+        // View Options: the sort and its direction, Shuffle Again, and the tile size.
+        view_options.connect_size({
+            let content = Rc::downgrade(&content);
+            move |size| {
+                if let Some(content) = content.upgrade() {
+                    content.set_tile_size(size);
+                }
+            }
+        });
+        content.sort.connect_activate({
+            let content = Rc::downgrade(&content);
+            move |_, parameter| {
+                let target = parameter
+                    .and_then(|parameter| parameter.str())
+                    .and_then(order::parse_target);
+                if let (Some(content), Some(target)) = (content.upgrade(), target) {
+                    content.set_order(|state| {
+                        order::choose(state, &target, || {
+                            order::new_seed(order::seed_in_force(state), glib::random_int)
+                        })
+                    });
+                }
+            }
+        });
+        content.sort_direction.connect_activate({
+            let content = Rc::downgrade(&content);
+            move |_, parameter| {
+                let descending = match parameter.and_then(|parameter| parameter.str()) {
+                    Some("desc") => true,
+                    Some("asc") => false,
+                    _ => return,
+                };
+                if let Some(content) = content.upgrade() {
+                    content.set_order(|state| order::with_direction(state, descending));
+                }
+            }
+        });
+        content.shuffle_again.connect_activate({
+            let content = Rc::downgrade(&content);
+            move |_, _| {
+                if let Some(content) = content.upgrade() {
+                    content.set_order(|state| {
+                        Some(hoard_core::grid::GridOrder::Random {
+                            seed: order::new_seed(order::seed_in_force(state), glib::random_int),
+                        })
+                    });
+                }
+            }
+        });
+        content.size_action.connect_activate({
+            let content = Rc::downgrade(&content);
+            move |_, parameter| {
+                let size = parameter
+                    .and_then(|parameter| parameter.str())
+                    .and_then(TileSize::from_name);
+                if let (Some(content), Some(size)) = (content.upgrade(), size) {
+                    content.set_tile_size(size);
+                }
+            }
+        });
+        for (action, step) in [
+            (
+                &content.larger,
+                TileSize::larger as fn(TileSize) -> Option<TileSize>,
+            ),
+            (&content.smaller, TileSize::smaller),
+        ] {
+            action.connect_activate({
+                let content = Rc::downgrade(&content);
+                move |_, _| {
+                    if let Some(content) = content.upgrade()
+                        && let Some(size) = step(content.tile_size.get())
+                    {
+                        content.set_tile_size(size);
+                    }
+                }
+            });
+        }
+        let show_view_options = gio::SimpleAction::new("show-view-options", None);
+        show_view_options.connect_activate({
+            let view_options = view_options.clone();
+            move |_, _| view_options.popup()
+        });
+        for action in [
+            &content.sort,
+            &content.sort_direction,
+            &content.shuffle_again,
+            &content.size_action,
+            &content.larger,
+            &content.smaller,
+            &show_view_options,
+        ] {
+            window.add_action(action);
+        }
         // The mouse's back and forward buttons, wherever in the content they are pressed.
         let buttons = gtk::GestureClick::builder()
             .button(0)

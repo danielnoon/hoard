@@ -7,6 +7,9 @@ pub mod layout;
 /// What the view options offer of a grid's order and what choosing one sets, with no GTK.
 pub mod order;
 
+/// The View Options button and its popover.
+pub mod view_options;
+
 /// The thumbnails' queue, cache and loader.
 pub mod thumbnails;
 

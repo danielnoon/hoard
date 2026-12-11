@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 use adw::prelude::*;
 use futures_util::StreamExt;
 use gtk::glib;
-use hoard_core::grid::{EmptyKind, GridChild, GridFailure, GridModel, GridState, GridStatus, Tile};
+use hoard_core::grid::{
+    EmptyKind, GridChild, GridError, GridFailure, GridModel, GridOrder, GridState, GridStatus, Tile,
+};
 use hoard_core::shell::{Place, ShellCollectionKind};
 
 use super::layout::{self, GAP, TileSize};
@@ -352,17 +354,21 @@ impl GridPage {
     /// under 700 sp. `width` is that of the page this one replaces, 0 when there is none:
     /// the grid is laid out from it at once, so that its first frame is drawn, and the
     /// real width corrects it.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "each is one thing the caller has at hand, and a record of them would only be built to be taken apart"
+    )]
     pub fn new(
         grid: Arc<GridModel>,
         loader: Rc<Thumbnails>,
         can_add: Option<bool>,
         restore: Option<Kept>,
+        size: TileSize,
         narrow: bool,
         width: i32,
         events: PageEvents,
     ) -> Rc<GridPage> {
         let list = GridListModel::new(grid.clone());
-        let size = TileSize::default();
         let side = Rc::new(Cell::new(size.side()));
         let (watch, mut states) = model::watch(&grid);
         let guard = gtk::Settings::default()
@@ -720,6 +726,35 @@ impl GridPage {
                 })
                 .map_or(0, |(first, _)| first)
         })
+    }
+
+    /// Lays the grid out at tile size `size`, keeping the tile at the top of the view in
+    /// view.
+    pub fn set_size(self: &Rc<Self>, size: TileSize) {
+        if self.size.get() == size {
+            return;
+        }
+        if self.scroll_to.get().is_none() {
+            self.scroll_to.set(Some(self.first_shown()));
+        }
+        self.size.set(size);
+        self.lay_out();
+    }
+
+    /// The last state taken.
+    pub fn state(&self) -> Option<GridState> {
+        self.state.borrow().clone()
+    }
+
+    /// Orders the grid and shows it from its top.
+    pub fn set_order(&self, order: GridOrder) -> Result<(), GridError> {
+        self.grid.set_order(order)?;
+        self.scroll_to.set(None);
+        self.focus_to.set(None);
+        self.scrolled.vadjustment().set_value(0.0);
+        self.changes.borrow_mut().clicked();
+        self.pill.set_visible(false);
+        Ok(())
     }
 
     /// The tile the keyboard's focus is on, in the core's positions, if it is in the

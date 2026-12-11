@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:once_cell",
+  "artifactVersion": "1.21.4",
+  "name": "once_cell",
+  "website": "https://github.com/matklad/once_cell",
+  "licenses": [
+    "rust:once_cell"
+  ]
+}

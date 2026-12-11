@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:rustc-hash",
+  "artifactVersion": "2.1.4",
+  "name": "rustc-hash",
+  "website": "https://github.com/rust-lang/rustc-hash",
+  "licenses": [
+    "rust:rustc-hash"
+  ]
+}

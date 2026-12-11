@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:percent-encoding",
+  "artifactVersion": "2.3.2",
+  "name": "percent-encoding",
+  "website": "https://github.com/servo/rust-url/",
+  "licenses": [
+    "rust:percent-encoding"
+  ]
+}

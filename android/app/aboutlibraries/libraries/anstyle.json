@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:anstyle",
+  "artifactVersion": "1.0.15",
+  "name": "anstyle",
+  "website": "https://github.com/rust-cli/anstyle.git",
+  "licenses": [
+    "rust:anstyle"
+  ]
+}

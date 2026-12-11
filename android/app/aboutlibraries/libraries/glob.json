@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:glob",
+  "artifactVersion": "0.3.4",
+  "name": "glob",
+  "website": "https://github.com/rust-lang/glob",
+  "licenses": [
+    "rust:glob"
+  ]
+}

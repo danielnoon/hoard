@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:smawk",
+  "artifactVersion": "0.3.3",
+  "name": "smawk",
+  "website": "https://github.com/mgeisler/smawk",
+  "licenses": [
+    "rust:smawk"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:askama_parser",
+  "artifactVersion": "0.16.1",
+  "name": "askama_parser",
+  "website": "https://github.com/askama-rs/askama",
+  "licenses": [
+    "rust:askama_parser"
+  ]
+}

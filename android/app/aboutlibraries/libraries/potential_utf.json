@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:potential_utf",
+  "artifactVersion": "0.1.6",
+  "name": "potential_utf",
+  "website": "https://github.com/unicode-org/icu4x",
+  "licenses": [
+    "rust:potential_utf"
+  ]
+}

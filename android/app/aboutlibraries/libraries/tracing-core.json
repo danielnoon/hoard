@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:tracing-core",
+  "artifactVersion": "0.1.36",
+  "name": "tracing-core",
+  "website": "https://github.com/tokio-rs/tracing",
+  "licenses": [
+    "rust:tracing-core"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:codespan-reporting",
+  "artifactVersion": "0.13.1",
+  "name": "codespan-reporting",
+  "website": "https://github.com/brendanzab/codespan",
+  "licenses": [
+    "rust:codespan-reporting"
+  ]
+}

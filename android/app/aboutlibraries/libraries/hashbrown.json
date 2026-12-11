@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:hashbrown",
+  "artifactVersion": "0.17.2",
+  "name": "hashbrown",
+  "website": "https://github.com/rust-lang/hashbrown",
+  "licenses": [
+    "rust:hashbrown"
+  ]
+}

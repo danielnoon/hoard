@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:linux-raw-sys",
+  "artifactVersion": "0.12.1",
+  "name": "linux-raw-sys",
+  "website": "https://github.com/sunfishcode/linux-raw-sys",
+  "licenses": [
+    "rust:linux-raw-sys"
+  ]
+}

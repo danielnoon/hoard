@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:smallvec",
+  "artifactVersion": "1.16.6",
+  "name": "smallvec",
+  "website": "https://github.com/smallvec/smallvec",
+  "licenses": [
+    "rust:smallvec"
+  ]
+}

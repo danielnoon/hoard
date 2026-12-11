@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:askama_macros",
+  "artifactVersion": "0.16.1",
+  "name": "askama_macros",
+  "website": "https://github.com/askama-rs/askama",
+  "licenses": [
+    "rust:askama_macros"
+  ]
+}

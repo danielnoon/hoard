@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:basic-toml",
+  "artifactVersion": "0.1.10",
+  "name": "basic-toml",
+  "website": "https://github.com/dtolnay/basic-toml",
+  "licenses": [
+    "rust:basic-toml"
+  ]
+}

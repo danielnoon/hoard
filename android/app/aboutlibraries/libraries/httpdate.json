@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:httpdate",
+  "artifactVersion": "1.0.3",
+  "name": "httpdate",
+  "website": "https://github.com/pyfisch/httpdate",
+  "licenses": [
+    "rust:httpdate"
+  ]
+}

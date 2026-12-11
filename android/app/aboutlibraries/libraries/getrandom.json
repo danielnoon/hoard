@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:getrandom",
+  "artifactVersion": "0.4.4",
+  "name": "getrandom",
+  "website": "https://github.com/rust-random/getrandom",
+  "licenses": [
+    "rust:getrandom"
+  ]
+}

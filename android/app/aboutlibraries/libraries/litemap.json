@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:litemap",
+  "artifactVersion": "0.8.3",
+  "name": "litemap",
+  "website": "https://github.com/unicode-org/icu4x",
+  "licenses": [
+    "rust:litemap"
+  ]
+}

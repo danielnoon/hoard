@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:serde_spanned",
+  "artifactVersion": "1.1.3",
+  "name": "serde_spanned",
+  "website": "https://github.com/toml-rs/toml",
+  "licenses": [
+    "rust:serde_spanned"
+  ]
+}

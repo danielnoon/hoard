@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:zmij",
+  "artifactVersion": "1.0.23",
+  "name": "zmij",
+  "website": "https://github.com/dtolnay/zmij",
+  "licenses": [
+    "rust:zmij"
+  ]
+}

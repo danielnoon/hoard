@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:tempfile",
+  "artifactVersion": "3.27.0",
+  "name": "tempfile",
+  "website": "https://github.com/Stebalien/tempfile",
+  "licenses": [
+    "rust:tempfile"
+  ]
+}

@@ -214,8 +214,11 @@ a `ViewModel` per Navigation 3 entry, composables that only draw.
 
 ## State
 
-Approved by the owner, 2026-12-10.
+Approved by the owner, 2026-12-10. Step 2 done (xtask `licences`, its check step, the
+generated entries in `android/app/aboutlibraries/`); step 1's Gradle lines are written
+and not yet built.
 
 ## Next step
 
-The implementer starts at step 1 of the plan.
+Step 3 (the licence-text assets task in `app/build.gradle.kts`), then build to confirm
+step 1, then steps 4 onward. Documents (step 11) last.

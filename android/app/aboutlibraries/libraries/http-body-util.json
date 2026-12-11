@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:http-body-util",
+  "artifactVersion": "0.1.5",
+  "name": "http-body-util",
+  "website": "https://github.com/hyperium/http-body",
+  "licenses": [
+    "rust:http-body-util"
+  ]
+}

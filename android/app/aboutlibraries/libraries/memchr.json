@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:memchr",
+  "artifactVersion": "2.8.4",
+  "name": "memchr",
+  "website": "https://github.com/BurntSushi/memchr",
+  "licenses": [
+    "rust:memchr"
+  ]
+}

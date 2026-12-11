@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:cfg-if",
+  "artifactVersion": "1.0.5",
+  "name": "cfg-if",
+  "website": "https://github.com/rust-lang/cfg-if",
+  "licenses": [
+    "rust:cfg-if"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:clap_builder",
+  "artifactVersion": "4.6.10",
+  "name": "clap_builder",
+  "website": "https://github.com/clap-rs/clap",
+  "licenses": [
+    "rust:clap_builder"
+  ]
+}

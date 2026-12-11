@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:form_urlencoded",
+  "artifactVersion": "1.2.3",
+  "name": "form_urlencoded",
+  "website": "https://github.com/servo/rust-url",
+  "licenses": [
+    "rust:form_urlencoded"
+  ]
+}

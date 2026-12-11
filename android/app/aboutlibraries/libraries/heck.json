@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:heck",
+  "artifactVersion": "0.5.0",
+  "name": "heck",
+  "website": "https://github.com/withoutboats/heck",
+  "licenses": [
+    "rust:heck"
+  ]
+}

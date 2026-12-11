@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:utf_types",
+  "artifactVersion": "1.0.0",
+  "name": "utf_types",
+  "website": "https://github.com/hsivonen/utf_types",
+  "licenses": [
+    "rust:utf_types"
+  ]
+}

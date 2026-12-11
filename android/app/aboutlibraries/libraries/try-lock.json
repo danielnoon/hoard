@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:try-lock",
+  "artifactVersion": "0.2.5",
+  "name": "try-lock",
+  "website": "https://github.com/seanmonstar/try-lock",
+  "licenses": [
+    "rust:try-lock"
+  ]
+}

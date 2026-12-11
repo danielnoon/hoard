@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:icu_properties_data",
+  "artifactVersion": "2.4.0",
+  "name": "icu_properties_data",
+  "website": "https://github.com/unicode-org/icu4x",
+  "licenses": [
+    "rust:icu_properties_data"
+  ]
+}

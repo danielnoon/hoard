@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:nom",
+  "artifactVersion": "7.1.3",
+  "name": "nom",
+  "website": "https://github.com/Geal/nom",
+  "licenses": [
+    "rust:nom"
+  ]
+}

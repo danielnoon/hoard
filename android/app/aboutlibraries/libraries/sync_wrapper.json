@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:sync_wrapper",
+  "artifactVersion": "1.0.3",
+  "name": "sync_wrapper",
+  "website": "https://github.com/Actyx/sync_wrapper",
+  "licenses": [
+    "rust:sync_wrapper"
+  ]
+}

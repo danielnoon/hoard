@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:bytes",
+  "artifactVersion": "1.12.2",
+  "name": "bytes",
+  "website": "https://github.com/tokio-rs/bytes",
+  "licenses": [
+    "rust:bytes"
+  ]
+}

@@ -7,6 +7,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
+    id("com.mikepenz.aboutlibraries.plugin.android")
 }
 
 // -Pabis=arm64-v8a,x86_64 adds the emulator's ABI. Which ABIs ship is open
@@ -77,6 +78,10 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.7.0")
     implementation("androidx.camera:camera-compose:1.7.0")
     implementation("io.github.zxing-cpp:android:3.2.2")
+    // The open-source licences screen. The plugin lists the Gradle dependencies at build
+    // time; the Rust crates come from aboutlibraries/, written by `cargo xtask licences`.
+    implementation("com.mikepenz:aboutlibraries-core:15.3.0")
+    implementation("com.mikepenz:aboutlibraries-compose-m3:15.3.0")
 
     // The HTTP contract suite, on the host's JVM. The plain JNA jar carries the
     // dispatcher library for Linux, which the AAR does not.
@@ -237,6 +242,13 @@ abstract class UniffiBindgen @Inject constructor(private val exec: ExecOperation
                 "--language", "kotlin", "--no-format", "--out-dir", out.absolutePath,
             )
         }
+    }
+}
+
+aboutLibraries {
+    collect {
+        // The Rust crates' entries, relative to this module (docs/design/tooling.md).
+        configPath = file("aboutlibraries")
     }
 }
 

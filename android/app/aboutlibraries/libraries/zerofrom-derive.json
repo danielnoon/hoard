@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:zerofrom-derive",
+  "artifactVersion": "0.1.8",
+  "name": "zerofrom-derive",
+  "website": "https://github.com/unicode-org/icu4x",
+  "licenses": [
+    "rust:zerofrom-derive"
+  ]
+}

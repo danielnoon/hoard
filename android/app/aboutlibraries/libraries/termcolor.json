@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:termcolor",
+  "artifactVersion": "1.4.1",
+  "name": "termcolor",
+  "website": "https://github.com/BurntSushi/termcolor",
+  "licenses": [
+    "rust:termcolor"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:proc-macro2",
+  "artifactVersion": "1.0.107",
+  "name": "proc-macro2",
+  "website": "https://github.com/dtolnay/proc-macro2",
+  "licenses": [
+    "rust:proc-macro2"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:hyper",
+  "artifactVersion": "1.13.1",
+  "name": "hyper",
+  "website": "https://github.com/hyperium/hyper",
+  "licenses": [
+    "rust:hyper"
+  ]
+}

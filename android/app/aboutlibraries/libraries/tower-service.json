@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:tower-service",
+  "artifactVersion": "0.3.3",
+  "name": "tower-service",
+  "website": "https://github.com/tower-rs/tower",
+  "licenses": [
+    "rust:tower-service"
+  ]
+}

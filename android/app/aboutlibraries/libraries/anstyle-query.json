@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:anstyle-query",
+  "artifactVersion": "1.1.6",
+  "name": "anstyle-query",
+  "website": "https://github.com/rust-cli/anstyle.git",
+  "licenses": [
+    "rust:anstyle-query"
+  ]
+}

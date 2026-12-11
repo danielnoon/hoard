@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:utf8parse",
+  "artifactVersion": "0.2.2",
+  "name": "utf8parse",
+  "website": "https://github.com/alacritty/vte",
+  "licenses": [
+    "rust:utf8parse"
+  ]
+}

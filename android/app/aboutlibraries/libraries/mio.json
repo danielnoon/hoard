@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:mio",
+  "artifactVersion": "1.2.5",
+  "name": "mio",
+  "website": "https://github.com/tokio-rs/mio",
+  "licenses": [
+    "rust:mio"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:weedle2",
+  "artifactVersion": "5.0.0",
+  "name": "weedle2",
+  "website": "https://github.com/mozilla/uniffi-rs",
+  "licenses": [
+    "rust:weedle2"
+  ]
+}

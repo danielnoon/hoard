@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:icu_normalizer",
+  "artifactVersion": "2.4.0",
+  "name": "icu_normalizer",
+  "website": "https://github.com/unicode-org/icu4x",
+  "licenses": [
+    "rust:icu_normalizer"
+  ]
+}

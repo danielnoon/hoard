@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:serde",
+  "artifactVersion": "1.0.228",
+  "name": "serde",
+  "website": "https://github.com/serde-rs/serde",
+  "licenses": [
+    "rust:serde"
+  ]
+}

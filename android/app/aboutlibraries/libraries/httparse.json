@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:httparse",
+  "artifactVersion": "1.10.1",
+  "name": "httparse",
+  "website": "https://github.com/seanmonstar/httparse",
+  "licenses": [
+    "rust:httparse"
+  ]
+}

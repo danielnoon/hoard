@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:async-trait",
+  "artifactVersion": "0.1.92",
+  "name": "async-trait",
+  "website": "https://github.com/dtolnay/async-trait",
+  "licenses": [
+    "rust:async-trait"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:thiserror",
+  "artifactVersion": "2.0.21",
+  "name": "thiserror",
+  "website": "https://github.com/dtolnay/thiserror",
+  "licenses": [
+    "rust:thiserror"
+  ]
+}

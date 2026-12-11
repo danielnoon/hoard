@@ -1032,6 +1032,191 @@ pub fn grid_no_tags_body() -> &'static str {
     "Tags appear here once items have them"
 }
 
+/// GNOME and Android view options, the button in a place's header and the popover, sheet or card it opens
+pub fn view_options() -> &'static str {
+    "View Options"
+}
+
+/// GNOME and Android view options, a sort in the list of sorts
+pub fn sort_title() -> &'static str {
+    "Title"
+}
+
+/// GNOME and Android view options, a sort in the list of sorts
+pub fn sort_description() -> &'static str {
+    "Description"
+}
+
+/// GNOME and Android view options, a sort in the list of sorts
+pub fn sort_artist() -> &'static str {
+    "Artist"
+}
+
+/// GNOME and Android view options, a sort in the list of sorts
+pub fn sort_source() -> &'static str {
+    "Source"
+}
+
+/// GNOME and Android view options, a sort in the list of sorts
+pub fn sort_rating() -> &'static str {
+    "Rating"
+}
+
+/// GNOME and Android view options, a sort in the list of sorts
+pub fn sort_date() -> &'static str {
+    "Date Created"
+}
+
+/// GNOME and Android view options, a sort in the list of sorts
+pub fn sort_added() -> &'static str {
+    "Date Added"
+}
+
+/// GNOME and Android view options, a sort in the list of sorts
+pub fn sort_added_by() -> &'static str {
+    "Added By"
+}
+
+/// GNOME and Android view options, a sort in the list of sorts
+pub fn sort_changed() -> &'static str {
+    "Date Changed"
+}
+
+/// GNOME and Android view options, a sort in the list of sorts
+pub fn sort_changed_by() -> &'static str {
+    "Changed By"
+}
+
+/// GNOME and Android view options, a sort in the list of sorts
+pub fn sort_kind() -> &'static str {
+    "Kind"
+}
+
+/// GNOME and Android view options, a sort in the list of sorts
+pub fn sort_type() -> &'static str {
+    "File Type"
+}
+
+/// GNOME and Android view options, a sort in the list of sorts
+pub fn sort_size() -> &'static str {
+    "Size"
+}
+
+/// GNOME and Android view options, a sort in the list of sorts
+pub fn sort_width() -> &'static str {
+    "Width"
+}
+
+/// GNOME and Android view options, a sort in the list of sorts
+pub fn sort_height() -> &'static str {
+    "Height"
+}
+
+/// GNOME and Android view options, a sort in the list of sorts
+pub fn sort_duration() -> &'static str {
+    "Length"
+}
+
+/// GNOME and Android view options, a sort in the list of sorts
+pub fn sort_pages() -> &'static str {
+    "Pages"
+}
+
+/// GNOME and Android view options, a sort in the list of sorts
+pub fn sort_random() -> &'static str {
+    "Random"
+}
+
+/// GNOME and Android view options, a sort in the list of sorts
+pub fn sort_collection() -> &'static str {
+    "Collection Order"
+}
+
+/// GNOME and Android view options, a choice of the direction pair for a date
+pub fn direction_newest_first() -> &'static str {
+    "Newest First"
+}
+
+/// GNOME and Android view options, a choice of the direction pair for a date
+pub fn direction_oldest_first() -> &'static str {
+    "Oldest First"
+}
+
+/// GNOME and Android view options, a choice of the direction pair for text
+pub fn direction_a_to_z() -> &'static str {
+    "A to Z"
+}
+
+/// GNOME and Android view options, a choice of the direction pair for text
+pub fn direction_z_to_a() -> &'static str {
+    "Z to A"
+}
+
+/// GNOME and Android view options, a choice of the direction pair for a number or rating
+pub fn direction_highest_first() -> &'static str {
+    "Highest First"
+}
+
+/// GNOME and Android view options, a choice of the direction pair for a number or rating
+pub fn direction_lowest_first() -> &'static str {
+    "Lowest First"
+}
+
+/// GNOME and Android view options, a choice of the direction pair for a size
+pub fn direction_largest_first() -> &'static str {
+    "Largest First"
+}
+
+/// GNOME and Android view options, a choice of the direction pair for a size
+pub fn direction_smallest_first() -> &'static str {
+    "Smallest First"
+}
+
+/// GNOME and Android view options, a choice of the direction pair for any other kind
+pub fn direction_ascending() -> &'static str {
+    "Ascending"
+}
+
+/// GNOME and Android view options, a choice of the direction pair for any other kind
+pub fn direction_descending() -> &'static str {
+    "Descending"
+}
+
+/// GNOME and Android view options, the button that sets a new random order, in place of the direction choices
+pub fn shuffle_again() -> &'static str {
+    "Shuffle Again"
+}
+
+/// GNOME and Android view options, the heading of the tile size choices
+pub fn tile_size() -> &'static str {
+    "Tile Size"
+}
+
+/// GNOME and Android view options, a tile size choice
+pub fn tile_size_small() -> &'static str {
+    "Small"
+}
+
+/// GNOME and Android view options, a tile size choice
+pub fn tile_size_medium() -> &'static str {
+    "Medium"
+}
+
+/// GNOME and Android view options, a tile size choice
+pub fn tile_size_large() -> &'static str {
+    "Large"
+}
+
+/// GNOME and Android view options, a tile size choice
+pub fn tile_size_extra_large() -> &'static str {
+    "Extra Large"
+}
+
+/// GNOME view options, the heading of the popover's list of sorts
+pub fn view_options_sort() -> &'static str {
+    "Sort"
+}
+
 /// GNOME Keyboard Shortcuts dialog, what Enter does: open the focused item or folder
 pub fn shortcut_open() -> &'static str {
     "Open"
@@ -1050,4 +1235,14 @@ pub fn shortcut_forward() -> &'static str {
 /// GNOME Keyboard Shortcuts dialog, what Alt+Up does: go to the place that holds this one
 pub fn shortcut_up() -> &'static str {
     "Up to the Parent Place"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Ctrl+Plus does: make the tiles larger
+pub fn shortcut_larger_tiles() -> &'static str {
+    "Larger Tiles"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Ctrl+Minus does: make the tiles smaller
+pub fn shortcut_smaller_tiles() -> &'static str {
+    "Smaller Tiles"
 }

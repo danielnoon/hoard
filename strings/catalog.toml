@@ -960,6 +960,193 @@ label = true
 note = "GNOME grid of Tags, under \"No Tags\""
 text = "Tags appear here once items have them"
 
+# View options (docs/design/gnome-screens.md and android-screens.md, View options).
+
+[view_options]
+note = "GNOME and Android view options, the button in a place's header and the popover, sheet or card it opens"
+text = "View options"
+label = true
+
+[sort_title]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Title"
+label = true
+
+[sort_description]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Description"
+label = true
+
+[sort_artist]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Artist"
+label = true
+
+[sort_source]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Source"
+label = true
+
+[sort_rating]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Rating"
+label = true
+
+[sort_date]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Date created"
+label = true
+
+[sort_added]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Date added"
+label = true
+
+[sort_added_by]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Added by"
+label = true
+
+[sort_changed]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Date changed"
+label = true
+
+[sort_changed_by]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Changed by"
+label = true
+
+[sort_kind]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Kind"
+label = true
+
+[sort_type]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "File type"
+label = true
+
+[sort_size]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Size"
+label = true
+
+[sort_width]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Width"
+label = true
+
+[sort_height]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Height"
+label = true
+
+[sort_duration]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Length"
+label = true
+
+[sort_pages]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Pages"
+label = true
+
+[sort_random]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Random"
+label = true
+
+[sort_collection]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Collection order"
+label = true
+
+[direction_newest_first]
+note = "GNOME and Android view options, a choice of the direction pair for a date"
+text = "Newest first"
+label = true
+
+[direction_oldest_first]
+note = "GNOME and Android view options, a choice of the direction pair for a date"
+text = "Oldest first"
+label = true
+
+[direction_a_to_z]
+note = "GNOME and Android view options, a choice of the direction pair for text"
+text = "A to Z"
+label = true
+
+[direction_z_to_a]
+note = "GNOME and Android view options, a choice of the direction pair for text"
+text = "Z to A"
+label = true
+
+[direction_highest_first]
+note = "GNOME and Android view options, a choice of the direction pair for a number or rating"
+text = "Highest first"
+label = true
+
+[direction_lowest_first]
+note = "GNOME and Android view options, a choice of the direction pair for a number or rating"
+text = "Lowest first"
+label = true
+
+[direction_largest_first]
+note = "GNOME and Android view options, a choice of the direction pair for a size"
+text = "Largest first"
+label = true
+
+[direction_smallest_first]
+note = "GNOME and Android view options, a choice of the direction pair for a size"
+text = "Smallest first"
+label = true
+
+[direction_ascending]
+note = "GNOME and Android view options, a choice of the direction pair for any other kind"
+text = "Ascending"
+label = true
+
+[direction_descending]
+note = "GNOME and Android view options, a choice of the direction pair for any other kind"
+text = "Descending"
+label = true
+
+[shuffle_again]
+note = "GNOME and Android view options, the button that sets a new random order, in place of the direction choices"
+text = "Shuffle again"
+label = true
+
+[tile_size]
+note = "GNOME and Android view options, the heading of the tile size choices"
+text = "Tile size"
+label = true
+
+[tile_size_small]
+note = "GNOME and Android view options, a tile size choice"
+text = "Small"
+label = true
+
+[tile_size_medium]
+note = "GNOME and Android view options, a tile size choice"
+text = "Medium"
+label = true
+
+[tile_size_large]
+note = "GNOME and Android view options, a tile size choice"
+text = "Large"
+label = true
+
+[tile_size_extra_large]
+note = "GNOME and Android view options, a tile size choice"
+text = "Extra large"
+label = true
+
+[view_options_sort]
+note = "GNOME view options, the heading of the popover's list of sorts"
+text = "Sort"
+label = true
+
 [shortcut_open]
 note = "GNOME Keyboard Shortcuts dialog, what Enter does: open the focused item or folder"
 text = "Open"
@@ -978,4 +1165,14 @@ label = true
 [shortcut_up]
 note = "GNOME Keyboard Shortcuts dialog, what Alt+Up does: go to the place that holds this one"
 text = "Up to the parent place"
+label = true
+
+[shortcut_larger_tiles]
+note = "GNOME Keyboard Shortcuts dialog, what Ctrl+Plus does: make the tiles larger"
+text = "Larger tiles"
+label = true
+
+[shortcut_smaller_tiles]
+note = "GNOME Keyboard Shortcuts dialog, what Ctrl+Minus does: make the tiles smaller"
+text = "Smaller tiles"
 label = true

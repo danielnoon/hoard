@@ -9,15 +9,7 @@ use crate::strings;
 /// The space between two tiles, and twice the space around one.
 pub const GAP: i32 = 12;
 
-/// The four tile sizes, each the most a tile's side may measure. The grid is medium
-/// until choosing a size is built (`gnome-view-options`).
-#[cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "the other sizes are chosen from gnome-view-options"
-    )
-)]
+/// The four tile sizes, each the most a tile's side may measure.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TileSize {
     Small,
@@ -28,6 +20,51 @@ pub enum TileSize {
 }
 
 impl TileSize {
+    /// Every size, smallest first.
+    pub const ALL: [TileSize; 4] = [
+        TileSize::Small,
+        TileSize::Medium,
+        TileSize::Large,
+        TileSize::ExtraLarge,
+    ];
+
+    /// The next size up; none at the largest.
+    pub fn larger(self) -> Option<TileSize> {
+        let at = Self::ALL.iter().position(|size| *size == self)?;
+        Self::ALL.get(at + 1).copied()
+    }
+
+    /// The next size down; none at the smallest.
+    pub fn smaller(self) -> Option<TileSize> {
+        let at = Self::ALL.iter().position(|size| *size == self)?;
+        at.checked_sub(1).map(|at| Self::ALL[at])
+    }
+
+    /// The size's name: its value in the settings file and its toggle's name.
+    pub fn name(self) -> &'static str {
+        match self {
+            TileSize::Small => "small",
+            TileSize::Medium => "medium",
+            TileSize::Large => "large",
+            TileSize::ExtraLarge => "extra-large",
+        }
+    }
+
+    /// The size named `text`, none for any other.
+    pub fn from_name(text: &str) -> Option<TileSize> {
+        Self::ALL.into_iter().find(|size| size.name() == text)
+    }
+
+    /// The pixel size of the size's icon in the tile size toggles.
+    pub fn icon_pixels(self) -> i32 {
+        match self {
+            TileSize::Small => 10,
+            TileSize::Medium => 14,
+            TileSize::Large => 18,
+            TileSize::ExtraLarge => 22,
+        }
+    }
+
     /// The most a tile's side measures, in application pixels.
     pub fn side(self) -> i32 {
         match self {
@@ -145,6 +182,40 @@ pub fn kind_icon(kind: ItemKind, failed: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sizes_step_one_at_a_time_and_stop_at_their_ends() {
+        use TileSize::*;
+        assert_eq!(Small.smaller(), None);
+        assert_eq!(Small.larger(), Some(Medium));
+        assert_eq!(Medium.smaller(), Some(Small));
+        assert_eq!(Medium.larger(), Some(Large));
+        assert_eq!(Large.smaller(), Some(Medium));
+        assert_eq!(Large.larger(), Some(ExtraLarge));
+        assert_eq!(ExtraLarge.smaller(), Some(Large));
+        assert_eq!(ExtraLarge.larger(), None);
+    }
+
+    #[test]
+    fn a_size_is_named_and_found_by_its_name() {
+        let names: Vec<_> = TileSize::ALL.iter().map(|size| size.name()).collect();
+        assert_eq!(names, ["small", "medium", "large", "extra-large"]);
+        for size in TileSize::ALL {
+            assert_eq!(TileSize::from_name(size.name()), Some(size));
+        }
+        assert_eq!(TileSize::from_name("huge"), None);
+        assert_eq!(TileSize::from_name("Small"), None);
+        assert_eq!(TileSize::from_name(""), None);
+    }
+
+    #[test]
+    fn the_icons_grow_with_the_sizes() {
+        let pixels: Vec<_> = TileSize::ALL
+            .iter()
+            .map(|size| size.icon_pixels())
+            .collect();
+        assert_eq!(pixels, [10, 14, 18, 22]);
+    }
 
     const SIZES: [TileSize; 4] = [
         TileSize::Small,

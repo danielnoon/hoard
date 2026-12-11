@@ -4,6 +4,9 @@
 /// The grid's measures and a tile's badge, with no GTK.
 pub mod layout;
 
+/// What the view options offer of a grid's order and what choosing one sets, with no GTK.
+pub mod order;
+
 /// The thumbnails' queue, cache and loader.
 pub mod thumbnails;
 

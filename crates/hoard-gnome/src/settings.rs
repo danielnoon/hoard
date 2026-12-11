@@ -4,11 +4,20 @@ use std::path::PathBuf;
 
 use gtk::glib;
 
+use crate::grid::layout::TileSize;
+
 /// The window's smallest size: a width or height under it is not a size anyone kept.
 const MIN_WIDTH: i32 = 360;
 const MIN_HEIGHT: i32 = 294;
 
+/// The most a window's width or height may be: a larger one is not a size anyone kept.
+const MAX_SIDE: i32 = 32768;
+
+/// The largest settings file that is read, in bytes.
+const MAX_FILE: u64 = 64 * 1024;
+
 const GROUP: &str = "window";
+const VIEW: &str = "view";
 const BACKGROUND: &str = "background";
 const SHARING: &str = "sharing";
 
@@ -51,24 +60,27 @@ impl Default for Background {
 /// The settings file, read once and written whole at each change.
 pub struct Settings {
     path: PathBuf,
+    /// The file as loaded, with what this build does not know: each write starts from it.
+    keys: glib::KeyFile,
     window: WindowSize,
     background: Background,
     /// Whether the person left sharing on the network on.
     sharing: bool,
+    tile_size: TileSize,
 }
 
 impl Settings {
-    /// Reads `path`; a file that is missing, cannot be read or cannot be parsed gives the
-    /// defaults.
+    /// Reads `path`; a file that is missing, too large, cannot be read or cannot be
+    /// parsed gives the defaults.
     pub fn load(path: PathBuf) -> Settings {
-        let window = read_window(&path).unwrap_or_default();
-        let background = read_background(&path);
-        let sharing = read_sharing(&path);
+        let keys = load_keys(&path);
         Settings {
+            window: read_window(&keys).unwrap_or_default(),
+            background: read_background(&keys),
+            sharing: keys.boolean(SHARING, "on").unwrap_or(false),
+            tile_size: read_tile_size(&keys),
             path,
-            window,
-            background,
-            sharing,
+            keys,
         }
     }
 
@@ -79,6 +91,10 @@ impl Settings {
     /// Keeps `background` and writes the file.
     pub fn set_background(&mut self, background: Background) -> std::io::Result<()> {
         self.background = background;
+        self.keys
+            .set_boolean(BACKGROUND, "run-in-background", background.run);
+        self.keys
+            .set_boolean(BACKGROUND, "start-at-login", background.at_login);
         self.write()
     }
 
@@ -90,6 +106,7 @@ impl Settings {
     /// Keeps `on` and writes the file.
     pub fn set_sharing(&mut self, on: bool) -> std::io::Result<()> {
         self.sharing = on;
+        self.keys.set_boolean(SHARING, "on", on);
         self.write()
     }
 
@@ -100,38 +117,54 @@ impl Settings {
     /// Keeps `size` and writes the file.
     pub fn set_window(&mut self, size: WindowSize) -> std::io::Result<()> {
         self.window = size;
+        self.keys.set_integer(GROUP, "width", size.width);
+        self.keys.set_integer(GROUP, "height", size.height);
+        self.keys.set_boolean(GROUP, "maximized", size.maximized);
         self.write()
     }
 
-    /// Writes each group, through a temporary file renamed over the file.
+    /// The tile size of the grids; medium in a new install.
+    pub fn tile_size(&self) -> TileSize {
+        self.tile_size
+    }
+
+    /// Keeps `size` and writes the file.
+    pub fn set_tile_size(&mut self, size: TileSize) -> std::io::Result<()> {
+        self.tile_size = size;
+        self.keys.set_string(VIEW, "tile-size", size.name());
+        self.write()
+    }
+
+    /// Writes the key file through a temporary file, synced and renamed over the file
+    /// (`g_file_set_contents`).
     fn write(&self) -> std::io::Result<()> {
-        let keys = glib::KeyFile::new();
-        keys.set_integer(GROUP, "width", self.window.width);
-        keys.set_integer(GROUP, "height", self.window.height);
-        keys.set_boolean(GROUP, "maximized", self.window.maximized);
-        keys.set_boolean(BACKGROUND, "run-in-background", self.background.run);
-        keys.set_boolean(BACKGROUND, "start-at-login", self.background.at_login);
-        keys.set_boolean(SHARING, "on", self.sharing);
         if let Some(dir) = self.path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let mut temporary = self.path.clone().into_os_string();
-        temporary.push(".tmp");
-        let temporary = PathBuf::from(temporary);
-        std::fs::write(&temporary, keys.to_data().as_bytes())?;
-        std::fs::rename(&temporary, &self.path).inspect_err(|_| {
-            let _ = std::fs::remove_file(&temporary);
-        })
+        self.keys
+            .save_to_file(&self.path)
+            .map_err(|error| std::io::Error::other(error.message().to_owned()))
     }
 }
 
-/// Each key that is missing or cannot be parsed gives its default.
-fn read_background(path: &std::path::Path) -> Background {
-    let default = Background::default();
+/// The key file at `path`: an empty one when the file is missing, over `MAX_FILE`, cannot
+/// be read or cannot be parsed.
+fn load_keys(path: &std::path::Path) -> glib::KeyFile {
     let keys = glib::KeyFile::new();
-    if keys.load_from_file(path, glib::KeyFileFlags::NONE).is_err() {
-        return default;
+    let small = std::fs::metadata(path).is_ok_and(|meta| meta.len() <= MAX_FILE);
+    if small
+        && keys
+            .load_from_file(path, glib::KeyFileFlags::KEEP_COMMENTS)
+            .is_err()
+    {
+        return glib::KeyFile::new();
     }
+    keys
+}
+
+/// Each key that is missing or cannot be parsed gives its default.
+fn read_background(keys: &glib::KeyFile) -> Background {
+    let default = Background::default();
     Background {
         run: keys
             .boolean(BACKGROUND, "run-in-background")
@@ -142,20 +175,19 @@ fn read_background(path: &std::path::Path) -> Background {
     }
 }
 
-/// A missing or unparsable key is off.
-fn read_sharing(path: &std::path::Path) -> bool {
-    let keys = glib::KeyFile::new();
-    keys.load_from_file(path, glib::KeyFileFlags::NONE).is_ok()
-        && keys.boolean(SHARING, "on").unwrap_or(false)
+/// A missing or unknown value is medium.
+fn read_tile_size(keys: &glib::KeyFile) -> TileSize {
+    keys.string(VIEW, "tile-size")
+        .ok()
+        .and_then(|text| TileSize::from_name(text.as_str()))
+        .unwrap_or_default()
 }
 
-fn read_window(path: &std::path::Path) -> Option<WindowSize> {
-    let keys = glib::KeyFile::new();
-    keys.load_from_file(path, glib::KeyFileFlags::NONE).ok()?;
+fn read_window(keys: &glib::KeyFile) -> Option<WindowSize> {
     let width = keys.integer(GROUP, "width").ok()?;
     let height = keys.integer(GROUP, "height").ok()?;
     let maximized = keys.boolean(GROUP, "maximized").unwrap_or(false);
-    if width < MIN_WIDTH || height < MIN_HEIGHT {
+    if !(MIN_WIDTH..=MAX_SIDE).contains(&width) || !(MIN_HEIGHT..=MAX_SIDE).contains(&height) {
         return None;
     }
     Some(WindowSize {
@@ -307,5 +339,84 @@ mod tests {
         assert!(Settings::load(path.clone()).sharing());
         settings.set_sharing(false).unwrap();
         assert!(!Settings::load(path).sharing());
+    }
+
+    #[test]
+    fn the_tile_size_defaults_to_medium_and_reads_back_beside_the_other_groups() {
+        let dir = dir("tile-size");
+        let path = dir.join("settings.ini");
+        assert_eq!(Settings::load(path.clone()).tile_size(), TileSize::Medium);
+        for text in ["huge", "", "Large"] {
+            std::fs::write(&path, format!("[view]\ntile-size={text}\n")).unwrap();
+            assert_eq!(Settings::load(path.clone()).tile_size(), TileSize::Medium);
+        }
+        std::fs::write(&path, "[view]\ntile-size=extra-large\n").unwrap();
+        assert_eq!(
+            Settings::load(path.clone()).tile_size(),
+            TileSize::ExtraLarge
+        );
+        let size = WindowSize {
+            width: 900,
+            height: 500,
+            maximized: true,
+        };
+        let mut settings = Settings::load(path.clone());
+        settings.set_window(size).unwrap();
+        settings.set_sharing(true).unwrap();
+        settings.set_tile_size(TileSize::Small).unwrap();
+        let read = Settings::load(path.clone());
+        assert_eq!(read.tile_size(), TileSize::Small);
+        assert_eq!(read.window(), size);
+        assert!(read.sharing());
+        let mut settings = read;
+        settings.set_window(WindowSize::default()).unwrap();
+        assert_eq!(Settings::load(path).tile_size(), TileSize::Small);
+    }
+
+    #[test]
+    fn a_file_over_the_limit_gives_the_defaults() {
+        let dir = dir("oversized");
+        let path = dir.join("settings.ini");
+        let mut text = String::from("[window]\nwidth=900\nheight=500\n[view]\ntile-size=large\n");
+        text.push_str(&"# padding\n".repeat(7000));
+        assert!(text.len() as u64 > MAX_FILE);
+        std::fs::write(&path, text).unwrap();
+        let settings = Settings::load(path);
+        assert_eq!(settings.window(), WindowSize::default());
+        assert_eq!(settings.tile_size(), TileSize::Medium);
+    }
+
+    #[test]
+    fn a_side_over_the_limit_gives_the_default_size() {
+        let dir = dir("huge-side");
+        let path = dir.join("settings.ini");
+        std::fs::write(&path, "[window]\nwidth=2147483647\nheight=500\n").unwrap();
+        assert_eq!(Settings::load(path.clone()).window(), WindowSize::default());
+        std::fs::write(&path, "[window]\nwidth=900\nheight=32769\n").unwrap();
+        assert_eq!(Settings::load(path.clone()).window(), WindowSize::default());
+        std::fs::write(&path, "[window]\nwidth=32768\nheight=32768\n").unwrap();
+        assert_eq!(Settings::load(path).window().width, 32768);
+    }
+
+    #[test]
+    fn a_group_or_key_this_build_does_not_know_is_kept() {
+        let dir = dir("unknown");
+        let path = dir.join("settings.ini");
+        std::fs::write(
+            &path,
+            "[future]\nthing=yes\n\n[window]\nwidth=900\nheight=500\nsplit=3\n",
+        )
+        .unwrap();
+        let mut settings = Settings::load(path.clone());
+        settings.set_window(WindowSize::default()).unwrap();
+        settings.set_background(Background::default()).unwrap();
+        settings.set_sharing(true).unwrap();
+        settings.set_tile_size(TileSize::Large).unwrap();
+        let keys = glib::KeyFile::new();
+        keys.load_from_file(&path, glib::KeyFileFlags::NONE)
+            .unwrap();
+        assert_eq!(keys.string("future", "thing").unwrap().as_str(), "yes");
+        assert_eq!(keys.string(GROUP, "split").unwrap().as_str(), "3");
+        assert_eq!(keys.string(VIEW, "tile-size").unwrap().as_str(), "large");
     }
 }

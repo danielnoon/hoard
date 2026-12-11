@@ -92,6 +92,13 @@ class FolderTilesTest {
         assertEquals(19, lazyToPosition(columnChangeTarget(20, 7, 3, 7), 7, 7))
         // The filler in view keeps the first item in view.
         assertEquals(positionToLazy(7, 7, 4), columnChangeTarget(7, 7, 3, 4))
+        // 6 children: no filler at 3 columns, one at 4. Items shift by one lazy item.
+        assertEquals(6, columnChangeTarget(6, 6, 3, 3))
+        assertEquals(7, columnChangeTarget(6, 6, 3, 4))
+        assertEquals(6, columnChangeTarget(7, 6, 4, 3))
+        // An item past the filler at both counts keeps its position.
+        assertEquals(positionToLazy(9, 7, 3), columnChangeTarget(positionToLazy(9, 7, 4), 7, 4, 3))
+        assertEquals(10, columnChangeTarget(10, 7, 4, 3))
         // A tile in the folder tiles stays at its index.
         assertEquals(2, columnChangeTarget(2, 7, 3, 5))
     }

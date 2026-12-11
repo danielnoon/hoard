@@ -130,7 +130,7 @@ enum class FolderText { Body, Label }
 /** What a folder tile is drawn with: its icon's side in dp, its text, and its padding in dp. */
 data class FolderStyle(val iconDp: Int, val text: FolderText, val paddingDp: Int)
 
-/** The widest a folder tile may be and still get the small style: under 100 dp. */
+/** The narrowest a folder tile may be and still get the large style, in dp. */
 const val FOLDER_LARGE_DP = 100
 
 /** A tile 100 dp or wider has the large style; a narrower one the small, so nothing is clipped. */

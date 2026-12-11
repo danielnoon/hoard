@@ -300,8 +300,11 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   changes the columns, `columnChangeTarget`). A folder tile's icon, text and padding follow
   its width (`folderStyle`: 100 dp or wider, or narrower). When the shown library's
   connection leaves `Ended` for `Connecting` or `Connected` (`connectionStartsOver`, as when
-  it is paired again), `LibraryFrame` calls `GridsViewModel.startOver()`, which closes every
-  grid and keeps the library, and the pages make new ones, so a place that failed because
+  it is paired again), `GridsViewModel.follow` (told by `LibraryFrame`, and remembering the
+  last connection itself, since pairing again is a screen over the frame) calls `startOver()`:
+  it closes every grid, keeps the library and the places retained, and raises `generation`,
+  which the pages key their grids on, so they make new ones at the positions the places were
+  at, so a place that failed because
   the device was refused loads again without restarting the app. `gridPage` also takes the place and gives `EmptyCollection`,
   `EmptySmartCollection`, `EmptyTag`, `NoCollections` and `NoTags`, waiting (Blank) for the
   name of a collection or tag not yet read; a place is a grid once both counts are known (`countKnown`), else blank, then the ring.

@@ -32,10 +32,12 @@ class FrameTest {
             ShellConnection.NoLibrary, ShellConnection.Connecting, ShellConnection.Connected,
             retrying, revoked, refused,
         )
+        val starts = setOf(
+            revoked to ShellConnection.Connecting, revoked to ShellConnection.Connected,
+            refused to ShellConnection.Connecting, refused to ShellConnection.Connected,
+        )
         for (previous in all) for (now in all) {
-            val expected = previous is ShellConnection.Ended &&
-                (now == ShellConnection.Connecting || now == ShellConnection.Connected)
-            assertEquals("$previous to $now", expected, connectionStartsOver(previous, now))
+            assertEquals("$previous to $now", (previous to now) in starts, connectionStartsOver(previous, now))
         }
     }
 

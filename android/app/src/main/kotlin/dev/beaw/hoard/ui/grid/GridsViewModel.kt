@@ -10,6 +10,9 @@ import androidx.lifecycle.viewModelScope
 import dev.beaw.hoard.core.GridException
 import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.core.Place
+import androidx.compose.runtime.mutableIntStateOf
+import dev.beaw.hoard.core.ShellConnection
+import dev.beaw.hoard.ui.library.connectionStartsOver
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -23,7 +26,11 @@ class GridHolder(val logic: GridLogic, startPosition: Int, scope: kotlinx.corout
     /** Where the grid is scrolled, in lazy items: see [firstPosition] for the core's position. */
     val listState = LazyGridState()
 
-    /** How many pages are drawing this grid now: it is not closed while any is. */
+    /**
+     * How many pages are drawing this grid now: it is not closed while any is, except by
+     * [GridsViewModel.startOver], which closes it under them: its logic guards being closed,
+     * so a page's window blanks for a frame at most, until the pages make new grids.
+     */
     var attached = 0
         internal set
 
@@ -122,8 +129,19 @@ class GridsViewModel(private val core: HoardCore) : ViewModel() {
     private var library: String? = null
     private val holders = HashMap<Place, GridHolder>()
 
+    /** The library and connection [follow] last saw: kept here, so it outlives the frame. */
+    private var seen: Pair<String, ShellConnection>? = null
+
+    /** The core position each place was at when [startOver] closed its grid, for its new one. */
+    private val resumeAt = HashMap<Place, Int>()
+
+    /** How many times the grids were made anew: the pages key what they remember on it. */
+    var generation by mutableIntStateOf(0)
+        private set
+
     /** The places on some tab's stack, as last told to [retain]. */
-    private var kept: Set<Place> = emptySet()
+    internal var kept: Set<Place> = emptySet()
+        private set
 
     /** The grid of [place] in [library], made at [startPosition] if it is not there; null if the core has none. */
     fun holder(library: String, place: Place, startPosition: Int): GridHolder? {
@@ -137,7 +155,7 @@ class GridsViewModel(private val core: HoardCore) : ViewModel() {
         } catch (e: GridException) {
             return null
         }
-        return GridHolder(logic, startPosition, viewModelScope).also { holders[place] = it }
+        return GridHolder(logic, resumeAt.remove(place) ?: startPosition, viewModelScope).also { holders[place] = it }
     }
 
     /** A page has begun to draw [holder]; it stays open until [release]d. */
@@ -168,12 +186,34 @@ class GridsViewModel(private val core: HoardCore) : ViewModel() {
         }
     }
 
-    /** Closes every grid but keeps the library: the pages make new ones. */
-    fun startOver() = closeAll()
+    /**
+     * Told the shown [library]'s [connection] each time it changes, by the frame. Starts over
+     * when it left `Ended` for a working one since the last told, though the frame was not
+     * drawn in between (pairing again is a screen over it).
+     */
+    fun follow(library: String, connection: ShellConnection) {
+        val before = seen
+        seen = library to connection
+        if (before != null && before.first == library && connectionStartsOver(before.second, connection)) startOver()
+    }
+
+    /**
+     * Closes every grid but keeps the library and the places [retain]ed; the pages make new
+     * ones on [generation], each at the position its place was at. Grids a page still draws
+     * are closed under it: their logic guards that, and the window blanks for a frame at
+     * most.
+     */
+    fun startOver() {
+        holders.forEach { (place, holder) -> resumeAt[place] = holder.firstPosition() }
+        holders.values.forEach { it.close() }
+        holders.clear()
+        generation++
+    }
 
     private fun closeAll() {
         holders.values.forEach { it.close() }
         holders.clear()
+        resumeAt.clear()
         kept = emptySet()
     }
 

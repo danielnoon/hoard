@@ -140,17 +140,11 @@ fun LibraryFrame(
         stateSaver = listSaver(save = { it.encode() }, restore = { TabStacks.decode(it) ?: TabStacks.fresh() }),
     ) { mutableStateOf(TabStacks.restore(start.place)) }
     // The library paired again after it ended: the grids that failed are closed and the pages
-    // make new ones, which [generation] tells them to.
-    var generation by remember { mutableIntStateOf(0) }
+    // make new ones, which [generation] tells them to. The view model tells it, for the frame
+    // may be off screen while pairing.
+    val generation = grids.generation
     val connection = state.shell.connection
-    var previousConnection by remember(libraryId) { mutableStateOf(connection) }
-    LaunchedEffect(libraryId, connection) {
-        if (connectionStartsOver(previousConnection, connection)) {
-            grids.startOver()
-            generation++
-        }
-        previousConnection = connection
-    }
+    LaunchedEffect(libraryId, connection) { if (libraryId != null) grids.follow(libraryId, connection) }
     fun holderOf(place: Place): GridHolder? =
         libraryId?.let { grids.holder(it, place, if (place == start.place) start.position else 0) }
     // The grids of places on no tab's stack are closed.

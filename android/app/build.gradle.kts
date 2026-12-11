@@ -43,7 +43,7 @@ android {
         }
         // The build to run on a phone and judge speed by: the release build, not
         // debuggable and not minified, signed with the debug key so it installs over a
-        // debug build and keeps its data (docs/design/android.md, "The build").
+        // debug build and keeps its data (docs/design/android.md, "Building the core in").
         create("profile") {
             initWith(getByName("release"))
             signingConfig = signingConfigs.getByName("debug")

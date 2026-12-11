@@ -79,6 +79,10 @@ struct Inner {
     pending: Cell<Option<bool>>,
     /// A New Code or Try Again that got no answer.
     code_failed: Cell<bool>,
+    /// That one's error, when the core could not run it.
+    code_error: RefCell<Option<String>>,
+    /// The reason under "Couldn't make a code".
+    failed_reason: gtk::Label,
     /// A failure the model does not hold: one of the commands, or the start-up reopen.
     extra: RefCell<Option<SharingFailure>>,
     on_change: Box<dyn Fn(&SharingState)>,
@@ -183,6 +187,10 @@ impl ShareDialog {
         let failed_reason = gtk::Label::builder()
             .label(strings::code_failed_reason())
             .css_classes(["dim-label"])
+            .wrap(true)
+            .wrap_mode(gtk::pango::WrapMode::WordChar)
+            .justify(gtk::Justification::Center)
+            .selectable(true)
             .build();
         let try_again = gtk::Button::builder()
             .label(strings::try_again())
@@ -277,6 +285,8 @@ impl ShareDialog {
             state: RefCell::new(model.state()),
             pending: Cell::new(None),
             code_failed: Cell::new(false),
+            code_error: RefCell::new(None),
+            failed_reason,
             extra: RefCell::new(failure),
             on_change: Box::new(on_change),
             on_flipped: Box::new(on_flipped),
@@ -412,12 +422,14 @@ impl Inner {
     /// New Code and Try Again.
     fn new_code(self: &Rc<Self>) {
         self.code_failed.set(false);
+        self.code_error.replace(None);
         let inner = self.clone();
         glib::spawn_future_local(async move {
             match inner.model.new_code().await {
                 Ok(state) => inner.apply(state),
-                Err(_) => {
+                Err(error) => {
                     inner.code_failed.set(true);
+                    inner.code_error.replace(Some(error.to_string()));
                     inner.draw();
                 }
             }
@@ -540,7 +552,14 @@ impl Inner {
                 }
                 self.card.set_visible_child_name(READY);
             }
-            Card::Failed => self.card.set_visible_child_name(FAILED),
+            Card::Failed => {
+                let failed_here = self.code_error.borrow();
+                self.failed_reason.set_label(&sharing::code_failure_reason(
+                    &state.code,
+                    failed_here.as_deref().filter(|_| self.code_failed.get()),
+                ));
+                self.card.set_visible_child_name(FAILED);
+            }
             Card::Working => self.card.set_visible_child_name(WORKING),
         }
     }

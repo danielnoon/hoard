@@ -94,6 +94,21 @@ pub fn card(settled: bool, code: &CodeView, failed_here: bool) -> Card {
     }
 }
 
+/// The reason under "Couldn't make a code": the error of a New Code or Try Again that
+/// failed, else the code's own, else that the library did not answer.
+pub fn code_failure_reason(code: &CodeView, failed_here: Option<&str>) -> String {
+    let detail = match code {
+        CodeView::Failed { detail } => Some(detail.as_str()),
+        _ => None,
+    };
+    failed_here
+        .or(detail)
+        .map(str::trim)
+        .filter(|reason| !reason.is_empty())
+        .unwrap_or(strings::code_failed_reason())
+        .to_owned()
+}
+
 /// What the app knows of sharing after a reopen at start: the server was started closed
 /// to the network, so a reopen that failed leaves it off whatever the state says.
 pub fn known_after_reopen(on: bool, addresses: &[String], failed: bool) -> (bool, Vec<String>) {
@@ -202,6 +217,31 @@ mod tests {
         // Changing while on and with addresses: they stay, the switch waits.
         let busy = l(true, true, true, None);
         assert!(busy.on && busy.addresses && !busy.spinner_row && !busy.sensitive);
+    }
+
+    #[test]
+    fn the_card_gives_the_error_it_got_or_says_the_library_did_not_answer() {
+        let failed = CodeView::Failed {
+            detail: "no connection: refused".to_owned(),
+        };
+        // A New Code or Try Again that failed gives its own error first.
+        assert_eq!(
+            code_failure_reason(&failed, Some("failed: gone")),
+            "failed: gone"
+        );
+        assert_eq!(code_failure_reason(&failed, None), "no connection: refused");
+        assert_eq!(
+            code_failure_reason(&CodeView::None, None),
+            strings::code_failed_reason()
+        );
+        // An error with no text says nothing, so the plain reason stands.
+        let blank = CodeView::Failed {
+            detail: " ".to_owned(),
+        };
+        assert_eq!(
+            code_failure_reason(&blank, None),
+            strings::code_failed_reason()
+        );
     }
 
     #[test]

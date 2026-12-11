@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -259,8 +260,25 @@ fun ViewOptions(
     } else {
         @Suppress("DEPRECATION")
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(onDismissRequest = onClose, sheetState = sheetState) {
-            Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+        // M3 pads a sheet's content by the part of the status bar it covers (its window insets
+        // are consumed by the sheet's offset), so that padding grows during the last of the
+        // slide in and squeezes the list under the footer. The sheet gets the bottom insets
+        // only, and the content pads the status bar's full height, read here as a number,
+        // with its own handle under it, so the whole content moves as one.
+        val density = LocalDensity.current
+        val statusBar = with(density) { WindowInsets.statusBars.getTop(density).toDp() }
+        ModalBottomSheet(
+            onDismissRequest = onClose,
+            sheetState = sheetState,
+            dragHandle = null,
+            contentWindowInsets = { WindowInsets.navigationBars },
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = statusBar),
+            ) {
+                BottomSheetDefaults.DragHandle(Modifier.align(Alignment.CenterHorizontally))
                 ViewOptionsContent(state, tileSize, onOrder, onTileSize)
             }
         }

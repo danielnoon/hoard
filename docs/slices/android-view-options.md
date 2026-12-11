@@ -118,8 +118,8 @@ Follow `android-grid`'s and `android-places`' patterns. **No test waits a fixed 
 Approved by the owner, 2026-12-11. Parked for `android-grid-fixes` (closed 56493a1), and
 re-validated against it, 2026-12-11: the tile size changes folder tiles too, and the
 handle and its label count folder tiles and the filler as lazy items (replan, for the
-owner's approval). The icons `sort.xml` and `refresh.xml` are already committed.
+owner's approval; approved by the owner, 2026-12-11). The icons `sort.xml` and `refresh.xml` are already committed.
 
 ## Next step
 
-The owner approves the replan; then dispatch the implementer for steps 1 to 8.
+The implementer builds steps 1 to 8.

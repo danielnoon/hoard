@@ -312,7 +312,11 @@ when scrolling fast, and HiDPI was not measured
   dropped if their tile is no longer bound by the time they run. Tiles GTK is showing
   (mapped) must be loaded before the rest: GTK binds about 32 rows at once and only 5
   or 6 are on screen. Served in no particular order, the visible tiles filled in
-  0.5–1.9 s while all bound tiles took 1.9 s.
+  0.5–1.9 s while all bound tiles took 1.9 s. A 404 is final: every item a grid shows
+  has its thumbnail made or has none ([server.md](server.md#media)), so the tile shows
+  its kind's icon and the thumbnail is not asked for again, not even at a reload; only
+  another failure is asked for again, at a reload or when the library is back
+  ([gnome-screens.md](gnome-screens.md#tiles)).
 - **Texture size.** 256 px textures for grid tiles; 512 px only where tiles are drawn
   larger than 256 device pixels (extra large tiles, or HiDPI). Decoded textures are kept only
   near the view, with the cache bounded by bytes rather than count.
@@ -384,7 +388,9 @@ files and folders itself and takes tags and collections up front, and from M3 "a
 one item" ([interaction.md](interaction.md#adding-files),
 [gnome-screens.md](gnome-screens.md#adding)).
 
-Nothing unfinished is kept when the app quits; no upload is resumed afterwards. Files
+Nothing unfinished is kept when the app quits; no upload is resumed afterwards. A file
+already committed and being processed is the server's: it finishes, the bundled server's
+at its next start. Files
 that arrive by a drop or a paste are readable through the file-transfer portal only
 for the session, so they could not be resumed in any case.
 

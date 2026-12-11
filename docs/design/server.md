@@ -241,17 +241,39 @@ and `reconcile` (below). To come, each with its slice: fetch a URL, apply an ima
 import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
 
 - **`probe`** (`hoard_server::probe`, `probe-and-metadata`): one job per new item,
-  enqueued by the commit that makes it, payload `{item, time_zone}`; concurrency 2, the
-  other settings the defaults. It reads every version of every page, sets each version's
-  kind, media type, width, height and duration where they differ, and fills the item's
-  content date, title and artist where they are empty, then publishes `items_changed`
-  with `device: null` when it changed anything. Details under
+  enqueued by the commit that makes it, payload `{item, time_zone, device}`, `device`
+  the one that committed the item (a payload without it reads as null); concurrency 2,
+  the other settings the defaults. It reads every version of every page, sets each
+  version's kind, media type, width, height and duration where they differ, and fills
+  the item's content date, title and artist where they are empty. For a ready item it
+  then publishes `items_changed` with `device: null` when it changed anything; for a
+  processing one it publishes nothing of its own (below). Details under
   [Derivatives](#derivatives).
 - **`thumbnails`** (`hoard_server::thumbnails::MakeThumbnails`, `derivatives`): one job
   per new item, enqueued by the commit beside `probe` and independent of it, payload
-  `{item}`; concurrency 2, the other settings the defaults. It makes the thumbnails of
-  the first page's default version, and publishes `items_changed` with `device: null`
-  when it made files. Details under [Derivatives](#derivatives).
+  `{item, device}` as `probe`'s; concurrency 2, the other settings the defaults. It
+  makes the thumbnails of the first page's default version. Details under
+  [Derivatives](#derivatives).
+- **Ready** ([decision
+  0057](../decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)). A new item
+  is [processing](#items) until both its `probe` and its `thumbnails` jobs have ended:
+  succeeded (a change made, nothing to do, a file that has no thumbnail) or failed after
+  their attempts. Each, in the write that ends it ([Finishing](#jobs), below), looks for
+  the other job of the item still queued or running; when there is none it sets the item
+  ready, and once that has committed publishes `items_changed` with its payload's
+  device, the item's places and its sensitivity as `hidden`. So whichever ends second
+  makes the item ready, and its first notice carries the device that committed it: that
+  device reloads at once, others read "may have changed". No `items_changed` names a
+  processing item, so nothing about a tile changes after it appears. Each item's own
+  jobs end and announce it, so a second item sharing a blob whose thumbnails exist is
+  announced as the first was (issue #108). A job requeued by a stop or a crash leaves
+  the item processing until it ends; an item purged while processing is gone, and its
+  jobs find nothing to set.
+- **The ready sweep.** `Server::open`, after recovering the jobs, makes ready in one
+  write every processing item that has no queued or running `probe` or `thumbnails`
+  job: those whose job the runner ended itself (failed at recovery after its attempts,
+  or of a kind it did not know). It publishes nothing:
+  no stream is open yet, and a client reads every place again at its (re)connection.
 - **`purge`** (`hoard_server::purge::Purge`, `trash-purge`): emptying the Trash, payload
   `{until, device}`; concurrency 1, the other settings the defaults. `POST
   /api/trash/empty` ([Trash](#trash)) enqueues it, with the time read inside its write as
@@ -305,8 +327,14 @@ import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
   counts the attempt, and runs each in a task of its own.
 - **Finishing.** A job that succeeds is deleted. One that fails for good stays, as
   `failed` with its last error and when it failed; nothing prunes failed jobs yet
-  (owner's choice, 2026-12-08). A job may run more than once (below), so a kind's
-  effects are the same when it runs again.
+  (owner's choice, 2026-12-08). A kind may write in the transaction that ends its job,
+  on success and on failing for good alike, and publish once it has committed: `probe`
+  and `thumbnails` set their item [ready](#jobs) there. If that write fails, the job is
+  not written down as ended and is retried as any retryable failure is. A job requeued
+  by a stop or a crash has not ended. A job the runner fails itself (an unknown kind,
+  or at recovery after its attempts) runs no such write; the ready sweep covers its
+  item. A job may run more than once (below), so a kind's effects are the same when it
+  runs again.
 - **Retries.** A job's failure is either worth retrying (a network error, a busy
   database) or permanent (a file that is not an image); a panic is retryable. A
   retryable failure waits the kind's first delay (10 s by default), twice that after the
@@ -318,7 +346,8 @@ import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
   (`events()`), which `Jobs::recover` takes
   from `Server::open`, so a job reads a file through `BlobStore::local_path` and
   announces its change with `items_changed` and `device: None`, unless it acts for a
-  device, as `purge` does for the one that asked for the emptying. Scheduling does not
+  device, as `purge` does for the one that asked for the emptying, and `probe` and
+  `thumbnails` for the one that committed the item when they make it ready. Scheduling does not
   depend on them.
 - **Progress.** A job reports done-of-total through its context. Progress is published
   to subscribers and not stored: a job that runs again starts over (owner's choice,
@@ -428,13 +457,15 @@ priorities and a cap across kinds (issue #42).
     fine), for `purge` and `reconcile`; `list(folder)` gives the blobs with at least one
     thumbnail in that folder, for `reconcile`. There is no table: a file that exists is
     a thumbnail made, and duplicate items share it.
-  - *The job* reads the first page's default version. An item gone, or with no page, is
-    success. If both files exist it is done and publishes nothing. A blob not stored is a
-    permanent failure. Otherwise the picture is decoded, both sizes are made and written
-    (the server stopping is checked between them), and `items_changed` is published
-    (`device: null`, the item's places, `hidden` its sensitivity) in a task of its own,
-    as the probe's is. A file with no picture (an audio file without cover art, random
-    bytes) is success with nothing made.
+  - *The job* reads the first page's default version. An item gone (purged while
+    processing included) is success with nothing to set or announce. An item with no
+    page, or whose two files both exist already (another item's job made them), is
+    success with nothing made. A blob not stored is a permanent failure. Otherwise the
+    picture is decoded and both sizes are made and written (the server stopping is
+    checked between them). A file with no picture (an audio file without cover art,
+    random bytes) is success with nothing made. Every ending but a requeue may make the
+    item ready ([Jobs](#jobs)), and that notice is published in a task of its own, as
+    the probe's is.
   - *The source.* The file is decoded by `image` first, with its EXIF orientation applied.
     The decoder's output is reserved against `image`'s default 512 MiB allocation limit
     before decoding (`image` does not do it itself), and a picture with no pixels or a
@@ -672,6 +703,9 @@ answers no list of sorts. A thumbnail's address is made of the item's ID and `fi
   (`items::grid::Place::Collection`, [Collections](#collections)) every untrashed item in
   that regular collection itself.
   All, the Inbox, a tag's place and a collection's need `view`, the Trash `triage`.
+- **Only ready items.** Every place, and every [search](#search), holds only
+  [ready](#items) items: a processing one is in no range, total or snapshot. So every
+  item a grid answers has its thumbnails made, or none can be made.
 - **Sorts** (`items::order`, used by every grid and by [search](#search)). One total
   order: items with no value for the key come last both ways, and ties are broken by
   the item's ID in the same direction (in random, ascending). A key reads its value as
@@ -700,15 +734,18 @@ answers no list of sorts. A thumbnail's address is made of the item's ID and `fi
   of the Inbox, marked sensitive for a caller who does not see them), and one that comes
   in with a snapshot value no greater than `until` shifts them too: a restore from the
   Trash (its added date is old), an item tagged after the first read (its added date is
-  old too), an item put back in the Inbox, an item un-marked sensitive for such a
+  old too), an item that became ready after the first read (its added date is its
+  commit's), an item put back in the Inbox, an item un-marked sensitive for such a
   caller, in the Trash in any sort but `trashed` an item trashed after the first read,
   and in `trashed` two items trashed in one millisecond. Either way the
   client's grid may have changed, which the [event stream](#events) says; a reload starts
   again.
 - **The sensitive filter** is applied to the range, to the total and to the snapshot, so
   neither a count nor an `until` betrays an item the caller does not see.
-- **Indexes.** Migration `0007-grid-indexes` has one partial index per place, on its
-  default sort's value, the ID and `sensitive`: in `added:desc` and `added:asc` in All
+- **Indexes.** One partial index per place, on its default sort's value, the ID and
+  `sensitive`, its condition the place's with the item ready (first made by migration
+  `0007-grid-indexes`, remade with the readiness condition by the migration that adds
+  `processing`): in `added:desc` and `added:asc` in All
   and the Inbox, and `trashed:desc` and `trashed:asc` in the Trash, the range, the count
   and the snapshot are served by an index with or without the filter, with no sort in a
   temporary B-tree and no read of the rows skipped over to reach an offset. A unit test
@@ -758,6 +795,26 @@ named `b3:` and 64 hex digits. The paths are those `GET /api/tags/{id}` and
 `not_found` answers an ID that is no item, a sensitive item for
 a caller who does not see them, and a trashed one for a caller without `triage`.
 
+**Processing and ready** ([data-model.md](data-model.md#state), [decision
+0057](../decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)). An item is
+processing from the write that makes it (a commit, an import, a fetch by URL) until
+both its `probe` and its `thumbnails` jobs have ended ([Ready](#jobs)), then ready; the
+column `items.processing` (0 or 1, default 0) holds it, and the migration that adds it
+leaves every existing item ready. A processing item is in no
+grid, search, count or suggestion count: the places of [Grids](#grids), a tag's and a
+collection's items, [search](#search) and a smart collection's items, the Inbox's
+count, a tag's and a collection's item count, a tag suggestion's `item_count`, and the
+Trash's grid. `GET /api/items/{id}` still answers it, with `processing: true` in the
+`Item` beside `inbox` and `sensitive` (`hoard_api::Item::processing`, in the OpenAPI
+document), and its [files and thumbnails](#media) are
+served, so the uploader and Show reach it. Its tags and collections are written at the
+commit and show once it is ready. Becoming ready sets neither the changed date nor
+changed by: it is not an edit. `PATCH /api/items/{id}` changes the other states of a
+processing item and leaves it processing. No `items_changed` names a processing item:
+its commit, its probe and any edit to it (its states, tags, fields or collections)
+publish nothing about it, and the notice that makes it ready is its first. The Trash's
+emptying covers a trashed processing item as any other ([Trash](#trash)).
+
 `PATCH /api/items/{id}` (`triage`) takes `inbox`, `sensitive` and `trashed`, each a
 boolean and each optional, and applies those given in that order in one write: all or
 none, answering 204. An unknown field or a body that does not parse is `invalid_request`;
@@ -806,11 +863,11 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
 | `GET /api/tags/{id}` | `view` | The `Tag`: name, aliases (by lowercase), parent, path from the root (ancestors, nearest last) and item count |
 | `PATCH /api/tags/{id}` | `manage_tags` | Renames (`name`), moves (`parent`: an ID, or null for the root) and adds and removes aliases, all or none, applied in the order aliases removed, name, aliases added, parent; the `Tag`. A parent that is the tag itself, beneath it, or no tag is `invalid_request`; a name or alias another tag has is `name_taken` |
 | `DELETE /api/tags/{id}` | `manage_tags` | 204; the tag is removed from every item and its children move to its parent, or the root |
-| `GET /api/tags/{id}/items` | `view` | A grid of the untrashed items carrying that tag itself, not its descendants, as `GridRange`, in any field sort or random, `added:desc` by default; the snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such tag |
+| `GET /api/tags/{id}/items` | `view` | A grid of the untrashed, ready items carrying that tag itself, not its descendants, as `GridRange`, in any field sort or random, `added:desc` by default; the snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such tag |
 | `PATCH /api/items/{id}/tags` | `edit_items` | `add` (tag IDs, or names matched against names and aliases) then `remove` (tag IDs), all or none; the item's tags (`TagRef`, by lowercase name). A name no tag has makes a tag at the root, which also needs `create_tags_and_collections` (403, nothing applied, otherwise). An item the caller does not see is `not_found` |
 
 - **Item counts** (`item_count`, on a tag and on every tile of a list) are the number of
-  distinct untrashed items the caller sees that carry the tag or any tag beneath it, so
+  distinct untrashed, [ready](#items) items the caller sees that carry the tag or any tag beneath it, so
   a count never betrays a sensitive item. Each is a query of its own, so a range of 500
   tags is 500 of them; how long that takes at the full library size is not measured
   (issue if a client finds it slow).
@@ -868,7 +925,7 @@ levels of a path in a query's `in:`; a smart collection has no children
 | `GET /api/collections/{id}` | `view` | The `Collection`: name, kind, parent, path from the top level (ancestors, nearest last), item count, and a smart one's query and sort |
 | `PATCH /api/collections/{id}` | `arrange_collections` | Renames (`name`), moves (`parent`: an ID, or null for the top level), reorders (`before`: a sibling's ID, or null for the end) and changes a smart one's `query` and `sort` (null: the default), all or none; the `Collection`. A moved collection goes to the end of its new siblings unless `before` is given; the same parent, or none given, leaves it where it is. A parent that is the collection itself, beneath it, smart or no collection, a `before` that is not a sibling after the move (itself included), a `sort` refused as when made, and a `query` or `sort` for a regular collection are `invalid_request`; a name a sibling has, in the parent it ends up in, is `name_taken` |
 | `DELETE /api/collections/{id}` | `arrange_collections` | 204; the collection and every collection beneath it are deleted (explicitly, deepest first, as a cascade would nest past SQLite's trigger depth in a deep tree), with their pairs; the items stay, and so do their changed dates |
-| `GET /api/collections/{id}/items` | `view` | A grid as `GridRange`: of a regular collection, the untrashed items in it itself, not the collections beneath it, in `collection` (default), any field sort or random; of a smart one, its stored query's matches as [a search](#search) with the scope `all` answers them, in any field sort or random, by default its saved sort, or `added:desc` when it has none or its key no longer names a field, its dates read at the request's `utc_offset` (minutes, default 0, read only for a smart one). The snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such collection; `invalid_query` for a smart one whose query has mistakes now (a tag it names was deleted, say) |
+| `GET /api/collections/{id}/items` | `view` | A grid as `GridRange`: of a regular collection, the untrashed, ready items in it itself, not the collections beneath it, in `collection` (default), any field sort or random; of a smart one, its stored query's matches as [a search](#search) with the scope `all` answers them, in any field sort or random, by default its saved sort, or `added:desc` when it has none or its key no longer names a field, its dates read at the request's `utc_offset` (minutes, default 0, read only for a smart one). The snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such collection; `invalid_query` for a smart one whose query has mistakes now (a tag it names was deleted, say) |
 | `PATCH /api/collections/{id}/items` | `edit_items` | 204. `remove`, then `add` (at the end, in the order given), then `move` (`items`, in the order given, before the item `before`, or at the end when it is null), all or none. Adding an item that is there and removing one that is not change nothing; IDs repeated count once; an item the caller does not see (a trashed one without `triage`), or that is no item, is `invalid_request`, as is an item to move or a `before` that is not in the collection, a `before` that is among the items moved, and a smart collection. `not_found` for no such collection |
 
 - **The order.** Positions are integers with gaps (`collections::GAP`, 1024), kept in
@@ -885,10 +942,10 @@ levels of a path in a query's `in:`; a smart collection has no children
   downward may come into a snapshot's range, as a moved one does. Ties
   (which only a corrupt order has) are broken by the ID, in the same direction. A move
   that leaves the order as it is writes nothing and is not announced.
-- **Item counts** (`item_count`) are the number of distinct untrashed items the caller
-  sees that are in the collection or any collection beneath it (a recursive query over
-  `collections.parent_id`). A smart collection's is how many untrashed items the caller
-  sees its query matches, its dates read in UTC (`search::count`), and null while the query
+- **Item counts** (`item_count`) are the number of distinct untrashed, [ready](#items)
+  items the caller sees that are in the collection or any collection beneath it (a
+  recursive query over `collections.parent_id`). A smart collection's is how many
+  untrashed, ready items the caller sees its query matches, its dates read in UTC (`search::count`), and null while the query
   has mistakes. As for tags, each is a query of its own and its time at the full library
   size is not measured.
 - **A smart collection's query** is checked against the library when it is made and when
@@ -942,7 +999,7 @@ a `GridRange` of its matches:
 | `sort` | Any field sort or random, as in [Grids](#grids); `added:desc` when left out. `collection` and `trashed` are `invalid_request` |
 | `offset`, `limit`, `until` | As in [Grids](#grids) |
 
-- **What it holds.** The untrashed items in the scope that match, through the sensitive
+- **What it holds.** The untrashed, [ready](#items) items in the scope that match, through the sensitive
   filter, which applies to the range, the total and the snapshot alike, `is:sensitive`
   included. The snapshot is the newest added date among the matches at the first read,
   whatever the sort; an order is total as in [Grids](#grids).
@@ -1015,7 +1072,9 @@ a `GridRange` of its matches:
 
 Built by `trash-purge`, in `api::trash` ([decision
 0049](../decisions/0049-the-trash-is-emptied-by-a-job-behind-a-gate.md)). The Trash's grid
-is under [Grids](#grids).
+is under [Grids](#grids); like every grid it leaves out a [processing](#items) item.
+A processing item reaches the Trash only by `PATCH /api/items/{id}`; the `purge` job's
+count, progress and batches take it as any trashed item.
 
 `POST /api/trash/empty` (`empty_trash`, which only an admin has; operation
 `empty_trash`) takes no body and, in one write, enqueues a [`purge`](#jobs) job for the
@@ -1142,9 +1201,12 @@ bytes do not pass through the core, which only builds the requests
   content-addressed, so a cached copy is never stale. Nor is a download name sent
   (`Content-Disposition`): the client knows the file name from the item.
 - A grid item names the blob its thumbnail is made from, as `file` ([Grids](#grids)).
-- A thumbnail that has not been made, or never will be (an audio file without cover
-  art), answers 404 `not_found`; the grid does not say whether one exists, and
-  `items_changed` tells a client when to ask again (owner's choice, 2026-12-09).
+- A grid holds only [ready](#items) items, whose thumbnails are made or never will be,
+  so a thumbnail that answers 404 `not_found` (an audio file without cover art, a file
+  no thumbnail could be made from) has none, and a client does not ask for it again; the
+  grid does not say whether one exists ([decision
+  0057](../decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)). A processing
+  item's thumbnail, asked for by its address, is 404 until it is made.
 
 ### Events
 
@@ -1162,7 +1224,7 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
 
   | `type` | Carries |
   |---|---|
-  | `items_changed` | `items`, the IDs; `places`, the places (`all`, `inbox`, `trash`) they were in before the change or are in after it; `device`, the ID of the device that made it, or null for the server's own work |
+  | `items_changed` | `items`, the IDs; `places`, the places (`all`, `inbox`, `trash`) they were in before the change or are in after it; `device`, the ID of the device that made it, or null for the server's own work (an item becoming ready names the device that committed it) |
   | `job` | `job`, its ID; `kind`; `happened`, tagged by `state`: `started` (`attempt`), `progress` (`done`, `total`), `succeeded`, `retrying` (`at`, `error`), `failed` (`error`), `requeued` ([jobs](#jobs)) |
   | `code_used` | `code`, the ID of a pairing code; `used_by`, the new device's name: a device used the code ([auth.md](auth.md#pairing)) |
   | `reset` | Nothing: events were missed, so what is shown is fetched again |
@@ -1223,10 +1285,13 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   `places` is the union of
   `items::State::places` before and after, which says All when not trashed, the Inbox when
   not trashed and in it, the Trash when trashed; `hidden` is whether the items were
-  sensitive both before and after. `PATCH /api/items/{id}` does so now, and so does
-  `POST /api/items` ([Ingest](#ingest)); the `probe` job does so with `device: None`, the
-  item's places and its sensitivity as `hidden`, when it changed something; the other
-  job slices (`derivatives`) do the same. The `purge` job publishes once per batch with
+  sensitive both before and after. No notice names a [processing](#items) item: each
+  publisher below leaves one out. `PATCH /api/items/{id}` does so now, and so does
+  `POST /api/items` ([Ingest](#ingest)) for an item it found; the `probe` job does so
+  with `device: None`, the item's places and its sensitivity as `hidden`, when it
+  changed something of a ready item; whichever of an item's `probe` and `thumbnails`
+  jobs makes it ready does so with the device that committed the item ([Jobs](#jobs)),
+  so that device reloads at once and others read "may have changed". The `purge` job publishes once per batch with
   the device that asked for the emptying and places `trash`, its sensitive items in a
   notice of their own ([Jobs](#jobs)). `PATCH /api/items/{id}/tags` does so too, when it
   changes the item's tags, and `PATCH /api/items/{id}/fields` when it changes the item's fields, a built-in field's included. The tag tree's own changes (a tag made, renamed, moved,
@@ -1310,8 +1375,8 @@ As built (`tus-uploads`), in `hoard_server::uploads` (the store) and `api::uploa
 - **Add by URL**: the server fetches a direct file URL itself and records it as the
   item's source. Page-scraping extractors are out of scope.
 - On commit the server hashes the bytes, resolves [duplicates](data-model.md#duplicates),
-  creates the item in the Inbox, and enqueues probing, metadata extraction and
-  derivatives.
+  creates the item in the Inbox, processing, and enqueues probing, metadata extraction
+  and derivatives. The item appears once those jobs have ended ([Items](#items)).
 
 **Open:** limits for URL fetches (maximum size, whether private addresses are allowed).
 
@@ -1332,7 +1397,7 @@ One commit makes or finds one item; separate items are separate commits. It answ
 
 | Outcome | Status | When |
 |---|---|---|
-| `added` | 201 | A new item was made in the Inbox, its pages the uploads in the order given, with the tags and collections (at the end of each) |
+| `added` | 201 | A new item was made in the Inbox, processing, its pages the uploads in the order given, with the tags and collections (at the end of each) |
 | `existing` | 200 | One upload whose bytes already back a page's version of an item the caller sees: no item is made, and the tags and collections are applied to that one |
 | `restored` | 200 | The same, and the item was in the Trash: it is out of it |
 | `hidden` | 200 | Only an item the caller does not see holds the bytes: `item` is null and nothing is applied |
@@ -1381,15 +1446,23 @@ The steps, in this order:
    leftover for the `reconcile` job; the client uploads again. The file is stored
    before the row that names it commits ([above](#what-the-code-around-the-store-must-hold-to)).
 
-`items_changed` is published once per change, with the caller's device: `added` with the
-new item and places `all` and `inbox`; `existing` and `restored` only when something
-changed (the item left the Trash, or gained a tag or collection), with the item's places
-before and after; `hidden` publishes nothing.
+`added` makes the item [processing](#items): it is in no list until its `probe` and
+`thumbnails` jobs have ended, and the one that ends second announces it
+([Jobs](#jobs)). `existing` and `restored` change no item's state, a processing match
+included, which stays processing; the answer names it all the same, and an uploader
+waits for it to be ready as for its own ([core.md](core.md)).
+
+`items_changed` is published once per change, with the caller's device: `added`
+publishes nothing, as its item is processing; `existing` and `restored` only when
+something changed (the item left the Trash, or gained a tag or collection) and the item
+is ready, with the item's places before and after; `hidden` publishes nothing.
 
 `ingest::enqueue_jobs(tx, item, time_zone)` is called in the write that makes an item,
 and only there: an `existing`, `restored` or `hidden` commit enqueues nothing. It
-enqueues `Probe { item, time_zone }`, then `MakeThumbnails { item }`; a later job slice
-adds its kind and its line there.
+enqueues `Probe { item, time_zone, device }`, then `MakeThumbnails { item, device }`,
+with the caller's device; a later job slice adds its kind and its line there. Every
+other way of making an item (the wtag import, a fetch by URL, an import of an export)
+makes it processing and calls it the same way, with no device.
 
 ## Listening
 
@@ -1468,7 +1541,10 @@ directory, optionally archived:
 - optionally, users and device enrolments, so paired devices keep working against the
   new server and only need its address.
 
-Any Hoard server can import an export. A person can also read it without Hoard.
+Any Hoard server can import an export. A person can also read it without Hoard. An
+export writes every item, processing or ready; an import makes each item it makes
+[processing](#items) and enqueues its `probe` and `thumbnails`, so it appears as its
+jobs end.
 Export and import are the supported way to back up and to move a library.
 
 ## wtag import
@@ -1481,6 +1557,8 @@ Built in M3. A separate tool pulls a library from a running wtag server through 
 - Its "autotagged" marker is kept as an ordinary tag.
 - Other tags arrive flat, to be arranged into a tree afterwards.
 - Files are imported as wtag stored them; wtag did not keep originals.
+- Each item is made [processing](#items) with its `probe` and `thumbnails` jobs, as a
+  commit's is, and appears as they end.
 
 ## Building on the server
 

@@ -267,12 +267,96 @@ scoped to the Navigation 3 entry wrapping a plain class, composables that only d
 
 ## State
 
-Approved by the owner, 2026-12-10. Built by the implementer, steps 1 to 10: core
-`retry_now` and its tests, the dependency, icons, strings, `ui/library/` (Frame,
-LibraryViewModel, LibraryFrame, Avatar, AccountList, Banner, ForgetDialog), `StatusPage`,
-`PairAnother` and its stack functions, #157, android.md and core.md. Host tests and a
-debug build (x86_64) pass. The emulator checks are the orchestrator's.
+Approved by the owner, 2026-12-10. Built by the implementer, steps 1 to 10.
+
+finish-slice, 2026-12-10:
+
+- Step 1, emulator (APK built at c4a634b's tree): the bar with four places and labels,
+  the filled chosen icon, the inert bar with the avatar, the Inbox badge (3), the
+  account list as a sheet and, at 2400x1080, as a card, kept open across the resize;
+  the rail and the bar 720 dp wide centred; Pair with another library with Close;
+  pairing a second library; switching between the two; the banner on a server stopped
+  while connected; Can't reach on a cold start, and Try again reaching the restarted
+  server within 2 s; No longer paired after `user-revoke-device`; Forget's dialog and
+  forgetting, which showed the other library. Not yet seen: forgetting the last library,
+  #157, the local-network page (loopback is not local).
+- Step 2, CI: pushed 20c8d82; to be read after the fixes.
+- Step 3, scope: every changed file is in the plan.
+- Step 5, review (Opus): run once. Findings to fix are below; finding 9 (a
+  `retry_now` in the moment between a switch and the old session's drop wakes the old
+  stream) is dropped: the stream is dropped moments later and a retry of it changes
+  nothing; finding 10 (the shell's stream stays open while the app is in the
+  background) is a choice for the owner and becomes an issue.
 
 ## Next step
 
-The orchestrator checks the work (finish-slice) and runs the emulator checks.
+The implementer fixes the review's findings and the emulator's, each with a test where
+it can have one, then reports. Tests follow decision 0056 (no fixed waits; the full rule
+is in the message the implementer had). Aimed runs only.
+
+1. **Lost Try again** (`events/mod.rs` around `run`/`wait_or_retry`): `run` publishes
+   `Retrying` before the `Notified` is enabled, so a `retry_now` between the two does
+   nothing. Create and `enable()` the `Notified` before `set_connection(Retrying)`. Add a
+   test that presses right after `Retrying` is seen, repeated enough to catch the race.
+2. **Fixed waits** (decision 0056):
+   - `events/tests.rs` (`retry_now_while_connected_does_not_cut_a_later_backoff_short`):
+     the 200 `yield_now()` calls only yield the test's runtime, not the core's, so the
+     check after them races. Test the property where it can be shown without waiting:
+     for example `wait_or_retry` (or the code that holds the `Notified`) on a
+     current-thread runtime with tokio's paused clock, showing that a `notify_waiters`
+     made before the wait does not end it before the backoff. Adding tokio's
+     `test-util` feature to hoard-core's dev-dependencies for this is allowed (a
+     feature of an existing dependency, tests only); record it in dependencies.md if
+     that file lists tokio's features.
+   - `tests/shell.rs` (`retry_now_reaches_a_server_that_came_back…`) runs the default
+     1/2/4 s backoff on the real clock. Make the shell's `EventSettings` injectable
+     inside the crate (no change to the exported API) and move the test where it can
+     use a backoff of an hour, so the bound it waits within is only a bound on a hang.
+     Remove or give an assertion to the final `retry_now()` that asserts nothing.
+3. **Turning the phone during a forget** (`LibraryFrame.kt` around 177-188,
+   `LibraryViewModel.kt` around 159-160): the `done` callback captures the old
+   composition's back stack, scope, snackbar host and Activity. Hold the outcome as
+   state in the ViewModel and act on it from the composition with a `LaunchedEffect`
+   and a `consume()`, as the pairing screens do (`model.outcome`), so a new
+   composition after a turn shows the snackbar or goes to the first pairing screen.
+4. **Forget twice, forget against a switch, and the third library's flash**
+   (`LibraryViewModel.kt` around 134-138): `core.forget` makes the first entry active,
+   then the app switches to the next, so the first library flashes; a second Forget
+   while one is in flight forgets an id that is gone and shows "Couldn’t forget"; a
+   switch made meanwhile is overridden. Do: while a forget is in flight, Forget (the
+   page's button and the dialog's) is unavailable; when the shown library is forgotten
+   and another remains, switch to `shownAfterForget(...)` first, then forget the old
+   one; if the forget fails, switch back to it and show `forget_failed`.
+5. **Can't reach where the banner belongs** (`LibraryViewModel.kt` around 93): the
+   Flow is conflated and the core may skip states, so a short `Connected` can be
+   missed. Treat this library as connected since shown when a `Connected` state was
+   seen or the shell holds anything only a connection reads (`serverVersion`,
+   `inboxCount`, `role` from the shell); both start over when the active library
+   changes. Update `framePage`'s callers, android.md's sentence, and the tests.
+6. **The search field is `enabled = false`**, which TalkBack reads as disabled. Make it
+   read-only with its expansion a no-op, as the plan says; if the field still expands
+   on a tap, say so in the report with what you tried.
+7. **`EventStream::retry_now` is `pub`**: make it `pub(crate)` unless an integration
+   test needs it.
+8. **The avatar's letter** (`Frame.kt` around 84): upper-case it in the default
+   locale (`uppercase(Locale.getDefault())`), with a test.
+9. **The account list's rows** (seen on the emulator): each `ListItem` draws its own
+   container colour, so the rows sit in bands of a different colour from the sheet and
+   the card. Give them a transparent container so the list is one surface, as the
+   mockup shows.
+10. **The card covers the avatar** (seen at 2400x1080): from 600 dp the card's top
+    overlaps the avatar. Place it under the avatar, its top at the avatar's bottom (a
+    small gap is fine), aligned to its end.
+11. **Hardening and tests in the slice's own code:**
+    - a host test of `LibraryFrameLogic` over a real core with canned HTTP (the
+      httpTesting variant, as `PairingTest` does): connected-since starting over on a
+      switch, the banner after Connected, the refusal logged once, the local-network
+      ask made only while Retrying with nothing shown, the library chosen after a
+      forget, `librariesLeft`, and the second-forget and failure paths of item 4;
+    - shell tests: the handle cleared on a switch and on the last `unwatch`, and not
+      cleared by an older session's drop; `retry_now` with no library and while
+      nothing watches;
+    - the banner announced by TalkBack (a polite live region); the shown library's row
+      carries selected semantics;
+    - `addressShown` with an IPv6 host and a port other than 4673: a test, and a fix
+      if it gives a wrong form (brackets, as in a URL).

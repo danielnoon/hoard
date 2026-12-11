@@ -225,14 +225,19 @@ xtask check` and no workspace-wide build, lint or test on this machine (decision
 
 Approved by the owner, 2026-12-10. Implementing.
 
-- Steps 1 to 9 are written, with their unit tests passing and clippy clean
+- Steps 1 to 11 are written, with their unit tests passing and clippy clean
   (`crates/hoard-gnome/src/grid/`: `layout`, `thumbnails`, `model`, `tile`, `view`,
   `frames`; the window's content, banner, `win.reload` and last shown in `window.rs`,
-  `sidebar.rs` and `application.rs`). The pages glyph is `pages-symbolic`, the kit's
-  `icons/view-paged.svg`; `image-symbolic` is the kit's `icons/image.svg`.
-- Not yet run under Weston against a server.
+  `sidebar.rs` and `application.rs`; `hoard-dev fill`; gnome.md, gnome-screens.md and
+  core.md). The pages glyph is `pages-symbolic`, the kit's `icons/view-paged.svg`;
+  `image-symbolic` is the kit's `icons/image.svg`.
+- Run by the implementer under headless Weston (pixman renderer, `weston-screenshooter`)
+  with `XDG_*_HOME` in a scratch directory, over a library of 150 `fill` pictures, a
+  video and a sound: the grid, badges, kind icons, decoded thumbnails, the frame meter's
+  lines, quitting through `app.quit` over D-Bus keeping `last_shown`, and a restart
+  scrolled to the kept position were seen.
 
 ## Next step
 
-Step 10, `hoard-dev fill`; then run the app under headless Weston over a filled
-library; then step 11, the docs.
+The orchestrator's checks: the screenshots and key presses of the acceptance checks,
+and issue #18 with the owner.

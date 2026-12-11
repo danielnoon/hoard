@@ -76,7 +76,9 @@ Two breakpoints (`AdwBreakpoint` on the window), and nothing else moves.
 - A maximised window on a 3440 px monitor is the same layout with more columns
   ([wide](mockups/gnome/wide.png)). The grid fills the window. The entry stays 440 sp
   and centred.
-- The grid's margin is 18 sp, and 12 sp under 500 sp.
+- The grid's margin is 18 sp, and 12 sp under 500 sp. As built (`gnome-grid`) the
+  grid reads its own width in application pixels for this, which is the window's under
+  700 sp.
 - The viewer has the same two widths: [the viewer in a narrow window](#the-viewer-in-a-narrow-window).
 
 ### The sidebar
@@ -965,12 +967,12 @@ and `-muted`, `media-view-subtitles`, `view-fullscreen`, `view-restore`, `zoom-i
 `-symbolic`.
 
 Bundled with the app, from GNOME's Icon Development Kit (CC0-1.0), because the theme
-has none: `tag-symbolic`, `inbox-symbolic`, `upload-symbolic`, `image-symbolic`. They are
-in the app's GResource ([gnome.md](gnome.md#resources)), each added by the slice that
-first draws it.
+has none: `tag-symbolic`, `inbox-symbolic`, `upload-symbolic`, `image-symbolic`, and
+`pages-symbolic`, the glyph on a tile's badge for an item of several pages (the kit's
+`view-paged`, chosen with `gnome-grid`). They are in the app's GResource
+([gnome.md](gnome.md#resources)), each added by the slice that first draws it.
 
-To be chosen from the kit, or drawn, by the slice that first needs it: the glyph on a
-tile's badge for an item of several pages; the progress ring of the narrow header's
+To be drawn by the slice that first needs it: the progress ring of the narrow header's
 upload button, which the app draws.
 
 The app's own icon is not designed here (issue #46).

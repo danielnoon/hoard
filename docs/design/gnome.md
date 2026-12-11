@@ -277,42 +277,67 @@ runtime and its automatically installed codecs extension.
 
 ## Grid
 
-A `GtkGridView` over a sparse list model with its own bitset selection. Measured to
-hold at 100k and 1M items with 256 px textures at scale 1; 512 px textures cost frames
-when scrolling fast, and HiDPI was not measured
-([below](#grid-measured-on-the-owners-desktop)).
+A `GtkGridView` over a sparse list model. Measured in a spike to hold at 100k and 1M
+items with 256 px textures at scale 1; 512 px textures cost frames when scrolling fast,
+and HiDPI was not measured ([below](#grid-measured-on-the-owners-desktop)). Built by
+`gnome-grid` for All and the Inbox (`crates/hoard-gnome/src/grid/`); the other places
+are `gnome-places`'s.
 
-- **Model.** A `gio::ListModel` whose size is the result's total count
+- **Model** (`grid/model.rs`). `GridListModel`, a `gio::ListModel` whose size is the
+  grid's tile count, the children and the items once both are counted, 0 before
   ([decision 0014](../decisions/0014-grid-fetched-by-position.md)). `item(position)`
-  creates a small item object on demand; the model keeps only weak references, so a
-  position returns the same object while GTK holds it and nothing otherwise. Item
-  metadata arrives in ranges fetched by position, requested only for bound tiles.
-  Pruning the weak references must be amortised (prune when the table has doubled
-  since the last prune), or anything that holds many items makes it quadratic.
-- **Selection.** Its own `GtkSelectionModel`: a `gtk::Bitset` of positions that never
-  asks the model for items. Not `GtkMultiSelection`, which fetches and keeps every
-  item whose selection changes
-  ([decision 0015](../decisions/0015-grid-own-selection-model.md)). Rubber-band
-  selection is on. That is M3's grid. M2 has no selection, and its grid gets a model
-  that selects nothing ([gnome-screens.md](gnome-screens.md#pointer)).
+  makes a small `TileObject` holding its position and the core's `Tile`, read with
+  `GridModel::tiles(position, 1)`; the model keeps only weak references, by position, so
+  a position gives the same object while GTK holds it and nothing otherwise. The table
+  is pruned of dead references when it has doubled since the last prune (64 at the
+  least), which keeps its cost amortised however many objects are made. The grid's
+  states cross from the core's listener to the main loop over an unbounded channel; on
+  each, a changed count is told as `items-changed` at the end, and a risen
+  `tiles_version` reads the live objects' tiles again, in runs of positions no more than
+  64 apart, and each object says `changed` to the tile bound to it.
+- **Showing.** The page (`grid/view.rs`, `GridPage`) works out the tiles on screen from
+  the vertical adjustment, the columns and a row's height, and calls
+  `GridModel::show(first, count)` whenever that range changes, so the core reads their
+  pages first.
+- **Selection.** M2 has none: the view is given a `gtk::NoSelection`, rubber-band
+  selection is off, and the grid's CSS draws nothing under the pointer. M3 puts in its
+  own `GtkSelectionModel`: a `gtk::Bitset` of positions that never asks the model for
+  items. Not `GtkMultiSelection`, which fetches and keeps every item whose selection
+  changes ([decision 0015](../decisions/0015-grid-own-selection-model.md)), with
+  rubber-band selection on.
 - **Columns.** `max-columns` is kept at what fits, recomputed on resize: the fewest
   columns that keep a tile at or under the chosen size
-  ([gnome-screens.md](gnome-screens.md#tiles)). GTK keeps `max-columns × 32` tile widgets alive
-  however many fit on screen (`GTK_GRID_VIEW_MAX_VISIBLE_ROWS` is 30, plus a row above
-  and below; `gtkgridview.c`, GTK 4.24.1). With the default of 7 a wide window gets 7
-  stretched columns; a generous value wastes widgets: at 64, 2,050 widgets instead of
-  418.
-- **Tiles.** A `SignalListItemFactory`. Setup builds the tile once (a `GtkPicture`
-  with a placeholder style, plus an overlay). Bind shows the cached texture if there
-  is one, otherwise the placeholder, and asks for the thumbnail; unbind drops the
-  texture from the tile and withdraws the request.
-- **Thumbnails.** Requests go to the core's runtime; results come back over a channel
-  to the GLib main loop ([Async](#async)). The texture can be made off the main thread
-  (`gdk::Texture` is `Send` in gtk4-rs 0.11). Requests are served newest first and
-  dropped if their tile is no longer bound by the time they run. Tiles GTK is showing
-  (mapped) must be loaded before the rest: GTK binds about 32 rows at once and only 5
-  or 6 are on screen. Served in no particular order, the visible tiles filled in
-  0.5–1.9 s while all bound tiles took 1.9 s.
+  ([gnome-screens.md](gnome-screens.md#tiles), `grid/layout.rs`), and `min-columns` is 1.
+  The width is read in an idle after the horizontal adjustment's page size changes, so
+  the property is not set during an allocation. The grid's margin is CSS padding on the
+  grid view (its margin less the 6 px each tile has around it), 6 px under a 500 px
+  wide content and 12 px otherwise, so the gaps are 12 px everywhere. GTK keeps
+  `max-columns × 32` tile widgets alive however many fit on screen
+  (`GTK_GRID_VIEW_MAX_VISIBLE_ROWS` is 30, plus a row above and below; `gtkgridview.c`,
+  GTK 4.24.1). With the default of 7 a wide window gets 7 stretched columns; a generous
+  value wastes widgets: at 64, 2,050 widgets instead of 418.
+- **Tiles** (`grid/tile.rs`). A `SignalListItemFactory` of `TileWidget`s, a widget of
+  the app's own that asks height-for-width and is as high as the column is wide, so
+  every tile is square. Setup builds the tile once: an overlay in a well (CSS
+  `hoard-tile-well`, 9 px corners) holding a `GtkPicture` that fits the thumbnail whole,
+  the kind's icon, and the badge. Bind follows the `TileObject`, shows a cached texture
+  if there is one, otherwise the empty well, and asks for the thumbnail as on screen
+  when the tile is mapped (mapping later raises it); unbind drops the texture from the
+  tile and withdraws the request. The tooltip is the title. The app's CSS is
+  `resources/style.css`, which `AdwApplication` loads from the GResource by itself.
+- **Thumbnails** (`grid/thumbnails.rs`). A loader the window owns and its grids share,
+  made when the core is: the app's own reqwest client bound to the library's socket, and
+  a `hoard_core::runtime::Core` of its own that it sends on. Its queue serves the newest
+  request first, those of mapped tiles before the rest, at most 6 at a time; two tiles
+  wanting the same URL share one request, and a request whose tile was unbound before
+  it ran is dropped. The answer waits on the main loop (it only waits: the work runs on
+  the loader's runtime), is decoded on GIO's blocking pool, and goes to the tiles still
+  waiting for it. A 404 (no thumbnail, or none yet) shows the kind's icon; any other
+  failure `image-missing-symbolic`. Both are remembered until the tiles' version rises,
+  which is when the server's `items_changed`, sent once thumbnails are made, has been
+  read, and are asked for again after that. Served in no particular order, the spike's
+  visible tiles filled in 0.5–1.9 s while all bound tiles took 1.9 s; that is why the
+  mapped ones go first.
 - **Decoding.** A thumbnail's bytes (AVIF) become a texture through
   `gdk::Texture::from_bytes` on a worker thread: in GNOME 51, gdk-pixbuf 2.44 has no
   loader modules and hands AVIF to glycin's sandboxed `glycin-heif` loader. Measured in
@@ -321,10 +346,37 @@ when scrolling fast, and HiDPI was not measured
   glycin starts its loader with `flatpak-spawn --sandbox` (owner's choice, 2026-12-10,
   with `gnome-grid`, over the glycin crate and an in-process dav1d).
 - **Texture size.** 256 px textures for grid tiles; 512 px only where tiles are drawn
-  larger than 256 device pixels (extra large tiles, or HiDPI). Decoded textures are kept only
-  near the view, with the cache bounded by bytes rather than count.
+  larger than 256 device pixels (extra large tiles, or HiDPI), chosen at bind from the
+  tile's side as laid out and the widget's scale.
+- **Cache.** Decoded textures are kept by URL in a cache bounded by bytes of decoded
+  pixels (width × height × 4), 192 MiB: about 770 textures of 256 px, the least recently
+  used evicted first. The spike reached 150 MB of pixels with 600 cached 256 px textures.
+- **Reload and changes.** `win.reload` (F5, Ctrl+R) calls `GridModel::reload`, as Try
+  Again does. A state with `may_have_changed` reloads at once when the grid is at its
+  top; scrolled down it does nothing yet (the New Items pill is `gnome-places`'s).
+- **States.** The page is a `GtkStack` of the grid and its state pages
+  ([gnome-screens.md](gnome-screens.md#states)); `view::page_for` maps the core's
+  `GridStatus` to one. While the status is `Loading` a one-second timer runs, and the
+  spinner shows once it fires. The library's banner (restarting, stopped) is an
+  `AdwBanner` under the content header, shown with a grid on screen (`window.rs`,
+  `library_view`); a fresh start that fails shows its page whether or not a grid is.
+- **Last shown.** When the window closes or the app quits, where the window's size is
+  written, the app has the shell keep the place and the first tile shown
+  (`keep_last_shown`, called on the main thread: a small write, as the settings file
+  is). When the core is made, `last_shown` chooses the sidebar's place (a collection by
+  its id once the collections are read, Tags for the tags' top level, All for anything
+  else), and an All or Inbox grid scrolls to the position once its count is known and
+  it is laid out.
+- **Frame meter** (`grid/frames.rs`). With `HOARD_FRAME_STATS` set, the window's
+  `GdkFrameClock` times each frame on the main thread from `before-paint` to
+  `after-paint`. Once a second while frames are drawn the app prints a line to standard
+  error: the frame count, the cost at the median and p95, the frames over 16.7 ms, the
+  longest interval between frames and the tile widgets alive. A gap of over a second
+  between frames starts a new period and is not counted as an interval. Without the
+  variable nothing is measured. Issue #18's run uses it
+  ([below](#grid-measured-on-the-owners-desktop)).
 
-Tooltips on tiles added no frames over budget.
+In the spike, tooltips on tiles added no frames over budget.
 
 What a person sees when the result changes while a grid is shown is in
 [interaction.md](interaction.md#a-library-that-changes); how positions stay put is

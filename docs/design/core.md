@@ -46,7 +46,11 @@ platform, and leaves rendering and navigation to each toolkit.
   [--tag <name or id>]... [--collection <id>]... [--time-zone <name>]` prints it; the
   request's optional `time_zone` is the client's IANA zone, in which the server reads a
   photo's zoneless date. `hoard-dev add <file>... [--tag ...] [--collection <id>]...
-  [--time-zone <name>]` uploads each file and commits it as an item of its own;
+  [--time-zone <name>]` uploads each file and commits it as an item of its own, and
+  `hoard-dev fill <n>` does the same with `n` generated pictures, each different (a
+  512 × 384 BMP written by hand, its colours and the number drawn on it from its index),
+  printing `i/n` to stderr every 100, to fill a library for measuring a grid (issue
+  #18);
   `upload <file> [--resume <id>]`, `upload-options`, `upload-state <id>` and
   `upload-cancel <id>` are the tus calls and the uploader.
   `empty_trash` (`POST /api/trash/empty`) answers the `purge` job's ID, and `hoard-dev
@@ -57,7 +61,7 @@ platform, and leaves rendering and navigation to each toolkit.
   ([What stays out](#what-stays-out)). `hoard-dev file <item> <blob> [--thumbnail 256|512]
   [--range <a-b | a- | -n>] --output <path>` sends one itself, to look at what a server
   serves, and streams the body into the file, within a 30-second head limit and a
-  45-second idle limit. `hoard-dev add` stops at the first failure.
+  45-second idle limit. `hoard-dev add` and `fill` stop at the first failure.
   The calls of the organising endpoints (tags, collections, fields, an item's tags and
   fields, search) follow the same pattern: a tag's items and a collection's items are
   `tag_items` and `collection_items`, not places of `grid`, since a collection's items

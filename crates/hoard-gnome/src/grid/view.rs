@@ -105,8 +105,6 @@ pub struct GridPage {
     /// A tile's side as laid out.
     side: Rc<Cell<i32>>,
     columns: Cell<u32>,
-    /// The grid's padding inside the scrolled window: its margin less a tile's own.
-    padding: Cell<i32>,
     status: RefCell<GridStatus>,
     version: Cell<u64>,
     can_add: Cell<bool>,
@@ -115,6 +113,8 @@ pub struct GridPage {
     /// The position to scroll to once the count is known.
     scroll_to: Cell<Option<u64>>,
     layout_queued: Cell<bool>,
+    /// Whether the columns have been worked out from a real width.
+    laid_out: Cell<bool>,
 }
 
 impl GridPage {
@@ -201,7 +201,6 @@ impl GridPage {
             size: Cell::new(size),
             side,
             columns: Cell::new(1),
-            padding: Cell::new(layout::margin(0) - GAP / 2),
             status: RefCell::new(GridStatus::Loading),
             version: Cell::new(0),
             can_add: Cell::new(can_add),
@@ -209,6 +208,7 @@ impl GridPage {
             counting: RefCell::new(None),
             scroll_to: Cell::new(position),
             layout_queued: Cell::new(false),
+            laid_out: Cell::new(false),
         });
 
         let weak = Rc::downgrade(&page);
@@ -250,7 +250,7 @@ impl GridPage {
             let page = weak.clone();
             move |_| {
                 if let Some(page) = page.upgrade() {
-                    page.try_scroll();
+                    page.queue_scroll();
                     page.show_shown();
                 }
             }
@@ -321,7 +321,7 @@ impl GridPage {
         if state.may_have_changed && self.scrolled.vadjustment().value() <= 0.0 {
             self.grid.reload();
         }
-        self.try_scroll();
+        self.queue_scroll();
         self.show_shown();
     }
 
@@ -362,7 +362,7 @@ impl GridPage {
     }
 
     /// The columns, margins and tile side for the present width.
-    fn lay_out(&self) {
+    fn lay_out(self: &Rc<Self>) {
         let width = self.scrolled.width();
         if width <= 0 {
             return;
@@ -370,7 +370,6 @@ impl GridPage {
         let margin = layout::margin(width);
         let inside = width - 2 * margin;
         let columns = layout::columns(inside, self.size.get());
-        self.padding.set(margin - GAP / 2);
         if margin < layout::margin(i32::MAX) {
             self.view.add_css_class("narrow");
         } else {
@@ -380,7 +379,8 @@ impl GridPage {
         if self.columns.replace(columns) != columns || self.view.max_columns() != columns {
             self.view.set_max_columns(columns);
         }
-        self.try_scroll();
+        self.laid_out.set(true);
+        self.queue_scroll();
         self.show_shown();
     }
 
@@ -398,7 +398,8 @@ impl GridPage {
             return None;
         }
         let adjustment = self.scrolled.vadjustment();
-        let top = (adjustment.value() - f64::from(self.padding.get())).max(0.0);
+        // The view's padding is outside what it scrolls.
+        let top = adjustment.value().max(0.0);
         let bottom = top + adjustment.page_size();
         let first_row = (top / row).floor() as u64;
         let last_row = (bottom / row).floor() as u64;
@@ -412,6 +413,20 @@ impl GridPage {
         if let Some((first, count)) = self.shown_range() {
             self.list.show(first, count);
         }
+    }
+
+    /// Tries to scroll to the position kept, in an idle: the adjustment changes during
+    /// the view's allocation, which would set its value back.
+    fn queue_scroll(self: &Rc<Self>) {
+        if self.scroll_to.get().is_none() {
+            return;
+        }
+        let page = Rc::downgrade(self);
+        glib::idle_add_local_once(move || {
+            if let Some(page) = page.upgrade() {
+                page.try_scroll();
+            }
+        });
     }
 
     /// Scrolls to the position kept from the last run, once the count is known and the
@@ -433,12 +448,12 @@ impl GridPage {
         let row = self.row_height();
         let adjustment = self.scrolled.vadjustment();
         let rows = count.div_ceil(columns);
-        let height = 2.0 * f64::from(self.padding.get()) + rows as f64 * row;
-        if self.scrolled.width() <= 0 || adjustment.upper() + 1.0 < height {
+        let height = rows as f64 * row;
+        // Laid out for this width, and the view's height is that of these columns.
+        if !self.laid_out.get() || (adjustment.upper() - height).abs() > row {
             return;
         }
-        let target =
-            f64::from(self.padding.get()) + (position.min(count - 1) / columns) as f64 * row;
+        let target = (position.min(count - 1) / columns) as f64 * row;
         adjustment.set_value(target.min(adjustment.upper() - adjustment.page_size()));
         self.scroll_to.set(None);
     }

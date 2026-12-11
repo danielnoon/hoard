@@ -9,7 +9,9 @@ use rusqlite::Transaction;
 use tokio::sync::{Notify, broadcast, watch};
 use tokio::task::{JoinError, JoinHandle, JoinSet};
 
-use super::{Context, Event, Failure, Happened, JobId, Kind, Kinds, Reason, now_ms, retry_delay};
+use super::{
+    Clock, Context, Event, Failure, Happened, JobId, Kind, Kinds, Reason, now_ms, retry_delay,
+};
 use crate::blobs::BlobStore;
 use crate::db::{self, Database};
 use crate::events::Events;
@@ -34,6 +36,9 @@ pub struct Runner {
     kinds: Arc<Kinds>,
     /// The highest job ID whose kind has been checked.
     checked: JobId,
+    /// Made here, so that a subscriber made before the start misses nothing.
+    events: broadcast::Sender<Event>,
+    clock: Clock,
 }
 
 /// The running jobs. [`Jobs::stop`] stops them; dropping this without stopping aborts
@@ -72,6 +77,8 @@ impl Jobs {
             hub: events,
             kinds,
             checked,
+            events: broadcast::channel(EVENTS).0,
+            clock: Clock::System,
         })
     }
 
@@ -112,9 +119,20 @@ impl Runner {
         }
     }
 
+    /// The same runner, reading the time from `clock`.
+    #[cfg(test)]
+    pub(crate) fn with_clock(self, clock: Clock) -> Runner {
+        Runner { clock, ..self }
+    }
+
+    /// What happens to jobs from the start on, the first job included.
+    pub fn subscribe(&self) -> broadcast::Receiver<Event> {
+        self.events.subscribe()
+    }
+
     /// Starts working jobs, on the current tokio runtime.
     pub fn start(self) -> Jobs {
-        let (events, _) = broadcast::channel(EVENTS);
+        let events = self.events;
         let (stop, stopping) = watch::channel(None);
         let scheduler = Scheduler {
             inserts: self.database.inserts("jobs"),
@@ -124,6 +142,7 @@ impl Runner {
             hub: self.hub,
             kinds: self.kinds,
             checked: self.checked,
+            clock: self.clock,
             events: events.clone(),
             stop: stopping,
             running: HashMap::new(),
@@ -145,6 +164,7 @@ struct Scheduler {
     hub: Events,
     kinds: Arc<Kinds>,
     checked: JobId,
+    clock: Clock,
     events: broadcast::Sender<Event>,
     stop: watch::Receiver<Option<Instant>>,
     inserts: Arc<Notify>,
@@ -175,7 +195,7 @@ impl Scheduler {
                 Ok(next_due) => next_due,
                 Err(error) => {
                     tracing::error!("the jobs could not be read: {error}");
-                    Some(now_ms() + AFTER_A_DATABASE_ERROR.as_millis() as i64)
+                    Some(self.clock.now() + AFTER_A_DATABASE_ERROR.as_millis() as i64)
                 }
             };
             let woken = tokio::select! {
@@ -186,7 +206,7 @@ impl Scheduler {
                 },
                 Some(finished) = self.tasks.join_next() => Woken::Finished(finished),
                 () = self.inserts.notified() => Woken::Other,
-                () = sleep_until(next_due) => Woken::Other,
+                () = until(&self.clock, next_due) => Woken::Other,
             };
             match woken {
                 Woken::Finished(finished) => self.finished(finished),
@@ -213,9 +233,10 @@ impl Scheduler {
         let free = self.free();
         let names = self.kinds.names_json();
         let checked = self.checked;
+        let now = self.clock.now();
         let claim = self
             .database
-            .write(move |tx| claim(tx, &free, &names, checked, now_ms()))
+            .write(move |tx| claim(tx, &free, &names, checked, now))
             .await?;
         self.checked = claim.checked;
         // Jobs claimed as the stop came are not started; draining queues them again.
@@ -252,6 +273,7 @@ impl Scheduler {
             },
         });
         let database = self.database.clone();
+        let clock = self.clock.clone();
         let events = self.events.clone();
         let hub = self.hub.clone();
         let stop = self.stop.clone();
@@ -285,6 +307,7 @@ impl Scheduler {
             let stopping = stop.borrow().is_some();
             finish(
                 &database,
+                &clock,
                 &events,
                 &hub,
                 Attempt {
@@ -336,9 +359,10 @@ impl Scheduler {
             }
         }
         // Only a job whose end could not be written down is still marked running.
+        let now = self.clock.now();
         let requeued = self
             .database
-            .write(|tx| requeue_interrupted(tx, now_ms()))
+            .write(move |tx| requeue_interrupted(tx, now))
             .await?;
         for (id, kind) in requeued {
             if let Some(kind) = self.kinds.get(&kind) {
@@ -367,6 +391,7 @@ struct Attempt {
 /// that write fails, the job has not ended and is written down as to be retried.
 async fn finish(
     database: &Database,
+    clock: &Clock,
     events: &broadcast::Sender<Event>,
     hub: &Events,
     attempt: Attempt,
@@ -379,7 +404,7 @@ async fn finish(
         attempt,
         payload,
     } = attempt;
-    let now = now_ms();
+    let now = clock.now();
     let retry_at = || {
         now.saturating_add(
             i64::try_from(retry_delay(kind.first_retry, attempt).as_millis()).unwrap_or(i64::MAX),
@@ -495,12 +520,10 @@ fn panic_message(error: JoinError) -> String {
     }
 }
 
-async fn sleep_until(at: Option<i64>) {
+/// Waits until `clock` reaches `at`, or for ever if there is none.
+async fn until(clock: &Clock, at: Option<i64>) {
     match at {
-        Some(at) => {
-            let wait = u64::try_from(at.saturating_sub(now_ms())).unwrap_or(0);
-            tokio::time::sleep(Duration::from_millis(wait)).await;
-        }
+        Some(at) => clock.until(at).await,
         None => std::future::pending().await,
     }
 }

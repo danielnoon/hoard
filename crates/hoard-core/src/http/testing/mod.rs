@@ -11,10 +11,12 @@ use tokio::runtime::Runtime;
 use super::HttpClient;
 
 mod cases;
+mod gate;
 mod memory;
 mod script;
 mod server;
 
+pub use gate::{At, GatedClient, RequestGate};
 pub use memory::MemoryHttpClient;
 pub use script::{RecordedRequest, Route, Step};
 pub use server::ScriptedServer;

@@ -162,8 +162,6 @@ struct Data {
     last_left: Option<u64>,
     /// Calls of `add` whose rows are not appended yet.
     pending_adds: u32,
-    /// Waits before each add's rows are appended, for tests.
-    walk_delay: Duration,
     /// Batches ended, not yet told.
     pending: Vec<BatchSummary>,
     settings: UploadSettings,
@@ -425,14 +423,6 @@ impl Inner {
             }
         });
         self.work.notify_one();
-    }
-
-    /// The wait a test asks for before rows are appended.
-    async fn delay(&self) {
-        let wait = self.data.lock().expect("upload lock").walk_delay;
-        if !wait.is_zero() {
-            tokio::time::sleep(wait).await;
-        }
     }
 
     /// Once a second, announces `seconds_left` when it changed with no other change,
@@ -784,7 +774,6 @@ async fn adding(inner: Arc<Inner>, mut requests: mpsc::UnboundedReceiver<Request
                 let found = tokio::task::spawn_blocking(move || walk::walk(&paths))
                     .await
                     .unwrap_or_default();
-                inner.delay().await;
                 let rows = found
                     .into_iter()
                     .map(|found| NewRow {
@@ -802,7 +791,6 @@ async fn adding(inner: Arc<Inner>, mut requests: mpsc::UnboundedReceiver<Request
                 png,
                 options,
             } => {
-                inner.delay().await;
                 let row = NewRow {
                     name,
                     size: png.len() as u64,
@@ -839,7 +827,6 @@ impl UploadQueue {
             wire: 0,
             last_left: None,
             pending_adds: 0,
-            walk_delay: Duration::ZERO,
             pending: Vec::new(),
             settings: UploadSettings::default(),
             current: None,
@@ -869,11 +856,6 @@ impl UploadQueue {
     /// from the next file.
     pub fn set_upload_settings(&self, settings: UploadSettings) {
         self.inner.data.lock().expect("upload lock").settings = settings;
-    }
-
-    /// Makes each add wait this long before its rows appear, for tests.
-    pub fn set_add_delay(&self, wait: Duration) {
-        self.inner.data.lock().expect("upload lock").walk_delay = wait;
     }
 
     /// Notes an add, which is busy until its rows are appended.
@@ -1097,7 +1079,6 @@ mod tests {
             wire: 0,
             last_left: None,
             pending_adds: 0,
-            walk_delay: Duration::ZERO,
             pending: Vec::new(),
             settings: UploadSettings::default(),
             current: None,

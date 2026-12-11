@@ -15,6 +15,8 @@ use hoard_core::grid::{
     SortValue, Tile,
 };
 use hoard_core::grid::{GridError, GridSearch};
+use hoard_core::http::HttpMethod;
+use hoard_core::http::testing::{At, GatedClient};
 use hoard_core::libraries::HoardCore;
 use hoard_core::query::{MistakeKind, QueryState, TextUnits};
 use hoard_core::secrets::MemorySecretStore;
@@ -30,6 +32,10 @@ struct Desktop {
     core: Arc<HoardCore>,
     open: Arc<std::sync::atomic::AtomicUsize>,
     urls: Arc<Mutex<Vec<String>>>,
+    /// Holds the bundled client's requests and logs them.
+    gate: Arc<GatedClient>,
+    /// The streams opened and let go, in order, with the test's markers.
+    events: Arc<Mutex<Vec<String>>>,
     secrets: Arc<MemorySecretStore>,
     dir: Scratch,
 }
@@ -60,11 +66,14 @@ async fn desktop(harness: &Harness) -> Desktop {
     let secrets = Arc::new(MemorySecretStore::new());
     let tap = Counting::new(&harness.socket);
     let (open, urls) = (tap.open.clone(), tap.urls.clone());
+    let (gate, events) = (tap.gate.clone(), tap.events.clone());
     let core = core_in(&dir, harness, &secrets, Some(tap)).await;
     Desktop {
         core,
         open,
         urls,
+        gate,
+        events,
         secrets,
         dir,
     }
@@ -189,7 +198,6 @@ async fn all_of_three_items_gives_them_newest_first_with_their_thumbnails() {
     let mut added = Vec::new();
     for _ in 0..3 {
         added.push(harness.add_item().await);
-        tokio::time::sleep(Duration::from_millis(3)).await;
     }
     let desktop = desktop(&harness).await;
     let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
@@ -443,7 +451,6 @@ async fn an_order_is_kept_for_its_place_and_only_offered_where_it_applies() {
         let id = harness.add_item().await;
         title(&owner, id, name).await;
         ids.push(id);
-        tokio::time::sleep(Duration::from_millis(3)).await;
     }
     let desktop = desktop(&harness).await;
     let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
@@ -639,7 +646,17 @@ async fn an_item_another_device_added_may_have_changed_the_grid_until_it_reloads
     assert!(!state.may_have_changed);
 }
 
-/// Waits until the event stream is open, and a moment for the server to register it.
+/// The requests the bundled client sent, each as `METHOD path`, not counting the opening
+/// of the event stream.
+fn sent(desktop: &Desktop) -> Vec<String> {
+    let mut log = desktop.gate.log();
+    log.retain(|request| request != "GET /api/events");
+    log
+}
+
+/// Waits until the event stream is open. The server subscribes the stream before it
+/// answers the head (`hoard-server/src/api/events.rs`), and `Counting` counts an open
+/// only after the head, so an open stream is a subscribed one.
 async fn wait_for_stream(desktop: &Desktop) {
     let deadline = tokio::time::Instant::now() + SOON;
     while desktop.open.load(Ordering::SeqCst) == 0 {
@@ -649,7 +666,6 @@ async fn wait_for_stream(desktop: &Desktop) {
         );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    tokio::time::sleep(Duration::from_millis(200)).await;
 }
 
 #[tokio::test]
@@ -790,9 +806,16 @@ async fn two_grids_of_a_library_share_one_event_stream_closed_with_the_last() {
     ready(&two).await;
     wait_for_stream(&desktop).await;
     assert_eq!(desktop.open.load(Ordering::SeqCst), 1);
+    // The stream's share of `one` is dropped later, on the core's runtime, so a marker
+    // would not order after it. Sentinel: an item announced on the stream after the drop,
+    // and the other grid noticing it (`may_have_changed`). It arrives over the stream, so the stream is still
+    // open, and the log holds the one open and no release. Then a marker, so that the
+    // release the last drop causes is told to come after it.
     drop(one);
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert_eq!(desktop.open.load(Ordering::SeqCst), 1);
+    harness.add_item_announced().await;
+    until(&two, "the change noticed", |s| s.may_have_changed).await;
+    assert_eq!(*desktop.events.lock().unwrap(), ["open"]);
+    desktop.events.lock().unwrap().push("marker".into());
     drop(two);
     let deadline = tokio::time::Instant::now() + SOON;
     while desktop.open.load(Ordering::SeqCst) != 0 {
@@ -802,6 +825,10 @@ async fn two_grids_of_a_library_share_one_event_stream_closed_with_the_last() {
         );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+    assert_eq!(
+        *desktop.events.lock().unwrap(),
+        ["open", "marker", "release"]
+    );
 }
 
 #[tokio::test]
@@ -809,14 +836,32 @@ async fn a_grid_dropped_with_a_read_out_starts_no_read_when_it_answers() {
     let harness = Harness::local_only(0).await;
     harness.add_item().await;
     let desktop = desktop(&harness).await;
+    // The answer to the grid's read of the fields is held.
+    let fields = desktop
+        .gate
+        .hold(HttpMethod::Get, "/api/fields", At::Answer);
     let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
-    // The fields are being read; the first page is read once they answer.
+    fields.reached(1).await;
+    // The first page is read once the fields answer.
     drop(grid);
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    let urls = desktop.urls.lock().unwrap().clone();
-    assert!(
-        !urls.iter().any(|url| url.contains("/api/places/all/items")),
-        "{urls:?}"
+    fields.open();
+    fields.passed(1).await;
+    // What is guaranteed: the drop set `stopped` before the answer was let go, and `run`
+    // checks it after the answer and before starting anything, with no await between
+    // (`grid/mod.rs`), so no request can follow the held answer. What is not: the request
+    // below is the test's own, not the grid's task, so it is not ordered after a request
+    // that task might still send; it is a look through the same client that makes a stray
+    // request likely to show, not a proof.
+    ApiClient::local(desktop.gate.clone())
+        .fields()
+        .await
+        .unwrap();
+    let log = sent(&desktop);
+    let held = log.iter().position(|r| r == "GET /api/fields").unwrap();
+    assert_eq!(
+        log[held..],
+        ["GET /api/fields", "GET /api/fields"],
+        "{log:?}"
     );
 }
 
@@ -829,9 +874,8 @@ fn search(text: &str, everywhere: bool) -> Option<GridSearch> {
     })
 }
 
-/// Adds an item titled `title`, a few milliseconds after the one before.
+/// Adds an item titled `title`; its id is later than every id made before it.
 async fn titled(harness: &Harness, title_text: &str) -> ItemId {
-    tokio::time::sleep(Duration::from_millis(3)).await;
     let id = harness.add_item().await;
     title(&harness.owner(), id, title_text).await;
     id
@@ -1404,8 +1448,7 @@ async fn a_search_over_a_place_already_read_costs_one_request_and_is_empty_at_on
     ready(&grid).await;
     grid.show(0, 4);
     loaded(&grid, 0, 1).await;
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    let before = desktop.urls.lock().unwrap().len();
+    let before = sent(&desktop).len();
     grid.set_search(search("title:none", false)).unwrap();
     let state = until(&grid, "no matches", |s| {
         matches!(
@@ -1417,8 +1460,16 @@ async fn a_search_over_a_place_already_read_costs_one_request_and_is_empty_at_on
     })
     .await;
     assert_eq!(state.item_count, Some(0));
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    let urls = desktop.urls.lock().unwrap()[before..].to_vec();
-    assert_eq!(urls.len(), 1, "{urls:?}");
+    // Not a proof, a look: the request below is the test's own, so it is not ordered after
+    // a request the grid's task might send once the state is told (`pump` spawns the
+    // reads after the change that announces it). What the search is known to send is
+    // before that state; a further read would be seen here only if it was quicker than
+    // this round trip.
+    ApiClient::local(desktop.gate.clone())
+        .fields()
+        .await
+        .unwrap();
+    let urls = sent(&desktop)[before..].to_vec();
+    assert_eq!(urls.len(), 2, "{urls:?}");
     assert!(urls[0].starts_with("GET /api/search"), "{urls:?}");
 }

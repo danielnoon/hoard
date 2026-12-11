@@ -174,6 +174,11 @@ store; it needs the library's lock and no database.
   every pin is dropped, and gives a `Removal`; a pin asked for while a removal waits
   waits behind it. Both are owned guards, held across `.await`. Who takes which:
   [below](#what-the-code-around-the-store-must-hold-to).
+  `BlobStore::waiting()` is a `watch::Receiver<Waiting>` of how many pins and removals
+  (`Waiting { pins, removals }`) have asked and not yet got the gate: each counts itself
+  before it awaits the lock and stops counting when it has the gate or is dropped. A test
+  that must see one parked waits for the count instead of a time. The count rises just
+  before the waiter queues on the lock, so a counted waiter is about to be, or is, parked.
 - **Removing.** `BlobStore::remove(id, &Removal)` deletes the file and says whether it
   was there; it cannot be called without the exclusive guard. A reader that had the
   blob open reads it to the end. The store never removes anything by itself, and it
@@ -328,6 +333,16 @@ import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
   its jobs run at once (one by default); there is no cap across kinds (owner's choice,
   2026-12-08). One scheduler task claims jobs, in one write that marks them running and
   counts the attempt, and runs each in a task of its own.
+- **The clock.** The runner reads the time (what is due, a retry's `at`, when a requeue is
+  written) once it has started and waits for the next due time through a `Clock`
+  it is given: `Clock::System`, the wall clock and tokio's timer, in `Server` and every
+  production caller, or in tests (`#[cfg(test)]`) `Clock::Manual`, which moves only when the
+  test calls `advance`, handed to a runner with `Runner::with_clock`. `jobs::enqueue`
+  dates a row with the system clock, so a manual clock starts an hour ahead of it, and
+  rows enqueued during a test are due at once. The stop deadline is not read from it: it
+  is a time limit, on `Instant`. A test of backoff reads each `Retrying { at }` against
+  the manual clock, advances to one millisecond before it, shows another job run first, and
+  advances to `at`.
 - **Finishing.** A job that succeeds is deleted. One that fails for good stays, as
   `failed` with its last error and when it failed; nothing prunes failed jobs yet
   (owner's choice, 2026-12-08). A kind may write in the transaction that ends its job,
@@ -357,7 +372,8 @@ import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
 - **Progress.** A job reports done-of-total through its context. Progress is published
   to subscribers and not stored: a job that runs again starts over (owner's choice,
   2026-12-08).
-- **Events.** `Jobs::subscribe` gives every event after it: started (with the attempt),
+- **Events.** `Jobs::subscribe` gives every event after it, and `Runner::subscribe`,
+  before the start, every event from the start on: started (with the attempt),
   progress, succeeded, retrying (when, and the error), failed (the error), and requeued
   by a stop, each with the job's ID and kind. An event for a change of state is
   published once that state is written down. A subscriber more than 1024 events behind misses some and is told so.
@@ -784,6 +800,14 @@ to a position than OFFSET, or a count kept apart, is for an issue if these numbe
 too slow in an app.
 
 ### Items
+
+**Ids.** `items::create` makes an item's ID a version-7 UUID of the millisecond it is made in,
+except that the ID's millisecond is at least one after the last ID's this process made
+(a process-wide atomic, updated by compare-and-swap), so ids made
+in one process strictly increase and sort in the order the items were made, however fast
+they are made. Under a burst an ID's time can run ahead of the item's `added_at`, which
+stays the clock's own; nothing reads one as the other. Tests rely on it in place of a wait
+between two items.
 
 `GET /api/items/{id}` (`view`) answers the item with its pages, their versions
 (`is_default` first), its attachments, its tags (`id`, `name` and `path` from the root,
@@ -1310,7 +1334,8 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   appends it to the ring and sends it on a tokio broadcast channel of 1024, so the ring,
   the order streams see and the IDs agree; a stream subscribes and copies the ring's
   events after its last under the same lock. `Server::run` forwards the jobs' events to
-  it; job events the forwarder falls behind on are dropped and logged.
+  it, subscribed before the jobs start so that it misses none of the first; job events
+  the forwarder falls behind on are dropped and logged.
 
 ### Uploads
 
@@ -1640,6 +1665,20 @@ async fn server_info_reports_the_api_version() {
 }
 ```
 
+A test that nothing came on an event stream does not wait for a quiet time. It calls
+`stream.quiet(&server)` (`quiet_apart_from_jobs` where job events are no concern), which
+publishes a sentinel, an `items_changed` for an item that does not exist, in every place
+and for every role (`TestServer::publish_sentinel`), and reads the stream up to it,
+panicking on anything else: the hub delivers in publish order and a handler publishes
+before it replies, so what the test rules out would have come first. `next()` skips
+sentinels that earlier calls left unread. Where the effect ruled out comes from a job, the
+test first waits for the job's ending event. A test that must see a commit's detached task ended
+takes the claims on its uploads (`state().uploads.claim`), which the task holds until it ends.
+Unit tests of the hub and the purge do the same with a sentinel of their own; the database's
+wake tests read the wake at once, since a write wakes before it returns. A test that must know
+the server has accepted a connection it made on the socket waits on `Server::accepted()`, a
+`watch` of the count (for tests).
+
 A test of uploads (`tests/uploads.rs`) builds its requests with hyper's client, whose
 body can be sent in pieces and cut off; `backdate_upload(id, expires_at)` moves an
 upload's expiry, `sweep()` runs the sweep and `upload_file(id)` is where its bytes are.
@@ -1659,7 +1698,9 @@ that token or none; `port()` is the port the listener binds. `device(&paired)` o
 a network peer, which needs no listener open and lets a test say what the listener
 vouched for. `TestServer::sharing` fixes the listener's reported address to
 `http://127.0.0.1:<port>` (`Sharing::fix_addresses`, for tests), so a test can follow a
-pairing link's `at` to the listener whatever routes the machine has; `backdate_code(id,
+pairing link's `at` to the listener whatever routes the machine has; `Sharing::fix_loopback`
+does the same for a listener opened on port 0, naming the port it got, which the core's
+test harness uses so that no two tests need the same free port; `backdate_code(id,
 expires_at)` moves a code's expiry, as `backdate_seen` does a device's last seen. A test of an operation covers its refusals: no
 token, and a role without the capability. Dropping a `TestServer` aborts its server without waiting; a test
 that needs the server's files closed calls `stop()`. Tests of the binary itself

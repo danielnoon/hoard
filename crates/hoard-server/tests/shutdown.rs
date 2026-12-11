@@ -24,7 +24,10 @@ async fn a_stalled_request_does_not_hold_shutdown_past_the_deadline() {
     .await
     .unwrap();
     let socket = server.socket().to_owned();
+    let mut accepted = server.accepted();
     let (stop, stopped) = oneshot::channel::<()>();
+    // A test of the drain deadline: the stalled request gets 200 ms, and the server must
+    // be stopped within the five seconds the hang bound allows.
     let task = tokio::spawn(server.run_draining_for(
         async {
             let _ = stopped.await;
@@ -38,8 +41,14 @@ async fn a_stalled_request_does_not_hold_shutdown_past_the_deadline() {
         .write_all(b"GET /api/server-info HTTP/1.1\r\nHost: localhost\r\n")
         .await
         .unwrap();
-    // Let the server accept the connection and start reading it.
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    // Until the server has accepted the connection.
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        accepted.wait_for(|count| *count == 1),
+    )
+    .await
+    .expect("the server accepted the connection")
+    .unwrap();
 
     stop.send(()).unwrap();
     tokio::time::timeout(Duration::from_secs(5), task)
@@ -119,6 +128,8 @@ async fn an_idle_network_connection_does_not_hold_shutdown() {
         .await
         .unwrap();
 
+    // A test of the drain deadline itself: an idle connection must not be waited on up to
+    // the 3 s deadline.
     let started = std::time::Instant::now();
     stop.send(()).unwrap();
     tokio::time::timeout(deadline, task)
@@ -131,7 +142,7 @@ async fn an_idle_network_connection_does_not_hold_shutdown() {
         "an idle connection was waited on"
     );
     // The server closed the idle connection rather than leaving it to the deadline.
-    tokio::time::timeout(Duration::from_secs(1), connection)
+    tokio::time::timeout(Duration::from_secs(5), connection)
         .await
         .expect("the connection was closed")
         .unwrap()

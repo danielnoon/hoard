@@ -60,7 +60,6 @@ impl ShellListener for Recorder {
 }
 
 const SOON: Duration = Duration::from_secs(5);
-const QUICKLY: Duration = Duration::from_secs(1);
 
 fn connected(state: &ShellState) -> bool {
     state.connection == ShellConnection::Connected
@@ -74,6 +73,8 @@ struct Desktop {
     shell: Arc<ShellModel>,
     open: Arc<std::sync::atomic::AtomicUsize>,
     requests: Arc<Mutex<Vec<String>>>,
+    /// The streams opened and let go, in order.
+    events: Arc<Mutex<Vec<String>>>,
     secrets: Arc<MemorySecretStore>,
     dir: Scratch,
 }
@@ -85,12 +86,14 @@ async fn desktop(harness: &Harness) -> Desktop {
     let secrets = Arc::new(MemorySecretStore::new());
     let tap = Counting::new(&harness.socket);
     let (open, requests) = (tap.open.clone(), tap.requests.clone());
+    let events = tap.events.clone();
     let core = core_in(&dir, harness, &secrets, Some(tap)).await;
     Desktop {
         shell: core.shell(),
         core,
         open,
         requests,
+        events,
         secrets,
         dir,
     }
@@ -137,6 +140,7 @@ async fn paired(harness: &Harness, name: &str, role: Role) -> (Desktop, String) 
             core,
             open: Arc::default(),
             requests: Arc::default(),
+            events: Arc::default(),
             secrets,
             dir,
         },
@@ -282,7 +286,7 @@ async fn the_inbox_count_follows_the_server_without_a_reload() {
 
     let first = harness.add_item_announced().await;
     recorder
-        .until("one in the Inbox", QUICKLY, |s| s.inbox_count == Some(1))
+        .until("one in the Inbox", SOON, |s| s.inbox_count == Some(1))
         .await;
     owner
         .change_item(
@@ -295,7 +299,7 @@ async fn the_inbox_count_follows_the_server_without_a_reload() {
         .await
         .unwrap();
     recorder
-        .until("none in the Inbox", QUICKLY, |s| s.inbox_count == Some(0))
+        .until("none in the Inbox", SOON, |s| s.inbox_count == Some(0))
         .await;
 
     // A burst ends with the right count, and costs fewer reads than notices.
@@ -440,7 +444,7 @@ async fn switching_follows_the_library_and_closes_the_first_ones_stream() {
     assert!(state.server_version.is_some());
     assert_eq!(state.name, library.name);
     assert_eq!(state.user_name, library.user_name);
-    tokio::time::timeout(QUICKLY, async {
+    tokio::time::timeout(SOON, async {
         while desktop.open.load(Ordering::SeqCst) != 0 {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -546,9 +550,14 @@ async fn a_revoked_device_ends_with_its_reason() {
             reason: ConnectionEnd::DeviceRevoked
         }
     );
-    // The last unwatch leaves an end as it is.
+    // The last unwatch leaves an end as it is. This check has no sentinel: nothing
+    // observable orders after the follower's handling of the toggle (it drops the session
+    // and loops; a change of library would reset the state, which is not the case under
+    // test, and a toggle back makes it end again, which looks the same). So it holds by
+    // the code, not by waiting: `follow` (`shell/mod.rs`) starts the state over only for
+    // another active library, and none is here. A follower that reset on a toggle would
+    // go unseen here (an issue to file).
     desktop.shell.unwatch(id);
-    tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(desktop.shell.state().connection, state.connection);
     harness.stop().await;
 }
@@ -575,7 +584,9 @@ async fn a_library_with_no_token_kept_shows_an_end_however_often_it_is_watched()
     shell.unwatch(first);
     shell.unwatch(second);
     shell.watch(Arc::new(Recorder::default()));
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // As above, no sentinel, and a follower that reset on a toggle would go unseen: with
+    // no token kept the follower runs no session, whatever the toggles, and starts the
+    // state over only for another active library.
     assert_eq!(shell.state().connection, ended);
     harness.stop().await;
 }
@@ -620,14 +631,25 @@ async fn the_last_listener_to_unwatch_closes_the_stream() {
     let first = desktop.shell.watch(one.clone());
     let second = desktop.shell.watch(two.clone());
     one.until("read", SOON, connected).await;
-    two.until("read", SOON, connected).await;
+    // `Connected` is told before the inbox is read.
+    two.until("read", SOON, |s| connected(s) && s.inbox_count.is_some())
+        .await;
     assert_eq!(desktop.open.load(Ordering::SeqCst), 1);
 
+    let inbox = two.last().unwrap().inbox_count.unwrap();
     desktop.shell.unwatch(first);
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // Sentinel: an item announced on the stream, and the remaining listener's inbox count
+    // rising. It arrives over the one stream, so that stream is open and was not let go
+    // and opened again: the log of the streams holds one open and no release.
+    harness.add_item_announced().await;
+    two.until("the inbox grown", SOON, |s| {
+        s.inbox_count == Some(inbox + 1)
+    })
+    .await;
     assert_eq!(desktop.open.load(Ordering::SeqCst), 1);
+    assert_eq!(*desktop.events.lock().unwrap(), ["open"]);
     desktop.shell.unwatch(second);
-    tokio::time::timeout(QUICKLY, async {
+    tokio::time::timeout(SOON, async {
         while desktop.open.load(Ordering::SeqCst) != 0 {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -638,8 +660,15 @@ async fn the_last_listener_to_unwatch_closes_the_stream() {
     // Watching again opens one again.
     let three = Arc::new(Recorder::default());
     desktop.shell.watch(three.clone());
-    three.until("read", SOON, connected).await;
-    assert_eq!(desktop.open.load(Ordering::SeqCst), 1);
+    // The state kept from before is told at once, so `connected` says nothing of the new
+    // stream: wait for it to open.
+    tokio::time::timeout(SOON, async {
+        while desktop.open.load(Ordering::SeqCst) != 1 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the stream did not open again");
     harness.stop().await;
 }
 

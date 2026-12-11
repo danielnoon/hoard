@@ -23,6 +23,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -112,12 +113,19 @@ private fun AccountContent(
  * The account list: a sheet from the bottom under 600 dp, from 600 dp a card under the
  * avatar, to be placed in a box with the avatar. Closed by back and a tap outside; a
  * library's tap closes it and, unless it is the one shown, switches.
+ *
+ * A row's action calls [onLeave] at once and its caller keeps the list drawn with [leaving]:
+ * the sheet then slides away over what the action opened, and [onGone] says when it has.
+ * The card has no animation of its own and goes at once.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountList(
     wide: Boolean,
     state: FrameState,
+    leaving: Boolean,
+    onLeave: () -> Unit,
+    onGone: () -> Unit,
     onSwitch: (String) -> Unit,
     onPairAnother: () -> Unit,
     onSettings: () -> Unit,
@@ -129,10 +137,11 @@ fun AccountList(
     // The room under the avatar, which the card's height is held to: known once placed.
     var available by remember { mutableIntStateOf(Int.MAX_VALUE) }
     val choose = { id: String ->
-        onClose()
+        onLeave()
         if (id != state.shell.library) onSwitch(id)
     }
     if (wide) {
+        LaunchedEffect(leaving) { if (leaving) onGone() }
         Popup(
             popupPositionProvider = remember(gapPx, bottomInsetPx) { BelowEnd(gapPx, bottomInsetPx) { available = it } },
             onDismissRequest = onClose,
@@ -153,6 +162,12 @@ fun AccountList(
         // new constructor is for the sheet's new form, which this one is not.
         @Suppress("DEPRECATION")
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        LaunchedEffect(leaving) {
+            if (leaving) {
+                sheetState.hide()
+                onGone()
+            }
+        }
         ModalBottomSheet(onDismissRequest = onClose, sheetState = sheetState) {
             Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
                 AccountContent(state, choose, onPairAnother, onSettings, onAbout)

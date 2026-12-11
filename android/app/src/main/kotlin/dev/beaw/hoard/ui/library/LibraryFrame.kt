@@ -98,6 +98,13 @@ fun LibraryFrame(
     // The place is All again when another library is shown.
     var tab by rememberSaveable(state.shell.library) { mutableStateOf(PlaceTab.All) }
     var listOpen by rememberSaveable { mutableStateOf(false) }
+    // A row's action closes the list at once as far as the saved state goes, and the sheet
+    // slides away over what the action opens: it stays drawn while leaving, until hidden.
+    var listLeaving by remember { mutableStateOf(false) }
+    val leaveList = {
+        listOpen = false
+        listLeaving = true
+    }
     var confirming by rememberSaveable { mutableStateOf(false) }
     val many = stringResource(R.string.inbox_badge_many)
     val badge = inboxBadge(state.shell.inboxCount, many)
@@ -132,19 +139,25 @@ fun LibraryFrame(
                     state = state,
                     wide = wide,
                     listOpen = listOpen,
-                    onOpenList = { listOpen = true },
+                    listLeaving = listLeaving,
+                    onOpenList = {
+                        listLeaving = false
+                        listOpen = true
+                    },
                     onCloseList = { listOpen = false },
+                    onLeaveList = leaveList,
+                    onListGone = { listLeaving = false },
                     onSwitch = model::switch,
                     onPairAnother = {
-                        listOpen = false
+                        leaveList()
                         onPairAnother()
                     },
                     onSettings = {
-                        listOpen = false
+                        leaveList()
                         onSettings()
                     },
                     onAbout = {
-                        listOpen = false
+                        leaveList()
                         onAbout()
                     },
                 )
@@ -238,8 +251,11 @@ private fun FrameSearchBar(
     state: FrameState,
     wide: Boolean,
     listOpen: Boolean,
+    listLeaving: Boolean,
     onOpenList: () -> Unit,
     onCloseList: () -> Unit,
+    onLeaveList: () -> Unit,
+    onListGone: () -> Unit,
     onSwitch: (String) -> Unit,
     onPairAnother: () -> Unit,
     onSettings: () -> Unit,
@@ -265,10 +281,13 @@ private fun FrameSearchBar(
                     trailingIcon = {
                         Box(Modifier.size(48.dp)) {
                             AvatarButton(state.shell.userName, onOpenList)
-                            if (listOpen) {
+                            if (listOpen || listLeaving) {
                                 AccountList(
                                     wide = wide,
                                     state = state,
+                                    leaving = listLeaving && !listOpen,
+                                    onLeave = onLeaveList,
+                                    onGone = onListGone,
                                     onSwitch = onSwitch,
                                     onPairAnother = onPairAnother,
                                     onSettings = onSettings,

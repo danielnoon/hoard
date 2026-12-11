@@ -91,10 +91,27 @@ device: a phone on its side is a window 600 dp or wider like any other.
 Back is Android's: the gesture, or the arrow at the start of a top bar. Predictive back
 is on, so a back gesture shows what it returns to before it is let go.
 
-Moving between pages is Material's shared axis on X (owner, 2026-12-11): both pages move
-30 dp sideways in 300 ms, the old one fading out in the first 90 ms and the new one in
-over the rest. A page opened comes in from the end; back, and the back gesture as it is
-dragged, run it the other way. It mirrors in right-to-left languages.
+Moving between pages is Android's own transition between activities, as AOSP draws it
+(owner, 2026-12-11; the values are AOSP's):
+
+- **A page opened** comes in from the end on top, 96 dp away, fading in over its first
+  83 ms; the page under it moves 96 dp towards the start and stays opaque. Both move for
+  450 ms on Android's emphasized curve (`fast_out_extra_slow_in`).
+- **Back** without a gesture (the top bar's arrow, a key) runs it the other way: the page
+  closed stays on top, moves 96 dp towards the end and fades out quickly, and the one
+  under it comes back from the start.
+- **The back gesture** is Window Manager Shell's cross-activity animation. While the
+  finger is down, the page closing shrinks towards 90 % with the screen's corner radius
+  (about its centre for a gesture from the right edge, against the right edge for one from
+  the left), and the page returned to, starting 96 dp to the left, shrinks with it under
+  a black scrim (20 % in a light theme, 80 % in a dark one); both follow the finger up and
+  down, never closer than 8 dp to the window's edge. Let go, the page returned to grows
+  back into the window in 450 ms on the emphasized curve, while the page closed moves
+  96 dp further right and fades out in the first fifth of that, and the scrim fades.
+  Cancelled, both go back. Not drawn: the bounce after a fast fling, and the status bar's
+  colour following the page.
+
+Opened and back mirror in right-to-left languages; the gesture, like Android's, does not.
 
 | From | Back goes to |
 |---|---|
@@ -800,6 +817,8 @@ to bottom:
   its close button.
 - Settings and About are screens; back from either returns to where the list was
   opened, with the list closed.
+- A row's action starts at once, and the sheet slides away over what it opens. The card
+  goes at once.
 - M4 adds the Trash, Manage tags and Library settings above the divider for those
   whose role has them. In M2 the app only reads, so a role changes nothing but the
   word here.

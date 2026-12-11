@@ -169,7 +169,16 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   starting at `FirstPairing` when the core's state lists no library and at `Library`
   otherwise, in a `NavDisplay` with the saveable-state and ViewModel-store entry
   decorators and, for its three transitions (pushed, popped, the back gesture),
-  `sharedAxisX` (`ui/Motion.kt`; [android-screens.md](android-screens.md#back)). Back pops; with one screen left, Navigation 3 lets back through and it
+  `pageTransition` (`ui/Motion.kt`) for a page pushed or popped. The back gesture is
+  drawn by `BackMotion` (`ui/BackMotion.kt`), which follows the navigation event
+  dispatcher's `transitionState` (progress, the finger's height, the edge) and tells a
+  commit from a cancel by whether the back stack's top changed, and
+  `rememberBackGestureDecorator`, an entry decorator that moves, scales and rounds the
+  page closing and the page returned to, taking each page's part from
+  `LocalNavAnimatedContentScope`, and draws the scrim under the closing one; Navigation
+  3's own predictive-back transform only keeps both pages (`heldForBackGesture`). The
+  frames are `gestureFrame` and `settleFrame` (`ui/BackFrame.kt`, no Android types,
+  `BackFrameTest`), with AOSP's values ([android-screens.md](android-screens.md#back)). Back pops; with one screen left, Navigation 3 lets back through and it
   leaves the app. `PairAnother` is the first pairing screen over the library, drawn with
   a top bar and a close button; Close and back pop it (`closePairAnother`, only when it
   is on top), and what pairing pushes goes over it and leaves back to it, as over
@@ -186,7 +195,9 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `ModalBottomSheet` under 600 dp, opened fully expanded, and a `Popup` card under the
   avatar from 600 dp, its end at the avatar's end and its height held to the room between
   the avatar and the navigation bar, scrolling when the list is longer (`cardPlace`); whether
-  it is open is `rememberSaveable`, so a turn or resize shows it as the other form.
+  it is open is `rememberSaveable`, so a turn or resize shows it as the other form. A
+  row's action closes it in that saved state at once and keeps the sheet drawn while it
+  hides (`listLeaving`, not saved), so it slides away over the page the action opens.
   `ForgetDialog` is the "Forget <library>?" dialog, for the frame and Settings; the account
   list ends with a divider, Settings and About Hoard.
   The logic has no Android types (`Frame.kt`, `FrameTest`). `framePage(connection,

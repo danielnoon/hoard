@@ -7,6 +7,7 @@ import android.provider.Settings as AndroidSettings
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
@@ -50,6 +51,7 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import dev.beaw.hoard.HoardApplication
 import dev.beaw.hoard.R
 import dev.beaw.hoard.net.holdsLocalNetwork
@@ -119,13 +121,25 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
         }
     }
 
-    val axisPx = with(LocalDensity.current) { SHARED_AXIS_OFFSET.roundToPx() }
+    val density = LocalDensity.current
+    val pagePx = with(density) { PAGE_OFFSET.roundToPx() }
+    val backMotion = remember { BackMotion() }
+    val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher
+    LaunchedEffect(dispatcher) {
+        dispatcher?.let { d -> backMotion.follow(d.transitionState) { backStack.lastOrNull() } }
+    }
+    val backGesture = rememberBackGestureDecorator<NavKey>(
+        backMotion,
+        offsetPx = with(density) { PAGE_OFFSET.toPx() },
+        marginPx = with(density) { BACK_MARGIN.toPx() },
+        dark = isSystemInDarkTheme(),
+    )
     Box(Modifier.fillMaxSize()) {
         NavDisplay(
             backStack = backStack,
-            transitionSpec = { sharedAxisX(forward = true, axisPx) },
-            popTransitionSpec = { sharedAxisX(forward = false, axisPx) },
-            predictivePopTransitionSpec = { _ -> sharedAxisX(forward = false, axisPx) },
+            transitionSpec = { pageTransition(forward = true, pagePx) },
+            popTransitionSpec = { pageTransition(forward = false, pagePx) },
+            predictivePopTransitionSpec = { _ -> heldForBackGesture() },
             onBack = {
                 when (val last = backStack.lastOrNull()) {
                     is PairingProblem -> backStack.leavePairing(last.origin)
@@ -136,6 +150,7 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
             entryDecorators = listOf(
                 rememberSaveableStateHolderNavEntryDecorator(),
                 rememberViewModelStoreNavEntryDecorator(),
+                backGesture,
             ),
             entryProvider = entryProvider {
                 entry<FirstPairing> {

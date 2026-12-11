@@ -4,6 +4,7 @@ import androidx.navigation3.runtime.NavKey
 import dev.beaw.hoard.ui.ConfirmPairing
 import dev.beaw.hoard.ui.FirstPairing
 import dev.beaw.hoard.ui.Library
+import dev.beaw.hoard.ui.PairAnother
 import dev.beaw.hoard.ui.PairWithLink
 import dev.beaw.hoard.ui.PairingProblem
 import dev.beaw.hoard.ui.Scanner
@@ -121,5 +122,44 @@ class PairingStackTest {
         val stack = mutableListOf<NavKey>(FirstPairing, Scanner, PairWithLink)
         stack.openScanner()
         assertEquals(listOf(FirstPairing, Scanner), stack)
+    }
+
+    @Test
+    fun pair_another_opens_once_over_the_library_and_close_pops_it() {
+        val stack = mutableListOf<NavKey>(Library)
+        stack.openPairAnother()
+        stack.openPairAnother()
+        assertEquals(listOf(Library, PairAnother), stack)
+        stack.closePairAnother()
+        assertEquals(listOf<NavKey>(Library), stack)
+        // Close with something over it, or twice in a fade, pops nothing else.
+        stack.closePairAnother()
+        assertEquals(listOf<NavKey>(Library), stack)
+        stack.openPairAnother()
+        stack.openScanner()
+        stack.closePairAnother()
+        assertEquals(listOf(Library, PairAnother, Scanner), stack)
+    }
+
+    @Test
+    fun leaving_a_page_whose_pairing_started_from_pair_another_returns_to_it() {
+        for (origin in listOf(PairingOrigin.Scanner, PairingOrigin.External)) {
+            val stack = mutableListOf<NavKey>(Library, PairAnother)
+            stack.showLook("a", Looked.Failed(Problem.Used), origin, replace = false)
+            stack.leavePairing(origin)
+            assertEquals(listOf(Library, PairAnother), stack)
+        }
+        val link = mutableListOf<NavKey>(Library, PairAnother, PairWithLink)
+        link.showLook("a", Looked.Code(code("lib")), PairingOrigin.Link, replace = false)
+        link.leavePairing(PairingOrigin.Link)
+        assertEquals(listOf(Library, PairAnother, PairWithLink), link)
+    }
+
+    @Test
+    fun pairing_from_pair_another_replaces_the_stack_with_the_library() {
+        val c = confirm("p", PairingOrigin.Scanner)
+        val stack = mutableListOf<NavKey>(Library, PairAnother, Scanner, c)
+        stack.afterPairing(Paired.Done, "p", c.look, PairingOrigin.Scanner, "Phone")
+        assertEquals(listOf<NavKey>(Library), stack)
     }
 }

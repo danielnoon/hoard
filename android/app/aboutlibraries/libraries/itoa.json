@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:itoa",
+  "artifactVersion": "1.0.19",
+  "name": "itoa",
+  "website": "https://github.com/dtolnay/itoa",
+  "licenses": [
+    "rust:2992803fe205f3d3"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:rustix",
+  "artifactVersion": "1.1.6",
+  "name": "rustix",
+  "website": "https://github.com/bytecodealliance/rustix",
+  "licenses": [
+    "rust:8235533e59b1ff4e"
+  ]
+}

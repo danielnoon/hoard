@@ -75,7 +75,7 @@ note = "GNOME window, under \"The Library Stopped\""
 text = "Hoard's server closed unexpectedly"
 
 [try_again]
-note = "GNOME window, the suggested button under \"The Library Could Not Start\"; Android's button on the pages for a pairing that did not work and could succeed later"
+note = "GNOME window, the suggested button under \"The Library Could Not Start\"; Android's button on the pages for a pairing that did not work and could succeed later, and on the library's Can’t reach and local-network pages"
 text = "Try again"
 label = true
 
@@ -85,7 +85,7 @@ text = "Start again"
 label = true
 
 [copy_details]
-note = "GNOME window, the button beside Try Again and Start Again that copies the versions and the server's last lines"
+note = "GNOME window, the button beside Try Again and Start Again that copies the versions and the server's last lines; Android About screen's row that copies the versions and the phone's model"
 text = "Copy details"
 label = true
 
@@ -106,17 +106,17 @@ text = "hoard-server {version}"
 # The window's frame (GNOME; docs/design/gnome-screens.md, The window).
 
 [place_all]
-note = "GNOME sidebar, the first row, and the content header's title while it is chosen: every item in the library"
+note = "GNOME sidebar, the first row, and the content header's title while it is chosen: every item in the library; Android's navigation bar and rail, the first of the four places"
 text = "All"
 label = true
 
 [place_inbox]
-note = "GNOME sidebar, the second row, and the content header's title while it is chosen: items waiting to be put away"
+note = "GNOME sidebar, the second row, and the content header's title while it is chosen: items waiting to be put away; Android's navigation bar and rail, the second of the four places"
 text = "Inbox"
 label = true
 
 [place_tags]
-note = "GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags"
+note = "GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags; Android's navigation bar and rail, the fourth of the four places"
 text = "Tags"
 label = true
 
@@ -141,7 +141,7 @@ text = "Keyboard shortcuts"
 label = true
 
 [about_hoard]
-note = "GNOME main menu item that opens the About dialog"
+note = "GNOME main menu item that opens the About dialog; Android account list's row that opens the About screen, and its top bar title"
 text = "About Hoard"
 label = true
 
@@ -334,22 +334,22 @@ args = { host = "text", port = "number" }
 text = "Nothing answered at {host}, port {port}. Check that the library is running and shared, and that this device is on its network."
 
 [local_network_title]
-note = "Android pairing page's title: Android has not allowed the app to reach the local network"
+note = "Android pairing page's and library frame's title: Android has not allowed the app to reach the local network"
 text = "Hoard can’t reach your network"
 label = true
 
 [local_network_body]
-note = "Android pairing page's body: the library's name, or its address as the person reads it when the name is not known yet"
+note = "Android pairing page's and library frame's body: the library's name, or its address as the person reads it when the name is not known yet"
 args = { library = "text" }
 text = "{library} is on the local network, and Android lets Hoard reach it only with your permission"
 
 [allow]
-note = "Android local-network page's filled button: shows Android's permission prompt again"
+note = "Android local-network page's filled button, in the pairing screens and in the library's frame: shows Android's permission prompt again"
 text = "Allow"
 label = true
 
 [open_settings]
-note = "Android local-network page's filled button once Android no longer shows the prompt: opens the app's page in settings"
+note = "Android local-network page's filled button once Android no longer shows the prompt, in the pairing screens and in the library's frame: opens the app's page in settings"
 text = "Open settings"
 label = true
 
@@ -390,7 +390,7 @@ text = "Couldn’t pair"
 label = true
 
 [couldnt_pair_body]
-note = "Android pairing page's body: the one sentence for every such failure until the core gives typed reasons (issue #159)"
+note = "Android pairing page's body, and the body of the library frame's Couldn’t open page: the one sentence for every such failure until the core gives typed reasons (issue #159)"
 text = "The library answered in a way Hoard didn’t understand"
 
 [scanner_hint]
@@ -398,7 +398,7 @@ note = "Android scanner, under the frame drawn over the camera's picture"
 text = "Point the camera at the pairing code"
 
 [close]
-note = "Android scanner, the accessibility description of the close button at the start of the top bar"
+note = "Android scanner's and the first pairing screen's (opened from the account list) accessibility description of the close button at the start of the top bar"
 text = "Close"
 label = true
 
@@ -419,6 +419,220 @@ text = "Allow the camera to scan a code, or pair with a link"
 [allow_camera]
 note = "Android scanner's page when the camera is refused, the filled button that asks for the camera again"
 text = "Allow camera"
+label = true
+
+# The library's frame (Android; docs/design/android-screens.md, The top level, A grid's
+# states, The account list).
+
+[place_collections]
+note = "Android navigation bar and rail, the third of the four places"
+text = "Collections"
+label = true
+
+[search]
+note = "Android search bar, the placeholder in the field"
+text = "Search"
+
+[account_and_libraries]
+note = "Android search bar, the accessibility description and tooltip of the avatar that opens the account list"
+text = "Account and libraries"
+label = true
+
+[inbox_badge_many]
+note = "Android navigation bar and rail, the Inbox's badge when it holds more than 999 items"
+text = "999+"
+
+[libraries_heading]
+note = "Android account list, the heading above the paired libraries"
+text = "Libraries"
+label = true
+
+[pair_with_another_library]
+note = "Android account list, the row that opens the first pairing screen"
+text = "Pair with another library"
+label = true
+
+[role_admin_on]
+note = "Android account list, under the user's name: the role and this device's name in the library"
+args = { device = "text" }
+text = "Admin, on {device}"
+
+[role_editor_on]
+note = "Android account list, under the user's name: the role and this device's name in the library"
+args = { device = "text" }
+text = "Editor, on {device}"
+
+[role_viewer_on]
+note = "Android account list, under the user's name: the role and this device's name in the library"
+args = { device = "text" }
+text = "Viewer, on {device}"
+
+[role_unknown_on]
+note = "Android account list, under the user's name: this device's name in the library, for a role the app does not know"
+args = { device = "text" }
+text = "On {device}"
+
+[cant_reach_title]
+note = "Android library frame's page title: the library does not answer and nothing is on screen"
+args = { library = "text" }
+text = "Can’t reach {library}"
+
+[cant_reach_body]
+note = "Android library frame's page body: nothing answered, with the address the person can check"
+args = { host = "text", port = "number" }
+text = "Nothing answered at {host}, port {port}"
+
+[cant_reach_banner]
+note = "Android library frame's banner under the search bar: the connection dropped with the library on screen and the app keeps trying"
+args = { library = "text" }
+text = "Can’t reach {library}. Trying again…"
+
+[no_longer_paired_title]
+note = "Android library frame's page title: the library refuses this device's token"
+text = "This device is no longer paired"
+
+[no_longer_paired_body]
+note = "Android library frame's page body: the library stopped accepting this device"
+args = { library = "text" }
+text = "{library} stopped accepting it. It may have been removed from the library’s devices."
+
+[pair_again]
+note = "Android library frame's No longer paired page, the filled button that opens the scanner, or Pair with a link on a device with no camera"
+text = "Pair again"
+label = true
+
+[forget_this_library]
+note = "Android library frame's No longer paired page, the text button that asks whether to forget the library"
+text = "Forget this library"
+label = true
+
+[couldnt_open_title]
+note = "Android library frame's page title: the library ended the connection with a refusal other than refusing this device's token"
+args = { library = "text" }
+text = "Couldn’t open {library}"
+
+[forget_title]
+note = "Android dialog title: asks whether to forget a library"
+args = { library = "text" }
+text = "Forget {library}?"
+
+[forget_body]
+note = "Android dialog body under Forget <library>?"
+text = "This device will no longer be paired with it. Nothing in the library is deleted. To come back you need a new code."
+
+[cancel]
+note = "Android dialog's text button that gives up what the dialog asks"
+text = "Cancel"
+label = true
+
+[forget]
+note = "Android Forget dialog's confirming button, in the error colour"
+text = "Forget"
+label = true
+
+[forget_not_told]
+note = "Android snackbar after a library was forgotten on this device but could not be told"
+args = { library = "text" }
+text = "{library} couldn’t be told. This device stays in its list until an admin removes it."
+
+[forget_failed]
+note = "Android snackbar when forgetting a library did not work"
+args = { library = "text" }
+text = "Couldn’t forget {library}"
+
+# Settings and About Hoard (Android; docs/design/android-screens.md, Settings and About Hoard).
+
+[settings]
+note = "Android account list's row that opens Settings, and Settings' top bar title"
+text = "Settings"
+label = true
+
+[you_are_admin]
+note = "Android Settings, under a library's address: who this device is in it, for an admin"
+args = { name = "text" }
+text = "You are {name}, an admin"
+
+[you_are_editor]
+note = "Android Settings, under a library's address: who this device is in it, for an editor"
+args = { name = "text" }
+text = "You are {name}, an editor"
+
+[you_are_viewer]
+note = "Android Settings, under a library's address: who this device is in it, for a viewer"
+args = { name = "text" }
+text = "You are {name}, a viewer"
+
+[you_are]
+note = "Android Settings, under a library's address: who this device is in it, for a role the app does not know"
+args = { name = "text" }
+text = "You are {name}"
+
+[this_devices_name]
+note = "Android Settings, the row that shows this device's name in a library and opens the dialog that changes it; the dialog's title"
+text = "This device’s name"
+label = true
+
+[name_field]
+note = "Android This device's name dialog, the label of the field holding the name"
+text = "Name"
+label = true
+
+[name_supporting]
+note = "Android This device's name dialog, under the field"
+args = { library = "text" }
+text = "What {library} calls this device"
+
+[save]
+note = "Android This device's name dialog's confirming button"
+text = "Save"
+label = true
+
+[rename_no_answer]
+note = "Android This device's name dialog, under the field: the library did not answer"
+args = { library = "text" }
+text = "{library} did not answer"
+
+[rename_refused]
+note = "Android This device's name dialog, under the field: the library refused the name"
+args = { library = "text" }
+text = "{library} can’t use that name. Try another."
+
+[version]
+note = "Android About Hoard, under the app's name: the app's version"
+args = { version = "text" }
+text = "Version {version}"
+
+[hoard_server_version]
+note = "Android About Hoard, under the library's name: the version of the server it runs"
+args = { version = "text" }
+text = "Hoard server {version}"
+
+[website]
+note = "Android About Hoard's row that opens the project's page in the browser"
+text = "Website"
+label = true
+
+[report_a_problem]
+note = "Android About Hoard's row that opens the project's issue tracker in the browser"
+text = "Report a problem"
+label = true
+
+[copied]
+note = "Android snackbar after About Hoard's Copy details, on the versions of Android that do not say so themselves"
+text = "Copied"
+
+[licence]
+note = "Android About Hoard's row that opens the licence's texts, and that screen's top bar title"
+text = "Licence"
+label = true
+
+[licence_value]
+note = "Android About Hoard, under Licence: the licences Hoard is under"
+text = "MIT or Apache-2.0"
+
+[open_source_licences]
+note = "Android About Hoard's row that opens the list of what the app is built with, and that screen's top bar title"
+text = "Open-source licences"
 label = true
 
 # Preferences and background running (GNOME; docs/design/gnome-screens.md, Preferences).

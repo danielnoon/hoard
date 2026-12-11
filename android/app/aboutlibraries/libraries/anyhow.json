@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:anyhow",
+  "artifactVersion": "1.0.105",
+  "name": "anyhow",
+  "website": "https://github.com/dtolnay/anyhow",
+  "licenses": [
+    "rust:2992803fe205f3d3"
+  ]
+}

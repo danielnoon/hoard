@@ -2,6 +2,10 @@ pluginManagement {
     repositories {
         google()
         mavenCentral()
+        // AboutLibraries' plugin is published to the Plugin Portal only.
+        gradlePluginPortal {
+            content { includeGroupByRegex("com\\.mikepenz.*") }
+        }
     }
 }
 

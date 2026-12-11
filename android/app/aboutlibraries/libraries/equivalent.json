@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:equivalent",
+  "artifactVersion": "1.0.3",
+  "name": "equivalent",
+  "website": "https://github.com/indexmap-rs/equivalent",
+  "licenses": [
+    "rust:67d8feba3f27c38c"
+  ]
+}

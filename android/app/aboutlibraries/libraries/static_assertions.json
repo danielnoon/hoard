@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:static_assertions",
+  "artifactVersion": "1.1.0",
+  "name": "static_assertions",
+  "website": "https://github.com/nvzqz/static-assertions-rs",
+  "licenses": [
+    "rust:33d78a4136b68bf7"
+  ]
+}

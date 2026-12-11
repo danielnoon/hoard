@@ -5,6 +5,7 @@ package dev.beaw.hoard.ui.pairing
 import androidx.navigation3.runtime.NavKey
 import dev.beaw.hoard.ui.ConfirmPairing
 import dev.beaw.hoard.ui.Library
+import dev.beaw.hoard.ui.PairAnother
 import dev.beaw.hoard.ui.PairWithLink
 import dev.beaw.hoard.ui.PairingProblem
 import dev.beaw.hoard.ui.Scanner
@@ -104,4 +105,15 @@ fun MutableList<NavKey>.openScanner() = showScanner()
 fun MutableList<NavKey>.scanAnother(hasCamera: Boolean) {
     leavePairing(PairingOrigin.External)
     if (hasCamera) showScanner() else pushed(PairWithLink)
+}
+
+/**
+ * Pair with another library, from the account list: the first pairing screen over the
+ * library. Everything pairing pushes goes over it, and [leavePairing] stops at it.
+ */
+fun MutableList<NavKey>.openPairAnother() = pushed(PairAnother)
+
+/** Close on [PairAnother], and back: pops it, only if it is on top. */
+fun MutableList<NavKey>.closePairAnother() {
+    if (lastOrNull() is PairAnother) removeAt(lastIndex)
 }

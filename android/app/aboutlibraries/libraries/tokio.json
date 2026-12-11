@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:tokio",
+  "artifactVersion": "1.54.1",
+  "name": "tokio",
+  "website": "https://github.com/tokio-rs/tokio",
+  "licenses": [
+    "rust:2005b882dd3707e6"
+  ]
+}

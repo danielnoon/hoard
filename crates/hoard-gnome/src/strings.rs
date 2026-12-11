@@ -79,7 +79,7 @@ pub fn library_stopped_description() -> &'static str {
     "Hoard's server closed unexpectedly"
 }
 
-/// GNOME window, the suggested button under "The Library Could Not Start"; Android's button on the pages for a pairing that did not work and could succeed later
+/// GNOME window, the suggested button under "The Library Could Not Start"; Android's button on the pages for a pairing that did not work and could succeed later, and on the library's Can’t reach and local-network pages
 pub fn try_again() -> &'static str {
     "Try Again"
 }
@@ -89,7 +89,7 @@ pub fn start_again() -> &'static str {
     "Start Again"
 }
 
-/// GNOME window, the button beside Try Again and Start Again that copies the versions and the server's last lines
+/// GNOME window, the button beside Try Again and Start Again that copies the versions and the server's last lines; Android About screen's row that copies the versions and the phone's model
 pub fn copy_details() -> &'static str {
     "Copy Details"
 }
@@ -109,17 +109,17 @@ pub fn details_server_version(version: &str) -> String {
     format!("hoard-server {version}")
 }
 
-/// GNOME sidebar, the first row, and the content header's title while it is chosen: every item in the library
+/// GNOME sidebar, the first row, and the content header's title while it is chosen: every item in the library; Android's navigation bar and rail, the first of the four places
 pub fn place_all() -> &'static str {
     "All"
 }
 
-/// GNOME sidebar, the second row, and the content header's title while it is chosen: items waiting to be put away
+/// GNOME sidebar, the second row, and the content header's title while it is chosen: items waiting to be put away; Android's navigation bar and rail, the second of the four places
 pub fn place_inbox() -> &'static str {
     "Inbox"
 }
 
-/// GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags
+/// GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags; Android's navigation bar and rail, the fourth of the four places
 pub fn place_tags() -> &'static str {
     "Tags"
 }
@@ -144,7 +144,7 @@ pub fn keyboard_shortcuts() -> &'static str {
     "Keyboard Shortcuts"
 }
 
-/// GNOME main menu item that opens the About dialog
+/// GNOME main menu item that opens the About dialog; Android account list's row that opens the About screen, and its top bar title
 pub fn about_hoard() -> &'static str {
     "About Hoard"
 }
@@ -354,24 +354,24 @@ pub fn no_answer_body(host: &str, port: u64) -> String {
     )
 }
 
-/// Android pairing page's title: Android has not allowed the app to reach the local network
+/// Android pairing page's and library frame's title: Android has not allowed the app to reach the local network
 pub fn local_network_title() -> &'static str {
     "Hoard Can’t Reach Your Network"
 }
 
-/// Android pairing page's body: the library's name, or its address as the person reads it when the name is not known yet
+/// Android pairing page's and library frame's body: the library's name, or its address as the person reads it when the name is not known yet
 pub fn local_network_body(library: &str) -> String {
     format!(
         "{library} is on the local network, and Android lets Hoard reach it only with your permission"
     )
 }
 
-/// Android local-network page's filled button: shows Android's permission prompt again
+/// Android local-network page's filled button, in the pairing screens and in the library's frame: shows Android's permission prompt again
 pub fn allow() -> &'static str {
     "Allow"
 }
 
-/// Android local-network page's filled button once Android no longer shows the prompt: opens the app's page in settings
+/// Android local-network page's filled button once Android no longer shows the prompt, in the pairing screens and in the library's frame: opens the app's page in settings
 pub fn open_settings() -> &'static str {
     "Open Settings"
 }
@@ -411,7 +411,7 @@ pub fn couldnt_pair_title() -> &'static str {
     "Couldn’t Pair"
 }
 
-/// Android pairing page's body: the one sentence for every such failure until the core gives typed reasons (issue #159)
+/// Android pairing page's body, and the body of the library frame's Couldn’t open page: the one sentence for every such failure until the core gives typed reasons (issue #159)
 pub fn couldnt_pair_body() -> &'static str {
     "The library answered in a way Hoard didn’t understand"
 }
@@ -421,7 +421,7 @@ pub fn scanner_hint() -> &'static str {
     "Point the camera at the pairing code"
 }
 
-/// Android scanner, the accessibility description of the close button at the start of the top bar
+/// Android scanner's and the first pairing screen's (opened from the account list) accessibility description of the close button at the start of the top bar
 pub fn close() -> &'static str {
     "Close"
 }
@@ -444,6 +444,221 @@ pub fn camera_refused_body() -> &'static str {
 /// Android scanner's page when the camera is refused, the filled button that asks for the camera again
 pub fn allow_camera() -> &'static str {
     "Allow Camera"
+}
+
+/// Android navigation bar and rail, the third of the four places
+pub fn place_collections() -> &'static str {
+    "Collections"
+}
+
+/// Android search bar, the placeholder in the field
+pub fn search() -> &'static str {
+    "Search"
+}
+
+/// Android search bar, the accessibility description and tooltip of the avatar that opens the account list
+pub fn account_and_libraries() -> &'static str {
+    "Account and Libraries"
+}
+
+/// Android navigation bar and rail, the Inbox's badge when it holds more than 999 items
+pub fn inbox_badge_many() -> &'static str {
+    "999+"
+}
+
+/// Android account list, the heading above the paired libraries
+pub fn libraries_heading() -> &'static str {
+    "Libraries"
+}
+
+/// Android account list, the row that opens the first pairing screen
+pub fn pair_with_another_library() -> &'static str {
+    "Pair With Another Library"
+}
+
+/// Android account list, under the user's name: the role and this device's name in the library
+pub fn role_admin_on(device: &str) -> String {
+    format!("Admin, on {device}")
+}
+
+/// Android account list, under the user's name: the role and this device's name in the library
+pub fn role_editor_on(device: &str) -> String {
+    format!("Editor, on {device}")
+}
+
+/// Android account list, under the user's name: the role and this device's name in the library
+pub fn role_viewer_on(device: &str) -> String {
+    format!("Viewer, on {device}")
+}
+
+/// Android account list, under the user's name: this device's name in the library, for a role the app does not know
+pub fn role_unknown_on(device: &str) -> String {
+    format!("On {device}")
+}
+
+/// Android library frame's page title: the library does not answer and nothing is on screen
+pub fn cant_reach_title(library: &str) -> String {
+    format!("Can’t reach {library}")
+}
+
+/// Android library frame's page body: nothing answered, with the address the person can check
+pub fn cant_reach_body(host: &str, port: u64) -> String {
+    format!("Nothing answered at {host}, port {port}")
+}
+
+/// Android library frame's banner under the search bar: the connection dropped with the library on screen and the app keeps trying
+pub fn cant_reach_banner(library: &str) -> String {
+    format!("Can’t reach {library}. Trying again…")
+}
+
+/// Android library frame's page title: the library refuses this device's token
+pub fn no_longer_paired_title() -> &'static str {
+    "This device is no longer paired"
+}
+
+/// Android library frame's page body: the library stopped accepting this device
+pub fn no_longer_paired_body(library: &str) -> String {
+    format!("{library} stopped accepting it. It may have been removed from the library’s devices.")
+}
+
+/// Android library frame's No longer paired page, the filled button that opens the scanner, or Pair with a link on a device with no camera
+pub fn pair_again() -> &'static str {
+    "Pair Again"
+}
+
+/// Android library frame's No longer paired page, the text button that asks whether to forget the library
+pub fn forget_this_library() -> &'static str {
+    "Forget This Library"
+}
+
+/// Android library frame's page title: the library ended the connection with a refusal other than refusing this device's token
+pub fn couldnt_open_title(library: &str) -> String {
+    format!("Couldn’t open {library}")
+}
+
+/// Android dialog title: asks whether to forget a library
+pub fn forget_title(library: &str) -> String {
+    format!("Forget {library}?")
+}
+
+/// Android dialog body under Forget <library>?
+pub fn forget_body() -> &'static str {
+    "This device will no longer be paired with it. Nothing in the library is deleted. To come back you need a new code."
+}
+
+/// Android dialog's text button that gives up what the dialog asks
+pub fn cancel() -> &'static str {
+    "Cancel"
+}
+
+/// Android Forget dialog's confirming button, in the error colour
+pub fn forget() -> &'static str {
+    "Forget"
+}
+
+/// Android snackbar after a library was forgotten on this device but could not be told
+pub fn forget_not_told(library: &str) -> String {
+    format!("{library} couldn’t be told. This device stays in its list until an admin removes it.")
+}
+
+/// Android snackbar when forgetting a library did not work
+pub fn forget_failed(library: &str) -> String {
+    format!("Couldn’t forget {library}")
+}
+
+/// Android account list's row that opens Settings, and Settings' top bar title
+pub fn settings() -> &'static str {
+    "Settings"
+}
+
+/// Android Settings, under a library's address: who this device is in it, for an admin
+pub fn you_are_admin(name: &str) -> String {
+    format!("You are {name}, an admin")
+}
+
+/// Android Settings, under a library's address: who this device is in it, for an editor
+pub fn you_are_editor(name: &str) -> String {
+    format!("You are {name}, an editor")
+}
+
+/// Android Settings, under a library's address: who this device is in it, for a viewer
+pub fn you_are_viewer(name: &str) -> String {
+    format!("You are {name}, a viewer")
+}
+
+/// Android Settings, under a library's address: who this device is in it, for a role the app does not know
+pub fn you_are(name: &str) -> String {
+    format!("You are {name}")
+}
+
+/// Android Settings, the row that shows this device's name in a library and opens the dialog that changes it; the dialog's title
+pub fn this_devices_name() -> &'static str {
+    "This Device’s Name"
+}
+
+/// Android This device's name dialog, the label of the field holding the name
+pub fn name_field() -> &'static str {
+    "Name"
+}
+
+/// Android This device's name dialog, under the field
+pub fn name_supporting(library: &str) -> String {
+    format!("What {library} calls this device")
+}
+
+/// Android This device's name dialog's confirming button
+pub fn save() -> &'static str {
+    "Save"
+}
+
+/// Android This device's name dialog, under the field: the library did not answer
+pub fn rename_no_answer(library: &str) -> String {
+    format!("{library} did not answer")
+}
+
+/// Android This device's name dialog, under the field: the library refused the name
+pub fn rename_refused(library: &str) -> String {
+    format!("{library} can’t use that name. Try another.")
+}
+
+/// Android About Hoard, under the app's name: the app's version
+pub fn version(version: &str) -> String {
+    format!("Version {version}")
+}
+
+/// Android About Hoard, under the library's name: the version of the server it runs
+pub fn hoard_server_version(version: &str) -> String {
+    format!("Hoard server {version}")
+}
+
+/// Android About Hoard's row that opens the project's page in the browser
+pub fn website() -> &'static str {
+    "Website"
+}
+
+/// Android About Hoard's row that opens the project's issue tracker in the browser
+pub fn report_a_problem() -> &'static str {
+    "Report a Problem"
+}
+
+/// Android snackbar after About Hoard's Copy details, on the versions of Android that do not say so themselves
+pub fn copied() -> &'static str {
+    "Copied"
+}
+
+/// Android About Hoard's row that opens the licence's texts, and that screen's top bar title
+pub fn licence() -> &'static str {
+    "Licence"
+}
+
+/// Android About Hoard, under Licence: the licences Hoard is under
+pub fn licence_value() -> &'static str {
+    "MIT or Apache-2.0"
+}
+
+/// Android About Hoard's row that opens the list of what the app is built with, and that screen's top bar title
+pub fn open_source_licences() -> &'static str {
+    "Open-Source Licences"
 }
 
 /// GNOME main menu item that opens Preferences, and the dialog's title

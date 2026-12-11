@@ -71,6 +71,41 @@ impl<W: Upgrade> WeakTable<W> {
         self.entries.retain(|position, _| *position < count);
     }
 
+    /// Forgets every position from `first` up to but not including `end`.
+    pub fn forget(&mut self, first: u32, end: u32) {
+        self.entries
+            .retain(|position, _| *position < first || *position >= end);
+    }
+
+    /// Forgets every position.
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        self.kept = 0;
+    }
+
+    /// Moves every position from `from` on by `by`, over what is there: the caller has
+    /// forgotten the positions that `by` would land on.
+    pub fn shift(&mut self, from: u32, by: i64) {
+        let moved: Vec<_> = self
+            .entries
+            .keys()
+            .copied()
+            .filter(|position| *position >= from)
+            .collect();
+        let mut taken = Vec::with_capacity(moved.len());
+        for position in moved {
+            if let Some(weak) = self.entries.remove(&position) {
+                taken.push((position, weak));
+            }
+        }
+        for (position, weak) in taken {
+            let to = i64::from(position) + by;
+            if let Ok(to) = u32::try_from(to) {
+                self.entries.insert(to, weak);
+            }
+        }
+    }
+
     /// The live values, in no order.
     pub fn live(&self) -> Vec<(u32, W::Strong)> {
         self.entries
@@ -80,13 +115,93 @@ impl<W: Upgrade> WeakTable<W> {
     }
 }
 
-/// The tiles a state gives: the children and the items, none until both are counted.
-pub fn tile_count(state: &GridState) -> u32 {
+/// The children and the items a state gives, none until both are counted. Their sum is
+/// held to what the list can count.
+pub fn tile_counts(state: &GridState) -> (u32, u32) {
     match (state.children_count, state.item_count) {
         (Some(children), Some(items)) => {
-            u32::try_from(children.saturating_add(items)).unwrap_or(u32::MAX)
+            let children = u32::try_from(children).unwrap_or(u32::MAX);
+            let items = u32::try_from(items).unwrap_or(u32::MAX);
+            (children, items.min(u32::MAX - children))
         }
-        _ => 0,
+        _ => (0, 0),
+    }
+}
+
+/// What a position of the list is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slot {
+    /// A tile, at this position of the core's one space.
+    Tile(u64),
+    /// Empty room that ends a row of folder tiles, so that the items begin on a new one.
+    Filler,
+}
+
+/// The list's positions over the core's: the children, filler positions to the end of
+/// their row, then the items. The core's positions are those of the children and the
+/// items alone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Spaced {
+    pub children: u32,
+    pub pad: u32,
+    pub items: u32,
+}
+
+impl Spaced {
+    /// `children` and `items` in a grid of `columns`: the pad is `(k - C mod k) mod k`,
+    /// none with no children.
+    pub fn new(children: u32, items: u32, columns: u32) -> Spaced {
+        let columns = columns.max(1);
+        Spaced {
+            children,
+            pad: (columns - children % columns) % columns,
+            items,
+        }
+    }
+
+    /// The list's size.
+    pub fn n_items(&self) -> u32 {
+        self.children
+            .saturating_add(self.pad)
+            .saturating_add(self.items)
+    }
+
+    /// What the list's `position` is.
+    pub fn slot(&self, list: u32) -> Slot {
+        if list < self.children {
+            Slot::Tile(u64::from(list))
+        } else if list < self.children.saturating_add(self.pad) {
+            Slot::Filler
+        } else {
+            Slot::Tile(u64::from(list - self.pad))
+        }
+    }
+
+    /// The list's position of the core's `position`.
+    pub fn to_list(self, core: u64) -> u32 {
+        if core < u64::from(self.children) {
+            core as u32
+        } else {
+            u32::try_from(core.saturating_add(u64::from(self.pad))).unwrap_or(u32::MAX)
+        }
+    }
+
+    /// The core's positions `(first, count)` the list's `count` positions from `first`
+    /// hold, fillers left out; none when they hold no tile.
+    pub fn core_range(&self, first: u32, count: u32) -> Option<(u64, u64)> {
+        let (children, pad) = (u64::from(self.children), u64::from(self.pad));
+        let to_core = |list: u64| {
+            if list <= children {
+                list
+            } else if list <= children + pad {
+                children
+            } else {
+                list - pad
+            }
+        };
+        let start = to_core(u64::from(first));
+        let end = to_core(u64::from(first) + u64::from(count));
+        (end > start).then_some((start, end - start))
     }
 }
 
@@ -111,7 +226,9 @@ mod imp {
 
     #[derive(Default)]
     pub struct TileObject {
+        /// The core's position; a filler's is not one.
         pub position: Cell<u32>,
+        pub filler: Cell<bool>,
         pub tile: RefCell<Option<Tile>>,
     }
 
@@ -131,7 +248,8 @@ mod imp {
     #[derive(Default)]
     pub struct GridListModel {
         pub grid: OnceCell<Arc<GridModel>>,
-        pub count: Cell<u32>,
+        pub spaced: Cell<Spaced>,
+        pub columns: Cell<u32>,
         pub version: Cell<u64>,
         pub table: RefCell<WeakTable<glib::WeakRef<super::TileObject>>>,
         /// The range last given to `GridModel::show`.
@@ -153,19 +271,24 @@ mod imp {
         }
 
         fn n_items(&self) -> u32 {
-            self.count.get()
+            self.spaced.get().n_items()
         }
 
         fn item(&self, position: u32) -> Option<glib::Object> {
-            if position >= self.count.get() {
+            let spaced = self.spaced.get();
+            if position >= spaced.n_items() {
                 return None;
             }
             if let Some(tile) = self.table.borrow().get(position) {
                 return Some(tile.upcast());
             }
-            let grid = self.grid.get()?;
-            let tile = grid.tiles(u64::from(position), 1).pop();
-            let object = super::TileObject::new(position, tile);
+            let object = match spaced.slot(position) {
+                Slot::Filler => super::TileObject::filler(),
+                Slot::Tile(core) => {
+                    let tile = self.grid.get()?.tiles(core, 1).pop();
+                    super::TileObject::new(core as u32, tile)
+                }
+            };
             self.table.borrow_mut().insert(position, object.downgrade());
             Some(object.upcast())
         }
@@ -185,8 +308,20 @@ impl TileObject {
         object
     }
 
+    /// An empty position that ends a row of folder tiles.
+    fn filler() -> TileObject {
+        let object: TileObject = glib::Object::new();
+        object.imp().filler.set(true);
+        object
+    }
+
+    /// The core's position of the tile; a filler has none.
     pub fn position(&self) -> u32 {
         self.imp().position.get()
+    }
+
+    pub fn is_filler(&self) -> bool {
+        self.imp().filler.get()
     }
 
     /// The tile, `None` past the end.
@@ -230,6 +365,7 @@ const RUN_GAP: u32 = 64;
 impl GridListModel {
     pub fn new(grid: Arc<GridModel>) -> GridListModel {
         let model: GridListModel = glib::Object::new();
+        model.imp().columns.set(1);
         model
             .imp()
             .grid
@@ -243,26 +379,62 @@ impl GridListModel {
     }
 
     /// Takes a state of the grid: its size, and the live tiles read again when the
-    /// tiles' version has risen.
+    /// tiles' version has risen. A change of the children's count is told as one change
+    /// of the whole list, whose fillers move with it; a change of the items' alone, at
+    /// the end.
     pub fn update(&self, state: &GridState) {
         let imp = self.imp();
-        let count = tile_count(state);
-        let before = imp.count.replace(count);
-        if count < before {
+        let (children, items) = tile_counts(state);
+        let before = imp.spaced.get();
+        let after = Spaced::new(children, items, imp.columns.get());
+        imp.spaced.set(after);
+        if after.children != before.children {
+            imp.table.borrow_mut().clear();
+            self.items_changed(0, before.n_items(), after.n_items());
+        } else if after.items < before.items {
+            let count = after.n_items();
             imp.table.borrow_mut().truncate(count);
-            self.items_changed(count, before - count, 0);
-        } else if count > before {
-            self.items_changed(before, 0, count - before);
+            self.items_changed(count, before.items - after.items, 0);
+        } else if after.items > before.items {
+            self.items_changed(before.n_items(), 0, after.items - before.items);
         }
         if imp.version.replace(state.tiles_version) != state.tiles_version {
             self.refresh();
         }
     }
 
+    /// Takes the number of `columns`, which changes the filler positions after the
+    /// children alone: the items' positions move by the difference.
+    pub fn set_columns(&self, columns: u32) {
+        let imp = self.imp();
+        let columns = columns.max(1);
+        if imp.columns.replace(columns) == columns {
+            return;
+        }
+        let before = imp.spaced.get();
+        let after = Spaced::new(before.children, before.items, columns);
+        if after.pad == before.pad {
+            return;
+        }
+        imp.spaced.set(after);
+        {
+            let mut table = imp.table.borrow_mut();
+            let end = before.children.saturating_add(before.pad);
+            table.forget(before.children, end);
+            table.shift(end, i64::from(after.pad) - i64::from(before.pad));
+        }
+        self.items_changed(before.children, before.pad, after.pad);
+    }
+
     /// Reads the live tiles again, in runs, and gives each its tile.
     fn refresh(&self) {
         let live = self.imp().table.borrow().live();
-        let objects: HashMap<u32, TileObject> = live.into_iter().collect();
+        // By the core's position; a filler has no tile.
+        let objects: HashMap<u32, TileObject> = live
+            .into_iter()
+            .filter(|(_, object)| !object.is_filler())
+            .map(|(_, object)| (object.position(), object))
+            .collect();
         for (first, count) in runs(objects.keys().copied().collect(), RUN_GAP) {
             let tiles = self.grid().tiles(u64::from(first), u64::from(count));
             for (offset, tile) in tiles.into_iter().enumerate() {
@@ -277,19 +449,23 @@ impl GridListModel {
     /// thumbnails' failures, or a change of the thumbnail size.
     pub fn refill(&self) {
         for (_, object) in self.imp().table.borrow().live() {
-            object.refill();
+            if !object.is_filler() {
+                object.refill();
+            }
         }
     }
 
-    /// Says which tiles are on screen, when that has changed.
+    /// Says which tiles are on screen, `count` from the core's position `first`, when
+    /// that has changed.
     pub fn show(&self, first: u64, count: u64) {
         if self.imp().shown.replace(Some((first, count))) != Some((first, count)) {
             self.grid().show(first, count);
         }
     }
 
-    pub fn count(&self) -> u32 {
-        self.imp().count.get()
+    /// The list's positions over the core's.
+    pub fn spaced(&self) -> Spaced {
+        self.imp().spaced.get()
     }
 }
 
@@ -415,11 +591,130 @@ mod tests {
 
     #[test]
     fn the_size_is_the_children_and_the_items_once_both_are_counted() {
-        assert_eq!(tile_count(&state(Some(0), None)), 0);
-        assert_eq!(tile_count(&state(None, Some(5))), 0);
-        assert_eq!(tile_count(&state(Some(0), Some(10_000))), 10_000);
-        assert_eq!(tile_count(&state(Some(3), Some(5))), 8);
-        assert_eq!(tile_count(&state(Some(0), Some(u64::MAX))), u32::MAX);
+        assert_eq!(tile_counts(&state(Some(0), None)), (0, 0));
+        assert_eq!(tile_counts(&state(None, Some(5))), (0, 0));
+        assert_eq!(tile_counts(&state(Some(0), Some(10_000))), (0, 10_000));
+        assert_eq!(tile_counts(&state(Some(3), Some(5))), (3, 5));
+        assert_eq!(tile_counts(&state(Some(0), Some(u64::MAX))), (0, u32::MAX));
+        assert_eq!(
+            tile_counts(&state(Some(3), Some(u64::MAX))),
+            (3, u32::MAX - 3)
+        );
+    }
+
+    #[test]
+    fn the_pad_ends_the_row_of_folder_tiles() {
+        // Children C in k columns: (k - C mod k) mod k, none with no children.
+        let pad = |children, columns| Spaced::new(children, 10, columns).pad;
+        assert_eq!(pad(0, 5), 0);
+        assert_eq!(pad(1, 5), 4);
+        assert_eq!(pad(3, 5), 2);
+        assert_eq!(pad(4, 5), 1);
+        assert_eq!(pad(5, 5), 0);
+        assert_eq!(pad(7, 5), 3);
+        assert_eq!(pad(3, 1), 0);
+        assert_eq!(pad(3, 0), 0);
+        assert_eq!(pad(3, 3), 0);
+    }
+
+    #[test]
+    fn the_list_is_the_children_the_pad_and_the_items() {
+        let spaced = Spaced::new(3, 4, 5);
+        assert_eq!(spaced.n_items(), 3 + 2 + 4);
+        let slots: Vec<_> = (0..9).map(|list| spaced.slot(list)).collect();
+        assert_eq!(
+            slots,
+            [
+                Slot::Tile(0),
+                Slot::Tile(1),
+                Slot::Tile(2),
+                Slot::Filler,
+                Slot::Filler,
+                Slot::Tile(3),
+                Slot::Tile(4),
+                Slot::Tile(5),
+                Slot::Tile(6)
+            ]
+        );
+        // And back: every tile's list position holds that tile.
+        for core in 0..7 {
+            assert_eq!(spaced.slot(spaced.to_list(core)), Slot::Tile(core));
+        }
+        assert_eq!(spaced.to_list(2), 2);
+        assert_eq!(spaced.to_list(3), 5);
+        // No children: the list is the core's.
+        let plain = Spaced::new(0, 4, 5);
+        assert_eq!(plain.n_items(), 4);
+        assert_eq!(plain.slot(2), Slot::Tile(2));
+        assert_eq!(plain.to_list(2), 2);
+    }
+
+    #[test]
+    fn a_range_of_the_list_is_the_range_of_the_core_it_holds() {
+        // Three children, two fillers, four items: core 0..7.
+        let spaced = Spaced::new(3, 4, 5);
+        assert_eq!(spaced.core_range(0, 9), Some((0, 7)));
+        assert_eq!(spaced.core_range(0, 3), Some((0, 3)));
+        assert_eq!(spaced.core_range(1, 3), Some((1, 2)));
+        // Only fillers.
+        assert_eq!(spaced.core_range(3, 2), None);
+        assert_eq!(spaced.core_range(4, 1), None);
+        // From a filler on, to the items.
+        assert_eq!(spaced.core_range(4, 3), Some((3, 2)));
+        assert_eq!(spaced.core_range(5, 2), Some((3, 2)));
+        assert_eq!(spaced.core_range(2, 5), Some((2, 3)));
+        assert_eq!(spaced.core_range(0, 0), None);
+        let plain = Spaced::new(0, 4, 5);
+        assert_eq!(plain.core_range(1, 2), Some((1, 2)));
+        // A pad of none.
+        let full = Spaced::new(5, 3, 5);
+        assert_eq!(full.core_range(4, 3), Some((4, 3)));
+    }
+
+    #[test]
+    fn a_kept_position_is_found_in_the_list_through_the_pad() {
+        // The core's position kept; the list's after a change of columns.
+        let at_five = Spaced::new(3, 20, 5);
+        let at_two = Spaced::new(3, 20, 2);
+        assert_eq!((at_five.pad, at_two.pad), (2, 1));
+        assert_eq!(at_five.to_list(10), 12);
+        assert_eq!(at_two.to_list(10), 11);
+        assert_eq!(at_two.core_range(at_two.to_list(10), 1), Some((10, 1)));
+    }
+
+    #[test]
+    fn a_shift_moves_the_positions_from_one_on() {
+        let mut table = WeakTable::default();
+        let values: Vec<_> = (0..8).map(Rc::new).collect();
+        for (position, value) in values.iter().enumerate() {
+            table.insert(position as u32, Rc::downgrade(value));
+        }
+        let keys = |table: &WeakTable<Weak<u32>>| {
+            let mut live: Vec<_> = table
+                .live()
+                .into_iter()
+                .map(|(position, value)| (position, *value))
+                .collect();
+            live.sort_unstable();
+            live
+        };
+        // Children 0..2, fillers 2..4 (pad 2) change to a pad of 1: forget the fillers,
+        // move the items down by one.
+        table.forget(2, 4);
+        table.shift(4, -1);
+        assert_eq!(
+            keys(&table),
+            [(0, 0), (1, 1), (3, 4), (4, 5), (5, 6), (6, 7)]
+        );
+        // And to a pad of 3.
+        table.forget(2, 3);
+        table.shift(3, 2);
+        assert_eq!(
+            keys(&table),
+            [(0, 0), (1, 1), (5, 4), (6, 5), (7, 6), (8, 7)]
+        );
+        table.clear();
+        assert!(table.live().is_empty());
     }
 
     #[test]

@@ -8,6 +8,7 @@ use adw::prelude::*;
 use gtk::gio;
 use hoard_core::shell::{self, ShellCollectionKind, ShellState};
 
+use crate::navigation::Top;
 use crate::strings;
 
 /// A place the content can show.
@@ -29,6 +30,16 @@ impl Place {
             Place::Collection { name, .. } => name.clone(),
         }
     }
+
+    /// The row of the places that this one is.
+    pub fn top(&self) -> Top {
+        match self {
+            Place::All => Top::All,
+            Place::Inbox => Top::Inbox,
+            Place::Tags => Top::Tags,
+            Place::Collection { id, .. } => Top::Collection(*id),
+        }
+    }
 }
 
 /// The core's place for the sidebar's, as the shell keeps it.
@@ -41,25 +52,17 @@ pub fn core_place(place: &Place) -> shell::Place {
     }
 }
 
-/// What the sidebar chooses for a place the shell kept.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Restore {
-    Place(Place),
-    /// A collection, by its id once the collections are read.
-    Collection(i64),
-}
-
-/// The sidebar's place for one the shell kept: a collection by its id, Tags for the
-/// tags' top level, All for anything else.
-pub fn restore(place: shell::Place) -> Restore {
+/// The place to show for one the shell kept, and the sidebar's row to choose for it now:
+/// a tag's is Tags; a collection's is left to `Sidebar::follow` once its path is read;
+/// the places the app never shows (the Trash, the collections' top level) give All.
+pub fn restore(place: shell::Place) -> (shell::Place, Option<Place>) {
     match place {
-        shell::Place::Inbox => Restore::Place(Place::Inbox),
-        shell::Place::Tags => Restore::Place(Place::Tags),
-        shell::Place::Collection { id } => Restore::Collection(id),
-        shell::Place::All
-        | shell::Place::Trash
-        | shell::Place::Collections
-        | shell::Place::Tag { .. } => Restore::Place(Place::All),
+        shell::Place::Inbox => (place, Some(Place::Inbox)),
+        shell::Place::Tags | shell::Place::Tag { .. } => (place, Some(Place::Tags)),
+        shell::Place::Collection { .. } => (place, None),
+        shell::Place::All | shell::Place::Trash | shell::Place::Collections => {
+            (shell::Place::All, Some(Place::All))
+        }
     }
 }
 
@@ -225,31 +228,55 @@ impl Sidebar {
         &self.view
     }
 
-    /// The place chosen.
-    pub fn chosen(&self) -> Place {
-        self.chosen.borrow().clone()
-    }
-
-    /// Chooses the place kept from the last run, without telling, unless the person
-    /// has chosen one: a collection waits for the collections to be read. Whether it
-    /// was restored.
-    pub fn restore(&self, restore: Restore) -> bool {
+    /// Chooses the row of the place kept from the last run, without telling, unless the
+    /// person has chosen one; none leaves the row to `follow`. Whether it was restored.
+    pub fn restore(&self, row: Option<Place>) -> bool {
         if self.person_chose.get() {
             return false;
         }
-        let place = match restore {
-            Restore::Place(place) => place,
-            Restore::Collection(id) => {
-                *self.pending.borrow_mut() = Some(id);
-                return true;
-            }
-        };
         self.pending.borrow_mut().take();
-        if let Some(index) = self.places.borrow().iter().position(|p| *p == place) {
+        if let Some(place) = row {
+            self.select(&place);
+        }
+        true
+    }
+
+    /// Selects `place`'s row, without telling.
+    fn select(&self, place: &Place) {
+        if let Some(index) = self.places.borrow().iter().position(|p| p == place) {
             self.sidebar.set_selected(index as u32);
         }
-        *self.chosen.borrow_mut() = place;
-        true
+        *self.chosen.borrow_mut() = place.clone();
+    }
+
+    /// Selects the row of `top` without telling the content, which is already there: a
+    /// collection waits as pending until the collections are read.
+    pub fn follow(&self, top: Top) {
+        let row = match top {
+            Top::All => Some(Place::All),
+            Top::Inbox => Some(Place::Inbox),
+            Top::Tags => Some(Place::Tags),
+            Top::Collection(id) => self
+                .shown
+                .borrow()
+                .iter()
+                .find(|row| row.id == id)
+                .map(|row| Place::Collection {
+                    id,
+                    name: row.name.clone(),
+                }),
+        };
+        match row {
+            Some(place) => {
+                self.pending.borrow_mut().take();
+                self.select(&place);
+            }
+            None => {
+                if let Top::Collection(id) = top {
+                    *self.pending.borrow_mut() = Some(id);
+                }
+            }
+        }
     }
 
     /// Shows what `state` gives, keeping the chosen place, or choosing the collection
@@ -434,27 +461,40 @@ mod tests {
     #[test]
     fn the_core_keeps_the_sidebars_place_and_gives_it_back() {
         for place in [Place::All, Place::Inbox, Place::Tags] {
-            assert_eq!(restore(core_place(&place)), Restore::Place(place));
+            let kept = core_place(&place);
+            assert_eq!(restore(kept), (kept, Some(place)));
         }
         assert_eq!(
             core_place(&named(7, "Trips")),
             shell::Place::Collection { id: 7 }
         );
-        assert_eq!(
-            restore(shell::Place::Collection { id: 7 }),
-            Restore::Collection(7)
-        );
     }
 
     #[test]
-    fn a_place_the_sidebar_has_no_row_for_gives_all() {
-        for place in [
-            shell::Place::Trash,
-            shell::Place::Collections,
-            shell::Place::Tag { id: 3 },
-        ] {
-            assert_eq!(restore(place), Restore::Place(Place::All));
+    fn a_collection_is_restored_itself_and_its_row_follows_once_read() {
+        let kept = shell::Place::Collection { id: 7 };
+        assert_eq!(restore(kept), (kept, None));
+    }
+
+    #[test]
+    fn a_tag_is_restored_itself_with_the_tags_row() {
+        let kept = shell::Place::Tag { id: 3 };
+        assert_eq!(restore(kept), (kept, Some(Place::Tags)));
+    }
+
+    #[test]
+    fn a_place_the_app_never_shows_gives_all() {
+        for place in [shell::Place::Trash, shell::Place::Collections] {
+            assert_eq!(restore(place), (shell::Place::All, Some(Place::All)));
         }
+    }
+
+    #[test]
+    fn each_row_is_its_own_top() {
+        assert_eq!(Place::All.top(), Top::All);
+        assert_eq!(Place::Inbox.top(), Top::Inbox);
+        assert_eq!(Place::Tags.top(), Top::Tags);
+        assert_eq!(named(7, "Trips").top(), Top::Collection(7));
     }
 
     #[test]

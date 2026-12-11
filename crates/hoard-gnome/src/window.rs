@@ -8,12 +8,17 @@ use std::sync::Arc;
 
 use adw::prelude::*;
 use gtk::{gio, glib};
+use hoard_core::grid::{GridChild, GridFailure, GridModel, GridState, GridStatus, PathStep};
 use hoard_core::libraries::HoardCore;
+use hoard_core::query::TextUnits;
 use hoard_core::shell::{self, ShellState};
 
 use crate::grid::frames;
 use crate::grid::thumbnails::Thumbnails;
-use crate::grid::view::GridPage;
+use crate::grid::view::{GridPage, Kept, PageEvents, utc_offset_minutes};
+use crate::navigation::{
+    History, Location, child_place, follows_unprompted, parent, path_parts, top_of,
+};
 use crate::settings::WindowSize;
 use crate::sidebar::{self, Place, Sidebar};
 use crate::strings;
@@ -89,17 +94,16 @@ fn can_add(state: &ShellState) -> Option<bool> {
     state.role.map(|_| state.abilities.add)
 }
 
-/// The grid's place for a place of the sidebar: All and the Inbox have grids yet.
-fn grid_place(place: &Place) -> Option<shell::Place> {
-    match place {
-        Place::All => Some(shell::Place::All),
-        Place::Inbox => Some(shell::Place::Inbox),
-        Place::Tags | Place::Collection { .. } => None,
-    }
+/// A place the content was at, to come back to: where it was, the grid's model that
+/// keeps what it had read, and where the view was.
+struct Visit {
+    location: Location,
+    grid: Arc<GridModel>,
+    kept: Kept,
 }
 
 /// The content beside the sidebar: the page of the library's state, or the grid of the
-/// chosen place.
+/// place shown.
 struct Content {
     stack: gtk::Stack,
     grid_bin: adw::Bin,
@@ -109,48 +113,307 @@ struct Content {
     library: RefCell<LibraryState>,
     /// Whether the library has been Ready in this run.
     was_ready: Cell<bool>,
-    place: RefCell<Place>,
+    /// The place shown, or the one to show once the core is made.
+    location: RefCell<Location>,
+    history: RefCell<History<Visit>>,
     /// What grids are made with, once the core is made.
     maker: RefCell<Option<(Arc<HoardCore>, Rc<Thumbnails>)>>,
     grid: RefCell<Option<Rc<GridPage>>>,
     /// Unknown until the user's role is read.
     can_add: Cell<Option<bool>>,
-    /// The place and position kept from the last run, for its first grid.
-    restore: Cell<Option<(shell::Place, u64)>>,
+    /// Whether the window is under 700 sp.
+    narrow: Cell<bool>,
+    /// Whether the place shown is the one kept from the last run and the person has not
+    /// gone anywhere since: one that is gone or not allowed is then replaced by All.
+    restored: Cell<bool>,
+    sidebar: RefCell<Option<Rc<Sidebar>>>,
+    back: gio::SimpleAction,
+    forward: gio::SimpleAction,
+    up: gio::SimpleAction,
 }
 
 impl Content {
-    /// Shows `place`, making its grid when it has one; `focus` puts the keyboard's focus
-    /// in it.
-    fn choose(&self, place: &Place, focus: bool) {
-        self.title.set_title(&place.title());
-        *self.place.borrow_mut() = place.clone();
+    /// The place the sidebar's `place` row is, at its top level.
+    fn row_location(place: &Place) -> Location {
+        Location {
+            place: sidebar::core_place(place),
+            name: match place {
+                Place::Collection { name, .. } => Some(name.clone()),
+                _ => None,
+            },
+            path: Vec::new(),
+            top: Some(place.top()),
+        }
+    }
+
+    /// The Location of `place` as a folder tile, the path bar, up or a visit gives it.
+    fn location_of(place: shell::Place, name: Option<String>, path: Vec<PathStep>) -> Location {
+        let top = top_of(place, name.is_some(), &path);
+        Location {
+            place,
+            name,
+            path,
+            top,
+        }
+    }
+
+    /// The window title of a place: its name, once it has one.
+    fn title_of(location: &Location) -> String {
+        match location.place {
+            shell::Place::All => strings::place_all().to_owned(),
+            shell::Place::Inbox => strings::place_inbox().to_owned(),
+            shell::Place::Tags => strings::place_tags().to_owned(),
+            _ => location.name.clone().unwrap_or_default(),
+        }
+    }
+
+    /// Shows `location`: a grid over `model` (made if there is none) scrolled to `kept`;
+    /// `focus` puts the keyboard's focus in it. With no core yet, only remembers it.
+    fn show(
+        self: &Rc<Self>,
+        location: Location,
+        model: Option<Arc<GridModel>>,
+        kept: Option<Kept>,
+        focus: bool,
+    ) {
+        self.title.set_title(&Self::title_of(&location));
         self.grid.borrow_mut().take();
         self.grid_bin.set_child(None::<&gtk::Widget>);
-        if let (Some(grid_place), Some((core, loader))) = (grid_place(place), &*self.maker.borrow())
-        {
-            let position = match self.restore.take() {
-                Some((kept, position)) if kept == grid_place => Some(position),
-                _ => None,
-            };
-            match GridPage::new(
-                core,
-                grid_place,
-                loader.clone(),
-                self.can_add.get(),
-                position,
-            ) {
-                Ok(page) => {
+        let place = location.place;
+        *self.location.borrow_mut() = location;
+        if let Some((core, loader)) = &*self.maker.borrow() {
+            let model = model.map_or_else(
+                || core.grid(place, utc_offset_minutes(), TextUnits::Chars),
+                Ok,
+            );
+            match model {
+                Ok(model) => {
+                    let weak = Rc::downgrade(self);
+                    let events = PageEvents {
+                        open_child: Box::new({
+                            let weak = weak.clone();
+                            move |child| {
+                                if let Some(content) = weak.upgrade() {
+                                    content.open_child(&child);
+                                }
+                            }
+                        }),
+                        state: Box::new(move |state| {
+                            if let Some(content) = weak.upgrade() {
+                                content.state_changed(state);
+                            }
+                        }),
+                    };
+                    let page = GridPage::new(
+                        model,
+                        loader.clone(),
+                        self.can_add.get(),
+                        kept,
+                        self.narrow.get(),
+                        events,
+                    );
                     self.grid_bin.set_child(Some(page.widget()));
                     *self.grid.borrow_mut() = Some(page);
                 }
-                Err(error) => eprintln!("hoard-gnome: no grid of {grid_place:?}: {error}"),
+                Err(error) => eprintln!("hoard-gnome: no grid of {place:?}: {error}"),
             }
         }
+        self.update_actions();
         self.draw();
         // Once the grid is the stack's visible child, which it can then take focus in.
         if focus && let Some(grid) = &*self.grid.borrow() {
             grid.focus();
+        }
+    }
+
+    /// The place shown, as a visit to come back to; none with no grid.
+    fn leaving(&self) -> Option<Visit> {
+        let grid = self.grid.borrow();
+        let grid = grid.as_ref()?;
+        Some(Visit {
+            location: self.location.borrow().clone(),
+            grid: grid.model(),
+            kept: Kept {
+                first_shown: grid.first_shown(),
+                focused: grid.focused(),
+            },
+        })
+    }
+
+    /// Has the sidebar's row follow the top of `location`.
+    fn follow(&self, location: &Location) {
+        if let (Some(top), Some(sidebar)) = (location.top, &*self.sidebar.borrow()) {
+            sidebar.follow(top);
+        }
+    }
+
+    /// Goes to a new place, leaving the one shown to come back to.
+    fn go_to(self: &Rc<Self>, place: shell::Place, name: Option<String>, path: Vec<PathStep>) {
+        self.restored.set(false);
+        if let Some(visit) = self.leaving() {
+            self.history.borrow_mut().visit(visit);
+        }
+        let location = Self::location_of(place, name, path);
+        self.follow(&location);
+        self.show(location, None, None, true);
+    }
+
+    /// Opens a folder tile: the child's place, under the one shown.
+    fn open_child(self: &Rc<Self>, child: &GridChild) {
+        let (mut path, here) = {
+            let location = self.location.borrow();
+            (location.path.clone(), location.clone())
+        };
+        // The path of the child is the ancestors of the place shown and the place itself.
+        if let Some(name) = &here.name
+            && matches!(
+                here.place,
+                shell::Place::Collection { .. } | shell::Place::Tag { .. }
+            )
+        {
+            let id = match here.place {
+                shell::Place::Collection { id } | shell::Place::Tag { id } => id,
+                _ => unreachable!("a collection or a tag"),
+            };
+            path.push(PathStep {
+                id,
+                name: name.clone(),
+            });
+        }
+        self.go_to(child_place(child), Some(child.name.clone()), path);
+    }
+
+    /// Goes to the part of the path bar at `index`.
+    fn go_to_path(self: &Rc<Self>, index: usize) {
+        let location = self.location.borrow().clone();
+        let parts = path_parts(location.place, location.name.as_deref(), &location.path);
+        let Some(part) = parts.into_iter().nth(index) else {
+            return;
+        };
+        if part.place == location.place {
+            return;
+        }
+        let name = (part.place != shell::Place::Tags).then_some(part.name);
+        self.go_to(part.place, name, part.path);
+    }
+
+    /// Goes to the parent place (Alt+Up).
+    fn up(self: &Rc<Self>) {
+        let location = self.location.borrow().clone();
+        let Some(target) = parent(location.place, location.name.is_some(), &location.path) else {
+            return;
+        };
+        let (name, path) = match location.path.split_last() {
+            Some((last, rest)) => (Some(last.name.clone()), rest.to_vec()),
+            None => (None, Vec::new()),
+        };
+        self.go_to(target, name, path);
+    }
+
+    /// Goes back to the place before (Alt+Left, the mouse's back button).
+    fn back(self: &Rc<Self>) {
+        let Some(current) = self.leaving() else {
+            return;
+        };
+        let visit = self.history.borrow_mut().back(current);
+        if let Ok(visit) = visit {
+            self.come_back(visit);
+        }
+    }
+
+    /// Goes forward again (Alt+Right, the mouse's forward button).
+    fn forward(self: &Rc<Self>) {
+        let Some(current) = self.leaving() else {
+            return;
+        };
+        let visit = self.history.borrow_mut().forward(current);
+        if let Ok(visit) = visit {
+            self.come_back(visit);
+        }
+    }
+
+    /// Shows a place visited, as it was left: its scroll, and the focus when the
+    /// keyboard was in the grid.
+    fn come_back(self: &Rc<Self>, visit: Visit) {
+        self.restored.set(false);
+        self.follow(&visit.location);
+        let focus = visit.kept.focused.is_some();
+        self.show(visit.location, Some(visit.grid), Some(visit.kept), focus);
+    }
+
+    /// Takes a row of the sidebar the person chose: its place, unless the content is at
+    /// it already, at its top level, which changes nothing.
+    fn choose(self: &Rc<Self>, place: &Place) {
+        let target = sidebar::core_place(place);
+        if self.location.borrow().place == target && self.grid.borrow().is_some() {
+            return;
+        }
+        let location = Self::row_location(place);
+        self.go_to(target, location.name, Vec::new());
+    }
+
+    /// The sidebar's chosen row changed under the person (a collection renamed or gone):
+    /// only a row that is another top moves the content, without a visit.
+    fn row_changed(self: &Rc<Self>, place: &Place) {
+        if !follows_unprompted(self.location.borrow().top, place.top()) {
+            return;
+        }
+        self.restored.set(false);
+        self.show(Self::row_location(place), None, None, false);
+    }
+
+    /// Takes a state of the grid shown: the name and path it reads, the title, the
+    /// sidebar's row.
+    fn state_changed(self: &Rc<Self>, state: &GridState) {
+        if state.place != self.location.borrow().place {
+            return;
+        }
+        if self.restored.get() {
+            match &state.status {
+                // The place kept from the last run is gone, or not for this person.
+                GridStatus::Failed {
+                    reason: GridFailure::Gone | GridFailure::NotAllowed,
+                    ..
+                } => {
+                    self.restored.set(false);
+                    let all = Self::row_location(&Place::All);
+                    self.follow(&all);
+                    self.show(all, None, None, true);
+                    return;
+                }
+                GridStatus::Loading => {}
+                _ => self.restored.set(false),
+            }
+        }
+        let location = {
+            let mut location = self.location.borrow_mut();
+            if state.name.is_some() {
+                location.name = state.name.clone();
+                location.path = state.path.clone();
+                location.top = top_of(location.place, true, &location.path);
+            }
+            location.clone()
+        };
+        self.title.set_title(&Self::title_of(&location));
+        self.follow(&location);
+        self.update_actions();
+    }
+
+    /// Enables back, forward and up when they can act.
+    fn update_actions(&self) {
+        let location = self.location.borrow();
+        let history = self.history.borrow();
+        self.back.set_enabled(history.can_back());
+        self.forward.set_enabled(history.can_forward());
+        self.up
+            .set_enabled(parent(location.place, location.name.is_some(), &location.path).is_some());
+    }
+
+    /// Whether the window is under 700 sp.
+    fn set_narrow(&self, narrow: bool) {
+        self.narrow.set(narrow);
+        if let Some(grid) = &*self.grid.borrow() {
+            grid.set_narrow(narrow);
         }
     }
 
@@ -277,12 +540,19 @@ impl Window {
             could_not_start,
             library: RefCell::new(LibraryState::Starting { shown: false }),
             was_ready: Cell::new(false),
-            place: RefCell::new(Place::All),
+            location: RefCell::new(Content::row_location(&Place::All)),
+            history: RefCell::new(History::default()),
             maker: RefCell::new(None),
             grid: RefCell::new(None),
             can_add: Cell::new(None),
-            restore: Cell::new(None),
+            narrow: Cell::new(false),
+            restored: Cell::new(false),
+            sidebar: RefCell::new(None),
+            back: gio::SimpleAction::new("go-back", None),
+            forward: gio::SimpleAction::new("go-forward", None),
+            up: gio::SimpleAction::new("go-up", None),
         });
+        content.update_actions();
 
         let split = adw::OverlaySplitView::builder()
             .content(&content_view)
@@ -291,7 +561,11 @@ impl Window {
             let (content, split) = (Rc::downgrade(&content), split.clone());
             move |place, chosen| {
                 if let Some(content) = content.upgrade() {
-                    content.choose(place, false);
+                    if chosen {
+                        content.choose(place);
+                    } else {
+                        content.row_changed(place);
+                    }
                 }
                 // Only a person's choice puts the overlaid sidebar away.
                 if chosen && split.is_collapsed() {
@@ -299,6 +573,7 @@ impl Window {
                 }
             }
         });
+        *content.sidebar.borrow_mut() = Some(sidebar.clone());
         split.set_sidebar(Some(sidebar.widget()));
         split
             .bind_property("show-sidebar", &sidebar_button, "active")
@@ -334,6 +609,23 @@ impl Window {
         breakpoint.add_setter(&split, "collapsed", Some(&true.to_value()));
         breakpoint.add_setter(&split, "show-sidebar", Some(&false.to_value()));
         breakpoint.add_setter(&sidebar_button, "visible", Some(&true.to_value()));
+        // The count above a grid is shorter under it.
+        breakpoint.connect_apply({
+            let content = Rc::downgrade(&content);
+            move |_| {
+                if let Some(content) = content.upgrade() {
+                    content.set_narrow(true);
+                }
+            }
+        });
+        breakpoint.connect_unapply({
+            let content = Rc::downgrade(&content);
+            move |_| {
+                if let Some(content) = content.upgrade() {
+                    content.set_narrow(false);
+                }
+            }
+        });
         window.add_breakpoint(breakpoint);
 
         // F9 flips the sidebar, only while it is over the content.
@@ -380,6 +672,56 @@ impl Window {
         });
         window.add_action(&reload);
 
+        // Alt+Left, Alt+Right and Alt+Up, and the path bar: where the content goes.
+        for (action, go) in [
+            (&content.back, Content::back as fn(&Rc<Content>)),
+            (&content.forward, Content::forward),
+            (&content.up, Content::up),
+        ] {
+            action.connect_activate({
+                let content = Rc::downgrade(&content);
+                move |_, _| {
+                    if let Some(content) = content.upgrade() {
+                        go(&content);
+                    }
+                }
+            });
+            window.add_action(action);
+        }
+        let go_to_path = gio::SimpleAction::new("go-to-path", Some(glib::VariantTy::UINT32));
+        go_to_path.connect_activate({
+            let content = Rc::downgrade(&content);
+            move |_, index| {
+                if let (Some(content), Some(index)) = (
+                    content.upgrade(),
+                    index.and_then(|index| index.get::<u32>()),
+                ) {
+                    content.go_to_path(index as usize);
+                }
+            }
+        });
+        window.add_action(&go_to_path);
+        // The mouse's back and forward buttons, wherever in the content they are pressed.
+        let buttons = gtk::GestureClick::builder()
+            .button(0)
+            .propagation_phase(gtk::PropagationPhase::Capture)
+            .build();
+        buttons.connect_pressed({
+            let content = Rc::downgrade(&content);
+            move |gesture, _, _, _| {
+                let Some(content) = content.upgrade() else {
+                    return;
+                };
+                match gesture.current_button() {
+                    8 => content.back(),
+                    9 => content.forward(),
+                    _ => return,
+                }
+                gesture.set_state(gtk::EventSequenceState::Claimed);
+            }
+        });
+        split.add_controller(buttons);
+
         if frames::wanted() {
             frames::install(&window);
         }
@@ -403,8 +745,9 @@ impl Window {
         }
     }
 
-    /// The core is made: grids can be made, with thumbnails over `socket`. Chooses the
-    /// place kept from the last run, and its grid scrolls to the position kept.
+    /// The core is made: grids can be made, with thumbnails over `socket`. Shows the place
+    /// kept from the last run, scrolled to the position kept, unless the person chose a
+    /// place while the library started.
     pub fn set_core(&self, core: &Arc<HoardCore>, socket: &Path) {
         if self.content.maker.borrow().is_some() {
             return;
@@ -417,20 +760,28 @@ impl Window {
             }
         };
         *self.content.maker.borrow_mut() = Some((core.clone(), loader));
-        // Unless the person chose a place while the library started.
-        if let Some(last) = core.shell().last_shown()
-            && self.sidebar.restore(sidebar::restore(last.place))
-        {
-            self.content.restore.set(Some((last.place, last.position)));
+        if let Some(last) = core.shell().last_shown() {
+            let (place, row) = sidebar::restore(last.place);
+            if self.sidebar.restore(row) {
+                let location = Content::location_of(place, None, Vec::new());
+                self.content.restored.set(true);
+                let kept = Kept {
+                    first_shown: last.position,
+                    focused: None,
+                };
+                self.content.show(location, None, Some(kept), true);
+                return;
+            }
         }
-        self.content.choose(&self.sidebar.chosen(), true);
+        let location = self.content.location.borrow().clone();
+        self.content.show(location, None, None, true);
     }
 
-    /// The place shown and the first tile shown in its grid, for the shell to keep;
-    /// none before the core is made.
+    /// The place shown and the first tile shown in its grid (in the core's positions,
+    /// children then items), for the shell to keep; none before the core is made.
     pub fn last_shown(&self) -> Option<(shell::Place, u64)> {
         self.content.maker.borrow().as_ref()?;
-        let place = sidebar::core_place(&self.content.place.borrow());
+        let place = self.content.location.borrow().place;
         let position = self
             .content
             .grid
@@ -626,18 +977,6 @@ mod tests {
         state.role = Some(LibraryRole::Editor);
         state.abilities.add = true;
         assert_eq!(can_add(&state), Some(true));
-    }
-
-    #[test]
-    fn all_and_the_inbox_have_grids() {
-        assert_eq!(grid_place(&Place::All), Some(shell::Place::All));
-        assert_eq!(grid_place(&Place::Inbox), Some(shell::Place::Inbox));
-        assert_eq!(grid_place(&Place::Tags), None);
-        let collection = Place::Collection {
-            id: 1,
-            name: "Trips".to_owned(),
-        };
-        assert_eq!(grid_place(&collection), None);
     }
 
     #[test]

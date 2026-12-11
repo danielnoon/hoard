@@ -6,15 +6,19 @@
 //! badge at the bottom start. Bound, it asks the loader for its thumbnail, with its
 //! position, which the loader's queue weighs against the shown range; unbound, it drops
 //! the texture and withdraws the request.
+//!
+//! A folder tile is the same square: the child's icon, its name on one line and its
+//! item count in the well. A filler, the empty position that ends a row of folder tiles,
+//! draws nothing, takes no pointer and is not focusable.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use gtk::{gdk, glib};
+use gtk::{gdk, glib, pango};
 use hoard_core::api::ThumbnailSize;
-use hoard_core::grid::{ItemKind, Tile};
+use hoard_core::grid::{GridChild, ItemKind, Tile};
 
 use super::layout::{self, Badge};
 use super::model::TileObject;
@@ -41,6 +45,11 @@ mod imp {
         pub badge: gtk::Box,
         pub badge_icon: gtk::Image,
         pub badge_label: gtk::Label,
+        /// What a folder tile shows in its well.
+        pub folder: gtk::Box,
+        pub folder_icon: gtk::Image,
+        pub folder_name: gtk::Label,
+        pub folder_count: gtk::Label,
         /// What it holds of its thumbnail.
         pub held: RefCell<Held>,
         /// The loader's token while it is asked for.
@@ -79,6 +88,25 @@ mod imp {
             self.icon.set_valign(gtk::Align::Center);
             self.icon.set_visible(false);
             self.well.add_overlay(&self.icon);
+
+            self.folder_icon.set_pixel_size(48);
+            self.folder_icon.add_css_class("hoard-tile-icon");
+            self.folder_name.add_css_class("heading");
+            self.folder_name.set_ellipsize(pango::EllipsizeMode::End);
+            self.folder_name.set_single_line_mode(true);
+            self.folder_count.add_css_class("dim-label");
+            self.folder_count.add_css_class("caption");
+            self.folder.set_orientation(gtk::Orientation::Vertical);
+            self.folder.set_spacing(4);
+            self.folder.set_margin_start(6);
+            self.folder.set_margin_end(6);
+            self.folder.set_halign(gtk::Align::Fill);
+            self.folder.set_valign(gtk::Align::Center);
+            self.folder.append(&self.folder_icon);
+            self.folder.append(&self.folder_name);
+            self.folder.append(&self.folder_count);
+            self.folder.set_visible(false);
+            self.well.add_overlay(&self.folder);
 
             self.badge.set_spacing(4);
             self.badge.add_css_class("hoard-tile-badge");
@@ -131,6 +159,13 @@ impl TileWidget {
         glib::Object::new()
     }
 
+    /// The core's position of the tile bound, none for a filler or nothing.
+    fn core_position(&self) -> Option<u64> {
+        let bound = self.imp().bound.borrow();
+        let (object, _) = bound.as_ref()?;
+        (!object.is_filler()).then(|| u64::from(object.position()))
+    }
+
     /// Follows `object` and shows its tile.
     fn bind(&self, object: &TileObject, loader: &Rc<Thumbnails>, side: &Rc<Cell<i32>>) {
         let handler = object.connect_changed({
@@ -142,6 +177,7 @@ impl TileWidget {
             }
         });
         *self.imp().bound.borrow_mut() = Some((object.clone(), handler));
+        self.set_filler(object.is_filler());
         self.fill(object, loader, side.get());
     }
 
@@ -154,9 +190,31 @@ impl TileWidget {
         self.set_tooltip_text(None);
     }
 
+    /// Draws nothing and takes no pointer, as a filler does.
+    fn set_filler(&self, filler: bool) {
+        let imp = self.imp();
+        imp.well.set_visible(!filler);
+        self.set_can_target(!filler);
+        if filler {
+            self.add_css_class("hoard-tile-filler");
+        } else {
+            self.remove_css_class("hoard-tile-filler");
+        }
+    }
+
     /// Shows the tile `object` holds now.
     fn fill(&self, object: &TileObject, loader: &Rc<Thumbnails>, side: i32) {
         let imp = self.imp();
+        if object.is_filler() {
+            self.clear_thumbnail(loader);
+            self.show_folder(None);
+            self.show_badge(None);
+            self.set_tooltip_text(None);
+            return;
+        }
+        if !matches!(object.tile(), Some(Tile::Child { .. })) {
+            self.show_folder(None);
+        }
         match object.tile() {
             None | Some(Tile::Waiting) => {
                 self.clear_thumbnail(loader);
@@ -165,7 +223,7 @@ impl TileWidget {
             }
             Some(Tile::Child { child }) => {
                 self.clear_thumbnail(loader);
-                self.show_icon(Some("folder-symbolic"));
+                self.show_folder(Some(&child));
                 self.show_badge(None);
                 self.set_tooltip_text(Some(&child.name));
             }
@@ -241,6 +299,23 @@ impl TileWidget {
         self.show_icon(None);
     }
 
+    /// Shows a folder's icon, name and count in the well, or hides them.
+    fn show_folder(&self, child: Option<&GridChild>) {
+        let imp = self.imp();
+        let Some(child) = child else {
+            imp.folder.set_visible(false);
+            return;
+        };
+        imp.folder_icon
+            .set_icon_name(Some(layout::folder_icon(child.kind)));
+        imp.folder_name.set_label(&child.name);
+        let count = layout::folder_count(child.item_count);
+        imp.folder_count
+            .set_label(count.as_deref().unwrap_or_default());
+        imp.folder_count.set_visible(count.is_some());
+        imp.folder.set_visible(true);
+    }
+
     fn show_icon(&self, icon: Option<&str>) {
         let image = &self.imp().icon;
         image.set_icon_name(icon);
@@ -262,12 +337,31 @@ impl TileWidget {
 }
 
 /// The factory of a grid's tiles. `side` is a tile's side as the grid lays it out, which
-/// chooses the thumbnail's size.
-pub fn factory(loader: Rc<Thumbnails>, side: Rc<Cell<i32>>) -> gtk::SignalListItemFactory {
+/// chooses the thumbnail's size; `open` is called with the core's position of a tile
+/// that is clicked, once on its release.
+pub fn factory(
+    loader: Rc<Thumbnails>,
+    side: Rc<Cell<i32>>,
+    open: Rc<dyn Fn(u64)>,
+) -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
-    factory.connect_setup(|_, item| {
+    factory.connect_setup(move |_, item| {
         let item = item.downcast_ref::<gtk::ListItem>().expect("a list item");
-        item.set_child(Some(&TileWidget::new()));
+        let tile = TileWidget::new();
+        let click = gtk::GestureClick::builder().button(1).build();
+        click.connect_released({
+            let (tile, open) = (tile.downgrade(), open.clone());
+            move |_, presses, _, _| {
+                if presses != 1 {
+                    return;
+                }
+                if let Some(position) = tile.upgrade().and_then(|tile| tile.core_position()) {
+                    open(position);
+                }
+            }
+        });
+        tile.add_controller(click);
+        item.set_child(Some(&tile));
     });
     factory.connect_bind({
         let loader = loader.clone();
@@ -279,6 +373,11 @@ pub fn factory(loader: Rc<Thumbnails>, side: Rc<Cell<i32>>) -> gtk::SignalListIt
             ) else {
                 return;
             };
+            // A filler is not a stop for the keyboard, nor chosen or opened.
+            let real = !object.is_filler();
+            item.set_focusable(real);
+            item.set_activatable(real);
+            item.set_selectable(real);
             tile.bind(&object, &loader, &side);
         }
     });
@@ -289,4 +388,20 @@ pub fn factory(loader: Rc<Thumbnails>, side: Rc<Cell<i32>>) -> gtk::SignalListIt
         }
     });
     factory
+}
+
+/// The core's position of the tile `widget` is, or is inside, or holds as its child:
+/// the tile the keyboard's focus is on.
+pub fn position_of(widget: &gtk::Widget) -> Option<u64> {
+    let mut at = Some(widget.clone());
+    while let Some(widget) = at {
+        if let Some(tile) = widget.downcast_ref::<TileWidget>() {
+            return tile.core_position();
+        }
+        if let Some(tile) = widget.first_child().and_downcast::<TileWidget>() {
+            return tile.core_position();
+        }
+        at = widget.parent();
+    }
+    None
 }

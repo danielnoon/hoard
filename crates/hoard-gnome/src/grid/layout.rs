@@ -2,7 +2,9 @@
 //! (docs/design/gnome-screens.md, Tiles).
 
 use hoard_core::api::ThumbnailSize;
-use hoard_core::grid::{GridItem, ItemKind};
+use hoard_core::grid::{ChildKind, GridItem, ItemKind};
+
+use crate::strings;
 
 /// The space between two tiles, and twice the space around one.
 pub const GAP: i32 = 12;
@@ -45,9 +47,29 @@ pub fn columns(grid_width: i32, size: TileSize) -> u32 {
     (room + per - 1) as u32 / per as u32
 }
 
-/// The grid's margin in a window or content `width` wide: 12 under 500, else 18.
-pub fn margin(width: i32) -> i32 {
-    if width < 500 { 12 } else { 18 }
+/// The grid's margin in a window or content `width` wide at a text scale of
+/// `text_scale`: 12 under 500 sp, else 18. A sp is a pixel at a scale of 1, as
+/// libadwaita's breakpoints count it.
+pub fn margin(width: i32, text_scale: f64) -> i32 {
+    if f64::from(width) < 500.0 * text_scale {
+        12
+    } else {
+        18
+    }
+}
+
+/// The icon in the well of a folder tile.
+pub fn folder_icon(kind: ChildKind) -> &'static str {
+    match kind {
+        ChildKind::Regular | ChildKind::Other => "folder-symbolic",
+        ChildKind::Smart => "folder-saved-search-symbolic",
+        ChildKind::Tag => "tag-symbolic",
+    }
+}
+
+/// The line under a folder tile's name: "86 items", none where the count is not known.
+pub fn folder_count(count: Option<u64>) -> Option<String> {
+    count.map(strings::count_items)
 }
 
 /// The thumbnail for a tile `side` application pixels wide at `scale`: the 256 px one
@@ -140,7 +162,7 @@ mod tests {
             0
         };
         let content = window - sidebar;
-        content - 2 * margin(window)
+        content - 2 * margin(window, 1.0)
     }
 
     fn row(window: i32) -> Vec<u32> {
@@ -186,8 +208,35 @@ mod tests {
 
     #[test]
     fn the_margin_narrows_under_500() {
-        assert_eq!(margin(499), 12);
-        assert_eq!(margin(500), 18);
+        assert_eq!(margin(499, 1.0), 12);
+        assert_eq!(margin(500, 1.0), 18);
+    }
+
+    #[test]
+    fn the_margin_breakpoint_scales_with_the_text() {
+        // At 150% the breakpoint is 750 px.
+        assert_eq!(margin(749, 1.5), 12);
+        assert_eq!(margin(750, 1.5), 18);
+        assert_eq!(margin(500, 1.5), 12);
+    }
+
+    #[test]
+    fn each_kind_of_child_has_its_icon() {
+        assert_eq!(folder_icon(ChildKind::Regular), "folder-symbolic");
+        assert_eq!(folder_icon(ChildKind::Other), "folder-symbolic");
+        assert_eq!(
+            folder_icon(ChildKind::Smart),
+            "folder-saved-search-symbolic"
+        );
+        assert_eq!(folder_icon(ChildKind::Tag), "tag-symbolic");
+    }
+
+    #[test]
+    fn a_folder_counts_its_items_when_it_knows() {
+        assert_eq!(folder_count(None), None);
+        assert_eq!(folder_count(Some(0)).as_deref(), Some("0 items"));
+        assert_eq!(folder_count(Some(1)).as_deref(), Some("1 item"));
+        assert_eq!(folder_count(Some(86)).as_deref(), Some("86 items"));
     }
 
     #[test]

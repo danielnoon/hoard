@@ -13,6 +13,9 @@ pub mod model;
 /// A tile and its factory.
 pub mod tile;
 
+/// The path bar and the count above the grid.
+pub mod place_row;
+
 /// The page of one grid.
 pub mod view;
 

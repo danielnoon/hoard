@@ -298,4 +298,47 @@
     <string name="grid_library_restarting">The library stopped. Starting it again…</string>
     <!-- GNOME banner over a grid once the bundled library's server has exited four times in a row; its button is Start Again -->
     <string name="grid_library_stopped">The library stopped</string>
+    <!-- GNOME the row above the grid in a collection or tag, the number of collections and tags inside it, before the items' count -->
+    <plurals name="count_collections">
+        <item quantity="one">1 collection</item>
+        <item quantity="other">%1$d collections</item>
+    </plurals>
+    <!-- GNOME the row above the grid in a tag, and at the top level of Tags: the number of tags inside the place -->
+    <plurals name="count_tags">
+        <item quantity="one">1 tag</item>
+        <item quantity="other">%1$d tags</item>
+    </plurals>
+    <!-- GNOME the row above the grid, and under a folder tile's name: the number of items in the place -->
+    <plurals name="count_items">
+        <item quantity="one">1 item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+    <!-- GNOME the row above the grid: the count of what is inside the place, then of its items, as in "3 collections, 214 items" -->
+    <string name="count_both">%1$s, %2$s</string>
+    <!-- GNOME the tooltip of the "…" button in the row above the grid, which holds the folded parts of the path -->
+    <string name="path_parent_places">Parent places</string>
+    <!-- GNOME the pill over a scrolled grid when another device has changed the place; Android's pill uses the same text -->
+    <string name="new_items">New items</string>
+    <!-- GNOME grid of a collection, a status page's title when it holds nothing -->
+    <string name="grid_empty_collection">Empty collection</string>
+    <!-- GNOME grid of an empty regular collection, under "Empty Collection", for a role that can add -->
+    <string name="grid_empty_collection_body">Drop files here, or add them, to put them in %1$s</string>
+    <!-- GNOME grid of an empty smart collection, under "Empty Collection" -->
+    <string name="grid_empty_smart_collection_body">Nothing matches this collection\'s search</string>
+    <!-- GNOME grid of a tag, a status page's title when no item carries it -->
+    <string name="grid_no_items">No items</string>
+    <!-- GNOME grid of a tag no item carries, under "No Items" -->
+    <string name="grid_no_items_body">Nothing is tagged %1$s yet</string>
+    <!-- GNOME grid of Tags, a status page's title when no item has a tag -->
+    <string name="grid_no_tags">No tags</string>
+    <!-- GNOME grid of Tags, under "No Tags" -->
+    <string name="grid_no_tags_body">Tags appear here once items have them</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Enter does: open the focused item or folder -->
+    <string name="shortcut_open">Open</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Alt+Left does: go back to the place shown before -->
+    <string name="shortcut_back">Back</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Alt+Right does: go forward again after going back -->
+    <string name="shortcut_forward">Forward</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Alt+Up does: go to the place that holds this one -->
+    <string name="shortcut_up">Up to the parent place</string>
 </resources>

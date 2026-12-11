@@ -739,3 +739,100 @@ pub fn grid_library_restarting() -> &'static str {
 pub fn grid_library_stopped() -> &'static str {
     "The library stopped"
 }
+
+/// GNOME the row above the grid in a collection or tag, the number of collections and tags inside it, before the items' count
+pub fn count_collections(count: u64) -> String {
+    if count == 1 {
+        "1 collection".to_owned()
+    } else {
+        format!("{count} collections")
+    }
+}
+
+/// GNOME the row above the grid in a tag, and at the top level of Tags: the number of tags inside the place
+pub fn count_tags(count: u64) -> String {
+    if count == 1 {
+        "1 tag".to_owned()
+    } else {
+        format!("{count} tags")
+    }
+}
+
+/// GNOME the row above the grid, and under a folder tile's name: the number of items in the place
+pub fn count_items(count: u64) -> String {
+    if count == 1 {
+        "1 item".to_owned()
+    } else {
+        format!("{count} items")
+    }
+}
+
+/// GNOME the row above the grid: the count of what is inside the place, then of its items, as in "3 collections, 214 items"
+pub fn count_both(children: &str, items: &str) -> String {
+    format!("{children}, {items}")
+}
+
+/// GNOME the tooltip of the "…" button in the row above the grid, which holds the folded parts of the path
+pub fn path_parent_places() -> &'static str {
+    "Parent Places"
+}
+
+/// GNOME the pill over a scrolled grid when another device has changed the place; Android's pill uses the same text
+pub fn new_items() -> &'static str {
+    "New Items"
+}
+
+/// GNOME grid of a collection, a status page's title when it holds nothing
+pub fn grid_empty_collection() -> &'static str {
+    "Empty Collection"
+}
+
+/// GNOME grid of an empty regular collection, under "Empty Collection", for a role that can add
+pub fn grid_empty_collection_body(collection: &str) -> String {
+    format!("Drop files here, or add them, to put them in {collection}")
+}
+
+/// GNOME grid of an empty smart collection, under "Empty Collection"
+pub fn grid_empty_smart_collection_body() -> &'static str {
+    "Nothing matches this collection's search"
+}
+
+/// GNOME grid of a tag, a status page's title when no item carries it
+pub fn grid_no_items() -> &'static str {
+    "No Items"
+}
+
+/// GNOME grid of a tag no item carries, under "No Items"
+pub fn grid_no_items_body(tag: &str) -> String {
+    format!("Nothing is tagged {tag} yet")
+}
+
+/// GNOME grid of Tags, a status page's title when no item has a tag
+pub fn grid_no_tags() -> &'static str {
+    "No Tags"
+}
+
+/// GNOME grid of Tags, under "No Tags"
+pub fn grid_no_tags_body() -> &'static str {
+    "Tags appear here once items have them"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Enter does: open the focused item or folder
+pub fn shortcut_open() -> &'static str {
+    "Open"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Alt+Left does: go back to the place shown before
+pub fn shortcut_back() -> &'static str {
+    "Back"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Alt+Right does: go forward again after going back
+pub fn shortcut_forward() -> &'static str {
+    "Forward"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Alt+Up does: go to the place that holds this one
+pub fn shortcut_up() -> &'static str {
+    "Up to the Parent Place"
+}

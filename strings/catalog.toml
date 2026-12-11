@@ -676,3 +676,92 @@ text = "The library stopped. Starting it again…"
 [grid_library_stopped]
 note = "GNOME banner over a grid once the bundled library's server has exited four times in a row; its button is Start Again"
 text = "The library stopped"
+
+# The places of a library: folder tiles, the row above the grid, history, and the pages of
+# an empty place (GNOME; docs/design/gnome-screens.md, A grid and States).
+
+[count_collections]
+note = "GNOME the row above the grid in a collection or tag, the number of collections and tags inside it, before the items' count"
+args = { count = "number" }
+one = "1 collection"
+other = "{count} collections"
+
+[count_tags]
+note = "GNOME the row above the grid in a tag, and at the top level of Tags: the number of tags inside the place"
+args = { count = "number" }
+one = "1 tag"
+other = "{count} tags"
+
+[count_items]
+note = "GNOME the row above the grid, and under a folder tile's name: the number of items in the place"
+args = { count = "number" }
+one = "1 item"
+other = "{count} items"
+
+[count_both]
+note = "GNOME the row above the grid: the count of what is inside the place, then of its items, as in \"3 collections, 214 items\""
+args = { children = "text", items = "text" }
+text = "{children}, {items}"
+
+[path_parent_places]
+note = "GNOME the tooltip of the \"…\" button in the row above the grid, which holds the folded parts of the path"
+text = "Parent places"
+label = true
+
+[new_items]
+note = "GNOME the pill over a scrolled grid when another device has changed the place; Android's pill uses the same text"
+text = "New items"
+label = true
+
+[grid_empty_collection]
+note = "GNOME grid of a collection, a status page's title when it holds nothing"
+text = "Empty collection"
+label = true
+
+[grid_empty_collection_body]
+note = "GNOME grid of an empty regular collection, under \"Empty Collection\", for a role that can add"
+args = { collection = "text" }
+text = "Drop files here, or add them, to put them in {collection}"
+
+[grid_empty_smart_collection_body]
+note = "GNOME grid of an empty smart collection, under \"Empty Collection\""
+text = "Nothing matches this collection's search"
+
+[grid_no_items]
+note = "GNOME grid of a tag, a status page's title when no item carries it"
+text = "No items"
+label = true
+
+[grid_no_items_body]
+note = "GNOME grid of a tag no item carries, under \"No Items\""
+args = { tag = "text" }
+text = "Nothing is tagged {tag} yet"
+
+[grid_no_tags]
+note = "GNOME grid of Tags, a status page's title when no item has a tag"
+text = "No tags"
+label = true
+
+[grid_no_tags_body]
+note = "GNOME grid of Tags, under \"No Tags\""
+text = "Tags appear here once items have them"
+
+[shortcut_open]
+note = "GNOME Keyboard Shortcuts dialog, what Enter does: open the focused item or folder"
+text = "Open"
+label = true
+
+[shortcut_back]
+note = "GNOME Keyboard Shortcuts dialog, what Alt+Left does: go back to the place shown before"
+text = "Back"
+label = true
+
+[shortcut_forward]
+note = "GNOME Keyboard Shortcuts dialog, what Alt+Right does: go forward again after going back"
+text = "Forward"
+label = true
+
+[shortcut_up]
+note = "GNOME Keyboard Shortcuts dialog, what Alt+Up does: go to the place that holds this one"
+text = "Up to the parent place"
+label = true

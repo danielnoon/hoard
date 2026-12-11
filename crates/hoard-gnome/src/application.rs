@@ -210,6 +210,9 @@ impl App {
             ("win.toggle-sidebar", &["F9"]),
             ("window.close", &["<Control>w"]),
             ("win.reload", &["F5", "<Control>r"]),
+            ("win.go-back", &["<Alt>Left"]),
+            ("win.go-forward", &["<Alt>Right"]),
+            ("win.go-up", &["<Alt>Up"]),
         ] {
             self.application.set_accels_for_action(action, keys);
         }

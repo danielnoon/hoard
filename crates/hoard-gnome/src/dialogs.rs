@@ -20,10 +20,15 @@ pub fn shortcuts() -> adw::ShortcutsDialog {
         general.add(adw::ShortcutsItem::new(title, accelerator));
     }
     let library = adw::ShortcutsSection::new(Some(strings::shortcuts_library()));
-    library.add(adw::ShortcutsItem::new(
-        strings::shortcut_reload(),
-        "F5 <Control>r",
-    ));
+    for (title, accelerator) in [
+        (strings::shortcut_open(), "Return"),
+        (strings::shortcut_back(), "<Alt>Left"),
+        (strings::shortcut_forward(), "<Alt>Right"),
+        (strings::shortcut_up(), "<Alt>Up"),
+        (strings::shortcut_reload(), "F5 <Control>r"),
+    ] {
+        library.add(adw::ShortcutsItem::new(title, accelerator));
+    }
     let dialog = adw::ShortcutsDialog::new();
     dialog.add(library);
     dialog.add(general);

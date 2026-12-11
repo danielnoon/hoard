@@ -43,6 +43,9 @@ mod server_process;
 /// The app's own settings.
 mod settings;
 
+/// Places, history and the path bar's parts, with no GTK.
+mod navigation;
+
 /// The window's sidebar.
 mod sidebar;
 

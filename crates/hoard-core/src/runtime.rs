@@ -58,6 +58,9 @@ pub struct Core {
     // An `Option` so that `Drop` can take it: dropping a runtime on a thread that is
     // inside one panics, and `shutdown_background` does not.
     runtime: Option<tokio::runtime::Runtime>,
+    /// Instead of `runtime`, the test-only paused runtime of [`Core::paused`].
+    #[cfg(test)]
+    paused: Option<Paused>,
 }
 
 impl Core {
@@ -71,13 +74,62 @@ impl Core {
         let runtime = builder.build()?;
         Ok(Core {
             runtime: Some(runtime),
+            #[cfg(test)]
+            paused: None,
         })
     }
 
-    fn runtime(&self) -> &tokio::runtime::Runtime {
+    /// A core on tokio's paused clock, for tests of code that waits, retries or
+    /// expires (docs/design/tooling.md, "Tests and time"): a current-thread runtime,
+    /// started paused, driven on a thread of its own so that `run`, `spawn` and
+    /// `spawn_detached` work as on [`Core::new`]'s runtime.
+    ///
+    /// The clock auto-advances: once every task on the core is idle, it jumps to the
+    /// next timer, so timers fire in their order and take no real time. A wait run
+    /// through it, `core.run(tokio::time::sleep(d))`, ends only after every timer on
+    /// the core due before `d` has fired and its task has gone idle again: the
+    /// sentinel for "no further attempt".
+    ///
+    /// Not for a test that waits on a real socket (`ScriptedServer`,
+    /// `ReqwestHttpClient`): while a task waits on I/O the core is idle, and the clock
+    /// would jump past that client's timeouts.
+    #[cfg(test)]
+    pub(crate) fn paused() -> Core {
+        let mut builder = tokio::runtime::Builder::new_current_thread();
+        builder.enable_time().start_paused(true);
+        #[cfg(feature = "reqwest")]
+        builder.enable_io();
+        let runtime = builder.build().expect("a paused runtime builds");
+        let handle = runtime.handle().clone();
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let driver = std::thread::Builder::new()
+            .name("hoard-core-paused".to_owned())
+            .spawn(move || {
+                // Ends when the sender is dropped; dropping the runtime then cuts off
+                // whatever task is left, as `shutdown_background` does on `Core::new`'s.
+                let _ = runtime.block_on(stopped);
+                drop(runtime);
+            })
+            .expect("the paused core's thread starts");
+        Core {
+            runtime: None,
+            paused: Some(Paused {
+                handle,
+                stop: Some(stop),
+                driver: Some(driver),
+            }),
+        }
+    }
+
+    fn handle(&self) -> &tokio::runtime::Handle {
+        #[cfg(test)]
+        if let Some(paused) = &self.paused {
+            return &paused.handle;
+        }
         self.runtime
             .as_ref()
             .expect("the runtime is held until drop")
+            .handle()
     }
 
     /// Spawns `work` on the core's runtime now, and returns the wait for it. Dropping
@@ -86,19 +138,19 @@ impl Core {
         &self,
         work: impl Future<Output = T> + Send + 'static,
     ) -> impl Future<Output = Result<T, TaskFailed>> + Send + 'static {
-        AbortOnDrop(self.runtime().spawn(work))
+        AbortOnDrop(self.handle().spawn(work))
     }
 
     /// Spawns `work` on the core's runtime now. The task stops when the returned handle
     /// is dropped.
     pub fn spawn(&self, work: impl Future<Output = ()> + Send + 'static) -> Task {
-        Task(self.runtime().spawn(work))
+        Task(self.handle().spawn(work))
     }
 
     /// Spawns `work` on the core's runtime and lets it run to its end, whatever becomes
     /// of the caller. The core stopping still ends it.
     pub fn spawn_detached(&self, work: impl Future<Output = ()> + Send + 'static) {
-        drop(self.runtime().spawn(work));
+        drop(self.handle().spawn(work));
     }
 
     /// Runs `work` on the core's runtime and waits for it on the calling thread, which
@@ -108,7 +160,7 @@ impl Core {
         &self,
         work: impl Future<Output = T> + Send + 'static,
     ) -> Result<T, TaskFailed> {
-        self.runtime().block_on(self.run(work))
+        self.handle().block_on(self.run(work))
     }
 }
 
@@ -117,7 +169,26 @@ impl Drop for Core {
         if let Some(runtime) = self.runtime.take() {
             runtime.shutdown_background();
         }
+        #[cfg(test)]
+        if let Some(mut paused) = self.paused.take() {
+            drop(paused.stop.take());
+            let driver = paused.driver.take().expect("the driver is held until drop");
+            // A task on the core that drops the core's last handle must not wait for
+            // its own thread.
+            if driver.thread().id() != std::thread::current().id() {
+                let _ = driver.join();
+            }
+        }
     }
+}
+
+/// The thread that drives [`Core::paused`]'s runtime, and the way to stop it.
+#[cfg(test)]
+#[derive(Debug)]
+struct Paused {
+    handle: tokio::runtime::Handle,
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
+    driver: Option<std::thread::JoinHandle<()>>,
 }
 
 /// A task spawned by [`Core::spawn`]. Dropping it aborts the task, which drops whatever
@@ -154,6 +225,7 @@ impl<T> Drop for AbortOnDrop<T> {
 mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc;
     use std::task::{Wake, Waker};
     use std::thread::{self, Thread};
     use std::time::Duration;
@@ -227,34 +299,109 @@ mod tests {
         drop(core);
     }
 
+    /// Watches a task: it says when it has started, and when the future it runs has
+    /// been dropped. Whether that future was polled past its wait shows in `happened`.
+    struct Watched {
+        started: mpsc::Receiver<()>,
+        dropped: mpsc::Receiver<()>,
+        happened: Arc<AtomicBool>,
+    }
+
+    /// Sends on `dropped` when the task's future drops it.
+    struct OnDrop(mpsc::Sender<()>);
+
+    impl Drop for OnDrop {
+        fn drop(&mut self) {
+            let _ = self.0.send(());
+        }
+    }
+
+    /// Work that says it has started, then waits for ever: it sets `happened` only if
+    /// it is ever polled past that wait.
+    fn watched() -> (Watched, impl Future<Output = ()> + Send + 'static) {
+        let (started_tx, started) = mpsc::channel();
+        let (dropped_tx, dropped) = mpsc::channel();
+        let happened = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&happened);
+        let work = async move {
+            let _guard = OnDrop(dropped_tx);
+            started_tx.send(()).unwrap();
+            std::future::pending::<()>().await;
+            flag.store(true, Ordering::SeqCst);
+        };
+        (
+            Watched {
+                started,
+                dropped,
+                happened,
+            },
+            work,
+        )
+    }
+
+    impl Watched {
+        /// Bounds that turn a hang into a failure.
+        fn wait_started(&self) {
+            self.started
+                .recv_timeout(Duration::from_secs(5))
+                .expect("the task starts");
+        }
+
+        fn wait_dropped(&self) {
+            self.dropped
+                .recv_timeout(Duration::from_secs(5))
+                .expect("the task's future is dropped");
+            assert!(!self.happened.load(Ordering::SeqCst), "the task ran on");
+        }
+    }
+
     #[test]
     fn dropping_the_future_aborts_the_task() {
         let core = Core::new().unwrap();
-        let happened = Arc::new(AtomicBool::new(false));
-        let flag = Arc::clone(&happened);
-        let wait = core.run(async move {
-            tokio::time::sleep(Duration::from_millis(300)).await;
-            flag.store(true, Ordering::SeqCst);
-        });
-        thread::sleep(Duration::from_millis(50));
+        let (watched, work) = watched();
+        let wait = core.run(work);
+        watched.wait_started();
         drop(wait);
-        thread::sleep(Duration::from_millis(600));
-        assert!(!happened.load(Ordering::SeqCst), "the task ran on");
+        watched.wait_dropped();
     }
 
     #[test]
     fn dropping_a_spawned_task_aborts_it() {
         let core = Core::new().unwrap();
-        let happened = Arc::new(AtomicBool::new(false));
-        let flag = Arc::clone(&happened);
-        let task = core.spawn(async move {
-            tokio::time::sleep(Duration::from_millis(300)).await;
-            flag.store(true, Ordering::SeqCst);
-        });
-        thread::sleep(Duration::from_millis(50));
+        let (watched, work) = watched();
+        let task = core.spawn(work);
+        watched.wait_started();
         drop(task);
-        thread::sleep(Duration::from_millis(600));
-        assert!(!happened.load(Ordering::SeqCst), "the task ran on");
+        watched.wait_dropped();
+    }
+
+    #[test]
+    fn a_paused_core_runs_an_hours_sleep_at_once() {
+        let core = Core::paused();
+        let (slept, woke) = mpsc::channel();
+        let task = core.spawn(async move {
+            tokio::time::sleep(Duration::from_secs(3600)).await;
+            slept.send(()).unwrap();
+        });
+        // A bound that turns a hang into a failure; the hour itself takes no time.
+        woke.recv_timeout(Duration::from_secs(30))
+            .expect("the hour passes at once");
+        drop(task);
+        assert_eq!(
+            core.block_on(async {
+                tokio::time::sleep(Duration::from_secs(3600)).await;
+                7
+            }),
+            Ok(7)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_paused_core_dropped_inside_a_runtime_cuts_its_tasks_off() {
+        let core = Core::paused();
+        let wait = core.run(std::future::pending::<()>());
+        drop(core);
+        assert_eq!(wait.await.unwrap_err().detail, "the core stopped");
     }
 
     #[test]

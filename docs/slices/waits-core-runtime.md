@@ -139,8 +139,10 @@ Owner, 2026-12-11, through the question tool:
 
 ## State
 
-Approved by the owner, 2026-12-11.
+Approved by the owner, 2026-12-11. Steps 1 and 3 built: `Core::paused()` (tokio's
+`test-util` feature added to the dev-dependency, which `start_paused` needs) and its
+tests; the two abort tests wait on `started` and `dropped` channels.
 
 ## Next step
 
-Step 1: `Core::paused()` in `src/runtime.rs`, test-first.
+Step 2: `src/events/tests.rs` onto `Core::paused()`.

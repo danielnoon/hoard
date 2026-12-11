@@ -1671,9 +1671,9 @@ and for every role (`TestServer::publish_sentinel`), and reads the stream up to 
 panicking on anything else: the hub delivers in publish order and a handler publishes
 before it replies, so what the test rules out would have come first. `next()` skips
 sentinels that earlier calls left unread. Where the effect ruled out comes from a job, the
-test first waits for the job's ending event. `stop_in_place()` stops the server and leaves its
-library to be read from its files, which is how a test sees what the drain finished. Unit
-tests of the hub, the purge and the database wake do the same with a sentinel of their own, and
+test first waits for the job's ending event. A test that must see a commit's detached task ended
+takes the claims on its uploads (`state().uploads.claim`), which the task holds until it ends.
+Unit tests of the hub, the purge and the database wake do the same with a sentinel of their own, and
 the database's wake is read at once, since a write wakes before it returns.
 
 A test of uploads (`tests/uploads.rs`) builds its requests with hyper's client, whose

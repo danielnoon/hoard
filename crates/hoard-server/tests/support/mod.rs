@@ -545,13 +545,6 @@ impl TestServer {
 
     /// Stops the server as a shutdown signal would, and waits for it to finish.
     pub async fn stop(mut self) {
-        self.stop_in_place().await;
-    }
-
-    /// The same, leaving the library where it is, so that a test can read what the
-    /// server's drain left: through [`TestServer::library`] and
-    /// [`TestServer::upload_file`], not through the server.
-    pub async fn stop_in_place(&mut self) {
         self.stop.take().unwrap().send(()).unwrap();
         self.task.take().unwrap().await.unwrap().unwrap();
     }

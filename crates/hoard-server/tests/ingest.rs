@@ -839,7 +839,7 @@ async fn a_refused_commit_does_not_stop_an_upload_being_written() {
 
 #[tokio::test]
 async fn a_commit_whose_request_is_dropped_leaves_no_row_without_its_file() {
-    let mut server = TestServer::start().await;
+    let server = TestServer::start().await;
     let owner = Client::owner(&server);
     let mut uploads = Vec::new();
     for round in 0..20u32 {
@@ -862,34 +862,26 @@ async fn a_commit_whose_request_is_dropped_leaves_no_row_without_its_file() {
         drop(stream);
         uploads.push(upload);
     }
-    // The server's drain ends the requests still running, whole or not at all: the
-    // writer finishes the commit it holds, and the connections of clients that went away
-    // end. The library is then read from its file. (A sentinel through the serial writer
-    // would not show that the later requests had reached it.)
-    server.stop_in_place().await;
-    let database = rusqlite::Connection::open_with_flags(
-        server.library().join(hoard_server::db::FILE),
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .unwrap();
+    // A commit runs in a task of its own that holds a claim on each of its uploads until
+    // its work has ended, so taking every claim waits for the commits that have begun,
+    // and holds back those that have not, until the check is done. (The server's drain
+    // does not wait for these tasks, and a sentinel through the serial writer would not
+    // show that the later requests had reached it.)
+    let mut claims = Vec::new();
+    for upload in &uploads {
+        let id = hoard_server::uploads::UploadId::parse(upload).expect("an upload's id");
+        claims.push(server.state().uploads.claim(&id).await);
+    }
     // Each upload was committed whole or not touched: its row and its file agree.
     let mut committed = 0;
     for upload in &uploads {
-        let row: i64 = database
-            .query_row(
-                "SELECT count(*) FROM uploads WHERE id = ?1",
-                [upload],
-                |row| row.get(0),
-            )
-            .unwrap();
-        let (row, file) = (row == 1, server.upload_file(upload).exists());
+        let row = owner.head(upload).await.status == 200;
+        let file = server.upload_file(upload).exists();
         assert_eq!(row, file, "{upload}: row {row}, file {file}");
         committed += i64::from(!row);
     }
-    let items: i64 = database
-        .query_row("SELECT count(*) FROM items", [], |row| row.get(0))
-        .unwrap();
-    assert_eq!(items, committed);
+    assert_eq!(count(&server, "items").await, committed);
+    drop(claims);
 }
 
 #[tokio::test]

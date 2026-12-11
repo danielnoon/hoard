@@ -123,13 +123,14 @@ All code is in `crates/hoard-core/src/upload_queue/`; the tests in its `mod test
 ## Decisions made here
 
 - `Connection::Ended` while rows wait fails them as `DeviceRevoked` (the stream ends
-  only on a 4xx such as a revoked device; core.md does not say). Planned by the
-  orchestrator, for the owner to confirm with the plan.
+  only on a 4xx such as a revoked device; core.md does not say). Owner's choice,
+  2026-12-11, over settling them as committed; written into core.md by the implementer
+  with step 7.
 
 ## State
 
-Planned.
+Approved by the owner, 2026-12-11.
 
 ## Next step
 
-Get the owner's approval of this plan.
+Implement from step 1 of the plan.

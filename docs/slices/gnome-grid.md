@@ -272,16 +272,26 @@ Approved by the owner, 2026-12-10. Implementing.
   on-screen order after a jump, a thumbnail's retry after the library's return, a size
   change across 256, the empty library's page waiting for the role.
 
+- Orchestrator's check, continued (2026-12-11): `main` merged in (99917b4, decision 0056
+  and the Flatpak volume). CI run 48701995634 on 1607593: every job passed. On a debug
+  build under headless Weston (pixman), over 300 `fill` pictures, a GIF, a WebM and an
+  OGG: thumbnails decoded and drawn whole in their wells, the three badges; the empty
+  library ("Add Your First Files", no button); the empty Inbox; could-not-load ("The
+  library did not answer", Try Again) with the server stopped by SIGSTOP and F5 past the
+  30 s limit; "The library stopped" with Start Again over the grid after four kills.
+  Under Broadway: focus in the grid at start, the ring, arrows, End, Home, Page Down by a
+  screen, Space nothing; Keyboard Shortcuts lists Reload (F5 / Ctrl+R) under Library;
+  quitting at the end kept (All, 288) and a restart opened there. Screenshots are kept
+  outside the repository, in the track's notes folder (`gnome-library-shots/`).
+- Not seen: the "Starting it again…" banner (a debug server restarts faster than a
+  screenshot; covered by a unit test), F5 and Ctrl+R as keys (the browser takes them;
+  `win.reload` over D-Bus and the accelerators in `application.rs` instead), the counting
+  spinner, a resize across 256 device pixels, HiDPI, glycin in the Flatpak.
+- The scratch library's server logged SQLite "disk I/O error" when the user's `/tmp`
+  quota filled (other sessions' scratch folders, about 13 GB); the scratch work moved to
+  `~/.cache/hoard-gnome-library-wl`. Not the slice's code.
+
 ## Next step
 
-The orchestrator resumes `finish-slice` at step 1 (the review has run and its findings
-are fixed at a69b028, not reviewed again):
-1. Read the CI run on the pushed head (`gh pr checks 182`); only the `slices` step may
-   fail while this file exists.
-2. Screenshots under headless Weston (`--renderer=pixman --idle-time=0`) over a filled
-   library: All with thumbnails (a 2026-12-10 run over a debug-built server showed only
-   kind icons; check that thumbnails appear once made), the empty library, the empty
-   Inbox, could-not-load (SIGSTOP the server, F5, wait out the 30 s limit), the stopped
-   banner. Keys and the focus ring under Broadway. Thumbnailing is slow with a debug
-   server: use a release `hoard-server` or wait.
-3. Ask the owner for the #18 run (plan step 12), then docs, close-out.
+The owner's #18 run (plan step 12) with the CI bundle of run 48701995634, then step 4
+of `finish-slice` (the docs, with the run's findings in gnome.md) and the close-out.

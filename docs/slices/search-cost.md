@@ -251,20 +251,152 @@ Over budget at 100k: a tag term (root 539/639 ms, leaf 107/109 ms), the 20-term
 `title:` query (262/540 ms), a tag suggestion (55 ms), the tags' range of 100 with
 counts (101 ms). `in:col1` found 0 items at 100k against 100 at 10k: unexplained.
 
+Step 5's fixes (99dbfd0, d02bfa0) re-measured by the orchestrator, 2026-12-11, same
+conditions as before, the test as of d02bfa0:
+
+```text
+10,000 items
+running 1 test
+filled 10000 items in 204.191266ms
+SQLite 3.54.1; AMD Ryzen 5 5600X 6-Core Processor; 10000 items
+search, an empty query, added:desc: median 769.037µs
+    9300 matches, 200 items returned
+search, an empty query, title:asc: median 8.295918ms
+    9300 matches, 200 items returned
+search, text: of a common word, added:desc: median 5.183289ms
+    3100 matches, 200 items returned
+search, text: of a common word, title:asc: median 6.527945ms
+    3100 matches, 200 items returned
+search, text: of a rare word, added:desc: median 226.049µs
+    10 matches, 10 items returned
+search, text: of a rare word, title:asc: median 233.099µs
+    10 matches, 10 items returned
+search, text: of a prefix, added:desc: median 5.03375ms
+    3302 matches, 200 items returned
+search, text: of a prefix, title:asc: median 7.026193ms
+    3302 matches, 200 items returned
+search, title: contains, added:desc: median 3.319427ms
+    2636 matches, 200 items returned
+search, title: contains, title:asc: median 7.921219ms
+    2636 matches, 200 items returned
+search, a tag term, a root, added:desc: median 1.370955ms
+    380 matches, 200 items returned
+search, a tag term, a root, title:asc: median 2.158531ms
+    380 matches, 200 items returned
+search, a tag term, a leaf, added:desc: median 387.849µs
+    40 matches, 40 items returned
+search, a tag term, a leaf, title:asc: median 546.168µs
+    40 matches, 40 items returned
+search, an in: term, added:desc: median 1.037806ms
+    100 matches, 100 items returned
+search, an in: term, title:asc: median 1.115846ms
+    100 matches, 100 items returned
+search, a 20-term query, added:desc: median 21.010028ms
+    3100 matches, 200 items returned
+search, a 20-term query, title:asc: median 40.243544ms
+    3100 matches, 200 items returned
+tag suggestion of "a": median 2.039633ms
+    10 suggestions
+tag suggestion of "ani": median 2.001743ms
+    10 suggestions
+the Trash, first range, title:asc: median 615.327µs
+    200 trashed, 200 items returned
+the Trash, first range, added:asc: median 586.087µs
+    200 trashed, 200 items returned
+tags, a range of 100 with counts: median 14.587264ms
+    50 top-level tags, 50 returned
+collections, a range of 100 with counts: median 5.728358ms
+    50 top-level collections, 50 returned
+collections, a range of 100 of a parent's children with counts: median 192.919µs
+    3 children, 3 returned
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.92s
+
+100,000 items
+running 1 test
+filled 100000 items in 3.083725549s
+SQLite 3.54.1; AMD Ryzen 5 5600X 6-Core Processor; 100000 items
+search, an empty query, added:desc: median 5.110729ms
+    93000 matches, 200 items returned
+search, an empty query, title:asc: median 70.852185ms
+    93000 matches, 200 items returned
+search, text: of a common word, added:desc: median 58.719781ms
+    31000 matches, 200 items returned
+search, text: of a common word, title:asc: median 71.137523ms
+    31000 matches, 200 items returned
+search, text: of a rare word, added:desc: median 1.026286ms
+    100 matches, 100 items returned
+search, text: of a rare word, title:asc: median 1.093686ms
+    100 matches, 100 items returned
+search, text: of a prefix, added:desc: median 55.887582ms
+    33002 matches, 200 items returned
+search, text: of a prefix, title:asc: median 66.045513ms
+    33002 matches, 200 items returned
+search, title: contains, added:desc: median 29.741684ms
+    26336 matches, 200 items returned
+search, title: contains, title:asc: median 74.340191ms
+    26336 matches, 200 items returned
+search, a tag term, a root, added:desc: median 4.451073ms
+    380 matches, 200 items returned
+search, a tag term, a root, title:asc: median 5.458439ms
+    380 matches, 200 items returned
+search, a tag term, a leaf, added:desc: median 300.109µs
+    40 matches, 40 items returned
+search, a tag term, a leaf, title:asc: median 315.739µs
+    40 matches, 40 items returned
+search, an in: term, added:desc: median 190.319µs
+    0 matches, 0 items returned
+search, an in: term, title:asc: median 201.109µs
+    0 matches, 0 items returned
+search, a 20-term query, added:desc: median 179.738601ms
+    31000 matches, 200 items returned
+search, a 20-term query, title:asc: median 386.672775ms
+    31000 matches, 200 items returned
+tag suggestion of "a": median 51.995697ms
+    10 suggestions
+tag suggestion of "ani": median 49.681046ms
+    10 suggestions
+the Trash, first range, title:asc: median 4.376093ms
+    2000 trashed, 200 items returned
+the Trash, first range, added:asc: median 2.55472ms
+    2000 trashed, 200 items returned
+tags, a range of 100 with counts: median 85.638097ms
+    500 top-level tags, 100 returned
+collections, a range of 100 with counts: median 46.573519ms
+    500 top-level collections, 100 returned
+collections, a range of 100 of a parent's children with counts: median 149.7µs
+    3 children, 3 returned
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.40s
+```
+
+Within budget now: tag terms (root 4.5/5.5 ms), `in:`, the tags' range (86 ms), the
+collections' range (47 ms). Still over at 100k: tag suggestions (52/50 ms) and the
+20-term `title:` query (180/387 ms). `in:col1` still finds 0: collection 1 gets only
+items whose number is a multiple of the collection count, all sensitive.
+
+Owner's choices, 2026-12-11: suggestions break ties by the tag's own pair count, read by
+key, and read exact counts only for the answered tags; the 20-term query is accepted and
+recorded, and an issue proposes stored folded columns.
+
 ## Next step
 
-Step 5 is built (2026-12-11), awaiting the orchestrator's re-measure at 10,000 and
-100,000 items, then step 6 (design text with the numbers; Tags and Collections text for
-the counts, the key, the pairs-first tag and `in:` terms, the fold memo).
+Step 5, second round, for the implementer; then return with "ready to re-measure":
 
-What was done: (1) `in:col1` found 0 at 100k because the fill put every item of col1
-and its children on sensitive items (`n % 2000` landed on multiples of 20); the fill now
-spreads items over collections by `(n * 2654435761) % collections`; the search was right.
-(2) tag and `in:` terms, `tags::carries_sql` and `collections::holds_sql` are now
-`items.id IN (SELECT item_id FROM pairs WHERE ... IN ...)`; plan test
-`search::compile::tests`. (3) `hoard_fold_value` keeps its last text and answer, so a
-column named by many terms is folded once per item. (4) and (5) `tags::item_counts` and
-`collections::item_counts` count a set of tags or collections in one grouped recursive
-query; the tags' range, the collections' range (regular ones) and the suggestions use
-them (suggestions count only the ranks up to the one holding the `limit`-th match).
-Not run at scale here.
+1. **The fill's `in:` case**: collection 1 receives only items whose number is a
+   multiple of the collection count (all sensitive, as every 20th item is). Change the
+   assignment (an offset, e.g. `((n * 2654435761 + 7) % collections) + 1`) so that
+   collection 1 holds visible items at every size, and assert in the test that `in:col1`
+   matches at least one item.
+2. **Suggestions rank ties by own pairs** (`src/tags.rs`, server.md, Tags,
+   "Suggestions"): among candidates tied on the match, the tag carrying more items itself
+   goes first, its count read from `item_tags` by key (`SELECT tag_id, count(*) ... WHERE
+   tag_id IN (...) GROUP BY tag_id`), not filtered for the Trash, readiness or
+   sensitivity; then the folded name. Read the filtered `item_count` (`tags::item_counts`)
+   only for the tags answered. A unit test where own-pair counts decide the order.
+   Write in server.md that the order uses own pairs and may differ from the counts shown,
+   and that hidden items can nudge it (sensitive is a viewing preference, auth.md).
+3. **Design text**: the Measured section in server.md, with both runs' numbers (the
+   orchestrator gives the final ones after the re-measure), the slope, the 20-term
+   query accepted at 180/387 ms (owner's choice) with the issue the orchestrator files;
+   Tags and Collections' counts paragraphs (one query per range).

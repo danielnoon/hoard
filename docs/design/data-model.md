@@ -47,7 +47,7 @@ The structure drawn above, pages holding versions, is the one the owner confirme
 A **blob** is identified by the hash of its exact bytes. When an uploaded file's bytes
 already back a page or version of an existing item, no new item is made: the tags and
 collections chosen for the upload are added to the existing item, and the uploader is
-shown that item.
+shown that item, even while it is still [processing](#state).
 
 Owner's choices, 2026-12-09, with `ingest-commit`
 ([decision 0044](../decisions/0044-a-file-held-by-a-hidden-item-is-reported-held.md)):
@@ -92,7 +92,7 @@ Owner's choices, 2026-12-09, with `ingest-commit`
 - A tag as a place shows the items carrying that tag itself, after its child tags. Its
   count, on its tile and in the tag manager, is what a search for it finds: the items
   carrying it or any tag beneath it (owner's choice, 2026-12-09), each once, leaving out
-  the Trash and the sensitive items the caller does not see.
+  the Trash, [processing](#state) items and the sensitive items the caller does not see.
 - A tag's names are in a table of their own, one row each, with the name folded (upper,
   then lower) as its key, so the one namespace is one unique key. A name is at most
   128 characters, trimmed, with no control characters. Renaming a tag to one of its own
@@ -124,8 +124,8 @@ whether it is and what it does with the merged tag's aliases and children
   query's `in:` (owner's choice, 2026-12-09,
   [search-and-viewing.md](search-and-viewing.md#values)).
 - A regular collection's count, on its tile, is the items in it or in any collection
-  beneath it, each once, leaving out the Trash and the sensitive items the caller does
-  not see (owner's choice, 2026-12-09).
+  beneath it, each once, leaving out the Trash, [processing](#state) items and the
+  sensitive items the caller does not see (owner's choice, 2026-12-09).
 - Deleting a collection deletes every collection beneath it. Their items stay in the
   library and in any other collection (owner's choice, 2026-12-09,
   [decision 0040](../decisions/0040-deleting-a-collection-deletes-its-subtree.md)).
@@ -247,6 +247,23 @@ included.
   background job deletes the items trashed up to that moment, with everything that
   belongs to them, and removes the blobs nothing else refers to. An item restored before
   the job reaches it is kept ([server.md](server.md#jobs)).
+
+Beside these, an item is **processing** or **ready**, which the server sets and no one
+changes by hand ([decision
+0057](../decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)):
+
+- Every way of making a new item (adding a file, an import) makes it processing.
+  Adding a file an item already holds, or adding to an existing item, changes no item's
+  state.
+- It becomes ready when the server has read its file's metadata and made its
+  thumbnails, or found it cannot (a file with no picture, or a failure after its
+  retries), so nothing about it changes on its own after it appears. Becoming ready is
+  not an edit: the changed date and changed by stay.
+- A processing item is in no place, search or count, and is no tag suggestion's count.
+  It can still be read by its ID, with its files and thumbnails, so whoever added it can
+  be shown it. Its tags and collections are applied when it is added, and show once it
+  is ready. A grid therefore shows only items whose thumbnails are made, or that can
+  have none.
 
 ## Attribution
 

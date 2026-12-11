@@ -151,56 +151,22 @@ kept order in a regular collection over canned HTTP, an order by an unlisted key
 `ui.grid` tests pass, `assembleDebug` and `assembleProfile` build. Not seen on a screen:
 the short-window card, the one-line labels, and the drag for the orchestrator.
 
+Checks of the review fixes (orchestrator, 2026-12-11, emulator, debug build of 5f63491):
+- The sheet: connected groups, every label on one line.
+- The card at 2400x1080: the list keeps about two and a half rows and scrolls, and
+  "Extra large" is on one line.
+- Drag: the handle followed a 500 px drag by 500 px and didn't move on release. The label
+  said "December 2026".
+- A fling that started in the strip, below the handle, while the handle showed, scrolled
+  the grid.
+- Found: at 1800x2400 the card grows to the window's height and moves up over the search
+  bar and its own button, where the earlier build sat under the button.
+
 ## Next step
 
-The implementer fixes these findings, each with a JVM test where the logic allows one.
-Run only aimed tests, then `:app:assembleDebug -Pabis=arm64-v8a,x86_64` and
-`:app:assembleProfile`. No workspace-wide build, no fixed waits, no emulator or device.
-
-1. **The card in a short window.** In a 2400x1080 window (about 411 dp tall) the card's
-   sort list gets no height. The card is at most the window's height less its margins;
-   the list takes the space left over (weight) with a minimum of about three rows, and
-   scrolls.
-2. **The touch strip swallows the grid's touches** (`ScrollHandle.kt`). The
-   `pointerInput` on the 48 dp full-height track takes every touch in it while the handle
-   is visible: a tap on the end-column tile, a fling or a pull that starts there is lost.
-   Put the touch target on the moving handle only (48 dp wide, the handle's length, at
-   its top).
-3. **The drag must land where the handle says.** The geometry's fraction is
-   `offset / (content − viewport)`, but the drag maps the fraction to a position
-   `fraction·(count−1)` at the top of the view, so the handle jumps on release and the
-   last part of a drag does nothing. Map a fraction `f` to the target offset
-   `f·(content − viewport)`, then to a row (offset ÷ pitch), then to that row's first
-   lazy index (the inverse of `lazyRow`, folder tiles and the filler included), and
-   `requestScrollToItem(index, offset − row·pitch)`. Test as a pure function that a drag
-   to `f` gives the geometry fraction `f` back, with folder tiles and a filler. Use the
-   grid's real pitch: the gap with `roundToPx`, and the widest cell (`ceil`) for the row
-   height.
-4. **Direction and tile size are connected button groups.** Keep a `Row` (M3 1.5.0's
-   `ButtonGroup` puts items that don't fit into an overflow menu), spaced by
-   `ButtonGroupDefaults.ConnectedSpaceBetween`, with `connectedLeadingButtonShapes()`,
-   `connectedMiddleButtonShapes()` and `connectedTrailingButtonShapes()`, and
-   `semantics { role = Role.RadioButton }` on each. Every label fits on one line in the
-   card (312 dp inside) and the sheet: give the buttons a smaller horizontal content
-   padding if that is what it takes. Record in android-screens.md "View options" that the
-   groups are connected button groups built as a `Row`, and why.
-5. **The date label's order follows the locale.** `"LLLL y"` puts the month first in every
-   language. Use the locale's best pattern for the skeleton "yLLLL"
-   (`DateFormat.getBestDateTimePattern`), passed into `handleLabel`, so the rule stays
-   JVM-testable. Test it with a year-first pattern.
-6. **No card at x = 0.** `optionsAnchor` starts at `IntRect.Zero`, so after turning to
-   600 dp while open the card shows against the left edge for a frame. Don't show the
-   `Popup` until the anchor is known.
-7. **The sort list is one radio group.** Add `Modifier.selectableGroup()` to it.
-8. **Tests.**
-   - `ViewOptionsTest`'s order test asserts on `http.paths.last()`, which a later request
-     can follow. Assert that some items path carries `sort=title`.
-   - A `PreferencesTileSizeStore` round trip through a fake `SharedPreferences`: file
-     `view`, key `tile-size`, read back by a new instance.
-   - Over the core with canned HTTP: `own_order` true in a regular collection,
-     `set_order(Collection)` accepted there, and the order kept for the place (a second
-     grid of it reads the kept order).
-   - The chosen sort and the direction group when the order's key is not in `sortable`.
-
-Update android.md where these change it, write what was done into State below my notes,
-and commit with a message naming the slice.
+1. **The card stays under its button.** Cap the card's height at the space between the
+   button's bottom and the window's bottom, less the margin. The sort list takes what is
+   left and scrolls. Move the card up only when that space is less than the card's
+   minimum (the list's minimum plus the controls), and then only as far as needed.
+   Test the placement as a pure function: a tall window keeps the card under the button,
+   and a short one moves it up just enough.

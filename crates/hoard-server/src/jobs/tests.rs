@@ -43,7 +43,6 @@ struct Run {
     label: String,
     id: JobId,
     attempt: u32,
-    at: Instant,
 }
 
 #[derive(Debug)]
@@ -96,9 +95,10 @@ impl Scripted {
             .unwrap()
     }
 
-    /// Fails if an attempt begins within `wait`.
-    async fn no_run_within(&mut self, wait: Duration) {
-        if let Ok(run) = tokio::time::timeout(wait, self.runs.recv()).await {
+    /// Fails if an attempt has begun that the test has not read. Asked only where no
+    /// attempt can be on its way: the job's row has failed, or a sentinel has run.
+    fn nothing_more_ran(&mut self) {
+        if let Ok(run) = self.runs.try_recv() {
             panic!("an attempt began: {run:?}");
         }
     }
@@ -128,7 +128,6 @@ async fn run_script(number: u64, label: String, context: Context) -> Result<(), 
             label,
             id: context.id(),
             attempt: context.attempt(),
-            at: Instant::now(),
         })
         .unwrap();
     let outcome = match step {
@@ -314,6 +313,25 @@ async fn start_with_hub(scratch: &Scratch, database: &Database) -> (Jobs, Events
     (jobs, events)
 }
 
+/// Started jobs that read the time from `clock`.
+async fn start_with_clock(scratch: &Scratch, database: &Database, clock: &Clock) -> Jobs {
+    let (blobs, thumbnails, events) = services(scratch);
+    Jobs::recover(database.clone(), kinds(), blobs, thumbnails, events)
+        .await
+        .unwrap()
+        .with_clock(clock.clone())
+        .start()
+}
+
+/// How many rows of `kind` are in `state`.
+async fn rows_of(database: &Database, kind: &str, state: &str) -> usize {
+    rows(database)
+        .await
+        .iter()
+        .filter(|row| row.kind == kind && row.state == state)
+        .count()
+}
+
 async fn enqueue<J: Job>(database: &Database, job: J) -> JobId {
     database
         .write(move |tx| super::enqueue(tx, &job))
@@ -419,8 +437,11 @@ async fn a_job_enqueued_in_a_write_that_rolls_back_never_runs() {
         })
         .await
         .unwrap_err();
-    script.no_run_within(Duration::from_millis(300)).await;
-    assert_eq!(rows(&database).await, []);
+    // A job committed after it is the first to run: the rolled-back one never existed.
+    let sentinel: Plain = script.job("sentinel");
+    enqueue(&database, sentinel).await;
+    assert_eq!(script.next_run().await.label, "sentinel");
+    script.nothing_more_ran();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -452,7 +473,8 @@ async fn a_subscriber_sees_a_job_start_progress_and_succeed_in_order() {
 async fn a_retryable_failure_is_retried_after_doubling_delays() {
     let scratch = Scratch::new();
     let database = open(&scratch);
-    let jobs = start(&scratch, &database).await;
+    let clock = Clock::manual();
+    let jobs = start_with_clock(&scratch, &database, &clock).await;
     let mut events = jobs.subscribe();
     let mut script = Scripted::new([
         Step::Retry("busy"),
@@ -460,32 +482,32 @@ async fn a_retryable_failure_is_retried_after_doubling_delays() {
         Step::Succeed,
     ]);
     let id = enqueue(&database, script.job::<Plain>("flaky")).await;
-    let first = script.next_run().await;
-    let second = script.next_run().await;
-    let third = script.next_run().await;
-    assert_eq!((first.attempt, second.attempt, third.attempt), (1, 2, 3));
-    // Due times are whole milliseconds of the wall clock, so may come up to one early.
-    let slack = Duration::from_millis(1);
-    let first_retry = Plain::FIRST_RETRY;
-    assert!(
-        second.at - first.at >= first_retry - slack,
-        "{:?}",
-        second.at - first.at
-    );
-    assert!(
-        third.at - second.at >= first_retry * 2 - slack,
-        "{:?}",
-        third.at - second.at
-    );
-    let seen = events_until(&mut events, id, succeeded).await;
-    let retried: Vec<_> = seen
-        .iter()
-        .filter_map(|happened| match happened {
-            Happened::Retrying { error, .. } => Some(error.as_str()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(retried, ["busy", "still busy"]);
+    let start = clock.now();
+    let retrying = |happened: &Happened| matches!(happened, Happened::Retrying { .. });
+    let mut errors = Vec::new();
+    // The time stands still, so each retry is due its delay after the one before.
+    let mut due = start;
+    for (attempt, delay) in [(1, Plain::FIRST_RETRY), (2, Plain::FIRST_RETRY * 2)] {
+        assert_eq!(script.next_run().await.attempt, attempt);
+        let seen = events_until(&mut events, id, retrying).await;
+        let Some(Happened::Retrying { at, error }) = seen.last() else {
+            unreachable!("it ended with a retry")
+        };
+        due += delay.as_millis() as i64;
+        assert_eq!(*at, due);
+        errors.push(error.clone());
+        // A moment before it is due, another job runs, and this one has not.
+        clock.advance(Duration::from_millis((due - 1 - clock.now()) as u64));
+        let mut sentinel = Scripted::new([Step::Succeed]);
+        enqueue(&database, sentinel.job::<Wide>("sentinel")).await;
+        sentinel.next_run().await;
+        assert_eq!(rows_of(&database, "plain", "queued").await, 1);
+        script.nothing_more_ran();
+        clock.advance(Duration::from_millis(1));
+    }
+    assert_eq!(script.next_run().await.attempt, 3);
+    events_until(&mut events, id, succeeded).await;
+    assert_eq!(errors, ["busy", "still busy"]);
     assert_eq!(rows(&database).await, []);
 }
 
@@ -507,7 +529,8 @@ async fn a_job_whose_attempts_are_used_is_failed_with_its_last_error() {
     for _ in 0..3 {
         script.next_run().await;
     }
-    script.no_run_within(Duration::from_millis(300)).await;
+    // Failed for good: its row cannot be claimed again.
+    script.nothing_more_ran();
     assert_eq!(
         rows(&database).await,
         [Row {
@@ -531,7 +554,8 @@ async fn a_permanent_failure_is_not_retried() {
     let id = enqueue(&database, script.job::<Plain>("broken")).await;
     events_until(&mut events, id, failed).await;
     script.next_run().await;
-    script.no_run_within(Duration::from_millis(300)).await;
+    // Failed at once: its row cannot be claimed again.
+    script.nothing_more_ran();
     let rows = rows(&database).await;
     assert_eq!((rows[0].state.as_str(), rows[0].attempts), ("failed", 1));
     assert_eq!(rows[0].last_error.as_deref(), Some("not an image"));
@@ -576,8 +600,15 @@ async fn no_more_jobs_of_a_kind_run_at_once_than_its_limit() {
     wide.next_run().await;
     wide.next_run().await;
     narrow.next_run().await;
-    wide.no_run_within(Duration::from_millis(200)).await;
-    narrow.no_run_within(Duration::from_millis(1)).await;
+    // A job of a third kind, enqueued after them all, is claimed by a pass that saw
+    // them all. It having begun, the rows say how many of the others were claimed.
+    let mut sentinel = Scripted::new([Step::Succeed]);
+    enqueue(&database, sentinel.job::<Twice>("sentinel")).await;
+    sentinel.next_run().await;
+    assert_eq!(rows_of(&database, "wide", "running").await, 2);
+    assert_eq!(rows_of(&database, "wide", "queued").await, 3);
+    assert_eq!(rows_of(&database, "plain", "running").await, 1);
+    assert_eq!(rows_of(&database, "plain", "queued").await, 1);
     wide.open_gate();
     narrow.open_gate();
     for _ in 0..3 {
@@ -625,8 +656,8 @@ async fn a_job_cut_off_by_as_many_crashes_as_its_attempts_is_failed() {
         assert_eq!(script.next_run().await.attempt, attempt);
         drop(jobs);
     }
+    // Starting fails the row before it returns, so nothing has been claimed.
     let _jobs = start(&scratch, &database).await;
-    script.no_run_within(Duration::from_millis(300)).await;
     let rows = rows(&database).await;
     assert_eq!((rows[0].id, rows[0].state.as_str()), (id, "failed"));
     assert_eq!(rows[0].attempts, 2);
@@ -639,6 +670,11 @@ async fn a_job_cut_off_by_as_many_crashes_as_its_attempts_is_failed() {
         "{:?}",
         rows[0].last_error
     );
+    // A job enqueued now is the next to run, the failed one never again.
+    let mut sentinel = Scripted::new([Step::Succeed]);
+    enqueue(&database, sentinel.job::<Plain>("sentinel")).await;
+    sentinel.next_run().await;
+    script.nothing_more_ran();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -650,11 +686,19 @@ async fn a_job_that_finishes_within_the_stop_deadline_completes() {
     let mut script = Scripted::new([Step::Gate]);
     let id = enqueue(&database, script.job::<Plain>("nearly done")).await;
     script.next_run().await;
-    let stopping = tokio::spawn(jobs.stop(Duration::from_secs(5)));
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert!(!stopping.is_finished(), "the stop did not wait for the job");
+    // The job counts itself running until it returns. The stop's own future reads that
+    // when the stop ends: it waited for the job, which a stop that gave up would not.
+    let script_running = script.script.clone();
+    let stopping = tokio::spawn(async move {
+        jobs.stop(Duration::from_secs(5)).await.unwrap();
+        script_running.running.load(Ordering::SeqCst)
+    });
     script.open_gate();
-    stopping.await.unwrap().unwrap();
+    assert_eq!(
+        stopping.await.unwrap(),
+        0,
+        "the stop did not wait for the job"
+    );
     events_until(&mut events, id, succeeded).await;
     assert_eq!(rows(&database).await, []);
 }
@@ -668,6 +712,7 @@ async fn a_job_still_running_at_the_stop_deadline_is_requeued_with_its_attempt_r
     let mut script = Scripted::new([Step::Hang, Step::Succeed]);
     let id = enqueue(&database, script.job::<Plain>("long")).await;
     script.next_run().await;
+    // A test of the stop deadline itself: a job that never returns is given 200 ms.
     let started = Instant::now();
     jobs.stop(Duration::from_millis(200)).await.unwrap();
     assert!(started.elapsed() >= Duration::from_millis(200));
@@ -695,13 +740,12 @@ async fn a_job_that_gives_up_when_asked_to_stop_is_requeued_at_once() {
     let mut script = Scripted::new([Step::StopWhenAsked]);
     enqueue(&database, script.job::<Plain>("polite")).await;
     script.next_run().await;
-    let started = Instant::now();
-    jobs.stop(Duration::from_secs(5)).await.unwrap();
-    assert!(
-        started.elapsed() < Duration::from_secs(2),
-        "{:?}",
-        started.elapsed()
-    );
+    // An hour's deadline, which the job's giving up must not wait for: the hang bound is
+    // five seconds.
+    tokio::time::timeout(Duration::from_secs(5), jobs.stop(Duration::from_secs(3600)))
+        .await
+        .expect("the stop did not wait for the deadline")
+        .unwrap();
     let rows = rows(&database).await;
     assert_eq!((rows[0].state.as_str(), rows[0].attempts), ("queued", 0));
 }

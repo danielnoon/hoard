@@ -7,6 +7,7 @@
 //! limit, retries failures, publishes [`Event`]s, and after a crash finds the jobs that
 //! were cut off.
 
+mod clock;
 mod runner;
 #[cfg(test)]
 mod tests;
@@ -28,6 +29,8 @@ use crate::events::{Events, ItemsChange};
 use crate::thumbnails::Thumbnails;
 
 pub use runner::{Jobs, Runner};
+
+pub(crate) use clock::Clock;
 
 /// A job's ID: its row's, never reused.
 pub type JobId = i64;

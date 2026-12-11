@@ -122,7 +122,6 @@ async fn reconcile(context: &Context, folder: u8) -> Result<(), Failure> {
 #[cfg(test)]
 mod tests {
     use std::sync::{Arc, Mutex};
-    use std::time::Duration;
 
     use tokio::io::AsyncWriteExt;
 

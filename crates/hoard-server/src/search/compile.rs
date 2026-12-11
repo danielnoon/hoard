@@ -123,7 +123,7 @@ impl Compiler<'_> {
         match test {
             Test::Empty => format!("{value} IS NULL"),
             Test::Contains(needle) => format!(
-                "instr(hoard_fold({value}), {}) > 0",
+                "instr(hoard_fold_value({value}), {}) > 0",
                 self.bind(Value::Text(needle.clone()))
             ),
             Test::Equals(equal) => format!("{value} = {}", self.bind(equal.clone())),

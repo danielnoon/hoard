@@ -294,7 +294,7 @@ fn configure(connection: &Connection, query_only: bool) -> Result<(), Error> {
 
 /// Adds Hoard's SQL functions to a connection: `hoard_fold(text)`, which is
 /// [`crate::names::fold`], and null for null (a search's text contains compares the
-/// folded value with a folded needle); `hoard_clean(text)`, [`crate::names::clean`], for
+/// folded value with a folded needle); `hoard_fold_value(text)`, [`crate::names::fold_value`], which a search's text contains uses; `hoard_clean(text)`, [`crate::names::clean`], for
 /// the migration that normalizes names; `hoard_blank(text)`, 1 when the text trims to
 /// nothing; `hoard_sort_key(text)`, the blob a text sorts by
 /// ([`crate::items::order::sort_key`]), and null for null; and `hoard_shuffle(seed, id)`,
@@ -307,6 +307,11 @@ pub(crate) fn add_functions(connection: &Connection) -> Result<(), Error> {
         Ok(context
             .get::<Option<String>>(0)?
             .map(|text| crate::names::fold(&text)))
+    })?;
+    connection.create_scalar_function("hoard_fold_value", 1, flags, |context| {
+        Ok(context
+            .get::<Option<String>>(0)?
+            .map(|text| crate::names::fold_value(&text)))
     })?;
     connection.create_scalar_function("hoard_clean", 1, flags, |context| {
         Ok(context

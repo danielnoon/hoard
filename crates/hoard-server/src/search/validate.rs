@@ -12,7 +12,7 @@ use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::values::{self, Bounds, Num, Shape};
-use crate::names::fold;
+use crate::names::{fold, fold_value};
 use crate::{collections, fields, tags};
 
 /// A query checked against the library.
@@ -305,7 +305,11 @@ impl Validator<'_> {
     ) -> rusqlite::Result<Result<Checked, MistakeReason>> {
         if value.quoted && value.text.is_empty() {
             let of = match key {
-                Key::Words | Key::Is | Key::In => {
+                Key::Words | Key::Is | Key::In | Key::Kind => {
+                    return Ok(Err(MistakeReason::EmptyNotAllowed));
+                }
+                // Every item has a value for these: none is never true.
+                Key::Ordered(Of::Item("added_at" | "changed_at") | Of::Pages, _) => {
                     return Ok(Err(MistakeReason::EmptyNotAllowed));
                 }
                 _ if op.is_some() => return Ok(Err(MistakeReason::NotAValue)),
@@ -314,7 +318,6 @@ impl Validator<'_> {
                 | Key::User(of)
                 | Key::YesNo(of)
                 | Key::Choice(of, _) => *of,
-                Key::Kind => Of::FirstVersion("kind"),
             };
             return Ok(Ok(value_leaf(of, Test::Empty)));
         }
@@ -381,7 +384,7 @@ impl Validator<'_> {
         };
         Ok(match key {
             Key::Text(of) => {
-                let needle = fold(text);
+                let needle = fold_value(text);
                 if needle.is_empty() {
                     Err(NotAValue)
                 } else {
@@ -455,6 +458,14 @@ impl Validator<'_> {
                 Err(NotAValue)
             }
             Key::Words => {
+                // A word with no letter or digit, "---" or "*", matches nothing FTS5 could
+                // tell from the words around it.
+                if text
+                    .split_whitespace()
+                    .any(|word| !word.chars().any(char::is_alphanumeric))
+                {
+                    return Ok(Err(NotAValue));
+                }
                 let words: Vec<String> = text
                     .split_whitespace()
                     .map(|word| format!("\"{}\"*", word.replace('"', "\"\"")))

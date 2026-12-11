@@ -742,6 +742,12 @@ async fn each_mistake_against_the_library_spans_its_term_and_is_never_unfinished
         ("text:\"\"", "empty_not_allowed"),
         ("is:\"\"", "empty_not_allowed"),
         ("in:\"\"", "empty_not_allowed"),
+        ("added:\"\"", "empty_not_allowed"),
+        ("changed:\"\"", "empty_not_allowed"),
+        ("pages:\"\"", "empty_not_allowed"),
+        ("kind:\"\"", "empty_not_allowed"),
+        ("text:---", "not_a_value"),
+        ("text:*", "not_a_value"),
     ] {
         let end = q.len() as u64;
         assert_eq!(
@@ -750,6 +756,10 @@ async fn each_mistake_against_the_library_spans_its_term_and_is_never_unfinished
             "{q}"
         );
     }
+    assert_eq!(
+        mistakes(&server, "-text:---").await,
+        [mistake(1, 9, "not_a_value", false)]
+    );
     // Inside a group, the span is the term's, not the group's.
     assert_eq!(
         mistakes(&server, "(ghost)").await,
@@ -923,7 +933,11 @@ async fn values_holding_sql_and_pattern_characters_match_only_themselves() {
     }
     assert!(found(&server, "text:\"AND OR NOT\"").await.is_empty());
     assert!(found(&server, "text:\"NEAR(\"").await.is_empty());
-    assert!(found(&server, "text:*").await.is_empty());
+    // A word with no letter or digit is a mistake, not a search that finds nothing.
+    assert_eq!(
+        mistakes(&server, "text:*").await,
+        [mistake(0, 6, "not_a_value", false)]
+    );
 }
 
 // The full-text table follows every edit.
@@ -1083,5 +1097,49 @@ async fn a_text_word_holding_a_control_character_is_not_a_value() {
             .await;
         assert_error(&reply, 400, "invalid_query");
         assert_eq!(reply.json()["mistakes"][0]["reason"], "not_a_value");
+    }
+}
+
+#[tokio::test]
+async fn a_text_values_surrounding_spaces_count_and_a_word_of_punctuation_is_not_a_value() {
+    let server = TestServer::start().await;
+    add(&server, "the cat").await;
+    add(&server, "bobcat").await;
+    add(&server, "c++ primer").await;
+    assert_eq!(found(&server, "title:\" cat\"").await, ["the cat"]);
+    assert_eq!(found(&server, "title:cat").await, ["bobcat", "the cat"]);
+    // The prefix `c`, as FTS5 reads the word.
+    assert_eq!(found(&server, "text:c++").await, ["c++ primer", "the cat"]);
+}
+
+#[tokio::test]
+async fn a_search_at_its_extremes_answers_what_the_numbers_say() {
+    let server = TestServer::start().await;
+    add(&server, "a").await;
+    add(&server, "b").await;
+    let range = server
+        .get(&path("", &format!("&offset={}", u32::MAX)))
+        .await;
+    assert_eq!(range.status, 200, "{range:?}");
+    let range = range.json();
+    assert_eq!((titles(&range).len(), range["total"].clone()), (0, json!(2)));
+    let range = server.get(&path("", &format!("&until={}", i64::MIN))).await;
+    assert_eq!(range.status, 200, "{range:?}");
+    assert_eq!(titles(&range.json()).len(), 0);
+    let range = server.get(&path("", &format!("&until={}", i64::MAX))).await;
+    assert_eq!(range.status, 200, "{range:?}");
+    assert_eq!(titles(&range.json()).len(), 2);
+}
+
+#[tokio::test]
+async fn a_control_character_in_a_text_value_finds_nothing_and_is_no_error() {
+    let server = TestServer::start().await;
+    add(&server, "ab").await;
+    let memo = define(&server, "memo", "text", &[]).await;
+    let _ = memo;
+    for q in ["title:\"a\u{1}b\"", "memo:\"a\u{1}b\""] {
+        let reply = server.get(&path(q, "")).await;
+        assert_eq!(reply.status, 200, "{q}: {reply:?}");
+        assert_eq!(titles(&reply.json()).len(), 0, "{q}");
     }
 }

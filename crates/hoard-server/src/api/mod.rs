@@ -323,10 +323,11 @@ mod tests {
         };
         let mut subscription = state.events.subscribe(None);
         let (started, has_started) = std::sync::mpsc::channel();
+        let (finish, may_finish) = std::sync::mpsc::channel::<()>();
         let mut request = Box::pin(state.write_and_publish(
             move |_| {
                 started.send(()).unwrap();
-                std::thread::sleep(std::time::Duration::from_millis(100));
+                may_finish.recv().unwrap();
                 Ok::<_, crate::db::Error>(())
             },
             |events, ()| events.accounts_changed(),
@@ -336,8 +337,9 @@ mod tests {
             _ = &mut request => panic!("the write finished before it could be dropped"),
             started = has_started => started.unwrap(),
         }
-        // The client goes away while the write runs.
+        // The client goes away while the write runs, which goes on once it is let.
         drop(request);
+        finish.send(()).unwrap();
         let next = tokio::time::timeout(std::time::Duration::from_secs(5), subscription.next())
             .await
             .expect("the committed write was published");

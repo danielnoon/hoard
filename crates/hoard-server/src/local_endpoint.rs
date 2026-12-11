@@ -32,6 +32,8 @@ pub struct LocalListener {
     /// Device and inode of the socket file this listener created, so that drop removes
     /// only that file and never one that has since replaced it.
     identity: (u64, u64),
+    /// How many connections it has accepted, for [`LocalListener::accepted`].
+    accepted: tokio::sync::watch::Sender<u64>,
 }
 
 impl LocalListener {
@@ -66,6 +68,7 @@ impl LocalListener {
                 listener,
                 path: path.to_owned(),
                 identity,
+                accepted: tokio::sync::watch::Sender::new(0),
             }),
             Err(source) => {
                 let _ = fs::remove_file(path);
@@ -77,6 +80,12 @@ impl LocalListener {
     /// Where the socket is.
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// How many connections the listener has accepted, as a test waits for one it made
+    /// to be taken by the server.
+    pub fn accepted(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.accepted.subscribe()
     }
 }
 
@@ -96,7 +105,9 @@ impl axum::serve::Listener for LocalListener {
 
     async fn accept(&mut self) -> (Self::Io, Self::Addr) {
         // axum's own implementation logs and retries a failed accept.
-        axum::serve::Listener::accept(&mut self.listener).await
+        let accepted = axum::serve::Listener::accept(&mut self.listener).await;
+        self.accepted.send_modify(|accepted| *accepted += 1);
+        accepted
     }
 
     fn local_addr(&self) -> io::Result<Self::Addr> {

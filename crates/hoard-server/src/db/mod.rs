@@ -629,28 +629,34 @@ mod tests {
         let database = open(&scratch);
         let (started, has_started) = tokio::sync::oneshot::channel();
         let (finish, may_finish) = mpsc::channel::<()>();
+        let returned = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let write = tokio::spawn({
-            let database = database.clone();
+            let (database, returned) = (database.clone(), returned.clone());
             async move {
                 database
                     .write(move |tx| {
                         started.send(()).unwrap();
                         may_finish.recv().unwrap();
-                        tx.execute("UPDATE counter SET n = 2", [])
+                        let updated = tx.execute("UPDATE counter SET n = 2", []);
+                        returned.store(true, std::sync::atomic::Ordering::SeqCst);
+                        updated
                     })
                     .await
             }
         });
         has_started.await.unwrap();
+        // The write sets the flag as it returns; the close's own future reads it when
+        // closing is done, so a close that did not wait would find it unset.
         let close = tokio::spawn({
-            let database = database.clone();
-            async move { database.close().await }
+            let (database, returned) = (database.clone(), returned.clone());
+            async move {
+                database.close().await;
+                returned.load(std::sync::atomic::Ordering::SeqCst)
+            }
         });
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        assert!(!close.is_finished(), "closing did not wait for the write");
         finish.send(()).unwrap();
         write.await.unwrap().unwrap();
-        close.await.unwrap();
+        assert!(close.await.unwrap(), "closing did not wait for the write");
         // A clone is still held, and every connection is closed all the same.
         assert!(!wal.exists());
         let error = database.read(count).await.unwrap_err();

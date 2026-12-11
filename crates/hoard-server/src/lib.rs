@@ -178,6 +178,12 @@ impl Server {
         self.listener.path()
     }
 
+    /// How many connections the socket has accepted so far; for tests that must know the
+    /// server has taken a connection they made.
+    pub fn accepted(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.listener.accepted()
+    }
+
     /// Replaces the server's event hub; for tests that want another keep-alive.
     pub fn with_events(self, events: Events) -> Server {
         Server {

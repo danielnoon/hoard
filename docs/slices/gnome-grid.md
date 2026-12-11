@@ -223,8 +223,8 @@ xtask check` and no workspace-wide build, lint or test on this machine (decision
 
 ## State
 
-Planned 2026-12-10. Not yet approved.
+Approved by the owner, 2026-12-10.
 
 ## Next step
 
-The owner approves the plan; then the implementer starts at step 1.
+The implementer starts at step 1.

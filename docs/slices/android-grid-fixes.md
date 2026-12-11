@@ -114,9 +114,8 @@ one `./gradlew :app:assembleProfile`. No emulator, no device.
 
 ## State
 
-Approved by the owner, 2026-12-11. Code waits for #217's merge.
+Approved by the owner, 2026-12-11. #217 merged; `main` merged into the track (cda981e).
 
 ## Next step
 
-The owner approves; #217 merges; `origin/main` is merged into the track; then dispatch
-the implementer.
+The implementer builds steps 1 to 7.

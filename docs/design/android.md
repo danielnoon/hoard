@@ -231,7 +231,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   page of a grid's states.
 - **The places** (`ui/library/TabStacks.kt`, `Places.kt`, `PlaceBar.kt`). `TabStacks` (no
   Android types, `TabStacksTest`) is the shown tab and each tab's stack of `Place`s, each
-  starting at the tab's top: `open(place)` pushes (not when on top), `back()` pops, else
+  starting at the tab's top: `open(place)` pushes (a place already on the stack cuts it back to that place), `back()` pops, else
   at a top other than All shows All, else is null and the app is left, `tap(tab)` shows
   another tab as it was, goes to the top from deeper, and at the top says to scroll
   (`Tapped.scrollToTop`). `open` and `back` take the page they come from (`from`) and do
@@ -243,7 +243,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   elsewhere meanwhile). The frame applies the last two to the place the app opened at, on its
   first state that is Ready, Empty or such a failure. `PlacesArea` draws the shown tab's stack
   in the area beside the navigation with a `NavDisplay` over a list of `PlaceKey`s, one display
-  for each tab (`key(tab)`, so changing tab moves nothing), with `pageTransition`,
+  for each library and tab (`key(library, tab)`, so changing either moves nothing), with `pageTransition`,
   `heldForBackGesture`, the saveable-state decorator and a `BackMotion` of its own
   following the dispatcher's back events, so the gesture shrinks this area only; its
   `onBack` is `TabStacks.back`. A `BackHandler` shows All from the top of the Inbox,
@@ -252,7 +252,14 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `BarScroll` (at the very top the bar is shown in full): the search bar at a top level,
   `PlaceBar` (a `TopAppBar`: back, the name, the parent's name beneath) in a collection or
   tag; so the bar moves with its page. `GridsViewModel` holds a `GridHolder` for each
-  `Place` shown, and `retain(places)` closes those on no tab's stack.
+  `Place` shown. A grid is closed only when its place is on no tab's stack (`retain`) and no
+  page draws it (`attach`/`release`, from each page's `DisposableEffect`), so a page that is
+  leaving always reads an open grid. The page for a connection is computed for each page
+  from its own grid (`pageForGrid`); whether it is the local network's (`LibraryFrameLogic.localWithoutPermission`)
+  is asked, off the main thread, only while retrying with the shown grid having shown nothing.
+  The place the app opened at (`start`, with whether it is settled) is saved across a turn
+  and process death, so only that place can be lost. The account list is drawn once by the
+  frame, placed by the avatar's bounds in the window, not by each page's search bar.
 - **The grid** (`ui/grid/`). Every place draws the core's `GridModel`
   ([android-screens.md](android-screens.md#tiles)). `Tiles.kt` (no Android types,
   `TilesTest`) holds `TileSize`, `gridColumns` (the table of the design, in a JVM test),
@@ -283,7 +290,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   before the first frame; it also keeps the tile in view when a turn changes the folder
   columns). `gridPage` also takes the place and gives `EmptyCollection`,
   `EmptySmartCollection`, `EmptyTag`, `NoCollections` and `NoTags`, waiting (Blank) for the
-  name of a collection or tag not yet read; a place is a grid once both counts are known.
+  name of a collection or tag not yet read; a place is a grid once both counts are known (`countKnown`), else blank, then the ring.
   `GridArea` (`Grid.kt`) is the grid, `PullToRefreshBox` over a `LazyVerticalGrid` of
   `MostSizeCells` with 3 dp gaps, which asks the core for the tiles in view
   (`snapshotFlow` over its layout) and again when `tiles_version` rises. A tile is the

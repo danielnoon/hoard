@@ -31,6 +31,22 @@ class TabStacksTest {
     }
 
     @Test
+    fun a_place_already_deeper_on_the_stack_is_returned_to_and_not_stacked_twice() {
+        val s = threeDeep()
+        assertEquals(listOf(Place.Collections, c1), s.open(c1).stack)
+        assertEquals(listOf(Place.Collections, c1, c2), s.open(c2).stack)
+        assertEquals(listOf(Place.Collections), s.open(Place.Collections).stack)
+        assertEquals(s, s.open(c3))
+    }
+
+    @Test
+    fun back_from_the_top_page_goes_up_one_level() {
+        val s = threeDeep()
+        assertEquals(c2, s.back(from = c3)!!.shown)
+        assertEquals(s, s.back(from = c1))
+    }
+
+    @Test
     fun a_tap_on_a_page_that_is_leaving_opens_nothing() {
         val s = TabStacks.fresh().tap(PlaceTab.Collections).stacks.open(c1, from = Place.Collections)
         // The top level is leaving: its other tile opens nothing.

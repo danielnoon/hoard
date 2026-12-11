@@ -155,9 +155,6 @@ fun placeOfChild(child: GridChild): Place =
 /** The lazy items the [children] folder tiles take: rows of [columns]. */
 fun folderRows(children: Int, columns: Int): Int = (children + columns - 1) / columns
 
-/** The lazy items a place of [children] folder tiles and [items] items has. */
-fun lazyCount(children: Int, items: Int, columns: Int): Int = folderRows(children, columns) + items
-
 /** The core's position of the first tile in the lazy item [index]. */
 fun lazyToPosition(index: Int, children: Int, columns: Int): Int {
     val rows = folderRows(children, columns)

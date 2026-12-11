@@ -24,6 +24,8 @@ import dev.beaw.hoard.ui.pairing.LocalNetworkGate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import dev.beaw.hoard.ui.grid.GridView
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -46,13 +48,18 @@ fun forgetOver(core: HoardCore) = ForgetLogic(core) { Log.w(TAG, it) }
 data class FrameState(
     val shell: ShellState,
     val libraries: LibrariesState,
-    val localWithoutPermission: Boolean,
+    /** Rises each time the local network is asked about again, so a page that needs it asks again. */
+    val recheck: Int = 0,
 ) {
     val entry get() = libraries.libraries.firstOrNull { it.id == shell.library }
     val address get() = entry?.address.orEmpty()
 
-    /** The page the connection leads to, given whether the grid shown has shown anything. */
-    fun pageFor(gridShown: Boolean) = framePage(shell.connection, gridShown, localWithoutPermission, address)
+    /**
+     * The page the connection leads to for the place whose grid is [grid] (null before it is
+     * made); [local] is whether [address] is local without the permission
+     * ([LibraryFrameLogic.localWithoutPermission]).
+     */
+    fun pageFor(grid: GridView?, local: Boolean) = pageForGrid(shell.connection, grid, local, address)
 }
 
 /**
@@ -68,25 +75,31 @@ class LibraryFrameLogic(
     private val recheck = MutableStateFlow(0)
 
     /** The state as it is now, for the first frame. */
-    fun initial() = FrameState(shell.state(), core.state(), localWithoutPermission = false)
+    fun initial() = FrameState(shell.state(), core.state())
 
     /** The current state, then each change. */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun states(): Flow<FrameState> {
         var logged: Pair<String?, ConnectionEnd.Refused>? = null
-        return combine(shell.states(), core.libraries(), recheck) { s, l, _ -> s to l }
-            .mapLatest { (s, l) ->
+        return combine(shell.states(), core.libraries(), recheck) { s, l, r -> Triple(s, l, r) }
+            .mapLatest { (s, l, r) ->
                 val reason = (s.connection as? ShellConnection.Ended)?.reason as? ConnectionEnd.Refused
                 if (reason != null && s.library != null && logged != s.library to reason) {
                     logged = s.library to reason
                     log("the library ended the connection: status ${reason.status}, ${reason.detail}")
                 }
                 val address = l.libraries.firstOrNull { it.id == s.library }?.address.orEmpty()
-                // Asked only while the connection is failing, where it may decide the page, and on the IO dispatcher.
-                val local = s.connection is ShellConnection.Retrying && gate.mustAsk(address)
-                FrameState(s, l, local)
+                FrameState(s, l, r)
             }
     }
+
+    /**
+     * Whether the page for a connection that does not answer is the local network's: only
+     * while retrying with nothing shown ([gridShown] false), the one case the answer decides
+     * a page; the gate, which may resolve a host name, is asked then and not otherwise.
+     */
+    suspend fun localWithoutPermission(connection: ShellConnection, gridShown: Boolean, address: String): Boolean =
+        connection is ShellConnection.Retrying && !gridShown && gate.mustAsk(address)
 
     /** Asks again whether the local network is the trouble, after the permission was answered. */
     fun recheckLocalNetwork() = recheck.update { it + 1 }
@@ -141,6 +154,10 @@ class LibraryViewModel(private val logic: LibraryFrameLogic) : ViewModel() {
     }
 
     fun retryNow() = logic.retryNow()
+
+    /** [LibraryFrameLogic.localWithoutPermission], off the main thread. */
+    suspend fun localWithoutPermission(connection: ShellConnection, gridShown: Boolean, address: String): Boolean =
+        withContext(Dispatchers.IO) { logic.localWithoutPermission(connection, gridShown, address) }
 
     fun lastShown() = logic.lastShown()
 

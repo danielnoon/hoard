@@ -50,7 +50,6 @@ class FolderTilesTest {
         // 7 folder tiles, 3 across: rows of 3, 3 and 1; then 10 items.
         assertEquals(3, folderRows(7, 3))
         assertEquals(0, folderRows(0, 3))
-        assertEquals(13, lazyCount(7, 10, 3))
         assertEquals(0, lazyToPosition(0, 7, 3))
         assertEquals(3, lazyToPosition(1, 7, 3))
         assertEquals(6, lazyToPosition(2, 7, 3))

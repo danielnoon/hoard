@@ -8,6 +8,10 @@ import dev.beaw.hoard.core.LibraryRole
 import dev.beaw.hoard.core.Place
 import dev.beaw.hoard.core.ShellConnection
 import dev.beaw.hoard.core.ShellState
+import dev.beaw.hoard.core.GridState
+import dev.beaw.hoard.core.GridStatus
+import dev.beaw.hoard.ui.grid.GridPage
+import dev.beaw.hoard.ui.grid.GridView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -59,11 +63,24 @@ class FrameTest {
         }
     }
 
+    private fun view(shown: Boolean) = GridView(
+        GridState(
+            Place.All, null, emptyList(), null, 0uL, 0uL, GridStatus.Loading, null, null, emptyList(),
+            false, false, false, false, 0uL, true, false, null,
+        ),
+        GridPage.Blank,
+        shown,
+    )
+
     @Test
-    fun the_shown_grid_decides_the_banner_for_every_place() {
-        // Something shown: the banner; nothing shown: Can't reach, whatever the library answered.
-        assertEquals(FramePage.Banner, page(retrying, since = true))
-        assertEquals(FramePage.CantReach("100.101.12.7", 4673), page(retrying, since = false))
+    fun the_grid_of_the_place_shown_decides_the_banner_for_every_place() {
+        // A grid that has shown something: the banner; one that has not, or none yet: Can't reach.
+        assertEquals(FramePage.Banner, pageForGrid(retrying, view(true), false, address))
+        assertEquals(FramePage.CantReach("100.101.12.7", 4673), pageForGrid(retrying, view(false), false, address))
+        assertEquals(FramePage.CantReach("100.101.12.7", 4673), pageForGrid(retrying, null, false, address))
+        // Two places at once, as during a page move: each has its own page.
+        assertEquals(FramePage.LocalNetwork(address), pageForGrid(retrying, view(false), true, address))
+        assertEquals(FramePage.Banner, pageForGrid(retrying, view(true), true, address))
     }
 
     @Test

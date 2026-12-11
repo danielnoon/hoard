@@ -41,6 +41,7 @@ import dev.beaw.hoard.ui.PlaceKey
 import dev.beaw.hoard.ui.grid.GridArea
 import dev.beaw.hoard.ui.grid.GridHolder
 import dev.beaw.hoard.ui.grid.GridPage
+import dev.beaw.hoard.ui.grid.GridView
 import dev.beaw.hoard.ui.grid.MissingThumbnails
 import dev.beaw.hoard.ui.heldForBackGesture
 import dev.beaw.hoard.ui.pageTransition
@@ -60,7 +61,8 @@ fun PlacesArea(
     onBack: () -> Unit,
     page: @Composable (Place) -> Unit,
 ) {
-    key(stacks.tab) {
+    // Another library or tab is a new display, not a page move.
+    key(library, stacks.tab) {
         val keys: List<NavKey> = stacks.stack.map { PlaceKey(library, token(it)) }
         val density = LocalDensity.current
         val pagePx = with(density) { PAGE_OFFSET.roundToPx() }
@@ -99,7 +101,7 @@ fun PlacesArea(
 @Composable
 fun PlacePage(
     holder: GridHolder?,
-    page: FramePage,
+    pageFor: (GridView?) -> FramePage,
     missing: MissingThumbnails,
     bottomPadding: Dp,
     nested: Boolean,
@@ -116,6 +118,8 @@ fun PlacePage(
     val topDp = with(density) { topPx.toDp() }
     val barBottom = { (topPx - bar.hidden).coerceAtLeast(0f).roundToInt() }
     val gridView = holder?.view
+    // Each page has its own: one leaving during a move does not follow the one arriving.
+    val page = pageFor(gridView)
     val showsGrid = page == FramePage.None || page == FramePage.Banner
     val listPage = showsGrid && gridView?.page == GridPage.Grid
     LaunchedEffect(listPage) { bar.reset() }
@@ -123,7 +127,8 @@ fun PlacePage(
     LaunchedEffect(holder) {
         holder?.let { h -> snapshotFlow { !h.listState.canScrollBackward }.collect { if (it) bar.reset() } }
     }
-    Box(Modifier.fillMaxSize()) {
+    // Opaque, so during a page move or the back gesture the page beneath does not show through.
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         Box(Modifier.fillMaxSize().then(if (showsGrid) Modifier.nestedScroll(bar) else Modifier)) {
             if (showsGrid) {
                 if (holder != null) {

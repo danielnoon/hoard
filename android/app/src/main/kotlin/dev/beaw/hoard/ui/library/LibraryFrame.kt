@@ -45,7 +45,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalContext
@@ -119,7 +123,18 @@ fun LibraryFrame(
     val snackbar = remember { SnackbarHostState() }
     val libraryId = state.shell.library
     // A library opens at the place and position last shown in it, with its ancestors beneath.
-    val start = remember(libraryId) { startPlace(model.lastShown()) }
+    // Kept across a turn and process death, so that only the place kept at the app's start is
+    // the one that may be lost, not whichever place is shown after a turn.
+    val start = rememberSaveable(
+        libraryId,
+        saver = listSaver<StartPlace, Any>(
+            save = { listOf(it.tab.name, token(it.place), it.position) },
+            restore = {
+                val place = placeOfToken(it[1] as String)
+                if (place == null) startPlace(null) else StartPlace(PlaceTab.valueOf(it[0] as String), place, it[2] as Int)
+            },
+        ),
+    ) { startPlace(model.lastShown()) }
     var stacks by rememberSaveable(
         libraryId,
         stateSaver = listSaver(save = { it.encode() }, restore = { TabStacks.decode(it) ?: TabStacks.fresh() }),
@@ -137,7 +152,7 @@ fun LibraryFrame(
     } else {
         null
     }
-    var startSettled by remember(libraryId) { mutableStateOf(false) }
+    var startSettled by rememberSaveable(libraryId) { mutableStateOf(false) }
     val startState = startHolder?.view?.state
     LaunchedEffect(startState?.status, startState?.path, startSettled) {
         val read = startState ?: return@LaunchedEffect
@@ -161,7 +176,12 @@ fun LibraryFrame(
     val keepPlace = { if (libraryId != null) shownNow().let { model.keepLastShown(it.place, it.position.toInt()) } }
     LaunchedEffect(libraryId, stacks.shown) { keepPlace() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { keepPlace() }
-    val page = state.pageFor(shownHolder?.view?.shownSomething == true)
+    // Whether the page for a connection that does not answer is the local network's matters
+    // only with nothing shown, so the network is asked about only then.
+    val shownGrid = shownHolder?.view
+    val local by produceState(false, state.shell.connection, shownGrid?.shownSomething, state.address, state.recheck) {
+        value = model.localWithoutPermission(state.shell.connection, shownGrid?.shownSomething == true, state.address)
+    }
     var listOpen by rememberSaveable { mutableStateOf(false) }
     // A row's action closes the list at once as far as the saved state goes, and the sheet
     // slides away over what the action opens: it stays drawn while leaving, until hidden.
@@ -170,6 +190,8 @@ fun LibraryFrame(
         listOpen = false
         listLeaving = true
     }
+    // The avatar's bounds in the window, which the card under it is placed by.
+    var anchor by remember { mutableStateOf(IntRect.Zero) }
     var confirming by rememberSaveable { mutableStateOf(false) }
     val many = stringResource(R.string.inbox_badge_many)
     val badge = inboxBadge(state.shell.inboxCount, many)
@@ -218,40 +240,26 @@ fun LibraryFrame(
                     onBack = { stacks.back()?.let { stacks = it } },
                 ) { place ->
                     val holder = remember(libraryId, place) { holderOf(place) }
+                    // Its grid stays open while this page draws it, however it left the stacks.
+                    DisposableEffect(holder) {
+                        holder?.let(grids::attach)
+                        onDispose { holder?.let(grids::release) }
+                    }
                     PlacePage(
                         holder = holder,
-                        page = page,
+                        pageFor = { grid -> state.pageFor(grid, local) },
                         missing = missing,
                         bottomPadding = gestureBar,
                         nested = place is Place.Collection || place is Place.Tag,
                         searchBar = {
                             FrameSearchBar(
-                                state = state,
+                                userName = state.shell.userName,
                                 wide = wide,
-                                listOpen = listOpen,
-                                listLeaving = listLeaving,
                                 onOpenList = {
                                     listLeaving = false
                                     listOpen = true
                                 },
-                                onCloseList = { listOpen = false },
-                                onLeaveList = leaveList,
-                                onListGone = { listLeaving = false },
-                                onSwitch = { id -> model.switch(id, shownNow()) },
-                                onPairAnother = {
-                                    // Pairing may show another library: keep this one's place first.
-                                    keepPlace()
-                                    leaveList()
-                                    onPairAnother()
-                                },
-                                onSettings = {
-                                    leaveList()
-                                    onSettings()
-                                },
-                                onAbout = {
-                                    leaveList()
-                                    onAbout()
-                                },
+                                onAnchor = { anchor = it },
                             )
                         },
                         banner = { Banner(library) },
@@ -270,6 +278,34 @@ fun LibraryFrame(
                 snackbar,
                 Modifier.align(Alignment.BottomCenter).padding(bottom = gestureBar),
             )
+            // One account list for the frame, whichever page's search bar opened it, so it slides
+            // away over what a row opens however the pages move.
+            if (listOpen || listLeaving) {
+                AccountList(
+                    wide = wide,
+                    state = state,
+                    leaving = listLeaving && !listOpen,
+                    onLeave = leaveList,
+                    onGone = { listLeaving = false },
+                    onSwitch = { id -> model.switch(id, shownNow()) },
+                    onPairAnother = {
+                        // Pairing may show another library: keep this one's place first.
+                        keepPlace()
+                        leaveList()
+                        onPairAnother()
+                    },
+                    onSettings = {
+                        leaveList()
+                        onSettings()
+                    },
+                    onAbout = {
+                        leaveList()
+                        onAbout()
+                    },
+                    onClose = { listOpen = false },
+                    anchor = anchor,
+                )
+            }
         }
     }
 
@@ -376,18 +412,10 @@ private fun LocalNetworkPage(model: LibraryViewModel, asker: LocalNetworkAsker, 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FrameSearchBar(
-    state: FrameState,
+    userName: String,
     wide: Boolean,
-    listOpen: Boolean,
-    listLeaving: Boolean,
     onOpenList: () -> Unit,
-    onCloseList: () -> Unit,
-    onLeaveList: () -> Unit,
-    onListGone: () -> Unit,
-    onSwitch: (String) -> Unit,
-    onPairAnother: () -> Unit,
-    onSettings: () -> Unit,
-    onAbout: () -> Unit,
+    onAnchor: (IntRect) -> Unit,
 ) {
     val searchState = rememberSearchBarState()
     // The field's taps expand the state it is given: a state no bar draws, so nothing
@@ -407,22 +435,13 @@ private fun FrameSearchBar(
                     placeholder = { Text(stringResource(R.string.search)) },
                     leadingIcon = { Icon(painterResource(R.drawable.search), null) },
                     trailingIcon = {
-                        Box(Modifier.size(48.dp)) {
-                            AvatarButton(state.shell.userName, onOpenList)
-                            if (listOpen || listLeaving) {
-                                AccountList(
-                                    wide = wide,
-                                    state = state,
-                                    leaving = listLeaving && !listOpen,
-                                    onLeave = onLeaveList,
-                                    onGone = onListGone,
-                                    onSwitch = onSwitch,
-                                    onPairAnother = onPairAnother,
-                                    onSettings = onSettings,
-                                    onAbout = onAbout,
-                                    onClose = onCloseList,
-                                )
-                            }
+                        Box(
+                            Modifier.size(48.dp).onGloballyPositioned {
+                                val bounds = it.boundsInWindow()
+                                onAnchor(IntRect(bounds.left.roundToInt(), bounds.top.roundToInt(), bounds.right.roundToInt(), bounds.bottom.roundToInt()))
+                            },
+                        ) {
+                            AvatarButton(userName, onOpenList)
                         }
                     },
                 )

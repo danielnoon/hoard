@@ -23,6 +23,10 @@ class GridHolder(val logic: GridLogic, startPosition: Int, scope: kotlinx.corout
     /** Where the grid is scrolled, in lazy items: see [firstPosition] for the core's position. */
     val listState = LazyGridState()
 
+    /** How many pages are drawing this grid now: it is not closed while any is. */
+    var attached = 0
+        internal set
+
     /** The core position to scroll to once the grid is drawn, for a place opened at one. */
     private var pendingPosition: Int? = startPosition.takeIf { it > 0 }
 
@@ -119,6 +123,9 @@ class GridsViewModel(private val core: HoardCore) : ViewModel() {
     private var library: String? = null
     private val holders = HashMap<Place, GridHolder>()
 
+    /** The places on some tab's stack, as last told to [retain]. */
+    private var kept: Set<Place> = emptySet()
+
     /** The grid of [place] in [library], made at [startPosition] if it is not there; null if the core has none. */
     fun holder(library: String, place: Place, startPosition: Int): GridHolder? {
         if (library != this.library) {
@@ -134,18 +141,38 @@ class GridsViewModel(private val core: HoardCore) : ViewModel() {
         return GridHolder(logic, startPosition, viewModelScope).also { holders[place] = it }
     }
 
-    /** The grid of [place] if it is made. */
-    fun peek(place: Place): GridHolder? = holders[place]
+    /** A page has begun to draw [holder]; it stays open until [release]d. */
+    fun attach(holder: GridHolder) {
+        holder.attached++
+    }
 
-    /** Closes the grids of every place not in [places]. */
+    /**
+     * A page stopped drawing [holder]: closed now if its place is on no stack and no other
+     * page draws it, so a page that is still leaving always reads an open grid.
+     */
+    fun release(holder: GridHolder) {
+        holder.attached = (holder.attached - 1).coerceAtLeast(0)
+        closeIfUnused(holder)
+    }
+
+    /** Closes the grids of places not in [places], and no page draws, now and as they are released. */
     fun retain(places: Set<Place>) {
-        val gone = holders.keys.filter { it !in places }
-        for (place in gone) holders.remove(place)?.close()
+        kept = places
+        holders.values.toList().forEach(::closeIfUnused)
+    }
+
+    private fun closeIfUnused(holder: GridHolder) {
+        val place = holder.logic.place
+        if (holders[place] === holder && place !in kept && holder.attached == 0) {
+            holders.remove(place)
+            holder.close()
+        }
     }
 
     private fun closeAll() {
         holders.values.forEach { it.close() }
         holders.clear()
+        kept = emptySet()
     }
 
     override fun onCleared() = closeAll()

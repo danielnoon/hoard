@@ -24,14 +24,15 @@ data class TabStacks(val tab: PlaceTab, val stacks: Map<PlaceTab, List<Place>>) 
     val places: Set<Place> get() = stacks.values.flatten().toSet()
 
     /**
-     * Opens [place] on the shown tab, unless it is already on top. A tap on a tile of a page
+     * Opens [place] on the shown tab; when it is already on the stack the stack is cut back to it. A tap on a tile of a page
      * that is leaving gives that page as [from]: it opens nothing, so one tap opens one level
      * however fast it is repeated.
      */
-    fun open(place: Place, from: Place? = null): TabStacks = when {
-        from != null && from != shown -> this
-        place == shown -> this
-        else -> withStack(tab, stack + place)
+    fun open(place: Place, from: Place? = null): TabStacks {
+        if (from != null && from != shown) return this
+        // A place already on the stack is returned to, not stacked a second time.
+        val at = stack.indexOf(place)
+        return if (at >= 0) withStack(tab, stack.take(at + 1)) else withStack(tab, stack + place)
     }
 
     /**

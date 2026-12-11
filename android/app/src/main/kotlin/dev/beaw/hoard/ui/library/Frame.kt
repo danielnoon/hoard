@@ -11,6 +11,7 @@ import dev.beaw.hoard.core.Place
 import dev.beaw.hoard.core.ShellConnection
 import dev.beaw.hoard.ui.pairing.addressInWords
 import dev.beaw.hoard.core.ShellState
+import dev.beaw.hoard.ui.grid.GridView
 import java.text.BreakIterator
 import java.util.Locale
 
@@ -82,6 +83,13 @@ fun framePage(
         is ConnectionEnd.Refused -> FramePage.CouldntOpen
     }
 }
+
+/**
+ * The page for the place whose grid is [grid] (null before it is made): the banner or Can't
+ * reach is decided by whether that grid has shown anything.
+ */
+fun pageForGrid(connection: ShellConnection, grid: GridView?, local: Boolean, address: String): FramePage =
+    framePage(connection, grid?.shownSomething == true, local, address)
 
 /** The Inbox's badge: nothing for none, the count to 999, else [many]. */
 fun inboxBadge(count: ULong?, many: String): String? = when {

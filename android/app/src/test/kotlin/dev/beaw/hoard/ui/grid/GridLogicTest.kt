@@ -153,6 +153,16 @@ class GridLogicTest {
     }
 
     @Test
+    fun the_count_is_known_only_when_both_counts_are() {
+        val loading = GridStatus.Loading
+        assertEquals(true, countKnown(placeState(Place.Tag(1), loading, children = 0uL, items = 3uL)))
+        // A tag whose items came first, and a collection whose children did: still counting.
+        assertEquals(false, countKnown(placeState(Place.Tag(1), loading, children = null, items = 3uL)))
+        assertEquals(false, countKnown(placeState(Place.Collection(1), loading, children = 2uL, items = null)))
+        assertEquals(GridPage.Ring, gridPage(placeState(Place.Tag(1), loading, children = null, items = 3uL), Place.Tag(1), true, false))
+    }
+
+    @Test
     fun every_failure_has_a_reason() {
         assertEquals(GridReason.NoAnswer, reasonOf(GridFailure.NoAnswer))
         assertEquals(GridReason.Gone, reasonOf(GridFailure.Gone))

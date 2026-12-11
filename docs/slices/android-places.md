@@ -178,6 +178,19 @@ Checks by the orchestrator (2026-12-11):
 - Review (Opus, one pass) done. Its findings are under Next step; all are being fixed in this
   round, and none is reviewed again (for "Not verified").
 
+Review fixes (implementer, 2026-12-11), all ten done: (1) `PlacePage` has the surface colour;
+(2) a `GridHolder` is closed only when off every stack and no page draws it (`attach`/`release`
+from `DisposableEffect`, `retain` for the rest); (3) the display is keyed on library and tab, and
+the account list is drawn once by `LibraryFrame`, placed by the avatar's window bounds;
+(4) `start` and `startSettled` are `rememberSaveable`; (5) `countKnown` (both counts) drives the
+ring and the page, tested; (6) the gate is asked by `localWithoutPermission`, only when retrying
+with nothing shown, tested for the banner case never asking; (7) `open` cuts the stack back to a
+place already on it, tested with `back(from)` on the top; (8) the page is computed per
+`PlacePage` from its own grid; (9) `pageForGrid` is tested with `GridView`s, and the logic test
+uses it; (10) `peek` and `lazyCount` removed. Ran `*ui.*` unit tests (147 passed) and
+`assembleDebug`. Not tested on the JVM: `GridsViewModel`'s attach/release (needs the main
+dispatcher and no test dependency for it exists), and everything on screen.
+
 ## Next step
 
 The implementer fixes these review findings, each with a JVM test where the logic allows

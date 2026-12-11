@@ -80,6 +80,9 @@ private fun emptyPage(state: GridState, place: Place): GridPage = when (place) {
     Place.All, Place.Trash -> GridPage.EmptyLibrary
 }
 
+/** Whether both counts, of the folder tiles and of the items, are known: before that the place is not a grid. */
+fun countKnown(state: GridState): Boolean = state.itemCount != null && state.childrenCount != null
+
 /**
  * What the grid of [place] draws for [state]. [countSlow] is whether the count has taken
  * over a second; [shownSomething] whether the grid has been Ready or Empty since it was
@@ -91,7 +94,7 @@ fun gridPage(state: GridState, place: Place, countSlow: Boolean, shownSomething:
         is GridStatus.Ready -> GridPage.Grid
         is GridStatus.Empty -> emptyPage(state, place)
         is GridStatus.Loading ->
-            if (state.itemCount != null && state.childrenCount != null) GridPage.Grid
+            if (countKnown(state)) GridPage.Grid
             else if (countSlow) GridPage.Ring else GridPage.Blank
         is GridStatus.Failed -> when {
             !shownSomething -> GridPage.CouldntLoad(reasonOf(status.reason), status.canRetry)
@@ -195,7 +198,7 @@ class GridLogic(
             var last: GridState? = null
             for (event in events) {
                 if (event is GridState) {
-                    val now = event.status is GridStatus.Loading && event.itemCount == null
+                    val now = event.status is GridStatus.Loading && !countKnown(event)
                     if (now && !counting) {
                         slow = false
                         timer?.cancel()

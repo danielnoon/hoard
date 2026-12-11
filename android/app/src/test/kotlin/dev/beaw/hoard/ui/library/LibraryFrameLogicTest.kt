@@ -4,6 +4,10 @@ import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.core.LastShown
 import dev.beaw.hoard.core.Place
 import dev.beaw.hoard.core.ShellConnection
+import dev.beaw.hoard.core.GridState
+import dev.beaw.hoard.core.GridStatus
+import dev.beaw.hoard.ui.grid.GridPage
+import dev.beaw.hoard.ui.grid.GridView
 import dev.beaw.hoard.testing.CannedHttp
 import dev.beaw.hoard.testing.MemorySecrets
 import dev.beaw.hoard.ui.pairing.LocalNetworkGate
@@ -62,6 +66,30 @@ class LibraryFrameLogicTest {
     }
 
 
+    private fun view(shown: Boolean) = GridView(
+        GridState(
+            Place.All, null, emptyList(), null, 0uL, 0uL, GridStatus.Loading, null, null, emptyList(),
+            false, false, false, false, 0uL, true, false, null,
+        ),
+        GridPage.Blank,
+        shown,
+    )
+
+    @Test
+    fun the_network_is_asked_about_only_where_it_decides_the_page() {
+        val retrying = ShellConnection.Retrying(1000uL)
+        runBlocking {
+            // Something is shown: the banner, which needs no answer.
+            assertFalse(logic.localWithoutPermission(retrying, gridShown = true, address = id("10.0.0.5")))
+            // Not retrying: no page of the connection's.
+            assertFalse(logic.localWithoutPermission(ShellConnection.Connected, gridShown = false, address = id("10.0.0.5")))
+            assertEquals(0, askedIsLocal.get())
+            // Nothing shown and retrying: asked.
+            assertFalse(logic.localWithoutPermission(retrying, gridShown = false, address = id("10.0.0.5")))
+            assertEquals(1, askedIsLocal.get())
+        }
+    }
+
     @Test
     fun the_banner_follows_a_connection_that_dropped_and_a_switch_starts_over() {
         http.streamUp = true
@@ -69,20 +97,17 @@ class LibraryFrameLogicTest {
         core.switch(id("10.0.0.5"))
         val seen = collect()
         waitUntil { seen.any { it.shell.library == id("10.0.0.5") && it.shell.connection == ShellConnection.Connected } }
-        // Connected asks nothing of the network.
-        assertEquals(0, askedIsLocal.get())
-
         http.streamUp = false
         http.cut.complete(Unit)
-        waitUntil { seen.any { it.pageFor(true) == FramePage.Banner } }
+        waitUntil { seen.any { it.pageFor(view(true), false) == FramePage.Banner } }
 
         // The other library does not answer and nothing was shown of it: its page.
         logic.switch(id("10.0.0.6"))
-        waitUntil { seen.any { it.shell.library == id("10.0.0.6") && it.pageFor(false) is FramePage.CantReach } }
+        waitUntil { seen.any { it.shell.library == id("10.0.0.6") && it.pageFor(view(false), false) is FramePage.CantReach } }
         val state = seen.last { it.shell.library == id("10.0.0.6") }
-        assertEquals(FramePage.CantReach("10.0.0.6", 4673), state.pageFor(false))
-        // The network was asked about while the connection failed.
-        assertTrue(askedIsLocal.get() > 0)
+        assertEquals(FramePage.CantReach("10.0.0.6", 4673), state.pageFor(view(false), false))
+        // The states themselves never ask the network; the page that needs it does, when it is drawn.
+        assertEquals(0, askedIsLocal.get())
         logic.retryNow()
     }
 
@@ -116,7 +141,7 @@ class LibraryFrameLogicTest {
         http.streamRefusal = 403 to "forbidden"
         pair("10.0.0.5")
         val seen = collect()
-        waitUntil { seen.any { it.pageFor(false) == FramePage.CouldntOpen } }
+        waitUntil { seen.any { it.pageFor(view(false), false) == FramePage.CouldntOpen } }
         val count = seen.size
         logic.recheckLocalNetwork()
         waitUntil { seen.size > count }

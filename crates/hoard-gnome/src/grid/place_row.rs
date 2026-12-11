@@ -297,7 +297,6 @@ mod row_imp {
             *self.path.borrow_mut() = Some(path);
             self.count.add_css_class("dim-label");
             self.count.set_xalign(1.0);
-            self.count.set_visible(false);
             self.count.set_parent(&*obj);
         }
 

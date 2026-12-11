@@ -494,17 +494,23 @@ async fn an_event_that_is_not_a_server_event_is_skipped_and_its_id_still_counts(
     let core = Core::paused();
     let (_events, mut updates) = started(&platform, &core);
     let mut event_count = 0;
+    let mut retried = false;
+    // Until the second stream is connected: the `Connected` after the `Retrying`. On
+    // the paused core the second open can come before this subscriber has read the
+    // first stream's updates, so the count of opens does not say which one it is at.
     loop {
         match next(&mut updates).await {
             Update::Event(event) => {
                 assert_eq!(event, item_event());
                 event_count += 1;
             }
-            Update::Connection(Connection::Connected) if platform.requests().len() == 2 => break,
+            Update::Connection(Connection::Retrying { .. }) => retried = true,
+            Update::Connection(Connection::Connected) if retried => break,
             _ => {}
         }
     }
     assert_eq!(event_count, 1);
+    assert_eq!(platform.requests().len(), 2);
     assert_eq!(
         Platform::last_event_id(&platform.requests()[1]),
         Some("a-3")

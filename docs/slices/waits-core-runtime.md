@@ -149,7 +149,10 @@ read in `http/mod.rs` is polled once; in `cases.rs`, `GRACE` and `SETTLE` are go
 `expect_exactly` sends a sentinel request to `/sentinel`, the cancel cases wait for the
 server's record and nothing more, and the two read cases poll their read once; each
 remaining time measurement names its limit; `core.md` and `dependencies.md` updated.
+`an_event_that_is_not_a_server_event_is_skipped_and_its_id_still_counts` now stops at the
+`Connected` after a `Retrying`: on the paused core its count of opens raced the reads.
+The three 20-run pinned loops passed (2026-12-11).
 
 ## Next step
 
-Step 7: the 20-run pinned loops, then report.
+Report to the orchestrator; CI and the `android` job on the pushed head.

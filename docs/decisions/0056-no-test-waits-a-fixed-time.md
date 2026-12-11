@@ -1,7 +1,7 @@
 # 0056: No test waits a fixed time
 
 - Date: 2026-12-10
-- Status: Accepted
+- Status: Superseded by 0058
 
 ## Context
 

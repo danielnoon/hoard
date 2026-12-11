@@ -97,5 +97,6 @@ What this makes easy, what it makes hard, what must be watched.
 | [0053](0053-every-open-issue-gets-an-outcome.md) | Every open issue gets an outcome at each hygiene pass, and slices file fewer | Accepted |
 | [0054](0054-the-full-check-runs-in-ci.md) | The full check runs in CI, never on the owner's machine | Accepted |
 | [0055](0055-strings-are-written-in-sentence-case.md) | Strings are written in sentence case; GNOME's title case is derived by rule, with overrides | Accepted |
-| [0056](0056-no-test-waits-a-fixed-time.md) | No test waits a fixed time; it waits for the state or event it checks | Accepted |
+| [0056](0056-no-test-waits-a-fixed-time.md) | No test waits a fixed time; it waits for the state or event it checks | Superseded by 0058 |
 | [0057](0057-an-item-appears-once-its-thumbnails-are-made.md) | An item appears in no list, search or count until its thumbnails are made | Accepted |
+| [0058](0058-the-no-fixed-waits-lint-is-a-track-of-its-own.md) | The no-fixed-waits lint is a track of its own, and bans `sleep_until` too | Accepted |

@@ -66,6 +66,7 @@ its own session; how many run at once is the owner's call.
 | `android-viewer` | `android-viewer`, `android-details`, `android-playback`, `android-background-playback` | `android-library` |
 | `android-release` | `android-release-build` | `android-viewer`, `backlog-android` |
 | `backlog-flaky` | `flaky-tests`, `waits-core-models`, `waits-core-runtime`, `waits-server` | nothing |
+| `backlog-waits-lint` | `waits-lint` | `backlog-flaky` |
 | `backlog-tooling` | `tooling-pins` | `android-pairing` |
 | `backlog-server-organising` | `server-organising`, `names-and-values`, `search-cost` | nothing |
 | `backlog-server-storage` | `server-storage`, `purge-and-media`, `probe-and-thumbnails` | `items-ready` |
@@ -311,10 +312,12 @@ settles what replaces them.
   `is_quiet`, `woken`, `completes`, `notices` and the waits like them; the blob pin gate
   has hooks a test waits on; the job tests drive the jobs' due times; items made in a
   row get distinct ids without a sleep, in the core's tests too;
-  `one_core_is_made_at_a_time` holds its listener at a barrier. Last, clippy's
-  `disallowed-methods` bans `tokio::time::sleep` and `std::thread::sleep`, with each
-  production sleep and each poll allowed by name
-  ([tooling.md](design/tooling.md#tests-and-time)).
+  `one_core_is_made_at_a_time` holds its listener at a barrier.
+- [ ] `waits-lint` (medium; after `waits-server`): clippy's `disallowed-methods` bans
+  `tokio::time::sleep`, `tokio::time::sleep_until` and `std::thread::sleep`, with each
+  production sleep, each poll and each fake's sleep on a paused clock allowed by name
+  ([tooling.md](design/tooling.md#tests-and-time),
+  [decision 0058](decisions/0058-the-no-fixed-waits-lint-is-a-track-of-its-own.md)).
 - [ ] `tooling-pins` (medium; after `android-scanner`): the Android SDK packages and
   cargo-deny's version are each pinned in one place; the strings catalog takes labels
   on plurals and handles its title-case edge cases; `core_version` is used or removed.

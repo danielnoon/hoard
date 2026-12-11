@@ -69,6 +69,13 @@ dependencies {
     // The core's HTTP trait is implemented over OkHttp (dev.beaw.hoard.http).
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    // The scanner: CameraX's picture and frames, and zxing-cpp reading the frames. The
+    // latter declares camera-core 1.6.2; Gradle raises it to the version here.
+    implementation("androidx.camera:camera-core:1.7.0")
+    implementation("androidx.camera:camera-camera2:1.7.0")
+    implementation("androidx.camera:camera-lifecycle:1.7.0")
+    implementation("androidx.camera:camera-compose:1.7.0")
+    implementation("io.github.zxing-cpp:android:3.2.2")
 
     // The HTTP contract suite, on the host's JVM. The plain JNA jar carries the
     // dispatcher library for Linux, which the AAR does not.

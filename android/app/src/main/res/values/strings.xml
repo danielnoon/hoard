@@ -137,7 +137,7 @@
     <string name="code_used_body">It was used already. A code works once.</string>
     <!-- Android pairing page's body: the code has expired -->
     <string name="code_expired_body">It has expired. A code works for a short time.</string>
-    <!-- Android pairing page's body: a link from another app that is not Hoard's, or a code the library does not know -->
+    <!-- Android pairing page's body: a link from another app that is not Hoard's, or a code the library does not know; also the scanner's note under the frame for a code that is not Hoard's -->
     <string name="code_not_hoards_body">This isn’t a Hoard pairing code</string>
     <!-- Android pairing page's title: nothing answered at the library's address -->
     <string name="no_answer_title">No answer from the library</string>
@@ -167,4 +167,16 @@
     <string name="couldnt_pair_title">Couldn’t pair</string>
     <!-- Android pairing page's body: the one sentence for every such failure until the core gives typed reasons (issue #159) -->
     <string name="couldnt_pair_body">The library answered in a way Hoard didn’t understand</string>
+    <!-- Android scanner, under the frame drawn over the camera's picture -->
+    <string name="scanner_hint">Point the camera at the pairing code</string>
+    <!-- Android scanner, the accessibility description of the close button at the start of the top bar -->
+    <string name="close">Close</string>
+    <!-- Android scanner, the accessibility description of the torch button at the end of the top bar -->
+    <string name="torch">Torch</string>
+    <!-- Android scanner's page in place of the picture when the camera is refused: the title -->
+    <string name="camera_refused_title">Hoard can’t use the camera</string>
+    <!-- Android scanner's page when the camera is refused: the body -->
+    <string name="camera_refused_body">Allow the camera to scan a code, or pair with a link</string>
+    <!-- Android scanner's page when the camera is refused, the filled button that asks for the camera again -->
+    <string name="allow_camera">Allow camera</string>
 </resources>

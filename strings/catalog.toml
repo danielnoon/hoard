@@ -320,7 +320,7 @@ note = "Android pairing page's body: the code has expired"
 text = "It has expired. A code works for a short time."
 
 [code_not_hoards_body]
-note = "Android pairing page's body: a link from another app that is not Hoard's, or a code the library does not know"
+note = "Android pairing page's body: a link from another app that is not Hoard's, or a code the library does not know; also the scanner's note under the frame for a code that is not Hoard's"
 text = "This isn’t a Hoard pairing code"
 
 [no_answer_title]
@@ -392,3 +392,31 @@ label = true
 [couldnt_pair_body]
 note = "Android pairing page's body: the one sentence for every such failure until the core gives typed reasons (issue #159)"
 text = "The library answered in a way Hoard didn’t understand"
+
+[scanner_hint]
+note = "Android scanner, under the frame drawn over the camera's picture"
+text = "Point the camera at the pairing code"
+
+[close]
+note = "Android scanner, the accessibility description of the close button at the start of the top bar"
+text = "Close"
+label = true
+
+[torch]
+note = "Android scanner, the accessibility description of the torch button at the end of the top bar"
+text = "Torch"
+label = true
+
+[camera_refused_title]
+note = "Android scanner's page in place of the picture when the camera is refused: the title"
+text = "Hoard can’t use the camera"
+label = true
+
+[camera_refused_body]
+note = "Android scanner's page when the camera is refused: the body"
+text = "Allow the camera to scan a code, or pair with a link"
+
+[allow_camera]
+note = "Android scanner's page when the camera is refused, the filled button that asks for the camera again"
+text = "Allow camera"
+label = true

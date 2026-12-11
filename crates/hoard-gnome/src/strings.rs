@@ -337,7 +337,7 @@ pub fn code_expired_body() -> &'static str {
     "It has expired. A code works for a short time."
 }
 
-/// Android pairing page's body: a link from another app that is not Hoard's, or a code the library does not know
+/// Android pairing page's body: a link from another app that is not Hoard's, or a code the library does not know; also the scanner's note under the frame for a code that is not Hoard's
 pub fn code_not_hoards_body() -> &'static str {
     "This isn’t a Hoard pairing code"
 }
@@ -414,4 +414,34 @@ pub fn couldnt_pair_title() -> &'static str {
 /// Android pairing page's body: the one sentence for every such failure until the core gives typed reasons (issue #159)
 pub fn couldnt_pair_body() -> &'static str {
     "The library answered in a way Hoard didn’t understand"
+}
+
+/// Android scanner, under the frame drawn over the camera's picture
+pub fn scanner_hint() -> &'static str {
+    "Point the camera at the pairing code"
+}
+
+/// Android scanner, the accessibility description of the close button at the start of the top bar
+pub fn close() -> &'static str {
+    "Close"
+}
+
+/// Android scanner, the accessibility description of the torch button at the end of the top bar
+pub fn torch() -> &'static str {
+    "Torch"
+}
+
+/// Android scanner's page in place of the picture when the camera is refused: the title
+pub fn camera_refused_title() -> &'static str {
+    "Hoard Can’t Use the Camera"
+}
+
+/// Android scanner's page when the camera is refused: the body
+pub fn camera_refused_body() -> &'static str {
+    "Allow the camera to scan a code, or pair with a link"
+}
+
+/// Android scanner's page when the camera is refused, the filled button that asks for the camera again
+pub fn allow_camera() -> &'static str {
+    "Allow Camera"
 }

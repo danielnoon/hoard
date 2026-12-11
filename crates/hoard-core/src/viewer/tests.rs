@@ -73,6 +73,7 @@ fn item() -> Item {
         content_at: Some(1_000),
         inbox: false,
         sensitive: false,
+        processing: false,
         trashed_at: None,
         added_at: 2_000,
         added_by: Some(1),

@@ -107,7 +107,7 @@ pub fn check(
     validate::validate(connection, &parsed, utc_offset)?.map_err(Error::Mistakes)
 }
 
-/// The `WHERE` clause of a search: untrashed, the sensitive filter, the scope and the
+/// The `WHERE` clause of a search: untrashed and ready, the sensitive filter, the scope and the
 /// query, its values bound in `parameters`.
 fn conditions(
     scope: Option<String>,
@@ -115,7 +115,7 @@ fn conditions(
     actor: Actor,
     parameters: &mut Vec<Value>,
 ) -> String {
-    let mut conditions = vec!["items.trashed_at IS NULL".to_owned()];
+    let mut conditions = vec!["items.trashed_at IS NULL AND items.processing = 0".to_owned()];
     if !actor.sees_sensitive {
         conditions.push("items.sensitive = 0".into());
     }

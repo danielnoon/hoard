@@ -99,7 +99,7 @@ its own session; how many run at once is the owner's call.
 
 ### Server and core
 
-- [ ] `items-ready` (large): an item appears in no list, search or count until it is
+- [x] `items-ready` (large): an item appears in no list, search or count until it is
   ready ([decision 0057](decisions/0057-an-item-appears-once-its-thumbnails-are-made.md),
   [server.md](design/server.md#items)): the item's processing state, with a migration
   that makes every existing item ready and remakes the places' indexes;
@@ -108,7 +108,7 @@ its own session; how many run at once is the owner's call.
   and `thumbnails` ends second sets the item ready and announces it with the
   committing device; the ready sweep at server open; and no notice naming a processing
   item. Takes issue #108's notice for a second item sharing a blob.
-- [ ] `upload-waits-ready` (large; after `items-ready`): the core's upload list keeps a
+- [x] `upload-waits-ready` (large; after `items-ready`): the core's upload list keeps a
   file Processing from its commit until its item is ready, a file a processing item
   already holds included, learning it from the event stream with no timer of its own;
   a batch ends only then; `finishing` for a full bar while files are still processed

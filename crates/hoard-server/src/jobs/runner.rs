@@ -253,8 +253,10 @@ impl Scheduler {
         });
         let database = self.database.clone();
         let events = self.events.clone();
+        let hub = self.hub.clone();
         let stop = self.stop.clone();
         let mut deadline_passed = self.deadline_passed.subscribe();
+        let payload = claimed.payload.clone();
         self.tasks.spawn(async move {
             // A task of its own, so that a panic in the job is caught here.
             let mut job = AbortOnDrop(tokio::spawn((kind.run)(claimed.payload, context)));
@@ -284,9 +286,13 @@ impl Scheduler {
             finish(
                 &database,
                 &events,
-                kind,
-                claimed.id,
-                claimed.attempt,
+                &hub,
+                Attempt {
+                    kind,
+                    id: claimed.id,
+                    attempt: claimed.attempt,
+                    payload,
+                },
                 outcome,
                 stopping,
             )
@@ -347,17 +353,38 @@ impl Scheduler {
     }
 }
 
-/// Writes down how an attempt ended and publishes it.
-async fn finish(
-    database: &Database,
-    events: &broadcast::Sender<Event>,
+/// The attempt whose end [`finish`] writes down.
+struct Attempt {
     kind: Kind,
     id: JobId,
     attempt: u32,
+    payload: String,
+}
+
+/// Writes down how an attempt ended and publishes it. A job that succeeded or failed for
+/// good has ended: its kind's [`Job::ended`](super::Job::ended) writes in the same
+/// transaction, and what that answers is published on `hub` once it has committed. If
+/// that write fails, the job has not ended and is written down as to be retried.
+async fn finish(
+    database: &Database,
+    events: &broadcast::Sender<Event>,
+    hub: &Events,
+    attempt: Attempt,
     outcome: Result<(), Failure>,
     stopping: bool,
 ) {
+    let Attempt {
+        kind,
+        id,
+        attempt,
+        payload,
+    } = attempt;
     let now = now_ms();
+    let retry_at = || {
+        now.saturating_add(
+            i64::try_from(retry_delay(kind.first_retry, attempt).as_millis()).unwrap_or(i64::MAX),
+        )
+    };
     let happened = match outcome {
         Ok(()) => Happened::Succeeded,
         Err(failure) if failure.reason == Reason::Stopped && stopping => Happened::Requeued,
@@ -367,48 +394,82 @@ async fn finish(
             }
         }
         Err(failure) => Happened::Retrying {
-            at: now.saturating_add(
-                i64::try_from(retry_delay(kind.first_retry, attempt).as_millis())
-                    .unwrap_or(i64::MAX),
-            ),
+            at: retry_at(),
             error: failure.message,
         },
     };
+    let ends = matches!(happened, Happened::Succeeded | Happened::Failed { .. });
     let written = database
         .write({
             let happened = happened.clone();
-            move |tx| record(tx, id, &happened, now)
+            move |tx| {
+                record(tx, id, &happened, now)?;
+                if ends {
+                    (kind.ended)(&payload, tx)
+                } else {
+                    Ok(None)
+                }
+            }
         })
         .await;
-    match written {
-        Ok(()) => {
-            match &happened {
-                Happened::Retrying { error, .. } => {
-                    tracing::warn!(
-                        job = id,
-                        kind = kind.name,
-                        attempt,
-                        "failed, to be retried: {error}"
-                    )
-                }
-                Happened::Failed { error } => {
-                    tracing::warn!(job = id, kind = kind.name, attempt, "failed: {error}")
-                }
-                _ => {}
+    let (happened, change) = match written {
+        Ok(change) => (happened, change),
+        Err(error) if ends => {
+            // Nothing of that write is left, so the job is still running: it has not
+            // ended, whatever its attempts, and goes back to the queue.
+            let happened = Happened::Retrying {
+                at: retry_at(),
+                error: format!("its ending could not be written down: {error}"),
+            };
+            let written = database
+                .write({
+                    let happened = happened.clone();
+                    move |tx| record(tx, id, &happened, now)
+                })
+                .await;
+            if let Err(error) = written {
+                // The row stays running, and the next start finds it.
+                tracing::error!(
+                    job = id,
+                    kind = kind.name,
+                    "how the job ended could not be written down: {error}"
+                );
+                return;
             }
-            let _ = events.send(Event {
-                id,
-                kind: kind.name,
-                happened,
-            });
+            (happened, None)
         }
-        // The row stays running, and the next start finds it.
-        Err(error) => tracing::error!(
-            job = id,
-            kind = kind.name,
-            "how the job ended could not be written down: {error}"
-        ),
+        Err(error) => {
+            // The row stays running, and the next start finds it.
+            tracing::error!(
+                job = id,
+                kind = kind.name,
+                "how the job ended could not be written down: {error}"
+            );
+            return;
+        }
+    };
+    match &happened {
+        Happened::Retrying { error, .. } => {
+            tracing::warn!(
+                job = id,
+                kind = kind.name,
+                attempt,
+                "failed, to be retried: {error}"
+            )
+        }
+        Happened::Failed { error } => {
+            tracing::warn!(job = id, kind = kind.name, attempt, "failed: {error}")
+        }
+        _ => {}
     }
+    if let Some(change) = change {
+        hub.items_changed(change);
+    }
+    let _ = events.send(Event {
+        id,
+        kind: kind.name,
+        happened,
+    });
 }
 
 /// A task that is aborted when this is dropped.

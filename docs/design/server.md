@@ -1577,7 +1577,9 @@ that token or none; `port()` is the port the listener binds. `device(&paired)` o
 a network peer, which needs no listener open and lets a test say what the listener
 vouched for. `TestServer::sharing` fixes the listener's reported address to
 `http://127.0.0.1:<port>` (`Sharing::fix_addresses`, for tests), so a test can follow a
-pairing link's `at` to the listener whatever routes the machine has; `backdate_code(id,
+pairing link's `at` to the listener whatever routes the machine has; `Sharing::fix_loopback`
+does the same for a listener opened on port 0, naming the port it got, which the core's
+test harness uses so that no two tests need the same free port; `backdate_code(id,
 expires_at)` moves a code's expiry, as `backdate_seen` does a device's last seen. A test of an operation covers its refusals: no
 token, and a role without the capability. Dropping a `TestServer` aborts its server without waiting; a test
 that needs the server's files closed calls `stop()`. Tests of the binary itself

@@ -779,9 +779,8 @@ shipped app never enables.
   logs each request it received and when the client closed or abandoned the
   connection. `ScriptedServer` listens on `127.0.0.1` inside the library;
   `MemoryHttpClient` plays the same scripts without the socket, so the cases serve
-  both. `Route`, `Step`, `RecordedRequest`, `ScriptedServer`, `MemoryHttpClient`, `GatedClient` and
-  `RequestGate` are
-  public, for the core's own tests.
+  both. `Route`, `Step`, `RecordedRequest`, `ScriptedServer`, `MemoryHttpClient`,
+  `GatedClient` and `RequestGate` are public, for the core's own tests.
 - The cases cover [the contract](#the-contract) above, with these limits:
   - Nothing on loopback reliably provokes a connect that times out, or lets a case
     cancel while connecting or while the request is being written. Those are untested.

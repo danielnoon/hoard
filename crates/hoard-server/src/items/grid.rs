@@ -164,6 +164,17 @@ impl Statements<'_> {
     }
 }
 
+/// The snapshot of a grid in `place` in the sort `resolved`: the Trash's is the newest
+/// trashed date in every sort, so that the Trash's index serves its count and its
+/// snapshot whatever the sort; the other places' is the sort's own.
+fn snapshot_of(place: Place, resolved: &order::Resolved) -> Snapshot {
+    if place == Place::Trash {
+        Snapshot::Trashed
+    } else {
+        resolved.snapshot()
+    }
+}
+
 /// A range of a place's grid as `actor` sees it: the sensitive filter is applied to the
 /// range, to the total and to the snapshot.
 ///
@@ -224,7 +235,7 @@ pub fn grid(
         .map(|id| bind(&mut parameters, Value::Integer(id)));
     let statements = Statements {
         place,
-        snapshot: resolved.snapshot(),
+        snapshot: snapshot_of(place, &resolved),
         sees_sensitive: actor.sees_sensitive,
         place_parameter: place_parameter.as_deref(),
     };
@@ -594,7 +605,7 @@ mod tests {
             .map(|id| bind(&mut parameters, Value::Integer(id)));
         let statements = Statements {
             place,
-            snapshot: resolved.snapshot(),
+            snapshot: snapshot_of(place, &resolved),
             sees_sensitive: sees,
             place_parameter: place_parameter.as_deref(),
         };
@@ -661,6 +672,29 @@ mod tests {
             }
         }
         assert_eq!(checked, 3 * 2 * 2 * 3);
+    }
+
+    /// The Trash's snapshot and count in a field sort are served by the Trash's index
+    /// (issue #93), whatever the sort.
+    #[test]
+    fn the_trashs_snapshot_and_count_in_a_field_sort_use_its_index() {
+        let db = new_database();
+        for sort in ["title:asc", "random:5", "added:desc"] {
+            let plans = plans(&db, Place::Trash, sort, false);
+            for (sql, plan) in &plans[..2] {
+                assert!(sql.contains("trashed_at"), "{sql}");
+                assert!(!sql.contains("added_at"), "{sql}");
+                assert!(
+                    plan.iter()
+                        .any(|line| line.contains("items_trash_by_trashed")),
+                    "{sql}\n{plan:?}"
+                );
+                for line in plan {
+                    assert!(!line.contains("TEMP B-TREE"), "{sql}\n{plan:?}");
+                    assert!(!line.starts_with("SCAN"), "{sql}\n{plan:?}");
+                }
+            }
+        }
     }
 
     /// Any other sort is ordered in a temporary B-tree, which is accepted (issue #85),

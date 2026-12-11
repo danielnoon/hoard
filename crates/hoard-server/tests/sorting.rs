@@ -811,6 +811,39 @@ async fn the_trash_in_trashed_asc_answers_the_oldest_trashed_first() {
 }
 
 #[tokio::test]
+async fn the_trashed_snapshot_holds_in_a_field_sort_in_the_trash() {
+    let server = TestServer::start().await;
+    server
+        .add_item(ItemSpec::titled("b").added_at(10).trashed_at(100))
+        .await;
+    server
+        .add_item(ItemSpec::titled("c").added_at(20).trashed_at(150))
+        .await;
+    let later = server.add_item(ItemSpec::titled("a").added_at(5)).await;
+    let first = range(&server, "/api/places/trash/items?sort=title:asc").await;
+    assert_eq!(
+        (first["until"].clone(), first["total"].clone()),
+        (json!(150), json!(2))
+    );
+    // Trashed after the first range, first in the sort, and added long before.
+    server.trash_item_at(later, 200).await;
+    let kept = range(&server, "/api/places/trash/items?sort=title:asc&until=150").await;
+    assert_eq!(
+        (titles(&kept), kept["total"].clone()),
+        (vec!["b".to_owned(), "c".to_owned()], json!(2))
+    );
+    // After a reload it is there, with a newer snapshot.
+    let reloaded = range(&server, "/api/places/trash/items?sort=title:asc").await;
+    assert_eq!(
+        (titles(&reloaded), reloaded["until"].clone()),
+        (
+            vec!["a".to_owned(), "b".to_owned(), "c".to_owned()],
+            json!(200)
+        )
+    );
+}
+
+#[tokio::test]
 async fn the_trashed_snapshot_holds_in_the_trashs_own_sort() {
     let server = TestServer::start().await;
     server

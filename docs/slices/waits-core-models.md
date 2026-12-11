@@ -187,8 +187,8 @@ Owner, 2026-12-11, through the question tool:
 
 ## State
 
-Planned, awaiting the owner's approval.
+Approved by the owner, 2026-12-11.
 
 ## Next step
 
-Owner approves the plan; then dispatch the implementer (medium).
+Step 1: write `http/testing/gate.rs` test-first.

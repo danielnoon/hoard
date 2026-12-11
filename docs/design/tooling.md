@@ -204,6 +204,13 @@ Properties of the owner's setup, not of the project, as the sessions of M0 met t
 `cargo xtask check` runs everything CI runs. Steps run in order and the command stops
 at the first failure.
 
+CI is where it runs. A development session never runs it, nor any workspace-wide build,
+lint or test, on the owner's machine: with several sessions at once those runs brought
+the machine down
+([decision 0054](../decisions/0054-the-full-check-runs-in-ci.md)). A session runs what
+is aimed at the code it is changing, pushes, and reads the result on the track's pull
+request, which is open as a draft from the track's first push.
+
 | Step | What runs |
 |---|---|
 | `strings` | `strings/catalog.toml` follows the [catalog's rules](strings.md#the-catalog) and every file generated from it matches what `cargo xtask strings` would write |
@@ -241,8 +248,9 @@ at the first failure.
   `cargo check` once to update the lock file.
 - The `slices` step is enforced when the checked-out branch is `main` or when
   `--for-main` is given. On a track's branch without the flag it reports itself skipped,
-  because a slice file is meant to exist there. Run `cargo xtask check --for-main`
-  after the track's last slice file is deleted and before opening the pull request.
+  because a slice file is meant to exist there. CI gives `--for-main` on `main` and on
+  a pull request that is ready for review, and leaves it out on a draft
+  ([CI](#ci) says how it tells).
 
 ### Dependency checks
 
@@ -275,21 +283,30 @@ Workspace crates are checked too.
 
 ## CI
 
-One workflow, `.github/workflows/ci.yml`, runs on every pull request and on every push
-to `main`. Third-party actions are pinned by commit hash. A new push to a pull request
+One workflow, `.github/workflows/ci.yml`, runs on every pull request, drafts included,
+and on every push to `main`. It runs when a pull request is opened or reopened, at each
+push to it, and when a draft is marked ready. Third-party actions are pinned by commit hash. A new push to a pull request
 cancels the run still in progress for it; a run on `main` is never cancelled.
 
 | Job | Runs | Does |
 |---|---|---|
-| `changes` | Always | Feeds the changed paths to `.github/scripts/changed-areas.sh`, which decides which optional jobs are needed |
-| `check` | Always | `cargo xtask check --for-main --skip deny --skip android`, with the build cached, in an `ubuntu:26.10` container pinned by digest with the GTK and libadwaita development packages ([Flatpak](#flatpak)) |
+| `changes` | Always | Feeds the changed paths to `.github/scripts/changed-areas.sh`, which decides which optional jobs are needed, and decides whether the run is given `--for-main` |
+| `check` | Always | `cargo xtask check --for-main --skip deny --skip android` (without `--for-main` on a draft pull request), with the build cached, in an `ubuntu:26.10` container pinned by digest with the GTK and libadwaita development packages ([Flatpak](#flatpak)) |
 | `deny` | Always | The `deny` step, through cargo-deny's own action against the same `deny.toml` |
 | `android` | When `changes` says so | `cargo xtask android`: builds the debug APK, checks it for 16 KB page size, and runs the HTTP contract suite on the JVM |
 | `flatpak-sources` | When `changes` says `gnome` | `cargo xtask flatpak-sources`, uploaded as a run artifact |
 | `flatpak` | When `changes` says `gnome` | Builds `flatpak/dev.beaw.Hoard.yml` offline in the pinned GNOME 51 image, fails unless `hoard-gnome` and `hoard-server` are in `/app/bin`, runs `hoard-server --help` inside the build, and uploads the bundle as a run artifact |
 | `ci` | Always, last | Fails if any job above failed or was cancelled; a skipped job counts as passing |
 
-`check`, `deny` and `android` together are exactly `cargo xtask check --for-main`.
+`check`, `deny` and `android` together are exactly `cargo xtask check --for-main`, on
+anything but a draft.
+
+Whether a pull request is a draft is asked of GitHub when the run starts, not read from
+the event that started it. A push and "ready for review" made together each start a
+run, and the one left running can be the push's, whose event still says draft: read
+from the event, that run skipped the `slices` step on a ready pull request (2026-12-10,
+run 48680217759). When the answer is anything but "draft", the run is given
+`--for-main`.
 The `deny` step is split out because CI gets cargo-deny from its action, and the
 Android step because it needs its own toolchain and runs only when a change can affect
 the app. The action bundles its own

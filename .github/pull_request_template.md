@@ -12,7 +12,7 @@
 
 ## Evidence
 
-<!-- Output of `cargo xtask check --for-main`, and how each slice's acceptance checks were shown to pass. -->
+<!-- A link to the CI run on this pull request's head commit, with every job passed, and how each slice's acceptance checks were shown to pass. -->
 
 ## Not verified
 

@@ -267,8 +267,8 @@ scoped to the Navigation 3 entry wrapping a plain class, composables that only d
 
 ## State
 
-Planned, awaiting the owner's approval.
+Approved by the owner, 2026-12-10.
 
 ## Next step
 
-The owner approves the plan; then dispatch the implementer.
+The implementer starts at step 1 of the plan.

@@ -112,8 +112,8 @@ Follow `android-grid`'s and `android-places`' patterns. **No test waits a fixed 
 
 ## State
 
-Planned 2026-12-11; awaiting the owner's approval.
+Approved by the owner, 2026-12-11.
 
 ## Next step
 
-The owner approves the plan; then dispatch the implementer.
+The implementer builds steps 1 to 8.

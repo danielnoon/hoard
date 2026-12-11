@@ -191,4 +191,4 @@ Approved by the owner, 2026-12-11.
 
 ## Next step
 
-Step 5: shell.rs, then 6 to 8. Step 4 (grid, viewer, Counting got gate+events) is done. Step 3 (upload_queue.rs, set_add_delay removed from src; docs core.md line still to do in step 7) is done. Steps 1, 2 (sharing.rs, #189 via Sharing::fix_loopback + Harness::live_port) are done.
+Step 6: libraries.rs, then 7, 8. Step 5 (shell.rs) is done. Step 4 (grid, viewer, Counting got gate+events) is done. Step 3 (upload_queue.rs, set_add_delay removed from src; docs core.md line still to do in step 7) is done. Steps 1, 2 (sharing.rs, #189 via Sharing::fix_loopback + Harness::live_port) are done.

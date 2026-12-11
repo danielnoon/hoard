@@ -60,7 +60,6 @@ impl ShellListener for Recorder {
 }
 
 const SOON: Duration = Duration::from_secs(5);
-const QUICKLY: Duration = Duration::from_secs(1);
 
 fn connected(state: &ShellState) -> bool {
     state.connection == ShellConnection::Connected
@@ -74,6 +73,8 @@ struct Desktop {
     shell: Arc<ShellModel>,
     open: Arc<std::sync::atomic::AtomicUsize>,
     requests: Arc<Mutex<Vec<String>>>,
+    /// The streams opened and let go, in order.
+    events: Arc<Mutex<Vec<String>>>,
     secrets: Arc<MemorySecretStore>,
     dir: Scratch,
 }
@@ -85,12 +86,14 @@ async fn desktop(harness: &Harness) -> Desktop {
     let secrets = Arc::new(MemorySecretStore::new());
     let tap = Counting::new(&harness.socket);
     let (open, requests) = (tap.open.clone(), tap.requests.clone());
+    let events = tap.events.clone();
     let core = core_in(&dir, harness, &secrets, Some(tap)).await;
     Desktop {
         shell: core.shell(),
         core,
         open,
         requests,
+        events,
         secrets,
         dir,
     }
@@ -137,6 +140,7 @@ async fn paired(harness: &Harness, name: &str, role: Role) -> (Desktop, String) 
             core,
             open: Arc::default(),
             requests: Arc::default(),
+            events: Arc::default(),
             secrets,
             dir,
         },
@@ -440,7 +444,7 @@ async fn switching_follows_the_library_and_closes_the_first_ones_stream() {
     assert!(state.server_version.is_some());
     assert_eq!(state.name, library.name);
     assert_eq!(state.user_name, library.user_name);
-    tokio::time::timeout(QUICKLY, async {
+    tokio::time::timeout(SOON, async {
         while desktop.open.load(Ordering::SeqCst) != 0 {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -546,9 +550,11 @@ async fn a_revoked_device_ends_with_its_reason() {
             reason: ConnectionEnd::DeviceRevoked
         }
     );
-    // The last unwatch leaves an end as it is.
+    // The last unwatch leaves an end as it is. No sentinel orders after what the unwatch
+    // could set off, so none is waited for: it sets off nothing that writes the state.
+    // The follower (`shell/mod.rs`, `follow`) drops the session on the toggle, and its
+    // loop starts the state over only for another active library, which none is here.
     desktop.shell.unwatch(id);
-    tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(desktop.shell.state().connection, state.connection);
     harness.stop().await;
 }
@@ -575,7 +581,8 @@ async fn a_library_with_no_token_kept_shows_an_end_however_often_it_is_watched()
     shell.unwatch(first);
     shell.unwatch(second);
     shell.watch(Arc::new(Recorder::default()));
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // As above, no sentinel: with no token kept the follower runs no session, whatever
+    // the toggles, and starts the state over only for another active library.
     assert_eq!(shell.state().connection, ended);
     harness.stop().await;
 }
@@ -623,11 +630,20 @@ async fn the_last_listener_to_unwatch_closes_the_stream() {
     two.until("read", SOON, connected).await;
     assert_eq!(desktop.open.load(Ordering::SeqCst), 1);
 
+    let inbox = two.last().unwrap().inbox_count.unwrap();
     desktop.shell.unwatch(first);
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // Sentinel: an item announced on the stream, and the remaining listener's inbox count
+    // rising. It arrives over the one stream, so that stream is open and was not let go
+    // and opened again: the log of the streams holds one open and no release.
+    harness.add_item_announced().await;
+    two.until("the inbox grown", SOON, |s| {
+        s.inbox_count == Some(inbox + 1)
+    })
+    .await;
     assert_eq!(desktop.open.load(Ordering::SeqCst), 1);
+    assert_eq!(*desktop.events.lock().unwrap(), ["open"]);
     desktop.shell.unwatch(second);
-    tokio::time::timeout(QUICKLY, async {
+    tokio::time::timeout(SOON, async {
         while desktop.open.load(Ordering::SeqCst) != 0 {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }

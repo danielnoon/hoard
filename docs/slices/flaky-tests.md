@@ -188,6 +188,8 @@ Owner, 2026-12-10, through the question tool:
 
 ## State
 
+Approved by the owner, 2026-12-10.
+
 Not started. Plan written 2026-12-10 by the orchestrator. Causes found by reading the
 code; not yet reproduced.
 

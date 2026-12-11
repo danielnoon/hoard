@@ -183,8 +183,9 @@ Orchestrator's calls under the design as it stands, shown to the owner with the 
 
 Approved by the owner, 2026-12-11.
 
-Planned 2026-12-11. Nothing built yet.
+Steps 1 to 7 built and committed; every acceptance check has a passing test (see the
+implementer's report). Nothing left but the orchestrator's checks.
 
 ## Next step
 
-Step 1 of the plan: saved sorts follow a key rename, test first.
+The orchestrator pushes and reads CI.

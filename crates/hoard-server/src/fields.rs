@@ -169,7 +169,7 @@ fn load(connection: &Connection, clause: &str, parameter: Value) -> rusqlite::Re
         .prepare(&format!(
             "SELECT id, key, name, type FROM fields WHERE {clause} ORDER BY name_folded"
         ))?
-        .query_map([parameter], |row| {
+        .query_map([&parameter], |row| {
             Ok(Field {
                 id: FieldId(row.get(0)?),
                 key: row.get(1)?,
@@ -180,9 +180,12 @@ fn load(connection: &Connection, clause: &str, parameter: Value) -> rusqlite::Re
         })?
         .collect::<Result<_, _>>()?;
     let mut choices: HashMap<i64, Vec<Choice>> = HashMap::new();
-    let mut statement = connection
-        .prepare("SELECT field_id, id, name FROM field_choices ORDER BY field_id, position, id")?;
-    for row in statement.query_map([], |row| {
+    let mut statement = connection.prepare(&format!(
+        "SELECT field_id, id, name FROM field_choices \
+         WHERE field_id IN (SELECT id FROM fields WHERE {clause}) \
+         ORDER BY field_id, position, id"
+    ))?;
+    for row in statement.query_map([&parameter], |row| {
         Ok((
             row.get::<_, i64>(0)?,
             Choice {
@@ -217,6 +220,23 @@ pub fn by_key(connection: &Connection, key: &str) -> rusqlite::Result<Option<Fie
     Ok(load(connection, "key_folded = ?1", Value::Text(fold(key)))?
         .into_iter()
         .next())
+}
+
+/// The fields with these keys, compared by fold, and only their choices, by the folded
+/// key: for an edit of an item, which names a few of the library's fields.
+fn by_keys(
+    connection: &Connection,
+    keys: &BTreeSet<String>,
+) -> rusqlite::Result<HashMap<String, Field>> {
+    let keys = serde_json::to_string(keys).expect("strings serialize");
+    Ok(load(
+        connection,
+        "key_folded IN (SELECT value FROM json_each(?1))",
+        Value::Text(keys),
+    )?
+    .into_iter()
+    .map(|field| (fold(&field.key), field))
+    .collect())
 }
 
 /// Refuses `folded` when a field other than `except` has it in `column`.
@@ -496,7 +516,7 @@ enum Target {
     Custom(Field),
 }
 
-fn resolve(connection: &Connection, key: &str) -> Result<Target, Error> {
+fn resolve(named: &mut HashMap<String, Field>, key: &str) -> Result<Target, Error> {
     let folded = fold(key);
     if let Some(built_in) = BUILT_IN_KEYS.iter().find(|built_in| **built_in == folded) {
         return if EDITABLE_KEYS.contains(built_in) {
@@ -505,7 +525,8 @@ fn resolve(connection: &Connection, key: &str) -> Result<Target, Error> {
             Err(Error::Invalid(format!("`{built_in}` cannot be edited")))
         };
     }
-    by_key(connection, key)?
+    named
+        .remove(&folded)
         .map(Target::Custom)
         .ok_or_else(|| Error::Invalid(format!("no field has the key `{key}`")))
 }
@@ -698,13 +719,22 @@ pub fn change_item(
             .iter()
             .map(|field| (&field.key, Some(&field.value))),
     );
+    let edits = edits.collect::<Vec<_>>();
     let mut seen = HashSet::new();
-    let mut changed = false;
-    for (key, value) in edits {
+    for (key, _) in &edits {
         if !seen.insert(fold(key)) {
             return Err(Error::Invalid(format!("the key `{key}` is given twice")));
         }
-        changed |= match resolve(tx, key)? {
+    }
+    // Only the fields the edit names are read.
+    let custom = seen
+        .into_iter()
+        .filter(|folded| !BUILT_IN_KEYS.contains(&folded.as_str()))
+        .collect::<BTreeSet<_>>();
+    let mut named = by_keys(tx, &custom)?;
+    let mut changed = false;
+    for (key, value) in edits {
+        changed |= match resolve(&mut named, key)? {
             Target::BuiltIn(built_in) => {
                 let value = match value {
                     Some(value) => built_in_value(built_in, value)?,
@@ -871,6 +901,50 @@ mod tests {
         for built_in in BUILT_IN_KEYS.iter().chain(QUERY_KEYWORDS) {
             assert!(valid_key(built_in).is_err(), "{built_in}");
         }
+    }
+
+    #[test]
+    fn an_edit_reads_only_the_fields_it_names_with_their_choices() {
+        let mut connection = new_database();
+        field(
+            &mut connection,
+            "Mood",
+            FieldType::Choice,
+            &["Happy", "Sad"],
+        );
+        field(&mut connection, "Other", FieldType::Choice, &["x"]);
+        field(&mut connection, "Weight", FieldType::Number, &[]);
+        let named = by_keys(&connection, &BTreeSet::from(["mood".to_owned()])).unwrap();
+        assert_eq!(named.keys().collect::<Vec<_>>(), ["mood"]);
+        assert_eq!(named["mood"].choices.len(), 2);
+        let none = by_keys(&connection, &BTreeSet::new()).unwrap();
+        assert!(none.is_empty());
+
+        let id = item(&mut connection, 1);
+        let tx = connection.transaction().unwrap();
+        let changed = change_item(
+            &tx,
+            id,
+            &ItemFieldsChange {
+                set: vec![
+                    ItemFieldSet {
+                        key: "MOOD".into(),
+                        value: text("sad"),
+                    },
+                    ItemFieldSet {
+                        key: "title".into(),
+                        value: text("t"),
+                    },
+                ],
+                clear: vec!["weight".into()],
+            },
+            SEES,
+            true,
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        assert!(changed);
+        assert_eq!(values(&connection, id), [("Mood".to_owned(), text("Sad"))]);
     }
 
     #[test]

@@ -1144,7 +1144,9 @@ async fn an_older_item_filed_after_a_first_range_is_inside_its_added_order_snaps
     let old = item(&server, "old", 10).await;
     let new = item(&server, "new", 30).await;
     file(&server, c, &[old, new]).await;
-    let first = server.get(&format!("{}?sort=added:desc", items_path(c))).await;
+    let first = server
+        .get(&format!("{}?sort=added:desc", items_path(c)))
+        .await;
     assert_eq!(titles(&first), ["new", "old"]);
     let body = first.json();
     assert_eq!(body["until"], 30);
@@ -1223,7 +1225,11 @@ async fn renaming_a_field_key_rewrites_the_saved_sorts_that_name_it() {
     let by_title = make_smart(&server, "C", None).await;
 
     let reply = server
-        .send(Method::PATCH, &format!("/api/fields/{field}"), json!({"key": "Feeling"}))
+        .send(
+            Method::PATCH,
+            &format!("/api/fields/{field}"),
+            json!({"key": "Feeling"}),
+        )
         .await;
     assert_eq!(reply.status, 200, "{reply:?}");
     assert_eq!(collection(&server, by_mood).await["sort"], "Feeling:desc");

@@ -128,18 +128,15 @@ fn check_sort(connection: &Connection, sort: &str) -> Result<String, Error> {
 /// Rewrites every smart collection's saved sort that names the field whose key folded
 /// to `old_folded` so that it names `new_key`. A sort that does not parse, or names
 /// another key, is left alone.
-pub fn rename_sort_key(
-    tx: &Connection,
-    old_folded: &str,
-    new_key: &str,
-) -> rusqlite::Result<()> {
+pub fn rename_sort_key(tx: &Connection, old_folded: &str, new_key: &str) -> rusqlite::Result<()> {
     let saved = tx
         .prepare("SELECT id, sort FROM collections WHERE smart = 1 AND sort IS NOT NULL")?
-        .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)))?
+        .query_map([], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for (id, text) in saved {
-        let Ok(hoard_api::Sort::Field { key, descending }) = text.parse::<hoard_api::Sort>()
-        else {
+        let Ok(hoard_api::Sort::Field { key, descending }) = text.parse::<hoard_api::Sort>() else {
             continue;
         };
         if fold(&key) != old_folded {

@@ -190,13 +190,13 @@ source URL and rating are never filled from a file.
 `height`, `duration`, `pages` (the page count). Of these, `title`, `description`,
 `artist`, `source`, `rating` and `date` are edited by hand; the rest are the library's
 or the file's. A custom field's key may not be one of them, nor a keyword of the query
-language (`is`, `in`, `text`).
+language (`is`, `in`, `text`), nor a sort word (`random`, `trashed`).
 
 **Custom field types** (owner's choice, 2026-12-09): each value may be empty, and there
 are no fields of several values in v1. A field has a key, a name, a type and, for a single
 choice, its choices; keys and names are each unique among fields, compared as tag names
 are (Unicode case folding, uppercase then lowercase); a key is at most 64 characters, one
-the query language can write, with no control character, and neither a built-in key nor a query keyword; a name is
+the query language can write, with no control character, and neither a built-in key, a query keyword nor a sort word; a name is
 at most 128 characters. A value is:
 
 | Type | A value | Stored in |

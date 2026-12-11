@@ -786,13 +786,15 @@ pub struct CollectionRange {
 }
 
 /// A smart collection's stored query and sort. The query is checked against the library
-/// when it is given (`invalid_query` lists its mistakes); the sort is not checked.
+/// when it is given (`invalid_query` lists its mistakes); the sort is checked when given
+/// too: it parses, names a field the library has, and is one a search offers (not
+/// `collection` or `trashed`), and it is stored in the library's spelling.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SmartQuery {
     /// The query, as given. An empty one is allowed.
     pub query: String,
-    /// The sort, as given; the default when left out.
+    /// The sort, the default when left out; kept in the library's spelling.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sort: Option<String>,
 }
@@ -1621,7 +1623,9 @@ pub enum ErrorCode {
     Forbidden,
     /// The request's body, path or query does not parse or is not valid.
     InvalidRequest,
-    /// Another user, or another tag's name or alias, has the name.
+    /// Another user has the name; another tag has the name or alias; another collection in
+    /// the same parent has the name; another field has the key or name; or a field has
+    /// another choice of the name.
     NameTaken,
     /// The change would remove or demote the library's owner, or revoke the local
     /// device, neither of which can be.
@@ -1632,7 +1636,8 @@ pub enum ErrorCode {
     CodeUsed,
     /// The pairing code is past its time.
     CodeExpired,
-    /// The network listener is closed, so a pairing link would have no address to carry.
+    /// The network listener is closed, or open with no address to report, so a pairing
+    /// link would have no address to carry.
     NotSharing,
     /// An upload's offset is not the one the request names.
     OffsetMismatch,

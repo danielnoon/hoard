@@ -4873,7 +4873,7 @@
       },
       "SmartQuery": {
         "type": "object",
-        "description": "A smart collection's stored query and sort. The query is checked against the library\nwhen it is given (`invalid_query` lists its mistakes); the sort is not checked.",
+        "description": "A smart collection's stored query and sort. The query is checked against the library\nwhen it is given (`invalid_query` lists its mistakes); the sort is checked when given\ntoo: it parses, names a field the library has, and is one a search offers (not\n`collection` or `trashed`), and it is stored in the library's spelling.",
         "required": [
           "query"
         ],
@@ -4887,7 +4887,7 @@
               "string",
               "null"
             ],
-            "description": "The sort, as given; the default when left out."
+            "description": "The sort, the default when left out; kept in the library's spelling."
           }
         },
         "additionalProperties": false

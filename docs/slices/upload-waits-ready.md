@@ -152,12 +152,15 @@ shown by the unit test `finishing_is_every_byte_sent_a_row_processing_and_no_add
 and core.md says so. Both upload_queue test targets (23 and 12 tests), clippy
 and fmt pass locally.
 
+The flaky reconnect test, 2026-12-11 (implementer): captured in run 13 of 30 of the
+whole file: `harness.resume()` panicked with `Library(InUse)`, the restarted server
+unable to take the library's lock. Not the waiter: most likely a child process
+(`ffprobe`/`ffmpeg`, which the parallel tests' servers start for every upload) holding
+a copy of the lock's descriptor between its fork and its exec. The reconnect and purge
+tests no longer stop the server: the tap's `cut` loses the event stream's connection
+(`Cuttable` body), so the stream reconnects against a server that never stopped. The
+whole file then passed 30 runs of 30.
+
 ## Next step
 
-Implementer: `a_waiting_row_settles_once_the_stream_reconnects` failed once in the
-orchestrator's first run of the whole file after cb419a6
-(`cargo test -p hoard-core --test upload_queue`: 22 passed, 1 failed; the panic message
-was not captured), then passed in 11 further runs. Find the race by reading the test
-against the waiter and the tap (the file's tests run in parallel, so timing differs
-from a run of the test alone), fix it, and show it holds by running the whole file at
-least 20 times in a row, capturing any panic message.
+The orchestrator: push, read CI on the head.

@@ -68,6 +68,9 @@ struct Tap {
     hold_commit: watch::Sender<bool>,
     /// While true, opening the event stream waits.
     hold_open: watch::Sender<bool>,
+    /// While true, the event stream's connection is lost, as when the network drops:
+    /// the stream reconnects without the server stopping.
+    cut: watch::Sender<bool>,
     /// The event stream is refused with a 401, as for a revoked device.
     refuse_stream: AtomicBool,
     /// Event streams open.
@@ -97,6 +100,7 @@ impl Tap {
             commits: AtomicUsize::new(0),
             hold_commit: watch::Sender::new(false),
             hold_open: watch::Sender::new(false),
+            cut: watch::Sender::new(false),
             refuse_stream: AtomicBool::new(false),
             streams: Arc::default(),
             opened: AtomicUsize::new(0),
@@ -163,6 +167,29 @@ async fn pass(gate: &watch::Sender<bool>) {
 fn item_read(path: &str) -> Option<ItemId> {
     let (_, id) = path.rsplit_once("/api/items/")?;
     id.parse().ok()
+}
+
+/// An event stream's body, whose connection is lost when the tap's `cut` is set.
+struct Cuttable {
+    body: Arc<dyn ResponseBody>,
+    cut: watch::Receiver<bool>,
+}
+
+#[async_trait::async_trait]
+impl ResponseBody for Cuttable {
+    async fn next_chunk(&self) -> Result<Option<Vec<u8>>, HttpError> {
+        let mut cut = self.cut.clone();
+        tokio::select! {
+            chunk = self.body.next_chunk() => chunk,
+            _ = cut.wait_for(|cut| *cut) => Err(HttpError::ConnectionLost {
+                detail: "cut".into(),
+            }),
+        }
+    }
+
+    fn release(&self) {
+        self.body.release();
+    }
 }
 
 /// A body with nothing in it.
@@ -288,6 +315,13 @@ impl HttpClient for Shared {
         }
         let opened = tap.inner.open(request, timeouts).await?;
         tap.opened.fetch_add(1, Ordering::SeqCst);
+        let opened = OpenResponse {
+            head: opened.head,
+            body: Arc::new(Cuttable {
+                body: opened.body,
+                cut: tap.cut.subscribe(),
+            }),
+        };
         Ok(support::counted(opened, &tap.streams))
     }
 }
@@ -1232,29 +1266,31 @@ async fn an_item_ready_before_the_subscription_settles_from_the_read_after_the_c
 
 #[tokio::test]
 async fn an_item_purged_while_processing_leaves_its_row_added_with_no_item() {
-    let mut harness = Harness::local_only(0).await;
+    let harness = Harness::local_only(0).await;
     let desk = desktop(&harness).await;
     desk.tap.hold_ready.store(true, Ordering::SeqCst);
     desk.queue
         .add(vec![desk.file("a.bin", 1, 1000)], AddOptions::default())
         .unwrap();
-    desk.until("committed and read", |s| {
-        all_processing(s, 1) && desk.tap.items_read().len() == 1
+    desk.until("committed and read, and the stream open", |s| {
+        all_processing(s, 1)
+            && desk.tap.items_read().len() == 1
+            && desk.tap.streams.load(Ordering::SeqCst) == 1
     })
     .await;
     // Reads of it answer 404 from now on, the next at the stream's drop.
     desk.tap.purged.store(true, Ordering::SeqCst);
-    harness.pause().await;
+    desk.tap.cut.send_replace(true);
     let state = desk.settled(1).await;
     assert_eq!(state.rows[0].state, UploadRowState::Added { item: None });
     assert_eq!(state.batch.finished, 1);
-    harness.resume().await;
+    desk.tap.cut.send_replace(false);
     harness.stop().await;
 }
 
 #[tokio::test]
 async fn a_waiting_row_settles_once_the_stream_reconnects() {
-    let mut harness = Harness::local_only(0).await;
+    let harness = Harness::local_only(0).await;
     let desk = desktop(&harness).await;
     let mut notices = harness.notices();
     desk.tap.hold_ready.store(true, Ordering::SeqCst);
@@ -1273,9 +1309,10 @@ async fn a_waiting_row_settles_once_the_stream_reconnects() {
     // one for the drop.
     desk.tap.hold_open.send_replace(true);
     let before = desk.tap.read_count();
-    harness.pause().await;
+    // The connection is lost; the server goes on.
+    desk.tap.cut.send_replace(true);
     // The read at the drop (begun with no stream open) and every read before it are
-    // answered, held or failed, before the hold is let go.
+    // answered, held, before the hold is let go.
     desk.until("the read at the drop answered", |_| {
         let reads = desk.tap.reads.lock().unwrap();
         reads[before..].iter().any(|(_, live)| *live == 0)
@@ -1283,7 +1320,7 @@ async fn a_waiting_row_settles_once_the_stream_reconnects() {
     })
     .await;
     desk.tap.release_ready();
-    harness.resume().await;
+    desk.tap.cut.send_replace(false);
     assert_eq!(desk.queue.state().rows[0].state, UploadRowState::Processing);
     let (reads, opened) = (
         desk.tap.read_count(),

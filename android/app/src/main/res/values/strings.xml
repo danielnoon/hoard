@@ -179,4 +179,89 @@
     <string name="camera_refused_body">Allow the camera to scan a code, or pair with a link</string>
     <!-- Android scanner's page when the camera is refused, the filled button that asks for the camera again -->
     <string name="allow_camera">Allow camera</string>
+    <!-- GNOME main menu item that opens Preferences, and the dialog's title -->
+    <string name="preferences">Preferences</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+comma does -->
+    <string name="shortcut_preferences">Preferences</string>
+    <!-- GNOME Preferences, the title of the group of the two background switches -->
+    <string name="preferences_background">Background</string>
+    <!-- GNOME Preferences, the switch that decides whether closing the window hides Hoard -->
+    <string name="run_in_background">Run in background</string>
+    <!-- GNOME Preferences, under Run in Background -->
+    <string name="run_in_background_subtitle">Keep the library reachable and finish adding files when the window is closed</string>
+    <!-- GNOME Preferences, the switch that starts Hoard without a window at login -->
+    <string name="start_at_login">Start at login</string>
+    <!-- GNOME Preferences, under Start at Login -->
+    <string name="start_at_login_subtitle">Start Hoard without a window when you log in</string>
+    <!-- GNOME Preferences, the note under the background switches when the system refuses background running -->
+    <string name="background_refused">Background running is turned off for Hoard in Settings › Apps. Closing the window quits Hoard, and other devices cannot reach the library until it is opened again.</string>
+    <!-- GNOME Preferences, the title of the group about the library -->
+    <string name="preferences_library">Library</string>
+    <!-- GNOME Preferences, the row that says whether the library runs -->
+    <string name="library_status">Status</string>
+    <!-- GNOME Preferences, the library's status while it starts -->
+    <string name="status_starting">Starting</string>
+    <!-- GNOME Preferences, the library's status while it answers -->
+    <string name="status_running">Running</string>
+    <!-- GNOME Preferences, the library's status when it stopped or could not start; Start Again sits beside it -->
+    <string name="status_stopped">Stopped</string>
+    <!-- GNOME Preferences, the row that says where the library is kept -->
+    <string name="library_location">Location</string>
+    <!-- GNOME Preferences, the tooltip of the button that copies the library's location -->
+    <string name="copy">Copy</string>
+    <!-- GNOME Preferences, the toast after the library's location is copied -->
+    <string name="location_copied">Location copied to clipboard</string>
+    <!-- Background Apps, the line shown under Hoard's name while it has no window and nothing else to say -->
+    <string name="background_library_running">Library running</string>
+    <!-- Shown by the system when Hoard asks to run in the background: why it asks -->
+    <string name="background_reason">Keep the library reachable while the window is closed</string>
+    <!-- The description of hoard-gnome's - -background option in - -help -->
+    <string name="option_background">Start without a window</string>
+    <!-- GNOME main menu item that opens Share With Other Devices, the dialog's title, and the Preferences row that opens it -->
+    <string name="share_with_other_devices">Share with other devices</string>
+    <!-- GNOME Share With Other Devices, the switch that opens the library to the network -->
+    <string name="share_on_network">Share on the network</string>
+    <!-- GNOME Share With Other Devices, under Share on the Network -->
+    <string name="share_on_network_subtitle">Other devices can reach this library while Hoard is running</string>
+    <!-- GNOME Share With Other Devices, the status page's title while sharing is off -->
+    <string name="only_this_computer">Only this computer</string>
+    <!-- GNOME Share With Other Devices, the status page's description while sharing is off -->
+    <string name="only_this_computer_description">The library cannot be reached from the network. Turn sharing on to add a phone or another computer.</string>
+    <!-- GNOME Share With Other Devices, the title of a row that gives where the library can be reached; its subtitle is the address -->
+    <string name="address">Address</string>
+    <!-- GNOME Share With Other Devices, the toast after an address is copied -->
+    <string name="address_copied">Address copied to clipboard</string>
+    <!-- GNOME Share With Other Devices, the title of the row shown when the listener could not be opened; its subtitle is the reason -->
+    <string name="sharing_failed">Sharing could not be turned on</string>
+    <!-- Why sharing could not be turned on: another program has the port. One sentence, no full stop -->
+    <string name="sharing_port_in_use">Port %1$d is being used by another app</string>
+    <!-- Why sharing could not be turned on, for any reason without a sentence of its own. One sentence, no full stop -->
+    <string name="sharing_failed_other">The library could not be opened to the network</string>
+    <!-- GNOME Share With Other Devices, the title of the group that shows the code -->
+    <string name="add_a_device">Add a device</string>
+    <!-- GNOME Share With Other Devices, under Add a Device -->
+    <string name="add_a_device_description">Scan this with Hoard on the device. It becomes one of your devices.</string>
+    <!-- GNOME Share With Other Devices, under the QR code: how long the code works -->
+    <plurals name="code_expires">
+        <item quantity="one">Works once, for the next minute</item>
+        <item quantity="other">Works once, for the next %1$d minutes</item>
+    </plurals>
+    <!-- GNOME Share With Other Devices, the button that copies the pairing link -->
+    <string name="copy_link">Copy link</string>
+    <!-- GNOME Share With Other Devices, the toast after the link is copied -->
+    <string name="link_copied">Link copied to clipboard</string>
+    <!-- GNOME Share With Other Devices, the button that replaces the code with a fresh one -->
+    <string name="new_code">New code</string>
+    <!-- GNOME Share With Other Devices, the card's title when a code could not be made -->
+    <string name="code_failed">Couldn\'t make a code</string>
+    <!-- GNOME Share With Other Devices, why a code could not be made. One sentence, no full stop -->
+    <string name="code_failed_reason">The library did not answer</string>
+    <!-- GNOME Share With Other Devices, the toast when a device used the code: its name -->
+    <string name="device_added">“%1$s” was added</string>
+    <!-- GNOME Preferences, the subtitle of the Share With Other Devices row while sharing is off -->
+    <string name="sharing_off">Off</string>
+    <!-- GNOME Preferences, the subtitle of the Share With Other Devices row while sharing is on and no address is known -->
+    <string name="sharing_on">On</string>
+    <!-- Background Apps, the line shown under Hoard's name while the library is shared on the network -->
+    <string name="background_shared">Shared on the network</string>
 </resources>

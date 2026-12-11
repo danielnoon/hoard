@@ -18,6 +18,8 @@ glib = { version = "0.22.11", features = ["v2_72"] }
 gtk = { package = "gtk4", version = "0.11.5", features = ["v4_24"] }
 hoard-api.workspace = true
 hoard-core = { path = "../hoard-core", features = ["reqwest"] }
+# The add-a-device link as a QR code, drawn with cairo.
+qrcode = { version = "0.15.0", default-features = false }
 # The bundled server's parent-death signal (docs/design/gnome.md).
 rustix = { version = "1.1.6", features = ["process"] }
 

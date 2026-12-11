@@ -313,7 +313,7 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
   (`http/testing/cases.rs`) shows that no further request came with a sentinel request,
   and measures time only in its cases for a time limit. Takes the timing point of issue
   #71.
-- [ ] `waits-server` (medium; after `waits-core-runtime`): no test of `hoard-server` or
+- [x] `waits-server` (medium; after `waits-core-runtime`): no test of `hoard-server` or
   `hoard-gnome` waits a fixed time. A sentinel replaces `quiet_for`, `no_run_within`,
   `is_quiet`, `woken`, `completes`, `notices` and the waits like them; the blob pin gate
   has hooks a test waits on; the job tests drive the jobs' due times; items made in a

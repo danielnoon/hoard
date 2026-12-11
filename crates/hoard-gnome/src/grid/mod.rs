@@ -1,0 +1,8 @@
+//! A grid of a place: All or the Inbox in M2's first grid slice
+//! (docs/design/gnome.md, Grid; docs/design/gnome-screens.md, A grid).
+
+/// The grid's measures and a tile's badge, with no GTK.
+pub mod layout;
+
+/// The thumbnails' queue, cache and loader.
+pub mod thumbnails;

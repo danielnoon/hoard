@@ -1,0 +1,266 @@
+//! The grid's measures and what a tile shows of its item, with no GTK
+//! (docs/design/gnome-screens.md, Tiles).
+
+use hoard_core::api::ThumbnailSize;
+use hoard_core::grid::{GridItem, ItemKind};
+
+/// The space between two tiles, and twice the space around one.
+pub const GAP: i32 = 12;
+
+/// The four tile sizes, each the most a tile's side may measure.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TileSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+    ExtraLarge,
+}
+
+impl TileSize {
+    /// The most a tile's side measures, in application pixels.
+    pub fn side(self) -> i32 {
+        match self {
+            TileSize::Small => 128,
+            TileSize::Medium => 192,
+            TileSize::Large => 256,
+            TileSize::ExtraLarge => 384,
+        }
+    }
+}
+
+/// As few columns as keep a tile at or under `size` in a grid `grid_width` wide inside
+/// its margins: ⌈(W + 12) / (S + 12)⌉, at least one.
+pub fn columns(grid_width: i32, size: TileSize) -> u32 {
+    let room = (grid_width + GAP).max(1);
+    let per = size.side() + GAP;
+    (room + per - 1) as u32 / per as u32
+}
+
+/// The grid's margin in a window or content `width` wide: 12 under 500, else 18.
+pub fn margin(width: i32) -> i32 {
+    if width < 500 { 12 } else { 18 }
+}
+
+/// The thumbnail for a tile `side` application pixels wide at `scale`: the 256 px one
+/// while the tile is at most 256 device pixels, the 512 px one above.
+pub fn thumbnail_for(side: i32, scale: i32) -> ThumbnailSize {
+    if side.saturating_mul(scale.max(1)) <= 256 {
+        ThumbnailSize::Small
+    } else {
+        ThumbnailSize::Large
+    }
+}
+
+/// The badge at a tile's bottom start, for what is not a still image.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Badge {
+    pub icon: &'static str,
+    /// The length or the page count; none for an animation.
+    pub text: Option<String>,
+}
+
+/// The pages glyph, bundled (docs/design/gnome-screens.md, Icons).
+pub const PAGES_ICON: &str = "pages-symbolic";
+
+/// The badge of `item`: a video's and a sound's icon and length, several pages' glyph
+/// and count, an animation's icon alone; none for a still image of one page.
+pub fn badge(item: &GridItem) -> Option<Badge> {
+    let length = || item.duration_ms.map(length);
+    match item.kind {
+        ItemKind::Video => Some(Badge {
+            icon: "media-playback-start-symbolic",
+            text: length(),
+        }),
+        ItemKind::Audio => Some(Badge {
+            icon: "audio-x-generic-symbolic",
+            text: length(),
+        }),
+        _ if item.page_count > 1 => Some(Badge {
+            icon: PAGES_ICON,
+            text: Some(item.page_count.to_string()),
+        }),
+        ItemKind::Animation => Some(Badge {
+            icon: "media-playlist-repeat-symbolic",
+            text: None,
+        }),
+        ItemKind::Image | ItemKind::Other => None,
+    }
+}
+
+/// A length as `m:ss`, or `h:mm:ss` from an hour, in whole seconds.
+pub fn length(ms: u64) -> String {
+    let seconds = ms / 1000;
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes}:{seconds:02}")
+    }
+}
+
+/// The icon in the well of an item with no thumbnail to show: its kind's, or
+/// `image-missing-symbolic` when its thumbnail could not be had.
+pub fn kind_icon(kind: ItemKind, failed: bool) -> &'static str {
+    if failed {
+        return "image-missing-symbolic";
+    }
+    match kind {
+        ItemKind::Video => "video-x-generic-symbolic",
+        ItemKind::Audio => "audio-x-generic-symbolic",
+        ItemKind::Image | ItemKind::Animation | ItemKind::Other => "image-x-generic-symbolic",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SIZES: [TileSize; 4] = [
+        TileSize::Small,
+        TileSize::Medium,
+        TileSize::Large,
+        TileSize::ExtraLarge,
+    ];
+
+    /// The grid's width inside its margins in a window `window` wide, with the sidebar
+    /// beside the content over 700: a quarter of the window, from 180 to 280.
+    fn grid_width(window: i32) -> i32 {
+        let sidebar = if window > 700 {
+            (window / 4).clamp(180, 280)
+        } else {
+            0
+        };
+        let content = window - sidebar;
+        content - 2 * margin(window)
+    }
+
+    fn row(window: i32) -> Vec<u32> {
+        SIZES
+            .iter()
+            .map(|size| columns(grid_width(window), *size))
+            .collect()
+    }
+
+    #[test]
+    fn columns_follow_the_table_of_gnome_screens() {
+        assert_eq!(row(360), [3, 2, 2, 1]);
+        assert_eq!(row(620), [5, 3, 3, 2]);
+        assert_eq!(row(1200), [7, 5, 4, 3]);
+        assert_eq!(row(3440), [23, 16, 12, 8]);
+    }
+
+    #[test]
+    fn a_tile_never_grows_past_its_size() {
+        for size in SIZES {
+            for width in 1..2000 {
+                let n = columns(width, size) as i32;
+                assert!(n >= 1);
+                // Each tile's side once the gaps are shared out.
+                let side = (width + GAP) / n - GAP;
+                assert!(side <= size.side(), "{width} {size:?}");
+                if n > 1 {
+                    // One column fewer would be too wide.
+                    let wider = f64::from(width + GAP) / f64::from(n - 1) - f64::from(GAP);
+                    assert!(wider > f64::from(size.side()), "{width} {size:?}");
+                }
+            }
+        }
+        assert_eq!(columns(0, TileSize::Small), 1);
+    }
+
+    #[test]
+    fn the_grid_starts_at_medium() {
+        assert_eq!(TileSize::default(), TileSize::Medium);
+        let sides: Vec<_> = SIZES.iter().map(|size| size.side()).collect();
+        assert_eq!(sides, [128, 192, 256, 384]);
+    }
+
+    #[test]
+    fn the_margin_narrows_under_500() {
+        assert_eq!(margin(499), 12);
+        assert_eq!(margin(500), 18);
+    }
+
+    #[test]
+    fn the_large_thumbnail_is_for_tiles_over_256_device_pixels() {
+        assert_eq!(thumbnail_for(192, 1), ThumbnailSize::Small);
+        assert_eq!(thumbnail_for(256, 1), ThumbnailSize::Small);
+        assert_eq!(thumbnail_for(257, 1), ThumbnailSize::Large);
+        assert_eq!(thumbnail_for(384, 1), ThumbnailSize::Large);
+        assert_eq!(thumbnail_for(128, 2), ThumbnailSize::Small);
+        assert_eq!(thumbnail_for(129, 2), ThumbnailSize::Large);
+        assert_eq!(thumbnail_for(192, 2), ThumbnailSize::Large);
+    }
+
+    fn item(kind: ItemKind, duration_ms: Option<u64>, page_count: u32) -> GridItem {
+        GridItem {
+            id: "i".to_owned(),
+            kind,
+            title: None,
+            duration_ms,
+            page_count,
+            thumbnail: None,
+            sort_value: None,
+        }
+    }
+
+    fn shown(badge: Option<Badge>) -> Option<(&'static str, Option<String>)> {
+        badge.map(|badge| (badge.icon, badge.text))
+    }
+
+    #[test]
+    fn each_kind_has_its_badge() {
+        assert_eq!(shown(badge(&item(ItemKind::Image, None, 1))), None);
+        assert_eq!(shown(badge(&item(ItemKind::Other, None, 1))), None);
+        assert_eq!(
+            shown(badge(&item(ItemKind::Video, Some(83_000), 1))),
+            Some(("media-playback-start-symbolic", Some("1:23".to_owned())))
+        );
+        assert_eq!(
+            shown(badge(&item(ItemKind::Audio, Some(3_725_400), 1))),
+            Some(("audio-x-generic-symbolic", Some("1:02:05".to_owned())))
+        );
+        assert_eq!(
+            shown(badge(&item(ItemKind::Video, None, 1))),
+            Some(("media-playback-start-symbolic", None))
+        );
+        assert_eq!(
+            shown(badge(&item(ItemKind::Image, None, 12))),
+            Some(("pages-symbolic", Some("12".to_owned())))
+        );
+        assert_eq!(
+            shown(badge(&item(ItemKind::Animation, None, 1))),
+            Some(("media-playlist-repeat-symbolic", None))
+        );
+    }
+
+    #[test]
+    fn a_length_is_minutes_and_seconds_or_hours_too() {
+        assert_eq!(length(0), "0:00");
+        assert_eq!(length(999), "0:00");
+        assert_eq!(length(5_000), "0:05");
+        assert_eq!(length(59_999), "0:59");
+        assert_eq!(length(600_000), "10:00");
+        assert_eq!(length(3_599_000), "59:59");
+        assert_eq!(length(3_600_000), "1:00:00");
+        assert_eq!(length(36_061_000), "10:01:01");
+    }
+
+    #[test]
+    fn a_tile_without_a_thumbnail_shows_its_kind() {
+        assert_eq!(
+            kind_icon(ItemKind::Image, false),
+            "image-x-generic-symbolic"
+        );
+        assert_eq!(
+            kind_icon(ItemKind::Video, false),
+            "video-x-generic-symbolic"
+        );
+        assert_eq!(
+            kind_icon(ItemKind::Audio, false),
+            "audio-x-generic-symbolic"
+        );
+        assert_eq!(kind_icon(ItemKind::Video, true), "image-missing-symbolic");
+    }
+}

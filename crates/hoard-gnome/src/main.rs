@@ -13,6 +13,9 @@ mod supervisor;
 /// The rules of background running.
 mod background;
 
+/// A grid of a place.
+mod grid;
+
 /// Where the library, the store and the server program are.
 mod paths;
 

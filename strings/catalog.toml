@@ -75,12 +75,12 @@ note = "GNOME window, under \"The Library Stopped\""
 text = "Hoard's server closed unexpectedly"
 
 [try_again]
-note = "GNOME window, the suggested button under \"The Library Could Not Start\"; Android's button on the pages for a pairing that did not work and could succeed later"
+note = "GNOME window, the suggested button under \"The Library Could Not Start\" and under \"Couldn't Load This Place\"; Android's button on the pages for a pairing that did not work and could succeed later"
 text = "Try again"
 label = true
 
 [start_again]
-note = "GNOME window, the suggested button under \"The Library Stopped\""
+note = "GNOME window, the suggested button under \"The Library Stopped\", and the button of the banner over a grid saying the library stopped"
 text = "Start again"
 label = true
 
@@ -600,3 +600,79 @@ text = "On"
 [background_shared]
 note = "Background Apps, the line shown under Hoard's name while the library is shared on the network"
 text = "Shared on the network"
+
+# A grid of All or the Inbox (GNOME; docs/design/gnome-screens.md, A grid and States).
+
+[shortcuts_library]
+note = "GNOME Keyboard Shortcuts dialog, the title of the section of keys that work in the library's grid"
+text = "Library"
+label = true
+
+[shortcut_reload]
+note = "GNOME Keyboard Shortcuts dialog, what F5 and Ctrl+R do: read the place shown again"
+text = "Reload"
+label = true
+
+[grid_empty_library]
+note = "GNOME grid of All, a status page's title when the library holds nothing"
+text = "Add your first files"
+label = true
+
+[grid_empty_library_body]
+note = "GNOME grid of All, under \"Add Your First Files\""
+text = "Drop files or folders here, paste them, or choose them"
+
+[grid_nothing_here_yet]
+note = "GNOME grid of All, a status page's title when the library holds nothing and the user's role cannot add"
+text = "Nothing here yet"
+label = true
+
+[grid_nothing_here_yet_body]
+note = "GNOME grid of All, under \"Nothing Here Yet\""
+text = "Nothing has been added to this library"
+
+[grid_empty_inbox]
+note = "GNOME grid of the Inbox, a status page's title when the Inbox holds nothing"
+text = "Nothing in the Inbox"
+label = true
+
+[grid_empty_inbox_body]
+note = "GNOME grid of the Inbox, under \"Nothing in the Inbox\""
+text = "New items arrive here"
+
+[grid_could_not_load]
+note = "GNOME grid, a status page's title when the place could not be read; its description is one of the reasons below"
+text = "Couldn't load this place"
+label = true
+
+[grid_no_answer]
+note = "Why a place could not be read: the library did not answer. One sentence, no full stop"
+text = "The library did not answer"
+
+[grid_gone]
+note = "Why a place could not be read: it is no longer in the library. One sentence, no full stop"
+text = "This place is no longer in the library"
+
+[grid_not_allowed]
+note = "Why a place could not be read: the user's role may not see it. One sentence, no full stop"
+text = "This library does not let you see this place"
+
+[grid_device_revoked]
+note = "Why a place could not be read: the library no longer knows this device. One sentence, no full stop"
+text = "This device is no longer allowed in this library"
+
+[grid_saved_query_wrong]
+note = "Why a place could not be read: a smart collection's saved search can no longer be read. One sentence, no full stop"
+text = "This collection's search can no longer be read"
+
+[grid_failed]
+note = "Why a place could not be read, for any reason without a sentence of its own. One sentence, no full stop"
+text = "The library could not show this place"
+
+[grid_library_restarting]
+note = "GNOME banner over a grid while the bundled library's server, which exited, is started again"
+text = "The library stopped. Starting it again…"
+
+[grid_library_stopped]
+note = "GNOME banner over a grid once the bundled library's server has exited four times in a row; its button is Start Again"
+text = "The library stopped"

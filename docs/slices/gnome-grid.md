@@ -223,8 +223,12 @@ xtask check` and no workspace-wide build, lint or test on this machine (decision
 
 ## State
 
-Approved by the owner, 2026-12-10.
+Approved by the owner, 2026-12-10. Implementing.
+
+- Step 1 done: the grid's strings are in the catalog and generated; `image-symbolic`
+  (kit `icons/image.svg`) and the pages glyph `pages-symbolic` (kit
+  `icons/view-paged.svg`) are bundled with `style.css` in the GResource.
 
 ## Next step
 
-The implementer starts at step 1.
+Step 2, `grid/layout.rs`.

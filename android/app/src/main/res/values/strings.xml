@@ -31,9 +31,9 @@
     <string name="library_stopped">The library stopped</string>
     <!-- GNOME window, under "The Library Stopped" -->
     <string name="library_stopped_description">Hoard\'s server closed unexpectedly</string>
-    <!-- GNOME window, the suggested button under "The Library Could Not Start"; Android's button on the pages for a pairing that did not work and could succeed later -->
+    <!-- GNOME window, the suggested button under "The Library Could Not Start" and under "Couldn't Load This Place"; Android's button on the pages for a pairing that did not work and could succeed later -->
     <string name="try_again">Try again</string>
-    <!-- GNOME window, the suggested button under "The Library Stopped" -->
+    <!-- GNOME window, the suggested button under "The Library Stopped", and the button of the banner over a grid saying the library stopped -->
     <string name="start_again">Start again</string>
     <!-- GNOME window, the button beside Try Again and Start Again that copies the versions and the server's last lines -->
     <string name="copy_details">Copy details</string>
@@ -264,4 +264,38 @@
     <string name="sharing_on">On</string>
     <!-- Background Apps, the line shown under Hoard's name while the library is shared on the network -->
     <string name="background_shared">Shared on the network</string>
+    <!-- GNOME Keyboard Shortcuts dialog, the title of the section of keys that work in the library's grid -->
+    <string name="shortcuts_library">Library</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what F5 and Ctrl+R do: read the place shown again -->
+    <string name="shortcut_reload">Reload</string>
+    <!-- GNOME grid of All, a status page's title when the library holds nothing -->
+    <string name="grid_empty_library">Add your first files</string>
+    <!-- GNOME grid of All, under "Add Your First Files" -->
+    <string name="grid_empty_library_body">Drop files or folders here, paste them, or choose them</string>
+    <!-- GNOME grid of All, a status page's title when the library holds nothing and the user's role cannot add -->
+    <string name="grid_nothing_here_yet">Nothing here yet</string>
+    <!-- GNOME grid of All, under "Nothing Here Yet" -->
+    <string name="grid_nothing_here_yet_body">Nothing has been added to this library</string>
+    <!-- GNOME grid of the Inbox, a status page's title when the Inbox holds nothing -->
+    <string name="grid_empty_inbox">Nothing in the Inbox</string>
+    <!-- GNOME grid of the Inbox, under "Nothing in the Inbox" -->
+    <string name="grid_empty_inbox_body">New items arrive here</string>
+    <!-- GNOME grid, a status page's title when the place could not be read; its description is one of the reasons below -->
+    <string name="grid_could_not_load">Couldn\'t load this place</string>
+    <!-- Why a place could not be read: the library did not answer. One sentence, no full stop -->
+    <string name="grid_no_answer">The library did not answer</string>
+    <!-- Why a place could not be read: it is no longer in the library. One sentence, no full stop -->
+    <string name="grid_gone">This place is no longer in the library</string>
+    <!-- Why a place could not be read: the user's role may not see it. One sentence, no full stop -->
+    <string name="grid_not_allowed">This library does not let you see this place</string>
+    <!-- Why a place could not be read: the library no longer knows this device. One sentence, no full stop -->
+    <string name="grid_device_revoked">This device is no longer allowed in this library</string>
+    <!-- Why a place could not be read: a smart collection's saved search can no longer be read. One sentence, no full stop -->
+    <string name="grid_saved_query_wrong">This collection\'s search can no longer be read</string>
+    <!-- Why a place could not be read, for any reason without a sentence of its own. One sentence, no full stop -->
+    <string name="grid_failed">The library could not show this place</string>
+    <!-- GNOME banner over a grid while the bundled library's server, which exited, is started again -->
+    <string name="grid_library_restarting">The library stopped. Starting it again…</string>
+    <!-- GNOME banner over a grid once the bundled library's server has exited four times in a row; its button is Start Again -->
+    <string name="grid_library_stopped">The library stopped</string>
 </resources>

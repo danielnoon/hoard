@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <gresources>
   <gresource prefix="/dev/beaw/Hoard">
+    <file>style.css</file>
     <file>icons/scalable/actions/tag-symbolic.svg</file>
     <file>icons/scalable/actions/inbox-symbolic.svg</file>
+    <file>icons/scalable/actions/image-symbolic.svg</file>
+    <file>icons/scalable/actions/pages-symbolic.svg</file>
   </gresource>
 </gresources>

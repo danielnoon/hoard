@@ -79,12 +79,12 @@ pub fn library_stopped_description() -> &'static str {
     "Hoard's server closed unexpectedly"
 }
 
-/// GNOME window, the suggested button under "The Library Could Not Start"; Android's button on the pages for a pairing that did not work and could succeed later
+/// GNOME window, the suggested button under "The Library Could Not Start" and under "Couldn't Load This Place"; Android's button on the pages for a pairing that did not work and could succeed later
 pub fn try_again() -> &'static str {
     "Try Again"
 }
 
-/// GNOME window, the suggested button under "The Library Stopped"
+/// GNOME window, the suggested button under "The Library Stopped", and the button of the banner over a grid saying the library stopped
 pub fn start_again() -> &'static str {
     "Start Again"
 }
@@ -653,4 +653,89 @@ pub fn sharing_on() -> &'static str {
 /// Background Apps, the line shown under Hoard's name while the library is shared on the network
 pub fn background_shared() -> &'static str {
     "Shared on the network"
+}
+
+/// GNOME Keyboard Shortcuts dialog, the title of the section of keys that work in the library's grid
+pub fn shortcuts_library() -> &'static str {
+    "Library"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what F5 and Ctrl+R do: read the place shown again
+pub fn shortcut_reload() -> &'static str {
+    "Reload"
+}
+
+/// GNOME grid of All, a status page's title when the library holds nothing
+pub fn grid_empty_library() -> &'static str {
+    "Add Your First Files"
+}
+
+/// GNOME grid of All, under "Add Your First Files"
+pub fn grid_empty_library_body() -> &'static str {
+    "Drop files or folders here, paste them, or choose them"
+}
+
+/// GNOME grid of All, a status page's title when the library holds nothing and the user's role cannot add
+pub fn grid_nothing_here_yet() -> &'static str {
+    "Nothing Here Yet"
+}
+
+/// GNOME grid of All, under "Nothing Here Yet"
+pub fn grid_nothing_here_yet_body() -> &'static str {
+    "Nothing has been added to this library"
+}
+
+/// GNOME grid of the Inbox, a status page's title when the Inbox holds nothing
+pub fn grid_empty_inbox() -> &'static str {
+    "Nothing in the Inbox"
+}
+
+/// GNOME grid of the Inbox, under "Nothing in the Inbox"
+pub fn grid_empty_inbox_body() -> &'static str {
+    "New items arrive here"
+}
+
+/// GNOME grid, a status page's title when the place could not be read; its description is one of the reasons below
+pub fn grid_could_not_load() -> &'static str {
+    "Couldn't Load This Place"
+}
+
+/// Why a place could not be read: the library did not answer. One sentence, no full stop
+pub fn grid_no_answer() -> &'static str {
+    "The library did not answer"
+}
+
+/// Why a place could not be read: it is no longer in the library. One sentence, no full stop
+pub fn grid_gone() -> &'static str {
+    "This place is no longer in the library"
+}
+
+/// Why a place could not be read: the user's role may not see it. One sentence, no full stop
+pub fn grid_not_allowed() -> &'static str {
+    "This library does not let you see this place"
+}
+
+/// Why a place could not be read: the library no longer knows this device. One sentence, no full stop
+pub fn grid_device_revoked() -> &'static str {
+    "This device is no longer allowed in this library"
+}
+
+/// Why a place could not be read: a smart collection's saved search can no longer be read. One sentence, no full stop
+pub fn grid_saved_query_wrong() -> &'static str {
+    "This collection's search can no longer be read"
+}
+
+/// Why a place could not be read, for any reason without a sentence of its own. One sentence, no full stop
+pub fn grid_failed() -> &'static str {
+    "The library could not show this place"
+}
+
+/// GNOME banner over a grid while the bundled library's server, which exited, is started again
+pub fn grid_library_restarting() -> &'static str {
+    "The library stopped. Starting it again…"
+}
+
+/// GNOME banner over a grid once the bundled library's server has exited four times in a row; its button is Start Again
+pub fn grid_library_stopped() -> &'static str {
+    "The library stopped"
 }

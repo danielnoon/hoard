@@ -3,11 +3,15 @@ package dev.beaw.hoard.ui.library
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.core.LibraryException
 import dev.beaw.hoard.ui.Notice
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 /** How forgetting a library went. */
@@ -34,6 +38,27 @@ fun ForgetReport.notice(): Notice? = when (outcome.result) {
     ForgetResult.Failed -> Notice.ForgetFailed(library)
 }
 
+/** What a screen does when a forgetting ends. */
+sealed interface ForgetAction {
+    /** Nothing to say. */
+    data object Nothing : ForgetAction
+
+    /** Say [notice] where the screen stays. */
+    data class Say(val notice: Notice) : ForgetAction
+
+    /** No library is left: leave for the first pairing screen, telling [notice] there. */
+    data class Leave(val notice: Notice?) : ForgetAction
+}
+
+fun forgetAction(report: ForgetReport): ForgetAction {
+    val notice = report.notice()
+    return when {
+        !report.outcome.librariesLeft -> ForgetAction.Leave(notice)
+        notice != null -> ForgetAction.Say(notice)
+        else -> ForgetAction.Nothing
+    }
+}
+
 /**
  * Forgetting a library, which the frame and Settings share, with no Android types
  * (docs/design/android.md, "Screen state"). [log] gets what went wrong.
@@ -58,11 +83,13 @@ class ForgetLogic(private val core: HoardCore, private val log: (String) -> Unit
         if (shownFirst) shownAfterForget(before.libraries, id)?.let(::switch)
         val told = try {
             core.forget(id)
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            // Also when cancelled: the library that was shown is shown again.
+            withContext(NonCancellable) {
+                if (shownFirst && core.state().libraries.any { it.id == id }) switch(id)
+            }
+            if (e is CancellationException) throw e
             log("forgetting a library failed: $e")
-            if (shownFirst && core.state().libraries.any { it.id == id }) switch(id)
             return ForgetOutcome(ForgetResult.Failed, core.state().libraries.isNotEmpty())
         }
         return ForgetOutcome(if (told) ForgetResult.Done else ForgetResult.NotTold, core.state().libraries.isNotEmpty())
@@ -70,8 +97,9 @@ class ForgetLogic(private val core: HoardCore, private val log: (String) -> Unit
 }
 
 /**
- * A screen's forgetting: one at a time, and its end kept for the screen to act on once,
- * after a turn too. [scope] is the screen's `ViewModel`'s.
+ * The app's one forgetting: one at a time across the frame and Settings, its work
+ * finishing whichever screen is left, and its end kept for the screen that is showing to
+ * act on once, after a turn too. [scope] is the activity's `ViewModel`'s.
  */
 class Forgetter(private val logic: ForgetLogic, private val scope: CoroutineScope) {
     /** A forgetting is in flight: another is not started. */
@@ -95,7 +123,13 @@ class Forgetter(private val logic: ForgetLogic, private val scope: CoroutineScop
         }
     }
 
-    fun consume() {
-        forgot = null
+    /** [report] was acted on; a later report is not touched. */
+    fun consume(report: ForgetReport) {
+        if (forgot == report) forgot = null
     }
+}
+
+/** Holds the app's [Forgetter] for as long as the activity lives. */
+class ForgetViewModel(logic: ForgetLogic) : ViewModel() {
+    val forgetter = Forgetter(logic, viewModelScope)
 }

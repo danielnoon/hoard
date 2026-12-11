@@ -7,8 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.beaw.hoard.core.HoardCore
-import dev.beaw.hoard.ui.library.ForgetLogic
-import dev.beaw.hoard.ui.library.Forgetter
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -35,44 +34,50 @@ data class RenameDialogState(
     val saveAvailable get() = !saving && canSave(text, current)
 }
 
-/** Settings' groups, the rename dialog and forgetting, kept across rotation. */
-class SettingsViewModel(private val logic: SettingsLogic, forgetLogic: ForgetLogic) : ViewModel() {
-    var groups by mutableStateOf(logic.initial())
+/**
+ * The rename dialog's state and commands. [scope] is the screen's `ViewModel`'s, so a turn
+ * keeps the dialog, its text and its error.
+ */
+class Renaming(private val logic: SettingsLogic, private val scope: CoroutineScope) {
+    /** The dialog, while it is open. */
+    var dialog by mutableStateOf<RenameDialogState?>(null)
         private set
 
-    /** The rename dialog, while it is open. */
-    var rename by mutableStateOf<RenameDialogState?>(null)
-        private set
-
-    val forgetter = Forgetter(forgetLogic, viewModelScope)
-
-    init {
-        logic.states().onEach { groups = it }.launchIn(viewModelScope)
+    fun open(group: SettingsGroup) {
+        dialog = RenameDialogState(group.id, group.library, group.deviceName, group.deviceName)
     }
 
-    fun openRename(group: SettingsGroup) {
-        rename = RenameDialogState(group.id, group.library, group.deviceName, group.deviceName)
-    }
-
-    /** The field was edited; what was wrong with the old text is no longer said. */
+    /** The field was edited; what was wrong with the old text is no longer said. Not while saving. */
     fun edit(text: String) {
-        rename = rename?.let { if (it.saving) it else it.copy(text = text, error = null) }
+        dialog = dialog?.let { if (it.saving) it else it.copy(text = text, error = null) }
     }
 
     /** The dialog is given up; not while it is saving. */
-    fun dismissRename() {
-        if (rename?.saving == false) rename = null
+    fun dismiss() {
+        if (dialog?.saving == false) dialog = null
     }
 
     fun save() {
-        val dialog = rename?.takeIf { it.saveAvailable } ?: return
-        rename = dialog.copy(saving = true, error = null)
-        viewModelScope.launch {
-            rename = when (logic.rename(dialog.id, dialog.text)) {
+        val open = dialog?.takeIf { it.saveAvailable } ?: return
+        dialog = open.copy(saving = true, error = null)
+        scope.launch {
+            dialog = when (logic.rename(open.id, open.text)) {
                 RenameResult.Saved -> null
-                RenameResult.Refused -> dialog.copy(error = RenameError.Refused)
-                RenameResult.NoAnswer -> dialog.copy(error = RenameError.NoAnswer)
+                RenameResult.Refused -> open.copy(error = RenameError.Refused)
+                RenameResult.NoAnswer -> open.copy(error = RenameError.NoAnswer)
             }
         }
+    }
+}
+
+/** Settings' groups and the rename dialog, kept across rotation. */
+class SettingsViewModel(logic: SettingsLogic) : ViewModel() {
+    var groups by mutableStateOf(logic.initial())
+        private set
+
+    val renaming = Renaming(logic, viewModelScope)
+
+    init {
+        logic.states().onEach { groups = it }.launchIn(viewModelScope)
     }
 }

@@ -8,6 +8,7 @@ import dev.beaw.hoard.testing.MemorySecrets
 import dev.beaw.hoard.ui.Notice
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,6 +29,14 @@ class ForgetLogicTest {
     private fun link(host: String) = "hoard://pair?at=http%3A%2F%2F$host%3A4673&code=${"ab".repeat(16)}"
     private fun id(host: String) = "http://$host:4673"
 
+    private fun waitUntil(condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 20_000
+        while (!condition()) {
+            check(System.currentTimeMillis() < deadline) { "timed out waiting" }
+            Thread.sleep(5)
+        }
+    }
+
     private fun pair(vararg hosts: String) = runBlocking { for (host in hosts) core.pair(link(host), "Phone") }
 
     @Test
@@ -44,7 +53,8 @@ class ForgetLogicTest {
         assertEquals(ForgetOutcome(ForgetResult.Done, librariesLeft = true), outcome)
         assertEquals(id("10.0.0.7"), core.state().active)
         assertEquals(listOf(id("10.0.0.5"), id("10.0.0.7")), core.state().libraries.map { it.id }.filter { it != id("10.0.0.6") })
-        // The first library was never the active one while this went on.
+        // The listener has been told the end state; the first library was never the active one before it.
+        waitUntil { actives.lastOrNull() == id("10.0.0.7") }
         assertFalse(actives.drop(1).contains(id("10.0.0.5")))
     }
 
@@ -88,6 +98,72 @@ class ForgetLogicTest {
         val last = core.state().active!!
         assertEquals(ForgetOutcome(ForgetResult.Done, librariesLeft = false), runBlocking { forgetLogic.forget(last) })
         assertTrue(core.state().libraries.isEmpty())
+    }
+
+    @Test
+    fun the_last_library_forgotten_with_its_server_down_is_not_told_and_none_is_left() {
+        pair("10.0.0.5")
+        http.down = true
+        val outcome = runBlocking { forgetLogic.forget(id("10.0.0.5")) }
+        assertEquals(ForgetOutcome(ForgetResult.NotTold, librariesLeft = false), outcome)
+        assertEquals(ForgetAction.Leave(Notice.ForgetNotTold("lounge")), forgetAction(ForgetReport("lounge", outcome)))
+    }
+
+    @Test
+    fun what_a_screen_does_when_a_forgetting_ends() {
+        fun action(result: ForgetResult, left: Boolean) = forgetAction(ForgetReport("Home", ForgetOutcome(result, left)))
+        assertEquals(ForgetAction.Nothing, action(ForgetResult.Done, true))
+        assertEquals(ForgetAction.Say(Notice.ForgetNotTold("Home")), action(ForgetResult.NotTold, true))
+        assertEquals(ForgetAction.Say(Notice.ForgetFailed("Home")), action(ForgetResult.Failed, true))
+        assertEquals(ForgetAction.Leave(null), action(ForgetResult.Done, false))
+        assertEquals(ForgetAction.Leave(Notice.ForgetNotTold("Home")), action(ForgetResult.NotTold, false))
+    }
+
+    private fun forgetter(scope: kotlinx.coroutines.CoroutineScope) = Forgetter(forgetLogic, scope)
+
+    @Test
+    fun a_second_forget_is_ignored_while_one_runs_and_the_outcome_is_consumed_once() {
+        pair("10.0.0.5", "10.0.0.6")
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
+        try {
+            val forgetter = forgetter(scope)
+            http.holdPath = "/api/devices/7"
+            forgetter.forget(id("10.0.0.5"), "five")
+            runBlocking { http.reached.await() }
+            assertTrue(forgetter.forgetting)
+            forgetter.forget(id("10.0.0.6"), "six")
+            http.release.complete(Unit)
+            waitUntil { forgetter.forgot != null }
+            val report = forgetter.forgot!!
+            assertEquals("five", report.library)
+            assertEquals(listOf(id("10.0.0.6")), core.state().libraries.map { it.id })
+            // A report other than the pending one leaves it; the pending one goes once.
+            forgetter.consume(ForgetReport("other", report.outcome))
+            assertEquals(report, forgetter.forgot)
+            forgetter.consume(report)
+            assertNull(forgetter.forgot)
+            waitUntil { !forgetter.forgetting }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun a_forget_cut_short_shows_the_library_that_was_shown_again() {
+        pair("10.0.0.5", "10.0.0.6")
+        core.switch(id("10.0.0.5"))
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
+        val forgetter = forgetter(scope)
+        http.holdPath = "/api/devices/7"
+        forgetter.forget(id("10.0.0.5"), "five")
+        runBlocking { http.reached.await() }
+        // The one after it is shown first.
+        assertEquals(id("10.0.0.6"), core.state().active)
+        // The screen that started it and its scope are gone.
+        scope.cancel()
+        waitUntil { !forgetter.forgetting }
+        assertEquals(id("10.0.0.5"), core.state().active)
+        assertEquals(2, core.state().libraries.size)
     }
 
     @Test

@@ -17,6 +17,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -139,7 +140,11 @@ fun AccountList(
             }
         }
     } else {
-        ModalBottomSheet(onDismissRequest = onClose) {
+        // Opens fully expanded, not half: About would sit behind the gesture bar. The state's
+        // new constructor is for the sheet's new form, which this one is not.
+        @Suppress("DEPRECATION")
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(onDismissRequest = onClose, sheetState = sheetState) {
             Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
                 AccountContent(state, choose, onPairAnother, onSettings, onAbout)
             }

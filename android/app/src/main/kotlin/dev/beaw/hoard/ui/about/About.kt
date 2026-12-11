@@ -52,3 +52,27 @@ class AboutLogic(private val core: HoardCore) {
     fun states(): Flow<AboutLibrary?> =
         combine(shell.states(), core.libraries()) { s, l -> aboutLibrary(l, s) }
 }
+
+private val ITEM = Regex("""^\s*(\d+\.|\([a-z0-9]+\))\s""")
+
+private fun indent(line: String) = line.length - line.trimStart().length
+
+/**
+ * A licence file's text with the hard line breaks of its source joined, so it wraps at the
+ * screen's width: inside a paragraph (a blank line ends one) a line joins the one before
+ * it unless it starts a numbered or lettered item, or is level with a short indented line
+ * (a heading), or is out-dented. Indentation is kept where a line starts its own.
+ */
+fun reflowLicence(text: String): String =
+    text.trimStart('\n', '\r').trimEnd().split(Regex("\n\\s*\n")).joinToString("\n\n") { paragraph ->
+        val lines = mutableListOf<String>()
+        for (line in paragraph.lines()) {
+            val previous = lines.lastOrNull()
+            val joins = previous != null && !ITEM.containsMatchIn(line) && indent(line).let { here ->
+                val before = indent(previous)
+                here > before || (here == before && previous.trim().length >= 50)
+            }
+            if (joins) lines[lines.lastIndex] = previous.trimEnd() + " " + line.trim() else lines.add(line.trimEnd())
+        }
+        lines.joinToString("\n")
+    }

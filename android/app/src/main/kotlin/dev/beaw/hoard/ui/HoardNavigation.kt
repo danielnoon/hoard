@@ -13,18 +13,16 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.navigation3.runtime.NavKey
 import dev.beaw.hoard.ui.about.AboutLogic
 import dev.beaw.hoard.ui.about.AboutScreen
 import dev.beaw.hoard.ui.about.AboutViewModel
 import dev.beaw.hoard.ui.about.LicenceScreen
 import dev.beaw.hoard.ui.about.OpenSourceLicencesScreen
-import dev.beaw.hoard.ui.library.forgetOver
+import dev.beaw.hoard.ui.library.Forgetter
 import dev.beaw.hoard.ui.settings.SettingsScreen
 import dev.beaw.hoard.ui.settings.SettingsViewModel
 import dev.beaw.hoard.ui.settings.settingsOver
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -87,7 +85,7 @@ import dev.beaw.hoard.ui.pairing.pairingOver
  * over whatever is shown, which may be a screen other than the one that posted it.
  */
 @Composable
-fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewModel) {
+fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewModel, forgetter: Forgetter) {
     val context = LocalContext.current
     val asker = (context.applicationContext as HoardApplication).localNetworkAsker
     val ask = asker::ask
@@ -98,13 +96,12 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
     }
 
     val snackbar = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
     val notice = notices.notice
     LaunchedEffect(notice) {
         if (notice == null) return@LaunchedEffect
-        notices.consume()
-        // Not in this effect: consuming the notice restarts it, which would end the snackbar.
-        scope.launch { snackbar.showSnackbar(notice.text(context)) }
+        snackbar.showSnackbar(notice.text(context))
+        // Once it has gone: a turn before that shows it again.
+        notices.consume(notice)
     }
     val leaveForPairing = { told: Notice? ->
         told?.let(notices::post)
@@ -257,10 +254,11 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
                 }
                 entry<Library> {
                     val model = viewModel {
-                        LibraryViewModel(frameOver(core, context.applicationContext), forgetOver(core))
+                        LibraryViewModel(frameOver(core, context.applicationContext))
                     }
                     LibraryFrame(
                         model = model,
+                        forgetter = forgetter,
                         asker = asker,
                         onPairAnother = { backStack.openPairAnother() },
                         onSettings = { if (backStack.lastOrNull() == Library) backStack.add(Settings) },
@@ -272,8 +270,8 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
                     )
                 }
                 entry<Settings> {
-                    val model = viewModel { SettingsViewModel(settingsOver(core), forgetOver(core)) }
-                    SettingsScreen(model, onBack = { pop(Settings) }, onNoLibrary = leaveForPairing)
+                    val model = viewModel { SettingsViewModel(settingsOver(core)) }
+                    SettingsScreen(model, forgetter, onBack = { pop(Settings) }, onNoLibrary = leaveForPairing)
                 }
                 entry<About> {
                     val model = viewModel { AboutViewModel(AboutLogic(core)) }

@@ -84,6 +84,7 @@ private val PlaceTab.filledIcon get() = when (this) {
 @Composable
 fun LibraryFrame(
     model: LibraryViewModel,
+    forgetter: Forgetter,
     asker: LocalNetworkAsker,
     onPairAnother: () -> Unit,
     onSettings: () -> Unit,
@@ -164,7 +165,7 @@ fun LibraryFrame(
                             stringResource(R.string.no_longer_paired_title),
                             body = stringResource(R.string.no_longer_paired_body, library),
                             first = StatusButton(stringResource(R.string.pair_again), onClick = onPairAgain),
-                            second = StatusButton(stringResource(R.string.forget_this_library), enabled = !model.forgetter.forgetting) { confirming = true },
+                            second = StatusButton(stringResource(R.string.forget_this_library), enabled = !forgetter.forgetting) { confirming = true },
                         )
                         FramePage.CouldntOpen -> StatusPage(
                             R.drawable.warning,
@@ -179,18 +180,18 @@ fun LibraryFrame(
     }
 
     val shown = state.shell.library
-    if (confirming && shown != null && !model.forgetter.forgetting) {
+    if (confirming && shown != null && !forgetter.forgetting) {
         ForgetDialog(
             library = library,
             onDismiss = { confirming = false },
             onConfirm = {
                 confirming = false
-                model.forgetter.forget(shown, library)
+                forgetter.forget(shown, library)
             },
         )
     }
 
-    ForgetEffect(model.forgetter, snackbar, onNoLibrary)
+    ForgetEffect(forgetter, snackbar, onNoLibrary)
 }
 
 /** The local network's page in the frame, as the pairing screens have it. */

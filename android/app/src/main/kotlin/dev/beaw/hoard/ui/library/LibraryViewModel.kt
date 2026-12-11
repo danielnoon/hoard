@@ -105,11 +105,9 @@ class LibraryFrameLogic(
 }
 
 /** The frame's [FrameState], kept across rotation and the commands that need a scope. */
-class LibraryViewModel(private val logic: LibraryFrameLogic, forgetLogic: ForgetLogic) : ViewModel() {
+class LibraryViewModel(private val logic: LibraryFrameLogic) : ViewModel() {
     var state by mutableStateOf(logic.initial())
         private set
-
-    val forgetter = Forgetter(forgetLogic, viewModelScope)
 
     init {
         logic.states().onEach { state = it }.launchIn(viewModelScope)

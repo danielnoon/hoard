@@ -36,6 +36,7 @@ import dev.beaw.hoard.ui.Notice
 import dev.beaw.hoard.ui.SettingsColumn
 import dev.beaw.hoard.ui.library.ForgetDialog
 import dev.beaw.hoard.ui.library.ForgetEffect
+import dev.beaw.hoard.ui.library.Forgetter
 import dev.beaw.hoard.ui.library.RoleLine
 import dev.beaw.hoard.ui.pairing.PairingTopBar
 
@@ -44,11 +45,10 @@ import dev.beaw.hoard.ui.pairing.PairingTopBar
  * [onNoLibrary] is called, with what is to be told, when the last library was forgotten.
  */
 @Composable
-fun SettingsScreen(model: SettingsViewModel, onBack: () -> Unit, onNoLibrary: (Notice?) -> Unit) {
+fun SettingsScreen(model: SettingsViewModel, forgetter: Forgetter, onBack: () -> Unit, onNoLibrary: (Notice?) -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     // The library whose forgetting is asked about.
     var confirming by rememberSaveable { mutableStateOf<String?>(null) }
-    val forgetter = model.forgetter
 
     Scaffold(
         topBar = { PairingTopBar(stringResource(R.string.settings), onBack) },
@@ -60,7 +60,7 @@ fun SettingsScreen(model: SettingsViewModel, onBack: () -> Unit, onNoLibrary: (N
                     Group(
                         group,
                         forgetEnabled = !forgetter.forgetting,
-                        onRename = { model.openRename(group) },
+                        onRename = { model.renaming.open(group) },
                         onForget = { confirming = group.id },
                     )
                 }
@@ -68,8 +68,9 @@ fun SettingsScreen(model: SettingsViewModel, onBack: () -> Unit, onNoLibrary: (N
         }
     }
 
-    model.rename?.let { dialog ->
-        RenameDialog(dialog, onEdit = model::edit, onSave = model::save, onDismiss = model::dismissRename)
+    model.renaming.dialog?.let { dialog ->
+        val renaming = model.renaming
+        RenameDialog(dialog, onEdit = renaming::edit, onSave = renaming::save, onDismiss = renaming::dismiss)
     }
 
     val asked = model.groups.firstOrNull { it.id == confirming }

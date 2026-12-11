@@ -12,6 +12,7 @@ import dev.beaw.hoard.testing.MemorySecrets
 import dev.beaw.hoard.ui.library.RoleLine
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -131,5 +132,78 @@ class RenameTest {
         assertEquals(RenameResult.NoAnswer, runBlocking { logic.rename(id, "Tablet") })
         assertEquals(1, log.size)
         assertEquals("Phone", core.state().libraries.single().deviceName)
+    }
+}
+
+/** The rename dialog's state over the real core with canned HTTP. */
+class RenamingTest {
+    private val http = CannedHttp()
+    private val core = HoardCore(http, MemorySecrets(), Files.createTempDirectory("hoard-renaming-test").toString(), null)
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
+    private val renaming = Renaming(SettingsLogic(core), scope)
+    private val id = "http://10.0.0.5:4673"
+
+    init {
+        runBlocking { core.pair("hoard://pair?at=http%3A%2F%2F10.0.0.5%3A4673&code=${"ab".repeat(16)}", "Phone") }
+    }
+
+    @org.junit.After
+    fun stop() {
+        scope.cancel()
+    }
+
+    private fun group() = settingsGroups(core.state(), shellOf(core)).single()
+
+    private fun shellOf(core: HoardCore) = core.shell().state()
+
+    private fun waitUntil(condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 20_000
+        while (!condition()) {
+            check(System.currentTimeMillis() < deadline) { "timed out waiting" }
+            Thread.sleep(5)
+        }
+    }
+
+    @Test
+    fun an_error_keeps_the_dialog_and_its_text_open_until_the_next_edit() {
+        http.down = true
+        renaming.open(group())
+        renaming.edit("Tablet")
+        renaming.save()
+        waitUntil { renaming.dialog?.error != null }
+        assertEquals(RenameError.NoAnswer, renaming.dialog!!.error)
+        assertEquals("Tablet", renaming.dialog!!.text)
+        assertFalse(renaming.dialog!!.saving)
+        renaming.edit("Tablet 2")
+        assertEquals(null, renaming.dialog!!.error)
+        assertEquals("Tablet 2", renaming.dialog!!.text)
+    }
+
+    @Test
+    fun edits_and_giving_up_are_ignored_while_saving_and_saved_closes_the_dialog() {
+        http.holdPath = "/api/me/device"
+        renaming.open(group())
+        renaming.edit("Tablet")
+        renaming.save()
+        runBlocking { http.reached.await() }
+        assertTrue(renaming.dialog!!.saving)
+        renaming.edit("Other")
+        renaming.dismiss()
+        renaming.save()
+        assertEquals("Tablet", renaming.dialog!!.text)
+        assertTrue(renaming.dialog!!.saving)
+        http.release.complete(Unit)
+        waitUntil { renaming.dialog == null }
+        assertEquals("Tablet", core.state().libraries.single().deviceName)
+        assertEquals(id, core.state().libraries.single().id)
+    }
+
+    @Test
+    fun a_dialog_not_changed_cannot_be_saved_and_can_be_given_up() {
+        renaming.open(group())
+        renaming.save()
+        assertFalse(renaming.dialog!!.saving)
+        renaming.dismiss()
+        assertEquals(null, renaming.dialog)
     }
 }

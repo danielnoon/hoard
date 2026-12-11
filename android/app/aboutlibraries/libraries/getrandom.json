@@ -4,6 +4,6 @@
   "name": "getrandom",
   "website": "https://github.com/rust-random/getrandom",
   "licenses": [
-    "rust:be77580fbd3ed352"
+    "rust:4f652906b346614a"
   ]
 }

@@ -12,6 +12,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.beaw.hoard.HoardApplication
 import dev.beaw.hoard.net.ACCESS_LOCAL_NETWORK
 import dev.beaw.hoard.net.showOpenSettings
+import dev.beaw.hoard.ui.library.ForgetViewModel
+import dev.beaw.hoard.ui.library.forgetOver
 import dev.beaw.hoard.ui.pairing.LinkViewModel
 import dev.beaw.hoard.ui.pairing.pairingOver
 import dev.beaw.hoard.ui.theme.HoardTheme
@@ -29,6 +31,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private val notices: NoticeViewModel by viewModels()
+
+    private val forgetting: ForgetViewModel by viewModels {
+        viewModelFactory {
+            initializer { ForgetViewModel(forgetOver((application as HoardApplication).core)) }
+        }
+    }
 
     private val asker get() = (application as HoardApplication).localNetworkAsker
 
@@ -54,7 +62,7 @@ class MainActivity : ComponentActivity() {
         // A restored activity was handed its link already.
         if (savedInstanceState == null) open(intent)
         setContent {
-            HoardTheme { HoardNavigation(core, link, notices) }
+            HoardTheme { HoardNavigation(core, link, notices, forgetting.forgetter) }
         }
     }
 

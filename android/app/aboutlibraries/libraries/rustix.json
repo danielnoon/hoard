@@ -4,6 +4,6 @@
   "name": "rustix",
   "website": "https://github.com/bytecodealliance/rustix",
   "licenses": [
-    "rust:bf59de0819934d18"
+    "rust:8235533e59b1ff4e"
   ]
 }

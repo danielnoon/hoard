@@ -4,6 +4,6 @@
   "name": "percent-encoding",
   "website": "https://github.com/servo/rust-url/",
   "licenses": [
-    "rust:4779fa10242671fa"
+    "rust:bd5d39bf63c923e2"
   ]
 }

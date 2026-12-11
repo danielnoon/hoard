@@ -296,7 +296,11 @@ fn licence_text(manifest: &Path) -> Option<String> {
         .filter_map(|name| {
             let bytes = fs::read(dir.join(name)).ok()?;
             let text = String::from_utf8_lossy(&bytes).replace("\r\n", "\n");
-            Some(format!("{name}\n\n{}", text.trim()))
+            // The first line's indentation stays: a heading is centred with it.
+            Some(format!(
+                "{name}\n\n{}",
+                text.trim_start_matches(['\n', '\r']).trim_end()
+            ))
         })
         .collect();
     (!texts.is_empty()).then(|| texts.join("\n\n\n"))

@@ -205,10 +205,11 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   Forgetting is `ForgetLogic` (`ui/library/Forgetting.kt`), which the frame and Settings
   share: forgetting the shown library, while another remains, first shows the one after
   it in the list as it was (`shownAfterForget`) so that no other flashes, and shows it
-  again if the forgetting fails. Each screen's ViewModel holds a `Forgetter` over it, which
-  keeps the outcome (`ForgetReport`) for the composition to act on once (`ForgetEffect`:
-  the snackbar, or the first pairing screen with a `Notice` when no library is left),
-  and ignores a second forget while one is in flight. `LibraryViewModel` wraps the frame's
+  again if the forgetting fails. One `Forgetter`, held by an activity-scoped `ForgetViewModel`, serves the frame and
+  Settings: one forget at a time, its work finishing whichever screen is left (the switch
+  back after a failure runs even when cancelled), its outcome (`ForgetReport`) kept for
+  the screen showing to act on (`ForgetEffect`, by `forgetAction`: a snackbar, or the
+  first pairing screen with a `Notice` when no library is left), consumed once acted on. `LibraryViewModel` wraps the frame's
   logic per entry. `StatusPage` (`ui/StatusPage.kt`) is the
   page of a grid's states.
 - **Settings and About** (`ui/settings/`, `ui/about/`). `SettingsLogic` (no Android
@@ -224,7 +225,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   (the adaptive icon rendered to a bitmap, so the device's mask applies), opens the
   project's pages with the `UriHandler`, and says "Copied" itself only below Android 13.
   `SettingsColumn` (`WindowWidth.kt`) is the 600 dp column of both from 600 dp.
-  `Licence` shows `LICENSE-MIT` and `LICENSE-APACHE` from `assets/licences/`, which
+  `Licence` shows `LICENSE-MIT` and `LICENSE-APACHE` from `assets/licences/` with their hard line breaks joined (`reflowLicence`), which
   the `copyLicences<Variant>` Gradle task copies from the repository's root into a
   generated assets directory of each variant. `OpenSourceLicences` is AboutLibraries'
   `LibrariesContainer` over `R.raw.aboutlibraries`, which its Android Gradle plugin
@@ -235,8 +236,8 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   Portal, which `pluginManagement` takes for the `com.mikepenz` group only.
 - **Notices** (`ui/Notices.kt`). `NoticeViewModel`, scoped to the activity like
   `LinkViewModel`, holds one pending `Notice` (`ForgetNotTold`, `ForgetFailed`).
-  `HoardNavigation` draws a `SnackbarHost` over every screen and says the notice once,
-  then clears it. Forgetting the last library posts its notice before the back stack
+  `HoardNavigation` draws a `SnackbarHost` over every screen, says the notice and clears
+  it once the snackbar has gone, so a turn mid-way says it again. Forgetting the last library posts its notice before the back stack
   becomes `FirstPairing`, so the first pairing screen says that the library "couldn’t be
   told" (issue #188); the frame's and Settings' own snackbars stay where the screen stays.
 - **The pairing flow.** The first screen's Scan a code pushes `Scanner` (unless it is on top) and its link button pushes `PairWithLink`. A look at a code the scanner read is shown like one from Pair with a link, over the `Scanner` entry, with origin `Scanner`, so back from its page returns to the scanner. A page's "Scan another code" for a link from another app is `scanAnother(hasCamera)`: it leaves that link's entries as back does and pushes `Scanner`, or `PairWithLink` on a device with no camera. Pair with a link's

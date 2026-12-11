@@ -236,59 +236,7 @@ finish-slice, 2026-12-11:
 
 ## Next step
 
-The implementer fixes these, each with a test where it can have one (decision 0056: no
-fixed waits), aimed runs only, then reports.
-
-1. **About crashes on Android 12 and 12L** (`ui/about/AboutScreen.kt` around 129):
-   `PackageManager.PackageInfoFlags` and that `getPackageInfo` overload need API 33;
-   `minSdk` is 31. Use `getPackageInfo(packageName, 0)` (with the deprecation
-   suppressed) or gate on `SDK_INT`. Look for any other API above 31 used in this
-   slice's code and the frame's.
-2. **Back from Settings during a forget cancels it halfway** (`ui/library/Forgetting.kt`):
-   the `Forgetter` runs in the Settings entry's `viewModelScope`; leaving the entry
-   clears it, the core's task is aborted, and the switch back is skipped. Make one
-   forget runner for the whole app, scoped to the activity (as `NoticeViewModel` is),
-   used by the frame and Settings: one forget at a time across both, the work finishing
-   whatever screen is left, its outcome reported once to whichever screen is showing
-   (the snackbar there, or the notice on the first pairing screen when no library is
-   left). A switch back after a failure runs even if cancelled (`NonCancellable`).
-3. **The #188 notice can be lost on a turn** (`ui/HoardNavigation.kt`, the
-   `LaunchedEffect(notice)` block, and the same pattern in `ForgetEffect`): the notice is
-   consumed before `showSnackbar` returns, in a scope a turn cancels. Consume it after
-   the snackbar has been shown (or dismissed), so a turn shows it again.
-4. **Licence ids** (`xtask/src/licences.rs`): `spdx_ids` turns a `WITH` exception
-   (`LLVM-exception`) into a licence reference; keep the licence before `WITH` and drop
-   the exception id (the crate's own files, when it has them, carry the exception's
-   text). Fix the fixture's assertion.
-5. **The list is longer than what ships** (`xtask/src/licences.rs`): `cargo metadata`
-   unifies features across the workspace, so desktop and binding-generator crates are
-   listed. Take the crates from `cargo tree -p hoard-core --target aarch64-linux-android
-   -e normal --prefix none` (or `cargo metadata` with only `hoard-core`'s features
-   resolved, if that is cleaner), so the list is what the app is built with; keep proc
-   macros out only if they are build-time only (they are: a proc macro does not ship in
-   the library, so leave them out). Update tooling.md's "longer, never shorter" line,
-   then rerun `cargo xtask licences` and commit the new output.
-6. **The account list's sheet opens half-expanded** (seen on the emulator): About Hoard
-   sits behind the gesture bar until the sheet is dragged up. Open it fully expanded
-   (`skipPartiallyExpanded = true`).
-7. **The Licence screen's text** (seen on the emulator): the files' hard line breaks at
-   about 72 characters wrap raggedly at a phone's width. Join the lines inside each
-   paragraph (a blank line ends a paragraph; keep the Apache licence's indented and
-   numbered lines starting their own line) and show it in the body style.
-8. **Hardening and tests in the slice's own code:**
-   - the rename dialog's state in `SettingsViewModel` (with `Dispatchers.setMain` or the
-     logic moved to a plain class): the error and the text kept with the dialog open,
-     edits ignored while saving, Saved closing it;
-   - the choice between the screen's snackbar and the notice as a plain function, tested;
-     `ForgetLogicTest` gains the last library forgotten with the library down
-     (`NotTold`, `librariesLeft = false`, the not-told notice);
-   - the forget runner of item 2: a second forget while one runs, the outcome consumed
-     once, the work surviving the screen that started it;
-   - the xtask fixture: normal dependencies of a build-only crate left out, `LICENCE*`,
-     `COPYING*` and lower-case names, a crate with licence files and no `license`
-     field, and `run` removing stale files and not rewriting unchanged ones;
-   - `ForgetLogicTest`'s assertion that the first library never became active waits for
-     the listener's state rather than passing when it has not been called;
-   - one licence entry per distinct licence text, so the 146 near-identical MIT and
-     Apache texts do not each make an entry, if AboutLibraries can share a licence
-     between libraries (it can: libraries refer to licences by hash).
+The eight review items are fixed and committed (130 host tests, 95 xtask tests,
+`assembleDebug` builds). The orchestrator re-checks on the emulator: About on Android 12
+is not testable there; the sheet opening expanded, Back from Settings during a forget,
+the notice after a turn, and the Licence screen's line breaks are.

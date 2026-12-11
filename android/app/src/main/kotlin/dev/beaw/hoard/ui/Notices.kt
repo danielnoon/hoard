@@ -24,7 +24,7 @@ fun Notice.text(context: Context): String = when (this) {
 /**
  * The one pending [Notice], scoped to the activity so it outlives the screen that set it:
  * forgetting the last library leaves for the first pairing screen, which shows what the
- * forgetting could not say before it went. `HoardNavigation` shows it once and clears it.
+ * forgetting could not say before it went. `HoardNavigation` shows it and clears it once the snackbar is gone, so a turn mid-way shows it again.
  */
 class NoticeViewModel : ViewModel() {
     var notice by mutableStateOf<Notice?>(null)
@@ -34,7 +34,8 @@ class NoticeViewModel : ViewModel() {
         this.notice = notice
     }
 
-    fun consume() {
-        notice = null
+    /** [notice] was said; a newer one is not touched. */
+    fun consume(notice: Notice) {
+        if (this.notice == notice) this.notice = null
     }
 }

@@ -1,7 +1,6 @@
 package dev.beaw.hoard.ui.about
 
 import android.content.ClipData
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Build
@@ -53,7 +52,8 @@ fun AboutScreen(model: AboutViewModel, onBack: () -> Unit, onLicence: () -> Unit
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val version = remember {
-        context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0)).versionName.orEmpty()
+        @Suppress("DEPRECATION") // The overload with flags needs Android 13; minSdk is 31.
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
     }
     val library = model.library?.takeIf { it.serverVersion != null }
     val copied = stringResource(R.string.copied)

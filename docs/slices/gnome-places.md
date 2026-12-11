@@ -416,10 +416,5 @@ clicks, Enter, double-click, mouse back and forward, the "…" menu open, the "N
 
 ## Next step
 
-**The flash.** In `grid/view.rs`, a page's grid is not drawn until `lay_out` has set the
-columns from a real width: the scrolled window's opacity is 0 until `laid_out` becomes
-true, then 1 (no animation); `lay_out` also runs from the first `size_allocate`/width
-notification rather than only on an idle, if that can be done without a relayout loop.
-A unit test is not needed for the opacity; say in the report how it was checked (a
-Weston screenshot taken as early as possible after opening a folder shows no single
-wide tile). Then the owner's run again.
+The flash is fixed (the grid's scrolled window is at opacity 0 until `lay_out` sets the
+columns, then 1); the owner's run again.

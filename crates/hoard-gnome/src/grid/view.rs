@@ -386,6 +386,9 @@ impl GridPage {
             let scrolled = gtk::ScrolledWindow::builder()
                 .hscrollbar_policy(gtk::PolicyType::Never)
                 .vexpand(true)
+                // Not drawn until the columns are set from a real width: before that
+                // the first tile fills the view.
+                .opacity(0.0)
                 .child(&view)
                 .build();
 
@@ -915,6 +918,7 @@ impl GridPage {
             self.list.refill();
         }
         self.laid_out.set(true);
+        self.scrolled.set_opacity(1.0);
         self.queue_scroll();
         self.show_shown();
     }

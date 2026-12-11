@@ -276,7 +276,10 @@ private fun TileGrid(
                     TileView(window.at(children + index), tilePx, missing, holder.thumbnailFailures, holder.reloads)
                 }
             }
-            ScrollHandle(holder, state, children, itemCount, columns, tilePx, gapPx, topPadding, bottomPadding)
+            ScrollHandle(
+                holder, state, children, itemCount, columns, constraints.maxWidth,
+                with(density) { TILE_GAP_DP.dp.roundToPx() }, topPadding, bottomPadding,
+            )
         }
     }
 }

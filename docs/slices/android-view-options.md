@@ -139,6 +139,18 @@ Checks by the orchestrator (2026-12-11, emulator, debug build of 76c9326):
 - Review (Opus, one pass) done. Its findings and the two above are under Next step, all
   fixed in this round and not reviewed again.
 
+Review fixes by the implementer (2026-12-11), all eight findings: the card moves up in a
+short window and the sort list keeps three rows (`CardUnder`, `SORT_LIST_MIN`); the touch
+target is on the handle only, the finger read on the track; a drag goes through
+`scrollTarget` (offset `f * (content - viewport)`, the grid's real rows) and a test shows
+the handle reads `f` back with folder tiles and a filler; connected button groups as a
+`Row` (recorded in android-screens.md); the date label takes the locale's `yLLLL` pattern;
+the card waits for the button's bounds; the sort list is a `selectableGroup`; tests added
+(any items path carries the sort, `PreferencesTileSizeStore` round trip, own order and the
+kept order in a regular collection over canned HTTP, an order by an unlisted key).
+`ui.grid` tests pass, `assembleDebug` and `assembleProfile` build. Not seen on a screen:
+the short-window card, the one-line labels, and the drag for the orchestrator.
+
 ## Next step
 
 The implementer fixes these findings, each with a JVM test where the logic allows one.

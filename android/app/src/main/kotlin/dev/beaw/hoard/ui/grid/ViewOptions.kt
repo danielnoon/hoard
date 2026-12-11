@@ -76,6 +76,10 @@ fun isChosen(option: SortOption, order: GridOrder?): Boolean = when (option) {
     is SortOption.Field -> order is GridOrder.Field && order.key.equals(option.field.key, ignoreCase = true)
 }
 
+/** The field the order in force is by, which the direction buttons are for; null when the place does not list its key. */
+fun directionField(order: GridOrder?, sortable: List<SortField>): SortField? =
+    (order as? GridOrder.Field)?.let { o -> sortable.firstOrNull { it.key.equals(o.key, ignoreCase = true) } }
+
 // --- Directions ---
 
 /** One of the two buttons that say which way a field is ordered. */
@@ -155,10 +159,6 @@ fun draggedFraction(start: Float, dy: Float, viewport: Float, length: Float): Fl
     return if (travel <= 0f) start else (start + dy / travel).coerceIn(0f, 1f)
 }
 
-/** The core position at [fraction] of a grid of [count] tiles. */
-fun positionAt(fraction: Float, count: Int): Int =
-    if (count <= 0) 0 else (fraction.coerceIn(0f, 1f) * (count - 1)).roundToInt().coerceIn(0, count - 1)
-
 /** The rows of a grid of [children] folder tiles then [items] item tiles across [columns]. */
 fun rowsOf(children: Int, items: Int, columns: Int): Int = rowsFor(children, columns) + rowsFor(items, columns)
 
@@ -172,6 +172,28 @@ fun lazyRow(index: Int, children: Int, columns: Int): Int {
         index < children + filler -> rowsFor(children, columns) - 1
         else -> rowsFor(children, columns) + (index - children - filler) / columns
     }
+}
+
+/** The lazy item that begins [row]: the inverse of [lazyRow], the filler counted. */
+fun firstIndexOfRow(row: Int, children: Int, columns: Int): Int {
+    val folderRows = rowsFor(children, columns)
+    return if (row < folderRows) row * columns else children + fillerAfter(children, columns) + (row - folderRows) * columns
+}
+
+/** A scroll to a lazy item and how far into it, in pixels. */
+data class ScrollTarget(val index: Int, val offset: Int)
+
+/**
+ * Where a drag to [fraction] of the grid scrolls to: the offset `fraction * (content - viewport)`
+ * (what [handleGeometry] reads back as the same fraction), as a row of pitch [pitch] (its height and
+ * the gap), that row's first lazy item and the pixels into it.
+ */
+fun scrollTarget(fraction: Float, viewport: Float, content: Float, pitch: Float, children: Int, items: Int, columns: Int): ScrollTarget {
+    val rows = rowsOf(children, items, columns)
+    if (rows == 0 || pitch <= 0f) return ScrollTarget(0, 0)
+    val offset = (fraction.coerceIn(0f, 1f) * (content - viewport)).coerceAtLeast(0f)
+    val row = (offset / pitch).toInt().coerceIn(0, rows - 1)
+    return ScrollTarget(firstIndexOfRow(row, children, columns), (offset - row * pitch).roundToInt().coerceAtLeast(0))
 }
 
 /** The height of [rows] rows of [rowPx] with [gapPx] between and [paddingPx] around, in pixels. */
@@ -210,11 +232,14 @@ fun labelKind(order: GridOrder?, sortable: List<SortField>): LabelKind {
     return if (field?.kind == SortKind.DATE) LabelKind.Date else LabelKind.None
 }
 
-/** The label for an item's sort [value]: "March 2026" in [zone], or the first letter, or null. */
-fun handleLabel(kind: LabelKind, value: SortValue?, zone: ZoneId, locale: Locale): String? = when (kind) {
+/**
+ * The label for an item's sort [value]: the month and year in [zone] as [datePattern] writes them for
+ * [locale] ("March 2026"; the device's best pattern for the skeleton `yLLLL`), or the first letter, or null.
+ */
+fun handleLabel(kind: LabelKind, value: SortValue?, zone: ZoneId, locale: Locale, datePattern: String): String? = when (kind) {
     LabelKind.None -> null
     LabelKind.Date -> (value as? SortValue.Integer)?.let {
-        DateTimeFormatter.ofPattern("LLLL y", locale).format(Instant.ofEpochMilli(it.value).atZone(zone))
+        DateTimeFormatter.ofPattern(datePattern, locale).format(Instant.ofEpochMilli(it.value).atZone(zone))
     }
     LabelKind.Title -> (value as? SortValue.Text)?.let { firstLetter(it.value, locale) }
 }
@@ -232,8 +257,17 @@ private fun firstLetter(text: String, locale: Locale): String? {
  * [children] folder tiles or in an order with none, the [last] text until [tile] loads, else
  * the tile's own.
  */
-fun labelAt(kind: LabelKind, position: Int, children: Int, tile: Tile, zone: ZoneId, locale: Locale, last: String?): String? = when {
+fun labelAt(
+    kind: LabelKind,
+    position: Int,
+    children: Int,
+    tile: Tile,
+    zone: ZoneId,
+    locale: Locale,
+    datePattern: String,
+    last: String?,
+): String? = when {
     kind == LabelKind.None || position < children -> null
-    tile is Tile.Item -> handleLabel(kind, tile.item.sortValue, zone, locale)
+    tile is Tile.Item -> handleLabel(kind, tile.item.sortValue, zone, locale, datePattern)
     else -> last
 }

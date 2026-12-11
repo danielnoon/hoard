@@ -332,14 +332,16 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   core's `GridState.sortable` in its order, "Collection order" first when `own_order`, then
   Random), `directionsFor`/`firstDirection` (the two buttons worded for a field's kind, and
   the direction a new field starts in), `orderOnChoosing` and `shuffled`, and for the
-  handle `handleGeometry`, `draggedFraction`, `positionAt`, `rowsOf`/`lazyRow`/`contentHeight`
+  handle `handleGeometry`, `draggedFraction`, `scrollTarget` (a drag to a fraction scrolls to the
+  offset `fraction * (content - viewport)`, as a row and the pixels into it, so the handle
+  reads that fraction back), `rowsOf`/`lazyRow`/`firstIndexOfRow`/`contentHeight`
   (the grid measured as every lazy item, folder tiles and the filler included),
   `shownWhileActive` (the 1.5 s fade, a flow whose time a test gives) and `labelKind`,
   `handleLabel` and `labelAt` (the label made from the `sort_value` of the item at the top of
-  the view). The order in force is `GridState.order`; `GridLogic.setOrder` calls the core's
+  the view, the month and year in the locale's best pattern for `yLLLL`). The order in force is `GridState.order`; `GridLogic.setOrder` calls the core's
   `set_order`, which keeps the order for the place and reads it again, and
   `GridHolder.setOrder` then scrolls the grid to its top. `ViewOptions` (`ViewOptionsSheet.kt`)
-  is one content in a `ModalBottomSheet` under 600 dp or a 360 dp `Popup` card from 600 dp,
+  is one content in a `ModalBottomSheet` under 600 dp or a 360 dp `Popup` card from 600 dp (not shown until the button's bounds are known),
   placed by the button's bounds as the account list is (`BelowEnd`); whether it is open is
   `rememberSaveable` in `PlacePage`, which draws it for its own grid. The button
   (`ViewOptionsButton`) is in the search bar of All and the Inbox and in `PlaceBar` inside a
@@ -348,10 +350,11 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `tile-size`; Medium until set): `LibraryFrame` reads its `StateFlow` and hands the size
   to every page, whose grid takes its columns and tile width from it, so a change moves
   every grid at once and `settle` keeps the tile at the top in view. `ScrollHandle`
-  draws the handle over the grid: a track 48 dp wide at the end edge, a pointer handler
-  on the track (not on the handle, which moves under the finger) that takes a drag begun on
-  the handle, and `requestScrollToItem` to the lazy item of the position the fraction maps
-  to (`positionToLazy`).
+  draws the handle over the grid: a track 48 dp wide at the end edge, and the touch target
+  on the handle only (48 dp wide, its length), so the rest of the strip is the grid's; the
+  finger's place is read on the track, since the handle moves under it. A drag calls
+  `requestScrollToItem(index, offset)` from `scrollTarget`, over the grid's real rows (the
+  widest cell, the gap in pixels).
 - **Settings and About** (`ui/settings/`, `ui/about/`). `SettingsLogic` (no Android
   types, `SettingsTest`) makes one `SettingsGroup` for each paired library, the shown one
   first and the others in the list's order, with the "You are …" role (the shell's for the

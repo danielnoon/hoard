@@ -179,7 +179,7 @@ fun AccountList(
 }
 
 /** The card's place: its top a little under the anchor's bottom, its end at the anchor's end. */
-internal class BelowEnd(
+private class BelowEnd(
     private val anchor: IntRect,
     private val gapPx: Int,
     private val bottomInsetPx: Int,

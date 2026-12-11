@@ -448,14 +448,20 @@ A tap outside, back or Escape closes either. Neither closes at a choice.
   then Random. A regular collection
   adds "Collection order" first and starts on it (4). The list scrolls inside the
   sheet or card when it is long.
-- **Direction** (2): a `ButtonGroup` of two `ToggleButton`s worded for the field:
+- **Direction** (2): a connected button group of two `ToggleButton`s worded for the field:
   "Newest first" and "Oldest first" for a date, "A to Z" and "Z to A" for text,
   "Highest first" and "Lowest first" for a rating or another number, "Largest first"
   and "Smallest first" for a size, and "Ascending" and "Descending" for any other
   kind. Collection order has none. Random has a tonal button in their place,
   `refresh` and "Shuffle again" (5).
-- **Tile size** (3): a `ButtonGroup` of four `ToggleButton`s: Small, Medium, Large,
-  Extra large.
+- **Tile size** (3): a connected button group of four `ToggleButton`s: Small, Medium,
+  Large, Extra large.
+- The groups are built as a `Row` of `ToggleButton`s with the connected leading, middle
+  and trailing shapes and `ButtonGroupDefaults.ConnectedSpaceBetween`, not as
+  `ButtonGroup`, which in Material 3 1.5.0 moves the items that do not fit into an
+  overflow menu. Every label fits on one line in the card and the sheet.
+- In a window too short for the card, the card moves up and the sort list keeps about
+  three rows and scrolls.
 - Choosing a sort or a direction reloads the grid from its top, behind the sheet.
   Choosing a tile size changes the grid at once and keeps the tile at the top of the
   view in view.

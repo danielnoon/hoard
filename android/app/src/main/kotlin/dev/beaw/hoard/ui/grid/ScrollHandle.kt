@@ -34,12 +34,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import android.text.format.DateFormat
 import dev.beaw.hoard.core.GridState
 import dev.beaw.hoard.core.Tile
 import java.time.ZoneId
@@ -54,8 +58,9 @@ private val HANDLE_TARGET = 48.dp
  * The scroll handle (docs/design/android-screens.md, "The scroll handle"), drawn over a grid
  * of [children] folder tiles and [items] item tiles across [columns] in every place: the
  * track is the grid's area between the bar's room ([topPadding]) and [bottomPadding]. It
- * measures every lazy item, the folder tiles and the filler among them, as rows of [tilePx]
- * with [gapPx] between, and a drag maps a fraction of the whole to a core position.
+ * measures every lazy item, the folder tiles and the filler among them, as the grid's rows (the
+ * widest cell of a [widthPx]-wide grid with [gapPx] between), and a drag to a fraction scrolls to
+ * the offset the handle then reads back as that fraction (`scrollTarget`).
  */
 @Composable
 fun BoxScope.ScrollHandle(
@@ -64,8 +69,8 @@ fun BoxScope.ScrollHandle(
     children: Int,
     items: Int,
     columns: Int,
-    tilePx: Int,
-    gapPx: Float,
+    widthPx: Int,
+    gapPx: Int,
     topPadding: Dp,
     bottomPadding: Dp,
 ) {
@@ -79,17 +84,21 @@ fun BoxScope.ScrollHandle(
     }
     val shown by animateFloatAsState(if (visible) 1f else 0f, tween(300), label = "scroll handle")
 
-    val pitch = tilePx + gapPx
-    val rows = rowsOf(children, items, columns)
+    // The grid's real rows: the widest cell is the row's height (`sharedWidths` gives the first cells the extra pixel).
+    val rowPx = (widthPx - gapPx * (columns - 1) + columns - 1) / columns
+    val pitch = (rowPx + gapPx).toFloat()
+    val content = contentHeight(rowsOf(children, items, columns), rowPx.toFloat(), gapPx.toFloat(), 0f)
     val first = listState.firstVisibleItemIndex
     val offset = lazyRow(first, children, columns) * pitch + listState.firstVisibleItemScrollOffset
     val minPx = with(density) { HANDLE_TARGET.toPx() }
-    val geometry = handleGeometry(viewport, contentHeight(rows, tilePx.toFloat(), gapPx, 0f), offset, minPx)
+    val geometry = handleGeometry(viewport, content, offset, minPx)
 
     val current by rememberUpdatedState(geometry)
     val currentViewport by rememberUpdatedState(viewport)
-    val count by rememberUpdatedState(children + items)
-    val shape by rememberUpdatedState(Triple(children, columns, listState))
+    val currentContent by rememberUpdatedState(content)
+    val shape by rememberUpdatedState(Triple(children, columns, items))
+    // The track and the handle's touch target, to read a finger's place on the track however the handle has moved.
+    val places = remember { arrayOfNulls<LayoutCoordinates>(2) }
 
     Box(
         Modifier
@@ -98,34 +107,7 @@ fun BoxScope.ScrollHandle(
             .fillMaxHeight()
             .width(HANDLE_TARGET)
             .onSizeChanged { viewport = it.height.toFloat() }
-            .then(
-                if (visible) {
-                    Modifier.pointerInput(Unit) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            val handle = current ?: return@awaitEachGesture
-                            val reach = (minPx - handle.length).coerceAtLeast(0f) / 2f
-                            if (down.position.y < handle.top - reach || down.position.y > handle.top + handle.length + reach) {
-                                return@awaitEachGesture
-                            }
-                            val travel = currentViewport - handle.length
-                            val start = if (travel > 0f) handle.top / travel else 0f
-                            val slop = awaitVerticalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
-                                ?: return@awaitEachGesture
-                            verticalDrag(slop.id) { change ->
-                                change.consume()
-                                val fraction = draggedFraction(start, change.position.y - down.position.y, currentViewport, handle.length)
-                                dragged = fraction
-                                val (kids, across, grid) = shape
-                                grid.requestScrollToItem(positionToLazy(positionAt(fraction, count), kids, across))
-                            }
-                            dragged = null
-                        }
-                    }
-                } else {
-                    Modifier
-                },
-            ),
+            .onGloballyPositioned { places[0] = it },
     ) {
         if (geometry != null && shown > 0f) {
             val top = dragged?.let { it * (viewport - geometry.length) } ?: geometry.top
@@ -139,7 +121,39 @@ fun BoxScope.ScrollHandle(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (dragged != null) HandleLabel(holder, state, children, columns, listState)
-                Box(Modifier.width(HANDLE_TARGET).fillMaxHeight(), contentAlignment = Alignment.CenterEnd) {
+                // Only the handle takes touches: the rest of the strip is the grid's.
+                Box(
+                    Modifier
+                        .width(HANDLE_TARGET)
+                        .fillMaxHeight()
+                        .onGloballyPositioned { places[1] = it }
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val handle = current ?: return@awaitEachGesture
+                                val travel = currentViewport - handle.length
+                                val start = if (travel > 0f) handle.top / travel else 0f
+                                val onTrack = { change: PointerInputChange ->
+                                    val track = places[0]
+                                    val target = places[1]
+                                    if (track != null && target != null) track.localPositionOf(target, change.position).y else change.position.y
+                                }
+                                val origin = onTrack(down)
+                                val slop = awaitVerticalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                                    ?: return@awaitEachGesture
+                                verticalDrag(slop.id) { change ->
+                                    change.consume()
+                                    val fraction = draggedFraction(start, onTrack(change) - origin, currentViewport, handle.length)
+                                    dragged = fraction
+                                    val (kids, across, count) = shape
+                                    val goal = scrollTarget(fraction, currentViewport, currentContent, pitch, kids, count, across)
+                                    listState.requestScrollToItem(goal.index, goal.offset)
+                                }
+                                dragged = null
+                            }
+                        },
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
                     Box(
                         Modifier
                             .width(HANDLE_WIDTH)
@@ -165,8 +179,10 @@ private fun HandleLabel(holder: GridHolder, state: GridState, children: Int, col
     // Read for its change: a tile loading changes the label.
     holder.view?.state?.tilesVersion
     val tile = holder.logic.tiles(position, 1).firstOrNull() ?: Tile.Waiting
+    val locale = Locale.getDefault()
+    val pattern = remember(locale) { DateFormat.getBestDateTimePattern(locale, "yLLLL") }
     val last = remember { arrayOfNulls<String>(1) }
-    val text = labelAt(kind, position, children, tile, ZoneId.systemDefault(), Locale.getDefault(), last[0])
+    val text = labelAt(kind, position, children, tile, ZoneId.systemDefault(), locale, pattern, last[0])
     SideEffect { last[0] = text }
     if (text != null) {
         Surface(

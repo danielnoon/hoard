@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -32,10 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInWindow
@@ -44,15 +42,22 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.platform.LocalWindowInfo
+import dev.beaw.hoard.ui.library.cardPlace
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import dev.beaw.hoard.R
 import dev.beaw.hoard.core.GridOrder
 import dev.beaw.hoard.core.GridState
-import dev.beaw.hoard.ui.library.BelowEnd
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
@@ -76,6 +81,9 @@ private fun TileSize.label(): Int = when (this) {
     TileSize.ExtraLarge -> R.string.tile_size_extra_large
 }
 
+/** The least height of the sort list: about three rows, however short the window. */
+private val SORT_LIST_MIN = 144.dp
+
 /** A heading above a group of the options. */
 @Composable
 private fun Heading(text: String) {
@@ -87,21 +95,39 @@ private fun Heading(text: String) {
     )
 }
 
-/** One button of a group of toggle buttons: chosen or not, and a tap on a chosen one does nothing. */
+/** Where a button is in its group, which shapes its corners. */
+private enum class Place { Leading, Middle, Trailing }
+
+/** One button of a connected group of toggle buttons: chosen or not, and a tap on a chosen one does nothing. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Choice(chosen: Boolean, text: String, modifier: Modifier, onChoose: () -> Unit) {
+private fun Choice(chosen: Boolean, text: String, place: Place, modifier: Modifier, onChoose: () -> Unit) {
     ToggleButton(
         checked = chosen,
         onCheckedChange = { if (it) onChoose() },
-        modifier = modifier,
-        contentPadding = PaddingValues(horizontal = 8.dp),
+        modifier = modifier.semantics { role = Role.RadioButton },
+        shapes = when (place) {
+            Place.Leading -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+            Place.Middle -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+            Place.Trailing -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+        },
+        contentPadding = PaddingValues(horizontal = 4.dp),
     ) {
-        Text(text, textAlign = TextAlign.Center, maxLines = 2, style = MaterialTheme.typography.labelLarge)
+        Text(text, textAlign = TextAlign.Center, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelLarge)
     }
 }
 
-/** [count] buttons in a group, each as wide as the others. */
+/** The place of the button at [index] of [count] in a group. */
+private fun placeIn(index: Int, count: Int): Place = when (index) {
+    0 -> Place.Leading
+    count - 1 -> Place.Trailing
+    else -> Place.Middle
+}
+
+/**
+ * A connected button group built as a `Row`, its buttons as wide as each other: `ButtonGroup`
+ * moves the items that do not fit into an overflow menu, and these must all show.
+ */
 @Composable
 private fun Group(content: @Composable (Modifier) -> Unit) {
     Row(
@@ -129,7 +155,13 @@ private fun ViewOptionsContent(
     val random = remember { Random.Default }
     Column {
         Heading(stringResource(R.string.sort_by))
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        Column(
+            Modifier
+                .weight(1f, fill = false)
+                .heightIn(min = SORT_LIST_MIN)
+                .verticalScroll(rememberScrollState())
+                .selectableGroup(),
+        ) {
             for (option in sortOptions(state.sortable, state.ownOrder)) {
                 val chosen = isChosen(option, order)
                 Row(
@@ -149,12 +181,13 @@ private fun ViewOptionsContent(
             }
         }
         HorizontalDivider(Modifier.padding(top = 8.dp))
-        val field = (order as? GridOrder.Field)?.let { o -> state.sortable.firstOrNull { it.key.equals(o.key, ignoreCase = true) } }
-        if (field != null) {
+        val field = directionField(order, state.sortable)
+        if (field != null && order is GridOrder.Field) {
             Spacer(Modifier.height(16.dp))
             Group { each ->
-                for (direction in directionsFor(field.kind)) {
-                    Choice(order.descending == direction.descending, stringResource(direction.label), each) {
+                val directions = directionsFor(field.kind)
+                directions.forEachIndexed { index, direction ->
+                    Choice(order.descending == direction.descending, stringResource(direction.label), placeIn(index, directions.size), each) {
                         onOrder(orderFor(field, direction.descending))
                     }
                 }
@@ -172,8 +205,8 @@ private fun ViewOptionsContent(
         }
         Heading(stringResource(R.string.tile_size))
         Group { each ->
-            for (size in TileSize.entries) {
-                Choice(size == tileSize, stringResource(size.label()), each) { onTileSize(size) }
+            TileSize.entries.forEachIndexed { index, size ->
+                Choice(size == tileSize, stringResource(size.label()), placeIn(index, TileSize.entries.size), each) { onTileSize(size) }
             }
         }
         Spacer(Modifier.height(24.dp))
@@ -197,17 +230,22 @@ fun ViewOptions(
     onClose: () -> Unit,
 ) {
     if (wide) {
-        val gapPx = with(LocalDensity.current) { 4.dp.roundToPx() }
-        val bottomInsetPx = WindowInsets.navigationBars.getBottom(LocalDensity.current)
-        // The room under the button, which the card's height is held to: known once placed.
-        var available by remember { mutableIntStateOf(Int.MAX_VALUE) }
+        // Not shown until the button's place is known, or it would sit against the left edge.
+        if (anchor == IntRect.Zero) return
+        val density = LocalDensity.current
+        val gapPx = with(density) { 4.dp.roundToPx() }
+        val marginPx = with(density) { 16.dp.roundToPx() }
+        val bottomInsetPx = WindowInsets.navigationBars.getBottom(density)
+        val windowHeight = LocalWindowInfo.current.containerSize.height
+        // At most the window's height less its margins: the card moves up to fit, and the sort list takes what is left.
+        val maxHeight = with(density) { (windowHeight - bottomInsetPx - 2 * marginPx).coerceAtLeast(0).toDp() }
         Popup(
-            popupPositionProvider = remember(gapPx, bottomInsetPx, anchor) { BelowEnd(anchor, gapPx, bottomInsetPx) { available = it } },
+            popupPositionProvider = remember(gapPx, marginPx, bottomInsetPx, anchor) { CardUnder(anchor, gapPx, marginPx, bottomInsetPx) },
             onDismissRequest = onClose,
             properties = PopupProperties(focusable = true),
         ) {
             Surface(
-                Modifier.width(360.dp).heightIn(max = with(LocalDensity.current) { available.toDp() }),
+                Modifier.width(360.dp).heightIn(max = maxHeight),
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 tonalElevation = 3.dp,
@@ -238,5 +276,27 @@ fun ViewOptionsButton(onClick: () -> Unit, onAnchor: (IntRect) -> Unit) {
         },
     ) {
         Icon(painterResource(R.drawable.sort), stringResource(R.string.view_options))
+    }
+}
+
+/** The card's place: under the anchor at its end, moved up as far as it needs to keep its [margin] above the window's bottom. */
+private class CardUnder(
+    private val anchor: IntRect,
+    private val gapPx: Int,
+    private val marginPx: Int,
+    private val bottomInsetPx: Int,
+) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val place = cardPlace(
+            anchor.left, anchor.right, anchor.bottom, windowSize.width, windowSize.height,
+            popupContentSize.width, gapPx, bottomInsetPx, layoutDirection == LayoutDirection.Ltr,
+        )
+        val lowest = windowSize.height - bottomInsetPx - marginPx - popupContentSize.height
+        return IntOffset(place.x, place.y.coerceAtMost(lowest).coerceAtLeast(marginPx))
     }
 }

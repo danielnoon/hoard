@@ -9,6 +9,7 @@ import dev.beaw.hoard.core.GridStatus
 import dev.beaw.hoard.core.GridModel
 import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.core.Place
+import dev.beaw.hoard.core.ShellCollectionKind
 import dev.beaw.hoard.core.TextUnits
 import dev.beaw.hoard.core.Tile
 import dev.beaw.hoard.flows.states
@@ -38,6 +39,17 @@ sealed interface GridPage {
     data object Grid : GridPage
     data object EmptyLibrary : GridPage
     data object EmptyInbox : GridPage
+
+    /** A collection nothing has been put in; [name] is its own. */
+    data class EmptyCollection(val name: String) : GridPage
+
+    /** A smart collection whose search matches nothing. */
+    data object EmptySmartCollection : GridPage
+
+    /** A tag no item carries. */
+    data class EmptyTag(val name: String) : GridPage
+    data object NoCollections : GridPage
+    data object NoTags : GridPage
     data class CouldntLoad(val reason: GridReason, val canRetry: Boolean) : GridPage
 }
 
@@ -54,21 +66,36 @@ fun reasonOf(failure: GridFailure): GridReason = when (failure) {
 }
 
 /**
+ * The page of a place that holds nothing. A collection or tag says its name, which is read
+ * with the rest of the place (the state is Empty only once it is); until it is, the page waits.
+ */
+private fun emptyPage(state: GridState, place: Place): GridPage = when (place) {
+    Place.Inbox -> GridPage.EmptyInbox
+    Place.Collections -> GridPage.NoCollections
+    Place.Tags -> GridPage.NoTags
+    is Place.Collection ->
+        if (state.collectionKind == ShellCollectionKind.SMART) GridPage.EmptySmartCollection
+        else state.name?.let { GridPage.EmptyCollection(it) } ?: GridPage.Blank
+    is Place.Tag -> state.name?.let { GridPage.EmptyTag(it) } ?: GridPage.Blank
+    Place.All, Place.Trash -> GridPage.EmptyLibrary
+}
+
+/**
  * What the grid of [place] draws for [state]. [countSlow] is whether the count has taken
  * over a second; [shownSomething] whether the grid has been Ready or Empty since it was
  * made, after which a failure leaves what was shown. The frame's connection pages win
  * over all of these, as the frame decides.
  */
 fun gridPage(state: GridState, place: Place, countSlow: Boolean, shownSomething: Boolean): GridPage {
-    val empty = if (place == Place.Inbox) GridPage.EmptyInbox else GridPage.EmptyLibrary
     return when (val status = state.status) {
         is GridStatus.Ready -> GridPage.Grid
-        is GridStatus.Empty -> empty
+        is GridStatus.Empty -> emptyPage(state, place)
         is GridStatus.Loading ->
-            if (state.itemCount != null) GridPage.Grid else if (countSlow) GridPage.Ring else GridPage.Blank
+            if (state.itemCount != null && state.childrenCount != null) GridPage.Grid
+            else if (countSlow) GridPage.Ring else GridPage.Blank
         is GridStatus.Failed -> when {
             !shownSomething -> GridPage.CouldntLoad(reasonOf(status.reason), status.canRetry)
-            state.itemCount == 0uL -> empty
+            state.itemCount == 0uL && state.childrenCount == 0uL -> emptyPage(state, place)
             else -> GridPage.Grid
         }
     }

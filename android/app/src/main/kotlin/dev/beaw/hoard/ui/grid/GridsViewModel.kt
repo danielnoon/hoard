@@ -9,8 +9,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.beaw.hoard.core.GridException
 import dev.beaw.hoard.core.HoardCore
-import dev.beaw.hoard.ui.library.PlaceTab
-import dev.beaw.hoard.ui.library.placeOf
+import dev.beaw.hoard.core.Place
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -77,27 +76,37 @@ class GridHolder(val logic: GridLogic, startPosition: Int, scope: kotlinx.corout
 }
 
 /**
- * The grids of the shown library, one for each of All and the Inbox once shown. Another
- * library shown closes them all and starts afresh; the entry leaving closes them too
+ * The grids of the shown library, one for each place on any tab's back stack once shown.
+ * Another library shown closes them all and starts afresh; the entry leaving closes them
+ * too, and [retain] closes those of places that have left every stack
  * (docs/design/android.md, "The app's structure").
  */
 class GridsViewModel(private val core: HoardCore) : ViewModel() {
     private var library: String? = null
-    private val holders = HashMap<PlaceTab, GridHolder>()
+    private val holders = HashMap<Place, GridHolder>()
 
-    /** The grid of [tab] in [library], made at [startPosition] if it is not there; null if the core has none. */
-    fun holder(library: String, tab: PlaceTab, startPosition: Int): GridHolder? {
+    /** The grid of [place] in [library], made at [startPosition] if it is not there; null if the core has none. */
+    fun holder(library: String, place: Place, startPosition: Int): GridHolder? {
         if (library != this.library) {
             closeAll()
             this.library = library
         }
-        holders[tab]?.let { return it }
+        holders[place]?.let { return it }
         val logic = try {
-            GridLogic(core, placeOf(tab))
+            GridLogic(core, place)
         } catch (e: GridException) {
             return null
         }
-        return GridHolder(logic, startPosition, viewModelScope).also { holders[tab] = it }
+        return GridHolder(logic, startPosition, viewModelScope).also { holders[place] = it }
+    }
+
+    /** The grid of [place] if it is made. */
+    fun peek(place: Place): GridHolder? = holders[place]
+
+    /** Closes the grids of every place not in [places]. */
+    fun retain(places: Set<Place>) {
+        val gone = holders.keys.filter { it !in places }
+        for (place in gone) holders.remove(place)?.close()
     }
 
     private fun closeAll() {

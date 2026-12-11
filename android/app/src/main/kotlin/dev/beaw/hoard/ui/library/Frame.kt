@@ -46,45 +46,24 @@ fun placeOf(tab: PlaceTab): Place = when (tab) {
     PlaceTab.Tags -> Place.Tags
 }
 
-/** Where the app opens: a tab, and the first tile shown in its grid. */
-data class StartPlace(val tab: PlaceTab, val position: Int)
+/** Where the app opens: a place, on its tab, and the first tile shown in its grid. */
+data class StartPlace(val tab: PlaceTab, val place: Place, val position: Int)
 
 /**
- * Where to open a library from the place and position last shown in it: a place inside a
- * tab, and the Trash, open at the tab's top. Nothing kept is All at its top.
+ * Where to open a library from the place and position last shown in it: any place of the
+ * four tabs, nested ones included, at the position kept; the Trash opens All at its top.
+ * Nothing kept is All at its top.
  */
 fun startPlace(shown: LastShown?): StartPlace {
-    shown ?: return StartPlace(PlaceTab.All, 0)
-    val own = when (shown.place) {
-        Place.All -> PlaceTab.All
-        Place.Inbox -> PlaceTab.Inbox
-        Place.Collections -> PlaceTab.Collections
-        Place.Tags -> PlaceTab.Tags
-        else -> null
-    }
-    if (own != null) return StartPlace(own, shown.position.coerceAtMost(Int.MAX_VALUE.toULong()).toInt())
-    val tab = when (shown.place) {
-        is Place.Collection -> PlaceTab.Collections
-        is Place.Tag -> PlaceTab.Tags
-        else -> PlaceTab.All
-    }
-    return StartPlace(tab, 0)
+    shown ?: return StartPlace(PlaceTab.All, Place.All, 0)
+    if (shown.place == Place.Trash) return StartPlace(PlaceTab.All, Place.All, 0)
+    return StartPlace(tabOf(shown.place), shown.place, shown.position.coerceAtMost(Int.MAX_VALUE.toULong()).toInt())
 }
 
 /**
- * Whether something is on screen, for [framePage]'s choice between the banner and Can't
- * reach: for All and the Inbox, whether their grid has shown anything ([gridShown]); for
- * Collections and Tags, until `android-places`, whether the library has answered
- * ([answered], see [answeredSinceShown]).
- */
-fun somethingShown(tab: PlaceTab, gridShown: Boolean, answered: Boolean): Boolean = when (tab) {
-    PlaceTab.All, PlaceTab.Inbox -> gridShown
-    PlaceTab.Collections, PlaceTab.Tags -> answered
-}
-
-/**
- * Which page the connection leads to. [shownSomething] is whether something is on
- * screen ([somethingShown]); [localWithoutPermission] whether [address] is local and the permission is not held.
+ * Which page the connection leads to. [shownSomething] is whether the grid shown has shown
+ * anything (`GridView.shownSomething`); [localWithoutPermission] whether [address] is local
+ * and the permission is not held.
  */
 fun framePage(
     connection: ShellConnection,
@@ -103,15 +82,6 @@ fun framePage(
         is ConnectionEnd.Refused -> FramePage.CouldntOpen
     }
 }
-
-/**
- * Whether the library has answered since it was shown: it did before ([seen]), or the
- * shell is connected or holds what only a connection reads. The Flow conflates and the
- * core may skip a state, so a short `Connected` can be missed.
- */
-fun answeredSinceShown(seen: Boolean, shell: ShellState): Boolean =
-    seen || shell.connection == ShellConnection.Connected ||
-        shell.serverVersion != null || shell.inboxCount != null || shell.role != null
 
 /** The Inbox's badge: nothing for none, the count to 999, else [many]. */
 fun inboxBadge(count: ULong?, many: String): String? = when {

@@ -3,6 +3,7 @@ package dev.beaw.hoard.ui.library
 import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.core.LastShown
 import dev.beaw.hoard.core.Place
+import dev.beaw.hoard.core.ShellConnection
 import dev.beaw.hoard.testing.CannedHttp
 import dev.beaw.hoard.testing.MemorySecrets
 import dev.beaw.hoard.ui.pairing.LocalNetworkGate
@@ -67,23 +68,20 @@ class LibraryFrameLogicTest {
         pair("10.0.0.5", "10.0.0.6")
         core.switch(id("10.0.0.5"))
         val seen = collect()
-        waitUntil { seen.any { it.shell.library == id("10.0.0.5") && it.connectedSinceShown } }
+        waitUntil { seen.any { it.shell.library == id("10.0.0.5") && it.shell.connection == ShellConnection.Connected } }
         // Connected asks nothing of the network.
         assertEquals(0, askedIsLocal.get())
 
         http.streamUp = false
         http.cut.complete(Unit)
-        waitUntil { seen.any { it.pageFor(PlaceTab.Collections, false) == FramePage.Banner } }
-        // The banner is not a page that needs to know about the network.
-        assertEquals(0, askedIsLocal.get())
+        waitUntil { seen.any { it.pageFor(true) == FramePage.Banner } }
 
         // The other library does not answer and nothing was shown of it: its page.
         logic.switch(id("10.0.0.6"))
-        waitUntil { seen.any { it.shell.library == id("10.0.0.6") && it.pageFor(PlaceTab.Collections, false) is FramePage.CantReach } }
+        waitUntil { seen.any { it.shell.library == id("10.0.0.6") && it.pageFor(false) is FramePage.CantReach } }
         val state = seen.last { it.shell.library == id("10.0.0.6") }
-        assertFalse(state.connectedSinceShown)
-        assertEquals(FramePage.CantReach("10.0.0.6", 4673), state.pageFor(PlaceTab.Collections, false))
-        // The network was asked about only while it decided the page.
+        assertEquals(FramePage.CantReach("10.0.0.6", 4673), state.pageFor(false))
+        // The network was asked about while the connection failed.
         assertTrue(askedIsLocal.get() > 0)
         logic.retryNow()
     }
@@ -118,7 +116,7 @@ class LibraryFrameLogicTest {
         http.streamRefusal = 403 to "forbidden"
         pair("10.0.0.5")
         val seen = collect()
-        waitUntil { seen.any { it.pageFor(PlaceTab.All, false) == FramePage.CouldntOpen } }
+        waitUntil { seen.any { it.pageFor(false) == FramePage.CouldntOpen } }
         val count = seen.size
         logic.recheckLocalNetwork()
         waitUntil { seen.size > count }

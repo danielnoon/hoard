@@ -6,6 +6,7 @@ import dev.beaw.hoard.core.GridState
 import dev.beaw.hoard.core.GridStatus
 import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.core.Place
+import dev.beaw.hoard.core.ShellCollectionKind
 import dev.beaw.hoard.core.Tile
 import dev.beaw.hoard.testing.CannedHttp
 import dev.beaw.hoard.testing.MemorySecrets
@@ -80,6 +81,75 @@ class GridLogicTest {
         )
         assertEquals(GridPage.Grid, gridPage(state(failed, 5uL), Place.All, false, shownSomething = true))
         assertEquals(GridPage.EmptyInbox, gridPage(state(failed, 0uL), Place.Inbox, false, shownSomething = true))
+    }
+
+    private fun placeState(
+        place: Place,
+        status: GridStatus,
+        name: String? = null,
+        kind: ShellCollectionKind? = null,
+        children: ULong? = 0uL,
+        items: ULong? = 0uL,
+    ) = GridState(
+        place, name, emptyList(), kind, children, items, status, null, null, emptyList(),
+        false, false, false, false, 0uL, true, false, null,
+    )
+
+    private val nothing = GridStatus.Empty(EmptyKind.Place)
+
+    @Test
+    fun an_empty_collection_says_its_name_and_a_smart_one_says_what_it_matches() {
+        assertEquals(
+            GridPage.EmptyCollection("Hands"),
+            gridPage(placeState(Place.Collection(1), nothing, "Hands", ShellCollectionKind.REGULAR), Place.Collection(1), false, true),
+        )
+        assertEquals(
+            GridPage.EmptySmartCollection,
+            gridPage(placeState(Place.Collection(1), nothing, "Hands", ShellCollectionKind.SMART), Place.Collection(1), false, true),
+        )
+        // A kind this build does not know is read as a collection.
+        assertEquals(
+            GridPage.EmptyCollection("Hands"),
+            gridPage(placeState(Place.Collection(1), nothing, "Hands", ShellCollectionKind.OTHER), Place.Collection(1), false, true),
+        )
+    }
+
+    @Test
+    fun a_tag_nothing_carries_and_the_empty_tops_have_their_pages() {
+        assertEquals(GridPage.EmptyTag("sketch"), gridPage(placeState(Place.Tag(2), nothing, "sketch"), Place.Tag(2), false, true))
+        assertEquals(GridPage.NoCollections, gridPage(placeState(Place.Collections, nothing), Place.Collections, false, true))
+        assertEquals(GridPage.NoTags, gridPage(placeState(Place.Tags, nothing), Place.Tags, false, true))
+    }
+
+    @Test
+    fun a_name_not_yet_read_waits_for_it() {
+        assertEquals(GridPage.Blank, gridPage(placeState(Place.Tag(2), nothing, null), Place.Tag(2), false, true))
+        assertEquals(GridPage.Blank, gridPage(placeState(Place.Collection(2), nothing, null), Place.Collection(2), false, true))
+    }
+
+    @Test
+    fun a_place_failing_after_it_showed_nothing_still_says_so_and_before_it_says_why() {
+        val failedGone = GridStatus.Failed(GridFailure.Gone, false)
+        assertEquals(
+            GridPage.CouldntLoad(GridReason.Gone, false),
+            gridPage(placeState(Place.Collection(1), failedGone, null, null, null, null), Place.Collection(1), false, false),
+        )
+        assertEquals(
+            GridPage.CouldntLoad(GridReason.SavedQueryWrong, false),
+            gridPage(placeState(Place.Collection(1), GridStatus.Failed(GridFailure.SavedQueryWrong, false)), Place.Collection(1), false, false),
+        )
+        assertEquals(
+            GridPage.EmptyTag("sketch"),
+            gridPage(placeState(Place.Tag(2), failed, "sketch"), Place.Tag(2), false, true),
+        )
+    }
+
+    @Test
+    fun a_place_is_a_grid_only_once_both_counts_are_known() {
+        val loading = GridStatus.Loading
+        assertEquals(GridPage.Blank, gridPage(placeState(Place.Collections, loading, children = null, items = 0uL), Place.Collections, false, false))
+        assertEquals(GridPage.Ring, gridPage(placeState(Place.Collections, loading, children = null, items = 0uL), Place.Collections, true, false))
+        assertEquals(GridPage.Grid, gridPage(placeState(Place.Collections, loading, children = 4uL, items = 0uL), Place.Collections, false, false))
     }
 
     @Test

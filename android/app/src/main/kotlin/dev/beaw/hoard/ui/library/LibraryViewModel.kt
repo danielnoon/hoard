@@ -46,15 +46,13 @@ fun forgetOver(core: HoardCore) = ForgetLogic(core) { Log.w(TAG, it) }
 data class FrameState(
     val shell: ShellState,
     val libraries: LibrariesState,
-    val connectedSinceShown: Boolean,
     val localWithoutPermission: Boolean,
 ) {
     val entry get() = libraries.libraries.firstOrNull { it.id == shell.library }
     val address get() = entry?.address.orEmpty()
 
     /** The page the connection leads to, given whether the grid shown has shown anything. */
-    fun pageFor(tab: PlaceTab, gridShown: Boolean) =
-        framePage(shell.connection, somethingShown(tab, gridShown, connectedSinceShown), localWithoutPermission, address)
+    fun pageFor(gridShown: Boolean) = framePage(shell.connection, gridShown, localWithoutPermission, address)
 }
 
 /**
@@ -70,30 +68,23 @@ class LibraryFrameLogic(
     private val recheck = MutableStateFlow(0)
 
     /** The state as it is now, for the first frame. */
-    fun initial() = FrameState(shell.state(), core.state(), connectedSinceShown = false, localWithoutPermission = false)
+    fun initial() = FrameState(shell.state(), core.state(), localWithoutPermission = false)
 
     /** The current state, then each change. */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun states(): Flow<FrameState> {
-        var shown: String? = null
-        var connectedSince = false
         var logged: Pair<String?, ConnectionEnd.Refused>? = null
         return combine(shell.states(), core.libraries(), recheck) { s, l, _ -> s to l }
             .mapLatest { (s, l) ->
-                if (s.library != shown) {
-                    shown = s.library
-                    connectedSince = false
-                }
-                connectedSince = answeredSinceShown(connectedSince, s)
                 val reason = (s.connection as? ShellConnection.Ended)?.reason as? ConnectionEnd.Refused
                 if (reason != null && s.library != null && logged != s.library to reason) {
                     logged = s.library to reason
                     log("the library ended the connection: status ${reason.status}, ${reason.detail}")
                 }
                 val address = l.libraries.firstOrNull { it.id == s.library }?.address.orEmpty()
-                // Asked only where it decides the page, and on the IO dispatcher.
-                val local = s.connection is ShellConnection.Retrying && !connectedSince && gate.mustAsk(address)
-                FrameState(s, l, connectedSince, local)
+                // Asked only while the connection is failing, where it may decide the page, and on the IO dispatcher.
+                val local = s.connection is ShellConnection.Retrying && gate.mustAsk(address)
+                FrameState(s, l, local)
             }
     }
 

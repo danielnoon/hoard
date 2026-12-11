@@ -2,6 +2,7 @@
 // (docs/design/android-screens.md, "Tiles").
 package dev.beaw.hoard.ui.grid
 
+import dev.beaw.hoard.core.ChildKind
 import dev.beaw.hoard.core.GridItem
 import dev.beaw.hoard.core.HttpRequest
 import dev.beaw.hoard.core.ItemKind
@@ -119,4 +120,55 @@ class ThumbnailFailures {
     }
 
     fun failed(url: String, reloads: Int): Boolean = failedAt[url] == reloads
+}
+
+/** A folder tile is 160 dp at most, with 8 dp between and 16 dp margins, whatever the tile size. */
+const val FOLDER_MAX_DP = 160
+const val FOLDER_GAP_DP = 8
+const val FOLDER_MARGIN_DP = 16
+
+/** How many folder tiles a grid [widthDp] wide has across: as few as keep a tile at or under 160 dp. */
+fun folderColumns(widthDp: Float): Int =
+    ceil((widthDp - 2 * FOLDER_MARGIN_DP + FOLDER_GAP_DP) / (FOLDER_MAX_DP + FOLDER_GAP_DP)).toInt().coerceAtLeast(1)
+
+/** The icon of a folder tile. */
+enum class FolderIcon { Folder, SmartFolder, Tag }
+
+/** `folder` for a collection, `filter_alt` for a smart one, `sell` for a tag, `folder` for a kind this build does not know. */
+fun folderIcon(kind: ChildKind): FolderIcon = when (kind) {
+    ChildKind.REGULAR, ChildKind.OTHER -> FolderIcon.Folder
+    ChildKind.SMART -> FolderIcon.SmartFolder
+    ChildKind.TAG -> FolderIcon.Tag
+}
+
+// Folder tiles and items share one lazy grid: the folder tiles are [columns] to a row, each
+// row one item across the grid's whole width, and the items follow, one lazy item each.
+// The core counts positions of tiles, children first (`GridModel.tiles`); these map between
+// them and the lazy grid's indices. [children] is the core's children count.
+
+/** The lazy items the [children] folder tiles take: rows of [columns]. */
+fun folderRows(children: Int, columns: Int): Int = (children + columns - 1) / columns
+
+/** The lazy items a place of [children] folder tiles and [items] items has. */
+fun lazyCount(children: Int, items: Int, columns: Int): Int = folderRows(children, columns) + items
+
+/** The core's position of the first tile in the lazy item [index]. */
+fun lazyToPosition(index: Int, children: Int, columns: Int): Int {
+    val rows = folderRows(children, columns)
+    return if (index < rows) index * columns else children + (index - rows)
+}
+
+/** The lazy item that holds the tile at core position [position]. */
+fun positionToLazy(position: Int, children: Int, columns: Int): Int =
+    if (position < children) position / columns else folderRows(children, columns) + (position - children)
+
+/**
+ * The core positions in view when the lazy items [firstIndex] to [lastIndex] are: where they
+ * start and how many.
+ */
+fun positionsShown(firstIndex: Int, lastIndex: Int, children: Int, columns: Int): Pair<Int, Int> {
+    val rows = folderRows(children, columns)
+    val first = lazyToPosition(firstIndex, children, columns)
+    val last = if (lastIndex < rows) minOf((lastIndex + 1) * columns, children) - 1 else children + (lastIndex - rows)
+    return first to (last - first + 1).coerceAtLeast(0)
 }

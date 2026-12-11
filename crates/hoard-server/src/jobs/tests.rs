@@ -33,6 +33,8 @@ enum Step {
     Hang,
     /// Gives up with `Failure::stopped` once the runner is stopping.
     StopWhenAsked,
+    /// Finishes with success once the runner is stopping, as a job that is nearly done.
+    SucceedWhenAsked,
     /// Returns `Failure::stopped` at once.
     StoppedAnyway,
 }
@@ -149,6 +151,10 @@ async fn run_script(number: u64, label: String, context: Context) -> Result<(), 
             Ok(())
         }
         Step::Hang => std::future::pending().await,
+        Step::SucceedWhenAsked => {
+            context.stopping().await;
+            Ok(())
+        }
         Step::StopWhenAsked => {
             context.stopping().await;
             Err(Failure::stopped())
@@ -683,17 +689,17 @@ async fn a_job_that_finishes_within_the_stop_deadline_completes() {
     let database = open(&scratch);
     let jobs = start(&scratch, &database).await;
     let mut events = jobs.subscribe();
-    let mut script = Scripted::new([Step::Gate]);
+    let mut script = Scripted::new([Step::SucceedWhenAsked]);
     let id = enqueue(&database, script.job::<Plain>("nearly done")).await;
     script.next_run().await;
-    // The job counts itself running until it returns. The stop's own future reads that
-    // when the stop ends: it waited for the job, which a stop that gave up would not.
+    // The job returns only once the stop has begun, and counts itself running until it
+    // does. The stop's own future reads that when the stop ends: it waited for the job,
+    // which a stop that gave up would not.
     let script_running = script.script.clone();
     let stopping = tokio::spawn(async move {
         jobs.stop(Duration::from_secs(5)).await.unwrap();
         script_running.running.load(Ordering::SeqCst)
     });
-    script.open_gate();
     assert_eq!(
         stopping.await.unwrap(),
         0,

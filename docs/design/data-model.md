@@ -27,7 +27,8 @@ Item
 - The item's **kind** comes from the default version of its first page. A version's kind
   is one of image, animation, video, audio or other.
 - Items have a server-assigned, time-ordered ID: a version-7 UUID, whose first 48
-  bits are the millisecond the item was made and the rest random; one server process
+  bits are the millisecond the item was made (or a little later under a burst) and the rest
+  random; one server process
   makes them strictly increasing ([server.md](server.md#items)), but ids made by
   different processes in one millisecond have no order between them (owner's choice, 2026-12-09,
   [decision 0037](../decisions/0037-item-ids-are-uuidv7.md)). Identity never depends on

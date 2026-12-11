@@ -380,6 +380,12 @@ mod tests {
         }
     }
 
+    /// What `subscription.next()` gives when polled once outside tokio's coop budget.
+    async fn polled_once(subscription: &mut Subscription) -> std::task::Poll<Option<Next>> {
+        let mut next = Box::pin(tokio::task::unconstrained(subscription.next()));
+        std::future::poll_fn(|cx| std::task::Poll::Ready(next.as_mut().poll(cx))).await
+    }
+
     fn item_of(next: Option<Next>) -> (String, ItemId) {
         match next {
             Some(Next::Event(Published {
@@ -628,17 +634,15 @@ mod tests {
             reset_of(behind.next().await),
             format!("{instance}-{}", BUFFER + 1)
         );
-        // What it missed is covered by the reset: what is still queued for it is skipped,
-        // as it is when it reads. That is taken off here, since another notice would
-        // overflow the queue again, and a stream that is behind again gets another reset.
-        while let Ok(queued) = behind.receiver.try_recv() {
-            assert!(queued.sequence <= behind.skip_through);
-        }
+        // What it missed is covered by the reset: reading skips what is still queued for
+        // it. Polled once, outside tokio's coop budget, it is pending only once the queue
+        // is empty, so nothing it had missed comes out, and another notice does not
+        // overflow the queue again.
+        assert!(polled_once(&mut behind).await.is_pending());
         // It goes on with what comes after.
-        nothing_before_the_sentinel(&events, &mut behind).await;
         events.items_changed(change(2));
         let (id, item) = item_of(behind.next().await);
-        assert_eq!(id, format!("{instance}-{}", BUFFER + 3));
+        assert_eq!(id, format!("{instance}-{}", BUFFER + 2));
         assert_eq!(item, change(2).items[0]);
     }
 
@@ -742,7 +746,17 @@ mod tests {
     async fn stopping_ends_open_subscriptions_and_later_ones() {
         let events = Events::new();
         let mut waiting = events.subscribe(None);
-        let waiting = tokio::spawn(async move { waiting.next().await });
+        let (parked, is_parked) = tokio::sync::oneshot::channel();
+        let waiting = tokio::spawn(async move {
+            // Polled once, which finds nothing and parks it, then awaited.
+            let mut next = Box::pin(waiting.next());
+            let first =
+                std::future::poll_fn(|cx| std::task::Poll::Ready(next.as_mut().poll(cx))).await;
+            assert!(first.is_pending());
+            parked.send(()).unwrap();
+            next.await
+        });
+        is_parked.await.unwrap();
         let mut behind = events.subscribe(None);
         events.stop();
         let ended = tokio::time::timeout(Duration::from_secs(5), waiting)

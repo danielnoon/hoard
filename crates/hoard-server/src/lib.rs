@@ -179,7 +179,8 @@ impl Server {
     }
 
     /// How many connections the socket has accepted so far; for tests that must know the
-    /// server has taken a connection they made.
+    /// server has taken a connection they made. For tests.
+    #[doc(hidden)]
     pub fn accepted(&self) -> tokio::sync::watch::Receiver<u64> {
         self.listener.accepted()
     }

@@ -83,7 +83,8 @@ impl LocalListener {
     }
 
     /// How many connections the listener has accepted, as a test waits for one it made
-    /// to be taken by the server.
+    /// to be taken by the server. For tests.
+    #[doc(hidden)]
     pub fn accepted(&self) -> tokio::sync::watch::Receiver<u64> {
         self.accepted.subscribe()
     }

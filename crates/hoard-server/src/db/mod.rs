@@ -628,15 +628,20 @@ mod tests {
         let wal = scratch.path().join(format!("{FILE}-wal"));
         let database = open(&scratch);
         let (started, has_started) = tokio::sync::oneshot::channel();
-        let (finish, may_finish) = mpsc::channel::<()>();
         let returned = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let write = tokio::spawn({
             let (database, returned) = (database.clone(), returned.clone());
+            let closing = database.clone();
             async move {
                 database
                     .write(move |tx| {
                         started.send(()).unwrap();
-                        may_finish.recv().unwrap();
+                        // Until the close has begun: it shuts the readers' pool first.
+                        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+                        while !closing.readers.available.is_closed() {
+                            assert!(std::time::Instant::now() < deadline, "closing began");
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
                         let updated = tx.execute("UPDATE counter SET n = 2", []);
                         returned.store(true, std::sync::atomic::Ordering::SeqCst);
                         updated
@@ -654,7 +659,6 @@ mod tests {
                 returned.load(std::sync::atomic::Ordering::SeqCst)
             }
         });
-        finish.send(()).unwrap();
         write.await.unwrap().unwrap();
         assert!(close.await.unwrap(), "closing did not wait for the write");
         // A clone is still held, and every connection is closed all the same.

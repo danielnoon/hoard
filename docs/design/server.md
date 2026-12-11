@@ -177,7 +177,8 @@ store; it needs the library's lock and no database.
   `BlobStore::waiting()` is a `watch::Receiver<Waiting>` of how many pins and removals
   (`Waiting { pins, removals }`) have asked and not yet got the gate: each counts itself
   before it awaits the lock and stops counting when it has the gate or is dropped. A test
-  that must see one parked waits for the count instead of a time.
+  that must see one parked waits for the count instead of a time. The count rises just
+  before the waiter queues on the lock, so a counted waiter is about to be, or is, parked.
 - **Removing.** `BlobStore::remove(id, &Removal)` deletes the file and says whether it
   was there; it cannot be called without the exclusive guard. A reader that had the
   blob open reads it to the end. The store never removes anything by itself, and it
@@ -1673,8 +1674,10 @@ before it replies, so what the test rules out would have come first. `next()` sk
 sentinels that earlier calls left unread. Where the effect ruled out comes from a job, the
 test first waits for the job's ending event. A test that must see a commit's detached task ended
 takes the claims on its uploads (`state().uploads.claim`), which the task holds until it ends.
-Unit tests of the hub, the purge and the database wake do the same with a sentinel of their own, and
-the database's wake is read at once, since a write wakes before it returns.
+Unit tests of the hub and the purge do the same with a sentinel of their own; the database's
+wake tests read the wake at once, since a write wakes before it returns. A test that must know
+the server has accepted a connection it made on the socket waits on `Server::accepted()`, a
+`watch` of the count (for tests).
 
 A test of uploads (`tests/uploads.rs`) builds its requests with hyper's client, whose
 body can be sent in pieces and cut off; `backdate_upload(id, expires_at)` moves an

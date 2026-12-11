@@ -86,7 +86,7 @@ struct Serving {
     closed: oneshot::Receiver<()>,
     task: JoinHandle<()>,
     /// What the listener has open, read by tests through [`Sharing::connections`].
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     connections: Connections,
 }
 
@@ -300,6 +300,7 @@ fn serve(listener: TcpListener, router: Router, deadline: Duration) -> Serving {
     let (stop, stopping) = watch::channel(false);
     let (closed_tx, closed) = oneshot::channel();
     let connections = Connections::default();
+    #[cfg(test)]
     let tracked = connections.clone();
     let listener = NetworkListener {
         listener,
@@ -341,6 +342,7 @@ fn serve(listener: TcpListener, router: Router, deadline: Duration) -> Serving {
         stop,
         closed,
         task,
+        #[cfg(test)]
         connections: tracked,
     }
 }
@@ -382,22 +384,13 @@ impl axum::serve::Listener for NetworkListener {
 #[derive(Clone, Debug, Default)]
 struct Connections(Arc<Mutex<Tracked>>);
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Tracked {
     next: u64,
     open: HashMap<u64, std::net::TcpStream>,
     /// How many are open, for [`Sharing::connections`].
+    #[cfg(test)]
     count: watch::Sender<usize>,
-}
-
-impl Default for Tracked {
-    fn default() -> Self {
-        Tracked {
-            next: 0,
-            open: HashMap::new(),
-            count: watch::Sender::new(0),
-        }
-    }
 }
 
 impl Connections {
@@ -410,6 +403,7 @@ impl Connections {
         let id = tracked.next;
         tracked.next += 1;
         tracked.open.insert(id, handle);
+        #[cfg(test)]
         tracked.count.send_replace(tracked.open.len());
         Ok(Connection {
             stream,
@@ -425,6 +419,7 @@ impl Connections {
     fn end_all(&self) -> usize {
         let mut tracked = self.0.lock().expect("never poisoned");
         let open = std::mem::take(&mut tracked.open);
+        #[cfg(test)]
         tracked.count.send_replace(0);
         drop(tracked);
         for handle in open.values() {
@@ -444,6 +439,7 @@ impl Drop for Leaves {
     fn drop(&mut self) {
         let mut tracked = self.connections.0.lock().expect("never poisoned");
         tracked.open.remove(&self.id);
+        #[cfg(test)]
         tracked.count.send_replace(tracked.open.len());
     }
 }

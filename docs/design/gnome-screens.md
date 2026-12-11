@@ -850,11 +850,12 @@ the menu item; the owner of the bundled library is one ([auth.md](auth.md)).
   being used by another app", until the switch is tried again or the dialog is closed.
 - **Add a Device**, a group shown while sharing is on: "Scan this with Hoard on the
   device. It becomes one of your devices." Under it the code as a QR code on a white
-  rounded square about 260 sp across, quiet zone included, in a card that follows the
-  light or dark style, so a dark desktop shows no other white (4), then "Works once, for the next 10 minutes", counted down by
-  the minute (5), then "Copy Link" (toast "Link copied to clipboard") and "New Code",
-  which throws the code away for a fresh one. The card keeps the code's height whatever
-  it holds. While a code is being made it holds an `AdwSpinner`; if one cannot be made it holds "Couldn't make a code", the
+  rounded square about 250 sp across, quiet zone included, in a card that follows the
+  light or dark style, so a dark desktop shows no other white (4), then "Works once,
+  for the next 10 minutes", counted down by the minute (5), then "Copy Link" (toast
+  "Link copied to clipboard") and "New Code", which throws the code away for a fresh
+  one. The card keeps the code's height whatever it holds. While a code is being made
+  it holds an `AdwSpinner`; if one cannot be made it holds "Couldn't make a code", the
   reason, and "Try Again", and Copy Link is unavailable.
 - A code is made when the group first shows, and again by itself whenever one runs
   out or is used. **When a device uses it**, a toast in the dialog names the device,

@@ -83,6 +83,8 @@ struct Inner {
     extra: RefCell<Option<SharingFailure>>,
     on_change: Box<dyn Fn(&SharingState)>,
     on_flipped: Box<dyn Fn(&SharingState)>,
+    /// The width the dialog's height was last measured for.
+    fitted_width: Cell<i32>,
 }
 
 fn now_ms() -> i64 {
@@ -238,6 +240,13 @@ impl ShareDialog {
         let toolbar = adw::ToolbarView::new();
         toolbar.add_top_bar(&adw::HeaderBar::new());
         toolbar.set_content(Some(&scrolled));
+        // An empty bar that reports the width the dialog gets, so the height is
+        // measured for it.
+        let width_watch = gtk::DrawingArea::builder()
+            .content_height(0)
+            .hexpand(true)
+            .build();
+        toolbar.add_bottom_bar(&width_watch);
         let toasts = adw::ToastOverlay::new();
         toasts.set_child(Some(&toolbar));
         let dialog = adw::Dialog::builder()
@@ -271,6 +280,7 @@ impl ShareDialog {
             extra: RefCell::new(failure),
             on_change: Box::new(on_change),
             on_flipped: Box::new(on_flipped),
+            fitted_width: Cell::new(0),
         });
 
         let weak = Rc::downgrade(&inner);
@@ -340,6 +350,21 @@ impl ShareDialog {
                     if id != 0 {
                         inner.model.unwatch(id);
                     }
+                }
+            }
+        });
+        width_watch.connect_resize({
+            let weak = weak.clone();
+            move |_, width, _| {
+                let Some(inner) = weak.upgrade() else { return };
+                if inner.fitted_width.replace(width) != width {
+                    // Not while the dialog is being allocated.
+                    let weak = Rc::downgrade(&inner);
+                    glib::idle_add_local_once(move || {
+                        if let Some(inner) = weak.upgrade() {
+                            inner.fit();
+                        }
+                    });
                 }
             }
         });
@@ -424,9 +449,21 @@ impl Inner {
     /// then fits the dialog's height to it.
     fn draw(self: &Rc<Self>) {
         self.lay_out();
-        // The dialog measures its content once when shown and keeps that height; -1
-        // measures it again.
-        self.dialog.set_content_height(-1);
+        self.fit();
+    }
+
+    /// Makes the dialog as tall as its content at the width it has: the dialog keeps
+    /// one height, measured at its full width, which in a narrow window or a bottom
+    /// sheet is too short for the wrapped text.
+    fn fit(&self) {
+        let width = match self.toasts.width() {
+            0 => WIDTH,
+            width => width,
+        };
+        let (_, natural, _, _) = self.toasts.measure(gtk::Orientation::Vertical, width);
+        if self.dialog.content_height() != natural {
+            self.dialog.set_content_height(natural);
+        }
     }
 
     fn lay_out(self: &Rc<Self>) {

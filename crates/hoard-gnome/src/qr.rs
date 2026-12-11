@@ -101,7 +101,8 @@ fn draw(modules: &Modules, cairo: &gtk::cairo::Context, width: i32, height: i32)
         ((f64::from(width) - side) / 2.0).floor(),
         ((f64::from(height) - side) / 2.0).floor(),
     );
-    let radius = RADIUS.min(side / 2.0);
+    // Within the quiet zone, so no module sits on a rounded-off corner.
+    let radius = RADIUS.min(module * QUIET_ZONE as f64);
     let pi = std::f64::consts::PI;
     cairo.new_sub_path();
     cairo.arc(left + side - radius, top + radius, radius, -pi / 2.0, 0.0);
@@ -151,10 +152,13 @@ mod tests {
 
     #[test]
     fn the_square_has_whole_pixels_per_module_with_the_quiet_zone_inside() {
-        // 29 modules and a quiet zone of 4 on each side: 37 units across.
+        // A pairing link makes a code of 41 modules; with a quiet zone of 4 on each
+        // side it is 49 units across.
+        let (module, side) = square(41, 260);
+        assert_eq!((module, side), (5.0, 245.0));
         let (module, side) = square(29, 260);
         assert_eq!((module, side), (7.0, 259.0));
-        // Never larger than the space; a space of 37 or less per unit falls back.
+        // A pixel per unit is still whole; less than that falls back to a fraction.
         let (module, side) = square(29, 37);
         assert_eq!((module, side), (1.0, 37.0));
         let (module, side) = square(29, 20);

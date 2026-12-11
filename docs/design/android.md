@@ -168,7 +168,8 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `Scanner`, `External`). `HoardNavigation` holds them on `rememberNavBackStack`,
   starting at `FirstPairing` when the core's state lists no library and at `Library`
   otherwise, in a `NavDisplay` with the saveable-state and ViewModel-store entry
-  decorators. Back pops; with one screen left, Navigation 3 lets back through and it
+  decorators and, for its three transitions (pushed, popped, the back gesture),
+  `sharedAxisX` (`ui/Motion.kt`; [android-screens.md](android-screens.md#back)). Back pops; with one screen left, Navigation 3 lets back through and it
   leaves the app. `PairAnother` is the first pairing screen over the library, drawn with
   a top bar and a close button; Close and back pop it (`closePairAnother`, only when it
   is on top), and what pairing pushes goes over it and leaves back to it, as over

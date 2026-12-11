@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -118,9 +119,13 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
         }
     }
 
+    val axisPx = with(LocalDensity.current) { SHARED_AXIS_OFFSET.roundToPx() }
     Box(Modifier.fillMaxSize()) {
         NavDisplay(
             backStack = backStack,
+            transitionSpec = { sharedAxisX(forward = true, axisPx) },
+            popTransitionSpec = { sharedAxisX(forward = false, axisPx) },
+            predictivePopTransitionSpec = { _ -> sharedAxisX(forward = false, axisPx) },
             onBack = {
                 when (val last = backStack.lastOrNull()) {
                     is PairingProblem -> backStack.leavePairing(last.origin)

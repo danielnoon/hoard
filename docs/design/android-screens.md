@@ -91,6 +91,11 @@ device: a phone on its side is a window 600 dp or wider like any other.
 Back is Android's: the gesture, or the arrow at the start of a top bar. Predictive back
 is on, so a back gesture shows what it returns to before it is let go.
 
+Moving between pages is Material's shared axis on X (owner, 2026-12-11): both pages move
+30 dp sideways in 300 ms, the old one fading out in the first 90 ms and the new one in
+over the rest. A page opened comes in from the end; back, and the back gesture as it is
+dragged, run it the other way. It mirrors in right-to-left languages.
+
 | From | Back goes to |
 |---|---|
 | A sheet, a card, a menu, a dialog, search while typing | Closes it |

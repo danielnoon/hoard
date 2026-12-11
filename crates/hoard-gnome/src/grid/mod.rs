@@ -6,3 +6,6 @@ pub mod layout;
 
 /// The thumbnails' queue, cache and loader.
 pub mod thumbnails;
+
+/// The list model over the core's grid.
+pub mod model;

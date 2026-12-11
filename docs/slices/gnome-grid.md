@@ -239,7 +239,74 @@ Approved by the owner, 2026-12-10. Implementing.
   four kills of the server, and the empty library's page were seen. Weston needs
   `--renderer=pixman --idle-time=0` for `weston-screenshooter` to answer.
 
+- Orchestrator's check (2026-12-10): built at 1fb757f; `cargo test -p hoard-gnome` 110
+  passed, `cargo test -p hoard-dev` 17 passed, clippy on both clean, `cargo fmt --check`
+  clean, `cargo xtask strings` unchanged. Scope: every changed file is in the plan. Under
+  headless Weston over 300 `fill` pictures, a WebM, an OGG and a GIF: the grid, the
+  animation, sound (1:23) and video (1:05) badges, the kind icons. Screenshots of the
+  rest, the key presses and #18 still to come.
+- Review (Fable, 2026-12-10) run once. Its findings are below under Next step; all are
+  inside this slice's files and go back to the implementer. These fixes are not reviewed
+  again: they go under "Not verified".
+- Plan step 8 as built: `keep_last_shown` runs on the main thread, synchronously,
+  beside the settings file's write (a small file; a thread could be cut off by the
+  quit). Accepted by the orchestrator.
+- Choosing the sidebar's row already chosen rebuilds its grid (scroll and tiles lost).
+  The design says it "goes to that place's top level"; settled in `gnome-places`, which
+  builds the levels.
+
 ## Next step
 
-The orchestrator's checks: the screenshots and key presses of the acceptance checks,
-and issue #18 with the owner.
+The implementer fixes these review findings, test-first where the logic can be pure,
+and reports:
+
+1. **On screen first.** Thumbnail priority uses `is_mapped()`, but GTK maps every bound
+   list-item widget, so after a jump the rows below the viewport (bound last) are served
+   first. Prioritise by position inside the page's shown range instead of mapping
+   (`grid/tile.rs` ~196, 269-281; `grid/thumbnails.rs` `Queue::next`). Test the order
+   in the pure queue.
+2. **Failed thumbnails and generations.** `tiles_version` is the wrong clock for
+   retrying: it does not rise on `reload()` when nothing changed (so F5 after the library
+   came back leaves `image-missing`), and it rises on every page, eviction and refresh
+   (so failed and not-yet-made thumbnails are fetched again on every page while
+   scrolling, and their icon flickers). Start a loader generation on `GridPage::reload`
+   and when the library returns to Ready, refilling the bound tiles; on `tiles_version`
+   re-ask only for tiles whose item or thumbnail request changed. Correct gnome.md's
+   sentence that the version rises when `items_changed` has been read. Move the
+   generation and `missing` rules into pure, tested code.
+3. **A window built after the core** (the windowless start, then a launch) never gets
+   the shell's current state: `can_add` stays false ("Nothing Here Yet" for the owner)
+   and a pending collection restore never resolves. In `show_window`, after
+   `set_core`, give the window `core.shell().state()`. In the normal start, do not show
+   an empty page decided with `can_add` unknown: wait for the first shell state, or
+   treat unknown as able to add.
+4. **The kept position overwritten with 0.** `first_shown` is 0 while the count is 0,
+   and `try_scroll` drops the pending position when the status is no longer Loading with
+   count 0. Quit before the count arrives, or after a failed first read, keeps
+   `(All, 0)`. `first_shown` gives the pending position while it is unapplied, and a
+   failure does not clear it (Try Again then restores).
+5. **A restore that fires late.** When the content is shorter than the viewport,
+   `upper` never matches the rows' height and `scroll_to` stays pending, so items
+   arriving later jump the grid. Clear it when the whole grid fits (`grid/view.rs`
+   ~450-456). Make `shown_range` and the restore's arithmetic pure functions with tests.
+6. **The thumbnail size at bind only.** A resize or a scale change that takes
+   `side × scale` across 256 leaves bound tiles on the other size. Re-ask the bound
+   tiles when the chosen size changes (gnome-screens.md, Tiles).
+7. **Hardening, same round:**
+   - `grid/view.rs` ~319-322: a backlog of states with `may_have_changed` starts a
+     reload each; reload once until a state arrives with the flag clear.
+   - `window.rs` ~113-120: focus the grid after `Content::draw` makes it the visible
+     child, so focus lands in the grid on a cold start.
+   - `grid/model.rs` ~198-201: `set_tile` emits `changed` for an equal tile; compare
+     first.
+   - `grid/frames.rs` ~89-110: the last period of a scroll is printed only when the next
+     frame begins; print it when its second ends (a GLib timeout; tests keep the
+     injected clock).
+   - The restore puts the sidebar back on the kept place even after the person chose
+     another place while the library started: restore only if nothing was chosen.
+   - At first start `set_core` makes the grid while the library is still `Starting`, so
+     `library_view` asks for the "Starting it again…" banner for an instant: the banner
+     is for a library that was Ready and went away, not for the first start.
+
+Then the orchestrator pushes, reruns CI, takes the screenshots and key presses, and
+asks the owner for the #18 run.

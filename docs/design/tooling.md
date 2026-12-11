@@ -205,7 +205,8 @@ request, which is open as a draft from the track's first push.
 - The `slices` step is enforced when the checked-out branch is `main` or when
   `--for-main` is given. On a track's branch without the flag it reports itself skipped,
   because a slice file is meant to exist there. CI gives `--for-main` on `main` and on
-  a pull request that is ready for review, and leaves it out on a draft.
+  a pull request that is ready for review, and leaves it out on a draft
+  ([CI](#ci) says how it tells).
 
 ### Dependency checks
 
@@ -245,7 +246,7 @@ cancels the run still in progress for it; a run on `main` is never cancelled.
 
 | Job | Runs | Does |
 |---|---|---|
-| `changes` | Always | Feeds the changed paths to `.github/scripts/changed-areas.sh`, which decides which optional jobs are needed |
+| `changes` | Always | Feeds the changed paths to `.github/scripts/changed-areas.sh`, which decides which optional jobs are needed, and decides whether the run is given `--for-main` |
 | `check` | Always | `cargo xtask check --for-main --skip deny --skip android` (without `--for-main` on a draft pull request), with the build cached, in an `ubuntu:26.10` container pinned by digest with the GTK and libadwaita development packages ([Flatpak](#flatpak)) |
 | `deny` | Always | The `deny` step, through cargo-deny's own action against the same `deny.toml` |
 | `android` | When `changes` says so | `cargo xtask android`: builds the debug APK, checks it for 16 KB page size, and runs the HTTP contract suite on the JVM |
@@ -255,6 +256,13 @@ cancels the run still in progress for it; a run on `main` is never cancelled.
 
 `check`, `deny` and `android` together are exactly `cargo xtask check --for-main`, on
 anything but a draft.
+
+Whether a pull request is a draft is asked of GitHub when the run starts, not read from
+the event that started it. A push and "ready for review" made together each start a
+run, and the one left running can be the push's, whose event still says draft: read
+from the event, that run skipped the `slices` step on a ready pull request (2026-12-10,
+run 48680217759). When the answer is anything but "draft", the run is given
+`--for-main`.
 The `deny` step is split out because CI gets cargo-deny from its action, and the
 Android step because it needs its own toolchain and runs only when a change can affect
 the app. The action bundles its own

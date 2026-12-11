@@ -2,10 +2,11 @@
 
 Kotlin and Jetpack Compose over the UniFFI bindings to `hoard-core`. The Gradle project
 is `android/`: application ID `dev.beaw.Hoard`, Kotlin package `dev.beaw.hoard`, and the
-generated bindings in `dev.beaw.hoard.core`. So far the app is one Compose screen that
-shows the version `hoard-core` reports, which proves the build path end to end. Its text
-comes from `res/values/strings.xml`, generated from the strings catalog
-([strings.md](strings.md)) and never edited by hand.
+generated bindings in `dev.beaw.hoard.core`. The app makes the core, holds its screens
+on a Navigation 3 back stack and opens on the first pairing screen while no library is
+paired ([The app's structure](#the-apps-structure)). Its text comes from
+`res/values/strings.xml`, generated from the strings catalog ([strings.md](strings.md))
+and never edited by hand.
 
 The screens M2 builds are designed in [android-screens.md](android-screens.md). This
 file is the platform under them.
@@ -30,7 +31,8 @@ file is the platform under them.
 [tooling.md](tooling.md#android-toolchain). Two Gradle tasks, written in
 `android/app/build.gradle.kts`, build the core into the app. No third-party Gradle plugin
 sits between the build and the Rust toolchain; the only plugins applied are the Android
-application plugin and the Compose compiler plugin. Versions are in
+application plugin, the Compose compiler plugin and the Kotlin serialization plugin, for
+[the back stack's keys](#platform-pieces). Versions are in
 [dependencies.md](dependencies.md) (its Android and Tooling tables).
 
 1. **`cargoNdk<Variant>`** runs, in the repository root,
@@ -134,6 +136,88 @@ KVM. With `-gpu swiftshader_indirect` the emulator crashed about 17 seconds in. 
 The owner chose on 2026-12-07 not to try another image; the Android 16 one
 (`android-36.1`, `ps16k`) is the next candidate.
 
+## The app's structure
+
+- **`HoardApplication`** (the manifest's `android:name`) holds the app's one
+  `OkHttpClient`, which the image loader and the player will share, and its one
+  `HoardCore`, made when first asked for: `OkHttpHttpClient` over that client,
+  `KeystoreSecretStore` in the no-backup directory, and `files/core` as the core's
+  store directory. A core that cannot be made fails as an uncaught exception.
+- **Flows** (`dev.beaw.hoard.flows`): `HoardCore.libraries()`, `ShellModel.states()`
+  and `UploadQueue.states()` wrap the core's listeners, each a `callbackFlow` that
+  watches, `trySend`s, unwatches when closed and conflates
+  ([core.md](core.md#listeners)). `UploadQueue.states()` leaves out the end of a batch.
+  `SharingModel` is the desktop's and is not wrapped.
+- **The window**: one activity, `ui.MainActivity`, drawn edge to edge
+  (`enableEdgeToEdge`), in `HoardTheme`, the system's dynamic colours, light or dark as
+  the system is. The XML theme `Theme.Hoard` is the platform's Material theme, light
+  with a dark `values-night`, so Android's own splash screen, the launcher icon on the
+  theme's background, follows the system too. The launcher icon is a placeholder
+  (`inventory_2` on a plain colour) until issue #46.
+- **Destinations** (`ui/Destinations.kt`): each screen's key is a `@Serializable`
+  `NavKey`: the data objects `FirstPairing`, `Scanner`, `PairWithLink` and `Library`, and
+  `ConfirmPairing(link, look, origin)` and `PairingProblem(problem, link, origin,
+  deviceName)`. `look` is a `@Serializable` copy of the core's `CodeLook`
+  (`LookedCode`), so the confirmation needs no second look; `problem` is one row of
+  [the pages' table](android-screens.md#when-pairing-does-not-work) (`Problem`);
+  `deviceName` is set when the failure came while pairing, so Try again repeats the
+  pairing, not the look, and `look` is what the code said then, so a retried pairing
+  has its facts (a name the library refuses on a retry returns to the confirmation, its
+  key carrying `refusedName`); `origin` is where pairing was started (`PairingOrigin`: `Link`,
+  `Scanner`, `External`). `HoardNavigation` holds them on `rememberNavBackStack`,
+  starting at `FirstPairing` when the core's state lists no library and at `Library`
+  otherwise, in a `NavDisplay` with the saveable-state and ViewModel-store entry
+  decorators. Back pops; with one screen left, Navigation 3 lets back through and it
+  leaves the app. `Library` is a stand-in for now: the active library's name, centred.
+- **The pairing flow.** The first screen's Scan a code pushes `Scanner` (unless it is on top) and its link button pushes `PairWithLink`. A look at a code the scanner read is shown like one from Pair with a link, over the `Scanner` entry, with origin `Scanner`, so back from its page returns to the scanner. A page's "Scan another code" for a link from another app is `scanAnother(hasCamera)`: it leaves that link's entries as back does and pushes `Scanner`, or `PairWithLink` on a device with no camera. Pair with a link's
+  Continue looks at the code (`core.look`), in its ViewModel, and pushes `ConfirmPairing`
+  or `PairingProblem`; a code of kind `Other` is the "Update Hoard to pair" page. The
+  confirmation's Pair pairs, and on success replaces the whole back stack with `Library`;
+  `InvalidDeviceName` stays on the confirmation with the error under the field; any
+  other failure replaces the confirmation with `PairingProblem`. A page's back arrow and
+  Android's back leave pairing to where it was started: to the `PairWithLink` entry for
+  `Link`; for the others, off the entries of that origin only, to what was under them (a
+  link's page over a Link-origin confirmation returns to that confirmation). While a
+  pairing is in flight back and the arrow do nothing, so the code is not lost. Try again repeats the
+  look or the pairing in the page's ViewModel and goes on as the first attempt would
+  have, replacing the page. The back-stack rules are plain functions over a list of keys (`ui/pairing/PairingStack.kt`, tested by `PairingStackTest`). The logic (the error-to-page mapping, "already paired", an
+  address in words, the look and pair calls) is `ui/pairing/Pairing.kt`, with no Android
+  types, so `PairingTest` runs it on the host's JVM over the real core with canned HTTP.
+  `pairing_link_address(text)` from the core tells a pairing link from other text and
+  gives its address before any request. The detail of a failure that has no page of its
+  own ("Couldn't pair") is logged under the tag `Pairing` (issue #159).
+- **The scanner** (`ui/pairing/ScannerScreen.kt`, `Scanner.kt`). CameraX 1.7.0
+  (`ProcessCameraProvider.awaitInstance`, `bindToLifecycle` to the composition's
+  lifecycle owner in a `LaunchedEffect`, unbound when it leaves composition) gives a
+  `Preview` to `CameraXViewfinder` (tap to focus and pinch to zoom on, in `EMBEDDED`
+  mode: a texture view, because the opaque black behind the scanner would cover the
+  surface view of the default mode) and an `ImageAnalysis` with
+  `STRATEGY_KEEP_ONLY_LATEST`, on one background executor, whose analyzer is zxing-cpp's
+  `BarcodeReader` asked for `QR_CODE` only. `ScanState` (no Android types, `ScannerTest`)
+  decides what a read text means: a pairing link once, then nothing until `resume()`;
+  other text the not-Hoard's note for three seconds from its first showing. A pairing
+  link (one among the codes of a frame wins) vibrates (`HapticFeedbackType.Confirm`, no permission) and `ScannerViewModel` looks
+  at it with the local-network ask while the picture dims; back during the look cancels
+  it and scanning resumes. The camera permission is asked on entering, once per entry,
+  through `rememberLauncherForActivityResult`; the refused page and its Open settings
+  follow the local-network page's rule (`showOpenSettings`, with its own
+  `camera-rationale-seen` key in the same `SharedPreferences`), and `ON_RESUME` with the
+  camera held starts the scanner; when it is not held and no prompt of this composition is up, the page shows, so a restored scanner is never blank. The bars' icons are light while the scanner shows. The scanner is always in the dark scheme
+  (`HoardTheme(dark = true)`). The manifest declares `CAMERA` and `camera.any` as not
+  required. `QrDecodeTest` (device) decodes a QR image, `androidTest/assets/pairing-link.png`,
+  with zxing-cpp.
+- **A link from another app.** `MainActivity` is `singleTask` and filters VIEW for
+  `hoard://pair` (DEFAULT, BROWSABLE), so a link reaches the one running instance through
+  `onNewIntent`, and a cold start through `onCreate` (only when the activity is not
+  restored, since a restored one was handed its link already). The activity gives the
+  link to `LinkViewModel`, scoped to the activity, which looks at the code; while it
+  does, `HoardNavigation` draws a scrim with a ring and "Checking the code…" over the
+  current screen, and then pushes `ConfirmPairing` or `PairingProblem` with origin
+  `External`. A text that is not a pairing link is the not-Hoard's page. The newest link wins: it cancels a check in flight and replaces the entries an earlier link pushed (never two equal keys), and back during the check cancels it and leaves the screen as it was. A relaunch from Recents (`FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`) ignores the link it carries.
+- **Widths**: `windowWidthDp()` reads the window's width from `LocalWindowInfo`, and
+  `PairingColumn` gives a pairing screen the whole width under 600 dp and a 480 dp
+  column in the middle from 600 dp ([android-screens.md](android-screens.md#what-changes-with-width)).
+
 ## Scope
 
 1. **Basic** (alongside the basic GNOME app): pair with a server, browse, search, view.
@@ -159,7 +243,36 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   ends with the sharing activity.
 - **Uploads:** run under WorkManager as a foreground data-sync task so they survive the
   app leaving the screen. The worker drives the core's upload queue.
-- **Token storage:** the platform keystore.
+- **Token storage:** `KeystoreSecretStore` (`dev.beaw.hoard.secrets`) implements the
+  core's `SecretStore`: one AES-256-GCM key generated in the Android Keystore
+  (`KeystoreCipher`, alias `hoard-device-tokens`, made on first use, no user
+  authentication), which never leaves it, encrypts each token, and the encrypted tokens
+  are kept in one file, `device-tokens` in the app's no-backup directory (owner's
+  choice, 2026-12-10, over Tink; EncryptedSharedPreferences is deprecated). A sealed
+  token is the IV's length in one byte, the IV, then the ciphertext with its 128-bit
+  tag. The file has one line per entry, the key and the sealed token each in Base64,
+  read once when the store is made and held in memory; each change writes the whole
+  file to `device-tokens.tmp` and renames it over the old one. A file that does not
+  parse is moved aside to `device-tokens.damaged` and the store starts empty. A token
+  that cannot be decrypted, as after the key is lost, reads as none and is logged once;
+  its library stays listed, so the app opens on it, not on the first pairing screen,
+  and the shell, finding no token, reports the device revoked (`Ended { DeviceRevoked }`,
+  [core.md](core.md#bindings)). A key that is there but cannot encrypt (unrecoverable,
+  permanently invalidated) is deleted and made again before the token is sealed: what
+  it sealed could not be read anyway. A failure to decrypt leaves the key as it is. A
+  write that fails is `SecretStoreException.Failed`. The cipher is an interface,
+  `TokenCipher`, so the host's tests use a software one.
+- **Navigation:** Navigation 3, with the back stack saved by `rememberNavBackStack`:
+  each screen's key is a `@Serializable` `NavKey`, which brings the Kotlin
+  serialization compiler plugin, the build's third (owner's choice, 2026-12-10, over a
+  hand-written saver).
+- **Screen state:** a screen with state of its own (text typed, a request in flight)
+  keeps it in an AndroidX `ViewModel` scoped to its Navigation 3 entry
+  (`lifecycle-viewmodel-navigation3`; `NavDisplay` takes `rememberViewModelStoreNavEntryDecorator()`
+  after the saveable-state decorator), so it survives rotation and resizing and is
+  cleared when the entry leaves the back stack. The logic is in a plain class the
+  `ViewModel` wraps, so host tests need no Android main thread (owner's choice,
+  2026-12-10, over holders kept by the application).
 
 ### The HTTP trait in Kotlin
 
@@ -240,9 +353,9 @@ A third build type, `httpTesting`, is `debug` with the core built with
 `--features http-testing` and its bindings generated from that build, so they include
 `httpContractCases()` and `runHttpContractCase()`. `debug` and `release` are built
 without the feature. The build type installs as `dev.beaw.Hoard.httptesting`, beside
-the debug app, and its own manifest (`src/httpTesting/`) grants `INTERNET` and plain
-HTTP to `127.0.0.1` and `localhost` for the suite's scripted server, which runs in the
-app's process.
+the debug app. It has no manifest of its own: the suite's scripted server runs in the
+app's process on `127.0.0.1`, reached with the `INTERNET` permission OkHttp's manifest
+brings and the plain HTTP the app's own [network security config](#network) permits.
 
 One JUnit 4 test class, `HttpContractTest` in `src/contractTest/kotlin`, runs each case
 as its own test against one shared `OkHttpHttpClient`, and fails if the core reports no
@@ -259,10 +372,14 @@ cases. Both test source sets of the build type read it:
 
 Tests of the view-models from Kotlin live in `src/test/kotlin`, run by the same
 `testHttpTestingUnitTest` against the same host build of the core: `LibrariesTest` has
-Kotlin implement `HttpClient` with canned answers and `SecretStore` in memory, pairs
-through `HoardCore`, and checks that a listener that throws is called once and dropped
-while another goes on receiving; it waits, with a timeout, for the core's thread to
-tell the listener.
+Kotlin implement `HttpClient` with canned answers and `SecretStore` in memory (both in
+`dev.beaw.hoard.testing`), pairs through `HoardCore`, and checks that a listener that
+throws is called once and dropped while another goes on receiving; it waits, with a
+timeout, for the core's thread to tell the listener. `FlowsTest` checks that each
+listener's Flow gives the current state first, and that the libraries' Flow gives the
+new state after a pairing. `KeystoreSecretStoreTest` checks the token store's file
+with a software AES-GCM cipher in place of the Keystore's; `KeystoreCipherTest`, in
+`src/androidTest`, checks the real Keystore on a device.
 
 - **On a device**, as `./gradlew connectedHttpTestingAndroidTest` (`testBuildType` is
   `httpTesting`), run by hand: CI has no device. Result in [the table
@@ -270,13 +387,14 @@ tell the listener.
 
 ## Network
 
-The app makes no request yet. It holds `INTERNET` from OkHttp's Android artifact, whose
-manifest declares it, and declares neither the configuration below nor
-`ACCESS_LOCAL_NETWORK`; `android-foundation` adds the configuration, and
-`android-local-network` the permission.
+The app holds `INTERNET` from OkHttp's Android artifact, whose manifest declares it, and
+declares `ACCESS_LOCAL_NETWORK` itself.
 
 The server may be reached over plain HTTP at whatever address its pairing code carries,
-so the app permits cleartext traffic for every host, through a network security config:
+so the app permits cleartext traffic for every host, through a network security config,
+`res/xml/network_security_config.xml`, named by the application's
+`android:networkSecurityConfig`. It covers the `httpTesting` build's scripted server on
+`127.0.0.1` too, so that build type has no configuration of its own:
 
 ```xml
 <network-security-config>
@@ -292,8 +410,39 @@ not test the attribute.
 the local network until the user grants `ACCESS_LOCAL_NETWORK`. The app declares the
 permission and shows the system prompt only when the server it pairs with is at a
 local address: a private or link-local address, or a name that resolves to one
-([decision 0013](../decisions/0013-local-network-permission-when-needed.md)). The exact
-rule is written by `android-local-network`.
+([decision 0013](../decisions/0013-local-network-permission-when-needed.md)).
+
+**The rule for a local address** (owner's choice, 2026-12-10, `android-local-network`):
+an IPv4 address in 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 or 169.254.0.0/16, or an
+IPv6 address in fc00::/7 or fe80::/10; a name is local when any address it resolves to
+is. Loopback, 100.64.0.0/10 and public addresses are not: a Tailscale `100.x` address
+needed no permission on the owner's phone, and Android's pages read on 2026-12-09 list
+no ranges, where the ones read on 2026-12-07 listed 100.64.0.0/10. A name that does not
+resolve is not asked about; its request fails as no answer.
+
+**How the app asks.** `net/LocalNetwork.kt` holds the rule (`isLocalAddress` by bytes;
+`isLocal(baseUrl)`, which tests a literal address directly and resolves a name on the IO
+dispatcher, a failure to resolve being not local) and `holdsLocalNetwork` (held below
+API 37, where it is not enforced). `Pairing.look` and `Pairing.pair` take an `ask`
+function and a `LocalNetworkGate` (the two checks, passed in): when the code's address is
+local and the permission is not held, `ask` runs before any request, and a refusal is
+`Problem.LocalNetwork`; a `NoAnswer` at a local address without the permission becomes
+`Problem.LocalNetwork` too (`mustAskFirst` and `problemAfterFailure` are the plain
+decisions, tested on the host). `ask` is `LocalNetworkAsker.ask`, held by the
+application so a prompt in flight survives the activity being recreated; the activity's
+`RequestPermission` launcher attaches to it and answers it. The page's Allow repeats the
+request through the same path. Its button is Open settings only when the latest request
+was refused, `shouldShowRequestPermissionRationale` is false after it, and it was true
+at some earlier time on this install (one boolean in `SharedPreferences`):
+`shouldShowRequestPermissionRationale` is also false before any refusal and after a
+prompt dismissed with back, when Android still prompts. That is `showOpenSettings`, a
+plain function tested on the host. `ON_RESUME` with the permission held repeats the
+request.
+
+Observed on the emulator (API 37, 2026-12-10): Android 17's prompt for
+`ACCESS_LOCAL_NETWORK` reads "Allow Hoard to find, connect to, and determine the
+relative position of nearby devices?", with Allow and Don’t allow (the Nearby devices
+wording). After two refusals the next request is answered at once with no prompt.
 
 - A server reached at its Tailscale address needs no permission.
 - A blocked connection is not refused. It fails when the client's own connect timeout
@@ -335,11 +484,35 @@ likely trigger; not looked into.
 included (`cancelling_send_while_body_arrives_closes`, `release_ends_a_waiting_read`).
 No margin had to change. Gradle uninstalled the test packages afterwards.
 
+2026-12-10, `android-local-network`, the same phone, Tailscale connected: the debug APK
+of this build, installed with `adb` over wireless debugging; each pairing link opened
+with `adb shell am start` or typed into Pair with a link, the app's data cleared with
+`pm clear` between runs (which also resets the permission), the permission read with
+`dumpsys package`, the screen read from screenshots and the view hierarchy. The server
+was plain HTTP on the owner's desktop.
+
+| Case | Observed |
+|---|---|
+| The LAN address (`192.168.0.x`), on Wi-Fi | Android's prompt appeared over the link, with no page of Hoard's before it, in the Nearby devices wording seen on the emulator. Allow went on to the confirmation and Pair to the library. Don't allow gave the page with the address in words and Allow; its Allow prompted again, and allowing went on to the confirmation with the same code |
+| The Tailscale address (`100.x`), on Wi-Fi | No prompt; looked up and paired with the permission not granted |
+| The MagicDNS name, on Wi-Fi | No prompt; looked up and paired with the permission not granted. The phone resolves the name to the `100.x` address only: `ping6` found no IPv6 address, so Tailscale's `fd7a:115c:a1e0::/48`, inside fc00::/7, is not reached through the name |
+| The MagicDNS name, on mobile data with Wi-Fi off | No prompt; Continue and Pair both went through, ending on the library, with the permission not granted (the owner drove the phone, wireless debugging being down) |
+| A tailnet subnet router | Not tried: no device of the owner's tailnet advertises a route (`tailscale status --json`, 2026-12-10) |
+
+2026-12-11, `android-scanner`, the same phone: this build's debug APK, installed with
+`adb`, the app's data cleared first, QR codes shown on the desktop's screen and scanned
+by the owner. Android's camera prompt came on Scan a code; refused twice, the page read
+Open settings, which opened Hoard's page in settings, and returning with the camera
+allowed started the scanner. A code that is not Hoard's showed its note for about three
+seconds while scanning went on. The torch button showed and turned the torch on and off,
+its icon following. A Hoard invite at the LAN address vibrated, dimmed under "Checking
+the code…", brought Android's local-network prompt over the scanner, and Allow went on
+to the confirmation. Back returned to the scanner and Close to the first screen. The
+status bar's icons were light over the scanner.
+
 Not observed:
 
 - the app on a 16 KB system;
-- a MagicDNS name in place of the `100.x` address;
-- mobile data with Wi-Fi off;
 - a tailnet subnet router in front of a LAN address;
 - Android 16 or earlier;
 - a minified release build;
@@ -354,5 +527,3 @@ Not observed:
   rules they need.
 - **A run on a 16 KB system**, on an emulator image that boots or a device set to 16 KB.
 - **Which ABIs ship** besides `arm64-v8a`, and **release signing**.
-- **MagicDNS names.** A tailnet name resolves to a `100.x` address, which worked; the
-  name itself was not tried.

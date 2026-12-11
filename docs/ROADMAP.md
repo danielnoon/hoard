@@ -188,7 +188,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
 Built to [android-screens.md](design/android-screens.md), on the platform in
 [android.md](design/android.md). The first slice replaces the skeleton's one screen.
 
-- [ ] `android-foundation` (large): the app makes the core with its OkHttp client, a
+- [x] `android-foundation` (large): the app makes the core with its OkHttp client, a
   store for device tokens backed by the Keystore and its own directory, and wraps the
   core's listeners as Flows; with it come the theme, Navigation 3, the network
   configuration ([android.md](design/android.md#network)) and the splash screen. While
@@ -197,17 +197,17 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   app's icon is a placeholder (issue #46). It settles how one text takes Android's
   capitals and GNOME's in the strings catalog ([strings.md](design/strings.md#open)).
   Takes issue #73.
-- [ ] `android-pair-with-link` (medium; after `android-foundation`):
+- [x] `android-pair-with-link` (medium; after `android-foundation`):
   [Pair with a link](design/android-screens.md#pair-with-a-link), the confirmation,
   the pages for when pairing does not work, and `hoard://pair` links from other apps
   ([decision 0036](decisions/0036-pairing-links-use-the-apps-own-scheme.md)).
-- [ ] `android-local-network` (medium; after `android-pair-with-link`): the rule for
+- [x] `android-local-network` (medium; after `android-pair-with-link`): the rule for
   which addresses are local; the permission asked before the first request to one, its
   refused page, and the check when a local address times out
   ([the local network](design/android-screens.md#the-local-network),
   [decision 0013](decisions/0013-local-network-permission-when-needed.md)). Takes
   issue #14.
-- [ ] `android-scanner` (medium; after `android-pair-with-link`):
+- [x] `android-scanner` (medium; after `android-pair-with-link`):
   [scanning](design/android-screens.md#scanning) a pairing code with the camera: the
   viewfinder, the torch, a code that is not Hoard's, and the camera refused.
 - [ ] `android-library-frame` (medium; after `android-local-network`,

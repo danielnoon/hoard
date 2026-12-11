@@ -271,9 +271,16 @@ a title, a body and buttons. Nothing was paired in any of them.
 - The first button is filled; a second is a text button. A page with one button that
   is not a way forward has it as a text button.
 - "Scan another code" opens the scanner. Reached from Pair with a link it reads "Try
-  another link" and returns to that screen with the field as it was.
+  another link" and returns to that screen with the field as it was. On a page of a
+  link from another app it opens the scanner over what the link was opened on; on a
+  device with no camera it reads "Try another link" there and opens Pair with a link
+  (owner, 2026-12-10).
 - No answer does not use the code up, so Try again can succeed. Its body names the
   address because that is the one thing the person can check.
+- "The reason in a sentence" is, until the core gives typed reasons for a pairing
+  that fails (issue #159), one sentence for every such failure: "The library answered
+  in a way Hoard didn’t understand", with the core's detail written to the log (owner,
+  2026-12-10).
 - A scanned code or a pasted text that is not a pairing link never reaches these
   pages: the scanner and the field say so in place. An address where something other
   than Hoard answers is "Couldn’t pair", with its [reason](#reasons-in-words).
@@ -891,7 +898,7 @@ Beyond [interaction.md](interaction.md#what-each-screen-needs-from-the-core):
 | `vm-search` | The recent searches it already keeps are the last ten submitted in each library, each with its scope, the same text listed once, with a command that forgets them |
 | `vm-item` | For a file the viewer cannot show, its kind's name ([the desktop asks the same](gnome-screens.md#what-this-adds-to-what-the-core-and-the-server-are-asked-for)) |
 | `vm-libraries` | Nothing new for pairing: looking at a code gives its address, which the app compares with the paired libraries to say "already paired". What Settings needs beyond it is `vm-shell`'s row, since this slice is built |
-| The strings catalog | A form for Android where its capitals differ from the desktop's ([strings.md](strings.md#open)) |
+| The strings catalog | A text in sentence case, GNOME's capitals derived from it, with an override where the rule is wrong ([strings.md](strings.md#capitals); settled in `android-foundation`) |
 | The Android app | Tile size, whether the details are open and Repeat belong to the app and are kept in Android's own preferences, which need no library. A slice that wants one for it asks, as for any dependency |
 | `android-release-build` | Google Play asks for a declaration for `ACCESS_LOCAL_NETWORK` from apps that target Android 17 |
 
@@ -934,9 +941,11 @@ sees. A slice that finds the design cannot be built as written stops and says so
 - **A video's sound in the background.** The player keeps playing with no surface; that
   the picture comes back at once on return is to be seen on a phone. What the media
   controls show on a phone that refuses Hoard notifications is not confirmed.
-- **The local-network prompt's wording** is Android's and was not read; the mockup's is
-  from memory. Whether a request made after the permission is granted needs a new
-  connection is to be seen.
+- **The local-network prompt's wording** is settled: Android 17 (API 37, emulator,
+  2026-12-10) shows its Nearby devices wording, "Allow Hoard to find, connect to, and
+  determine the relative position of nearby devices?", with Allow and Don’t allow; the
+  mockup's is from memory. Whether a request made after the permission is granted needs
+  a new connection is to be seen.
 - **When Android stops showing a prompt.** The rule of two refusals is the general
   one; Android's guide for the local network describes extra chances to ask and does
   not state the rule for it. The app tells from what Android reports after a refusal
@@ -1055,9 +1064,8 @@ source or the page says. What was observed on a phone is in
 
 **Not confirmed**
 
-- The exact wording of Android's local-network prompt; from which date Play requires
-  its declaration; whether two refusals end the prompt for this permission as they do
-  for others.
+- From which date Play requires its declaration. Two refusals ended the prompt for
+  this permission on the emulator (API 37), as for others.
 - That no phone maker's app answers a scanning intent.
 - What a media session shows without the notification permission.
 - A pager with 100,000 pages; Telephoto's behaviour at a zoomed edge inside a pager.

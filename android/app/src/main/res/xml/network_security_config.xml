@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A library may be reached over plain HTTP at whatever address its pairing code
+     carries, so cleartext is permitted to every host (docs/design/android.md, "Network").
+     This also covers the httpTesting build's scripted server on 127.0.0.1. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

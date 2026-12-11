@@ -1,25 +1,53 @@
-# Every user-facing string in Hoard. Edit the texts here, then run
+# Every user-facing string in Hoard, in sentence case; `label = true` raises a heading,
+# button, menu item or tooltip to title case for GNOME. Edit the texts here, then run
 # `cargo xtask strings` to regenerate each platform's files, and commit both.
 # The rules are in docs/design/strings.md; `cargo xtask check` enforces them.
 
 [app_name]
-note = "The app's name: the Android launcher label and the start screen's title"
+note = "The app's name: the Android launcher label, the Android first pairing screen's title, and GNOME's window title, sidebar title and About dialog"
 text = "Hoard"
 
 [core_version]
-note = "Android start screen, under the title: the version the Rust core reports"
+note = "Not shown yet. The version the Rust core reports, after the core's name"
 args = { version = "text" }
 text = "hoard-core {version}"
+
+# The first pairing screen (Android; docs/design/android-screens.md, The first screen).
+
+[first_pairing_body]
+note = "Android first pairing screen, under the app's name, on a device with a camera"
+text = "Pair this device with a library to browse it. Scan the code shown by a device that is already paired, or by an invite."
+
+[first_pairing_body_no_camera]
+note = "Android first pairing screen, under the app's name, on a device with no camera"
+text = "Pair this device with a library to browse it. Paste the link that came with an invite, or Copy link on a paired device."
+
+[scan_a_code]
+note = "Android first pairing screen, the filled button that opens the scanner"
+text = "Scan a code"
+label = true
+
+[paste_a_link_instead]
+note = "Android first pairing screen, the text button under Scan a code that opens Pair with a link"
+text = "Paste a link instead"
+label = true
+
+[pair_with_a_link]
+note = "Android first pairing screen on a device with no camera, the filled button that opens Pair with a link; also Pair with a link's top bar title"
+text = "Pair with a link"
+label = true
 
 # Starting the bundled library (GNOME; docs/design/gnome-screens.md, Starting).
 
 [library_starting]
 note = "GNOME window, a status page's title while the bundled library takes more than a second to start"
-text = "Starting the Library…"
+text = "Starting the library…"
+label = true
 
 [library_could_not_start]
 note = "GNOME window, a status page's title when the bundled library could not start; its description is one of the reasons below"
-text = "The Library Could Not Start"
+text = "The library could not start"
+label = true
 
 [library_in_use]
 note = "Why the bundled library could not start: another server holds it. One sentence, no full stop"
@@ -39,23 +67,27 @@ text = "Hoard's server could not start"
 
 [library_stopped]
 note = "GNOME window, a status page's title when the bundled library's server exited four times in a row"
-text = "The Library Stopped"
+text = "The library stopped"
+label = true
 
 [library_stopped_description]
 note = "GNOME window, under \"The Library Stopped\""
 text = "Hoard's server closed unexpectedly"
 
 [try_again]
-note = "GNOME window, the suggested button under \"The Library Could Not Start\""
-text = "Try Again"
+note = "GNOME window, the suggested button under \"The Library Could Not Start\"; Android's button on the pages for a pairing that did not work and could succeed later"
+text = "Try again"
+label = true
 
 [start_again]
 note = "GNOME window, the suggested button under \"The Library Stopped\""
-text = "Start Again"
+text = "Start again"
+label = true
 
 [copy_details]
 note = "GNOME window, the button beside Try Again and Start Again that copies the versions and the server's last lines"
-text = "Copy Details"
+text = "Copy details"
+label = true
 
 [details_copied]
 note = "GNOME toast after Copy Details"
@@ -76,58 +108,72 @@ text = "hoard-server {version}"
 [place_all]
 note = "GNOME sidebar, the first row, and the content header's title while it is chosen: every item in the library"
 text = "All"
+label = true
 
 [place_inbox]
 note = "GNOME sidebar, the second row, and the content header's title while it is chosen: items waiting to be put away"
 text = "Inbox"
+label = true
 
 [place_tags]
 note = "GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags"
 text = "Tags"
+label = true
 
 [collections_heading]
 note = "GNOME sidebar, the heading above the top-level collections"
 text = "Collections"
+label = true
 
 [main_menu]
 note = "GNOME sidebar header, tooltip of the main menu button"
-text = "Main Menu"
+text = "Main menu"
+label = true
 
 [show_sidebar]
 note = "GNOME content header, tooltip of the button that slides the sidebar over the content in a narrow window"
-text = "Show Sidebar"
+text = "Show sidebar"
+label = true
 
 [keyboard_shortcuts]
 note = "GNOME main menu item that opens the Keyboard Shortcuts dialog, and that dialog's title"
-text = "Keyboard Shortcuts"
+text = "Keyboard shortcuts"
+label = true
 
 [about_hoard]
 note = "GNOME main menu item that opens the About dialog"
 text = "About Hoard"
+label = true
 
 [shortcuts_general]
 note = "GNOME Keyboard Shortcuts dialog, the title of the section of keys that work everywhere in the window"
 text = "General"
+label = true
 
 [shortcut_main_menu]
 note = "GNOME Keyboard Shortcuts dialog, what F10 does"
-text = "Main Menu"
+text = "Main menu"
+label = true
 
 [shortcut_sidebar]
 note = "GNOME Keyboard Shortcuts dialog, what F9 does in a narrow window"
-text = "Show or Hide the Sidebar"
+text = "Show or hide the sidebar"
+label = true
 
 [shortcut_shortcuts]
 note = "GNOME Keyboard Shortcuts dialog, what Ctrl+? does"
-text = "Keyboard Shortcuts"
+text = "Keyboard shortcuts"
+label = true
 
 [shortcut_close_window]
 note = "GNOME Keyboard Shortcuts dialog, what Ctrl+W does"
-text = "Close the Window"
+text = "Close the window"
+label = true
 
 [shortcut_quit]
 note = "GNOME Keyboard Shortcuts dialog, what Ctrl+Q does"
 text = "Quit"
+label = true
 
 [about_developers]
 note = "GNOME About dialog, the developer name under the app's name"
@@ -162,6 +208,219 @@ note = "Not shown yet. Warning when the server's disk is nearly full"
 args = { percent = "number" }
 text = "The server's disk is {percent}% full"
 
+# Pair with a link, the confirmation and the pages for a pairing that does not work
+# (Android; docs/design/android-screens.md, Pairing).
+
+[back]
+note = "Android, the content description and tooltip of a top bar's back arrow"
+text = "Back"
+label = true
+
+[pairing_link_label]
+note = "Android Pair with a link, the field's label"
+text = "Pairing link"
+
+[pairing_link_hint]
+note = "Android Pair with a link, the field's supporting text"
+text = "The link that came with the invite, or Copy link on a paired device"
+
+[pairing_link_error]
+note = "Android Pair with a link, the field's error, in place of the supporting text"
+text = "This isn’t a Hoard pairing link"
+
+[paste]
+note = "Android Pair with a link, the content description and tooltip of the field's trailing button"
+text = "Paste"
+label = true
+
+[continue_pairing]
+note = "Android Pair with a link, the filled button under the field"
+text = "Continue"
+label = true
+
+[checking_the_code]
+note = "Android, beside a progress ring over the screen while a pairing link opened from another app is checked"
+text = "Checking the code…"
+
+[confirm_pairing_title]
+note = "Android confirmation, the top bar's title"
+text = "Pair with this library?"
+label = true
+
+[library_address]
+note = "Android confirmation, under the library's name: its address as the person reads it"
+args = { host = "text", port = "number" }
+text = "{host}, port {port}"
+
+[user_of_device_code]
+note = "Android confirmation, under the user's name, for a code from a paired device"
+args = { user = "text" }
+text = "This device becomes one of {user}’s devices"
+
+[user_of_invite_viewer]
+note = "Android confirmation, under the user's name, for an invite that makes a viewer"
+text = "You’ll join as a new user, a viewer"
+
+[user_of_invite_editor]
+note = "Android confirmation, under the user's name, for an invite that makes an editor"
+text = "You’ll join as a new user, an editor"
+
+[user_of_invite_admin]
+note = "Android confirmation, under the user's name, for an invite that makes an admin"
+text = "You’ll join as a new user, an admin"
+
+[user_of_invite_other]
+note = "Android confirmation, under the user's name, for an invite whose role this app does not know"
+text = "You’ll join as a new user"
+
+[already_paired]
+note = "Android confirmation, beside an info icon, when this device is already paired with a library at that address"
+args = { library = "text", user = "text" }
+text = "This device is already paired with {library} as {user}. Pairing again replaces that."
+
+[device_name_label]
+note = "Android confirmation, the device name field's label"
+text = "Name of this device"
+
+[device_name_hint]
+note = "Android confirmation, the device name field's supporting text"
+text = "How this device is listed among the library’s devices"
+
+[device_name_refused]
+note = "Android confirmation, the device name field's error when the library refuses the name"
+args = { library = "text" }
+text = "{library} can’t use that name. Try another."
+
+[pair]
+note = "Android confirmation, the full-width button at the bottom"
+text = "Pair"
+label = true
+
+[scan_another_code]
+note = "Android, a button on the pages for a pairing that does not work: it returns to where pairing was started, which is the scanner once there is one"
+text = "Scan another code"
+label = true
+
+[try_another_link]
+note = "Android, the button that replaces Scan another code on those pages when pairing was started from Pair with a link"
+text = "Try another link"
+label = true
+
+[code_unusable_title]
+note = "Android pairing page's title: the code was used, has expired, or is not a Hoard pairing code"
+text = "This code can’t be used"
+label = true
+
+[code_used_body]
+note = "Android pairing page's body: the code was used"
+text = "It was used already. A code works once."
+
+[code_expired_body]
+note = "Android pairing page's body: the code has expired"
+text = "It has expired. A code works for a short time."
+
+[code_not_hoards_body]
+note = "Android pairing page's body: a link from another app that is not Hoard's, or a code the library does not know; also the scanner's note under the frame for a code that is not Hoard's"
+text = "This isn’t a Hoard pairing code"
+
+[no_answer_title]
+note = "Android pairing page's title: nothing answered at the library's address"
+text = "No answer from the library"
+label = true
+
+[no_answer_body]
+note = "Android pairing page's body: nothing answered, with the address the person can check"
+args = { host = "text", port = "number" }
+text = "Nothing answered at {host}, port {port}. Check that the library is running and shared, and that this device is on its network."
+
+[local_network_title]
+note = "Android pairing page's title: Android has not allowed the app to reach the local network"
+text = "Hoard can’t reach your network"
+label = true
+
+[local_network_body]
+note = "Android pairing page's body: the library's name, or its address as the person reads it when the name is not known yet"
+args = { library = "text" }
+text = "{library} is on the local network, and Android lets Hoard reach it only with your permission"
+
+[allow]
+note = "Android local-network page's filled button: shows Android's permission prompt again"
+text = "Allow"
+label = true
+
+[open_settings]
+note = "Android local-network page's filled button once Android no longer shows the prompt: opens the app's page in settings"
+text = "Open settings"
+label = true
+
+[update_app_title]
+note = "Android pairing page's title: the library is newer than the app"
+text = "Update Hoard to pair"
+label = true
+
+[update_app_body]
+note = "Android pairing page's body: the library, by its name or else its address, is newer than the app"
+args = { library = "text" }
+text = "{library} is newer than this app"
+
+[update_server_title]
+note = "Android pairing page's title: the library is older than the app works with"
+args = { library = "text" }
+text = "{library} needs updating"
+label = true
+
+[update_server_body]
+note = "Android pairing page's body: the library is older than the app works with"
+text = "It runs an older version of Hoard than this app works with"
+
+[name_taken_title]
+note = "Android pairing page's title: an invite's user name was taken since the invite was made"
+args = { user = "text" }
+text = "{user} is already taken"
+label = true
+
+[name_taken_body]
+note = "Android pairing page's body: an invite's user name was taken since the invite was made"
+args = { library = "text" }
+text = "Someone in {library} already has that name. Ask whoever invited you for a new invite."
+
+[couldnt_pair_title]
+note = "Android pairing page's title: pairing failed for a reason without a page of its own"
+text = "Couldn’t pair"
+label = true
+
+[couldnt_pair_body]
+note = "Android pairing page's body: the one sentence for every such failure until the core gives typed reasons (issue #159)"
+text = "The library answered in a way Hoard didn’t understand"
+
+[scanner_hint]
+note = "Android scanner, under the frame drawn over the camera's picture"
+text = "Point the camera at the pairing code"
+
+[close]
+note = "Android scanner, the accessibility description of the close button at the start of the top bar"
+text = "Close"
+label = true
+
+[torch]
+note = "Android scanner, the accessibility description of the torch button at the end of the top bar"
+text = "Torch"
+label = true
+
+[camera_refused_title]
+note = "Android scanner's page in place of the picture when the camera is refused: the title"
+text = "Hoard can’t use the camera"
+label = true
+
+[camera_refused_body]
+note = "Android scanner's page when the camera is refused: the body"
+text = "Allow the camera to scan a code, or pair with a link"
+
+[allow_camera]
+note = "Android scanner's page when the camera is refused, the filled button that asks for the camera again"
+text = "Allow camera"
+label = true
+
 # Preferences and background running (GNOME; docs/design/gnome-screens.md, Preferences).
 
 [preferences]
@@ -178,7 +437,8 @@ text = "Background"
 
 [run_in_background]
 note = "GNOME Preferences, the switch that decides whether closing the window hides Hoard"
-text = "Run in Background"
+text = "Run in background"
+label = true
 
 [run_in_background_subtitle]
 note = "GNOME Preferences, under Run in Background"
@@ -186,7 +446,8 @@ text = "Keep the library reachable and finish adding files when the window is cl
 
 [start_at_login]
 note = "GNOME Preferences, the switch that starts Hoard without a window at login"
-text = "Start at Login"
+text = "Start at login"
+label = true
 
 [start_at_login_subtitle]
 note = "GNOME Preferences, under Start at Login"
@@ -244,11 +505,13 @@ text = "Start without a window"
 
 [share_with_other_devices]
 note = "GNOME main menu item that opens Share With Other Devices, the dialog's title, and the Preferences row that opens it"
-text = "Share With Other Devices"
+text = "Share with other devices"
+label = true
 
 [share_on_network]
 note = "GNOME Share With Other Devices, the switch that opens the library to the network"
-text = "Share on the Network"
+text = "Share on the network"
+label = true
 
 [share_on_network_subtitle]
 note = "GNOME Share With Other Devices, under Share on the Network"
@@ -256,7 +519,8 @@ text = "Other devices can reach this library while Hoard is running"
 
 [only_this_computer]
 note = "GNOME Share With Other Devices, the status page's title while sharing is off"
-text = "Only This Computer"
+text = "Only this computer"
+label = true
 
 [only_this_computer_description]
 note = "GNOME Share With Other Devices, the status page's description while sharing is off"
@@ -285,7 +549,8 @@ text = "The library could not be opened to the network"
 
 [add_a_device]
 note = "GNOME Share With Other Devices, the title of the group that shows the code"
-text = "Add a Device"
+text = "Add a device"
+label = true
 
 [add_a_device_description]
 note = "GNOME Share With Other Devices, under Add a Device"
@@ -299,7 +564,8 @@ other = "Works once, for the next {count} minutes"
 
 [copy_link]
 note = "GNOME Share With Other Devices, the button that copies the pairing link"
-text = "Copy Link"
+text = "Copy link"
+label = true
 
 [link_copied]
 note = "GNOME Share With Other Devices, the toast after the link is copied"
@@ -307,7 +573,8 @@ text = "Link copied to clipboard"
 
 [new_code]
 note = "GNOME Share With Other Devices, the button that replaces the code with a fresh one"
-text = "New Code"
+text = "New code"
+label = true
 
 [code_failed]
 note = "GNOME Share With Other Devices, the card's title when a code could not be made"

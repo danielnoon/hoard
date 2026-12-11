@@ -139,10 +139,13 @@ Owner, 2026-12-11, through the question tool:
 
 ## State
 
-Approved by the owner, 2026-12-11. Steps 1 and 3 built: `Core::paused()` (tokio's
+Approved by the owner, 2026-12-11. Steps 1, 2 and 3 built: `Core::paused()` (tokio's
 `test-util` feature added to the dev-dependency, which `start_paused` needs) and its
-tests; the two abort tests wait on `started` and `dropped` channels.
+tests; the two abort tests wait on `started` and `dropped` channels; the events tests
+on a fake platform run on `Core::paused()` (the `ScriptedServer` one stays on
+`Core::new()`), the 4xx test's absence is a sentinel sleep through the paused core, and
+the fell-behind test waits for the second open through `Platform::opened`.
 
 ## Next step
 
-Step 2: `src/events/tests.rs` onto `Core::paused()`.
+Step 4: `a_dropped_read_releases_and_reads_no_more` in `src/http/mod.rs`.

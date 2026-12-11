@@ -93,6 +93,8 @@ struct Platform {
     gate: watch::Sender<bool>,
     opens: Mutex<VecDeque<Open>>,
     requests: Mutex<Vec<HttpRequest>>,
+    /// How many opens have recorded their request, for a test to wait on.
+    opened: watch::Sender<usize>,
     timeouts: Mutex<Vec<StreamTimeouts>>,
     released: Arc<AtomicUsize>,
 }
@@ -103,6 +105,7 @@ impl Platform {
             gate: watch::Sender::new(false),
             opens: Mutex::new(opens.into()),
             requests: Mutex::default(),
+            opened: watch::Sender::new(0),
             timeouts: Mutex::default(),
             released: Arc::default(),
         })
@@ -111,6 +114,17 @@ impl Platform {
     /// Lets this and every later open through.
     fn open_gate(&self) {
         self.gate.send_replace(true);
+    }
+
+    /// Waits until `count` opens have recorded their request.
+    async fn opened(&self, count: usize) {
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            self.opened.subscribe().wait_for(|opened| *opened >= count),
+        )
+        .await
+        .expect("the opens are asked for")
+        .expect("the platform holds the sender");
     }
 
     fn requests(&self) -> Vec<HttpRequest> {
@@ -143,6 +157,7 @@ impl HttpClient for Platform {
             .await
             .expect("the platform holds the gate's sender");
         self.requests.lock().unwrap().push(request);
+        self.opened.send_modify(|opened| *opened += 1);
         self.timeouts.lock().unwrap().push(timeouts);
         let open = self.opens.lock().unwrap().pop_front();
         match open {
@@ -257,7 +272,7 @@ async fn next(subscription: &mut Subscription) -> Update {
 #[tokio::test]
 async fn a_subscriber_made_before_the_first_open_gets_every_update() {
     let platform = Platform::new(vec![stream(vec![Read::Silent])]);
-    let core = Core::new().unwrap();
+    let core = Core::paused();
     let events = EventStream::start_with(&core, client(&platform), SETTINGS);
     let mut updates = events.subscribe();
     assert_eq!(
@@ -284,7 +299,7 @@ async fn the_stream_resumes_after_the_body_ends_and_after_it_is_lost() {
             ]),
             stream(vec![Read::Silent]),
         ]);
-        let core = Core::new().unwrap();
+        let core = Core::paused();
         let (_events, mut updates) = started(&platform, &core);
 
         let mut kinds = Vec::new();
@@ -347,7 +362,7 @@ async fn a_4xx_ends_the_stream_and_no_further_request_is_made() {
             content_type: Some("application/json"),
             body: refused_body(code),
         }]);
-        let core = Core::new().unwrap();
+        let core = Core::paused();
         let (events, mut updates) = started(&platform, &core);
         let mut last = next(&mut updates).await;
         while !matches!(last, Update::Connection(Connection::Ended { .. })) {
@@ -362,7 +377,12 @@ async fn a_4xx_ends_the_stream_and_no_further_request_is_made() {
         );
         assert_eq!(events.connection(), Connection::Ended { error });
         assert_eq!(updates.next().await, None);
-        tokio::time::sleep(SETTINGS.longest_wait * 2).await;
+        // The sentinel for "no further request": on the paused core this sleep ends
+        // only after every timer due before it has fired, so a retry the task had
+        // scheduled would have opened by then.
+        core.run(tokio::time::sleep(SETTINGS.longest_wait * 2))
+            .await
+            .unwrap();
         assert_eq!(platform.requests().len(), 1);
         // The answer's body was released.
         assert_eq!(platform.released.load(Ordering::SeqCst), 1);
@@ -390,7 +410,7 @@ async fn a_failure_that_may_pass_gives_retrying_and_a_new_attempt() {
         })]),
         stream(vec![Read::Silent]),
     ]);
-    let core = Core::new().unwrap();
+    let core = Core::paused();
     let (_events, mut updates) = started(&platform, &core);
     let mut errors = Vec::new();
     loop {
@@ -437,7 +457,7 @@ async fn the_waits_double_to_a_cap_with_jitter_and_start_over_once_a_stream_open
         stream(vec![lost()]),
         failure(),
     ]);
-    let core = Core::new().unwrap();
+    let core = Core::paused();
     let (_events, mut updates) = started(&platform, &core);
     let mut waits = Vec::new();
     while waits.len() < 6 {
@@ -471,7 +491,7 @@ async fn an_event_that_is_not_a_server_event_is_skipped_and_its_id_still_counts(
         ]),
         stream(vec![Read::Silent]),
     ]);
-    let core = Core::new().unwrap();
+    let core = Core::paused();
     let (_events, mut updates) = started(&platform, &core);
     let mut event_count = 0;
     loop {
@@ -501,7 +521,7 @@ async fn a_subscriber_that_falls_behind_gets_reset_the_state_then_what_is_held_a
     chunks.push(data(&trash_change("a-301")));
     chunks.push(Read::Silent);
     let platform = Platform::new(vec![stream(chunks)]);
-    let core = Core::new().unwrap();
+    let core = Core::paused();
     let (_events, mut updates) = started(&platform, &core);
     assert_eq!(
         next(&mut updates).await,
@@ -540,9 +560,11 @@ async fn a_subscriber_that_fell_behind_still_learns_the_stream_ended() {
             body: refused_body("unauthenticated"),
         },
     ]);
-    let core = Core::new().unwrap();
+    let core = Core::paused();
     let (_events, mut updates) = started(&platform, &core);
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    // The second open comes after the task has published every chunk of the first, so
+    // this subscriber, which has read nothing, has fallen behind.
+    platform.opened(2).await;
     let mut last = None;
     while let Some(update) = next_or_end(&mut updates).await {
         last = Some(update);
@@ -562,7 +584,7 @@ async fn next_or_end(subscription: &mut Subscription) -> Option<Update> {
 #[tokio::test]
 async fn a_new_subscriber_starts_from_the_current_state() {
     let platform = Platform::new(vec![stream(vec![Read::Silent])]);
-    let core = Core::new().unwrap();
+    let core = Core::paused();
     let (events, mut first) = started(&platform, &core);
     while next(&mut first).await != Update::Connection(Connection::Connected) {}
     let mut late = events.subscribe();
@@ -576,12 +598,13 @@ async fn a_new_subscriber_starts_from_the_current_state() {
 #[tokio::test]
 async fn dropping_the_stream_releases_the_body_and_ends_the_task() {
     let platform = Platform::new(vec![stream(vec![Read::Silent])]);
-    let core = Core::new().unwrap();
+    let core = Core::paused();
     let (events, mut updates) = started(&platform, &core);
     while next(&mut updates).await != Update::Connection(Connection::Connected) {}
     assert!(Arc::strong_count(&platform) > 1);
     drop(events);
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    // A poll, on the test's own clock: nothing announces that the task let go.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     while (platform.released.load(Ordering::SeqCst) == 0 || Arc::strong_count(&platform) > 1)
         && tokio::time::Instant::now() < deadline
     {
@@ -605,6 +628,8 @@ async fn dropping_the_stream_closes_the_connection_to_the_server() {
     ])
     .await
     .unwrap();
+    // A real socket: on the paused core the clock would jump past the client's
+    // timeouts while the task waits on I/O.
     let core = Core::new().unwrap();
     let client = ApiClient::with_token(
         Arc::new(ReqwestHttpClient::new()),
@@ -637,7 +662,7 @@ async fn an_id_line_without_its_blank_line_is_not_resumed_from() {
         ]),
         stream(vec![Read::Silent]),
     ]);
-    let core = Core::new().unwrap();
+    let core = Core::paused();
     let (_events, mut updates) = started(&platform, &core);
     while platform.requests().len() < 2 {
         next(&mut updates).await;
@@ -654,7 +679,7 @@ async fn an_empty_id_clears_the_resume_id() {
         stream(vec![data(&changed("a-1")), data("id:\n\n"), Read::End]),
         stream(vec![Read::Silent]),
     ]);
-    let core = Core::new().unwrap();
+    let core = Core::paused();
     let (_events, mut updates) = started(&platform, &core);
     while platform.requests().len() < 2 {
         next(&mut updates).await;
@@ -665,11 +690,11 @@ async fn an_empty_id_clears_the_resume_id() {
 #[tokio::test]
 async fn a_subscription_ends_when_its_stream_is_dropped() {
     let platform = Platform::new(vec![stream(vec![Read::Silent])]);
-    let core = Core::new().unwrap();
+    let core = Core::paused();
     let (events, mut updates) = started(&platform, &core);
     while next(&mut updates).await != Update::Connection(Connection::Connected) {}
     drop(events);
-    let ended = tokio::time::timeout(Duration::from_secs(1), updates.next())
+    let ended = tokio::time::timeout(Duration::from_secs(5), updates.next())
         .await
         .expect("next() does not wait for ever");
     assert_eq!(ended, None);

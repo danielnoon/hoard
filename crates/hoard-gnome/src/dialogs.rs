@@ -11,6 +11,7 @@ pub fn shortcuts() -> adw::ShortcutsDialog {
     let general = adw::ShortcutsSection::new(Some(strings::shortcuts_general()));
     for (title, accelerator) in [
         (strings::shortcut_main_menu(), "F10"),
+        (strings::shortcut_preferences(), "<Control>comma"),
         (strings::shortcut_sidebar(), "F9"),
         (strings::shortcut_shortcuts(), "<Control>question"),
         (strings::shortcut_close_window(), "<Control>w"),

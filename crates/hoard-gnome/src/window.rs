@@ -37,13 +37,15 @@ pub struct Window {
 
 impl Window {
     /// Builds the window. `try_again` is called by Try Again and Start Again,
-    /// `copy_details` by Copy Details.
+    /// `copy_details` by Copy Details, `on_close` when the window is asked to close, by
+    /// its close button or Ctrl+W; the window stays until `on_close` hides it.
     pub fn new(
         application: &adw::Application,
         size: WindowSize,
         menu: &gio::MenuModel,
         try_again: impl Fn() + Clone + 'static,
         copy_details: impl Fn() + Clone + 'static,
+        on_close: impl Fn() + 'static,
     ) -> Window {
         let stack = gtk::Stack::new();
         stack.add_named(&adw::Bin::new(), Some(NOTHING));
@@ -160,10 +162,8 @@ impl Window {
             }
         });
         window.add_action(&main_menu);
-        // Closing the window quits, which stops the library: background running comes
-        // with `gnome-background`.
-        window.connect_close_request(|window| {
-            let _ = WidgetExt::activate_action(window, "app.quit", None);
+        window.connect_close_request(move |_| {
+            on_close();
             glib::Propagation::Stop
         });
         Window {

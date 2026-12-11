@@ -71,8 +71,9 @@ keep running but be invisible to Background Apps and unstoppable from it. See
 
 ### Starting and watching the server
 
-What the app does today; background running is not built yet, so closing the window
-quits (`gnome-background` builds the rest of the list above).
+What the app does today. Of the list above, "Adding 5 files" is not built yet
+(`gnome-add-progress`); the sharing line of Background Apps is ("Shared on the network"
+while sharing is on, else "Library running").
 
 - **Where things are** (`paths.rs`). The library is `hoard/library` in GLib's user data
   directory; the core's store (the paired libraries and what the device keeps) is
@@ -129,9 +130,30 @@ quits (`gnome-background` builds the rest of the list above).
   back by themselves ([core.md](core.md)). A core made after its server exited is kept;
   one that could not be made leaves the next start to try. A failure is kept for Copy
   Details only while its server is the one running.
-- **Quitting.** The `app.quit` action, on Ctrl+Q, and the window's close button, hide
-  the window, hold the application and let the supervisor stop the server; the app
-  quits when it says so. A launch meanwhile does nothing: the window stays hidden.
+- **Closing and quitting** (`application.rs`, `background.rs`). The window's close
+  request, from its close button and Ctrl+W, keeps the window's size, hides the window
+  and holds the application. With Run in Background off it quits at once. Otherwise it
+  asks the portal ([below](#background-permission)) with the stored Start at Login and
+  then does what `on_close` says: hide (set the status line "Library running" through
+  `SetStatus`) when the system allows it or there is no portal, quit when it refuses.
+  A launch that shows the window while the portal is being asked cancels the quit.
+  The `app.quit` action, on Ctrl+Q and from Background Apps, hides the window, holds the
+  application and lets the supervisor stop the server; the app quits when it says so. A
+  launch while it stops does nothing: the window stays hidden. Launching while the app
+  is windowless presents the window and drops the hold.
+- **Starting windowless.** `hoard-gnome --background` (the command the portal is given
+  for starting at login) registers the application first. If another instance holds the
+  name it exits 0 and changes nothing; otherwise it starts the library with no window,
+  holds the application and sets the status line, and asks the portal. When the answer
+  is one `on_close` turns into quit (the system refuses, or Run in Background is off)
+  and no window was shown meanwhile, it quits as a close would, stopping the library
+  cleanly. A later launch builds the window over the running library.
+- **Preferences** (`preferences.rs`). An `AdwPreferencesDialog` the app keeps while it
+  is open, so that the library's state (`Action::Draw`) and the portal's answers redraw
+  it. Flipping Run in Background stores it (turning it off also turns Start at Login
+  off) and asks the portal again; flipping Start at Login stores it and asks, and turns it
+  off again if the answer to that latest flip does not grant `autostart` and it is still
+  on; an answer to an earlier flip changes nothing.
 
 ### Background permission
 
@@ -141,11 +163,24 @@ the server cleanly and quits the app instead of hiding it, and the preferences s
 background running is off
 ([decision 0010](../decisions/0010-quit-on-close-when-background-refused.md)).
 
+- **Called over gio's D-Bus by hand** (`portal.rs`), not through ashpd (owner's choice,
+  2026-12-10, [dependencies.md](dependencies.md)). The Request's `Response` signal is
+  subscribed on its path (`/org/freedesktop/portal/desktop/request/<sender>/<token>`,
+  the connection's unique name with `.` as `_`) before `RequestBackground` is called,
+  so that a quick answer is not missed; the returned handle is subscribed too if it
+  differs. The request carries a reason, `commandline` `hoard-gnome --background` and
+  `autostart`; response 0 with `background` true is allowed, `background` false or
+  response 1 is refused, and an error or any other response is "no portal".
+  `SetStatus` is called the same way and its errors only logged.
 - Every request passes the current "start windowless at login" setting as `autostart`.
   The portal rewrites the app's autostart entry on every granted request, so a request
   without it turns the setting off.
 - While background running is refused, starting at login cannot work: the portal
   refuses autostart too.
+- With no portal to answer (outside the Flatpak, a desktop without one, or a request
+  that fails), background running counts as allowed, so Run in Background alone decides
+  what closing the window does, and Start at Login is unavailable: only the portal
+  writes the autostart entry (owner's choice, 2026-12-10, with `gnome-background`).
 - The portal checks windowless instances 5 and 10 seconds after any change and kills
   any whose permission is off, with SIGKILL. Asking at close covers the usual case; if
   the user turns the permission off while the app is already windowless, the server is
@@ -178,7 +213,11 @@ permission while the app runs, and starting windowless at login.
 
 - The app talks to its bundled server over a local socket and is trusted as owner.
 - "Share With Other Devices" opens the server to the network and shows the pairing QR
-  ([interaction.md](interaction.md#sharing-and-adding-a-device)).
+  ([interaction.md](interaction.md#sharing-and-adding-a-device)). The server is always
+  started `--local-only`; the app remembers the switch and, when it is on, opens the
+  listener through the API each time the library becomes ready, so that a port in use
+  leaves the library running locally (owner's choice, 2026-12-10, with
+  `gnome-share-dialog`; [server.md](server.md#listening)).
 - The app can also pair with other servers; the bundled library is the first entry in
   its server list.
 
@@ -186,6 +225,10 @@ permission while the app runs, and starting windowless at login.
 
 The core owns a tokio runtime off the main thread. Results and state updates cross to
 the GLib main loop over channels. Core futures are never spawned on the GLib context.
+Awaiting a core command's future on the main loop (`glib::spawn_future_local`, as the
+Share dialog does with `SharingModel::set_sharing`) only waits: the work runs on the
+core's runtime inside `Core::run`. A listener the core calls on its own thread sends over
+an unbounded channel to a loop on the main loop.
 
 ## Settings
 
@@ -193,7 +236,7 @@ The app's own settings are a GLib key file, `hoard/settings.ini` in GLib's user 
 directory (inside the Flatpak `~/.var/app/dev.beaw.Hoard/config/hoard/settings.ini`),
 not GSettings: no schema to install or compile, and the same file under cargo, in tests
 and in the Flatpak (owner's choice, 2026-12-10, with `gnome-window`). The window's size
-is written when the app quits (Ctrl+Q, the close button, Ctrl+W); a width or height
+is written when the window closes or the app quits (Ctrl+Q, the close button, Ctrl+W); a width or height
 under the window's minimum (360 × 294) in the file is taken as the default. It is read
 once at start; a file that cannot be read or parsed gives the defaults. It is written whole at
 each change, to a temporary file renamed over the old one. What the core keeps per
@@ -203,6 +246,12 @@ library (`kept.json`, [core.md](core.md)) is the core's, not here.
 |---|---|---|
 | `window` | `width`, `height` | The window's last unmaximised size, in application pixels |
 | `window` | `maximized` | Whether it was maximised |
+| `background` | `run-in-background` | Run in Background, on in a new install |
+| `background` | `start-at-login` | Start at Login, off in a new install. Turned off when it is switched on and the portal does not grant autostart, and when Run in Background is turned off; a later refusal leaves it as stored |
+| `sharing` | `on` | Whether Share on the Network was left on: the app opens the listener when the library is ready. Off in a new install; set to the result of each flip of the switch, so a port in use stores off; a failed reopen at start leaves it as stored |
+
+Each group is read on its own: a missing or unparsable key gives its default whatever
+the other groups hold. Writing one group keeps the others.
 
 ## Resources
 

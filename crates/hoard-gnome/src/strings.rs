@@ -191,3 +191,212 @@ pub fn tag_added(tag: &str, count: u64) -> String {
 pub fn server_disk_full(percent: u64) -> String {
     format!("The server's disk is {percent}% full")
 }
+
+/// GNOME main menu item that opens Preferences, and the dialog's title
+pub fn preferences() -> &'static str {
+    "Preferences"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Ctrl+comma does
+pub fn shortcut_preferences() -> &'static str {
+    "Preferences"
+}
+
+/// GNOME Preferences, the title of the group of the two background switches
+pub fn preferences_background() -> &'static str {
+    "Background"
+}
+
+/// GNOME Preferences, the switch that decides whether closing the window hides Hoard
+pub fn run_in_background() -> &'static str {
+    "Run in Background"
+}
+
+/// GNOME Preferences, under Run in Background
+pub fn run_in_background_subtitle() -> &'static str {
+    "Keep the library reachable and finish adding files when the window is closed"
+}
+
+/// GNOME Preferences, the switch that starts Hoard without a window at login
+pub fn start_at_login() -> &'static str {
+    "Start at Login"
+}
+
+/// GNOME Preferences, under Start at Login
+pub fn start_at_login_subtitle() -> &'static str {
+    "Start Hoard without a window when you log in"
+}
+
+/// GNOME Preferences, the note under the background switches when the system refuses background running
+pub fn background_refused() -> &'static str {
+    "Background running is turned off for Hoard in Settings › Apps. Closing the window quits Hoard, and other devices cannot reach the library until it is opened again."
+}
+
+/// GNOME Preferences, the title of the group about the library
+pub fn preferences_library() -> &'static str {
+    "Library"
+}
+
+/// GNOME Preferences, the row that says whether the library runs
+pub fn library_status() -> &'static str {
+    "Status"
+}
+
+/// GNOME Preferences, the library's status while it starts
+pub fn status_starting() -> &'static str {
+    "Starting"
+}
+
+/// GNOME Preferences, the library's status while it answers
+pub fn status_running() -> &'static str {
+    "Running"
+}
+
+/// GNOME Preferences, the library's status when it stopped or could not start; Start Again sits beside it
+pub fn status_stopped() -> &'static str {
+    "Stopped"
+}
+
+/// GNOME Preferences, the row that says where the library is kept
+pub fn library_location() -> &'static str {
+    "Location"
+}
+
+/// GNOME Preferences, the tooltip of the button that copies the library's location
+pub fn copy() -> &'static str {
+    "Copy"
+}
+
+/// GNOME Preferences, the toast after the library's location is copied
+pub fn location_copied() -> &'static str {
+    "Location copied to clipboard"
+}
+
+/// Background Apps, the line shown under Hoard's name while it has no window and nothing else to say
+pub fn background_library_running() -> &'static str {
+    "Library running"
+}
+
+/// Shown by the system when Hoard asks to run in the background: why it asks
+pub fn background_reason() -> &'static str {
+    "Keep the library reachable while the window is closed"
+}
+
+/// The description of hoard-gnome's --background option in --help
+pub fn option_background() -> &'static str {
+    "Start without a window"
+}
+
+/// GNOME main menu item that opens Share With Other Devices, the dialog's title, and the Preferences row that opens it
+pub fn share_with_other_devices() -> &'static str {
+    "Share With Other Devices"
+}
+
+/// GNOME Share With Other Devices, the switch that opens the library to the network
+pub fn share_on_network() -> &'static str {
+    "Share on the Network"
+}
+
+/// GNOME Share With Other Devices, under Share on the Network
+pub fn share_on_network_subtitle() -> &'static str {
+    "Other devices can reach this library while Hoard is running"
+}
+
+/// GNOME Share With Other Devices, the status page's title while sharing is off
+pub fn only_this_computer() -> &'static str {
+    "Only This Computer"
+}
+
+/// GNOME Share With Other Devices, the status page's description while sharing is off
+pub fn only_this_computer_description() -> &'static str {
+    "The library cannot be reached from the network. Turn sharing on to add a phone or another computer."
+}
+
+/// GNOME Share With Other Devices, the title of a row that gives where the library can be reached; its subtitle is the address
+pub fn address() -> &'static str {
+    "Address"
+}
+
+/// GNOME Share With Other Devices, the toast after an address is copied
+pub fn address_copied() -> &'static str {
+    "Address copied to clipboard"
+}
+
+/// GNOME Share With Other Devices, the title of the row shown when the listener could not be opened; its subtitle is the reason
+pub fn sharing_failed() -> &'static str {
+    "Sharing could not be turned on"
+}
+
+/// Why sharing could not be turned on: another program has the port. One sentence, no full stop
+pub fn sharing_port_in_use(port: u64) -> String {
+    format!("Port {port} is being used by another app")
+}
+
+/// Why sharing could not be turned on, for any reason without a sentence of its own. One sentence, no full stop
+pub fn sharing_failed_other() -> &'static str {
+    "The library could not be opened to the network"
+}
+
+/// GNOME Share With Other Devices, the title of the group that shows the code
+pub fn add_a_device() -> &'static str {
+    "Add a Device"
+}
+
+/// GNOME Share With Other Devices, under Add a Device
+pub fn add_a_device_description() -> &'static str {
+    "Scan this with Hoard on the device. It becomes one of your devices."
+}
+
+/// GNOME Share With Other Devices, under the QR code: how long the code works
+pub fn code_expires(count: u64) -> String {
+    if count == 1 {
+        "Works once, for the next minute".to_owned()
+    } else {
+        format!("Works once, for the next {count} minutes")
+    }
+}
+
+/// GNOME Share With Other Devices, the button that copies the pairing link
+pub fn copy_link() -> &'static str {
+    "Copy Link"
+}
+
+/// GNOME Share With Other Devices, the toast after the link is copied
+pub fn link_copied() -> &'static str {
+    "Link copied to clipboard"
+}
+
+/// GNOME Share With Other Devices, the button that replaces the code with a fresh one
+pub fn new_code() -> &'static str {
+    "New Code"
+}
+
+/// GNOME Share With Other Devices, the card's title when a code could not be made
+pub fn code_failed() -> &'static str {
+    "Couldn't make a code"
+}
+
+/// GNOME Share With Other Devices, why a code could not be made. One sentence, no full stop
+pub fn code_failed_reason() -> &'static str {
+    "The library did not answer"
+}
+
+/// GNOME Share With Other Devices, the toast when a device used the code: its name
+pub fn device_added(name: &str) -> String {
+    format!("“{name}” was added")
+}
+
+/// GNOME Preferences, the subtitle of the Share With Other Devices row while sharing is off
+pub fn sharing_off() -> &'static str {
+    "Off"
+}
+
+/// GNOME Preferences, the subtitle of the Share With Other Devices row while sharing is on and no address is known
+pub fn sharing_on() -> &'static str {
+    "On"
+}
+
+/// Background Apps, the line shown under Hoard's name while the library is shared on the network
+pub fn background_shared() -> &'static str {
+    "Shared on the network"
+}

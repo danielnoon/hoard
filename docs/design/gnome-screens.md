@@ -832,8 +832,9 @@ made and filled; renaming, moving, deleting, reordering and smart collections ar
 
 ## Share With Other Devices
 
-Pictures: [share](mockups/gnome/share.png). An `AdwDialog` from the main menu, 440 sp
-wide (1), a sheet from the bottom in a narrow window
+Pictures: [share](mockups/gnome/share.png). An `AdwDialog` from the main menu, 520 sp
+wide and as tall as its content, scrolling only in a window too short for it (1), a
+sheet from the bottom in a narrow window
 ([narrow-dialogs](mockups/gnome/narrow-dialogs.png) (2)). Only an admin of the library sees
 the menu item; the owner of the bundled library is one ([auth.md](auth.md)).
 
@@ -855,10 +856,12 @@ the menu item; the owner of the bundled library is one ([auth.md](auth.md)).
   being used by another app", until the switch is tried again or the dialog is closed.
 - **Add a Device**, a group shown while sharing is on: "Scan this with Hoard on the
   device. It becomes one of your devices." Under it the code as a QR code on a white
-  card, 190 sp across (4), then "Works once, for the next 10 minutes", counted down by
-  the minute (5), then "Copy Link" (toast "Link copied to clipboard") and "New Code",
-  which throws the code away for a fresh one. While a code is being made the card
-  holds an `AdwSpinner`; if one cannot be made it holds "Couldn't make a code", the
+  rounded square about 250 sp across, quiet zone included, in a card that follows the
+  light or dark style, so a dark desktop shows no other white (4), then "Works once,
+  for the next 10 minutes", counted down by the minute (5), then "Copy Link" (toast
+  "Link copied to clipboard") and "New Code", which throws the code away for a fresh
+  one. The card keeps the code's height whatever it holds. While a code is being made
+  it holds an `AdwSpinner`; if one cannot be made it holds "Couldn't make a code", the
   reason, and "Try Again", and Copy Link is unavailable.
 - A code is made when the group first shows, and again by itself whenever one runs
   out or is used. **When a device uses it**, a toast in the dialog names the device,
@@ -904,7 +907,9 @@ one page, without search.
 **Library**
 
 - **Status** (3), a row in the `property` style: "Starting", "Running", or "Stopped"
-  with a "Start Again" button ([add-more](mockups/gnome/add-more.png) (3)).
+  with a "Start Again" button ([add-more](mockups/gnome/add-more.png) (3)). A library
+  that could not start is "Stopped" too, with Start Again doing what Try Again does
+  (owner's choice, 2026-12-10, with `gnome-background`).
 - **Location** (4): where the library is kept, with a flat `edit-copy-symbolic`
   button, tooltip "Copy", toast "Location copied to clipboard". It cannot be changed
   here.

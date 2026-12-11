@@ -1411,9 +1411,13 @@ adds its kind and its line there.
   admin opens and closes it while the server runs, with `PUT /api/sharing`, which is
   what the app's Share on the Network switch does; `GET /api/sharing` says whether it
   is open and where it can be reached. The server keeps no record of it: the app
-  remembers its switch and starts the server the way it is told (owner's choice,
-  2026-12-09, over a setting kept in the library and over guessing from a terminal;
-  [decision 0035](../decisions/0035-a-standalone-server-listens-by-default.md)).
+  remembers its switch (owner's choice, 2026-12-09, over a setting kept in the library
+  and over guessing from a terminal;
+  [decision 0035](../decisions/0035-a-standalone-server-listens-by-default.md)). The
+  desktop app always starts its server `--local-only` and, when it remembers the
+  switch on, opens the listener through the API once the library answers, so that a
+  port in use leaves the library running locally instead of stopping it from starting
+  (owner's choice, 2026-12-10, with `gnome-share-dialog`).
 - The network listener sits behind a seam too: `hoard_server::network` is the only code
   that knows it is TCP. Its `Sharing`, held in `AppState`, opens and closes it, one at
   a time; asking for the state it is in changes nothing. Closing returns once the

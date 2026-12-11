@@ -234,9 +234,20 @@ finish-slice, 2026-12-11:
 - Step 5, review (Opus), once. All findings go to the implementer below; finding 6 (two
   forgets at once from the frame and Settings) is covered by item 2's one forget runner.
 
+- Step 1 again after the fixes (APK of 3441851, 2026-12-11): the sheet opens fully
+  expanded; back from Settings returns to the frame with the list closed; Settings a
+  600 dp column at 2400x1080; Licence's text in paragraphs; Website opens the browser;
+  Can't reach, Try again and No longer paired as before. Found: at 2400x1080 (411 dp
+  high) the account card, now taller with Settings and About, is pushed up over the
+  search bar and its last row is cut off.
+
 ## Next step
 
-The eight review items are fixed and committed (130 host tests, 95 xtask tests,
-`assembleDebug` builds). The orchestrator re-checks on the emulator: About on Android 12
-is not testable there; the sheet opening expanded, Back from Settings during a forget,
-the notice after a turn, and the Licence screen's line breaks are.
+The implementer fixes one thing, then reports:
+
+1. **The account card in a short window** (`ui/library/AccountList.kt`, `BelowEnd`):
+   the card's height is limited to the space between the avatar's bottom (plus the gap)
+   and the window's bottom inset, and its content scrolls inside it, so it never moves
+   up over the avatar and every row can be reached. A test of the position provider
+   (a plain function computing the offset and the height limit from the anchor, the
+   window and the popup's size) shows it at 411 dp and at 914 dp high.

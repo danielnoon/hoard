@@ -522,53 +522,114 @@ async fn a_file_ffprobe_cannot_read_stays_as_committed() {
     assert_eq!(item["content_at"], Value::Null);
 }
 
+/// The notices `events` carries until a job of each of `kinds` has succeeded.
+async fn notices_until(events: &mut support::EventStream, kinds: &[&str]) -> Vec<Value> {
+    let mut waiting: Vec<&str> = kinds.to_vec();
+    let mut notices = Vec::new();
+    while !waiting.is_empty() {
+        let event = events.data().await;
+        match event["type"].as_str().unwrap() {
+            "items_changed" => notices.push(event),
+            "job" if event["happened"]["state"] == "succeeded" => {
+                if let Some(at) = waiting.iter().position(|kind| event["kind"] == *kind) {
+                    waiting.remove(at);
+                }
+            }
+            _ => {}
+        }
+    }
+    notices
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn a_probe_that_changed_something_publishes_one_notice_and_one_that_did_not_none() {
+async fn a_new_item_is_announced_once_when_ready_with_the_device_that_committed_it() {
     let server = TestServer::start().await;
     let dir = Scratch::new();
+    let device = server.get("/api/me").await.json()["device"]["id"].clone();
     let mut events = server.events(None).await;
     let png = picture(&dir, "e.png", 1);
     let upload = upload(&server, &png, &[]).await;
     let reply = commit_body(&server, json!({"uploads": [upload]})).await;
     assert_eq!(reply.status, 201, "{reply:?}");
     let id = reply.json()["item"].as_str().unwrap().to_owned();
-
-    // The commit's own notice names the device; the probe's, the server's own work.
-    // Which comes first depends on who publishes first.
-    let mut changes = Vec::new();
-    loop {
-        let event = events.data().await;
-        match event["type"].as_str().unwrap() {
-            "items_changed" => changes.push(event),
-            "job" if event["happened"]["state"] == "succeeded" => break,
-            _ => {}
-        }
-    }
-    let by_the_server: Vec<_> = changes
-        .iter()
-        .filter(|change| change["device"] == Value::Null)
-        .collect();
+    // The probe changes the item, but it is processing until both jobs have ended: the
+    // one notice is the second's, and the commit publishes none.
     assert_eq!(
-        by_the_server,
-        vec![&json!({
+        notices_until(&mut events, &["probe", "thumbnails"]).await,
+        vec![json!({
+            "type": "items_changed", "items": [id], "places": ["all", "inbox"], "device": device,
+        })]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_probe_that_changed_a_ready_item_publishes_one_notice_and_one_that_did_not_none() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let id = commit_as(&server, &picture(&dir, "e.png", 1), &[], None).await;
+    let mut events = server.events(None).await;
+    server
+        .sql("UPDATE versions SET width = NULL", Vec::new())
+        .await;
+    probe_again(&server, &id, None).await;
+    // The ready notice names the committing device, and may still be on its way.
+    let by_the_server = |notices: Vec<Value>| -> Vec<Value> {
+        notices
+            .into_iter()
+            .filter(|notice| notice["device"] == Value::Null)
+            .collect()
+    };
+    assert_eq!(
+        by_the_server(notices_until(&mut events, &["probe"]).await),
+        vec![json!({
             "type": "items_changed", "items": [id], "places": ["all", "inbox"], "device": null,
         })]
     );
 
     // Nothing left to change: the job runs, and says nothing.
     probe_again(&server, &id, None).await;
-    let mut seen = Vec::new();
-    loop {
-        let event = events.data().await;
-        if event["type"] == "job" && event["happened"]["state"] == "succeeded" {
-            break;
-        }
-        // The commit's own notice may still be on its way; it names a device.
-        if event["type"] == "items_changed" && event["device"] == Value::Null {
-            seen.push(event);
-        }
-    }
-    assert_eq!(seen, Vec::<Value>::new());
+    assert_eq!(
+        by_the_server(notices_until(&mut events, &["probe"]).await),
+        Vec::<Value>::new()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_probe_that_changed_a_processing_item_publishes_nothing() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let id = server
+        .add_item(
+            support::ItemSpec::default()
+                .bytes(&picture(&dir, "p.png", 1), None)
+                .processing(),
+        )
+        .await;
+    // Its thumbnails job waits, so the probe's end leaves it processing.
+    server
+        .sql(
+            "INSERT INTO jobs (kind, payload, run_at, enqueued_at) VALUES ('thumbnails', ?1, ?2, 0)",
+            vec![
+                Sql::Text(json!({"item": id}).to_string()),
+                Sql::Integer(i64::MAX / 2),
+            ],
+        )
+        .await;
+    let mut events = server.events(None).await;
+    server
+        .sql(
+            "INSERT INTO jobs (kind, payload, run_at, enqueued_at) VALUES ('probe', ?1, 0, 0)",
+            vec![Sql::Text(json!({"item": id}).to_string())],
+        )
+        .await;
+    // A notice of the probe's would come before its end.
+    assert_eq!(
+        notices_until(&mut events, &["probe"]).await,
+        Vec::<Value>::new()
+    );
+    let item = item(&server, &id.to_string()).await;
+    assert_eq!(item["processing"], true);
+    assert_ne!(version(&item)["width"], Value::Null, "the probe changed it");
 }
 
 #[tokio::test(flavor = "multi_thread")]

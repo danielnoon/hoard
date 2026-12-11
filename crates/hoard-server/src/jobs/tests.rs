@@ -867,10 +867,7 @@ async fn next_change(hub: &mut crate::events::Subscription) -> hoard_api::Server
             .expect("a change arrived")
             .unwrap();
         if let crate::events::Next::Event(published) = next
-            && matches!(
-                published.event,
-                hoard_api::ServerEvent::ItemsChanged { .. }
-            )
+            && matches!(published.event, hoard_api::ServerEvent::ItemsChanged { .. })
         {
             return published.event;
         }
@@ -974,9 +971,14 @@ async fn an_ending_whose_write_fails_leaves_the_job_to_be_retried_whatever_its_a
         })
         .collect();
     assert_eq!(retried.len(), 2, "{seen:?}");
-    assert!(retried.iter().all(|error| error.contains("no_such_table")), "{seen:?}");
     assert!(
-        !seen.iter().any(|happened| matches!(happened, Happened::Failed { .. })),
+        retried.iter().all(|error| error.contains("no_such_table")),
+        "{seen:?}"
+    );
+    assert!(
+        !seen
+            .iter()
+            .any(|happened| matches!(happened, Happened::Failed { .. })),
         "{seen:?}"
     );
     assert_eq!(

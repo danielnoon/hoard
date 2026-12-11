@@ -13,7 +13,7 @@ use hyper::body::Bytes;
 use hyper::{Method, Request};
 use hyper_util::rt::TokioIo;
 use serde_json::{Value, json};
-use support::{Paired, Reply, TestServer};
+use support::{ItemSpec, Paired, Reply, TestServer};
 use tokio::net::{TcpStream, UnixStream};
 
 const OFFSET_TYPE: &str = "application/offset+octet-stream";
@@ -866,4 +866,116 @@ async fn a_commit_whose_request_is_dropped_leaves_no_row_without_its_file() {
         committed += i64::from(!row);
     }
     assert_eq!(count(&server, "items").await, committed);
+}
+
+#[tokio::test]
+async fn no_notice_names_a_processing_item() {
+    let server = TestServer::start().await;
+    let owner = Client::owner(&server);
+    let shelf = owner
+        .json(Method::POST, "/api/collections", json!({"name": "Shelf"}))
+        .await
+        .json()["id"]
+        .as_i64()
+        .unwrap();
+    let item = server
+        .add_item(ItemSpec::default().bytes(b"processing", None).processing())
+        .await;
+    let sentinel = server.add_item(ItemSpec::default()).await;
+    let mut stream = server.events(None).await;
+    let ok = |reply: Reply, status: u16| assert_eq!(reply.status, status, "{reply:?}");
+    let path = format!("/api/items/{item}");
+
+    // Found by a commit, with a tag to apply.
+    let upload = owner.upload(b"processing", &[]).await;
+    let reply = owner
+        .commit(json!({"uploads": [upload], "tags": ["Cats"]}))
+        .await;
+    assert_eq!(outcome(&reply), "existing");
+    ok(
+        owner
+            .json(Method::PATCH, &path, json!({"inbox": false}))
+            .await,
+        204,
+    );
+    ok(
+        owner
+            .json(
+                Method::PATCH,
+                &format!("{path}/tags"),
+                json!({"add": ["Dogs"]}),
+            )
+            .await,
+        200,
+    );
+    ok(
+        owner
+            .json(
+                Method::PATCH,
+                &format!("{path}/fields"),
+                json!({"set": [{"key": "title", "value": "Unseen"}]}),
+            )
+            .await,
+        204,
+    );
+    ok(
+        owner
+            .json(
+                Method::PATCH,
+                &format!("/api/collections/{shelf}/items"),
+                json!({"add": [item]}),
+            )
+            .await,
+        204,
+    );
+    // Restored from the Trash by a commit.
+    ok(
+        owner
+            .json(Method::PATCH, &path, json!({"trashed": true}))
+            .await,
+        204,
+    );
+    let upload = owner.upload(b"processing", &[]).await;
+    let reply = owner.commit(json!({"uploads": [upload]})).await;
+    assert_eq!(outcome(&reply), "restored");
+    // Purged from the Trash.
+    ok(
+        owner
+            .json(Method::PATCH, &path, json!({"trashed": true}))
+            .await,
+        204,
+    );
+    let reply = owner
+        .json(Method::POST, "/api/trash/empty", json!({}))
+        .await;
+    assert_eq!(reply.status, 202, "{reply:?}");
+    let purge = reply.json()["job"].clone();
+    // The purge's notices come before its end.
+    loop {
+        let event = stream.data().await;
+        assert_eq!(event["type"], "job", "{event}");
+        if event["job"] == purge && event["happened"]["state"] == "succeeded" {
+            break;
+        }
+    }
+    assert_eq!(
+        server
+            .sql_integer("SELECT count(*) FROM items WHERE processing = 1")
+            .await,
+        0,
+        "the item is purged"
+    );
+
+    // The sentinel: a change to a ready item, the first notice the stream carries.
+    ok(
+        owner
+            .json(
+                Method::PATCH,
+                &format!("/api/items/{sentinel}"),
+                json!({"inbox": false}),
+            )
+            .await,
+        204,
+    );
+    assert_eq!(change(&mut stream).await["items"], json!([sentinel]));
 }

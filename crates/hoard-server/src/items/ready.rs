@@ -127,9 +127,7 @@ mod tests {
             tx.execute("DELETE FROM jobs WHERE id = ?1", [id]).unwrap();
         }
         let change = match kind {
-            Probe::KIND => serde_json::from_str::<Probe>(&payload)
-                .unwrap()
-                .ended(&tx),
+            Probe::KIND => serde_json::from_str::<Probe>(&payload).unwrap().ended(&tx),
             _ => serde_json::from_str::<MakeThumbnails>(&payload)
                 .unwrap()
                 .ended(&tx),
@@ -177,7 +175,10 @@ mod tests {
                 [item.as_bytes().as_slice()],
             )
             .unwrap();
-        assert_eq!(end(&mut connection, MakeThumbnails::KIND, item, false), None);
+        assert_eq!(
+            end(&mut connection, MakeThumbnails::KIND, item, false),
+            None
+        );
         assert!(processing(&connection, item));
         assert_eq!(
             end(&mut connection, Probe::KIND, item, false),
@@ -221,14 +222,20 @@ mod tests {
             )
             .unwrap();
         assert_eq!(end(&mut connection, Probe::KIND, item, false), None);
-        assert_eq!(end(&mut connection, MakeThumbnails::KIND, item, false), None);
+        assert_eq!(
+            end(&mut connection, MakeThumbnails::KIND, item, false),
+            None
+        );
     }
 
     #[test]
     fn a_payload_enqueued_before_jobs_named_the_device_names_none() {
         let item = ItemId::new_v7(1, [0; 10]);
         let payload = serde_json::json!({ "item": item }).to_string();
-        assert_eq!(serde_json::from_str::<Probe>(&payload).unwrap().device, None);
+        assert_eq!(
+            serde_json::from_str::<Probe>(&payload).unwrap().device,
+            None
+        );
         assert_eq!(
             serde_json::from_str::<MakeThumbnails>(&payload)
                 .unwrap()

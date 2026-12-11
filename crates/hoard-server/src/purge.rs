@@ -441,6 +441,38 @@ mod tests {
     }
 
     #[test]
+    fn a_processing_item_is_purged_after_the_ready_ones_and_listed_apart() {
+        let mut connection = new_database();
+        let tx = connection.transaction().unwrap();
+        let processing = add(&tx, &[stored("p")], &[], Some(5), false);
+        tx.execute(
+            "UPDATE items SET processing = 1 WHERE id = ?1",
+            [processing.as_bytes().as_slice()],
+        )
+        .unwrap();
+        let ready = add(&tx, &[stored("r")], &[], Some(10), false);
+        // Not counted: the progress tells of ready items only.
+        assert_eq!(remaining(&tx, 100).unwrap(), 1);
+        assert_eq!(
+            batch(&tx, 100, 1).unwrap(),
+            Batch {
+                items: vec![(ready, false)],
+                processing: vec![],
+                removed: vec![stored("r").id],
+            }
+        );
+        assert_eq!(
+            batch(&tx, 100, 1).unwrap(),
+            Batch {
+                items: vec![],
+                processing: vec![processing],
+                removed: vec![stored("p").id],
+            }
+        );
+        assert_eq!(count(&tx, "SELECT count(*) FROM items"), 0);
+    }
+
+    #[test]
     fn an_item_restored_or_trashed_after_the_cutoff_is_kept() {
         let mut connection = new_database();
         let tx = connection.transaction().unwrap();

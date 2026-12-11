@@ -643,7 +643,10 @@ async fn every_list(server: &TestServer, tag: i64, shelf: i64, smart: i64) -> Ve
             json!({"items": ids, "total": body["total"], "until": body["until"]}),
         ));
     }
-    for path in [format!("/api/tags/{tag}"), format!("/api/collections/{shelf}")] {
+    for path in [
+        format!("/api/tags/{tag}"),
+        format!("/api/collections/{shelf}"),
+    ] {
         let count = server.get(&path).await.json()["item_count"].clone();
         seen.push((path, count));
     }
@@ -705,9 +708,7 @@ async fn a_processing_item_is_in_no_list_or_count_until_it_is_ready() {
         assert_eq!(reply.status, 204, "{reply:?}");
     }
 
-    let listed = |items: &[ItemId], until: i64| {
-        json!({"items": items, "total": items.len(), "until": until})
-    };
+    let listed = |items: &[ItemId], until: i64| json!({"items": items, "total": items.len(), "until": until});
     let only_ready = every_list(&server, tag, shelf, smart).await;
     // A collection's own order snapshots its greatest position: the first item's, then the
     // second's.
@@ -761,7 +762,10 @@ async fn an_item_says_whether_it_is_processing() {
     let server = TestServer::start().await;
     let ready = server.add_item(ItemSpec::default()).await;
     let processing = server.add_item(ItemSpec::default().processing()).await;
-    assert_eq!(server.get(&item_path(ready)).await.json()["processing"], false);
+    assert_eq!(
+        server.get(&item_path(ready)).await.json()["processing"],
+        false
+    );
     assert_eq!(
         server.get(&item_path(processing)).await.json()["processing"],
         true

@@ -624,40 +624,68 @@ async fn running_again_leaves_the_files_and_says_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn making_files_publishes_one_notice_with_the_items_places_and_sensitivity() {
+async fn making_files_for_a_ready_item_publishes_nothing() {
     let server = TestServer::start().await;
     let dir = Scratch::new();
     let (id, blob) = committed(&server, &png(&dir, "n.png", "320x240")).await;
-    server
-        .sql("UPDATE items SET sensitive = 1", Vec::new())
-        .await;
     for file in thumbnail_files(&server, &blob) {
         std::fs::remove_file(file).unwrap();
     }
-    // Through the hub: an owner's stream does not carry a sensitive item's notice.
-    let mut events = server.hub().subscribe(None);
+    let mut events = server.events(None).await;
     thumbnails_again(&server, &id).await;
-    // The job's end and the notice travel on different paths: read on for a moment past
-    // the job's end.
-    let mut notices = Vec::new();
-    while let Ok(Some(next)) = tokio::time::timeout(Duration::from_millis(500), events.next()).await
-    {
-        let hoard_server::events::Next::Event(published) = next else {
-            continue;
-        };
-        let event = serde_json::to_value(&published.event).unwrap();
-        if event["type"] == "items_changed" && event["device"] == Value::Null {
-            notices.push((event, published.hidden));
+    assert!(
+        thumbnail_files(&server, &blob)
+            .iter()
+            .all(|file| file.exists())
+    );
+    // A notice of the job's own would come before its end. The ready notice names the
+    // committing device, and may still be on its way.
+    loop {
+        let event = events.data().await;
+        if event["type"] == "job" && event["happened"]["state"] == "succeeded" {
+            break;
+        }
+        assert!(
+            !(event["type"] == "items_changed" && event["device"] == Value::Null),
+            "{event}"
+        );
+    }
+}
+
+/// The next notice `events` carries.
+async fn next_notice(events: &mut support::EventStream) -> Value {
+    loop {
+        let event = events.data().await;
+        if event["type"] == "items_changed" {
+            return event;
         }
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_item_whose_first_page_shares_a_blob_is_announced_too() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let device = server.get("/api/me").await.json()["device"]["id"].clone();
+    let mut events = server.events(None).await;
+    let shared = png(&dir, "shared.png", "320x240");
+    let first = commit(&server, &shared, None).await;
+    assert_eq!(next_notice(&mut events).await["items"], json!([first]));
+    // Two pages, so the commit makes an item rather than finding the first: its
+    // thumbnails job finds the files made already.
+    let pages = [
+        upload(&server, &shared, &[]).await,
+        upload(&server, &png(&dir, "other.png", "64x64"), &[]).await,
+    ];
+    let reply = commit_body(&server, json!({"uploads": pages})).await;
+    assert_eq!(reply.status, 201, "{reply:?}");
+    let second = reply.json()["item"].as_str().unwrap().to_owned();
+    assert_ne!(second, first);
     assert_eq!(
-        notices,
-        vec![(
-            json!({
-                "type": "items_changed", "items": [id], "places": ["all", "inbox"],
-                "device": null,
-            }),
-            true
-        )]
+        next_notice(&mut events).await,
+        json!({
+            "type": "items_changed", "items": [second], "places": ["all", "inbox"],
+            "device": device,
+        })
     );
 }

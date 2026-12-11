@@ -114,6 +114,16 @@ Follow `android-grid`'s and `android-places`' patterns. **No test waits a fixed 
 
 Approved by the owner, 2026-12-11.
 
+Parked, 2026-12-11, before any code: the owner stopped the implementer to report three
+problems found on the phone in `android-grid` and `android-places` (a failed grid kept
+after re-pairing, folder tiles a different size from item tiles, slow scrolling). They
+are a pivot (folder tiles become the item tiles' square, as on GNOME) and a detour slice,
+`android-grid-fixes`, which comes before this one. The two icons `sort.xml` and
+`refresh.xml` are the only work done.
+
 ## Next step
 
-The implementer builds steps 1 to 8.
+When `android-grid-fixes` is closed, re-validate this plan against it (`start-slice`
+step 1): folder tiles now follow the tile size, so "Tile size" changes them too, and the
+grid's scroll path may have changed under the scroll handle. Then dispatch the
+implementer.

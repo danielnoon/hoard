@@ -356,13 +356,23 @@ A `GtkPopover` from the header's button
 ([view-options](mockups/gnome/view-options.png)).
 
 - **Sort** (1): one radio item for each order the place offers, as the core lists them
-  ([interaction.md](interaction.md#a-grid)). A regular collection adds "Collection
-  Order" and starts on it.
+  ([interaction.md](interaction.md#a-grid)): the built-in fields in the data model's
+  order (Title, Description, Artist and the rest, to Pages), then the library's custom
+  fields, then Random, with nothing left out or reordered (owner, 2026-12-11, as on
+  Android; the mockup draws a shorter list). A regular collection adds "Collection
+  Order" first and starts on it. The list scrolls inside the popover, at most 360 px
+  high (owner and orchestrator, 2026-12-11).
 - **Direction** (2): two radio items worded for the field: "Newest First" and "Oldest
-  First" for a date, "A to Z" and "Z to A" for a title, "Highest First" and "Lowest
-  First" for a rating, "Largest First" and "Smallest First" for a size. Collection
-  Order has none. Random has one item in their place, "Shuffle Again"
+  First" for a date, "A to Z" and "Z to A" for text, "Highest First" and "Lowest
+  First" for a rating or another number, "Largest First" and "Smallest First" for a
+  size, and "Descending" and "Ascending" for any other kind, a duration included
+  (owner, 2026-12-11, as on Android; issue #221). A field chosen anew starts
+  descending for a date, a number or a size, and ascending for the rest (orchestrator,
+  2026-12-11). Collection Order has none. Random has one item in their place,
+  "Shuffle Again", which shuffles with a new seed
   ([path-and-order](mockups/gnome/path-and-order.png) (2, 3)).
+- At the top level of Tags, which has no items to order, and before a grid has its
+  order, the popover shows Tile Size alone (owner, 2026-12-11).
 - **Tile Size** (3): four linked toggle buttons (`AdwToggleGroup`), each holding
   `view-grid-symbolic` drawn at a growing size (10, 14, 18 and 22 px), with the
   tooltips "Small", "Medium", "Large", "Extra Large".
@@ -370,7 +380,9 @@ A `GtkPopover` from the header's button
 - The order belongs to the place and is the core's to remember. Tile size belongs to
   the app on this computer and is in its settings.
 - Choosing an order reloads the grid from its top. The popover stays open until it is
-  dismissed.
+  dismissed. An order that cannot be set, because it could not be kept, is logged to
+  standard error and the radio stays on the order in force; there is no toast
+  (orchestrator, 2026-12-11).
 
 ### New items
 

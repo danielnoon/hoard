@@ -238,8 +238,11 @@ not GSettings: no schema to install or compile, and the same file under cargo, i
 and in the Flatpak (owner's choice, 2026-12-10, with `gnome-window`). The window's size
 is written when the window closes or the app quits (Ctrl+Q, the close button, Ctrl+W); a width or height
 under the window's minimum (360 × 294) in the file is taken as the default. It is read
-once at start; a file that cannot be read or parsed gives the defaults. It is written whole at
-each change, to a temporary file renamed over the old one. What the core keeps per
+once at start; a file that cannot be read or parsed, or is over 64 KiB, gives the
+defaults, and a width or height over 32768 is taken as the default. It is written at
+each change through `glib::KeyFile::save_to_file`: a temporary file, its data synced,
+renamed over the old one. Each write starts from the key file as loaded, so a group or
+key this build does not know is kept (issue #139, owner, 2026-12-11). What the core keeps per
 library (`kept.json`, [core.md](core.md)) is the core's, not here.
 
 | Group | Key | Is |

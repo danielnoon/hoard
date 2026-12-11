@@ -263,7 +263,7 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   a place's grid that failed is read again once the library is paired again; and
   scrolling a grid keeps up with the phone's display, measured on the owner's phone.
   Found by the owner on the phone, 2026-12-11.
-- [ ] `android-view-options` (medium; after `android-grid-fixes`):
+- [x] `android-view-options` (medium; after `android-grid-fixes`):
   [view options](design/android-screens.md#view-options) as a sheet or a card, with the
   sort, its direction and the tile size, and
   [the scroll handle](design/android-screens.md#the-scroll-handle) with its label.

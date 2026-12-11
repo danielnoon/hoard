@@ -517,7 +517,8 @@ before any request) and `HoardCore`:
   holds a `Subscription` to that library's shared stream (`Shared::streams`, by the
   library and device the row was added under), the library active or not; it starts
   with the first such row, opening the subscription before any read, and ends, letting
-  go of it, when none of its rows waits. It reads the item (`GET /api/items/{id}`, with
+  go of it, when none of its rows waits; once the `UploadQueue` is dropped, its waiters stop
+  and none starts. It reads the item (`GET /api/items/{id}`, with
   the row's client) once just after the commit, so a notice published before the
   subscription is not missed; when an `items_changed` names it; at a `reset` and when
   the stream connects; and, while the stream is not connected, at each `Retrying`, the
@@ -553,7 +554,7 @@ before any request) and `HoardCore`:
   or retried while nothing is busy starts a new one. `BatchProgress` is `files`
   (cancelled rows not counted), `finished`, `failed`, `bytes`, `sent` (a processing,
   finished or failed row counts its size), `finishing` (every byte of
-  the batch sent and some row still `Processing`, for the app to say so rather than sit
+  the batch sent, some row still `Processing` and no `add` still being read, for the app to say so rather than sit
   at a full bar) and `seconds_left`: the unsent bytes over the rate of the
   ten seconds before now, rounded up. The rate is of the bytes PATCHes carried, not of
   rows finishing, failing or leaving (those change the unsent bytes, not the rate; the

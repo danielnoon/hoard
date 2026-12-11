@@ -142,26 +142,16 @@ a formula edge to fix now (below; not reviewed again). Filed as issues instead: 
 whose processing item is purged or hidden waits until the stream next drops; a stream
 `Ended` by any 4xx fails later rows as DeviceRevoked; a test of a library switch.
 
+Review findings fixed, 2026-12-11 (implementer): 1 `Waiters { by_library, closed }` in
+`wait.rs`, closed by `Drop for UploadQueue`, checked in `wait_for`; 2 the copy test
+waits for the item read; 3 the reconnect test holds the stream's next open, lets the
+hold on reads go only once the read at the drop is answered, and shows the settling
+read and a new open come after the open is let go; 4 the purge test reaches its 404 at
+the stream's drop (pause), with no announce; 5 `finishing` requires no add pending,
+shown by the unit test `finishing_is_every_byte_sent_a_row_processing_and_no_add_being_read`,
+and core.md says so. Both upload_queue test targets (23 and 12 tests), clippy
+and fmt pass locally.
+
 ## Next step
 
-Implementer: fix these, then report.
-
-1. **Waiter leak on drop** (`mod.rs` `Drop for UploadQueue`, `wait.rs` `wait_for`):
-   the worker can call `wait_for` after `drop` cleared the map and insert a waiter that
-   nothing aborts. Add a `closed` flag set under the `waiters` lock in `drop`, checked
-   under it in `wait_for` (no waiter is started once closed).
-2. **`a_copy_of_a_processing_item_waits_for_it_then_is_already_held`**: add
-   `items_read().len() == 1` to the `until` before asserting it.
-3. **`a_waiting_row_settles_once_the_stream_reconnects`**: the `Retrying` read can be
-   answered during the drain and check `hold_ready` after `release_ready()`, settling
-   the row before any reconnect. Make the test show the settling read is the one after
-   the reconnect (e.g. count reads and the stream opens through the tap, and release
-   the hold only once the stream is down and the `Retrying` read has been answered
-   held).
-4. **`an_item_purged_while_processing_leaves_its_row_added_with_no_item`**: it relies
-   on an `items_changed` naming the purged item, which the server never sends. Reach
-   the 404 by a moment that really comes: the stream's reconnect (pause/resume) or a
-   reset.
-5. **`finishing`** (`mod.rs` `Data::view`): also require no add pending
-   (`pending_adds == 0`), so it is not true while a folder is still being read; a
-   unit or integration test shows it. Update core.md's sentence.
+The orchestrator: push, read CI on the head.

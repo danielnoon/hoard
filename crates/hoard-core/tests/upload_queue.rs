@@ -58,8 +58,10 @@ struct Tap {
     hold_ready: AtomicBool,
     /// While set, a read of an item answers 404.
     purged: AtomicBool,
-    /// The items read, in order, each time.
-    reads: Mutex<Vec<ItemId>>,
+    /// The items read, in order, each time, with the event streams open as it began.
+    reads: Mutex<Vec<(ItemId, usize)>>,
+    /// Reads of items answered, or failed.
+    answered: AtomicUsize,
     /// Commits answered.
     commits: AtomicUsize,
     /// While true, a commit's answer is held after the server gave it.
@@ -70,6 +72,8 @@ struct Tap {
     refuse_stream: AtomicBool,
     /// Event streams open.
     streams: Arc<AtomicUsize>,
+    /// Event streams opened, ever.
+    opened: AtomicUsize,
 }
 
 impl Tap {
@@ -89,18 +93,20 @@ impl Tap {
             hold_ready: AtomicBool::new(false),
             purged: AtomicBool::new(false),
             reads: Mutex::default(),
+            answered: AtomicUsize::new(0),
             commits: AtomicUsize::new(0),
             hold_commit: watch::Sender::new(false),
             hold_open: watch::Sender::new(false),
             refuse_stream: AtomicBool::new(false),
             streams: Arc::default(),
+            opened: AtomicUsize::new(0),
         })
     }
 
     /// The distinct items read, in the order first read.
     fn items_read(&self) -> Vec<ItemId> {
         let mut items = Vec::new();
-        for item in self.reads.lock().unwrap().iter() {
+        for (item, _) in self.reads.lock().unwrap().iter() {
             if !items.contains(item) {
                 items.push(*item);
             }
@@ -111,6 +117,35 @@ impl Tap {
     /// Lets the held reads answer as the server does.
     fn release_ready(&self) {
         self.hold_ready.store(false, Ordering::SeqCst);
+    }
+
+    fn read_count(&self) -> usize {
+        self.reads.lock().unwrap().len()
+    }
+
+    /// Reads an item, answering it as processing while `hold_ready` is set.
+    async fn read_item(
+        &self,
+        request: HttpRequest,
+        timeout: Duration,
+    ) -> Result<HttpResponse, HttpError> {
+        if self.purged.load(Ordering::SeqCst) {
+            return Ok(HttpResponse {
+                head: HttpResponseHead {
+                    status: 404,
+                    headers: Vec::new(),
+                },
+                body: Vec::new(),
+            });
+        }
+        let mut answer = self.inner.send(request, timeout).await?;
+        if self.hold_ready.load(Ordering::SeqCst)
+            && let Ok(mut read) = serde_json::from_slice::<serde_json::Value>(&answer.body)
+        {
+            read["processing"] = serde_json::Value::Bool(true);
+            answer.body = serde_json::to_vec(&read).unwrap();
+        }
+        Ok(answer)
     }
 
     fn patched(&self) -> Vec<(String, u64)> {
@@ -221,24 +256,14 @@ impl HttpClient for Shared {
                 return answer;
             }
             HttpMethod::Get if item_read(&path).is_some() => {
-                tap.reads.lock().unwrap().extend(item_read(&path));
-                if tap.purged.load(Ordering::SeqCst) {
-                    return Ok(HttpResponse {
-                        head: HttpResponseHead {
-                            status: 404,
-                            headers: Vec::new(),
-                        },
-                        body: Vec::new(),
-                    });
-                }
-                let mut answer = tap.inner.send(request, timeout).await?;
-                if tap.hold_ready.load(Ordering::SeqCst)
-                    && let Ok(mut read) = serde_json::from_slice::<serde_json::Value>(&answer.body)
-                {
-                    read["processing"] = serde_json::Value::Bool(true);
-                    answer.body = serde_json::to_vec(&read).unwrap();
-                }
-                return Ok(answer);
+                let live = tap.streams.load(Ordering::SeqCst);
+                tap.reads
+                    .lock()
+                    .unwrap()
+                    .extend(item_read(&path).map(|item| (item, live)));
+                let answer = tap.read_item(request, timeout).await;
+                tap.answered.fetch_add(1, Ordering::SeqCst);
+                return answer;
             }
             _ => {}
         }
@@ -262,6 +287,7 @@ impl HttpClient for Shared {
             });
         }
         let opened = tap.inner.open(request, timeouts).await?;
+        tap.opened.fetch_add(1, Ordering::SeqCst);
         Ok(support::counted(opened, &tap.streams))
     }
 }
@@ -1162,12 +1188,14 @@ async fn a_copy_of_a_processing_item_waits_for_it_then_is_already_held() {
     desk.queue
         .add(vec![first, copy], AddOptions::default())
         .unwrap();
-    desk.until("both committed", |s| {
-        all_processing(s, 2) && desk.tap.commits.load(Ordering::SeqCst) == 2
+    // Both rows wait for one item.
+    desk.until("both committed and the item read", |s| {
+        all_processing(s, 2)
+            && desk.tap.commits.load(Ordering::SeqCst) == 2
+            && desk.tap.items_read().len() == 1
     })
     .await;
     let items = desk.tap.items_read();
-    assert_eq!(items.len(), 1, "both rows wait for one item");
     desk.tap.release_ready();
     announce(&harness, items.clone());
     let state = desk.settled(2).await;
@@ -1195,7 +1223,8 @@ async fn an_item_ready_before_the_subscription_settles_from_the_read_after_the_c
     desk.tap.hold_commit.send_replace(false);
     let state = desk.settled(1).await;
     assert_eq!(added(&state.rows[0].state), item.to_string());
-    assert_eq!(*desk.tap.reads.lock().unwrap(), [item]);
+    assert_eq!(desk.tap.items_read(), [item]);
+    assert_eq!(desk.tap.read_count(), 1);
     assert_eq!(desk.tap.streams.load(Ordering::SeqCst), 0);
     desk.tap.hold_open.send_replace(false);
     harness.stop().await;
@@ -1203,7 +1232,7 @@ async fn an_item_ready_before_the_subscription_settles_from_the_read_after_the_c
 
 #[tokio::test]
 async fn an_item_purged_while_processing_leaves_its_row_added_with_no_item() {
-    let harness = Harness::local_only(0).await;
+    let mut harness = Harness::local_only(0).await;
     let desk = desktop(&harness).await;
     desk.tap.hold_ready.store(true, Ordering::SeqCst);
     desk.queue
@@ -1213,11 +1242,13 @@ async fn an_item_purged_while_processing_leaves_its_row_added_with_no_item() {
         all_processing(s, 1) && desk.tap.items_read().len() == 1
     })
     .await;
+    // Reads of it answer 404 from now on, the next at the stream's drop.
     desk.tap.purged.store(true, Ordering::SeqCst);
-    announce(&harness, desk.tap.items_read());
+    harness.pause().await;
     let state = desk.settled(1).await;
     assert_eq!(state.rows[0].state, UploadRowState::Added { item: None });
     assert_eq!(state.batch.finished, 1);
+    harness.resume().await;
     harness.stop().await;
 }
 
@@ -1230,19 +1261,40 @@ async fn a_waiting_row_settles_once_the_stream_reconnects() {
     desk.queue
         .add(vec![desk.file("a.bin", 1, 1000)], AddOptions::default())
         .unwrap();
-    desk.until("committed, and the stream open", |s| {
-        all_processing(s, 1) && desk.tap.streams.load(Ordering::SeqCst) == 1
+    desk.until("committed and read, and the stream open", |s| {
+        all_processing(s, 1)
+            && desk.tap.read_count() >= 1
+            && desk.tap.streams.load(Ordering::SeqCst) == 1
     })
     .await;
     // The server made it ready and said so; the queue was told it is processing.
     let item = made_ready(&desk.owner, &mut notices).await;
+    // The stream's next attempt to connect waits, so it makes no `Retrying` after the
+    // one for the drop.
+    desk.tap.hold_open.send_replace(true);
+    let before = desk.tap.read_count();
     harness.pause().await;
-    // Only a read once the server is back can settle it.
+    // The read at the drop (begun with no stream open) and every read before it are
+    // answered, held or failed, before the hold is let go.
+    desk.until("the read at the drop answered", |_| {
+        let reads = desk.tap.reads.lock().unwrap();
+        reads[before..].iter().any(|(_, live)| *live == 0)
+            && desk.tap.answered.load(Ordering::SeqCst) == reads.len()
+    })
+    .await;
     desk.tap.release_ready();
-    assert_eq!(desk.queue.state().rows[0].state, UploadRowState::Processing);
     harness.resume().await;
+    assert_eq!(desk.queue.state().rows[0].state, UploadRowState::Processing);
+    let (reads, opened) = (
+        desk.tap.read_count(),
+        desk.tap.opened.load(Ordering::SeqCst),
+    );
+    // Now the stream reconnects, and its read settles the row.
+    desk.tap.hold_open.send_replace(false);
     let state = desk.settled(1).await;
     assert_eq!(added(&state.rows[0].state), item.to_string());
+    assert!(desk.tap.read_count() > reads);
+    assert_eq!(desk.tap.opened.load(Ordering::SeqCst), opened + 1);
     harness.stop().await;
 }
 

@@ -7,6 +7,7 @@
 //! stream connects and at each of the stream's attempts to reconnect. It keeps no timer
 //! of its own. It ends when no row of its library waits.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::pin;
 use std::sync::Arc;
@@ -35,13 +36,32 @@ pub(super) struct Waiter {
     _task: Task,
 }
 
+/// The waiter of each library with rows waiting, until the model is dropped.
+#[derive(Default)]
+pub(super) struct Waiters {
+    by_library: HashMap<Key, Waiter>,
+    /// The model was dropped: no waiter starts.
+    closed: bool,
+}
+
+impl Waiters {
+    /// Stops every waiter and starts no more; answers them, to drop outside the lock.
+    pub(super) fn close(&mut self) -> HashMap<Key, Waiter> {
+        self.closed = true;
+        std::mem::take(&mut self.by_library)
+    }
+}
+
 impl Inner {
     /// Hands a committed row to the waiter of the library `key`, starting one, and its
     /// subscription, if none runs.
     pub(super) fn wait_for(self: &Arc<Self>, key: Key, waiting: Waiting) {
         let mut waiters = self.waiters.lock().expect("waiters lock");
+        if waiters.closed {
+            return;
+        }
         // A waiter leaves the map, under this lock, before it stops taking rows.
-        if let Some(waiter) = waiters.get(&key) {
+        if let Some(waiter) = waiters.by_library.get(&key) {
             let _ = waiter.rows.send(waiting);
             return;
         }
@@ -54,7 +74,7 @@ impl Inner {
         let task = self
             .core
             .spawn(wait(self.clone(), key.clone(), stream, updates, added));
-        waiters.insert(key, Waiter { rows, _task: task });
+        waiters.by_library.insert(key, Waiter { rows, _task: task });
     }
 
     /// Settles a waiting row as its commit said, or `Added { item: None }` when its item
@@ -84,7 +104,7 @@ impl Inner {
             return Some(waiting);
         }
         // Dropping the waiter's handle aborts this task, which is about to end anyway.
-        let _gone = waiters.remove(key);
+        let _gone = waiters.by_library.remove(key);
         drop(waiters);
         None
     }

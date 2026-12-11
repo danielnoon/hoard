@@ -8,7 +8,6 @@
 //! it to the waiter of its library (`wait`) until its item is ready. Each row keeps the
 //! client of the library it was added to. Nothing is kept on disk.
 
-use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::pin;
@@ -45,7 +44,7 @@ use records::{
     Settle, commit_may_have_arrived, failure_of_commit, failure_of_upload, state_of_commit,
     upload_not_found,
 };
-use wait::{Waiter, Waiting};
+use wait::{Waiters, Waiting};
 
 /// The most collections one request asks for.
 const PAGE: u32 = 500;
@@ -253,7 +252,8 @@ impl Data {
     fn view(&self) -> UploadListState {
         let busy = self.busy();
         let sent = self.sent();
-        let finishing = self.batch.bytes > 0
+        let finishing = self.pending_adds == 0
+            && self.batch.bytes > 0
             && sent == self.batch.bytes
             && self.rows.iter().any(|row| {
                 row.batch == self.batch_no && matches!(row.state, UploadRowState::Processing)
@@ -346,7 +346,7 @@ struct Inner {
     /// Wakes the worker.
     work: Notify,
     /// The waiter of each library with rows waiting for their items.
-    waiters: Mutex<HashMap<Key, Waiter>>,
+    waiters: Mutex<Waiters>,
 }
 
 impl Inner {
@@ -894,8 +894,10 @@ impl UploadQueue {
 
 impl Drop for UploadQueue {
     fn drop(&mut self) {
-        // The waiters hold the model: stop them with it.
-        self.inner.waiters.lock().expect("waiters lock").clear();
+        // The waiters hold the model: stop them with it, and start none after, as the
+        // worker may still hand a row on before it is stopped.
+        let stopped = self.inner.waiters.lock().expect("waiters lock").close();
+        drop(stopped);
     }
 }
 
@@ -1102,6 +1104,59 @@ mod tests {
         };
         data.batch.announced = true;
         data
+    }
+
+    /// A platform that is never reached.
+    struct Unused;
+
+    #[async_trait::async_trait]
+    impl crate::http::HttpClient for Unused {
+        async fn send(
+            &self,
+            _: crate::http::HttpRequest,
+            _: Duration,
+        ) -> Result<crate::http::HttpResponse, crate::http::HttpError> {
+            unreachable!()
+        }
+
+        async fn open(
+            &self,
+            _: crate::http::HttpRequest,
+            _: crate::http::StreamTimeouts,
+        ) -> Result<crate::http::OpenResponse, crate::http::HttpError> {
+            unreachable!()
+        }
+    }
+
+    #[test]
+    fn finishing_is_every_byte_sent_a_row_processing_and_no_add_being_read() {
+        let mut data = data();
+        data.begin();
+        data.batch.files = 1;
+        data.batch.bytes = 100;
+        data.rows.push(Row {
+            id: 1,
+            name: "a.bin".into(),
+            size: 100,
+            state: UploadRowState::Processing,
+            source: Source::Path(PathBuf::new()),
+            options: Arc::default(),
+            client: ApiClient::anonymous(Arc::new(Unused), "http://x".into()),
+            library: ("lib".into(), 1),
+            waiting_for: None,
+            upload: None,
+            commit_lost: false,
+            reuploaded: false,
+            order: 0,
+            batch: data.batch_no,
+        });
+        assert!(data.view().batch.finishing);
+        // A folder still being read joins the batch: its bytes are not counted yet.
+        data.pending_adds = 1;
+        assert!(!data.view().batch.finishing);
+        data.pending_adds = 0;
+        data.settle(1, UploadRowState::Added { item: None });
+        assert!(!data.view().batch.finishing);
     }
 
     #[test]

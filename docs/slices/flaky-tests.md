@@ -272,8 +272,26 @@ out of 3 before the fix ("no state with a ready code"), and passes after it.
 - Step 5: the Fable review ran on `bc055c4`. Its findings are plan step 6, sent to the
   implementer. Those fixes are not reviewed again.
 
-**Step 6 (implementer, 2026-12-10):** a, b and c built; loops running.
+**Step 6 (implementer, 2026-12-10):** a, b and c built (`815a0e9`).
+- a: `resync` reads the switch again until an answer no change overlapped.
+  `a_read_of_the_switch_a_failed_change_overlapped_is_taken_again` failed before the fix
+  ("no state with a ready code") and passes after it.
+- b: the doc comment says a read begun before or during a change does not undo it and is
+  read again. `a_read_of_the_switch_begun_during_a_change_does_not_undo_it` holds the
+  stream's open and the `PUT` at gates. It passes on the counter of step 1, and fails
+  with the counter's check disabled.
+- c: `Runner::subscribe` gives a receiver made before the start; `Server::run` subscribes
+  the forwarder before `jobs.start()`. `every_event_of_a_job_that_runs_at_the_start_reaches_the_hub`
+  in `hoard-server/tests/jobs.rs` passed 200/200 with the old wiring as well: the race
+  is too narrow to show. `docs/design/server.md` follows.
+
+**After step 6** (rebuilt on `6cbb35c`, `taskset -c 0,1`, 50 runs, one loop at a time,
+`TMPDIR` on `/var/tmp` because `/tmp` hit its disk quota; the disk's fsync makes the
+server-backed loops slower than step 4's):
+- `hoard-core` `sharing`: 50/50 passed (1255 s).
+- `hoard-core` lib `events::`: 50/50 passed (45 s).
+- `hoard-server` `events`: 50/50 passed (1049 s).
 
 ## Next step
 
-Implementer: step 6's three loops, then the counts here.
+Orchestrator: push, read CI's full check on the head, and close the slice.

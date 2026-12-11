@@ -17,7 +17,7 @@ use hoard_api::{CollectionsQuery, GridQuery, NewCollection, Place as ApiPlace, S
 use tokio::sync::{Notify, watch};
 
 use crate::api::{ApiClient, ClientError, GridPlace};
-use crate::events::{Connection, EventStream, Subscription, Update};
+use crate::events::{Connection, EventSettings, EventStream, RetryHandle, Subscription, Update};
 use crate::kept::Kept;
 use crate::libraries::{Active, LibraryRole, Shared};
 use crate::listener::{ListenerError, Listeners};
@@ -64,6 +64,33 @@ struct Inner {
     listeners: Listeners<dyn ShellListener>,
     /// Wakes the notifier.
     wake: Notify,
+    /// The stream the running session holds, for `retry_now`.
+    retry: Mutex<Option<RetryHandle>>,
+    /// The backoff of the streams the sessions open; a test sets a long one.
+    events: EventSettings,
+}
+
+/// Holds the session's retry handle in `Inner` for as long as the session lives, and
+/// takes out only its own at the end.
+struct Registered<'a> {
+    inner: &'a Inner,
+    handle: RetryHandle,
+}
+
+impl<'a> Registered<'a> {
+    fn new(inner: &'a Inner, handle: RetryHandle) -> Self {
+        *inner.retry.lock().expect("retry lock") = Some(handle.clone());
+        Registered { inner, handle }
+    }
+}
+
+impl Drop for Registered<'_> {
+    fn drop(&mut self) {
+        let mut slot = self.inner.retry.lock().expect("retry lock");
+        if slot.as_ref().is_some_and(|held| held.is(&self.handle)) {
+            *slot = None;
+        }
+    }
 }
 
 impl Inner {
@@ -248,7 +275,8 @@ async fn ready(updates: &mut Subscription) -> Option<Option<Update>> {
 /// that is ready is taken before anything is read, so that a burst of notices costs one
 /// read in flight and one after it.
 async fn session(inner: Arc<Inner>, client: ApiClient, key: Key) {
-    let stream = EventStream::start(&inner.core, client.clone());
+    let stream = EventStream::start_with(&inner.core, client.clone(), inner.events);
+    let registered = Registered::new(&inner, stream.retry_handle());
     let mut updates = stream.subscribe();
     let mut todo = Todo::default();
     loop {
@@ -284,6 +312,7 @@ async fn session(inner: Arc<Inner>, client: ApiClient, key: Key) {
             }
         }
     }
+    drop(registered);
     drop(stream);
     std::future::pending::<()>().await;
 }
@@ -357,6 +386,10 @@ pub struct ShellModel {
 
 impl ShellModel {
     pub(crate) fn new(core: Arc<Core>, shared: Arc<Shared>) -> Arc<ShellModel> {
+        ShellModel::with_events(core, shared, EventSettings::default())
+    }
+
+    fn with_events(core: Arc<Core>, shared: Arc<Shared>, events: EventSettings) -> Arc<ShellModel> {
         let active = shared.active();
         let view = ShellState::unread(
             active
@@ -375,6 +408,8 @@ impl ShellModel {
             }),
             listeners: Listeners::default(),
             wake: Notify::new(),
+            retry: Mutex::new(None),
+            events,
         });
         let (watching, watched) = watch::channel(false);
         let announcer = core.spawn(inner.clone().announce());
@@ -415,6 +450,16 @@ impl ShellModel {
         self.inner.listeners.remove(id);
         if self.inner.listeners.is_empty() {
             watching.send_if_modified(|on| std::mem::replace(on, false));
+        }
+    }
+
+    /// Ends the active library's wait before its next attempt to reach the server, so
+    /// that the attempt is made at once. Does nothing while the library is connected,
+    /// is not watched, or has none.
+    pub fn retry_now(&self) {
+        let handle = self.inner.retry.lock().expect("retry lock").clone();
+        if let Some(handle) = handle {
+            handle.retry_now();
         }
     }
 
@@ -481,5 +526,213 @@ impl ShellModel {
             .map_err(|error| ShellError::Failed {
                 detail: format!("what the device keeps could not be saved: {error}"),
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::VecDeque;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    use super::*;
+    use crate::http::{
+        HttpClient, HttpError, HttpHeader, HttpRequest, HttpResponse, HttpResponseHead,
+        OpenResponse, ResponseBody, StreamTimeouts,
+    };
+    use crate::libraries::HoardCore;
+    use crate::secrets::MemorySecretStore;
+
+    const ME: &str = r#"{"user":{"id":1,"name":"ann","role":"admin","sensitive_granted":false,"owner":true,"created_at":1},"device":{"id":2,"user_id":1,"name":"Phone","local":true,"shows_sensitive":false,"created_at":1,"last_seen_at":null},"capabilities":[],"sees_sensitive":false}"#;
+    const INFO: &str = r#"{"api_version":1,"server_version":"9","library_name":"lounge"}"#;
+
+    /// A bundled library's server: answers who and what it is, refuses the rest, and
+    /// opens the event stream only once `up` is set.
+    #[derive(Default)]
+    struct Server {
+        up: AtomicBool,
+        opens: Mutex<VecDeque<()>>,
+    }
+
+    struct Silent;
+
+    #[async_trait::async_trait]
+    impl ResponseBody for Silent {
+        async fn next_chunk(&self) -> Result<Option<Vec<u8>>, HttpError> {
+            std::future::pending().await
+        }
+
+        fn release(&self) {}
+    }
+
+    #[async_trait::async_trait]
+    impl HttpClient for Server {
+        async fn send(&self, request: HttpRequest, _: Duration) -> Result<HttpResponse, HttpError> {
+            let (status, body) = match request.url.rsplit_once("/api/") {
+                Some((_, "server-info")) => (200, INFO),
+                Some((_, "me")) => (200, ME),
+                _ => (404, r#"{"code":"not_found","message":"no"}"#),
+            };
+            Ok(HttpResponse {
+                head: HttpResponseHead {
+                    status,
+                    headers: vec![HttpHeader::new("content-type", "application/json")],
+                },
+                body: body.as_bytes().to_vec(),
+            })
+        }
+
+        async fn open(&self, _: HttpRequest, _: StreamTimeouts) -> Result<OpenResponse, HttpError> {
+            self.opens.lock().unwrap().push_back(());
+            if !self.up.load(Ordering::SeqCst) {
+                return Err(HttpError::Connect {
+                    detail: "refused".into(),
+                });
+            }
+            Ok(OpenResponse {
+                head: HttpResponseHead {
+                    status: 200,
+                    headers: vec![HttpHeader::new("content-type", "text/event-stream")],
+                },
+                body: Arc::new(Silent),
+            })
+        }
+    }
+
+    struct Watcher(tokio::sync::mpsc::UnboundedSender<ShellState>);
+
+    impl ShellListener for Watcher {
+        fn on_change(&self, state: ShellState) -> Result<(), ListenerError> {
+            let _ = self.0.send(state);
+            Ok(())
+        }
+    }
+
+    fn dir(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("hoard-core-shell-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    /// A core whose one library is the bundled `server`, with its shell's backoff an hour.
+    async fn core_over(server: Arc<Server>, name: &str) -> Arc<HoardCore> {
+        let store = dir(name).to_string_lossy().into_owned();
+        // It reads the server before it returns: off the runtime's threads.
+        tokio::task::spawn_blocking(move || {
+            HoardCore::new(
+                server.clone(),
+                Arc::new(MemorySecretStore::new()),
+                store,
+                Some(server),
+            )
+            .unwrap()
+        })
+        .await
+        .unwrap()
+    }
+
+    async fn until(
+        states: &mut tokio::sync::mpsc::UnboundedReceiver<ShellState>,
+        ok: impl Fn(&ShellState) -> bool,
+    ) {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while let Some(state) = states.recv().await {
+                if ok(&state) {
+                    return;
+                }
+            }
+            panic!("the model ended");
+        })
+        .await
+        .expect("the state was not reached");
+    }
+
+    #[tokio::test]
+    async fn retry_now_reaches_a_server_that_came_back_though_the_backoff_is_an_hour() {
+        let server = Arc::new(Server::default());
+        let core = core_over(server.clone(), "hour").await;
+        let long = EventSettings {
+            first_wait: Duration::from_secs(3600),
+            longest_wait: Duration::from_secs(3600),
+        };
+        // The shell of `core` has the default backoff; this one is the same over the
+        // same libraries, with an hour.
+        let shell = ShellModel::with_events(core.parts().0, core.parts().1, long);
+        let (tx, mut states) = tokio::sync::mpsc::unbounded_channel();
+        let id = shell.watch(Arc::new(Watcher(tx)));
+        until(&mut states, |s| {
+            matches!(s.connection, ShellConnection::Retrying { .. })
+        })
+        .await;
+        server.up.store(true, Ordering::SeqCst);
+        shell.retry_now();
+        until(&mut states, |s| s.connection == ShellConnection::Connected).await;
+        assert_eq!(server.opens.lock().unwrap().len(), 2);
+        // Nothing is held for a press made while connected.
+        shell.retry_now();
+        shell.unwatch(id);
+    }
+
+    #[tokio::test]
+    async fn the_handle_is_held_while_watched_and_gone_after_the_last_unwatch() {
+        let server = Arc::new(Server::default());
+        let core = core_over(server.clone(), "handle").await;
+        let shell =
+            ShellModel::with_events(core.parts().0, core.parts().1, EventSettings::default());
+        // Nothing watches: nothing to press.
+        assert!(shell.inner.retry.lock().unwrap().is_none());
+        shell.retry_now();
+        let (tx, mut states) = tokio::sync::mpsc::unbounded_channel();
+        let id = shell.watch(Arc::new(Watcher(tx)));
+        until(&mut states, |s| s.connection != ShellConnection::Connecting).await;
+        assert!(shell.inner.retry.lock().unwrap().is_some());
+        shell.unwatch(id);
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while shell.inner.retry.lock().unwrap().is_some() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the handle stayed");
+    }
+
+    #[tokio::test]
+    async fn an_older_sessions_drop_leaves_a_newer_ones_handle() {
+        let server = Arc::new(Server::default());
+        let core = core_over(server.clone(), "older").await;
+        let shell =
+            ShellModel::with_events(core.parts().0, core.parts().1, EventSettings::default());
+        let client = core.active_client().unwrap();
+        let (first, second) = (
+            EventStream::start(&shell.inner.core, client.clone()),
+            EventStream::start(&shell.inner.core, client),
+        );
+        let older = Registered::new(&shell.inner, first.retry_handle());
+        let newer = Registered::new(&shell.inner, second.retry_handle());
+        drop(older);
+        let held = shell.inner.retry.lock().unwrap().clone().unwrap();
+        assert!(held.is(&second.retry_handle()));
+        drop(newer);
+        assert!(shell.inner.retry.lock().unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn retry_now_with_no_library_does_nothing() {
+        let store = dir("none").to_string_lossy().into_owned();
+        let core = tokio::task::spawn_blocking(move || {
+            HoardCore::new(
+                Arc::new(Server::default()),
+                Arc::new(MemorySecretStore::new()),
+                store,
+                None,
+            )
+            .unwrap()
+        })
+        .await
+        .unwrap();
+        core.shell().retry_now();
+        assert!(core.shell().inner.retry.lock().unwrap().is_none());
     }
 }

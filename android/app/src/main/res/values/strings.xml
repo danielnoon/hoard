@@ -31,11 +31,11 @@
     <string name="library_stopped">The library stopped</string>
     <!-- GNOME window, under "The Library Stopped" -->
     <string name="library_stopped_description">Hoard\'s server closed unexpectedly</string>
-    <!-- GNOME window, the suggested button under "The Library Could Not Start" and under "Couldn't Load This Place"; Android's button on the pages for a pairing that did not work and could succeed later -->
+    <!-- GNOME window, the suggested button under "The Library Could Not Start" and under "Couldn't Load This Place"; Android's button on the pages for a pairing that did not work and could succeed later, and on the library's Can’t reach and local-network pages -->
     <string name="try_again">Try again</string>
     <!-- GNOME window, the suggested button under "The Library Stopped", and the button of the banner over a grid saying the library stopped -->
     <string name="start_again">Start again</string>
-    <!-- GNOME window, the button beside Try Again and Start Again that copies the versions and the server's last lines -->
+    <!-- GNOME window, the button beside Try Again and Start Again that copies the versions and the server's last lines; Android About screen's row that copies the versions and the phone's model -->
     <string name="copy_details">Copy details</string>
     <!-- GNOME toast after Copy Details -->
     <string name="details_copied">Details copied to clipboard</string>
@@ -43,11 +43,11 @@
     <string name="details_app_version">Hoard %1$s</string>
     <!-- Second line of what Copy Details copies: the server's version, or why it could not be read -->
     <string name="details_server_version">hoard-server %1$s</string>
-    <!-- GNOME sidebar, the first row, and the content header's title while it is chosen: every item in the library -->
+    <!-- GNOME sidebar, the first row, and the content header's title while it is chosen: every item in the library; Android's navigation bar and rail, the first of the four places -->
     <string name="place_all">All</string>
-    <!-- GNOME sidebar, the second row, and the content header's title while it is chosen: items waiting to be put away -->
+    <!-- GNOME sidebar, the second row, and the content header's title while it is chosen: items waiting to be put away; Android's navigation bar and rail, the second of the four places -->
     <string name="place_inbox">Inbox</string>
-    <!-- GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags -->
+    <!-- GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags; Android's navigation bar and rail, the fourth of the four places -->
     <string name="place_tags">Tags</string>
     <!-- GNOME sidebar, the heading above the top-level collections -->
     <string name="collections_heading">Collections</string>
@@ -57,7 +57,7 @@
     <string name="show_sidebar">Show sidebar</string>
     <!-- GNOME main menu item that opens the Keyboard Shortcuts dialog, and that dialog's title -->
     <string name="keyboard_shortcuts">Keyboard shortcuts</string>
-    <!-- GNOME main menu item that opens the About dialog -->
+    <!-- GNOME main menu item that opens the About dialog; Android account list's row that opens the About screen, and its top bar title -->
     <string name="about_hoard">About Hoard</string>
     <!-- GNOME Keyboard Shortcuts dialog, the title of the section of keys that work everywhere in the window -->
     <string name="shortcuts_general">General</string>
@@ -143,13 +143,13 @@
     <string name="no_answer_title">No answer from the library</string>
     <!-- Android pairing page's body: nothing answered, with the address the person can check -->
     <string name="no_answer_body">Nothing answered at %1$s, port %2$d. Check that the library is running and shared, and that this device is on its network.</string>
-    <!-- Android pairing page's title: Android has not allowed the app to reach the local network -->
+    <!-- Android pairing page's and library frame's title: Android has not allowed the app to reach the local network -->
     <string name="local_network_title">Hoard can’t reach your network</string>
-    <!-- Android pairing page's body: the library's name, or its address as the person reads it when the name is not known yet -->
+    <!-- Android pairing page's and library frame's body: the library's name, or its address as the person reads it when the name is not known yet -->
     <string name="local_network_body">%1$s is on the local network, and Android lets Hoard reach it only with your permission</string>
-    <!-- Android local-network page's filled button: shows Android's permission prompt again -->
+    <!-- Android local-network page's filled button, in the pairing screens and in the library's frame: shows Android's permission prompt again -->
     <string name="allow">Allow</string>
-    <!-- Android local-network page's filled button once Android no longer shows the prompt: opens the app's page in settings -->
+    <!-- Android local-network page's filled button once Android no longer shows the prompt, in the pairing screens and in the library's frame: opens the app's page in settings -->
     <string name="open_settings">Open settings</string>
     <!-- Android pairing page's title: the library is newer than the app -->
     <string name="update_app_title">Update Hoard to pair</string>
@@ -165,11 +165,11 @@
     <string name="name_taken_body">Someone in %1$s already has that name. Ask whoever invited you for a new invite.</string>
     <!-- Android pairing page's title: pairing failed for a reason without a page of its own -->
     <string name="couldnt_pair_title">Couldn’t pair</string>
-    <!-- Android pairing page's body: the one sentence for every such failure until the core gives typed reasons (issue #159) -->
+    <!-- Android pairing page's body, and the body of the library frame's Couldn’t open page: the one sentence for every such failure until the core gives typed reasons (issue #159) -->
     <string name="couldnt_pair_body">The library answered in a way Hoard didn’t understand</string>
     <!-- Android scanner, under the frame drawn over the camera's picture -->
     <string name="scanner_hint">Point the camera at the pairing code</string>
-    <!-- Android scanner, the accessibility description of the close button at the start of the top bar -->
+    <!-- Android scanner's and the first pairing screen's (opened from the account list) accessibility description of the close button at the start of the top bar -->
     <string name="close">Close</string>
     <!-- Android scanner, the accessibility description of the torch button at the end of the top bar -->
     <string name="torch">Torch</string>
@@ -179,6 +179,92 @@
     <string name="camera_refused_body">Allow the camera to scan a code, or pair with a link</string>
     <!-- Android scanner's page when the camera is refused, the filled button that asks for the camera again -->
     <string name="allow_camera">Allow camera</string>
+    <!-- Android navigation bar and rail, the third of the four places -->
+    <string name="place_collections">Collections</string>
+    <!-- Android search bar, the placeholder in the field -->
+    <string name="search">Search</string>
+    <!-- Android search bar, the accessibility description and tooltip of the avatar that opens the account list -->
+    <string name="account_and_libraries">Account and libraries</string>
+    <!-- Android navigation bar and rail, the Inbox's badge when it holds more than 999 items -->
+    <string name="inbox_badge_many">999+</string>
+    <!-- Android account list, the heading above the paired libraries -->
+    <string name="libraries_heading">Libraries</string>
+    <!-- Android account list, the row that opens the first pairing screen -->
+    <string name="pair_with_another_library">Pair with another library</string>
+    <!-- Android account list, under the user's name: the role and this device's name in the library -->
+    <string name="role_admin_on">Admin, on %1$s</string>
+    <!-- Android account list, under the user's name: the role and this device's name in the library -->
+    <string name="role_editor_on">Editor, on %1$s</string>
+    <!-- Android account list, under the user's name: the role and this device's name in the library -->
+    <string name="role_viewer_on">Viewer, on %1$s</string>
+    <!-- Android account list, under the user's name: this device's name in the library, for a role the app does not know -->
+    <string name="role_unknown_on">On %1$s</string>
+    <!-- Android library frame's page title: the library does not answer and nothing is on screen -->
+    <string name="cant_reach_title">Can’t reach %1$s</string>
+    <!-- Android library frame's page body: nothing answered, with the address the person can check -->
+    <string name="cant_reach_body">Nothing answered at %1$s, port %2$d</string>
+    <!-- Android library frame's banner under the search bar: the connection dropped with the library on screen and the app keeps trying -->
+    <string name="cant_reach_banner">Can’t reach %1$s. Trying again…</string>
+    <!-- Android library frame's page title: the library refuses this device's token -->
+    <string name="no_longer_paired_title">This device is no longer paired</string>
+    <!-- Android library frame's page body: the library stopped accepting this device -->
+    <string name="no_longer_paired_body">%1$s stopped accepting it. It may have been removed from the library’s devices.</string>
+    <!-- Android library frame's No longer paired page, the filled button that opens the scanner, or Pair with a link on a device with no camera -->
+    <string name="pair_again">Pair again</string>
+    <!-- Android library frame's No longer paired page, the text button that asks whether to forget the library -->
+    <string name="forget_this_library">Forget this library</string>
+    <!-- Android library frame's page title: the library ended the connection with a refusal other than refusing this device's token -->
+    <string name="couldnt_open_title">Couldn’t open %1$s</string>
+    <!-- Android dialog title: asks whether to forget a library -->
+    <string name="forget_title">Forget %1$s?</string>
+    <!-- Android dialog body under Forget <library>? -->
+    <string name="forget_body">This device will no longer be paired with it. Nothing in the library is deleted. To come back you need a new code.</string>
+    <!-- Android dialog's text button that gives up what the dialog asks -->
+    <string name="cancel">Cancel</string>
+    <!-- Android Forget dialog's confirming button, in the error colour -->
+    <string name="forget">Forget</string>
+    <!-- Android snackbar after a library was forgotten on this device but could not be told -->
+    <string name="forget_not_told">%1$s couldn’t be told. This device stays in its list until an admin removes it.</string>
+    <!-- Android snackbar when forgetting a library did not work -->
+    <string name="forget_failed">Couldn’t forget %1$s</string>
+    <!-- Android account list's row that opens Settings, and Settings' top bar title -->
+    <string name="settings">Settings</string>
+    <!-- Android Settings, under a library's address: who this device is in it, for an admin -->
+    <string name="you_are_admin">You are %1$s, an admin</string>
+    <!-- Android Settings, under a library's address: who this device is in it, for an editor -->
+    <string name="you_are_editor">You are %1$s, an editor</string>
+    <!-- Android Settings, under a library's address: who this device is in it, for a viewer -->
+    <string name="you_are_viewer">You are %1$s, a viewer</string>
+    <!-- Android Settings, under a library's address: who this device is in it, for a role the app does not know -->
+    <string name="you_are">You are %1$s</string>
+    <!-- Android Settings, the row that shows this device's name in a library and opens the dialog that changes it; the dialog's title -->
+    <string name="this_devices_name">This device’s name</string>
+    <!-- Android This device's name dialog, the label of the field holding the name -->
+    <string name="name_field">Name</string>
+    <!-- Android This device's name dialog, under the field -->
+    <string name="name_supporting">What %1$s calls this device</string>
+    <!-- Android This device's name dialog's confirming button -->
+    <string name="save">Save</string>
+    <!-- Android This device's name dialog, under the field: the library did not answer -->
+    <string name="rename_no_answer">%1$s did not answer</string>
+    <!-- Android This device's name dialog, under the field: the library refused the name -->
+    <string name="rename_refused">%1$s can’t use that name. Try another.</string>
+    <!-- Android About Hoard, under the app's name: the app's version -->
+    <string name="version">Version %1$s</string>
+    <!-- Android About Hoard, under the library's name: the version of the server it runs -->
+    <string name="hoard_server_version">Hoard server %1$s</string>
+    <!-- Android About Hoard's row that opens the project's page in the browser -->
+    <string name="website">Website</string>
+    <!-- Android About Hoard's row that opens the project's issue tracker in the browser -->
+    <string name="report_a_problem">Report a problem</string>
+    <!-- Android snackbar after About Hoard's Copy details, on the versions of Android that do not say so themselves -->
+    <string name="copied">Copied</string>
+    <!-- Android About Hoard's row that opens the licence's texts, and that screen's top bar title -->
+    <string name="licence">Licence</string>
+    <!-- Android About Hoard, under Licence: the licences Hoard is under -->
+    <string name="licence_value">MIT or Apache-2.0</string>
+    <!-- Android About Hoard's row that opens the list of what the app is built with, and that screen's top bar title -->
+    <string name="open_source_licences">Open-source licences</string>
     <!-- GNOME main menu item that opens Preferences, and the dialog's title -->
     <string name="preferences">Preferences</string>
     <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+comma does -->

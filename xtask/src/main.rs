@@ -3,6 +3,7 @@
 mod android;
 mod check;
 mod flatpak;
+mod licences;
 mod openapi;
 mod page_size;
 #[cfg(test)]
@@ -29,7 +30,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Task {
     /// Run everything CI runs, stopping at the first failure. The steps, in order:
-    /// strings, openapi, flatpak, fmt, clippy, test, deny, android, slices, each described under
+    /// strings, licences, openapi, flatpak, fmt, clippy, test, deny, android, slices, each described under
     /// `--skip` in `--help`. docs/design/tooling.md says how CI runs them
     Check(check::CheckArgs),
     /// Build the Android app's debug APK, check its native libraries for 16 KB page
@@ -42,6 +43,9 @@ enum Task {
     /// Write crates/hoard-api/openapi.json from the server's code
     /// (docs/design/server.md)
     Openapi,
+    /// Write the AboutLibraries entries for the Rust crates the core ships, from
+    /// `cargo metadata`, into android/app/aboutlibraries/ (docs/design/tooling.md)
+    Licences,
     /// Write the Flatpak's crate sources from Cargo.lock, by default to
     /// flatpak/cargo-sources.json, which is not committed. Run before a local Flatpak
     /// build; CI runs it. Refuses a package that is not from crates.io
@@ -64,6 +68,7 @@ fn main() -> ExitCode {
         Task::Android(args) => android::run(&check::workspace_root(), args),
         Task::Strings => strings::run(&check::workspace_root()),
         Task::Openapi => openapi::run(&check::workspace_root()),
+        Task::Licences => licences::run(&check::workspace_root()),
         Task::FlatpakSources { output } => {
             flatpak::write_sources(&check::workspace_root(), output.as_deref())
         }

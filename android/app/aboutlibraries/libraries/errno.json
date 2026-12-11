@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:errno",
+  "artifactVersion": "0.3.15",
+  "name": "errno",
+  "website": "https://github.com/lambda-fairy/rust-errno",
+  "licenses": [
+    "rust:70f7325d6c85e0c7"
+  ]
+}

@@ -35,3 +35,15 @@ fun PairingColumn(modifier: Modifier = Modifier, content: @Composable () -> Unit
         Box(if (wide) Modifier.width(480.dp) else Modifier.fillMaxWidth()) { content() }
     }
 }
+
+/**
+ * Settings' and About's content: the whole width under 600 dp, else a column 600 dp wide
+ * in the middle.
+ */
+@Composable
+fun SettingsColumn(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val wide = windowWidthDp() >= MediumWidth
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Box(if (wide) Modifier.width(600.dp) else Modifier.fillMaxWidth()) { content() }
+    }
+}

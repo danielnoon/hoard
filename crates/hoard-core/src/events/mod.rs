@@ -6,11 +6,15 @@
 //! reconnects with backoff, and gives every [`Subscription`] the events and the
 //! connection's state.
 
+use std::future::Future;
+use std::pin::{Pin, pin};
 use std::sync::{Arc, Mutex};
+use std::task::Poll;
 use std::time::Duration;
 
 use hoard_api::ServerEvent;
-use tokio::sync::broadcast;
+use tokio::sync::futures::Notified;
+use tokio::sync::{Notify, broadcast};
 
 use crate::api::{ApiClient, ClientError};
 use crate::backoff::Jitter;
@@ -73,6 +77,10 @@ pub enum Update {
     Connection(Connection),
 }
 
+/// A test's step the moment `Retrying` is published.
+#[cfg(test)]
+type Hook = Box<dyn Fn(&Notify) + Send + Sync>;
+
 struct Shared {
     /// Weak, so that the channel closes when the stream's task ends, and with it every
     /// subscription.
@@ -80,6 +88,12 @@ struct Shared {
     /// The latest connection state. Held while publishing and while subscribing, so a
     /// subscriber's first update and the updates after it leave no gap.
     connection: Mutex<Connection>,
+    /// Wakes the stream's task while it waits out a backoff. `notify_waiters` stores no
+    /// permit, so a wake with no wait under way leaves nothing behind.
+    retry: Notify,
+    /// What a test does the moment `Retrying` is published.
+    #[cfg(test)]
+    after_retrying: Option<Hook>,
 }
 
 impl Shared {
@@ -120,11 +134,25 @@ impl EventStream {
     }
 
     pub fn start_with(core: &Core, client: ApiClient, settings: EventSettings) -> EventStream {
+        EventStream::start_inner(core, client, settings, |_| {})
+    }
+
+    fn start_inner(
+        core: &Core,
+        client: ApiClient,
+        settings: EventSettings,
+        #[allow(unused_variables)] hook: impl FnOnce(&mut Shared),
+    ) -> EventStream {
         let (updates, _) = broadcast::channel(CHANNEL_CAPACITY);
-        let shared = Arc::new(Shared {
+        let mut shared = Shared {
             updates: updates.downgrade(),
             connection: Mutex::new(Connection::Connecting),
-        });
+            retry: Notify::new(),
+            #[cfg(test)]
+            after_retrying: None,
+        };
+        hook(&mut shared);
+        let shared = Arc::new(shared);
         let task = core.spawn(run(
             client,
             settings,
@@ -137,6 +165,33 @@ impl EventStream {
             shared,
             _task: task,
         }
+    }
+
+    /// Ends the backoff the stream is waiting out, if it is, and so starts the next
+    /// attempt at once. While the stream is connected, connecting or ended it does
+    /// nothing, and cannot shorten a later backoff.
+    #[cfg(test)]
+    pub(crate) fn retry_now(&self) {
+        self.shared.retry.notify_waiters();
+    }
+
+    /// A handle that does what [`EventStream::retry_now`] does, for a holder that does
+    /// not own the stream.
+    pub(crate) fn retry_handle(&self) -> RetryHandle {
+        RetryHandle(self.shared.clone())
+    }
+
+    /// Starts the stream with `press` run the moment `Retrying` is published.
+    #[cfg(test)]
+    fn start_pressing(
+        core: &Core,
+        client: ApiClient,
+        settings: EventSettings,
+        press: impl Fn(&Notify) + Send + Sync + 'static,
+    ) -> EventStream {
+        EventStream::start_inner(core, client, settings, |shared| {
+            shared.after_retrying = Some(Box::new(press));
+        })
     }
 
     /// The latest state of the connection.
@@ -159,6 +214,20 @@ impl EventStream {
             catch_up: false,
             done: false,
         }
+    }
+}
+
+/// Wakes a stream's backoff; see [`EventStream::retry_now`].
+#[derive(Clone)]
+pub(crate) struct RetryHandle(Arc<Shared>);
+
+impl RetryHandle {
+    pub(crate) fn retry_now(&self) {
+        self.0.retry.notify_waiters();
+    }
+
+    pub(crate) fn is(&self, other: &RetryHandle) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
     }
 }
 
@@ -226,13 +295,35 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
             return;
         }
         let next_attempt_in = jitter.apply(wait);
+        // Registered before `Retrying` is published, so a press made on seeing it is
+        // not lost.
+        let mut retry = pin!(shared.shared.retry.notified());
+        retry.as_mut().enable();
         shared.set_connection(Connection::Retrying {
             error,
             next_attempt_in,
         });
-        tokio::time::sleep(next_attempt_in).await;
+        #[cfg(test)]
+        if let Some(hook) = &shared.shared.after_retrying {
+            hook(&shared.shared.retry);
+        }
+        wait_or_retry(retry, next_attempt_in).await;
         wait = (wait * 2).min(settings.longest_wait);
     }
+}
+
+/// Waits `wait`, or until `retry_now` is called. Not tokio's `select!`, which the
+/// Android build leaves out.
+async fn wait_or_retry(mut retry: Pin<&mut Notified<'_>>, wait: Duration) {
+    let mut slept = pin!(tokio::time::sleep(wait));
+    std::future::poll_fn(|cx| {
+        if slept.as_mut().poll(cx).is_ready() || retry.as_mut().poll(cx).is_ready() {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    })
+    .await;
 }
 
 /// Reads the body to its end or failure, sending the events and keeping `last_id`.

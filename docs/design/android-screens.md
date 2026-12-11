@@ -91,6 +91,28 @@ device: a phone on its side is a window 600 dp or wider like any other.
 Back is Android's: the gesture, or the arrow at the start of a top bar. Predictive back
 is on, so a back gesture shows what it returns to before it is let go.
 
+Moving between pages is Android's own transition between activities, as AOSP draws it
+(owner, 2026-12-11; the values are AOSP's):
+
+- **A page opened** comes in from the end on top, 96 dp away, fading in over its first
+  83 ms; the page under it moves 96 dp towards the start and stays opaque. Both move for
+  450 ms on Android's emphasized curve (`fast_out_extra_slow_in`).
+- **Back** without a gesture (the top bar's arrow, a key) runs it the other way: the page
+  closed stays on top, moves 96 dp towards the end and fades out quickly, and the one
+  under it comes back from the start.
+- **The back gesture** is Window Manager Shell's cross-activity animation. While the
+  finger is down, the page closing shrinks towards 90 % with the screen's corner radius
+  (about its centre for a gesture from the right edge, against the right edge for one from
+  the left), and the page returned to, starting 96 dp to the left, shrinks with it under
+  a black scrim (20 % in a light theme, 80 % in a dark one); both follow the finger up and
+  down, never closer than 8 dp to the window's edge. Let go, the page returned to grows
+  back into the window in 450 ms on the emphasized curve, while the page closed moves
+  96 dp further right and fades out in the first fifth of that, and the scrim fades.
+  Cancelled, both go back. Not drawn: the bounce after a fast fling, and the status bar's
+  colour following the page.
+
+Opened and back mirror in right-to-left languages; the gesture, like Android's, does not.
+
 | From | Back goes to |
 |---|---|
 | A sheet, a card, a menu, a dialog, search while typing | Closes it |
@@ -452,6 +474,7 @@ and the navigation stay.
 | Could not load (8) | `warning` | Couldn’t load this place | The reason in a sentence | Try again, when trying again can help |
 | The library does not answer, nothing on screen (3) | `cloud_off` | Can’t reach Home library | Nothing answered at 100.101.12.7, port 4673 | Try again |
 | The library no longer accepts this phone (4) | `devices` | This device is no longer paired | Home library stopped accepting it. It may have been removed from the library’s devices. | Pair again; Forget this library |
+| The library refuses this device otherwise | `warning` | Couldn’t open Home library | The library answered in a way Hoard didn’t understand | |
 
 - **The connection drops with a grid on screen** (2): the grid stays, and a banner sits
   between the bar and the grid until the library answers again: a custom row in the
@@ -466,6 +489,10 @@ and the navigation stay.
   because the phone was removed from the library's devices (owner, 2026-12-09). Pair
   again opens the scanner; pairing with the same library replaces the old pairing.
   Forget this library asks as [Settings](#settings) does.
+- **Couldn’t open** is shown when the library ends the connection with a refusal
+  other than refusing this device's token. It stays until another library is shown,
+  so it has no button; the avatar leads to the other libraries, and the refusal is
+  written to the log (owner, 2026-12-10).
 
 ## Search
 
@@ -792,6 +819,8 @@ to bottom:
   its close button.
 - Settings and About are screens; back from either returns to where the list was
   opened, with the list closed.
+- A row's action starts at once, and the sheet slides away over what it opens. The card
+  goes at once.
 - M4 adds the Trash, Manage tags and Library settings above the divider for those
   whose role has them. In M2 the app only reads, so a role changes nothing but the
   word here.
@@ -842,8 +871,8 @@ A screen with a top bar (back, "About Hoard"):
 | Website | `link`. Opens the project's page in the browser |
 | Report a problem | `bug_report`. Opens the issue tracker in the browser |
 | Copy details | `content_copy`. Copies the app's version, the library's version, the phone's model and its Android version, and says "Copied" in a `Snackbar` on Android 12, where the system does not say so itself |
-| Licence | `description`, "MIT or Apache-2.0". Opens the licence text |
-| Open-source licences | `description`. A screen listing what the app is built with, each with its licence |
+| Licence | `description`, "MIT or Apache-2.0". Opens a screen with both licences' texts, `LICENSE-MIT` and `LICENSE-APACHE` copied from the repository into the app when it is built, so they work offline (owner, 2026-12-10) |
+| Open-source licences | `description`. A screen listing what the app is built with, each with its licence: AboutLibraries' Material 3 list, made at build time from the Gradle dependencies and from the Rust crates the core ships, which `cargo xtask licences` writes from what `cargo tree` lists for the core on Android ([tooling.md](tooling.md#the-check-command); owner, 2026-12-10) |
 
 ## Opening the app
 
@@ -963,8 +992,6 @@ sees. A slice that finds the design cannot be built as written stops and says so
 - **The scroll handle** follows the sample in Now in Android. Its feel on a grid of
   100,000 items, and how far its label lags behind a fast drag, are to be measured on
   the owner's phone.
-- **Open-source licences:** how the list is made at build time is a dependency
-  question for the slice that builds About.
 - **Keyboard and mouse:** that Escape reaches the app as back, and that a `Popup` card
   takes and returns focus properly, are to be checked on a device with a keyboard.
 

@@ -3,11 +3,27 @@ package dev.beaw.hoard.ui
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.provider.Settings
+import android.provider.Settings as AndroidSettings
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.navigation3.runtime.NavKey
+import dev.beaw.hoard.ui.about.AboutLogic
+import dev.beaw.hoard.ui.about.AboutScreen
+import dev.beaw.hoard.ui.about.AboutViewModel
+import dev.beaw.hoard.ui.about.LicenceScreen
+import dev.beaw.hoard.ui.about.OpenSourceLicencesScreen
+import dev.beaw.hoard.ui.library.Forgetter
+import dev.beaw.hoard.ui.settings.SettingsScreen
+import dev.beaw.hoard.ui.settings.SettingsViewModel
+import dev.beaw.hoard.ui.settings.settingsOver
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -18,13 +34,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -35,11 +51,14 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import dev.beaw.hoard.HoardApplication
 import dev.beaw.hoard.R
 import dev.beaw.hoard.net.holdsLocalNetwork
 import dev.beaw.hoard.core.HoardCore
-import dev.beaw.hoard.flows.libraries
+import dev.beaw.hoard.ui.library.LibraryFrame
+import dev.beaw.hoard.ui.library.LibraryViewModel
+import dev.beaw.hoard.ui.library.frameOver
 import dev.beaw.hoard.ui.pairing.ConfirmPairingScreen
 import dev.beaw.hoard.ui.pairing.ConfirmPairingViewModel
 import dev.beaw.hoard.ui.pairing.FirstPairingScreen
@@ -47,7 +66,9 @@ import dev.beaw.hoard.ui.pairing.LinkViewModel
 import dev.beaw.hoard.ui.pairing.afterPairing
 import dev.beaw.hoard.ui.pairing.ScannerScreen
 import dev.beaw.hoard.ui.pairing.ScannerViewModel
+import dev.beaw.hoard.ui.pairing.closePairAnother
 import dev.beaw.hoard.ui.pairing.leavePairing
+import dev.beaw.hoard.ui.pairing.openPairAnother
 import dev.beaw.hoard.ui.pairing.openScanner
 import dev.beaw.hoard.ui.pairing.scanAnother
 import dev.beaw.hoard.ui.pairing.showLook
@@ -63,10 +84,11 @@ import dev.beaw.hoard.ui.pairing.pairingOver
  * The screens and the back stack. The app opens on the first pairing screen while no
  * library is paired, else on the library (docs/design/android-screens.md, "Opening the
  * app"). Back pops; the last back leaves the app. A pairing link opened from another app
- * is checked by [link] over whatever is shown.
+ * is checked by [link] over whatever is shown. A [Notice] posted to [notices] is said once
+ * over whatever is shown, which may be a screen other than the one that posted it.
  */
 @Composable
-fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
+fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewModel, forgetter: Forgetter) {
     val context = LocalContext.current
     val asker = (context.applicationContext as HoardApplication).localNetworkAsker
     val ask = asker::ask
@@ -76,6 +98,22 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
     }
 
+    val snackbar = remember { SnackbarHostState() }
+    val notice = notices.notice
+    LaunchedEffect(notice) {
+        if (notice == null) return@LaunchedEffect
+        snackbar.showSnackbar(notice.text(context))
+        // Once it has gone: a turn before that shows it again.
+        notices.consume(notice)
+    }
+    val leaveForPairing = { told: Notice? ->
+        told?.let(notices::post)
+        backStack.clear()
+        backStack.add(FirstPairing)
+        Unit
+    }
+    val pop = { key: NavKey -> if (backStack.lastOrNull() == key) backStack.removeLastOrNull(); Unit }
+
     link.outcome?.let { (text, looked) ->
         LaunchedEffect(looked) {
             backStack.showLook(text, looked, PairingOrigin.External, replace = false)
@@ -83,18 +121,36 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
         }
     }
 
+    val density = LocalDensity.current
+    val pagePx = with(density) { PAGE_OFFSET.roundToPx() }
+    val backMotion = remember { BackMotion() }
+    val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher
+    LaunchedEffect(dispatcher) {
+        dispatcher?.let { d -> backMotion.follow(d.transitionState) { backStack.lastOrNull() } }
+    }
+    val backGesture = rememberBackGestureDecorator<NavKey>(
+        backMotion,
+        offsetPx = with(density) { PAGE_OFFSET.toPx() },
+        marginPx = with(density) { BACK_MARGIN.toPx() },
+        dark = isSystemInDarkTheme(),
+    )
     Box(Modifier.fillMaxSize()) {
         NavDisplay(
             backStack = backStack,
+            transitionSpec = { pageTransition(forward = true, pagePx) },
+            popTransitionSpec = { pageTransition(forward = false, pagePx) },
+            predictivePopTransitionSpec = { _ -> heldForBackGesture() },
             onBack = {
                 when (val last = backStack.lastOrNull()) {
                     is PairingProblem -> backStack.leavePairing(last.origin)
+                    is PairAnother -> backStack.closePairAnother()
                     else -> backStack.removeLastOrNull()
                 }
             },
             entryDecorators = listOf(
                 rememberSaveableStateHolderNavEntryDecorator(),
                 rememberViewModelStoreNavEntryDecorator(),
+                backGesture,
             ),
             entryProvider = entryProvider {
                 entry<FirstPairing> {
@@ -192,7 +248,7 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
                             {
                                 if (settings) {
                                     context.startActivity(
-                                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
+                                        Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
                                     )
                                 } else {
                                     again()
@@ -208,8 +264,51 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
                         onBack = leave,
                     )
                 }
-                entry<Library> { LibraryStandIn(core) }
+                entry<PairAnother> {
+                    FirstPairingScreen(
+                        hasCamera = hasCamera,
+                        onScan = { backStack.openScanner() },
+                        onPairWithLink = { if (backStack.lastOrNull() !is PairWithLink) backStack.add(PairWithLink) },
+                        onClose = { backStack.closePairAnother() },
+                    )
+                }
+                entry<Library> {
+                    val model = viewModel {
+                        LibraryViewModel(frameOver(core, context.applicationContext))
+                    }
+                    LibraryFrame(
+                        model = model,
+                        forgetter = forgetter,
+                        asker = asker,
+                        onPairAnother = { backStack.openPairAnother() },
+                        onSettings = { if (backStack.lastOrNull() == Library) backStack.add(Settings) },
+                        onAbout = { if (backStack.lastOrNull() == Library) backStack.add(About) },
+                        onPairAgain = {
+                            if (hasCamera) backStack.openScanner() else if (backStack.lastOrNull() !is PairWithLink) backStack.add(PairWithLink)
+                        },
+                        onNoLibrary = leaveForPairing,
+                    )
+                }
+                entry<Settings> {
+                    val model = viewModel { SettingsViewModel(settingsOver(core)) }
+                    SettingsScreen(model, forgetter, onBack = { pop(Settings) }, onNoLibrary = leaveForPairing)
+                }
+                entry<About> {
+                    val model = viewModel { AboutViewModel(AboutLogic(core)) }
+                    AboutScreen(
+                        model,
+                        onBack = { pop(About) },
+                        onLicence = { if (backStack.lastOrNull() == About) backStack.add(Licence) },
+                        onOpenSource = { if (backStack.lastOrNull() == About) backStack.add(OpenSourceLicences) },
+                    )
+                }
+                entry<Licence> { LicenceScreen(onBack = { pop(Licence) }) }
+                entry<OpenSourceLicences> { OpenSourceLicencesScreen(onBack = { pop(OpenSourceLicences) }) }
             },
+        )
+        SnackbarHost(
+            snackbar,
+            Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing),
         )
         if (link.working) {
             // Back gives up the check and leaves what is beneath as it was.
@@ -234,18 +333,6 @@ private fun CheckingTheCode() {
                 color = Color.White,
                 style = MaterialTheme.typography.bodyLarge,
             )
-        }
-    }
-}
-
-/** A stand-in for the library's frame: the active library's name, centred. */
-@Composable
-private fun LibraryStandIn(core: HoardCore) {
-    val state by remember(core) { core.libraries() }.collectAsState(core.state())
-    val name = state.libraries.firstOrNull { it.id == state.active }?.name.orEmpty()
-    Surface(Modifier.fillMaxSize()) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(name, style = MaterialTheme.typography.headlineMedium)
         }
     }
 }

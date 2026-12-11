@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:ryu",
+  "artifactVersion": "1.0.23",
+  "name": "ryu",
+  "website": "https://github.com/dtolnay/ryu",
+  "licenses": [
+    "rust:8873aff212230b5e"
+  ]
+}

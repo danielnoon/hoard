@@ -66,6 +66,7 @@ its own session; how many run at once is the owner's call.
 | `android-viewer` | `android-viewer`, `android-details`, `android-playback`, `android-background-playback` | `android-library` |
 | `android-release` | `android-release-build` | `android-viewer`, `backlog-android` |
 | `backlog-flaky` | `flaky-tests`, `waits-core-models`, `waits-core-runtime`, `waits-server` | nothing |
+| `backlog-waits-lint` | `waits-lint` | `backlog-flaky` |
 | `backlog-tooling` | `tooling-pins` | `android-pairing` |
 | `backlog-server-organising` | `server-organising`, `names-and-values`, `search-cost` | nothing |
 | `backlog-server-storage` | `server-storage`, `purge-and-media`, `probe-and-thumbnails` | `items-ready` |
@@ -83,6 +84,10 @@ its own session; how many run at once is the owner's call.
   `hoard-server`. A track that runs beside it writes its tests to
   [the rule](design/tooling.md#tests-and-time) and, when it merges second, takes `main`
   in as below.
+- `backlog-waits-lint` adds a clippy ban and `#[allow]`s across every crate. A track
+  that merges before it adds no fixed wait; one that merges after it takes `main` in,
+  and any new sleep it has (a poll, a production wait) carries its own `#[allow]` with
+  a reason, or clippy fails.
 - A GNOME track and an Android track share no app code and run side by side. Two
   tracks of one app meet in that app's window and navigation, so they are best run one
   after the other even where the table lets both start.
@@ -232,14 +237,14 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
 - [x] `android-scanner` (medium; after `android-pair-with-link`):
   [scanning](design/android-screens.md#scanning) a pairing code with the camera: the
   viewfinder, the torch, a code that is not Hoard's, and the camera refused.
-- [ ] `android-library-frame` (medium; after `android-local-network`,
+- [x] `android-library-frame` (medium; after `android-local-network`,
   `android-scanner`): a paired library opens on [its
   frame](design/android-screens.md#the-top-level): the four places in a bar or a rail by
   width, the search bar with the avatar, the Inbox's badge, [the account
   list](design/android-screens.md#the-account-list) with switching and Pair with another
   library, and the pages and banner for a library that does not answer or no longer
   accepts this device. The places are empty until `android-grid`.
-- [ ] `android-settings-and-about` (medium; after `android-library-frame`):
+- [x] `android-settings-and-about` (medium; after `android-library-frame`):
   [Settings](design/android-screens.md#settings), with this device's name and Forget
   this library for each paired library, and
   [About Hoard](design/android-screens.md#about-hoard).
@@ -287,9 +292,10 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
 Each slice closes the group of issues on its line, which the hygiene pass of 2026-12-10
 made by the code they touch; it takes no others unless the owner adds them with its
 plan. Its plan settles the design questions those issues raise with the owner first.
-The three `waits-` slices close no group: they remove the fixed waits that
-[decision 0056](decisions/0056-no-test-waits-a-fixed-time.md) bans, and each plan
-settles what replaces them.
+The `waits-` slices close no group: three remove the fixed waits that
+[decision 0056](decisions/0056-no-test-waits-a-fixed-time.md) bans, each plan settling
+what replaces them, and `waits-lint` adds the lint that holds the rule
+([decision 0058](decisions/0058-the-no-fixed-waits-lint-is-a-track-of-its-own.md)).
 
 - [ ] `flaky-tests` (large): the five tests that fail under load pass reliably, each
   waiting for the state it checks rather than for a time or an order the scheduler
@@ -311,10 +317,12 @@ settles what replaces them.
   `is_quiet`, `woken`, `completes`, `notices` and the waits like them; the blob pin gate
   has hooks a test waits on; the job tests drive the jobs' due times; items made in a
   row get distinct ids without a sleep, in the core's tests too;
-  `one_core_is_made_at_a_time` holds its listener at a barrier. Last, clippy's
-  `disallowed-methods` bans `tokio::time::sleep` and `std::thread::sleep`, with each
-  production sleep and each poll allowed by name
-  ([tooling.md](design/tooling.md#tests-and-time)).
+  `one_core_is_made_at_a_time` holds its listener at a barrier.
+- [ ] `waits-lint` (medium; after `waits-server`): clippy's `disallowed-methods` bans
+  `tokio::time::sleep`, `tokio::time::sleep_until` and `std::thread::sleep`, with each
+  production sleep, each poll and each fake's sleep on a paused clock allowed by name
+  ([tooling.md](design/tooling.md#tests-and-time),
+  [decision 0058](decisions/0058-the-no-fixed-waits-lint-is-a-track-of-its-own.md)).
 - [ ] `tooling-pins` (medium; after `android-scanner`): the Android SDK packages and
   cargo-deny's version are each pinned in one place; the strings catalog takes labels
   on plurals and handles its title-case edge cases; `core_version` is used or removed.

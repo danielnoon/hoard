@@ -7,6 +7,7 @@ import dev.beaw.hoard.core.HttpRequest
 import dev.beaw.hoard.core.HttpResponse
 import dev.beaw.hoard.core.HttpResponseHead
 import dev.beaw.hoard.core.OpenResponse
+import dev.beaw.hoard.core.ResponseBody
 import dev.beaw.hoard.core.SecretStore
 import dev.beaw.hoard.core.StreamTimeouts
 import java.time.Duration
@@ -17,7 +18,7 @@ val PAIRING_LINK = "hoard://pair?at=http%3A%2F%2F10.0.0.5%3A4673&code=${"ab".rep
 
 /**
  * The core's [HttpClient] with canned answers for pairing with [PAIRING_LINK]: by path,
- * 404 for any other. Records the paths asked. Streams are not answered.
+ * 404 for any other; renaming this device answers with the name asked for. Records the paths asked. Streams are not answered.
  */
 class CannedHttp : HttpClient {
     val paths = CopyOnWriteArrayList<String>()
@@ -28,6 +29,14 @@ class CannedHttp : HttpClient {
     /** Nothing answers: every request fails to connect. */
     @Volatile var down = false
 
+    /**
+     * A path whose request waits: it completes [reached] when it arrives and answers once
+     * [release] is completed, so a test can act while the request is in flight.
+     */
+    @Volatile var holdPath: String? = null
+    val reached = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+
     /** What `/api/server-info` answers with, to make the server newer or older. */
     @Volatile var apiVersion = 1
 
@@ -36,6 +45,8 @@ class CannedHttp : HttpClient {
             """{"api_version":1,"server_version":"9","library_name":"lounge"}""",
         "/api/codes/read" to
             """{"kind":"device","library_name":"lounge","user_name":"ann","role":"editor","expires_at":1000}""",
+        // Revoking this device, which forgetting a library does.
+        "/api/devices/7" to "",
         "/api/codes/use" to
             """{"token":"tok","user":{"id":1,"name":"ann","role":"editor","sensitive_granted":false,"owner":false,"created_at":1},"device":{"id":7,"user_id":1,"name":"Phone","local":false,"shows_sensitive":false,"created_at":2,"last_seen_at":null},"library_name":"lounge"}""",
     )
@@ -43,9 +54,21 @@ class CannedHttp : HttpClient {
     override suspend fun send(request: HttpRequest, timeout: Duration): HttpResponse {
         val path = request.url.substringAfter("://").substringAfter('/').let { "/$it" }
         paths.add(path)
+        if (path == holdPath) {
+            reached.complete(Unit)
+            release.await()
+        }
         if (down) throw HttpException.Connect("refused")
         refusals[path]?.let { (status, code) ->
             return reply(status, """{"code":"$code","message":"canned"}""")
+        }
+        if (path == "/api/me/device") {
+            // Renaming this device: the answer names it as the request did.
+            val name = Regex("\"name\":\"([^\"]*)\"").find(request.body.decodeToString())?.groupValues?.get(1)
+            return reply(
+                200,
+                """{"id":7,"user_id":1,"name":"$name","local":false,"shows_sensitive":false,"created_at":2,"last_seen_at":null}""",
+            )
         }
         val body = answers[path]?.replace("\"api_version\":1", "\"api_version\":$apiVersion")
         return if (body == null) {
@@ -55,8 +78,44 @@ class CannedHttp : HttpClient {
         }
     }
 
-    override suspend fun open(request: HttpRequest, timeouts: StreamTimeouts): OpenResponse =
-        throw IllegalStateException("not used")
+    /** The event stream opens and stays open; else it does not open. */
+    @Volatile var streamUp = false
+
+    /** Completed to cut the stream that is open: the next read fails. */
+    @Volatile var cut = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    /** The status and error code the stream is refused with, in place of opening. */
+    @Volatile var streamRefusal: Pair<Int, String>? = null
+
+    /** The streams opened, for a test to wait on. */
+    val opened = java.util.concurrent.atomic.AtomicInteger()
+
+    override suspend fun open(request: HttpRequest, timeouts: StreamTimeouts): OpenResponse {
+        opened.incrementAndGet()
+        streamRefusal?.let { (status, code) ->
+            var sent = false
+            return OpenResponse(
+                HttpResponseHead(status.toUShort(), listOf(HttpHeader("content-type", "application/json"))),
+                object : ResponseBody {
+                    override suspend fun nextChunk(): ByteArray? =
+                        if (sent) null else "{\"code\":\"$code\",\"message\":\"canned\"}".toByteArray().also { sent = true }
+                    override fun release() = Unit
+                },
+            )
+        }
+        if (!streamUp || down) throw HttpException.Connect("refused")
+        val mine = cut
+        return OpenResponse(
+            HttpResponseHead(200u, listOf(HttpHeader("content-type", "text/event-stream"))),
+            object : ResponseBody {
+                override suspend fun nextChunk(): ByteArray? {
+                    mine.await()
+                    throw HttpException.ConnectionLost("cut")
+                }
+                override fun release() = Unit
+            },
+        )
+    }
 
     private fun reply(status: Int, body: String) = HttpResponse(
         HttpResponseHead(status.toUShort(), listOf(HttpHeader("content-type", "application/json"))),

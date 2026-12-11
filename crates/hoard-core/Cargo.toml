@@ -34,4 +34,4 @@ tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "sync"] }
 # The crate's own tests run with both features on.
 hoard-core = { path = ".", features = ["reqwest", "http-testing"] }
 hoard-server = { path = "../hoard-server" }
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "sync", "net", "io-util", "macros"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "sync", "net", "io-util", "macros", "test-util"] }

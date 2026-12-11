@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:indexmap",
+  "artifactVersion": "2.14.2",
+  "name": "indexmap",
+  "website": "https://github.com/indexmap-rs/indexmap",
+  "licenses": [
+    "rust:aa838b7415b73b8b"
+  ]
+}

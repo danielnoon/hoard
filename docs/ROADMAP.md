@@ -331,7 +331,7 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
   collections and custom fields found; a saved sort that survives a field key's rename;
   `hoard-api`'s doc comments matching the behaviour. Takes issues #50, #55, #74, #78,
   #83, #91 and #178.
-- [ ] `names-and-values` (medium; after `server-organising`): names and values fold and
+- [x] `names-and-values` (medium; after `server-organising`): names and values fold and
   compare one way: whether names are normalized, word starts in tag suggestions, text
   order, and the edges of reading values. Takes issues #69, #87, #92 and #103.
 - [ ] `search-cost` (medium; after `names-and-values`): search, tag suggestions and the

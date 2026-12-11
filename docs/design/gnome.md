@@ -313,6 +313,13 @@ when scrolling fast, and HiDPI was not measured
   (mapped) must be loaded before the rest: GTK binds about 32 rows at once and only 5
   or 6 are on screen. Served in no particular order, the visible tiles filled in
   0.5–1.9 s while all bound tiles took 1.9 s.
+- **Decoding.** A thumbnail's bytes (AVIF) become a texture through
+  `gdk::Texture::from_bytes` on a worker thread: in GNOME 51, gdk-pixbuf 2.44 has no
+  loader modules and hands AVIF to glycin's sandboxed `glycin-heif` loader. Measured in
+  the installed Flatpak on 2026-12-10: 2.6 ms per 256 px AVIF after 167 ms for the first,
+  which starts the loader. Run from the bare SDK, with no app id, the load fails, since
+  glycin starts its loader with `flatpak-spawn --sandbox` (owner's choice, 2026-12-10,
+  with `gnome-grid`, over the glycin crate and an in-process dav1d).
 - **Texture size.** 256 px textures for grid tiles; 512 px only where tiles are drawn
   larger than 256 device pixels (extra large tiles, or HiDPI). Decoded textures are kept only
   near the view, with the cache bounded by bytes rather than count.

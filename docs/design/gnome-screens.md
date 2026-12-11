@@ -365,7 +365,7 @@ Pictures: [grid-states](mockups/gnome/grid-states.png). Each page is an
 |---|---|---|---|---|
 | Counting takes over a second (more: 1) | `AdwSpinner` | | | |
 | Loading (2, 3) | | Empty wells at the grid's full size | | |
-| Empty library (1) | `image-symbolic` | Add Your First Files | Drop files or folders here, paste them, or choose them | Add Files… |
+| Empty library (1) | `image-symbolic` | Add Your First Files | Drop files or folders here, paste them, or choose them | Add Files…, from `gnome-add` (owner, 2026-12-10) |
 | Empty library, for a role that cannot add (more: 8) | `image-symbolic` | Nothing Here Yet | Nothing has been added to this library | |
 | Empty Inbox (more: 4) | `inbox-symbolic` | Nothing in the Inbox | New items arrive here | |
 | Empty collection (5) | `folder-symbolic` | Empty Collection | Drop files here, or add them, to put them in Hands | |

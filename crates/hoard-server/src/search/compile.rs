@@ -74,14 +74,13 @@ impl Compiler<'_> {
             // A plain subquery per term, never a recursive one: SQLite counts each
             // recursive query as nesting, and a few hundred of them exceed its limit.
             Leaf::Tag(subtree) => format!(
-                "EXISTS (SELECT 1 FROM item_tags WHERE item_tags.item_id = items.id \
-                 AND item_tags.tag_id IN (SELECT value FROM json_each({})))",
+                "items.id IN (SELECT item_tags.item_id FROM item_tags \
+                 WHERE item_tags.tag_id IN (SELECT value FROM json_each({})))",
                 self.subtree(false, subtree)
             ),
             Leaf::In(subtree) => format!(
-                "EXISTS (SELECT 1 FROM collection_items \
-                 WHERE collection_items.item_id = items.id \
-                 AND collection_items.collection_id IN (SELECT value FROM json_each({})))",
+                "items.id IN (SELECT collection_items.item_id FROM collection_items \
+                 WHERE collection_items.collection_id IN (SELECT value FROM json_each({})))",
                 self.subtree(true, subtree)
             ),
             Leaf::Words(query) => format!(
@@ -170,5 +169,58 @@ fn number(number: Num) -> Value {
     match number {
         Num::Int(value) => Value::Integer(value),
         Num::Real(value) => Value::Real(value),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rusqlite::params_from_iter;
+
+    use crate::accounts::new_database;
+    use crate::items::Actor;
+    use crate::search::{check, conditions};
+
+    /// The plan of the count of the query's matches, with each scope and query.
+    fn plan(query: &str) -> Vec<String> {
+        let db = new_database();
+        db.execute_batch(
+            "INSERT INTO tags (id, created_at) VALUES (1, 0);
+             INSERT INTO tag_names (folded, name, tag_id, alias) VALUES ('cat', 'cat', 1, 0);
+             INSERT INTO collections (id, name, folded, position, smart, created_at)
+                 VALUES (1, 'box', 'box', 0, 0, 0);",
+        )
+        .unwrap();
+        let checked = check(&db, query, 0).unwrap();
+        let mut parameters = Vec::new();
+        let actor = Actor {
+            user: 1,
+            sees_sensitive: true,
+        };
+        let conditions = conditions(None, checked.as_ref(), actor, &mut parameters);
+        let sql = format!("EXPLAIN QUERY PLAN SELECT count(*) FROM items WHERE {conditions}");
+        let mut statement = db.prepare(&sql).unwrap();
+        statement
+            .query_map(params_from_iter(&parameters), |row| row.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    /// A lone tag or collection term reads the pairs by their key and looks the items up,
+    /// rather than testing every item for a pair (a scan of `items`).
+    #[test]
+    fn a_tag_term_and_an_in_term_read_their_pairs_by_key() {
+        for (query, table) in [("cat", "item_tags"), ("in:box", "collection_items")] {
+            let plan = plan(query);
+            assert!(
+                plan.iter()
+                    .any(|line| line.starts_with(&format!("SEARCH {table} USING"))),
+                "{query}: {plan:?}"
+            );
+            assert!(
+                !plan.iter().any(|line| line.starts_with("SCAN items")),
+                "{query}: {plan:?}"
+            );
+        }
     }
 }

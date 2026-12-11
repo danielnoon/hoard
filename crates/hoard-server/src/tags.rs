@@ -110,8 +110,8 @@ pub fn subtree(connection: &Connection, id: TagId) -> rusqlite::Result<Vec<i64>>
 /// `tag_parameter` or any tag beneath it: ancestors are implied here, never copied.
 pub fn carries_sql(item_column: &str, tag_parameter: &str) -> String {
     format!(
-        "EXISTS (SELECT 1 FROM item_tags WHERE item_tags.item_id = {item_column} \
-         AND item_tags.tag_id IN (WITH RECURSIVE sub(id) AS ( \
+        "{item_column} IN (SELECT item_tags.item_id FROM item_tags \
+         WHERE item_tags.tag_id IN (WITH RECURSIVE sub(id) AS ( \
              SELECT {tag_parameter} UNION SELECT tags.id FROM tags \
              JOIN sub ON tags.parent_id = sub.id) SELECT id FROM sub))"
     )

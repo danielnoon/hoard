@@ -767,9 +767,8 @@ pub fn subtree(connection: &Connection, id: CollectionId) -> rusqlite::Result<Ve
 /// collection matches.
 pub fn holds_sql(item_column: &str, collection_parameter: &str) -> String {
     format!(
-        "EXISTS (SELECT 1 FROM collection_items \
-         WHERE collection_items.item_id = {item_column} \
-         AND collection_items.collection_id IN (WITH RECURSIVE sub(id) AS ( \
+        "{item_column} IN (SELECT collection_items.item_id FROM collection_items \
+         WHERE collection_items.collection_id IN (WITH RECURSIVE sub(id) AS ( \
              SELECT {collection_parameter} UNION SELECT collections.id FROM collections \
              JOIN sub ON collections.parent_id = sub.id) SELECT id FROM sub))"
     )

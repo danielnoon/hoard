@@ -135,7 +135,7 @@ async fn search_suggestions_the_trash_and_the_lists_at_scale() {
                      FROM seq WHERE n <= {collection_count};
                  INSERT INTO collection_items (collection_id, item_id, position, added_at)
                      SELECT collections.id, unhex(printf('%032x', n)), n, 0
-                     FROM seq JOIN collections ON collections.id = (n % {collection_count}) + 1
+                     FROM seq JOIN collections ON collections.id = ((n * 2654435761) % {collection_count}) + 1
                      WHERE collections.smart = 0;
                  DROP TABLE seq;"
             ))

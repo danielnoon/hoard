@@ -858,6 +858,15 @@ mod tests {
     }
 
     #[test]
+    fn blank_tags_are_no_title_or_artist() {
+        let blank = report(json!({
+            "streams": [{"codec_type": "audio", "tags": {"title": "\u{2003}", "artist": " "}}],
+            "format": {"format_name": "ogg", "tags": {"title": "   ", "artist": ""}},
+        }));
+        assert_eq!(tags(&blank, &TimeZone::UTC), Tags::default());
+    }
+
+    #[test]
     fn a_date_is_a_year_a_day_or_a_moment() {
         let utc = TimeZone::UTC;
         assert_eq!(parse_date("2019", &utc), Some(1_546_300_800_000));

@@ -540,7 +540,7 @@ fn wrong_type(key: &str, wants: &str) -> Error {
 /// The value to put in the column of a built-in key; null clears.
 fn built_in_value(key: &str, value: &FieldValue) -> Result<Value, Error> {
     match (key, value) {
-        ("title" | "description" | "artist", FieldValue::Text(text)) => Ok(if text.is_empty() {
+        ("title" | "description" | "artist", FieldValue::Text(text)) => Ok(if text.trim().is_empty() {
             Value::Null
         } else {
             Value::Text(text.clone())
@@ -580,7 +580,7 @@ fn custom_value(
 ) -> Result<Option<Stored>, Error> {
     let key = &field.key;
     match (field.r#type, value) {
-        (FieldType::Text, FieldValue::Text(text)) => Ok(match text.is_empty() {
+        (FieldType::Text, FieldValue::Text(text)) => Ok(match text.trim().is_empty() {
             true => None,
             false => Some(Stored::Text(text.clone())),
         }),
@@ -1253,6 +1253,23 @@ mod tests {
         set(&mut db, x, "title", text("T")).unwrap();
         assert!(set(&mut db, x, "title", text("")).unwrap());
         assert_eq!(row(&db)[0], Value::Null);
+        // So does a blank one, and a blank custom text value is no value.
+        for key in ["title", "description", "artist"] {
+            set(&mut db, x, key, text("T")).unwrap();
+            assert!(set(&mut db, x, key, text(" \u{2003}\n")).unwrap(), "{key}");
+        }
+        assert_eq!(row(&db)[..3], [const { Value::Null }; 3]);
+    }
+
+    #[test]
+    fn a_blank_custom_text_value_is_no_value() {
+        let mut db = new_database();
+        let x = item(&mut db, 1);
+        field(&mut db, "note", FieldType::Text, &[]);
+        set(&mut db, x, "note", text("a")).unwrap();
+        assert!(set(&mut db, x, "note", text("  \u{a0}")).unwrap());
+        assert_eq!(values(&db, x), vec![]);
+        assert!(!set(&mut db, x, "note", text(" ")).unwrap());
     }
 
     #[test]

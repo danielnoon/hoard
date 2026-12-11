@@ -1,0 +1,119 @@
+# Slice: android-view-options
+
+- Track: android-library, milestone M2
+- Design areas: [android-screens.md](../design/android-screens.md) ("View options",
+  "The scroll handle", "Tiles", "The top level", "Collections and Tags"),
+  [android.md](../design/android.md) ("The app's structure"),
+  [interaction.md](../design/interaction.md) ("Grids", "A grid"),
+  [data-model.md](../design/data-model.md) (the built-in fields and their keys)
+- Issues taken: none (#216, status pages cannot be pulled to reload, offered to the owner)
+- Model: medium. The hardest decision left to the implementer is the scroll handle's
+  drag over a grid that loads by position; the plan fixes its geometry and label as pure
+  functions, and the sheet or card follows the account list's.
+
+## Goal
+
+A grid's view options, as a sheet under 600 dp and a card from 600 dp, set its sort,
+direction and the app's tile size, and a scroll handle with its label jumps through a
+long grid.
+
+## Acceptance checks
+
+- [ ] The view options button (`sort`, says "View options") is in the search bar on All
+  and the Inbox, before the avatar, and in a place's top bar inside a collection or tag;
+  none at the top levels of Collections and Tags.
+- [ ] It opens one composable: a `ModalBottomSheet` under 600 dp; from 600 dp a `Popup`
+  card 360 dp wide with 28 dp corners, anchored to the button's end edge, no dimming. A
+  tap outside, back or Escape closes either; a choice does not. Turning or resizing
+  across 600 dp shows it as the other form. Screenshots of both.
+- [ ] **Sort by** is a radio list of `GridState.sortable` as the core gives it (the
+  built-in fields in the data model's order, then the custom fields by name, each custom
+  one under its `name`), then Random; when `own_order` is true "Collection order" comes
+  first. The list scrolls inside the sheet or card. Every built-in key has its name in
+  the catalog, and a key this build does not know shows the key itself (`sortName` in a
+  JVM test over every `SortField` the core gives for a library with no custom fields).
+- [ ] **Direction** is a `ButtonGroup` of two `ToggleButton`s worded for the field's kind:
+  "Newest first"/"Oldest first" for a date, "A to Z"/"Z to A" for text, "Highest
+  first"/"Lowest first" for a number or rating, "Largest first"/"Smallest first" for a
+  size, "Ascending"/"Descending" for any other kind; none for Collection order; Random
+  has a tonal button `refresh` "Shuffle again" in their place, which sets a new seed.
+  `directionsFor(kind)` in a JVM test.
+- [ ] Choosing a sort or a direction calls `set_order`, reloads the grid behind the sheet
+  and scrolls it to its top; the order is the core's to keep per place (reopening the
+  place shows it). A new field starts in its kind's first direction (dates, numbers and
+  sizes descending; text and the rest ascending). The order in force is read from
+  `GridState.order`. JVM test over the core with canned HTTP: the request carries the
+  sort.
+- [ ] **Tile size** is a `ButtonGroup` of four `ToggleButton`s: Small, Medium, Large,
+  Extra large. Choosing one changes every grid at once, keeping the tile at the top of
+  the view in view, and is kept in the app's `SharedPreferences` for every place and
+  library across restarts; a new install starts at Medium. Screenshots at Small and
+  Extra large.
+- [ ] **The scroll handle**: 4 dp wide at the end edge, as long as the part of the grid
+  in view, at least 48 dp, shown while the grid scrolls and fading 1.5 s after it stops,
+  not shown when the grid fits; dragging it (48 dp touch target) moves through the whole
+  grid at once. `handleGeometry` and the fraction-to-position mapping are pure, in a JVM
+  test; the fade is driven by a clock or virtual time in tests, never a real wait.
+- [ ] While dragged, a label beside the handle says where it is: "March 2026" for an
+  order by a date, the first letter (uppercased, one grapheme) for an order by title,
+  nothing for the other orders; made from the `sort_value` of the item at the top of the
+  view, keeping its last text until that position loads. `handleLabel` in a JVM test
+  (a date in the device's zone, a title starting with an accent or an emoji, no value).
+  Screenshot while dragging.
+- [ ] No test waits a fixed time (decision 0056).
+- [ ] CI is green on the slice's last commit.
+
+## Out of scope
+
+- Search's order chip on the results screen: `android-search`.
+- A pinch to change the tile size: the design has none.
+- How the handle feels on a grid of 100,000 items, and how far its label lags: measured
+  on the owner's phone (android-screens.md, "Left to the slices that build it"), listed
+  as not verified.
+
+## Plan
+
+Follow `android-grid`'s and `android-places`' patterns. **No test waits a fixed time.**
+**Run nothing workspace-wide**; named JVM test classes, `cargo xtask strings`, one
+`assembleDebug -Pabis=arm64-v8a,x86_64` at the end; no emulator.
+
+1. **Rules** (`ui/grid/ViewOptions.kt`, no Android types; `ViewOptionsTest`):
+   `sortName(field: SortField)` (a built-in key's catalog key, a custom field's name),
+   `directionsFor(kind: SortKind)` (the two labels in the order shown and which is
+   descending), `firstDirection(kind)`, `orderFor(field, descending)`,
+   `shuffled(seed source)`; `handleGeometry(viewport, content, offset, minPx)`,
+   `positionAt(fraction, count)`, `handleLabel(order kind, value, zone, locale)`.
+2. **Tile size** (`ui/grid/TileSizeStore.kt`): an interface with a
+   `SharedPreferences` implementation (file `view`, key `tile-size`) and an in-memory
+   one for tests; a `StateFlow<TileSize>` the grids read in place of `TILE_SIZE`.
+3. **The sheet or card** (`ui/grid/ViewOptionsSheet.kt`): the content once, in a
+   `ModalBottomSheet` (opened fully) under 600 dp or a `Popup` card from 600 dp, as
+   `AccountList` does (`cardPlace`); whether it is open is `rememberSaveable`.
+4. **The button** in `FrameSearchBar` (All and the Inbox) and `PlaceBar`.
+5. **The scroll handle** (`ui/grid/ScrollHandle.kt`), drawn over the grid in every
+   place, after Now in Android's fast scroller.
+6. **Strings**: the sort names (`sort_title` "Title", `sort_description`
+   "Description", `sort_artist` "Artist", `sort_source` "Source", `sort_rating`
+   "Rating", `sort_date` "Date created", `sort_added` "Date added", `sort_added_by`
+   "Added by", `sort_changed` "Date changed", `sort_changed_by` "Changed by",
+   `sort_kind` "Kind", `sort_type` "File type", `sort_size` "Size", `sort_width`
+   "Width", `sort_height` "Height", `sort_duration` "Length", `sort_pages` "Pages",
+   `sort_random` "Random", `sort_collection` "Collection order"), the headings ("Sort
+   by", "Tile size"), the directions, "Shuffle again", the four sizes, "View options".
+7. **Icons**: `sort`, `refresh`.
+8. **Docs**: android-screens.md "View options" (the list in the data model's order,
+   owner 2026-12-11), android.md.
+
+## Decisions made here
+
+- The sort list is the core's, in the data model's order, Title first; the design's
+  "Date added, Date created, Title…" was illustrative (owner, 2026-12-11):
+  [android-screens.md](../design/android-screens.md#view-options).
+
+## State
+
+Planned 2026-12-11; awaiting the owner's approval.
+
+## Next step
+
+The owner approves the plan; then dispatch the implementer.

@@ -439,8 +439,9 @@ the view options button from 600 dp: a `Popup` holding a surface 360 dp wide wit
 A tap outside, back or Escape closes either. Neither closes at a choice.
 
 - **Sort by** (1): a radio list of the sorts the place offers, as the core lists
-  them: the built-in fields (Date added, Date created, Title, Rating, Size and the
-  rest), then the library's custom fields by name, then Random. A regular collection
+  them: the built-in fields in the data model's order (Title, Description, Artist and
+  the rest, to Pages; owner, 2026-12-11), then the library's custom fields by name,
+  then Random. A regular collection
   adds "Collection order" first and starts on it (4). The list scrolls inside the
   sheet or card when it is long.
 - **Direction** (2): a `ButtonGroup` of two `ToggleButton`s worded for the field:

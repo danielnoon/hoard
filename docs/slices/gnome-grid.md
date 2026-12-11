@@ -245,8 +245,8 @@ Approved by the owner, 2026-12-10. Implementing.
   headless Weston over 300 `fill` pictures, a WebM, an OGG and a GIF: the grid, the
   animation, sound (1:23) and video (1:05) badges, the kind icons. Screenshots of the
   rest, the key presses and #18 still to come.
-- Review (Fable, 2026-12-10) run once. Its findings are below under Next step; all are
-  inside this slice's files and go back to the implementer. These fixes are not reviewed
+- Review (Fable, 2026-12-10) run once. Its findings (Next step at f6c356d), all
+  inside this slice's files, went back to the implementer. These fixes are not reviewed
   again: they go under "Not verified".
 - Plan step 8 as built: `keep_last_shown` runs on the main thread, synchronously,
   beside the settings file's write (a small file; a thread could be cut off by the

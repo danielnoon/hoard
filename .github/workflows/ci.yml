@@ -8,6 +8,9 @@ name: ci
 
 on:
   pull_request:
+    # ready_for_review: a draft's run leaves the slices step out, so the pull request is
+    # checked again, with it, when it is marked ready.
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
@@ -92,7 +95,12 @@ jobs:
       - name: Hand what the cache restored to builder
         run: chown -R builder "$GITHUB_WORKSPACE" "$HOME"
       # The deny and android steps run in their own jobs below.
-      - run: runuser -u builder -m -- cargo xtask check --for-main --skip deny --skip android
+      # A draft pull request is a track with a slice still open, whose slice file is
+      # meant to exist: only a ready pull request and a push to main are held to
+      # --for-main.
+      - env:
+          FOR_MAIN: ${{ github.event.pull_request.draft != true && '--for-main' || '' }}
+        run: runuser -u builder -m -- cargo xtask check $FOR_MAIN --skip deny --skip android
 
   deny:
     runs-on: ubuntu-latest

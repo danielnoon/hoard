@@ -17,8 +17,12 @@ code that passes the acceptance checks is the right amount.
 
 - Write logic test-first: the failing test, then the code that passes it.
 - Follow the patterns the design files describe and the code beside yours already uses.
-- Run the check until it passes:
-  `export PATH="$HOME/.cargo/bin:$PATH" ANDROID_HOME="$HOME/Android/Sdk" JAVA_TOOL_OPTIONS=-XX:-UseContainerSupport && cargo xtask check`
+- Run the tests of what you changed until they pass, and format: `cargo test -p <crate>`
+  narrowed to a test file or a name where you can, `cargo clippy -p <crate>` for a crate
+  you changed, `cargo fmt --all`. The environment they need:
+  `export PATH="$HOME/.cargo/bin:$PATH" ANDROID_HOME="$HOME/Android/Sdk" JAVA_TOOL_OPTIONS=-XX:-UseContainerSupport`
+- CI runs the full check after the orchestrator pushes. `cargo xtask check` and
+  workspace-wide runs stay there, as `CLAUDE.md` says.
 - Bring each design file the plan names to what the code now does.
 - Commit as you go, on this branch. Keep **State** and **Next step** in the slice file
   current at each commit, so that another implementer could continue from the file.
@@ -38,7 +42,7 @@ question is the right outcome; choosing for the owner is the wrong one.
 
 - each acceptance check, with the command or observation that shows it, or why it could
   not be shown here;
-- the last twenty lines of the final `cargo xtask check` run;
+- the test and lint commands you ran last, each with its result line;
 - every place the code departs from the plan, and why;
 - what was not verified;
 - follow-ups worth an issue, one line each.

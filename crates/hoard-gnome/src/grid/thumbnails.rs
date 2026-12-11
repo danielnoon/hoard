@@ -6,7 +6,9 @@
 //! serves the requests of tiles in the grid's shown range first, each newest first, at
 //! most [`IN_FLIGHT`] at a time, and forgets a request whose tile was unbound before it
 //! ran; the cache keeps decoded textures up to a bound in bytes, evicting the least
-//! recently used; a failure is remembered until the loader's next generation.
+//! recently used; a failure is remembered until the loader's next generation, and a
+//! 404 for good: every item a grid shows has its thumbnails made or has none
+//! (decision 0057).
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
@@ -207,9 +209,9 @@ impl<K: Clone + Eq + Hash, V> Cache<K, V> {
     }
 }
 
-/// What failed, by URL, in the loader's present generation. A generation starts when
-/// the grid is reloaded and when the library is back: what failed is asked for again
-/// then, and not before, however often the tiles are read again.
+/// What failed, by URL. A generation starts when the grid is reloaded and when the
+/// library is back: what failed is asked for again then, and not before, however often
+/// the tiles are read again. A 404 is final and kept through every generation.
 pub struct Failures<K> {
     generation: u64,
     missing: HashMap<K, Missing>,
@@ -229,16 +231,16 @@ impl<K: Eq + Hash> Failures<K> {
         self.generation
     }
 
-    /// Forgets what failed.
+    /// Forgets what failed, keeping the 404s.
     pub fn new_generation(&mut self) {
         self.generation += 1;
-        self.missing.clear();
+        self.missing.retain(|_, missing| *missing == Missing::None);
     }
 
-    /// Remembers that `key`, asked for in `generation`, failed; an answer to a request
-    /// of an earlier generation is not kept.
+    /// Remembers that `key`, asked for in `generation`, failed; a failure answering a
+    /// request of an earlier generation is not kept, a 404 is.
     pub fn record(&mut self, key: K, generation: u64, missing: Missing) {
-        if generation == self.generation {
+        if generation == self.generation || missing == Missing::None {
             self.missing.insert(key, missing);
         }
     }
@@ -256,16 +258,18 @@ pub enum Held {
     /// Asked for and not answered.
     Asked(String),
     Texture(String),
-    /// Shown as missing, in a generation.
-    Missing(String, u64),
+    /// Shown as missing, in a generation, and why.
+    Missing(String, u64, Missing),
 }
 
 /// Whether a tile holding `held` asks for `url` again, in `generation`: not while it
-/// waits for it or shows it, nor while it shows it missing in this generation.
+/// waits for it or shows it, nor while it shows it failed in this generation, nor ever
+/// once the library answered it has none.
 pub fn needs_asking(held: &Held, url: &str, generation: u64) -> bool {
     match held {
         Held::Asked(held) | Held::Texture(held) => held != url,
-        Held::Missing(held, of) => held != url || *of != generation,
+        Held::Missing(held, _, Missing::None) => held != url,
+        Held::Missing(held, of, Missing::Failed) => held != url || *of != generation,
         Held::Nothing => true,
     }
 }
@@ -273,7 +277,7 @@ pub fn needs_asking(held: &Held, url: &str, generation: u64) -> bool {
 /// Why a tile has no thumbnail to show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Missing {
-    /// The library has none, or not yet (a 404): the kind's icon.
+    /// The library has none (a 404), and never will: the kind's icon.
     None,
     /// It could not be fetched or decoded: `image-missing`.
     Failed,
@@ -321,8 +325,8 @@ impl Thumbnails {
         }))
     }
 
-    /// What is known of `request` at once: a cached texture or a failure of this
-    /// generation.
+    /// What is known of `request` at once: a cached texture, a 404, or a failure of
+    /// this generation.
     pub fn known(&self, request: &HttpRequest) -> Option<Shown> {
         let mut state = self.state.borrow_mut();
         if let Some(texture) = state.cache.get(&request.url) {
@@ -369,7 +373,8 @@ impl Thumbnails {
         state.sinks.remove(&token);
     }
 
-    /// The grid was reloaded or the library is back: what failed is asked for again.
+    /// The grid was reloaded or the library is back: what failed is asked for again,
+    /// not a 404.
     pub fn new_generation(&self) {
         self.state.borrow_mut().failures.new_generation();
     }
@@ -536,7 +541,7 @@ mod tests {
     }
 
     #[test]
-    fn failures_are_kept_until_a_new_generation() {
+    fn failures_are_kept_until_a_new_generation_and_a_404_for_good() {
         let mut failures = Failures::default();
         let asked = failures.generation();
         failures.record("a", asked, Missing::Failed);
@@ -545,9 +550,13 @@ mod tests {
         assert_eq!(failures.get(&"b"), Some(Missing::None));
         failures.new_generation();
         assert_eq!(failures.get(&"a"), None);
-        // An answer to a request of the generation before is not kept.
+        // A 404 is final: kept through the new generation.
+        assert_eq!(failures.get(&"b"), Some(Missing::None));
+        // An answer to a request of the generation before is not kept, unless a 404.
         failures.record("a", asked, Missing::Failed);
         assert_eq!(failures.get(&"a"), None);
+        failures.record("c", asked, Missing::None);
+        assert_eq!(failures.get(&"c"), Some(Missing::None));
         failures.record("a", failures.generation(), Missing::Failed);
         assert_eq!(failures.get(&"a"), Some(Missing::Failed));
     }
@@ -555,15 +564,21 @@ mod tests {
     #[test]
     fn a_tile_asks_again_only_for_another_url_or_a_failure_of_an_earlier_generation() {
         let url = "http://localhost/t/256";
+        let failed = |generation| Held::Missing(url.into(), generation, Missing::Failed);
+        let none = |generation| Held::Missing(url.into(), generation, Missing::None);
         assert!(needs_asking(&Held::Nothing, url, 0));
         assert!(!needs_asking(&Held::Asked(url.into()), url, 3));
         assert!(!needs_asking(&Held::Texture(url.into()), url, 3));
-        assert!(!needs_asking(&Held::Missing(url.into(), 3), url, 3));
-        assert!(needs_asking(&Held::Missing(url.into(), 2), url, 3));
+        assert!(!needs_asking(&failed(3), url, 3));
+        assert!(needs_asking(&failed(2), url, 3));
+        // A 404 is never asked for again, whatever its generation.
+        assert!(!needs_asking(&none(3), url, 3));
+        assert!(!needs_asking(&none(2), url, 3));
         // The other size, after a resize or a change of scale.
         let large = "http://localhost/t/512";
         assert!(needs_asking(&Held::Texture(url.into()), large, 3));
-        assert!(needs_asking(&Held::Missing(url.into(), 3), large, 3));
+        assert!(needs_asking(&failed(3), large, 3));
+        assert!(needs_asking(&none(3), large, 3));
     }
 
     #[test]

@@ -384,8 +384,8 @@ impl GridPage {
         self.retry_thumbnails();
     }
 
-    /// Asks again for the thumbnails that failed: on a reload, and when the library is
-    /// back.
+    /// Asks again for the thumbnails that failed, not those the library has none of (a
+    /// 404): on a reload, and when the library is back.
     pub fn retry_thumbnails(&self) {
         self.loader.new_generation();
         self.list.refill();

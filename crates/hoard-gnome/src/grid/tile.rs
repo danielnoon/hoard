@@ -225,7 +225,7 @@ impl TileWidget {
             Shown::Missing(missing) => {
                 imp.picture.set_paintable(None::<&gdk::Paintable>);
                 self.show_icon(Some(layout::kind_icon(kind, missing == Missing::Failed)));
-                *imp.held.borrow_mut() = Held::Missing(url, generation);
+                *imp.held.borrow_mut() = Held::Missing(url, generation, missing);
             }
         }
     }

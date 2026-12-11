@@ -99,7 +99,7 @@ its own session; how many run at once is the owner's call.
 
 ### Server and core
 
-- [ ] `items-ready` (large): an item appears in no list, search or count until it is
+- [x] `items-ready` (large): an item appears in no list, search or count until it is
   ready ([decision 0057](decisions/0057-an-item-appears-once-its-thumbnails-are-made.md),
   [server.md](design/server.md#items)): the item's processing state, with a migration
   that makes every existing item ready and remakes the places' indexes;

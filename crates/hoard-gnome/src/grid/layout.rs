@@ -61,7 +61,7 @@ pub fn margin(width: i32, text_scale: f64) -> i32 {
 /// The icon in the well of a folder tile.
 pub fn folder_icon(kind: ChildKind) -> &'static str {
     match kind {
-        ChildKind::Regular | ChildKind::Other => "folder-symbolic",
+        ChildKind::Regular | ChildKind::Other => "collection-symbolic",
         ChildKind::Smart => "folder-loupe-symbolic",
         ChildKind::Tag => "tag-symbolic",
     }
@@ -222,8 +222,8 @@ mod tests {
 
     #[test]
     fn each_kind_of_child_has_its_icon() {
-        assert_eq!(folder_icon(ChildKind::Regular), "folder-symbolic");
-        assert_eq!(folder_icon(ChildKind::Other), "folder-symbolic");
+        assert_eq!(folder_icon(ChildKind::Regular), "collection-symbolic");
+        assert_eq!(folder_icon(ChildKind::Other), "collection-symbolic");
         assert_eq!(folder_icon(ChildKind::Smart), "folder-loupe-symbolic");
         assert_eq!(folder_icon(ChildKind::Tag), "tag-symbolic");
     }

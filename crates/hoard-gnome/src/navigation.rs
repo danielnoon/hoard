@@ -167,7 +167,7 @@ pub struct PathPart {
     pub path: Vec<PathStep>,
 }
 
-const FOLDER: &str = "folder-symbolic";
+const FOLDER: &str = "collection-symbolic";
 const TAG: &str = "tag-symbolic";
 
 /// The parts of the path bar for `place`, from the top-level place to it: empty for All
@@ -530,15 +530,15 @@ mod tests {
         assert_eq!(tags[0].place, Place::Tags);
 
         let top = path_parts(collection(3), Some("Reference"), &[]);
-        assert_eq!(shown(&top), [("Reference", "folder-symbolic", 0)]);
+        assert_eq!(shown(&top), [("Reference", "collection-symbolic", 0)]);
         let path = [step(1, "Reference"), step(2, "Anatomy")];
         let nested = path_parts(collection(3), Some("Hands"), &path);
         assert_eq!(
             shown(&nested),
             [
-                ("Reference", "folder-symbolic", 0),
-                ("Anatomy", "folder-symbolic", 1),
-                ("Hands", "folder-symbolic", 2)
+                ("Reference", "collection-symbolic", 0),
+                ("Anatomy", "collection-symbolic", 1),
+                ("Hands", "collection-symbolic", 2)
             ]
         );
         let places: Vec<_> = nested.iter().map(|part| part.place).collect();

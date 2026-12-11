@@ -96,7 +96,9 @@ pub fn rows(state: &ShellState) -> Rows {
                 name: collection.name.clone(),
                 icon: match collection.kind {
                     ShellCollectionKind::Smart => "folder-loupe-symbolic",
-                    ShellCollectionKind::Regular | ShellCollectionKind::Other => "folder-symbolic",
+                    ShellCollectionKind::Regular | ShellCollectionKind::Other => {
+                        "collection-symbolic"
+                    }
                 },
             })
             .collect(),
@@ -410,7 +412,7 @@ mod tests {
         let shown = vec![CollectionRow {
             id: 4,
             name: "Hands".to_owned(),
-            icon: "folder-symbolic",
+            icon: "collection-symbolic",
         }];
         assert_eq!(
             follow_row(Top::Collection(4), &shown, true),
@@ -454,9 +456,9 @@ mod tests {
         assert_eq!(
             seen,
             [
-                (7, "Trips", "folder-symbolic"),
+                (7, "Trips", "collection-symbolic"),
                 (2, "Recent", "folder-loupe-symbolic"),
-                (9, "Odd", "folder-symbolic"),
+                (9, "Odd", "collection-symbolic"),
             ]
         );
     }

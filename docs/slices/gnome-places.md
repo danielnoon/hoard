@@ -35,7 +35,7 @@ made with `hoard-dev` (plan step 13), and a screenshot of each one named "screen
   `Place::Collection { id }`, a tag `Place::Tag { id }`. Screenshot of a collection
   holding three child collections (one smart) and items, at 1200 × 760.
 - [ ] A folder tile is the same square as an item's: in the well, the child's icon
-  (`folder-symbolic` for a regular collection and for `ChildKind::Other`,
+  (`collection-symbolic` for a regular collection and for `ChildKind::Other`,
   `folder-loupe-symbolic` for a smart one, `tag-symbolic` for a tag), its name on
   one line cut with an ellipsis, and "86 items" beneath, dimmed; no count line when the
   child's `item_count` is `None`; the tooltip is the name. Unit tests of the icon per
@@ -137,7 +137,7 @@ made with `hoard-dev` (plan step 13), and a screenshot of each one named "screen
 **States**
 
 - [ ] The pages of gnome-screens.md's States for these places: an empty regular
-  collection ("Empty Collection", `folder-symbolic`, "Drop files here, or add them, to
+  collection ("Empty Collection", `collection-symbolic`, "Drop files here, or add them, to
   put them in Hands" with its name; for a role that cannot add, the same title with
   no body), an empty smart
   collection ("Empty Collection", `folder-loupe-symbolic`, "Nothing matches this
@@ -433,14 +433,5 @@ clicks, Enter, double-click, mouse back and forward, the "…" menu open, the "N
 
 ## Next step
 
-**The regular collection's icon from the kit.** The kit's `icons/folder.svg` at the pinned
-commit `ec29596a6ed363cbad1f6b36ac64f76f30d41ea0` is already fetched, unchanged, at
-`/tmp/claude-1000/s/669776790757/scratchpad/icons/folder.svg` (copy it; check it with
-`cmp` against nothing else). Bundle it as
-`crates/hoard-gnome/resources/icons/scalable/actions/collection-symbolic.svg` (a name of
-its own, because the theme's `folder-symbolic` would win a lookup by the same name), add it
-to the GResource XML and the folder's README, and use `collection-symbolic` wherever
-`folder-symbolic` stands for a regular collection or `ChildKind::Other` (sidebar rows,
-folder tiles, the path bar's menu, the empty collection's page, `navigation.rs`'s
-`FOLDER`), updating the tests that name it and gnome-screens.md's icons. Check it draws
-beside the loupe in a Weston screenshot of the sidebar and Hands' folder tiles.
+A regular collection's icon is `collection-symbolic`, the kit's `folder.svg` (owner,
+2026-12-11); the owner's run again on the CI Flatpak.

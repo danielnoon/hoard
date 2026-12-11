@@ -92,7 +92,7 @@ An `AdwSidebar` ([library](mockups/gnome/library.png)).
   (`inbox-symbolic`), Tags (`tag-symbolic`). The Inbox's count is a label in the row's
   suffix, shown while it is above zero: `AdwSidebar` has no count of its own.
 - **Second section, "Collections"** (2): the top-level collections in the library's
-  order, a regular one with `folder-symbolic` and a smart one with
+  order, a regular one with `collection-symbolic` and a smart one with
   `folder-loupe-symbolic`. The heading's suffix (`AdwSidebarSection:suffix`) is a
   flat button, `list-add-symbolic`, tooltip "New Collection" (9), absent for a role that
   cannot make one. The section and its heading stay when there are no collections, so
@@ -394,8 +394,8 @@ Pictures: [grid-states](mockups/gnome/grid-states.png). Each page is an
 | Empty library (1) | `image-symbolic` | Add Your First Files | Drop files or folders here, paste them, or choose them | Add Files…, from `gnome-add` (owner, 2026-12-10) |
 | Empty library, for a role that cannot add (more: 8) | `image-symbolic` | Nothing Here Yet | Nothing has been added to this library | |
 | Empty Inbox (more: 4) | `inbox-symbolic` | Nothing in the Inbox | New items arrive here | |
-| Empty collection (5) | `folder-symbolic` | Empty Collection | Drop files here, or add them, to put them in Hands | |
-| Empty collection, for a role that cannot add | `folder-symbolic` | Empty Collection | None (owner, 2026-12-11) | |
+| Empty collection (5) | `collection-symbolic` | Empty Collection | Drop files here, or add them, to put them in Hands | |
+| Empty collection, for a role that cannot add | `collection-symbolic` | Empty Collection | None (owner, 2026-12-11) | |
 | Empty smart collection (more: 5) | `folder-loupe-symbolic` | Empty Collection | Nothing matches this collection's search | |
 | A tag nothing carries (more: 6) | `tag-symbolic` | No Items | Nothing is tagged sketch yet | |
 | No tags at all (more: 7) | `tag-symbolic` | No Tags | Tags appear here once items have them | |

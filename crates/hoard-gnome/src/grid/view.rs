@@ -425,7 +425,7 @@ impl GridPage {
                 Some(EMPTY_INBOX),
             );
             let empty_collection =
-                status_page("folder-symbolic", strings::grid_empty_collection(), "");
+                status_page("collection-symbolic", strings::grid_empty_collection(), "");
             stack.add_named(&empty_collection, Some(EMPTY_COLLECTION));
             stack.add_named(
                 &status_page(

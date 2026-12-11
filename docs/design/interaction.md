@@ -36,8 +36,11 @@ view-models and in both apps.
 
 ### Places
 
-- **All** holds every item that is not in the Trash, the Inbox's items included. A new
-  file is therefore never out of sight.
+- **All** holds every ready item that is not in the Trash, the Inbox's items included.
+  A new file is therefore never out of sight: it appears once its thumbnail is made, in
+  every place it belongs to at once. Until then it is
+  [processing](data-model.md#state), and only the upload list shows it
+  ([decision 0057](../decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)).
 - **Inbox** holds the items nobody has triaged. **Trash** holds what was deleted. Both
   are flat grids.
 - A **collection** or a **tag** is hierarchical: its grid begins with a folder tile for
@@ -117,7 +120,9 @@ view-models and in both apps.
 
 A grid can be open while another device adds files or an upload finishes.
 
-- Changes to what is already on screen (a thumbnail arriving, a title) appear in place.
+- Changes to what is already on screen (a title, a badge) appear in place. A tile's
+  thumbnail never arrives later: an item enters a grid with its thumbnail made, or with
+  none to make, when the tile shows its kind's icon.
 - When the grid's contents or order may have changed and the grid is scrolled to its
   top, it reloads quietly.
 - Scrolled down, or with the viewer open, nothing moves. A "New Items" pill appears
@@ -137,7 +142,8 @@ The same rules in both apps; the pictures are
 [android/viewer-states](mockups/android/viewer-states.png).
 
 - **Loading a grid:** as soon as the count is known the grid has its full size and
-  shows empty tiles, which fill as thumbnails arrive, the ones on screen first. Jumping
+  shows empty tiles, which fill as thumbnails load, the ones on screen first; a tile
+  whose item has no thumbnail shows its kind's icon. Jumping
   anywhere shows empty tiles at once. A spinner appears only when the count itself
   takes more than a second.
 - **Nothing to show** is said in the words of the case: an empty library (with how
@@ -376,8 +382,9 @@ Inbox is for.
 - A file the library already holds makes no new item. Its row says "Already in the
   library" with Show, and the collection and options of this add are applied to the
   existing item (3).
-- A new item's tile is empty until its thumbnail has been made (5). When a batch
-  finishes, a toast says how many items were added, with Show, which opens the Inbox;
+- A new item appears in the Inbox, and in every place shown that it belongs to, once
+  its thumbnail has been made; until then its row in the list says Processing. When a
+  batch finishes, a toast says how many items were added, with Show, which opens the Inbox;
   when the window is not in front, a desktop notification says it
   ([gnome/add-finished](mockups/gnome/add-finished.png)).
 - Show on a file that was already in the library opens that item by itself in the
@@ -584,7 +591,8 @@ Given back:
   import, so children are loaded by position as items are.
 - The item count, or that it is not known yet.
 - Per loaded position: the item's id, its kind, where its thumbnail loads from (the
-  platform's image loader fetches it, with the headers the core supplies), what its
+  platform's image loader fetches it, with the headers the core supplies; every item
+  given has its thumbnail made, so one not found means it has none), what its
   badge needs (duration, page count, animated), a title for accessibility, and the
   value it is sorted by, which the scroll handle shows while it is dragged.
 - The state: loading; ready; empty, with which kind of empty; failed, with whether
@@ -598,8 +606,8 @@ Given back:
 - "May have changed": set when the event stream says the result could differ through
   another device's doing. The app reloads at once when at the top, and shows the pill
   otherwise. When the change touches only items already loaded, they refresh in place
-  and the flag is set only if something moved. A change this device made (an upload
-  finishing) reloads the grid at once, keeping what is on screen in place, except
+  and the flag is set only if something moved. A change this device made (an item it
+  added becoming ready) reloads the grid at once, keeping what is on screen in place, except
   while a viewer is open, when the flag is set instead.
 
 Commands: reload; change query, scope or order.
@@ -642,12 +650,15 @@ Selection is not here in M2. It is added in M3, with the
   names starting with a dot left out.
 - For Add With Options: the regular collections as a tree to choose from.
 - Per file: name, size, and a state: waiting; uploading, with progress; being
-  processed; added, with the item's id; already in the library, with the existing
+  processed (committed, or a new item not ready yet); added, with the item's id, once
+  the item is ready; already in the library, with the existing
   item's id, or none when the user cannot see that item; failed, with the reason and
   whether trying again can help.
 - For the whole: how many of how many, overall progress, the time left when it can be
-  estimated, whether anything failed, and whether anything is unfinished (the app warns
-  before a quit).
+  estimated, whether anything failed, and whether anything is unfinished, a file being
+  processed included (the app warns before a quit). A file is finished when its item is
+  ready, or the add ended otherwise (already in the library, failed); the list learns
+  that an item is ready from the library's event stream.
 - Commands: cancel all, cancel one, try one again, forget the finished ones. Only a
   waiting or uploading file can be cancelled; one tried again goes to the end of the
   queue.
@@ -710,6 +721,7 @@ The view-model slices of M1 ([roadmap](../ROADMAP.md#done)) were cut from this f
 | `derivatives` | A grid thumbnail is the whole picture, cut to 2:1 from its middle when it is longer than that. The viewer enlarges it while the file loads |
 | `ingest-commit` | An add names a collection as well as tags; a tag it names that does not exist yet is made with the commit; a duplicate reports the existing item's id and applies the add's tags and collections to it |
 | `event-stream` | Change notices are enough to tell whether a given grid may have changed, to update an item on screen in place, and to tell a change this device made from another's: built as `items_changed` in [server.md](server.md#events), naming the items, the places they were in before or are in after, and the device that made the change |
+| `items-ready` | A new item is in no grid, search or count until its thumbnail is made or cannot be, and the device that added it hears when it is ready, so a grid needs no thumbnail state and the upload list shows the wait ([decision 0057](../decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)) |
 
 ## Findings that bear on this
 

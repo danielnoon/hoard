@@ -407,7 +407,7 @@ before any request) and `HoardCore`:
     after it. Another's, or the server's own, whose items are all loaded in this
     generation, makes the pages holding them be read again with the same snapshot; the
     page is applied in place (`tiles_version` rises) only if its count and its items,
-    in order, are the stored page's, so a title or thumbnail changes in place and an item
+    in order, are the stored page's, so a title or a badge changes in place and an item
     that left or moved sets `may_have_changed` instead. Any other that touches the place,
     and `reset` (`react_to_reset`), set `may_have_changed`, which
     `reload()` clears; counts and tiles stay as they were until then. A collection's own
@@ -499,9 +499,19 @@ before any request) and `HoardCore`:
   cannot see) or `Failed { reason, can_retry }`), `batch` and `busy` (anything waiting,
   uploading or processing, and any call of `add` or `add_image` whose rows are not
   appended yet; such a call joins the running batch, or starts one). A commit's `added`
-  is `Added`; `existing` and `restored` are `AlreadyHeld`; `hidden` is `AlreadyHeld {
+  leaves the row `Processing` until its item is [ready](server.md#items), then it is
+  `Added`; `existing` and `restored` are `AlreadyHeld`; `hidden` is `AlreadyHeld {
   None }`; an outcome this build does not know is `Added` with its item, else
-  `AlreadyHeld { None }`. `UploadFailure` is `Unreadable`, `NoAnswer` (the send gave up,
+  `AlreadyHeld { None }`. **Waiting for ready** ([decision
+  0057](../decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)): while any
+  row is `Processing` after an `added`, the queue holds a `Subscription` to the shared
+  stream of that row's library, and reads the item (`GET /api/items/{id}`) when an
+  `items_changed` names it, and every such item at a `reset` or a (re)connection, and
+  once just after the commit, so a notice published before the subscription is not
+  missed. A record with `processing: false` makes the row `Added { item }`; a 404 (the
+  item purged meanwhile) makes it `Added` too, as the item was made. A read that fails
+  is tried again at the next notice, `reset` or (re)connection. An `existing` after a
+  lost commit (shown as `Added`) waits the same way. `UploadFailure` is `Unreadable`, `NoAnswer` (the send gave up,
   or a commit's answer was lost), `Interrupted` (the library no longer has the upload),
   `TooLarge` (413), `NotAllowed` (403), `DeviceRevoked` (401), `Refused { status, detail
   }` (another refusal) and `Failed { detail }`; `NoAnswer`, `Interrupted`, `Failed` and
@@ -521,8 +531,8 @@ before any request) and `HoardCore`:
   `forget_finished()` removes the added, already-held and failed rows. A **batch** is
   everything added while anything was waiting, uploading or being processed; a row added
   or retried while nothing is busy starts a new one. `BatchProgress` is `files`
-  (cancelled rows not counted), `finished`, `failed`, `bytes`, `sent` (a finished or
-  failed row counts its size) and `seconds_left`: the unsent bytes over the rate of the
+  (cancelled rows not counted), `finished`, `failed`, `bytes`, `sent` (a processing,
+  finished or failed row counts its size) and `seconds_left`: the unsent bytes over the rate of the
   ten seconds before now, rounded up. The rate is of the bytes PATCHes carried, not of
   rows finishing, failing or leaving (those change the unsent bytes, not the rate; the
   first progress report of a send, the server's offset on resuming, carries none). It is

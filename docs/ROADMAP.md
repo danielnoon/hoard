@@ -58,7 +58,8 @@ its own session; how many run at once is the owner's call.
 | `gnome-background-and-sharing` | `gnome-background`, `gnome-share-dialog`, `gnome-share-dialog-fit` | `gnome-app` |
 | `gnome-library` | `gnome-grid`, `gnome-places`, `gnome-view-options`, `gnome-search` | `gnome-app` |
 | `gnome-viewer` | `gnome-viewer`, `gnome-details`, `gnome-playback`, `gnome-item-actions` | `gnome-library` |
-| `gnome-adding` | `gnome-add`, `gnome-add-progress`, `gnome-add-with-options`, `gnome-new-collection` | `gnome-viewer`, `gnome-background-and-sharing` |
+| `gnome-adding` | `gnome-add`, `gnome-add-progress`, `gnome-add-with-options`, `gnome-new-collection` | `gnome-viewer`, `gnome-background-and-sharing`, `items-ready` |
+| `items-ready` | `items-ready` | nothing |
 | `android-pairing` | `android-foundation`, `android-pair-with-link`, `android-local-network`, `android-scanner` | nothing |
 | `android-frame` | `android-library-frame`, `android-settings-and-about` | `android-pairing` |
 | `android-library` | `android-grid`, `android-places`, `android-view-options`, `android-search` | `android-frame` |
@@ -95,6 +96,18 @@ its own session; how many run at once is the owner's call.
   Keyboard Shortcuts (GNOME) and the icons it first draws.
 - GUI behaviour on the desktop or a phone usually needs the owner's eyes. What a
   slice's checks could not show is listed under "Not verified" in its pull request.
+
+### Server and core
+
+- [ ] `items-ready` (large): an item appears in no list, search or count until its
+  thumbnails are made or cannot be
+  ([decision 0057](decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)):
+  the item's processing state, with a migration that makes every existing item ready
+  and remakes the places' indexes; every grid's, search's and count's filter; the
+  `thumbnails` job setting the item ready in the write that ends it, however it ends,
+  and announcing it with the committing device; and the core's upload list keeping a
+  new item's file Processing until the event stream says it is ready
+  ([server.md](design/server.md#items), [core.md](design/core.md)).
 
 ### GNOME
 

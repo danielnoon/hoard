@@ -1,0 +1,84 @@
+// A tile's rules, with no Android types so host tests run them
+// (docs/design/android-screens.md, "Tiles").
+package dev.beaw.hoard.ui.grid
+
+import dev.beaw.hoard.core.GridItem
+import dev.beaw.hoard.core.HttpRequest
+import dev.beaw.hoard.core.ItemKind
+import dev.beaw.hoard.core.Thumbnails
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.ceil
+
+/** The gap between tiles, in dp. */
+const val TILE_GAP_DP = 3
+
+/** The four sizes, each the most a tile's side may measure, in dp. */
+enum class TileSize(val dp: Int) { Small(90), Medium(120), Large(180), ExtraLarge(240) }
+
+/**
+ * How many columns a grid [widthDp] wide has at [size]: as few as keep a tile at or under
+ * its size, the tiles sharing the width evenly with the gap between them.
+ */
+fun gridColumns(widthDp: Float, size: TileSize): Int =
+    ceil((widthDp + TILE_GAP_DP) / (size.dp + TILE_GAP_DP)).toInt().coerceAtLeast(1)
+
+/** The thumbnail's side the server offers nearest above a tile of [tilePx], in pixels. */
+const val SMALL_THUMBNAIL_PX = 256
+
+/** The request for the thumbnail a tile [tilePx] wide needs: 256 pixels up to 256, else 512. */
+fun thumbnailRequest(thumbnails: Thumbnails, tilePx: Int): HttpRequest =
+    if (tilePx <= SMALL_THUMBNAIL_PX) thumbnails.small else thumbnails.large
+
+/** What a tile's badge says, for what is not a still image. */
+sealed interface TileBadge {
+    data class Video(val lengthMs: ULong) : TileBadge
+    data class Sound(val lengthMs: ULong) : TileBadge
+    data class Pages(val count: UInt) : TileBadge
+    data object Animation : TileBadge
+}
+
+/** A video or a sound with a length, an animation, an item of several pages, else none. */
+fun badgeOf(item: GridItem): TileBadge? {
+    val length = item.durationMs
+    return when {
+        item.kind == ItemKind.VIDEO && length != null -> TileBadge.Video(length)
+        item.kind == ItemKind.AUDIO && length != null -> TileBadge.Sound(length)
+        item.kind == ItemKind.ANIMATION -> TileBadge.Animation
+        item.pageCount > 1u -> TileBadge.Pages(item.pageCount)
+        else -> null
+    }
+}
+
+/** A length as `0:05`, `12:34` or `1:02:03`, the seconds rounded down. */
+fun lengthText(ms: ULong): String {
+    val seconds = ms / 1000uL
+    val (hours, minutes, rest) = Triple(seconds / 3600uL, seconds / 60uL % 60uL, seconds % 60uL)
+    val two = rest.toString().padStart(2, '0')
+    return if (hours > 0uL) "$hours:${minutes.toString().padStart(2, '0')}:$two" else "$minutes:$two"
+}
+
+/** The icon of a tile with no thumbnail, by what the item is. */
+enum class KindIcon { Image, Video, Sound, File }
+
+fun kindIcon(kind: ItemKind): KindIcon = when (kind) {
+    ItemKind.IMAGE, ItemKind.ANIMATION -> KindIcon.Image
+    ItemKind.VIDEO -> KindIcon.Video
+    ItemKind.AUDIO -> KindIcon.Sound
+    ItemKind.OTHER -> KindIcon.File
+}
+
+/**
+ * The thumbnails the library answered 404 for: it has none, so one is never asked for
+ * again while the process lives, reloads included (docs/design/android-screens.md,
+ * "Tiles"). One for the process; a failure of any other kind is not kept here, and is
+ * asked for again at the grid's next reload.
+ */
+class MissingThumbnails {
+    private val missing = ConcurrentHashMap.newKeySet<String>()
+
+    fun isMissing(url: String): Boolean = url in missing
+
+    fun markMissing(url: String) {
+        missing.add(url)
+    }
+}

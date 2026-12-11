@@ -53,8 +53,8 @@ The library page is an `AdwOverlaySplitView`: the sidebar, and the content, each
 
 | | |
 |---|---|
-| A new install opens at | 1200 × 760 sp |
-| Smallest | 360 × 294 sp (`width-request`, `height-request`), which is Files' minimum |
+| A new install opens at | 1200 × 760 px |
+| Smallest | 360 × 294 px (`width-request`, `height-request`), which is Files' minimum |
 | Remembered | Width, height and whether it was maximised, in the app's settings file ([gnome.md](gnome.md#settings)); fullscreen is not remembered |
 | Sidebar | A quarter of the window, never under 180 sp or over 280 sp (`AdwOverlaySplitView`'s defaults) |
 
@@ -102,6 +102,9 @@ An `AdwSidebar` ([library](mockups/gnome/library.png)).
 - A row is chosen with a click, or with the arrow keys and Enter. The row of the
   top-level place stays selected while the content goes deeper, and during a search
   started there. Choosing the row already selected goes to that place's top level.
+- When the collections change, the chosen collection stays chosen under its present
+  name. When it is gone, or the collections are not known after the active library
+  changes, All is chosen.
 - `drag-motion-activate` is off: a drag held over a row does not change place, because
   in M2 the whole window is one drop target.
 - **Foot:** upload progress, only while there is any, in the bottom bar of the
@@ -140,6 +143,9 @@ The library follows the desktop's light or dark style. The viewer is always dark
 | Preferences | Ctrl+comma |
 | Close the window | Ctrl+W |
 | Quit Hoard | Ctrl+Q |
+
+F10 with the sidebar over the grid and hidden slides the sidebar in first, then opens
+the menu.
 
 When the window opens, focus is in the grid.
 
@@ -918,8 +924,9 @@ M3 adds whether sensitive items are shown on this computer.
   catalog). Its sections are Library, Search, Viewer, Video and Sound, and General,
   and it lists every key in this file and in
   [interaction.md](interaction.md#gnome-the-m2-flows).
-- **About Hoard** is the stock `AdwAboutDialog`: the icon, "Hoard", the version, links
-  to the website and the issue tracker, credits and the licence. Its Troubleshooting
+- **About Hoard** is the stock `AdwAboutDialog`: the icon, "Hoard", the version, the
+  developer name "The Hoard contributors", links to the website and the issue tracker,
+  and the licence. It has no Credits page. Its Troubleshooting
   page carries what Copy Details copies.
 
 ## Background and quitting
@@ -935,7 +942,9 @@ What a person sees of it:
   status, set through the Background portal: "Adding 5 files" while files are added;
   otherwise "Shared on the network" while sharing is on; otherwise "Library running".
 - **Quitting** is Ctrl+Q, or the close button beside Hoard in Background Apps. Both
-  stop the library. The main menu has no Quit (owner, 2026-12-08).
+  stop the library: the window goes at once, and the app stays alive for up to 15
+  seconds while the server drains. Opening Hoard meanwhile does nothing. The main menu
+  has no Quit (owner, 2026-12-08).
 - **Opening Hoard** again from the launcher brings the window back where it was.
 
 ## Icons
@@ -973,7 +982,7 @@ pattern of these:
 | A query | Rating needs a number from 0 to 5; No field is called “raiting”; A bracket closes that was never opened |
 | Loading a place or an item | The library did not answer; The library is not running |
 | Adding a file | The file could not be read; The library has no room left; The upload was interrupted |
-| Starting the library | The folder it is kept in cannot be written to; Another copy of Hoard is using this library |
+| Starting the library | The folder it is kept in cannot be written to; Another copy of Hoard is using this library; It was last opened by a newer version of Hoard |
 | Sharing | Port 4673 is being used by another app |
 
 ## What this adds to what the core and the server are asked for

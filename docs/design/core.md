@@ -56,7 +56,8 @@ platform, and leaves rendering and navigation to each toolkit.
   nothing, because the platform's image and video loaders fetch the bytes
   ([What stays out](#what-stays-out)). `hoard-dev file <item> <blob> [--thumbnail 256|512]
   [--range <a-b | a- | -n>] --output <path>` sends one itself, to look at what a server
-  serves, and streams the body into the file.
+  serves, and streams the body into the file, within a 30-second head limit and a
+  45-second idle limit. `hoard-dev add` stops at the first failure.
   The calls of the organising endpoints (tags, collections, fields, an item's tags and
   fields, search) follow the same pattern: a tag's items and a collection's items are
   `tag_items` and `collection_items`, not places of `grid`, since a collection's items
@@ -130,7 +131,8 @@ platform, and leaves rendering and navigation to each toolkit.
   `SecretStore` trait (`get`, `set`, `remove` by a string key), which Kotlin can
   implement. The core keeps a library's token under `pairing::token_key(base URL)`.
   `MemorySecretStore` serves tests; the developer client keeps its tokens in a JSON
-  file readable by the user only (mode 0600) in its own configuration directory
+  file readable by the user only (mode 0600), `tokens.json` in its own configuration
+  directory or where `--store` says
   (owner's choice, 2026-12-09). Android's store, over the Keystore, comes with
   `android-foundation` (issue #73). The GNOME app of M2 shows only its bundled
   library, which needs no token; its store comes in M3, with pairing with another
@@ -202,29 +204,31 @@ libraries, and the view-models that follow hang off it. The exported surface so 
   `PairingError`: `Used`, `Expired`, `NotAHoardCode` (also a withdrawn or unknown code,
   and text that is no link), `NoAnswer`, `UpdateApp`, `UpdateServer`, `NameTaken`,
   `InvalidDeviceName`, `Failed`.
-- `switch(id)`, `rename_this_device(id, name)` and `forget(id)`; they fail with a
+- `switch(id)`, `rename_this_device(id, name)` (answers the updated `LibraryEntry`) and
+  `forget(id)`; they fail with a
   `LibraryError`: `NotFound`, `CannotForget`, `NameRefused` (renaming a device: the
   library answered `invalid_request` or `name_taken`; the core checks nothing before
   sending), `NoAnswer`, `Failed`. `forget` revokes the device when the library can be reached (a 401
   counts, the device being gone already) and returns whether it did; it forgets either
-  way. Any other refusal forgets nothing.
+  way, though a secret store that fails to remove the token ends it as `Failed` once
+  the library is gone. Any other refusal forgets nothing.
 - `sharing()` is the `SharingModel` of the bundled library, the same one each time, or
-  `SharingError::NotBundled` without one. Its `state()` is a `SharingState`: `on`,
-  `changing`, `addresses`, `failure` (`SharingFailure`: `PortInUse` or `Failed`, the
-  last change of the switch that failed, cleared by the next success and when the last
-  listener leaves) and `code` (`CodeView`: `None`, `Making`, `Ready { link,
-  expires_at }`, `Failed`). `watch(listener)` and `unwatch(id)` take a `SharingListener`
-  (`on_change(state)`, `on_device_added(device_name)`); `set_sharing(on)` and
-  `new_code()` answer with the state, a refusal being in it, not an error. While at
-  least one listener watches, one task holds the library's event stream, reads the
-  switch again at each (re)connection and `reset`, and while sharing is on keeps one
-  add-a-device code: made at once, renewed at its `expires_at` and when `code_used`
-  names it, asked about again after a `reset` or reconnect. A `code_used` of any code
-  this watch made, the one being replaced included, names the device to the listeners
-  once. A code that cannot be made is `CodeView::Failed` until `new_code()`. A code
-  exists only while a listener watches: the last listener to go withdraws it, and any
-  made in flight, and stops the stream; `new_code()` with nobody watching makes none
-  ([auth.md](auth.md#pairing)).
+  `SharingError::NotBundled` without one (`Failed` for a task that failed). Its
+  `state()` is a `SharingState`: `on`, `changing`, `addresses`, `failure`
+  (`SharingFailure`: `PortInUse` or `Failed`, the last change of the switch that failed,
+  cleared by the next success and when the last listener leaves) and `code` (`CodeView`:
+  `None`, `Making`, `Ready { link, expires_at }`, `Failed { detail }`).
+  `watch(listener)` and `unwatch(id)` take a `SharingListener` (`on_change(state)`,
+  `on_device_added(device_name)`); `set_sharing(on)` and `new_code()` answer with the
+  state, a refusal being in it, not an error. While at least one listener watches, one
+  task holds the library's event stream, reads the switch again at each (re)connection
+  and `reset`, and while sharing is on keeps one add-a-device code: made at once,
+  renewed at its `expires_at` and when `code_used` names it, asked about again after a
+  `reset` or reconnect. A `code_used` of any code this watch made, the one being
+  replaced included, names the device to the listeners once. A code that cannot be made
+  is `CodeView::Failed` until `new_code()`. A code exists only while a listener watches:
+  the last listener to go withdraws it, and any made in flight, and stops the stream;
+  `new_code()` with nobody watching makes none ([auth.md](auth.md#pairing)).
 - Rust-only, `active_client()`: an `ApiClient` for the active library.
 - `shell()` is the `ShellModel`: one for the core's life, following the active library,
   so an app keeps one listener across a switch (owner's choice, 2026-12-09, with
@@ -266,7 +270,8 @@ libraries, and the view-models that follow hang off it. The exported surface so 
   or `Tag { id }`, and the app calls `keep_last_shown` when it wants the place kept
   (GNOME as it closes, Android in `onStop`), not on every scroll. The collections' own
   changes made by another device, and a changed role, are not announced yet: the shell
-  reads them again at the next (re)connection or `reset`.
+  reads them again at the next (re)connection or `reset`. `keep_last_shown` fails with a
+  `ShellError`: `NoLibrary` or `Failed`.
 
 - `grid(place, utc_offset_minutes, units)` makes a `GridModel` (`hoard_core::grid`) of a
   `Place` (the shell's) in the active library, `GridError::NoLibrary` with none or with
@@ -296,7 +301,8 @@ libraries, and the view-models that follow hang off it. The exported surface so 
   }`, `hoard_api::Sort` in the core's own type; `own_order` is true in a regular
   collection and `trashed_order` in the Trash, and `set_order` refuses the order a place
   does not offer, or a field not in `sortable` (ignoring case), as
-  `GridError::OrderNotOffered`: `Collection` only once a regular collection's kind has
+  `GridError::OrderNotOffered` (`GridError` also has `NoLibrary`, `SearchNotOffered` and
+  `Failed`): `Collection` only once a regular collection's kind has
   been read, as a custom field only once the fields have.
   - **Search.** `set_search(Some(GridSearch { text, everywhere }))` shows the items a
     query matches in place of the place's own, flat (`children_count` 0), and
@@ -363,7 +369,8 @@ libraries, and the view-models that follow hang off it. The exported surface so 
     loads, and an entry whose place this build does not know is left out.
   - **Tiles are one space, the children first, then the items.** `show(first, count)`
     says which are on screen and `tiles(first, count)` reads them from what is loaded:
-    `Waiting`, `Child { child }` (`id`, `name`, `kind`, `item_count`) or `Item { item }`
+    `Waiting`, `Child { child }` (`id`, `name`, `kind`: regular, smart, tag or `Other`,
+    `item_count`) or `Item { item }`
     (`id`, `kind`, `title` or else the file name, `duration_ms`, `page_count`, `thumbnail`
     as the `HttpRequest`s of the 256 and 512 pixel thumbnails that `thumbnail_request`
     builds, which the app's image loader sends, and `sort_value`), fewer than `count` past
@@ -410,33 +417,35 @@ libraries, and the view-models that follow hang off it. The exported surface so 
     its share of the stream, and an answer that arrives after it stores nothing and
     starts no read.
 
-- `GridModel::open(tile)` and `viewer(item_id)` make an `ItemViewer` (`hoard_core::viewer`):
-  the first the viewer of the current item of a grid, the second of one item by its id
-  (`ViewerError::NoLibrary`, `NotAnItem`). `open` takes a tile in the grid's one space; a
-  tile that is a child, or past the end, opens at the first item at or after it, once the
-  children are counted. `state()` is a `ViewerState`: `position` and `count` (among the
-  grid's items, children not counted; `None` for one item, and `count` until the grid's
-  count is known), `tile` (the grid's tile for the position, to scroll the grid to),
-  `has_previous` and `has_next`, `item`, `status` and `details`. `item` is a
-  `ViewerItem { id, kind, title, thumbnail }` at once from the grid's tile, then with
-  `file` (`ViewerFile`: the `HttpRequest` `file_request` builds for the default version
-  of the first page, file name, media type, `type_name`, size, width, height, duration),
-  `subtitles` and `cover` (`ViewerAttachment`: request, file name, media type). For one
-  item it is `None` until read. `type_name` is from a table of the media types the
-  probe knows (PNG, JPEG, ... PDF), else the file name's extension in capitals, else
-  `None`. `ViewerStatus` is `Loading`, `Ready`, `Failed { reason, can_retry }` (the
-  grid's `GridFailure`) or `Gone` (a 404, or the item in the Trash where the grid is not
-  the Trash). `details` are `Details { title, description, tags, collections, fields,
-  files }` read with the item: tags and collections with their id, name and path
-  (`PathStep`s), `fields` the built-in ones that have a value (`artist` text, `source`
-  url, `rating`, `date`, then `added` and `changed` as `Moment { ms, by }` with the user's
-  name) and then the custom ones with their `name`, each a `DetailsValue` typed by the
-  field's type (`Text`, `Url`, `Number`, `Rating`, `Date`, `YesNo`, `Choice { name }`,
-  `Moment`); the custom fields are read once per viewer and again when an item has a
-  value for a key they lack. If they cannot be read, for any reason, the viewer is still
-  `Ready`: each custom value is typed from its JSON (`Text`, `Number`, `YesNo`) with no
-  `name`, and they are asked for again with the next read of the item. `files` is kind, type name, size, dimensions and length of
-  that file, and how many pages, versions (all pages') and attachments the item has.
+- `GridModel::open(tile)` and `viewer(item_id)` make an `ItemViewer`
+  (`hoard_core::viewer`): the first the viewer of the current item of a grid, the second
+  of one item by its id (`ViewerError::NoLibrary`, `NotAnItem`, `Failed`). `open` takes
+  a tile in the grid's one space; a tile that is a child, or past the end, opens at the
+  first item at or after it, once the children are counted. `state()` is a
+  `ViewerState`: `position` and `count` (among the grid's items, children not counted;
+  `None` for one item, and `count` until the grid's count is known), `tile` (the grid's
+  tile for the position, to scroll the grid to), `has_previous` and `has_next`, `item`,
+  `status` and `details`. `item` is a `ViewerItem { id, kind, title, thumbnail }` at
+  once from the grid's tile, then with `file` (`ViewerFile`: the `HttpRequest`
+  `file_request` builds for the default version of the first page, file name, media
+  type, `type_name`, size, width, height, duration), `subtitles` and `cover`
+  (`ViewerAttachment`: request, file name, media type). For one item it is `None` until
+  read. `type_name` is from a table of the media types the probe knows (PNG, JPEG, ...
+  PDF), else the file name's extension in capitals, else `None`. `ViewerStatus` is
+  `Loading`, `Ready`, `Failed { reason, can_retry }` (the grid's `GridFailure`) or
+  `Gone` (a 404, or the item in the Trash where the grid is not the Trash). `details`
+  are `Details { title, description, tags, collections, fields, files }` read with the
+  item: tags and collections with their id, name and path (`PathStep`s), `fields` the
+  built-in ones that have a value (`artist` text, `source` url, `rating`, `date`, then
+  `added` and `changed` as `Moment { ms, by }` with the user's name) and then the custom
+  ones with their `name`, each a `DetailsValue` typed by the field's type (`Text`,
+  `Url`, `Number`, `Rating`, `Date`, `YesNo`, `Choice { name }`, `Moment`); the custom
+  fields are read once per viewer and again when an item has a value for a key they
+  lack. If they cannot be read, for any reason, the viewer is still `Ready`: each custom
+  value is typed from its JSON (`Text`, `Number`, `YesNo`) with no `name`, and they are
+  asked for again with the next read of the item. `files` is kind, type name, size,
+  dimensions and length of that file, and how many pages, versions (all pages') and
+  attachments the item has.
   - **Following the grid.** The viewer holds the grid's inner state, not its
     `GridModel`: the app keeps the model while it uses the viewer, since a dropped model
     stops the grid's reads. It reads the tile at its position; while that is `Waiting` it
@@ -468,63 +477,65 @@ libraries, and the view-models that follow hang off it. The exported surface so 
   - `watch(listener)` and `unwatch(id)` take a `ViewerListener` as the grid's do. Dropping
     the viewer stops its tasks and starts no read.
 
-- `uploads()` is the `UploadQueue` (`hoard_core::upload_queue`): one for the core's life,
-  kept in memory only, never resumed after the app quits. `add(paths, options)` takes
-  files and folders in any mix and `add_image(name, png, options)` a pasted picture
-  (its name is the app's text); both answer at once, `AddError::NoLibrary` with no
-  active library or no token. Folders are read through on a blocking thread before
+- `uploads()` is the `UploadQueue` (`hoard_core::upload_queue`): one for the core's
+  life, kept in memory only, never resumed after the app quits. `add(paths, options)`
+  takes files and folders in any mix and `add_image(name, png, options)` a pasted
+  picture (its name is the app's text); both answer at once, `AddError::NoLibrary` with
+  no active library or no token. Folders are read through on a blocking thread before
   their rows appear: a folder's entries by the bytes of their names, folders read where
-  they stand, names starting with `.` and symlinked folders passed over, symlinked
-  files taken; a path that cannot be read is a row `Failed { Unreadable, can_retry:
-  false }`. Calls are handled in the order made. `AddOptions` is the regular collections
-  (ids), the tags (`TagToAdd::Existing { id }` or `New { name }`, which the server
-  makes) and the client's time zone, sent with each commit. A row keeps the library's
-  client it was added to and goes on after a switch.
-  One worker takes the first waiting row, makes its upload (metadata `filename`, and
-  `filetype` `image/png` for a picture), sends it with the core's `Uploader` and commits
-  it; the files go up one at a time, in the order added. The state is an
-  `UploadListState`: `rows` (`UploadRow` with `id`, `name`, `size` and a state:
-  `Waiting`, `Uploading { sent }`, `Processing`, `Added { item }`, `AlreadyHeld { item }`
-  (`None`: an item the user cannot see) or `Failed { reason, can_retry }`), `batch` and
-  `busy` (anything waiting, uploading or processing, and any call of `add` or `add_image`
-  whose rows are not appended yet; such a call joins the running batch, or starts one). A commit's `added` is `Added`;
-  `existing` and `restored` are `AlreadyHeld`; `hidden` is `AlreadyHeld { None }`;
-  an outcome this build does not know is `Added` with its item, else `AlreadyHeld
-  { None }`. `UploadFailure` is `Unreadable`, `NoAnswer` (the send gave up, or a commit's
-  answer was lost), `Interrupted` (the library no longer has the upload), `TooLarge`
-  (413), `NotAllowed` (403), `DeviceRevoked` (401), `Refused { status, detail }`
-  (another refusal) and `Failed { detail }`; `NoAnswer`, `Interrupted`, `Failed` and an
-  `Unreadable` file that failed while sending can be retried; a path that could not be
-  read at all, and the refusals, cannot. A commit refused with a 5xx is treated as one
-  whose answer was lost: `NoAnswer`, since the server may have failed after it made the
-  item and a proxy's 502 or 504 may follow a commit that was made. `retry(row)` puts a
-  failed row that can be tried again at the end of the queue: it resumes its upload if
+  they stand, names starting with `.` and symlinked folders passed over, symlinked files
+  taken; a path that cannot be read is a row `Failed { Unreadable, can_retry: false }`.
+  Calls are handled in the order made. `AddOptions` is the regular collections (ids),
+  the tags (`TagToAdd::Existing { id }` or `New { name }`, which the server makes) and
+  the client's time zone, sent with each commit. A row keeps the library's client it was
+  added to and goes on after a switch. One worker takes the first waiting row, makes its
+  upload (metadata `filename`, and `filetype` `image/png` for a picture), sends it with
+  the core's `Uploader` and commits it; the files go up one at a time, in the order
+  added. `watch(listener)` and `unwatch(id)` take an `UploadListener`
+  (`on_change(state)`, `on_batch_finished`). The state is an `UploadListState`: `rows`
+  (`UploadRow` with `id`, `name`, `size` and a state: `Waiting`, `Uploading { sent }`,
+  `Processing`, `Added { item }`, `AlreadyHeld { item }` (`None`: an item the user
+  cannot see) or `Failed { reason, can_retry }`), `batch` and `busy` (anything waiting,
+  uploading or processing, and any call of `add` or `add_image` whose rows are not
+  appended yet; such a call joins the running batch, or starts one). A commit's `added`
+  is `Added`; `existing` and `restored` are `AlreadyHeld`; `hidden` is `AlreadyHeld {
+  None }`; an outcome this build does not know is `Added` with its item, else
+  `AlreadyHeld { None }`. `UploadFailure` is `Unreadable`, `NoAnswer` (the send gave up,
+  or a commit's answer was lost), `Interrupted` (the library no longer has the upload),
+  `TooLarge` (413), `NotAllowed` (403), `DeviceRevoked` (401), `Refused { status, detail
+  }` (another refusal) and `Failed { detail }`; `NoAnswer`, `Interrupted`, `Failed` and
+  an `Unreadable` file that failed while sending can be retried; a path that could not
+  be read at all, and the refusals, cannot. A commit refused with a 5xx is treated as
+  one whose answer was lost: `NoAnswer`, since the server may have failed after it made
+  the item and a proxy's 502 or 504 may follow a commit that was made. `retry(row)` puts
+  a failed row that can be tried again at the end of the queue: it resumes its upload if
   the server has it. After a commit that may have arrived, the retry finds the upload
   still there (the commit never arrived: it commits again) or gone (the commit used it
   up: `Gone` from the send, or the commit answers `not_found`; the row uploads again).
-  Only in the second case is the commit's `existing` shown as `Added`, the item the
-  lost commit made; in the first it is `AlreadyHeld`, the item being another's. `cancel(row)` removes a waiting row, or one being sent,
-  which stops the worker on it, starts the next and deletes the partial upload from the
-  server, best effort; a row being processed has no Cancel. `cancel_all()` does so to
-  every waiting and uploading row; `forget_finished()` removes the added, already-held
-  and failed rows.
-  A **batch** is everything added while anything was waiting, uploading or being
-  processed; a row added or retried while nothing is busy starts a new one.
-  `BatchProgress` is `files` (cancelled rows not counted), `finished`, `failed`,
-  `bytes`, `sent` (a finished or failed row counts its size) and `seconds_left`: the
-  unsent bytes over the rate of the ten seconds before now, rounded up. The rate is of the
-  bytes PATCHes carried, not of rows finishing, failing or leaving (those change the
-  unsent bytes, not the rate; the first progress report of a send, the server's offset
-  on resuming, carries none). It is `None` until two seconds of sending were seen and at
-  a rate of zero, so it falls to `None` when sending stalls: while busy the core
-  recomputes it once a second and announces it when it changes. Its figures stay after the batch
-  ends, until the next starts. When nothing is left to do, `on_batch_finished` of
-  every `UploadListener` is called once with a `BatchSummary` (`added`, `already_held`,
-  `failed`, `cancelled`), after the state that shows it; a batch in which every row was
-  cancelled ends too, with `cancelled` counted. `collection_tree()` reads the active library's regular collections whole, every
-  page of each level, depth first in manual order, as `CollectionNode` with `id`,
-  `name`, `parent` and `path` (the names above it); smart collections are left out, and
-  their children not read (the server makes none there) (`CollectionTreeError`: `NoLibrary`, `NoAnswer`, `Failed`). Rust-only,
+  Only in the second case is the commit's `existing` shown as `Added`, the item the lost
+  commit made; in the first it is `AlreadyHeld`, the item being another's. `cancel(row)`
+  removes a waiting row, or one being sent, which stops the worker on it, starts the
+  next and deletes the partial upload from the server, best effort; a row being
+  processed has no Cancel. `cancel_all()` does so to every waiting and uploading row;
+  `forget_finished()` removes the added, already-held and failed rows. A **batch** is
+  everything added while anything was waiting, uploading or being processed; a row added
+  or retried while nothing is busy starts a new one. `BatchProgress` is `files`
+  (cancelled rows not counted), `finished`, `failed`, `bytes`, `sent` (a finished or
+  failed row counts its size) and `seconds_left`: the unsent bytes over the rate of the
+  ten seconds before now, rounded up. The rate is of the bytes PATCHes carried, not of
+  rows finishing, failing or leaving (those change the unsent bytes, not the rate; the
+  first progress report of a send, the server's offset on resuming, carries none). It is
+  `None` until two seconds of sending were seen and at a rate of zero, so it falls to
+  `None` when sending stalls: while busy the core recomputes it once a second and
+  announces it when it changes. Its figures stay after the batch ends, until the next
+  starts. When nothing is left to do, `on_batch_finished` of every `UploadListener` is
+  called once with a `BatchSummary` (`added`, `already_held`, `failed`, `cancelled`),
+  after the state that shows it; a batch in which every row was cancelled ends too, with
+  `cancelled` counted. `collection_tree()` reads the active library's regular
+  collections whole, every page of each level, depth first in manual order, as
+  `CollectionNode` with `id`, `name`, `parent` and `path` (the names above it); smart
+  collections are left out, and their children not read (the server makes none there)
+  (`CollectionTreeError`: `NoLibrary`, `NoAnswer`, `Failed`). Rust-only,
   `set_upload_settings` and `set_add_delay`, for tests. A cancel while a row's upload is
   being made lets the call finish and then deletes the upload it made.
 
@@ -901,15 +912,16 @@ pub trait LibrariesListener: Send + Sync {
 `UnexpectedUniFFICallbackError`) and `Listeners<L>`, which a view-model keeps: `add`,
 `remove`, `len` and `notify(version, ..)`, which calls each listener not yet told that
 version, with no lock held, and drops any that returned an error; `notify_all` calls
-every listener, for an event told once (`SharingListener::on_device_added`). A view-model counts
-its changes and wakes one notifier task on the core's runtime, started when the core
-is made. The task reads the latest state and calls the listeners: always on a core
+every listener, for an event told once (`SharingListener::on_device_added`). A
+view-model counts its changes and wakes one notifier task on the core's runtime, started
+when the core is made, or for a grid or a viewer when it is made, and stopped when it is
+dropped. The task reads the latest state and calls the listeners: always on a core
 thread, one call at a time, in order. The core coalesces: a listener may miss an
-intermediate state, but never sees an older one after a newer. A listener just added
-is told the current state through the same task. The listener
-of the shell is `ShellListener`, with the same shape as `LibrariesListener`
-(`on_change(state: ShellState)`); a Kotlin app wraps it as a Flow, conflating, since a
-view-model's state is sent when it changes:
+intermediate state, but never sees an older one after a newer. A listener just added is
+told the current state through the same task. The listener of the shell is
+`ShellListener`, with the same shape as `LibrariesListener` (`on_change(state:
+ShellState)`); a Kotlin app wraps it as a Flow, conflating, since a view-model's state
+is sent when it changes:
 
 ```kotlin
 fun ShellModel.states(): Flow<ShellState> = callbackFlow {

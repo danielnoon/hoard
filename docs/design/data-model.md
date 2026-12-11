@@ -24,7 +24,8 @@ Item
   keep them as separate items in an ordered collection.
 - An alternate version is another rendition of the same page: a higher resolution, an
   edit, another format. Rotate and crop create one and make it the default.
-- The item's **kind** comes from the default version of its first page.
+- The item's **kind** comes from the default version of its first page. A version's kind
+  is one of image, animation, video, audio or other.
 - Items have a server-assigned, time-ordered ID: a version-7 UUID, whose first 48
   bits are the millisecond the item was made and the rest random, so items made in one
   millisecond have no order between them (owner's choice, 2026-12-09,
@@ -59,6 +60,9 @@ Owner's choices, 2026-12-09, with `ingest-commit`
 - **A match the uploader cannot see** (a sensitive item, for someone who does not see
   them) is reported as held, naming no item, and nothing is applied to it. It tells the
   uploader that a hidden item holds the file, and nothing more.
+- When several items hold the bytes, one the uploader sees and that is not in the Trash
+  is chosen before a trashed one, and the oldest among equals. A hidden item is reported
+  held only when no item the uploader sees holds them.
 - A match is looked for only when one file is added as one item. Several files added as
   the pages of one item always make a new item.
 
@@ -71,7 +75,9 @@ Owner's choices, 2026-12-09, with `ingest-commit`
   sigma) are one name, and "ß" and "ss" too, as Unicode case folding has it
   ([decision 0039](../decisions/0039-tag-names-fold-upper-then-lower.md)). Names are not normalized
   otherwise (issue #69).
-- Single parent only. The structure is a forest.
+- Single parent only. The structure is a forest: a tag cannot be moved under itself or
+  a tag beneath it. An alias that another tag holds as a name or alias is refused; adding
+  an alias the tag already has changes nothing.
 - A tag implies its ancestors. This is computed when querying, never copied onto items,
   so moving a tag takes effect everywhere at once.
 - Tags are entities that items reference. Renaming a tag touches one row.
@@ -85,7 +91,8 @@ Owner's choices, 2026-12-09, with `ingest-commit`
   to the root (owner's choice, 2026-12-09).
 - A tag as a place shows the items carrying that tag itself, after its child tags. Its
   count, on its tile and in the tag manager, is what a search for it finds: the items
-  carrying it or any tag beneath it (owner's choice, 2026-12-09).
+  carrying it or any tag beneath it (owner's choice, 2026-12-09), each once, leaving out
+  the Trash and the sensitive items the caller does not see.
 - A tag's names are in a table of their own, one row each, with the name folded (upper,
   then lower) as its key, so the one namespace is one unique key. A name is at most
   128 characters, trimmed, with no control characters. Renaming a tag to one of its own
@@ -117,10 +124,17 @@ whether it is and what it does with the merged tag's aliases and children
   query's `in:` (owner's choice, 2026-12-09,
   [search-and-viewing.md](search-and-viewing.md#values)).
 - A regular collection's count, on its tile, is the items in it or in any collection
-  beneath it, each once (owner's choice, 2026-12-09).
+  beneath it, each once, leaving out the Trash and the sensitive items the caller does
+  not see (owner's choice, 2026-12-09).
 - Deleting a collection deletes every collection beneath it. Their items stay in the
   library and in any other collection (owner's choice, 2026-12-09,
   [decision 0040](../decisions/0040-deleting-a-collection-deletes-its-subtree.md)).
+- A collection moves only under a regular collection, never under itself or a collection
+  beneath it.
+- Adding an item to a regular collection or removing it sets the item's changed date and
+  changed by; moving it within the collection does not. Deleting a collection leaves its
+  items' changed dates alone. A trashed item can be added, removed or moved only by
+  someone who may triage.
 - Renaming, moving, reordering and deleting collections are an editor's work, under a
   capability of their own ([auth.md](auth.md#users-and-roles)).
 - A collection's order among its siblings and an item's order in a collection are
@@ -162,7 +176,9 @@ empty, and none is needed to add an item: not every library looks the same.
 The `probe` job fills what a file supplies (`probe-and-metadata`, 2026-12-09): each
 version's kind, media type, width, height and duration, and the item's content date,
 title and artist from the embedded metadata of its first page's default version. It
-fills a field only while it is empty, so a value set by hand is never overwritten, and it
+fills the item's content date, title and artist only while they are empty, so a value set
+by hand is never overwritten. It sets the kind, media type, width, height and duration of
+every version of every page to what the file says, replacing what the add guessed. It
 leaves the changed date and changed by alone: reading a file is not an edit. Description,
 source URL and rating are never filled from a file.
 

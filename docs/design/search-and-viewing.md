@@ -35,18 +35,20 @@ any field, ascending or descending, or random with a seed. It is written `<key>:
 `random:<seed>` (a seed from 0 to 4294967295), `collection` for a regular collection's
 own order, or `trashed:asc` or `trashed:desc` in the Trash; items with no value for the
 key sort last either way, and ties are broken by the item's ID in the same direction
-(owner's choice, 2026-12-09). It is never parsed with the query, so it cannot be taken
-for a filter. That form, `hoard_api::Sort`, replaced the grids' order names everywhere;
-`sorting` built it ([server.md](server.md#grids)). `random` and `trashed` before a
-colon are always the sort's own words, so a custom field keyed `random` or `trashed`
-cannot be sorted by (`collection:asc` is a field's sort).
+(owner's choice, 2026-12-09). The keywords `is`, `in` and `text` are not fields and
+cannot be sorted by. The sort a grid answers with spells its key as the library does. It
+is never parsed with the query, so it cannot be taken for a filter. That form,
+`hoard_api::Sort`, replaced the grids' order names everywhere; `sorting` built it
+([server.md](server.md#grids)). `random` and `trashed` before a colon are always the
+sort's own words, so a custom field keyed `random` or `trashed` cannot be sorted by
+(`collection:asc` is a field's sort).
 
 Sorting, the owner's choices of 2026-12-09 ([decision 0042](../decisions/0042-one-sort-form-beside-the-query.md)):
 
 - **Every place offers every sort**: every field, built-in or custom, and random, in
   All, the Inbox, a tag, a collection, the Trash and every search. A regular collection
   adds `collection`, its own order; the Trash adds `trashed`, when an item was trashed,
-  which is its default.
+  which is its default. A search offers neither, and the Trash is not searched.
 - **Text sorts ignoring case, with numbers as numbers**: "Part 2" before "Part 10",
   "apple" beside "Apple".
 - **A single choice sorts in the order its choices were given**, not by name.
@@ -164,8 +166,9 @@ are suggested for it, and a key's replacement takes in the colon (`rat|ing:4` be
 cursor, not the rest of the query. A typed word over 128 characters matches no tag and
 asks the server nothing.
 The core also suggests keys: the built-in keys, the keywords and every custom field's
-key that starts with what is typed, after the tags. It suggests no value yet, and
-nothing where nothing is typed. Its spans and cursors are in the text unit the app
+key that starts with what is typed, after the tags; a key's replacement ends in its
+colon. It suggests no value, operator, `or`, `-` or parenthesis yet, and nothing where
+nothing is typed. Its spans and cursors are in the text unit the app
 chose ([core.md](core.md#bindings)).
 
 ### Canonical text
@@ -209,6 +212,17 @@ unfinished, syntax errors included. The core checks syntax alone, with the share
 parser, as it is typed. A bare word that is no tag's name or alias is a mistake, "no
 such tag", marked like any other (owner's choice, 2026-12-09).
 
+A query is at most 4096 bytes, and the time zone offset is from -1080 to 1080 minutes;
+past either, the request is refused. The core marks an over-long query as a mistake
+over the whole text.
+
+The reasons a query is a mistake are the syntax errors above and these, which only
+validation finds: an unknown key; no such tag, collection, user or choice; a smart
+collection named by `in:`; a value that does not read for its key; a comparison, range
+or list where the key does not take one (a list or range of `text:`, a range of an
+unordered key); and an empty quoted value where none is allowed (`text:""`, `is:""`,
+`in:""`, or one after an operator).
+
 ### Values
 
 The owner's choices of 2026-12-09, for `search-execution`:
@@ -231,6 +245,7 @@ The owner's choices of 2026-12-09, for `search-execution`:
   360, `1:30` from 90 up to 91. An item's size, like its kind, media type, width, height
   and duration, is its first page's default version's.
 - **Numbers** (`rating`, `width`, `height`, `pages`, custom numbers) name themselves.
+  The built-in ones read whole numbers; a custom number may have decimals.
   **Yes/no** fields read `yes` and `no`; `added_by` and `changed_by` a user's name; a
   single choice one of its choices' names; `kind` one of its kinds; all ignoring case.
   A comparison fits only the keys with an order: dates, sizes, durations and numbers.
@@ -242,6 +257,7 @@ The owner's choices of 2026-12-09, for `search-execution`:
   key; `-key:""`, those with one.
 - **`in:`** names a collection by its path from the top level, levels separated by `/`:
   `in:Reference/Anatomy`. It matches the items in that collection or any beneath it. A
+  smart collection cannot be named. A
   collection's name therefore may not contain `/`
   ([data-model.md](data-model.md#collections)). Renaming or moving a collection breaks a
   saved query that names it, which then reports the mistake (accepted).
@@ -267,7 +283,11 @@ How a person moves through these views is in [interaction.md](interaction.md).
 - A collection or a tag is hierarchical: opening one shows its children as folder
   tiles, followed by the items directly inside it.
 - A search has a scope beside its query: the place it was started in and everything
-  beneath it, or the whole library.
+  beneath it, or the whole library. A smart collection is not a scope: a search in one
+  runs as `(saved) (typed)`, and a mistake in the saved part fails the grid, not the
+  text ([decision 0052](../decisions/0052-a-smart-collections-search-combines-its-query.md)).
+  While the text is unfinished or wrong, the grid keeps the last good result. A search
+  starts newest added first.
 - A grid starts newest added first in All, the Inbox, tags and searches; in its own
   order in a regular collection; in its saved sort in a smart collection; most
   recently trashed first in the Trash. The order chosen is remembered per place on

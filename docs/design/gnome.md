@@ -80,14 +80,17 @@ quits (`gnome-background` builds the rest of the list above).
   `server.sock` in the library. The server program is `hoard-server` beside the app's
   own executable: `/app/bin` in the Flatpak, `target/<profile>` under cargo, so
   `cargo run -p hoard-gnome` needs `cargo build -p hoard-server` first.
-- **The process** (`server_process.rs`). A `gio::Subprocess` running
-  `hoard-server serve --library <dir> --local-only`, with standard error piped. A child
-  setup sets `PR_SET_PDEATHSIG` to SIGTERM (rustix), so the server stops if the app dies,
-  even by SIGKILL; the main thread spawns it, which is the thread the signal follows.
-  Each line the server writes is passed on to the app's own standard error and the last
-  50 are kept, across restarts, for Copy Details. Its exit is reported once its standard
-  error is read to the end, with its status (none when a signal killed it) and how long
-  it ran.
+- **The process** (`server_process.rs`). A `gio::Subprocess` running `hoard-server serve
+  --library <dir> --local-only`, with standard error piped. A child setup sets
+  `PR_SET_PDEATHSIG` to SIGTERM (rustix), so the server stops if the app dies, even by
+  SIGKILL; the main thread spawns it, which is the thread the signal follows. Each line
+  the server writes is passed on to the app's own standard error and the last 50 are
+  kept, across restarts, for Copy Details, which copies the app's version, the server's
+  (`hoard-server --version`, run each time), why the last start failed when the app
+  knows more than the server said (a program that would not run, a core that could not
+  be made), and those lines; About's Troubleshooting page shows the same. Its exit is
+  reported once its standard error is read to the end, with its status (none when a
+  signal killed it) and how long it ran.
 - **The supervisor** (`supervisor.rs`). A state machine with no GTK and no processes:
   the app feeds it what happened and does what it answers. Its states are what the
   window draws: starting (the page shown once a second has passed), ready, could not
@@ -107,8 +110,9 @@ quits (`gnome-background` builds the rest of the list above).
     SIGTERM, and killed if it has not gone in 15 seconds. Try Again meanwhile is a
     fresh start drawn as starting at once, whose server runs once that one has exited.
   - Quitting sends a running server SIGTERM and quits once it has exited; one still
-    running after 15 seconds (it drains for up to 10) is killed and the app quits. With
-    no server running it quits at once. An exit while quitting is not a failure.
+    running after 15 seconds (it drains for up to 10) is killed and the app quits. One
+    still being run is told once it runs. With no server running it quits at once. An
+    exit while quitting is not a failure.
   - Try Again while a server runs does nothing. A result for an earlier server than
     the current one, which each start numbers, is ignored.
 - **Making the core.** Once the server runs, a plain thread asks it for
@@ -116,7 +120,9 @@ quits (`gnome-background` builds the rest of the list above).
   core's `Core`), and gives up when that server exits. The first time it answers, the
   same thread makes `HoardCore` with the reqwest client, `MemorySecretStore` (issue
   #72), the store directory and a client bound to the socket; the result crosses to the
-  main loop over a oneshot channel, and the app logs the library's name. The core is
+  main loop over a oneshot channel, and the app logs the library's name and starts
+  watching the core's shell: its states cross to the main loop over an unbounded channel
+  and the window gives the sidebar the Inbox count and the collections. The core is
   made once: the threads share a locked slot for it, and the one holding the lock makes
   it if the slot is empty, so one `HoardCore` is made at a time on the store
   directory. After a restart only the wait runs, and the core's own connections come

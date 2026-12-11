@@ -15,8 +15,8 @@ It is the successor to wtag. Lessons carried over are in
 - **Core** (`hoard-core`): a Rust library shared by every native client. It holds the API
   client, query editing and the view-model state. The API types and the query language
   are crates of their own, shared with the server ([core.md](core.md#workspace)).
-- **GNOME app**: Rust, GTK4 and libadwaita, shipped as one Flatpak that also contains the
-  server.
+- **GNOME app** (`hoard-gnome`): Rust, GTK4 and libadwaita, shipped as one Flatpak that
+  also contains the server.
 - **Android app**: Kotlin and Jetpack Compose over generated bindings to the core.
 - **Web client**: later. Passkey sign-in arrives with it.
 
@@ -107,7 +107,9 @@ Use these words, with these meanings, in code, API, UI and documents.
 | **Owner** | The user the server's own computer is trusted as, over the local socket. Always an admin; cannot be removed. |
 | **Device** | One client installation belonging to a user. A paired device holds its own token; the **local device**, the owner's on the server's own computer, holds none. |
 | **Principal** | Who a request is from: a user on one of their devices, decided once per request. |
-| **Invite** | A single-use code that creates a user and pairs their first device. |
+| **Pairing code** | A single-use code, shown as a QR code or a link, that pairs a device. An **invite** is one kind; the other pairs another device to the user who made the code. |
+| **Invite** | A pairing code that creates a user and pairs their first device. |
+| **Sharing** | The switch that opens the server's network listener, so paired devices can reach the library. Not the public share links, which come later. |
 | **Derivative** | Anything generated from a blob: thumbnails, previews, extracted metadata. Always disposable. |
 | **Job** | A unit of background work on the server. |
 | **Slice** | A unit of development work: one plan, one implementation, one review. See [`../../CLAUDE.md`](../../CLAUDE.md). |

@@ -386,9 +386,11 @@ Pictures: [library](mockups/android/library.png),
 - **Badge**, bottom start, for what is not a still image: `play_arrow` and the length
   for a video; `music_note` and the length for a sound; `content_copy` and the count
   for several pages; `gif` for an animated image.
-- **A tile with no thumbnail yet** is the empty well. A file of a kind with no
-  thumbnail shows its kind's icon in the well (`image`, `videocam`, `music_note`,
-  `draft` for any other file, `broken_image` when the thumbnail could not be made).
+- **A tile whose thumbnail is loading** is the empty well. Every item a grid shows has
+  its thumbnail made, or has none ([server.md](server.md#media)), so a thumbnail the
+  library does not have (a 404) is never asked for again: the tile shows its kind's
+  icon in the well (`image`, `videocam`, `music_note`, `draft` for any other file), or
+  `broken_image` when the thumbnail could not be loaded (any other failure).
 - A tap opens the item in the viewer; the thumbnail grows into place
   ([The viewer](#the-viewer)). A long press does nothing in M2.
 - For a screen reader a tile says its title or file name, then its kind and length

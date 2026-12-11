@@ -267,7 +267,69 @@ index at `ON_STOP`, and the grid starts at `startPlace`'s position by its initia
 index); the failures of a thumbnail other than 404 end at the next reload by a count
 (`GridHolder.reloads`), not a set that is cleared.
 
+Checks by the orchestrator (2026-12-11):
+
+- Step 1, on the emulator against a library of 66 items (pictures, two videos, a sound,
+  a GIF, a text file, a three-page item), at adc5e41's build: the grid at four columns
+  with thumbnails and badges; the sound and text file show their kind's icon (404);
+  each 404 thumbnail asked for once from a cold start and not again after a pull to
+  reload and scrolling (a logging proxy in front of the server); the search bar slides
+  away and back; All and the Inbox keep their own positions, and a tap on the shown
+  place goes to the top; with the server stopped, the banner shows and a pull to
+  reload says "Couldn’t refresh. The library did not answer."; after `am kill` the app
+  reopened on the Inbox at the item it was left at. Still to do on the fixed build:
+  the wide window, the pill, the Loading, Empty library, Empty Inbox and Couldn't load
+  pages, a library switch, and every screenshot.
+- Step 2: CI passed on adc5e41 (run 48865102393).
+- Step 5: the review (Opus) ran once. Findings to fix are listed under Next step; they
+  will not be reviewed again.
+
 ## Next step
 
-The orchestrator runs the emulator checks (grid, badges, 404 request once, the bar
-sliding, pull to reload, the pill, reopening the app) and takes the screenshots.
+The implementer fixes these review findings, each with a test where the logic is
+testable on the JVM, then reports:
+
+1. A library switch (and Pair with another library) loses the old library's place and
+   position: keep the shown place before `model.switch(id)` and before
+   `onPairAnother` (`LibraryFrame.kt`).
+2. A failed pull to reload can go unreported, or be reported for a later reload, when
+   the state with `refreshing == true` is skipped (the core's announcer and the
+   conflated Flow both skip states). After `model.reload()` in `refresh()`, read
+   `model.state().refreshing` (set under the lock) and go to `Running` directly; keep
+   only the `Running` and not refreshing step in `noteRefresh` (`GridLogic.kt`).
+3. Coil uses the raw `okHttp`, not the core client's settings: a system proxy would
+   carry thumbnails and their `Authorization` header. Give `HoardApplication` one
+   client with `Proxy.NO_PROXY` (and the rest of what a thumbnail fetch should share
+   with the core's client) and build both the core's client and Coil's from it.
+4. `NewItemsRule` runs only when Compose effect keys change, so a flag that falls and
+   rises within one recomposition or conflation is never seen as false and the rule
+   sticks. Run the rule on every state in `GridHolder`'s collector, with `atTop` from
+   the list state, and clear its memory when a quiet reload was issued and the model's
+   state no longer has the flag right after it.
+5. The search bar stays hidden after a scroll to the top by code (tapping the shown
+   place, the pill) and when the grid becomes a status page: call `bar.reset()` in
+   both handlers and key a reset on the kind of `GridPage`.
+6. A quiet reload (the flag at the top, the pill, Try again) shows the pull indicator,
+   against interaction.md's "reloads quietly": drive `isRefreshing` from the user's
+   refresh (`Running`), not from `state.refreshing`. Reword what this slice wrote in
+   interaction.md and core.md to match.
+7. `keepLastShown` writes and syncs `kept.json` on the main thread: run it on
+   `Dispatchers.IO` from a scope that outlives the composition (a `viewModelScope`).
+8. `GridLogic.close()` relies on cancellation order to unwatch before the model is
+   closed; a late `unwatch` on a closed UniFFI object throws in a cancelling coroutine.
+   Unwatch before `close()` (hold the watch id, or guard it), in the app and in
+   `GridLogicTest.stop()`.
+9. `GridLogicTest.an_empty_library_and_an_empty_inbox_are_their_own_pages` can fail
+   when the items read answers before `/api/fields`: wait for the expected page (or
+   `GridStatus.Empty`) under the bound.
+10. android.md still says the chosen place "is `rememberSaveable` keyed by the library,
+    so a switch shows All"; say what the code does now.
+11. The one-second wait before the ring starts once per collection, so after Couldn't
+    load and Try again the ring shows at once: restart it each time the state enters
+    Loading with no count.
+12. A failed thumbnail's reload count lives in the lazy item's composition, so a tile
+    scrolled off and back asks again before a reload: keep url → reload count in
+    `GridHolder`.
+13. A video or sound with no duration is read by TalkBack as its title alone: a pure
+    function giving the description's parts (title or untitled, kind, length when
+    known), tested on the JVM, used by the composable.

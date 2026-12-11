@@ -119,6 +119,55 @@ build type, docs. Tests of `FolderTilesTest`, `FrameTest`, `LibraryFrameLogicTes
 `GridLogicTest` and `TilesTest` pass; `assembleDebug` and `assembleProfile` build. The
 screenshots and the device and measurement checks are the orchestrator's.
 
+Checks by the orchestrator (2026-12-11, emulator, debug build of ffa3e2f):
+- Anatomy at 411 dp (four columns: three folder tiles, the filler, items on a new row), at
+  2400x1080 (six columns), and at Small from a build with `TILE_SIZE` changed by hand, not
+  committed (five columns, compact style, nothing clipped). Collections' top level at
+  411 dp. Screenshots taken.
+- Re-pairing: device 2 revoked on the server while All was shown, then "This device is no
+  longer paired". A pairing link opened with `am start` and paired again, and All loaded
+  without a restart. That passed once, but see finding 1 below.
+- Owner's phone, `profile` build of ffa3e2f: 0.18% janky frames over 2,249 frames (p95
+  8 ms, p99 11 ms at 120 Hz). The owner says it is smooth.
+- CI green on ffa3e2f.
+- Review (Opus, one pass) done. All its findings are being fixed in this round, and the
+  fixes are not reviewed again.
+
 ## Next step
 
-The orchestrator checks the device and the measurement and reviews.
+The implementer fixes these review findings, each with a JVM test where the logic allows
+one, and runs only aimed tests and `:app:assembleDebug -Pabis=arm64-v8a,x86_64` and
+`:app:assembleProfile`. No workspace-wide build, no fixed waits, no emulator or device.
+
+1. **Starting over must survive the frame leaving composition.** "Pair again" pushes the
+   scanner or Pair with a link over `Library`, so `LibraryFrame` leaves composition and
+   its plain-`remember` `previousConnection` and `generation` are lost. `GridsViewModel`
+   survives, because `afterPairing` keeps the `Library` key. During `core.pair` the shell
+   starts over to `Connecting`, usually before the frame comes back, so on re-entry the
+   frame never sees `Ended` change, and the old failed holders are handed back. Move the
+   last connection seen and the generation into `GridsViewModel`, for example
+   `grids.follow(libraryId, connection)`, which compares against the stored value and
+   calls `startOver()`, with `generation` as observable VM state that the frame keys its
+   `remember`s on. Test it on the JVM, including a `follow` that only ever sees
+   `Connecting` after `Ended` was seen earlier.
+2. **`startOver()` must keep `kept`.** `closeAll` empties `kept`, and the `retain` effect
+   (keyed on library and stack places) does not run again, so a later `release` closes a
+   grid that is still on a stack. `startOver` closes the holders and leaves `kept` as it
+   is (or `retain` is keyed on the generation as well). Test it.
+3. **Reopen at the position the user was at.** After a start over, `holderOf(start.place)`
+   passes the app-launch `start.position` again. Pass each old holder's `firstPosition()`
+   through `startOver` to the new holder of the same place.
+4. **Holders closed while drawn.** `startOver()` closes holders that pages still draw
+   (`attached > 0`) until the recomposition on the generation. `GridLogic` guards `closed`,
+   so the window blanks for a frame at most. Accept that and say so in the KDoc of
+   `startOver` and of `GridHolder.attached`.
+5. **Docs and comments.** android.md "The app's structure" to match fix 1.
+   `build.gradle.kts` cites `android.md, "The build"`, which doesn't exist: name the
+   real heading, or add a short "The build" part there. Fix the `FOLDER_LARGE_DP` KDoc:
+   it is the narrowest width that gets the large style.
+6. **Tests.** `connectionStartsOver`: list the true pairs explicitly (`Ended` to
+   `Connecting` or `Connected`) instead of recomputing them. Column changes where the
+   filler appears or moves: 6 children going from 3 to 4 columns, and a first visible
+   index past the filler at both counts.
+
+Update State, and commit with a message naming the slice.

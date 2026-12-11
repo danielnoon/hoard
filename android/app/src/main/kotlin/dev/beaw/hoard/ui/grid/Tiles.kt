@@ -3,9 +3,11 @@
 package dev.beaw.hoard.ui.grid
 
 import dev.beaw.hoard.core.ChildKind
+import dev.beaw.hoard.core.GridChild
 import dev.beaw.hoard.core.GridItem
 import dev.beaw.hoard.core.HttpRequest
 import dev.beaw.hoard.core.ItemKind
+import dev.beaw.hoard.core.Place
 import dev.beaw.hoard.core.Thumbnails
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.ceil
@@ -140,6 +142,10 @@ fun folderIcon(kind: ChildKind): FolderIcon = when (kind) {
     ChildKind.SMART -> FolderIcon.SmartFolder
     ChildKind.TAG -> FolderIcon.Tag
 }
+
+/** The place a folder tile opens: a tag's, or a collection's. */
+fun placeOfChild(child: GridChild): Place =
+    if (child.kind == ChildKind.TAG) Place.Tag(child.id) else Place.Collection(child.id)
 
 // Folder tiles and items share one lazy grid: the folder tiles are [columns] to a row, each
 // row one item across the grid's whole width, and the items follow, one lazy item each.

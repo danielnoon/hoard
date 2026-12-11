@@ -635,6 +635,57 @@ args = { title = "text", count = "number" }
 one = "{title}, one page"
 other = "{title}, {count} pages"
 
+# Collections and Tags (Android; docs/design/android-screens.md, Collections and Tags and
+# A grid's states). GNOME's places may add keys of their own for its different bodies.
+
+[folder_items]
+note = "Android folder tile, under a collection's or tag's name: how many items are in it and beneath it"
+args = { count = "number" }
+one = "1 item"
+other = "{count} items"
+
+[empty_collection]
+note = "Android grid of a collection, a status page's title when nothing has been put in it or in a smart collection's search result"
+text = "Empty collection"
+label = true
+
+[empty_collection_body]
+note = "Android grid of a regular collection, under \"Empty collection\""
+args = { name = "text" }
+text = "Nothing has been put in {name}"
+
+[empty_smart_collection_body]
+note = "Android grid of a smart collection, under \"Empty collection\": its saved search matches nothing. One sentence, no full stop"
+text = "Nothing matches this collection’s search"
+
+[empty_tag]
+note = "Android grid of a tag, a status page's title when no item carries it"
+text = "No items"
+label = true
+
+[empty_tag_body]
+note = "Android grid of a tag, under \"No items\""
+args = { name = "text" }
+text = "Nothing is tagged {name} yet"
+
+[no_collections]
+note = "Android grid of the top level of Collections, a status page's title when the library has none"
+text = "No collections"
+label = true
+
+[no_collections_body]
+note = "Android grid of the top level of Collections, under \"No collections\""
+text = "Collections made on a computer appear here"
+
+[no_tags]
+note = "Android grid of the top level of Tags, a status page's title when no item has a tag"
+text = "No tags"
+label = true
+
+[no_tags_body]
+note = "Android grid of the top level of Tags, under \"No tags\""
+text = "Tags appear here once items have them"
+
 # Settings and About Hoard (Android; docs/design/android-screens.md, Settings and About Hoard).
 
 [settings]

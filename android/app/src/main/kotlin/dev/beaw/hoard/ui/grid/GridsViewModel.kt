@@ -20,7 +20,41 @@ import kotlinx.coroutines.flow.onEach
  * the frame can say where the shown one is.
  */
 class GridHolder(val logic: GridLogic, startPosition: Int, scope: kotlinx.coroutines.CoroutineScope) {
-    val listState = LazyGridState(firstVisibleItemIndex = startPosition)
+    /** Where the grid is scrolled, in lazy items: see [firstPosition] for the core's position. */
+    val listState = LazyGridState()
+
+    /** The core position to scroll to once the grid is drawn, for a place opened at one. */
+    private var pendingPosition: Int? = startPosition.takeIf { it > 0 }
+
+    /** How many folder tiles across the grid was last drawn with; 0 before it was. */
+    private var folderColumns = 0
+
+    /** The core's position of the first tile in view: what the frame keeps. */
+    fun firstPosition(): Int {
+        pendingPosition?.let { return it }
+        val children = (view?.state?.childrenCount ?: 0uL).coerceAtMost(Int.MAX_VALUE.toULong()).toInt()
+        return lazyToPosition(listState.firstVisibleItemIndex, children, folderColumns.coerceAtLeast(1))
+    }
+
+    /**
+     * Called as the grid is drawn with [columns] folder tiles across over [children] of
+     * them: the lazy item to scroll to, when the position the place opened at is to be
+     * reached, or the columns changed and the tile in view keeps its place.
+     */
+    fun settle(children: Int, columns: Int): Int? {
+        val pending = pendingPosition
+        val previous = folderColumns
+        folderColumns = columns
+        return when {
+            pending != null -> {
+                pendingPosition = null
+                positionToLazy(pending, children, columns)
+            }
+            previous != 0 && previous != columns ->
+                positionToLazy(lazyToPosition(listState.firstVisibleItemIndex, children, previous), children, columns)
+            else -> null
+        }
+    }
 
     /** What the grid draws; null until its first state. */
     var view by mutableStateOf<GridView?>(null)

@@ -270,6 +270,29 @@
         <item quantity="one">%1$s, one page</item>
         <item quantity="other">%1$s, %2$d pages</item>
     </plurals>
+    <!-- Android folder tile, under a collection's or tag's name: how many items are in it and beneath it -->
+    <plurals name="folder_items">
+        <item quantity="one">1 item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+    <!-- Android grid of a collection, a status page's title when nothing has been put in it or in a smart collection's search result -->
+    <string name="empty_collection">Empty collection</string>
+    <!-- Android grid of a regular collection, under "Empty collection" -->
+    <string name="empty_collection_body">Nothing has been put in %1$s</string>
+    <!-- Android grid of a smart collection, under "Empty collection": its saved search matches nothing. One sentence, no full stop -->
+    <string name="empty_smart_collection_body">Nothing matches this collection’s search</string>
+    <!-- Android grid of a tag, a status page's title when no item carries it -->
+    <string name="empty_tag">No items</string>
+    <!-- Android grid of a tag, under "No items" -->
+    <string name="empty_tag_body">Nothing is tagged %1$s yet</string>
+    <!-- Android grid of the top level of Collections, a status page's title when the library has none -->
+    <string name="no_collections">No collections</string>
+    <!-- Android grid of the top level of Collections, under "No collections" -->
+    <string name="no_collections_body">Collections made on a computer appear here</string>
+    <!-- Android grid of the top level of Tags, a status page's title when no item has a tag -->
+    <string name="no_tags">No tags</string>
+    <!-- Android grid of the top level of Tags, under "No tags" -->
+    <string name="no_tags_body">Tags appear here once items have them</string>
     <!-- Android account list's row that opens Settings, and Settings' top bar title -->
     <string name="settings">Settings</string>
     <!-- Android Settings, under a library's address: who this device is in it, for an admin -->

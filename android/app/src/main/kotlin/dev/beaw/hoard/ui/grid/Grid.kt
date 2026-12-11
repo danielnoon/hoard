@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -20,6 +21,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
@@ -35,6 +38,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +46,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,7 +69,9 @@ import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import dev.beaw.hoard.R
+import dev.beaw.hoard.core.GridChild
 import dev.beaw.hoard.core.GridItem
+import dev.beaw.hoard.core.Place
 import dev.beaw.hoard.core.HttpRequest
 import dev.beaw.hoard.core.Tile
 import dev.beaw.hoard.ui.StatusButton
@@ -90,7 +98,7 @@ private class TileWindow(val first: Int, val tiles: List<Tile>) {
 }
 
 /**
- * What the area of a place of All or the Inbox draws (docs/design/android-screens.md,
+ * What the area of a place draws (docs/design/android-screens.md,
  * "Tiles", "Reloading and new items" and "A grid's states"): the tiles under the bar
  * and banner, which the first row is padded below by [topPadding], a progress ring or a
  * page in their place, and the "New items" pill under the bar. [barBottom] is where the
@@ -105,6 +113,7 @@ fun GridArea(
     barBottom: () -> Int,
     bottomPadding: Dp,
     onToTop: () -> Unit,
+    onOpen: (Place) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val view = holder.view
@@ -130,6 +139,36 @@ fun GridArea(
                 Modifier.padding(top = topPadding, bottom = bottomPadding),
                 body = stringResource(R.string.grid_empty_inbox_body),
             )
+            is GridPage.EmptyCollection -> StatusPage(
+                R.drawable.folder,
+                stringResource(R.string.empty_collection),
+                Modifier.padding(top = topPadding, bottom = bottomPadding),
+                body = stringResource(R.string.empty_collection_body, page.name),
+            )
+            GridPage.EmptySmartCollection -> StatusPage(
+                R.drawable.filter_alt,
+                stringResource(R.string.empty_collection),
+                Modifier.padding(top = topPadding, bottom = bottomPadding),
+                body = stringResource(R.string.empty_smart_collection_body),
+            )
+            is GridPage.EmptyTag -> StatusPage(
+                R.drawable.sell,
+                stringResource(R.string.empty_tag),
+                Modifier.padding(top = topPadding, bottom = bottomPadding),
+                body = stringResource(R.string.empty_tag_body, page.name),
+            )
+            GridPage.NoCollections -> StatusPage(
+                R.drawable.folder,
+                stringResource(R.string.no_collections),
+                Modifier.padding(top = topPadding, bottom = bottomPadding),
+                body = stringResource(R.string.no_collections_body),
+            )
+            GridPage.NoTags -> StatusPage(
+                R.drawable.sell,
+                stringResource(R.string.no_tags),
+                Modifier.padding(top = topPadding, bottom = bottomPadding),
+                body = stringResource(R.string.no_tags_body),
+            )
             is GridPage.CouldntLoad -> StatusPage(
                 R.drawable.warning,
                 stringResource(R.string.grid_could_not_load),
@@ -137,7 +176,7 @@ fun GridArea(
                 body = stringResource(page.reason.text()),
                 first = if (page.canRetry) StatusButton(stringResource(R.string.try_again)) { holder.reload() } else null,
             )
-            GridPage.Grid -> TileGrid(holder, view!!, missing, topPadding, barBottom, bottomPadding)
+            GridPage.Grid -> TileGrid(holder, view!!, missing, topPadding, barBottom, bottomPadding, onOpen)
         }
         if (newItemsAction(mayHaveChanged, atTop) == NewItems.ShowPill) {
             val density = LocalDensity.current
@@ -176,9 +215,11 @@ private fun TileGrid(
     topPadding: Dp,
     barBottom: () -> Int,
     bottomPadding: Dp,
+    onOpen: (Place) -> Unit,
 ) {
     val state = view.state
-    val total = ((state.childrenCount ?: 0uL) + (state.itemCount ?: 0uL)).coerceAtMost(Int.MAX_VALUE.toULong()).toInt()
+    val children = (state.childrenCount ?: 0uL).coerceAtMost(Int.MAX_VALUE.toULong()).toInt()
+    val itemCount = (state.itemCount ?: 0uL).coerceAtMost(Int.MAX_VALUE.toULong()).toInt()
     val listState = holder.listState
     val pull = rememberPullToRefreshState()
     PullToRefreshBox(
@@ -196,19 +237,25 @@ private fun TileGrid(
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val density = LocalDensity.current
             val columns = gridColumns(maxWidth.value, TILE_SIZE)
+            val folderColumns = folderColumns(maxWidth.value)
+            val rows = folderRows(children, folderColumns)
             val gapPx = with(density) { TILE_GAP_DP.dp.toPx() }
             val tilePx = ((constraints.maxWidth - gapPx * (columns - 1)) / columns).toInt()
             var window by remember { mutableStateOf(TileWindow(0, emptyList())) }
+            // A place opened at a position is scrolled to it before the first frame, and a
+            // turn that changes the folder tiles across keeps the tile in view.
+            SideEffect { holder.settle(children, folderColumns)?.let { listState.requestScrollToItem(it) } }
             // The tiles in view are what the core reads, and what it has read of them is
             // asked for again when it says a loaded tile changed.
-            LaunchedEffect(holder) {
+            LaunchedEffect(holder, children, folderColumns) {
                 snapshotFlow {
                     val shown = listState.layoutInfo.visibleItemsInfo
-                    Triple(shown.firstOrNull()?.index ?: -1, shown.size, holder.view?.state?.tilesVersion)
-                }.collect { (first, count, _) ->
+                    Triple(shown.firstOrNull()?.index ?: -1, shown.lastOrNull()?.index ?: -1, holder.view?.state?.tilesVersion)
+                }.collect { (first, last, _) ->
                     if (first >= 0) {
-                        holder.logic.show(first, count)
-                        window = TileWindow(first, holder.logic.tiles(first, count))
+                        val (position, count) = positionsShown(first, last, children, folderColumns)
+                        holder.logic.show(position, count)
+                        window = TileWindow(position, holder.logic.tiles(position, count))
                     }
                 }
             }
@@ -220,8 +267,77 @@ private fun TileGrid(
                 verticalArrangement = Arrangement.spacedBy(TILE_GAP_DP.dp),
                 horizontalArrangement = Arrangement.spacedBy(TILE_GAP_DP.dp),
             ) {
-                items(total) { position -> TileView(window.at(position), tilePx, missing, holder.thumbnailFailures, holder.reloads) }
+                // The folder tiles, a row of them to one lazy item across the grid, come first.
+                items(rows, span = { GridItemSpan(maxLineSpan) }) { row ->
+                    FolderRow(row * folderColumns, folderColumns, children, window, onOpen)
+                }
+                items(itemCount) { index ->
+                    TileView(window.at(children + index), tilePx, missing, holder.thumbnailFailures, holder.reloads)
+                }
             }
+        }
+    }
+}
+
+/** One row of folder tiles, [columns] across in 16 dp margins with 8 dp between, from position [first]. */
+@Composable
+private fun FolderRow(first: Int, columns: Int, children: Int, window: TileWindow, onOpen: (Place) -> Unit) {
+    // The grid's own 3 dp between rows, and 5 dp more: 8 dp between rows of folder tiles.
+    Row(
+        Modifier.fillMaxWidth().padding(start = FOLDER_MARGIN_DP.dp, end = FOLDER_MARGIN_DP.dp, bottom = (FOLDER_GAP_DP - TILE_GAP_DP).dp),
+        horizontalArrangement = Arrangement.spacedBy(FOLDER_GAP_DP.dp),
+    ) {
+        for (column in 0 until columns) {
+            val position = first + column
+            if (position < children) {
+                FolderTile((window.at(position) as? Tile.Child)?.child, Modifier.weight(1f), onOpen)
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/**
+ * A folder tile: a square on the tinted well with 12 dp corners, the icon, the name on one
+ * line and "86 items" beneath. An empty well until its child is read.
+ */
+@Composable
+private fun FolderTile(child: GridChild?, modifier: Modifier, onOpen: (Place) -> Unit) {
+    Column(
+        modifier
+            .aspectRatio(1f)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .then(if (child != null) Modifier.clickable { onOpen(placeOfChild(child)) } else Modifier)
+            .padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        if (child == null) return@Column
+        val icon = when (folderIcon(child.kind)) {
+            FolderIcon.Folder -> R.drawable.folder
+            FolderIcon.SmartFolder -> R.drawable.filter_alt
+            FolderIcon.Tag -> R.drawable.sell
+        }
+        Icon(painterResource(icon), null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            child.name,
+            style = MaterialTheme.typography.bodyLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
+        child.itemCount?.let { count ->
+            val n = count.coerceAtMost(Int.MAX_VALUE.toULong()).toInt()
+            Text(
+                pluralStringResource(R.plurals.folder_items, n, n),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

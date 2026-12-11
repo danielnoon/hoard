@@ -158,7 +158,8 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
 - **Destinations** (`ui/Destinations.kt`): each screen's key is a `@Serializable`
   `NavKey`: the data objects `FirstPairing`, `PairAnother`, `Scanner`, `PairWithLink`, `Library`, `Settings`, `About`, `Licence` and `OpenSourceLicences`, and
   `ConfirmPairing(link, look, origin)` and `PairingProblem(problem, link, origin,
-  deviceName)`. `look` is a `@Serializable` copy of the core's `CodeLook`
+  deviceName)`; and `PlaceKey(library, place)`, a place on a tab's stack in the library frame
+  (`place` is `token(Place)`, a string, since the core's place is not serializable). `look` is a `@Serializable` copy of the core's `CodeLook`
   (`LookedCode`), so the confirmation needs no second look; `problem` is one row of
   [the pages' table](android-screens.md#when-pairing-does-not-work) (`Problem`);
   `deviceName` is set when the failure came while pairing, so Try again repeats the
@@ -187,8 +188,10 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `NavigationSuiteScaffold` (`material3-adaptive-navigation-suite`) whose `layoutType` the
   app sets, `NavigationBar` under 600 dp and `NavigationRail` from 600 dp, holding the four
   `PlaceTab`s (`All`, `Inbox`, `Collections`, `Tags`) with labels always shown and the
-  filled icon on the chosen one; the Inbox's `Badge` is `inboxBadge(count)`. The chosen
-  place is `rememberSaveable` keyed by the library and starts at the place last kept for it (`startPlace`), so a switch opens the library where it was left; the place and position shown are kept before a switch or Pair with another library, on a serial IO queue in `LibraryViewModel` (the write syncs a file). Inside, a
+  filled icon on the chosen one; the Inbox's `Badge` is `inboxBadge(count)`. The tabs'
+  back stacks are one `TabStacks` (`rememberSaveable` keyed by the library, saved as a list of
+  strings) that starts at the place last kept for it (`startPlace`, nested places included),
+  so a switch opens the library where it was left; the place and position shown are kept before a switch or Pair with another library, on a serial IO queue in `LibraryViewModel` (the write syncs a file). Inside, a
   Material `SearchBar` drawn inert (its field read-only, given a search-bar state that no
   bar draws, so a tap expands nothing and TalkBack does not read it as disabled) with the avatar (`AvatarButton`: `avatarLetter` of the user's name) as its
   trailing icon, over the place (the grid, below). The avatar opens `AccountList`, a
@@ -206,15 +209,11 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `Retrying` is the banner (`FramePage.Banner`) once the library has answered since it was
   shown, else the local-network page when the address is local and the permission is not
   held, else Can't reach; `Ended(DeviceRevoked)` is No longer paired and any other
-  `Ended` Couldn't open. `shownSomething` is `somethingShown(tab, gridShown, answered)`: for All and the Inbox,
-  whether the grid shown has shown anything (`GridView.shownSomething`: Ready or Empty at
-  least once since the grid was made); for Collections and Tags, until `android-places`,
-  "answered since shown" (`answeredSinceShown`), true once `Connected` was seen or the
-  shell holds what only a connection reads (the server's version, the Inbox's count, the
-  role), since the Flow conflates and a short `Connected` can be skipped. That one is
-  kept per library and starts over when the shown one changes. `LibraryFrameLogic` (over
+  `Ended` Couldn't open. `shownSomething` is whether the grid of the place shown, whichever it is, has shown
+  anything (`GridView.shownSomething`: Ready or Empty at least once since the grid was
+  made). `LibraryFrameLogic` (over
   the core, and the same `LocalNetworkGate` as pairing) combines `ShellModel.states()` and
-  `HoardCore.libraries()` into `FrameState`, asks the gate only while it decides the page,
+  `HoardCore.libraries()` into `FrameState`, asks the gate while the connection is failing,
   logs a refusal that ended the connection once under the tag `Library`, and does
   `switch` and `retryNow` (`ShellModel.retry_now()`, which the Try again buttons call).
   Forgetting is `ForgetLogic` (`ui/library/Forgetting.kt`), which the frame and Settings
@@ -225,11 +224,36 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   back after a failure runs even when cancelled), its outcome (`ForgetReport`) kept for
   the screen showing to act on (`ForgetEffect`, by `forgetAction`: a snackbar, or the
   first pairing screen with a `Notice` when no library is left), consumed once acted on. `LibraryViewModel` wraps the frame's
-  logic per entry. The place the frame opens at is `startPlace(shell.lastShown())` (a
-  place inside a tab, and the Trash, open at the tab's top), kept by
-  `keepLastShown(place, firstVisibleItemIndex)` when the tab changes and at `ON_STOP`. `StatusPage` (`ui/StatusPage.kt`) is the
+  logic per entry. The place the frame opens at is `startPlace(shell.lastShown())` (any
+  place of the four tabs at its position; the Trash opens All), kept by
+  `keepLastShown(place, position)` (the core's position of the first tile in view,
+  `GridHolder.firstPosition`) when the place shown changes and at `ON_STOP`. `StatusPage` (`ui/StatusPage.kt`) is the
   page of a grid's states.
-- **The grid** (`ui/grid/`). All and the Inbox draw the core's `GridModel`
+- **The places** (`ui/library/TabStacks.kt`, `Places.kt`, `PlaceBar.kt`). `TabStacks` (no
+  Android types, `TabStacksTest`) is the shown tab and each tab's stack of `Place`s, each
+  starting at the tab's top: `open(place)` pushes (not when on top), `back()` pops, else
+  at a top other than All shows All, else is null and the app is left, `tap(tab)` shows
+  another tab as it was, goes to the top from deeper, and at the top says to scroll
+  (`Tapped.scrollToTop`). `open` and `back` take the page they come from (`from`) and do
+  nothing when it is not the shown one, so a page that is leaving, still on screen and
+  touchable, cannot open or close a second level. `restore(place)` is the stacks of an app
+  opened at a nested place (`[top, place]`); `withPath(place, path)` puts the ancestors read
+  from `GridState.path` beneath it, once; `lost(place)` is for a kept place that answered
+  `Gone` or `NotAllowed` (All is shown, that tab back at its top, unless the user has gone
+  elsewhere meanwhile). The frame applies the last two to the place the app opened at, on its
+  first state that is Ready, Empty or such a failure. `PlacesArea` draws the shown tab's stack
+  in the area beside the navigation with a `NavDisplay` over a list of `PlaceKey`s, one display
+  for each tab (`key(tab)`, so changing tab moves nothing), with `pageTransition`,
+  `heldForBackGesture`, the saveable-state decorator and a `BackMotion` of its own
+  following the dispatcher's back events, so the gesture shrinks this area only; its
+  `onBack` is `TabStacks.back`. A `BackHandler` shows All from the top of the Inbox,
+  Collections or Tags; at All's top nothing handles back and it leaves the app. Each
+  place's page (`PlacePage`) holds its own bar and banner, which slide by its own
+  `BarScroll` (at the very top the bar is shown in full): the search bar at a top level,
+  `PlaceBar` (a `TopAppBar`: back, the name, the parent's name beneath) in a collection or
+  tag; so the bar moves with its page. `GridsViewModel` holds a `GridHolder` for each
+  `Place` shown, and `retain(places)` closes those on no tab's stack.
+- **The grid** (`ui/grid/`). Every place draws the core's `GridModel`
   ([android-screens.md](android-screens.md#tiles)). `Tiles.kt` (no Android types,
   `TilesTest`) holds `TileSize`, `gridColumns` (the table of the design, in a JVM test),
   `thumbnailRequest` (the 256 px request for a tile up to 256 px, else the 512 px one),
@@ -246,9 +270,20 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   progress ring; a known count is the grid, its tiles empty wells until they load.
   `NewItemsRule` is the rule for `may_have_changed`: a quiet reload at the top, once per
   flag, the "New items" pill when scrolled down. `GridsViewModel`, on the `Library`
-  entry, holds a `GridHolder` for each of All and the Inbox once shown (the logic, what it
-  draws, and the grid's `LazyGridState`, so a tab left and returned to is where it was and
+  entry, holds a `GridHolder` for each place once shown (the logic, what it
+  draws, and the grid's `LazyGridState`, so a place left and returned to is where it was and
   the frame can read where the shown one is); a library switched to closes them all.
+  Folder tiles and items are one `LazyVerticalGrid`: the folder tiles, `folderColumns(W)`
+  across (16 dp margins, 8 dp between, 160 dp at most), are one full-width lazy item for each
+  row, and the items follow, one lazy item each at the tile size's columns, so a row of
+  items starts on a new row. The core counts the tiles in one space, children first;
+  `lazyToPosition`, `positionToLazy` and `positionsShown` (`Tiles.kt`, `FolderTilesTest`)
+  map between it and the lazy items, for the tiles asked of the core, the position kept
+  (`GridHolder.firstPosition`) and the scroll to a position opened at (`settle`, applied
+  before the first frame; it also keeps the tile in view when a turn changes the folder
+  columns). `gridPage` also takes the place and gives `EmptyCollection`,
+  `EmptySmartCollection`, `EmptyTag`, `NoCollections` and `NoTags`, waiting (Blank) for the
+  name of a collection or tag not yet read; a place is a grid once both counts are known.
   `GridArea` (`Grid.kt`) is the grid, `PullToRefreshBox` over a `LazyVerticalGrid` of
   `MostSizeCells` with 3 dp gaps, which asks the core for the tiles in view
   (`snapshotFlow` over its layout) and again when `tiles_version` rises. A tile is the

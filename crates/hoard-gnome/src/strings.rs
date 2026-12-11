@@ -670,6 +670,60 @@ pub fn tile_pages(title: &str, count: u64) -> String {
     }
 }
 
+/// Android folder tile, under a collection's or tag's name: how many items are in it and beneath it
+pub fn folder_items(count: u64) -> String {
+    if count == 1 {
+        "1 item".to_owned()
+    } else {
+        format!("{count} items")
+    }
+}
+
+/// Android grid of a collection, a status page's title when nothing has been put in it or in a smart collection's search result
+pub fn empty_collection() -> &'static str {
+    "Empty Collection"
+}
+
+/// Android grid of a regular collection, under "Empty collection"
+pub fn empty_collection_body(name: &str) -> String {
+    format!("Nothing has been put in {name}")
+}
+
+/// Android grid of a smart collection, under "Empty collection": its saved search matches nothing. One sentence, no full stop
+pub fn empty_smart_collection_body() -> &'static str {
+    "Nothing matches this collection’s search"
+}
+
+/// Android grid of a tag, a status page's title when no item carries it
+pub fn empty_tag() -> &'static str {
+    "No Items"
+}
+
+/// Android grid of a tag, under "No items"
+pub fn empty_tag_body(name: &str) -> String {
+    format!("Nothing is tagged {name} yet")
+}
+
+/// Android grid of the top level of Collections, a status page's title when the library has none
+pub fn no_collections() -> &'static str {
+    "No Collections"
+}
+
+/// Android grid of the top level of Collections, under "No collections"
+pub fn no_collections_body() -> &'static str {
+    "Collections made on a computer appear here"
+}
+
+/// Android grid of the top level of Tags, a status page's title when no item has a tag
+pub fn no_tags() -> &'static str {
+    "No Tags"
+}
+
+/// Android grid of the top level of Tags, under "No tags"
+pub fn no_tags_body() -> &'static str {
+    "Tags appear here once items have them"
+}
+
 /// Android account list's row that opens Settings, and Settings' top bar title
 pub fn settings() -> &'static str {
     "Settings"

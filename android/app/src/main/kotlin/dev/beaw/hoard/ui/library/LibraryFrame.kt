@@ -3,6 +3,8 @@ package dev.beaw.hoard.ui.library
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.asPaddingValues
@@ -62,8 +64,10 @@ import dev.beaw.hoard.ui.Notice
 import dev.beaw.hoard.ui.StatusPage
 import dev.beaw.hoard.ui.windowWidthDp
 import dev.beaw.hoard.core.LastShown
-import dev.beaw.hoard.ui.grid.GridArea
-import dev.beaw.hoard.ui.grid.GridPage
+import dev.beaw.hoard.core.GridFailure
+import dev.beaw.hoard.core.GridStatus
+import dev.beaw.hoard.core.Place
+import dev.beaw.hoard.ui.grid.GridHolder
 import dev.beaw.hoard.ui.grid.GridsViewModel
 import dev.beaw.hoard.ui.grid.MissingThumbnails
 import dev.beaw.hoard.ui.grid.text
@@ -94,8 +98,8 @@ private val PlaceTab.filledIcon get() = when (this) {
 /**
  * The active library's frame: the four places in a bar or a rail, the search bar with
  * the avatar, the account list, and the pages for a library that does not answer
- * (docs/design/android-screens.md, "The top level" and "A grid's states"). All and the
- * Inbox are grids; Collections and Tags are empty until `android-places`.
+ * (docs/design/android-screens.md, "The top level" and "A grid's states"). The places
+ * of the four tabs are grids, each tab with its own back stack ([TabStacks], [PlacesArea]).
  */
 @Composable
 fun LibraryFrame(
@@ -114,29 +118,50 @@ fun LibraryFrame(
     val wide = windowWidthDp() >= MediumWidth
     val snackbar = remember { SnackbarHostState() }
     val libraryId = state.shell.library
-    // A library opens at the place and position last shown in it.
+    // A library opens at the place and position last shown in it, with its ancestors beneath.
     val start = remember(libraryId) { startPlace(model.lastShown()) }
-    var tab by rememberSaveable(libraryId) { mutableStateOf(start.tab) }
-    val gridTab = tab == PlaceTab.All || tab == PlaceTab.Inbox
-    val holder = if (libraryId != null && gridTab) {
-        remember(libraryId, tab) { grids.holder(libraryId, tab, if (tab == start.tab) start.position else 0) }
+    var stacks by rememberSaveable(
+        libraryId,
+        stateSaver = listSaver(save = { it.encode() }, restore = { TabStacks.decode(it) ?: TabStacks.fresh() }),
+    ) { mutableStateOf(TabStacks.restore(start.place)) }
+    fun holderOf(place: Place): GridHolder? =
+        libraryId?.let { grids.holder(it, place, if (place == start.place) start.position else 0) }
+    // The grids of places on no tab's stack are closed.
+    LaunchedEffect(libraryId, stacks.places) { if (libraryId != null) grids.retain(stacks.places) }
+    val shownHolder = if (libraryId != null) remember(libraryId, stacks.shown) { holderOf(stacks.shown) } else null
+
+    // The place the app opened at has its ancestors read from its first state, or is lost.
+    val nestedStart = start.place is Place.Collection || start.place is Place.Tag
+    val startHolder = if (libraryId != null && nestedStart && start.place in stacks.places) {
+        remember(libraryId, start.place) { holderOf(start.place) }
     } else {
         null
     }
+    var startSettled by remember(libraryId) { mutableStateOf(false) }
+    val startState = startHolder?.view?.state
+    LaunchedEffect(startState?.status, startState?.path, startSettled) {
+        val read = startState ?: return@LaunchedEffect
+        if (startSettled) return@LaunchedEffect
+        when (val status = read.status) {
+            is GridStatus.Ready, is GridStatus.Empty -> {
+                stacks = stacks.withPath(start.place, read.path)
+                startSettled = true
+            }
+            is GridStatus.Failed ->
+                if (status.reason == GridFailure.Gone || status.reason == GridFailure.NotAllowed) {
+                    stacks = stacks.lost(start.place)
+                    startSettled = true
+                }
+            else -> Unit
+        }
+    }
+
     val scope = rememberCoroutineScope()
-    val shownNow = { LastShown(placeOf(tab), (holder?.listState?.firstVisibleItemIndex ?: 0).toULong()) }
+    val shownNow = { LastShown(stacks.shown, (shownHolder?.firstPosition() ?: 0).toULong()) }
     val keepPlace = { if (libraryId != null) shownNow().let { model.keepLastShown(it.place, it.position.toInt()) } }
-    LaunchedEffect(libraryId, tab) { keepPlace() }
+    LaunchedEffect(libraryId, stacks.shown) { keepPlace() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { keepPlace() }
-    // The search bar slides up out of view as the grid scrolls down and returns at once as
-    // it scrolls up.
-    val bar = remember { BarScroll() }
-    val density = LocalDensity.current
-    val gridView = holder?.view
-    val page = state.pageFor(tab, gridView?.shownSomething == true)
-    val showsGrid = gridTab && (page == FramePage.None || page == FramePage.Banner)
-    val listPage = showsGrid && gridView?.page == GridPage.Grid
-    LaunchedEffect(tab, libraryId, listPage) { bar.reset() }
+    val page = state.pageFor(shownHolder?.view?.shownSomething == true)
     var listOpen by rememberSaveable { mutableStateOf(false) }
     // A row's action closes the list at once as far as the saved state goes, and the sheet
     // slides away over what the action opens: it stays drawn while leaving, until hidden.
@@ -149,20 +174,22 @@ fun LibraryFrame(
     val many = stringResource(R.string.inbox_badge_many)
     val badge = inboxBadge(state.shell.inboxCount, many)
     val library = state.shell.name.ifEmpty { state.entry?.name.orEmpty() }
+    // Back at the top of the Inbox, Collections or Tags shows All; at All nothing is handled
+    // and back leaves the app. Deeper, the places' display handles it.
+    BackHandler(enabled = stacks.stack.size == 1 && stacks.tab != PlaceTab.All) {
+        stacks.back()?.let { stacks = it }
+    }
 
     NavigationSuiteScaffold(
         navigationSuiteItems = {
             for (place in PlaceTab.entries) {
-                val chosen = place == tab
+                val chosen = place == stacks.tab
                 item(
                     selected = chosen,
                     onClick = {
-                        if (place == tab) {
-                            bar.reset()
-                            scope.launch { holder?.listState?.animateScrollToItem(0) }
-                        } else {
-                            tab = place
-                        }
+                        val tapped = stacks.tap(place)
+                        stacks = tapped.stacks
+                        if (tapped.scrollToTop) scope.launch { shownHolder?.listState?.animateScrollToItem(0) }
                     },
                     icon = {
                         Icon(painterResource(if (chosen) place.filledIcon else place.icon), null)
@@ -184,88 +211,60 @@ fun LibraryFrame(
         val sides = if (wide) WindowInsetsSides.End else WindowInsetsSides.Horizontal
         val gestureBar = if (wide) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(sides))) {
-            var topPx by remember { mutableIntStateOf(0) }
-            bar.max = topPx.toFloat()
-            val topDp = with(density) { topPx.toDp() }
-            val barBottom = { (topPx - bar.hidden).coerceAtLeast(0f).roundToInt() }
-            Box(
-                Modifier.fillMaxSize().then(if (showsGrid) Modifier.nestedScroll(bar) else Modifier),
-            ) {
-                when (page) {
-                    FramePage.None, FramePage.Banner -> if (holder != null) {
-                        key(holder) {
-                            GridArea(
-                                holder = holder,
-                                missing = missing,
-                                topPadding = topDp,
-                                barBottom = barBottom,
-                                bottomPadding = gestureBar,
-                                onToTop = bar::reset,
+            if (libraryId != null) {
+                PlacesArea(
+                    library = libraryId,
+                    stacks = stacks,
+                    onBack = { stacks.back()?.let { stacks = it } },
+                ) { place ->
+                    val holder = remember(libraryId, place) { holderOf(place) }
+                    PlacePage(
+                        holder = holder,
+                        page = page,
+                        missing = missing,
+                        bottomPadding = gestureBar,
+                        nested = place is Place.Collection || place is Place.Tag,
+                        searchBar = {
+                            FrameSearchBar(
+                                state = state,
+                                wide = wide,
+                                listOpen = listOpen,
+                                listLeaving = listLeaving,
+                                onOpenList = {
+                                    listLeaving = false
+                                    listOpen = true
+                                },
+                                onCloseList = { listOpen = false },
+                                onLeaveList = leaveList,
+                                onListGone = { listLeaving = false },
+                                onSwitch = { id -> model.switch(id, shownNow()) },
+                                onPairAnother = {
+                                    // Pairing may show another library: keep this one's place first.
+                                    keepPlace()
+                                    leaveList()
+                                    onPairAnother()
+                                },
+                                onSettings = {
+                                    leaveList()
+                                    onSettings()
+                                },
+                                onAbout = {
+                                    leaveList()
+                                    onAbout()
+                                },
                             )
-                        }
-                    }
-                    is FramePage.CantReach -> StatusPage(
-                        R.drawable.cloud_off,
-                        stringResource(R.string.cant_reach_title, library),
-                        Modifier.padding(top = topDp, bottom = gestureBar),
-                        body = stringResource(R.string.cant_reach_body, page.host, page.port),
-                        first = StatusButton(stringResource(R.string.try_again), onClick = model::retryNow),
-                    )
-                    is FramePage.LocalNetwork -> Box(Modifier.padding(top = topDp, bottom = gestureBar)) {
-                        LocalNetworkPage(model, asker, library)
-                    }
-                    FramePage.NoLongerPaired -> StatusPage(
-                        R.drawable.devices,
-                        stringResource(R.string.no_longer_paired_title),
-                        Modifier.padding(top = topDp, bottom = gestureBar),
-                        body = stringResource(R.string.no_longer_paired_body, library),
-                        first = StatusButton(stringResource(R.string.pair_again), onClick = onPairAgain),
-                        second = StatusButton(stringResource(R.string.forget_this_library), enabled = !forgetter.forgetting) { confirming = true },
-                    )
-                    FramePage.CouldntOpen -> StatusPage(
-                        R.drawable.warning,
-                        stringResource(R.string.couldnt_open_title, library),
-                        Modifier.padding(top = topDp, bottom = gestureBar),
-                        body = stringResource(R.string.couldnt_pair_body),
+                        },
+                        banner = { Banner(library) },
+                        connectionPage = { connection, modifier ->
+                            ConnectionPage(
+                                connection, modifier, model, asker, library, forgetter, onPairAgain,
+                                onForget = { confirming = true },
+                            )
+                        },
+                        onBack = { stacks.back(from = place)?.let { stacks = it } },
+                        onOpen = { opened -> stacks = stacks.open(opened, from = place) },
                     )
                 }
-            }
-            Column(
-                Modifier
-                    .offset { IntOffset(0, -bar.hidden.roundToInt()) }
-                    .onSizeChanged { topPx = it.height },
-            ) {
-                Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) {
-                    FrameSearchBar(
-                        state = state,
-                        wide = wide,
-                        listOpen = listOpen,
-                        listLeaving = listLeaving,
-                        onOpenList = {
-                            listLeaving = false
-                            listOpen = true
-                        },
-                        onCloseList = { listOpen = false },
-                        onLeaveList = leaveList,
-                        onListGone = { listLeaving = false },
-                        onSwitch = { id -> model.switch(id, shownNow()) },
-                        onPairAnother = {
-                            // Pairing may show another library: keep this one's place first.
-                            keepPlace()
-                            leaveList()
-                            onPairAnother()
-                        },
-                        onSettings = {
-                            leaveList()
-                            onSettings()
-                        },
-                        onAbout = {
-                            leaveList()
-                            onAbout()
-                        },
-                    )
-                }
-                if (page == FramePage.Banner) Banner(library)
             }
             SnackbarHost(
                 snackbar,
@@ -276,8 +275,8 @@ fun LibraryFrame(
 
     // A reload the user asked for that failed says so, over the grid that stays.
     val context = LocalContext.current
-    LaunchedEffect(holder) {
-        holder?.logic?.failures?.collect {
+    LaunchedEffect(shownHolder) {
+        shownHolder?.logic?.failures?.collect {
             snackbar.showSnackbar(context.getString(R.string.couldnt_refresh, context.getString(it.reason.text())))
         }
     }
@@ -295,6 +294,45 @@ fun LibraryFrame(
     }
 
     ForgetEffect(forgetter, snackbar, onNoLibrary)
+}
+
+/** What the frame draws in a place's area for a connection that does not answer or is refused. */
+@Composable
+private fun ConnectionPage(
+    page: FramePage,
+    modifier: Modifier,
+    model: LibraryViewModel,
+    asker: LocalNetworkAsker,
+    library: String,
+    forgetter: Forgetter,
+    onPairAgain: () -> Unit,
+    onForget: () -> Unit,
+) {
+    when (page) {
+        FramePage.None, FramePage.Banner -> Unit
+        is FramePage.CantReach -> StatusPage(
+            R.drawable.cloud_off,
+            stringResource(R.string.cant_reach_title, library),
+            modifier,
+            body = stringResource(R.string.cant_reach_body, page.host, page.port),
+            first = StatusButton(stringResource(R.string.try_again), onClick = model::retryNow),
+        )
+        is FramePage.LocalNetwork -> Box(modifier) { LocalNetworkPage(model, asker, library) }
+        FramePage.NoLongerPaired -> StatusPage(
+            R.drawable.devices,
+            stringResource(R.string.no_longer_paired_title),
+            modifier,
+            body = stringResource(R.string.no_longer_paired_body, library),
+            first = StatusButton(stringResource(R.string.pair_again), onClick = onPairAgain),
+            second = StatusButton(stringResource(R.string.forget_this_library), enabled = !forgetter.forgetting, onClick = onForget),
+        )
+        FramePage.CouldntOpen -> StatusPage(
+            R.drawable.warning,
+            stringResource(R.string.couldnt_open_title, library),
+            modifier,
+            body = stringResource(R.string.couldnt_pair_body),
+        )
+    }
 }
 
 /** The local network's page in the frame, as the pairing screens have it. */

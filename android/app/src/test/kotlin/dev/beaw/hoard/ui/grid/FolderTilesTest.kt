@@ -1,6 +1,8 @@
 package dev.beaw.hoard.ui.grid
 
 import dev.beaw.hoard.core.ChildKind
+import dev.beaw.hoard.core.GridChild
+import dev.beaw.hoard.core.Place
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -32,6 +34,15 @@ class FolderTilesTest {
         assertEquals(FolderIcon.SmartFolder, folderIcon(ChildKind.SMART))
         assertEquals(FolderIcon.Tag, folderIcon(ChildKind.TAG))
         assertEquals(FolderIcon.Folder, folderIcon(ChildKind.OTHER))
+    }
+
+    @Test
+    fun a_folder_tile_opens_a_tag_or_a_collection() {
+        fun child(kind: ChildKind) = GridChild(7, "n", kind, 3uL)
+        assertEquals(Place.Tag(7), placeOfChild(child(ChildKind.TAG)))
+        for (kind in listOf(ChildKind.REGULAR, ChildKind.SMART, ChildKind.OTHER)) {
+            assertEquals(Place.Collection(7), placeOfChild(child(kind)))
+        }
     }
 
     @Test

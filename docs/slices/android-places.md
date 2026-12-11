@@ -164,8 +164,12 @@ not start the emulator: the orchestrator runs the emulator checks.
 
 Approved by the owner, 2026-12-11.
 
-Nothing built yet.
+Built (steps 1 to 10): `TabStacks` and its test, grids by place, `PlacesArea`/`PlacePage`/
+`PlaceBar`, folder rows in the one lazy grid with the position mapping, the new pages in
+`gridPage`, the frame on the shown grid (`answeredSinceShown` removed), strings, `filter_alt`,
+docs. JVM tests for `ui.*` pass and `assembleDebug` builds. Not run: the emulator checks
+(motion, back gesture, rotation, `am kill`, screenshots), which the orchestrator runs.
 
 ## Next step
 
-The implementer starts at step 1 of the plan.
+The orchestrator runs the emulator checks and the screenshots, then finishes the slice.

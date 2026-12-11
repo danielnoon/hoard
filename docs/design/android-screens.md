@@ -995,8 +995,14 @@ sees. A slice that finds the design cannot be built as written stops and says so
   `SearchBarDefaults.InputField` was not run.
 - **Open in another app** needs a `FileProvider` for the cached file and a view intent
   that grants reading it; no app answering shows as `ActivityNotFoundException`.
-- **Folder tiles and items in one scroll,** which `android-places` finds, as
-  `gnome-places` does on the desktop.
+- **Folder tiles and items in one scroll** is settled for Android (`android-places`):
+  one `LazyVerticalGrid` whose folder tiles come as full-width rows, a `Row` of
+  `folderColumns` tiles in 16 dp margins with 8 dp between, one lazy item each, followed by
+  the items as single items at the tile size's columns. No common multiple of the two column
+  counts is needed, and no tile is placed outside its cell (the folder margins and gaps
+  cannot be made from per-cell padding without negative padding). The core's positions and
+  the lazy indices are mapped by pure functions (`lazyToPosition`, `positionToLazy`,
+  `positionsShown`). `gnome-places` finds its own.
 - **The scroll handle** follows the sample in Now in Android. Its feel on a grid of
   100,000 items, and how far its label lags behind a fast drag, are to be measured on
   the owner's phone.

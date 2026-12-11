@@ -386,7 +386,7 @@ needs from the core). Local runs only as the last acceptance check names (decisi
 
 ## State
 
-Drafted 2026-12-11; the owner's answers written in (2026-12-11); not yet approved.
+Approved by the owner, 2026-12-11. Implementing.
 
 ## Next step
 

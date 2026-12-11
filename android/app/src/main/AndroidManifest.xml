@@ -4,6 +4,10 @@
     <!-- Android 17 blocks local addresses until the person allows this (decision 0013). -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
+    <!-- The scanner. Not required: a device with no camera pairs with a link. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+
     <!-- The launcher icon is a placeholder until the app's own (issue #46). -->
     <application
         android:name=".HoardApplication"

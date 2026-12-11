@@ -654,8 +654,15 @@ async fn the_last_listener_to_unwatch_closes_the_stream() {
     // Watching again opens one again.
     let three = Arc::new(Recorder::default());
     desktop.shell.watch(three.clone());
-    three.until("read", SOON, connected).await;
-    assert_eq!(desktop.open.load(Ordering::SeqCst), 1);
+    // The state kept from before is told at once, so `connected` says nothing of the new
+    // stream: wait for it to open.
+    tokio::time::timeout(SOON, async {
+        while desktop.open.load(Ordering::SeqCst) != 1 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the stream did not open again");
     harness.stop().await;
 }
 

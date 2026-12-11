@@ -5,7 +5,9 @@ package dev.beaw.hoard.ui.library
 
 import dev.beaw.hoard.core.ConnectionEnd
 import dev.beaw.hoard.core.LibraryEntry
+import dev.beaw.hoard.core.LastShown
 import dev.beaw.hoard.core.LibraryRole
+import dev.beaw.hoard.core.Place
 import dev.beaw.hoard.core.ShellConnection
 import dev.beaw.hoard.ui.pairing.addressInWords
 import dev.beaw.hoard.core.ShellState
@@ -36,20 +38,63 @@ sealed interface FramePage {
     data object CouldntOpen : FramePage
 }
 
+/** The place a tab shows at its top level. */
+fun placeOf(tab: PlaceTab): Place = when (tab) {
+    PlaceTab.All -> Place.All
+    PlaceTab.Inbox -> Place.Inbox
+    PlaceTab.Collections -> Place.Collections
+    PlaceTab.Tags -> Place.Tags
+}
+
+/** Where the app opens: a tab, and the first tile shown in its grid. */
+data class StartPlace(val tab: PlaceTab, val position: Int)
+
 /**
- * Which page the connection leads to. [connectedSinceShown] is whether the library has
- * answered since it was shown (until the grid, whether one is on screen);
- * [localWithoutPermission] whether [address] is local and the permission is not held.
+ * Where to open a library from the place and position last shown in it: a place inside a
+ * tab, and the Trash, open at the tab's top. Nothing kept is All at its top.
+ */
+fun startPlace(shown: LastShown?): StartPlace {
+    shown ?: return StartPlace(PlaceTab.All, 0)
+    val own = when (shown.place) {
+        Place.All -> PlaceTab.All
+        Place.Inbox -> PlaceTab.Inbox
+        Place.Collections -> PlaceTab.Collections
+        Place.Tags -> PlaceTab.Tags
+        else -> null
+    }
+    if (own != null) return StartPlace(own, shown.position.coerceAtMost(Int.MAX_VALUE.toULong()).toInt())
+    val tab = when (shown.place) {
+        is Place.Collection -> PlaceTab.Collections
+        is Place.Tag -> PlaceTab.Tags
+        else -> PlaceTab.All
+    }
+    return StartPlace(tab, 0)
+}
+
+/**
+ * Whether something is on screen, for [framePage]'s choice between the banner and Can't
+ * reach: for All and the Inbox, whether their grid has shown anything ([gridShown]); for
+ * Collections and Tags, until `android-places`, whether the library has answered
+ * ([answered], see [answeredSinceShown]).
+ */
+fun somethingShown(tab: PlaceTab, gridShown: Boolean, answered: Boolean): Boolean = when (tab) {
+    PlaceTab.All, PlaceTab.Inbox -> gridShown
+    PlaceTab.Collections, PlaceTab.Tags -> answered
+}
+
+/**
+ * Which page the connection leads to. [shownSomething] is whether something is on
+ * screen ([somethingShown]); [localWithoutPermission] whether [address] is local and the permission is not held.
  */
 fun framePage(
     connection: ShellConnection,
-    connectedSinceShown: Boolean,
+    shownSomething: Boolean,
     localWithoutPermission: Boolean,
     address: String,
 ): FramePage = when (connection) {
     ShellConnection.NoLibrary, ShellConnection.Connecting, ShellConnection.Connected -> FramePage.None
     is ShellConnection.Retrying -> when {
-        connectedSinceShown -> FramePage.Banner
+        shownSomething -> FramePage.Banner
         localWithoutPermission -> FramePage.LocalNetwork(address)
         else -> addressInWords(address).let { FramePage.CantReach(it.host, it.port) }
     }

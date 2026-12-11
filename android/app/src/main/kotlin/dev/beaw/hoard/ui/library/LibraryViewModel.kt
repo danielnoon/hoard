@@ -9,6 +9,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.beaw.hoard.core.ConnectionEnd
 import dev.beaw.hoard.core.HoardCore
+import dev.beaw.hoard.core.LastShown
+import dev.beaw.hoard.core.Place
+import dev.beaw.hoard.core.ShellException
 import dev.beaw.hoard.core.LibrariesState
 import dev.beaw.hoard.core.LibraryException
 import dev.beaw.hoard.core.ShellConnection
@@ -46,7 +49,10 @@ data class FrameState(
 ) {
     val entry get() = libraries.libraries.firstOrNull { it.id == shell.library }
     val address get() = entry?.address.orEmpty()
-    val page get() = framePage(shell.connection, connectedSinceShown, localWithoutPermission, address)
+
+    /** The page the connection leads to, given whether the grid shown has shown anything. */
+    fun pageFor(tab: PlaceTab, gridShown: Boolean) =
+        framePage(shell.connection, somethingShown(tab, gridShown, connectedSinceShown), localWithoutPermission, address)
 }
 
 /**
@@ -100,6 +106,18 @@ class LibraryFrameLogic(
         }
     }
 
+    /** The place and position last kept for the shown library. */
+    fun lastShown(): LastShown? = shell.lastShown()
+
+    /** Keeps [place] and [position] for the shown library. */
+    fun keepLastShown(place: Place, position: Int) {
+        try {
+            shell.keepLastShown(place, position.toULong())
+        } catch (e: ShellException) {
+            log("keeping the place shown failed: $e")
+        }
+    }
+
     /** Ends the wait before the next attempt, so that it is made at once. */
     fun retryNow() = shell.retryNow()
 }
@@ -116,6 +134,10 @@ class LibraryViewModel(private val logic: LibraryFrameLogic) : ViewModel() {
     fun switch(id: String) = logic.switch(id)
 
     fun retryNow() = logic.retryNow()
+
+    fun lastShown() = logic.lastShown()
+
+    fun keepLastShown(place: Place, position: Int) = logic.keepLastShown(place, position)
 
     fun recheckLocalNetwork() = logic.recheckLocalNetwork()
 }

@@ -57,6 +57,7 @@ import dev.beaw.hoard.R
 import dev.beaw.hoard.net.holdsLocalNetwork
 import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.ui.library.LibraryFrame
+import dev.beaw.hoard.ui.grid.GridsViewModel
 import dev.beaw.hoard.ui.library.LibraryViewModel
 import dev.beaw.hoard.ui.library.frameOver
 import dev.beaw.hoard.ui.pairing.ConfirmPairingScreen
@@ -276,8 +277,11 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
                     val model = viewModel {
                         LibraryViewModel(frameOver(core, context.applicationContext))
                     }
+                    val grids = viewModel { GridsViewModel(core) }
                     LibraryFrame(
                         model = model,
+                        grids = grids,
+                        missing = (context.applicationContext as HoardApplication).missingThumbnails,
                         forgetter = forgetter,
                         asker = asker,
                         onPairAnother = { backStack.openPairAnother() },

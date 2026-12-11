@@ -170,12 +170,19 @@ class GridLogic(
         }
     }
 
-    fun show(first: Int, count: Int) = model.show(first.toULong(), count.toULong())
+    @Volatile
+    private var closed = false
 
-    fun tiles(first: Int, count: Int): List<Tile> = model.tiles(first.toULong(), count.toULong())
+    fun show(first: Int, count: Int) {
+        if (!closed) model.show(first.toULong(), count.toULong())
+    }
+
+    fun tiles(first: Int, count: Int): List<Tile> =
+        if (closed) emptyList() else model.tiles(first.toULong(), count.toULong())
 
     /** Reads the place again; what is on screen stays until its new tile answers. */
     fun reload() {
+        if (closed) return
         reloads++
         model.reload()
     }
@@ -188,6 +195,7 @@ class GridLogic(
 
     /** Stops the grid: its watchers go and the model with them. */
     fun close() {
+        closed = true
         model.close()
     }
 }

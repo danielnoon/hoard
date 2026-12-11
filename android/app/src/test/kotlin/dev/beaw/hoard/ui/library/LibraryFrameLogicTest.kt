@@ -1,6 +1,8 @@
 package dev.beaw.hoard.ui.library
 
 import dev.beaw.hoard.core.HoardCore
+import dev.beaw.hoard.core.LastShown
+import dev.beaw.hoard.core.Place
 import dev.beaw.hoard.testing.CannedHttp
 import dev.beaw.hoard.testing.MemorySecrets
 import dev.beaw.hoard.ui.pairing.LocalNetworkGate
@@ -15,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -70,19 +73,34 @@ class LibraryFrameLogicTest {
 
         http.streamUp = false
         http.cut.complete(Unit)
-        waitUntil { seen.any { it.page == FramePage.Banner } }
+        waitUntil { seen.any { it.pageFor(PlaceTab.Collections, false) == FramePage.Banner } }
         // The banner is not a page that needs to know about the network.
         assertEquals(0, askedIsLocal.get())
 
         // The other library does not answer and nothing was shown of it: its page.
         logic.switch(id("10.0.0.6"))
-        waitUntil { seen.any { it.shell.library == id("10.0.0.6") && it.page is FramePage.CantReach } }
+        waitUntil { seen.any { it.shell.library == id("10.0.0.6") && it.pageFor(PlaceTab.Collections, false) is FramePage.CantReach } }
         val state = seen.last { it.shell.library == id("10.0.0.6") }
         assertFalse(state.connectedSinceShown)
-        assertEquals(FramePage.CantReach("10.0.0.6", 4673), state.page)
+        assertEquals(FramePage.CantReach("10.0.0.6", 4673), state.pageFor(PlaceTab.Collections, false))
         // The network was asked about only while it decided the page.
         assertTrue(askedIsLocal.get() > 0)
         logic.retryNow()
+    }
+
+    @Test
+    fun the_place_and_position_last_shown_are_kept_for_the_library_shown_and_read_back() {
+        pair("10.0.0.5", "10.0.0.6")
+        core.switch(id("10.0.0.5"))
+        assertNull(logic.lastShown())
+        logic.keepLastShown(Place.Inbox, 41)
+        assertEquals(LastShown(Place.Inbox, 41uL), logic.lastShown())
+        // Another library has its own.
+        logic.switch(id("10.0.0.6"))
+        assertNull(logic.lastShown())
+        logic.keepLastShown(Place.All, 3)
+        logic.switch(id("10.0.0.5"))
+        assertEquals(LastShown(Place.Inbox, 41uL), logic.lastShown())
     }
 
     @Test
@@ -90,7 +108,7 @@ class LibraryFrameLogicTest {
         http.streamRefusal = 403 to "forbidden"
         pair("10.0.0.5")
         val seen = collect()
-        waitUntil { seen.any { it.page == FramePage.CouldntOpen } }
+        waitUntil { seen.any { it.pageFor(PlaceTab.All, false) == FramePage.CouldntOpen } }
         val count = seen.size
         logic.recheckLocalNetwork()
         waitUntil { seen.size > count }

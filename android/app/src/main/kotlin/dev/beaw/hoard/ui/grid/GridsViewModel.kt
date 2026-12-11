@@ -1,0 +1,82 @@
+package dev.beaw.hoard.ui.grid
+
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dev.beaw.hoard.core.GridException
+import dev.beaw.hoard.core.HoardCore
+import dev.beaw.hoard.ui.library.PlaceTab
+import dev.beaw.hoard.ui.library.placeOf
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+
+/**
+ * One grid on screen: its logic, what it draws, and where it is scrolled. The scroll
+ * position is kept here, with the grid, so a tab left and returned to is where it was and
+ * the frame can say where the shown one is.
+ */
+class GridHolder(val logic: GridLogic, startPosition: Int, scope: kotlinx.coroutines.CoroutineScope) {
+    val listState = LazyGridState(firstVisibleItemIndex = startPosition)
+
+    /** What the grid draws; null until its first state. */
+    var view by mutableStateOf<GridView?>(null)
+        private set
+
+    /** The reloads asked for so far, which end an earlier failure of a thumbnail. */
+    var reloads by mutableIntStateOf(0)
+        private set
+
+    private val job: Job = logic.views().onEach { view = it }.launchIn(scope)
+
+    fun reload() {
+        logic.reload()
+        reloads = logic.reloads
+    }
+
+    fun refresh() {
+        logic.refresh()
+        reloads = logic.reloads
+    }
+
+    fun close() {
+        job.cancel()
+        logic.close()
+    }
+}
+
+/**
+ * The grids of the shown library, one for each of All and the Inbox once shown. Another
+ * library shown closes them all and starts afresh; the entry leaving closes them too
+ * (docs/design/android.md, "The app's structure").
+ */
+class GridsViewModel(private val core: HoardCore) : ViewModel() {
+    private var library: String? = null
+    private val holders = HashMap<PlaceTab, GridHolder>()
+
+    /** The grid of [tab] in [library], made at [startPosition] if it is not there; null if the core has none. */
+    fun holder(library: String, tab: PlaceTab, startPosition: Int): GridHolder? {
+        if (library != this.library) {
+            closeAll()
+            this.library = library
+        }
+        holders[tab]?.let { return it }
+        val logic = try {
+            GridLogic(core, placeOf(tab))
+        } catch (e: GridException) {
+            return null
+        }
+        return GridHolder(logic, startPosition, viewModelScope).also { holders[tab] = it }
+    }
+
+    private fun closeAll() {
+        holders.values.forEach { it.close() }
+        holders.clear()
+    }
+
+    override fun onCleared() = closeAll()
+}

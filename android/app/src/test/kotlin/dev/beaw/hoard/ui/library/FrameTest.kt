@@ -2,8 +2,10 @@ package dev.beaw.hoard.ui.library
 
 import dev.beaw.hoard.core.Abilities
 import dev.beaw.hoard.core.ConnectionEnd
+import dev.beaw.hoard.core.LastShown
 import dev.beaw.hoard.core.LibraryEntry
 import dev.beaw.hoard.core.LibraryRole
+import dev.beaw.hoard.core.Place
 import dev.beaw.hoard.core.ShellConnection
 import dev.beaw.hoard.core.ShellState
 import org.junit.Assert.assertEquals
@@ -55,6 +57,47 @@ class FrameTest {
                 assertEquals(FramePage.CouldntOpen, page(refused, since, local))
             }
         }
+    }
+
+    @Test
+    fun the_grid_decides_the_banner_for_all_and_the_inbox_and_the_connection_for_the_others() {
+        // The library answered but the grid shows nothing: Can't reach, not the banner.
+        for (tab in listOf(PlaceTab.All, PlaceTab.Inbox)) {
+            assertEquals(false, somethingShown(tab, gridShown = false, answered = true))
+            assertEquals(true, somethingShown(tab, gridShown = true, answered = false))
+        }
+        for (tab in listOf(PlaceTab.Collections, PlaceTab.Tags)) {
+            assertEquals(true, somethingShown(tab, gridShown = false, answered = true))
+            assertEquals(false, somethingShown(tab, gridShown = true, answered = false))
+        }
+        assertEquals(FramePage.Banner, page(retrying, since = somethingShown(PlaceTab.Inbox, true, false)))
+        assertEquals(
+            FramePage.CantReach("100.101.12.7", 4673),
+            page(retrying, since = somethingShown(PlaceTab.All, false, true)),
+        )
+    }
+
+    @Test
+    fun the_app_opens_at_the_place_last_shown_and_its_position() {
+        fun shown(place: Place, position: ULong = 7uL) = startPlace(LastShown(place, position))
+        assertEquals(StartPlace(PlaceTab.All, 0), startPlace(null))
+        assertEquals(StartPlace(PlaceTab.All, 7), shown(Place.All))
+        assertEquals(StartPlace(PlaceTab.Inbox, 7), shown(Place.Inbox))
+        assertEquals(StartPlace(PlaceTab.Collections, 7), shown(Place.Collections))
+        assertEquals(StartPlace(PlaceTab.Tags, 7), shown(Place.Tags))
+        // A place inside a tab and the Trash open at the tab's top.
+        assertEquals(StartPlace(PlaceTab.Collections, 0), shown(Place.Collection(3)))
+        assertEquals(StartPlace(PlaceTab.Tags, 0), shown(Place.Tag(3)))
+        assertEquals(StartPlace(PlaceTab.All, 0), shown(Place.Trash))
+        assertEquals(StartPlace(PlaceTab.All, Int.MAX_VALUE), shown(Place.All, ULong.MAX_VALUE))
+    }
+
+    @Test
+    fun a_tab_shows_its_places_top_level() {
+        assertEquals(Place.All, placeOf(PlaceTab.All))
+        assertEquals(Place.Inbox, placeOf(PlaceTab.Inbox))
+        assertEquals(Place.Collections, placeOf(PlaceTab.Collections))
+        assertEquals(Place.Tags, placeOf(PlaceTab.Tags))
     }
 
     @Test

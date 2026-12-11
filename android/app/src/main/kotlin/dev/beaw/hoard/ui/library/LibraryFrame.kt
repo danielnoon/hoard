@@ -5,6 +5,9 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +32,7 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +41,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -52,6 +60,11 @@ import dev.beaw.hoard.ui.StatusButton
 import dev.beaw.hoard.ui.Notice
 import dev.beaw.hoard.ui.StatusPage
 import dev.beaw.hoard.ui.windowWidthDp
+import dev.beaw.hoard.ui.grid.GridArea
+import dev.beaw.hoard.ui.grid.GridsViewModel
+import dev.beaw.hoard.ui.grid.MissingThumbnails
+import dev.beaw.hoard.ui.grid.text
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 private val PlaceTab.label get() = when (this) {
@@ -78,12 +91,14 @@ private val PlaceTab.filledIcon get() = when (this) {
 /**
  * The active library's frame: the four places in a bar or a rail, the search bar with
  * the avatar, the account list, and the pages for a library that does not answer
- * (docs/design/android-screens.md, "The top level" and "A grid's states"). The places
- * are empty until the grid.
+ * (docs/design/android-screens.md, "The top level" and "A grid's states"). All and the
+ * Inbox are grids; Collections and Tags are empty until `android-places`.
  */
 @Composable
 fun LibraryFrame(
     model: LibraryViewModel,
+    grids: GridsViewModel,
+    missing: MissingThumbnails,
     forgetter: Forgetter,
     asker: LocalNetworkAsker,
     onPairAnother: () -> Unit,
@@ -95,8 +110,28 @@ fun LibraryFrame(
     val state = model.state
     val wide = windowWidthDp() >= MediumWidth
     val snackbar = remember { SnackbarHostState() }
-    // The place is All again when another library is shown.
-    var tab by rememberSaveable(state.shell.library) { mutableStateOf(PlaceTab.All) }
+    val libraryId = state.shell.library
+    // A library opens at the place and position last shown in it.
+    val start = remember(libraryId) { startPlace(model.lastShown()) }
+    var tab by rememberSaveable(libraryId) { mutableStateOf(start.tab) }
+    val gridTab = tab == PlaceTab.All || tab == PlaceTab.Inbox
+    val holder = if (libraryId != null && gridTab) {
+        remember(libraryId, tab) { grids.holder(libraryId, tab, if (tab == start.tab) start.position else 0) }
+    } else {
+        null
+    }
+    val scope = rememberCoroutineScope()
+    val keepPlace = { if (libraryId != null) model.keepLastShown(placeOf(tab), holder?.listState?.firstVisibleItemIndex ?: 0) }
+    LaunchedEffect(libraryId, tab) { keepPlace() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { keepPlace() }
+    // The search bar slides up out of view as the grid scrolls down and returns at once as
+    // it scrolls up.
+    val bar = remember { BarScroll() }
+    val density = LocalDensity.current
+    val gridView = holder?.view
+    val page = state.pageFor(tab, gridView?.shownSomething == true)
+    val showsGrid = gridTab && (page == FramePage.None || page == FramePage.Banner)
+    LaunchedEffect(tab, libraryId, showsGrid) { bar.reset() }
     var listOpen by rememberSaveable { mutableStateOf(false) }
     // A row's action closes the list at once as far as the saved state goes, and the sheet
     // slides away over what the action opens: it stays drawn while leaving, until hidden.
@@ -116,7 +151,13 @@ fun LibraryFrame(
                 val chosen = place == tab
                 item(
                     selected = chosen,
-                    onClick = { tab = place },
+                    onClick = {
+                        if (place == tab) {
+                            scope.launch { holder?.listState?.animateScrollToItem(0) }
+                        } else {
+                            tab = place
+                        }
+                    },
                     icon = {
                         Icon(painterResource(if (chosen) place.filledIcon else place.icon), null)
                     },
@@ -132,63 +173,102 @@ fun LibraryFrame(
         },
         layoutType = if (wide) NavigationSuiteType.NavigationRail else NavigationSuiteType.NavigationBar,
     ) {
-        val sides = if (wide) WindowInsetsSides.Top + WindowInsetsSides.End else WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+        // The grid draws under the status bar, and in the rail layout under the gesture bar;
+        // only the sides are padded around it.
+        val sides = if (wide) WindowInsetsSides.End else WindowInsetsSides.Horizontal
+        val gestureBar = if (wide) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(sides))) {
-            Column(Modifier.fillMaxSize()) {
-                FrameSearchBar(
-                    state = state,
-                    wide = wide,
-                    listOpen = listOpen,
-                    listLeaving = listLeaving,
-                    onOpenList = {
-                        listLeaving = false
-                        listOpen = true
-                    },
-                    onCloseList = { listOpen = false },
-                    onLeaveList = leaveList,
-                    onListGone = { listLeaving = false },
-                    onSwitch = model::switch,
-                    onPairAnother = {
-                        leaveList()
-                        onPairAnother()
-                    },
-                    onSettings = {
-                        leaveList()
-                        onSettings()
-                    },
-                    onAbout = {
-                        leaveList()
-                        onAbout()
-                    },
-                )
-                val page = state.page
-                if (page == FramePage.Banner) Banner(library)
-                Box(Modifier.fillMaxWidth().weight(1f)) {
-                    when (page) {
-                        FramePage.None, FramePage.Banner -> Unit
-                        is FramePage.CantReach -> StatusPage(
-                            R.drawable.cloud_off,
-                            stringResource(R.string.cant_reach_title, library),
-                            body = stringResource(R.string.cant_reach_body, page.host, page.port),
-                            first = StatusButton(stringResource(R.string.try_again), onClick = model::retryNow),
-                        )
-                        is FramePage.LocalNetwork -> LocalNetworkPage(model, asker, library)
-                        FramePage.NoLongerPaired -> StatusPage(
-                            R.drawable.devices,
-                            stringResource(R.string.no_longer_paired_title),
-                            body = stringResource(R.string.no_longer_paired_body, library),
-                            first = StatusButton(stringResource(R.string.pair_again), onClick = onPairAgain),
-                            second = StatusButton(stringResource(R.string.forget_this_library), enabled = !forgetter.forgetting) { confirming = true },
-                        )
-                        FramePage.CouldntOpen -> StatusPage(
-                            R.drawable.warning,
-                            stringResource(R.string.couldnt_open_title, library),
-                            body = stringResource(R.string.couldnt_pair_body),
+            var topPx by remember { mutableIntStateOf(0) }
+            bar.max = topPx.toFloat()
+            val topDp = with(density) { topPx.toDp() }
+            val barBottom = with(density) { (topPx - bar.hidden).coerceAtLeast(0f).toDp() }
+            Box(
+                Modifier.fillMaxSize().then(if (showsGrid) Modifier.nestedScroll(bar) else Modifier),
+            ) {
+                when (page) {
+                    FramePage.None, FramePage.Banner -> if (holder != null) {
+                        GridArea(
+                            holder = holder,
+                            missing = missing,
+                            topPadding = topDp,
+                            indicatorTop = barBottom,
+                            pillTop = barBottom + 8.dp,
+                            bottomPadding = gestureBar,
                         )
                     }
-                    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+                    is FramePage.CantReach -> StatusPage(
+                        R.drawable.cloud_off,
+                        stringResource(R.string.cant_reach_title, library),
+                        Modifier.padding(top = topDp, bottom = gestureBar),
+                        body = stringResource(R.string.cant_reach_body, page.host, page.port),
+                        first = StatusButton(stringResource(R.string.try_again), onClick = model::retryNow),
+                    )
+                    is FramePage.LocalNetwork -> Box(Modifier.padding(top = topDp, bottom = gestureBar)) {
+                        LocalNetworkPage(model, asker, library)
+                    }
+                    FramePage.NoLongerPaired -> StatusPage(
+                        R.drawable.devices,
+                        stringResource(R.string.no_longer_paired_title),
+                        Modifier.padding(top = topDp, bottom = gestureBar),
+                        body = stringResource(R.string.no_longer_paired_body, library),
+                        first = StatusButton(stringResource(R.string.pair_again), onClick = onPairAgain),
+                        second = StatusButton(stringResource(R.string.forget_this_library), enabled = !forgetter.forgetting) { confirming = true },
+                    )
+                    FramePage.CouldntOpen -> StatusPage(
+                        R.drawable.warning,
+                        stringResource(R.string.couldnt_open_title, library),
+                        Modifier.padding(top = topDp, bottom = gestureBar),
+                        body = stringResource(R.string.couldnt_pair_body),
+                    )
                 }
             }
+            Column(
+                Modifier
+                    .offset { IntOffset(0, -bar.hidden.roundToInt()) }
+                    .onSizeChanged { topPx = it.height },
+            ) {
+                Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) {
+                    FrameSearchBar(
+                        state = state,
+                        wide = wide,
+                        listOpen = listOpen,
+                        listLeaving = listLeaving,
+                        onOpenList = {
+                            listLeaving = false
+                            listOpen = true
+                        },
+                        onCloseList = { listOpen = false },
+                        onLeaveList = leaveList,
+                        onListGone = { listLeaving = false },
+                        onSwitch = model::switch,
+                        onPairAnother = {
+                            leaveList()
+                            onPairAnother()
+                        },
+                        onSettings = {
+                            leaveList()
+                            onSettings()
+                        },
+                        onAbout = {
+                            leaveList()
+                            onAbout()
+                        },
+                    )
+                }
+                if (page == FramePage.Banner) Banner(library)
+            }
+            SnackbarHost(
+                snackbar,
+                Modifier.align(Alignment.BottomCenter).padding(bottom = gestureBar),
+            )
+        }
+    }
+
+    // A reload the user asked for that failed says so, over the grid that stays.
+    val context = LocalContext.current
+    LaunchedEffect(holder) {
+        holder?.logic?.failures?.collect {
+            snackbar.showSnackbar(context.getString(R.string.couldnt_refresh, context.getString(it.reason.text())))
         }
     }
 

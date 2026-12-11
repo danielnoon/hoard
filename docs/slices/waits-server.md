@@ -173,6 +173,37 @@ of it; `EventStream::next` skips sentinels left unread.
 
 ## Next step
 
-Done and proven (2026-12-11): the whole `hoard-server` run passes; the rewritten test
-files and the unit-test modules passed 20 pinned runs each. Left to the orchestrator:
-the checks of the report, the CI run, and closing the slice.
+Review fixes (independent review on the large model, 2026-12-11), to the implementer;
+each one is not reviewed again. No new dependency: where a fix wants `poll!` or
+`now_or_never`, use what the crate already has (`std::future::poll_fn`, a noop waker,
+`tokio::task::yield_now`).
+
+1. `src/events.rs` ~631, `a_stream_that_falls_too_far_behind_gets_a_reset_and_goes_on_live`:
+   draining with `try_recv` bypasses `Subscription::next()`'s `sequence <= skip_through`
+   arm (~352), which no test now reaches. Read through `next()` again and show nothing
+   comes by polling it once, run unconstrained by tokio's coop budget
+   (`tokio::task::unconstrained`), so it is Pending only when the queue is empty; put
+   the expected id back as it was before the sentinel. Check that deleting that arm
+   fails the test.
+2. `src/events.rs` ~741, `stopping_ends_open_subscriptions_and_later_ones`: the waiter
+   never parks before `stop()`, so the `stopping.wait_for` arm is untested. Poll the
+   waiter's `next()` once (pending) before `stop()`, then await it to `None` under a
+   hang bound. Check that replacing that arm with `pending()` fails the test.
+3. `src/db/mod.rs` ~625, the close-waits test: release nothing from outside; inside the
+   write closure, poll (deadline) until the close has begun (the readers' pool is
+   closed, or another observable the close sets first), then finish the write and set
+   the flag the close's future reads. (Closes the first point of #219.)
+4. `src/jobs/tests.rs` ~681, `a_job_that_finishes_within_the_stop_deadline_completes`:
+   the job awaits `context.stopping()` and then returns `Ok(())`, so it ends after the
+   stop began; the stop's future reads that it finished.
+5. Docs: `data-model.md` ~29 (an id's millisecond is when the item was made, "or a
+   little later under a burst"); `server.md`'s test-support paragraph (the db wake tests
+   read the wake at once, not a sentinel; name `Server::accepted()`); one sentence that
+   the gate's count rises just before the waiter queues on the lock.
+6. `network.rs` ~88-90, ~303: `Serving.connections` and its clone are `#[cfg(test)]`
+   (no `allow(dead_code)`); `Tracked`'s count too if it is used only by tests.
+   `Server::accepted` and `LocalListener::accepted` get `#[doc(hidden)]` and a doc line
+   saying they are for tests.
+
+Then the changed tests, the 20-run pinned loops for `events::tests`, `db::tests` and
+`jobs::tests`, clippy (server and gnome) and fmt; report.

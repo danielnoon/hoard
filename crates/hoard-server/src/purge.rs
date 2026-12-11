@@ -632,17 +632,34 @@ mod tests {
         }
     }
 
-    /// The `items_changed` notices published so far, with whether each is hidden.
-    async fn notices(subscription: &mut crate::events::Subscription) -> Vec<(ServerEvent, bool)> {
+    /// The `items_changed` notices published so far, with whether each is hidden. The
+    /// purge has returned and publishes before it does, so a sentinel published now
+    /// comes after every notice it made; the notices are what is read before it.
+    async fn notices(
+        hub: &Events,
+        subscription: &mut crate::events::Subscription,
+    ) -> Vec<(ServerEvent, bool)> {
+        let sentinel = ItemId::new_v7(0, [0xee; 10]);
+        hub.items_changed(ItemsChange {
+            items: vec![sentinel],
+            places: vec![Place::All],
+            device: None,
+            hidden: false,
+        });
         let mut seen = Vec::new();
-        while let Ok(Some(next)) =
-            tokio::time::timeout(Duration::from_millis(100), subscription.next()).await
-        {
+        loop {
+            let next = tokio::time::timeout(Duration::from_secs(5), subscription.next())
+                .await
+                .expect("the sentinel came within five seconds")
+                .expect("the hub is open");
             if let Next::Event(published) = next {
+                if matches!(&published.event, ServerEvent::ItemsChanged { items, .. } if items == &[sentinel])
+                {
+                    return seen;
+                }
                 seen.push((published.event, published.hidden));
             }
         }
-        seen
     }
 
     fn progress(
@@ -689,7 +706,7 @@ mod tests {
         // The sensitive item is purged but not counted.
         assert_eq!(progress(&mut events), vec![(1, 1)]);
         assert_eq!(
-            notices(&mut subscription).await,
+            notices(&library.hub, &mut subscription).await,
             vec![
                 (
                     ServerEvent::ItemsChanged {
@@ -726,7 +743,7 @@ mod tests {
         .unwrap();
         assert_eq!(library.items().await, 1);
         assert_eq!(progress(&mut events), vec![]);
-        assert_eq!(notices(&mut subscription).await, vec![]);
+        assert_eq!(notices(&library.hub, &mut subscription).await, vec![]);
     }
 
     #[tokio::test]
@@ -754,7 +771,7 @@ mod tests {
         .unwrap();
         assert_eq!(library.items().await, 0);
         assert_eq!(progress(&mut events), vec![(500, 501), (501, 501)]);
-        let sizes: Vec<usize> = notices(&mut subscription)
+        let sizes: Vec<usize> = notices(&library.hub, &mut subscription)
             .await
             .into_iter()
             .map(|(event, _)| match event {

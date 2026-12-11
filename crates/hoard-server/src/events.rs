@@ -369,6 +369,7 @@ impl Subscription {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
 
     fn change(n: u8) -> ItemsChange {
         ItemsChange {
@@ -402,11 +403,40 @@ mod tests {
         }
     }
 
-    /// Whether the subscription has nothing to give at once.
-    async fn is_quiet(subscription: &mut Subscription) -> bool {
-        tokio::time::timeout(Duration::from_millis(50), subscription.next())
-            .await
-            .is_err()
+    /// Publishes a sentinel change and reads `subscription` up to it, which must come
+    /// with nothing else before it: the hub delivers in publish order, so whatever the
+    /// test ruled out would have come first. Sentinels of earlier calls, still waiting in
+    /// `subscription`, are skipped.
+    async fn nothing_before_the_sentinel(events: &Events, subscription: &mut Subscription) {
+        static MADE: AtomicU64 = AtomicU64::new(0);
+        let made = MADE.fetch_add(1, Ordering::Relaxed);
+        let is_sentinel =
+            |item: &ItemId| item.as_bytes()[..6] == [0; 6] && item.as_bytes()[14..] == [0xee, 0xee];
+        let mut random = [0xee; 10];
+        random[..8].copy_from_slice(&made.to_be_bytes());
+        let own = ItemId::new_v7(0, random);
+        events.items_changed(ItemsChange {
+            items: vec![own],
+            places: vec![Place::All],
+            device: None,
+            hidden: false,
+        });
+        loop {
+            let next = tokio::time::timeout(Duration::from_secs(5), subscription.next())
+                .await
+                .expect("the sentinel came within five seconds");
+            match next {
+                Some(Next::Event(Published {
+                    event: ServerEvent::ItemsChanged { items, .. },
+                    ..
+                })) if items.len() == 1 && is_sentinel(&items[0]) => {
+                    if items[0] == own {
+                        return;
+                    }
+                }
+                other => panic!("the subscription was not quiet: {other:?}"),
+            }
+        }
     }
 
     #[tokio::test]
@@ -424,7 +454,7 @@ mod tests {
         assert_eq!(sequence, "1");
         assert_eq!(second, format!("{instance}-2"));
         assert_ne!(Events::new().inner.instance, events.inner.instance);
-        assert!(is_quiet(&mut live).await);
+        nothing_before_the_sentinel(&events, &mut live).await;
     }
 
     #[tokio::test]
@@ -486,7 +516,7 @@ mod tests {
         let events = Events::new();
         events.items_changed(change(1));
         let mut live = events.subscribe(None);
-        assert!(is_quiet(&mut live).await);
+        nothing_before_the_sentinel(&events, &mut live).await;
         events.items_changed(change(2));
         assert_eq!(item_of(live.next().await).1, change(2).items[0]);
     }
@@ -504,13 +534,13 @@ mod tests {
         for n in 2..=4 {
             assert_eq!(item_of(resumed.next().await).1, change(n).items[0]);
         }
-        assert!(is_quiet(&mut resumed).await);
+        nothing_before_the_sentinel(&events, &mut resumed).await;
         // From the latest event, nothing to replay.
         let (_, _) = item_of(first.next().await);
         let (_, _) = item_of(first.next().await);
         let (four, _) = item_of(first.next().await);
         let mut caught_up = events.subscribe(Some(&four));
-        assert!(is_quiet(&mut caught_up).await);
+        nothing_before_the_sentinel(&events, &mut caught_up).await;
     }
 
     #[tokio::test]
@@ -531,13 +561,14 @@ mod tests {
         .enumerate()
         {
             let mut subscription = events.subscribe(Some(&last));
-            let latest = 2 + round;
+            // Each round before this one published a sentinel and a change.
+            let latest = 2 + 2 * round;
             assert_eq!(
                 reset_of(subscription.next().await),
                 format!("{instance}-{latest}"),
                 "{last}"
             );
-            assert!(is_quiet(&mut subscription).await, "{last}");
+            nothing_before_the_sentinel(&events, &mut subscription).await;
             events.items_changed(change(9));
             assert_eq!(item_of(subscription.next().await).1, change(9).items[0]);
         }
@@ -553,14 +584,15 @@ mod tests {
         let latest = BUFFER + 2;
         let mut old = events.subscribe(Some(&format!("{instance}-1")));
         assert_eq!(reset_of(old.next().await), format!("{instance}-{latest}"));
-        assert!(is_quiet(&mut old).await);
-        // The ring holds 3 to 1026, so a stream that saw 2 misses nothing.
+        // The ring holds 3 to 1026, so a stream that saw 2 misses nothing. It is read
+        // before a sentinel pushes 3 out of the ring.
         let mut oldest = events.subscribe(Some(&format!("{instance}-2")));
         for sequence in 3..=latest {
             let (id, _) = item_of(oldest.next().await);
             assert_eq!(id, format!("{instance}-{sequence}"));
         }
-        assert!(is_quiet(&mut oldest).await);
+        nothing_before_the_sentinel(&events, &mut old).await;
+        nothing_before_the_sentinel(&events, &mut oldest).await;
     }
 
     #[tokio::test]
@@ -568,9 +600,12 @@ mod tests {
         let events = Events::new();
         let instance = events.inner.instance.clone();
         let mut subscription = events.subscribe(Some(&format!("{instance}-0")));
-        assert!(is_quiet(&mut subscription).await);
+        nothing_before_the_sentinel(&events, &mut subscription).await;
         events.items_changed(change(1));
         let mut from_zero = events.subscribe(Some(&format!("{instance}-0")));
+        // The sentinel the first subscription was made quiet with comes first.
+        let (_, sentinel) = item_of(from_zero.next().await);
+        assert_eq!(sentinel.as_bytes()[14..], [0xee, 0xee]);
         assert_eq!(item_of(from_zero.next().await).1, change(1).items[0]);
     }
 
@@ -593,11 +628,17 @@ mod tests {
             reset_of(behind.next().await),
             format!("{instance}-{}", BUFFER + 1)
         );
-        // What it missed is covered by the reset; it goes on with what comes after.
-        assert!(is_quiet(&mut behind).await);
+        // What it missed is covered by the reset: what is still queued for it is skipped,
+        // as it is when it reads. That is taken off here, since another notice would
+        // overflow the queue again, and a stream that is behind again gets another reset.
+        while let Ok(queued) = behind.receiver.try_recv() {
+            assert!(queued.sequence <= behind.skip_through);
+        }
+        // It goes on with what comes after.
+        nothing_before_the_sentinel(&events, &mut behind).await;
         events.items_changed(change(2));
         let (id, item) = item_of(behind.next().await);
-        assert_eq!(id, format!("{instance}-{}", BUFFER + 2));
+        assert_eq!(id, format!("{instance}-{}", BUFFER + 3));
         assert_eq!(item, change(2).items[0]);
     }
 
@@ -692,12 +733,9 @@ mod tests {
         events.accounts_changed();
         assert_eq!(live.next().await, Some(Next::AccountsChanged));
         assert_eq!(item_of(live.next().await).1, change(1).items[0]);
-        assert!(is_quiet(&mut live).await);
+        nothing_before_the_sentinel(&events, &mut live).await;
         let mut later = events.subscribe(None);
-        assert!(
-            is_quiet(&mut later).await,
-            "a change before subscribing is not news"
-        );
+        nothing_before_the_sentinel(&events, &mut later).await;
     }
 
     #[tokio::test]
@@ -706,7 +744,6 @@ mod tests {
         let mut waiting = events.subscribe(None);
         let waiting = tokio::spawn(async move { waiting.next().await });
         let mut behind = events.subscribe(None);
-        tokio::time::sleep(Duration::from_millis(20)).await;
         events.stop();
         let ended = tokio::time::timeout(Duration::from_secs(5), waiting)
             .await

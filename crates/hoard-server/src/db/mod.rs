@@ -811,11 +811,12 @@ mod tests {
         assert_eq!(read_count(&reopened).await, 3);
     }
 
-    /// Whether `notify` has been woken, without waiting longer than a moment.
+    /// Whether `notify` has been woken, which is asked at once: a write wakes before it
+    /// returns, so a wake that is coming has come by the time the test asks, and one
+    /// that is not there is not on its way.
     async fn woken(notify: &Notify) -> bool {
-        tokio::time::timeout(Duration::from_millis(50), notify.notified())
-            .await
-            .is_ok()
+        use futures_util::FutureExt;
+        notify.notified().now_or_never().is_some()
     }
 
     #[tokio::test(flavor = "multi_thread")]

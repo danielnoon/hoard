@@ -188,6 +188,28 @@ to the code. Departures from the plan, for the orchestrator to judge:
 - `items::ready::sweep` is a loop over the processing items (`end_job`'s test, then
   `make_ready`) in one write, not one `UPDATE`: the payload names the item as text.
 
+Orchestrator, 2026-12-11: acceptance checks re-run locally by named test files (all
+pass); departures accepted; scope matches the plan. Review (Fable) found no defect;
+three hardening findings, below, to fix now; the fixes are not reviewed again.
+
 ## Next step
 
-The orchestrator's: push, read CI's full check on the head, review.
+Implementer: fix the review's three findings, then report.
+
+1. **Index the pending-job test.** `items/ready.rs` `PENDING` (used by `end_job` and
+   `sweep`) scans every `jobs` row, failed ones included, inside the single writer: a
+   bulk add of N items costs about 4N² `json_extract` calls. In migration
+   `0012-items-processing.sql` add an expression index over the job's item for the
+   `probe` and `thumbnails` kinds (partial on those kinds, and on `state IN ('queued',
+   'running')` if the planner can use it), spelled exactly as `PENDING` spells its
+   expression, and a partial index `items (id) WHERE processing = 1` that serves the
+   sweep's `SELECT ... WHERE processing = 1` and purge's `PROCESSING`. Add a plan test
+   (as `grid`'s index test does) showing `PENDING`, the sweep's item query and
+   `PROCESSING` each use their index.
+2. **`tests/probe.rs`** `a_probe_that_changed_a_ready_item_publishes_one_notice_and_one_that_did_not_none`
+   / `notices_until`: it stops at any probe `succeeded`, so a late `succeeded` of the
+   commit's own probe can end it before the re-probe publishes. Wait for the re-enqueued
+   job's own ID.
+3. **`tests/thumbnails.rs`** `making_files_for_a_ready_item_publishes_nothing`: the loop
+   breaks on the first `succeeded` of any job, so it can pass vacuously. Break on the
+   re-run job's ID.

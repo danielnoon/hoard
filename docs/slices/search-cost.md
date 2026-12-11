@@ -253,6 +253,34 @@ counts (101 ms). `in:col1` found 0 items at 100k against 100 at 10k: unexplained
 
 ## Next step
 
-Step 4, the orchestrator's: measure at 10,000 then 100,000 items in release, as the plan
-says. The test prints SQLite's version and the CPU; the 20-term query is 20 `title:`
-terms joined by `or`, and every search is measured in `added:desc` and `title:asc`.
+Step 5, for the implementer (owner's choice, 2026-12-11: all four here). Each fix
+test-first where behaviour could change (the existing search, tags and collections
+tests must pass unchanged), plan tests where a query plan is the point; then commit and
+return with "ready to re-measure". Do not run the measuring test in release or at
+100,000 items; a debug run at 500 to see it still works is fine.
+
+1. **Why `in:col1` finds 0 items at 100,000** and 100 at 10,000. Find out whether the
+   fill in `tests/search_at_scale.rs` or the search is wrong; fix the one that is (a
+   search bug gets a test at a small size first).
+2. **A tag term and an `in:` term start from their pairs** (`src/search/compile.rs`):
+   rewrite the `EXISTS` on `item_tags` / `collection_items` with `tag_id IN (SELECT value
+   FROM json_each(?))` so that SQLite can drive from the pairs by their key, e.g.
+   `items.id IN (SELECT item_id FROM item_tags WHERE tag_id IN (SELECT value FROM
+   json_each(?)))`, keeping every condition 0 or 1, never NULL, so a negation still
+   includes items with no tags. A plan test (beside the grid plan tests) shows the pairs
+   read by key for a lone tag term. Check `tags::carries_sql` and
+   `collections::holds_sql` (a scope) the same way.
+3. **A searched text column is folded once per item** however many terms name it: e.g.
+   compile text-key terms against a per-row value computed once (a subquery or `WITH`
+   that selects `hoard_fold_value(title) AS ...` for the columns the query names), or
+   any other shape that calls the fold once per column per item. Behaviour unchanged.
+4. **Tag suggestions within 20 ms**: read item counts only for the candidates that can
+   still be answered: rank by match first (exact name, start of name or alias, start of
+   a later word; name before alias), and count only within the rank that holds the
+   `limit`-th candidate, as server.md's ranking needs counts only to break ties there.
+   If one rank holds many candidates, count them in one query (grouped), not one each.
+5. **The tags' range within 100 ms**: the item counts of a range of tags in one query
+   (each tag's subtree, the untrashed ready items the caller sees, distinct per tag),
+   in place of one query per tag. Do the same for collections' counts if it shares the
+   shape.
+

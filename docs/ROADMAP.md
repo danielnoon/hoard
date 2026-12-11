@@ -258,7 +258,7 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   `android-pairing-hardening`, `android-screens`): a minified, signed release build runs
   on the owner's phone: the keep rules for JNA and the bindings, the ABIs that ship, and
   a run on a 16 KB system if one can be had ([android.md](design/android.md#open)).
-  Takes issues #12 and #13.
+  Takes issues #12, #13 and #14.
 
 ### Backlog
 

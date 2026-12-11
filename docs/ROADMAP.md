@@ -163,7 +163,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   with thumbnails and badges at the four sizes' columns, the visible tiles loaded first,
   the keyboard, reloading, every state of All and the Inbox, and the place and position
   last shown restored ([gnome.md](design/gnome.md#grid)). Takes issue #18.
-- [ ] `gnome-places` (medium; after `gnome-grid`): collections and tags are places:
+- [x] `gnome-places` (medium; after `gnome-grid`): collections and tags are places:
   folder tiles before the items, the Tags top level, the path bar and the count, back,
   forward and up, the sidebar's row following, and the New Items pill.
 - [ ] `gnome-view-options` (medium; after `gnome-grid`):

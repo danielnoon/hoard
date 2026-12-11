@@ -294,7 +294,9 @@ fn configure(connection: &Connection, query_only: bool) -> Result<(), Error> {
 
 /// Adds Hoard's SQL functions to a connection: `hoard_fold(text)`, which is
 /// [`crate::names::fold`], and null for null (a search's text contains compares the
-/// folded value with a folded needle); `hoard_sort_key(text)`, the blob a text sorts by
+/// folded value with a folded needle); `hoard_clean(text)`, [`crate::names::clean`], for
+/// the migration that normalizes names; `hoard_blank(text)`, 1 when the text trims to
+/// nothing; `hoard_sort_key(text)`, the blob a text sorts by
 /// ([`crate::items::order::sort_key`]), and null for null; and `hoard_shuffle(seed, id)`,
 /// a random sort's key for an item ([`crate::items::order::shuffle`]).
 pub(crate) fn add_functions(connection: &Connection) -> Result<(), Error> {
@@ -305,6 +307,16 @@ pub(crate) fn add_functions(connection: &Connection) -> Result<(), Error> {
         Ok(context
             .get::<Option<String>>(0)?
             .map(|text| crate::names::fold(&text)))
+    })?;
+    connection.create_scalar_function("hoard_clean", 1, flags, |context| {
+        Ok(context
+            .get::<Option<String>>(0)?
+            .map(|text| crate::names::clean(&text)))
+    })?;
+    connection.create_scalar_function("hoard_blank", 1, flags, |context| {
+        Ok(context
+            .get::<Option<String>>(0)?
+            .is_some_and(|text| text.trim().is_empty()))
     })?;
     connection.create_scalar_function("hoard_sort_key", 1, flags, |context| {
         Ok(context

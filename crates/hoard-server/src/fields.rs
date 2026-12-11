@@ -88,6 +88,8 @@ impl From<Error> for ApiFailure {
 /// characters, without control characters, and neither a built-in key, a query keyword nor
 /// a sort word (`random`, `trashed`) once folded.
 pub fn valid_key(text: &str) -> Result<String, Error> {
+    let cleaned = crate::names::clean(text);
+    let text = cleaned.as_str();
     if !hoard_query::is_valid_key(text) {
         return Err(Error::Invalid(
             "a key cannot be empty, start with `-`, or hold spaces, parentheses, quotes or colons"

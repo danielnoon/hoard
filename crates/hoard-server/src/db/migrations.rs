@@ -41,6 +41,7 @@ pub const MIGRATIONS: &[Migration] = &[
     migration!("0010-fields"),
     migration!("0011-search"),
     migration!("0012-items-processing"),
+    migration!("0013-names-normalized"),
 ];
 
 /// Applies every migration in `migrations` after the database's version, each in its own
@@ -53,6 +54,8 @@ pub fn migrate(
     connection: &mut Connection,
     migrations: &[Migration],
 ) -> Result<(), MigrationError> {
+    // Some migrations call them.
+    super::add_functions(connection)?;
     let found = version(connection)?;
     let applied = match usize::try_from(found) {
         Ok(applied) if applied <= migrations.len() => applied,
@@ -442,6 +445,86 @@ mod tests {
             .query_row("SELECT processing FROM items", [], |row| row.get(0))
             .unwrap();
         assert_eq!(processing, 0);
+    }
+
+    /// Migration 0013 rewrites names and keys to the stored form, keeps a row whose new
+    /// form would collide, and clears blank text values.
+    #[test]
+    fn names_are_normalized_and_blank_values_cleared() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        let before = MIGRATIONS
+            .iter()
+            .position(|migration| migration.name == "0013-names-normalized")
+            .unwrap();
+        migrate(&mut connection, &MIGRATIONS[..before]).unwrap();
+        let fold_old = |text: &str| text.to_lowercase();
+        connection
+            .execute_batch(
+                "INSERT INTO tags (id, created_at) VALUES (1, 1), (2, 1), (3, 1);
+                 INSERT INTO items (id, title, description, artist, added_at, changed_at)
+                 VALUES (zeroblob(16), '   ', 'kept', char(8195), 1, 1);
+                 INSERT INTO fields (id, key, key_folded, name, name_folded, type, created_at)
+                 VALUES (1, 'note', 'note', 'Note', 'note', 'text', 1);
+                 INSERT INTO item_fields (item_id, field_id, text_value)
+                 VALUES (zeroblob(16), 1, ' ');",
+            )
+            .unwrap();
+        let decomposed = "Poke\u{301}mon";
+        let spaced = "Cats\u{200b}";
+        let colliding = "Ame\u{301}lie";
+        let composed = "Am\u{e9}lie";
+        for (id, name) in [(1, decomposed), (2, colliding), (3, composed)] {
+            connection
+                .execute(
+                    "INSERT INTO tag_names (folded, name, tag_id, alias) VALUES (?1, ?2, ?3, 0)",
+                    rusqlite::params![fold_old(name), name, id],
+                )
+                .unwrap();
+        }
+        connection
+            .execute(
+                "INSERT INTO collections (name, folded, position, smart, created_at) \
+                 VALUES (?1, ?2, 0, 0, 1)",
+                rusqlite::params![spaced, fold_old(spaced)],
+            )
+            .unwrap();
+        migrate(&mut connection, MIGRATIONS).unwrap();
+
+        let tag_names: Vec<(String, String)> = connection
+            .prepare("SELECT folded, name FROM tag_names ORDER BY tag_id")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            tag_names,
+            [
+                ("pok\u{e9}mon".to_owned(), "Pok\u{e9}mon".to_owned()),
+                (fold_old(colliding), colliding.to_owned()),
+                ("am\u{e9}lie".to_owned(), composed.to_owned()),
+            ]
+        );
+        let collection: (String, String) = connection
+            .query_row("SELECT name, folded FROM collections", [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(collection, ("Cats".to_owned(), "cats".to_owned()));
+        let (title, description, artist): (Option<String>, Option<String>, Option<String>) =
+            connection
+                .query_row("SELECT title, description, artist FROM items", [], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                })
+                .unwrap();
+        assert_eq!(
+            (title, description.as_deref(), artist),
+            (None, Some("kept"), None)
+        );
+        let values: i64 = connection
+            .query_row("SELECT count(*) FROM item_fields", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(values, 0);
     }
 
     #[test]

@@ -1,0 +1,304 @@
+//! A grid's tile and the factory that makes, binds and unbinds it
+//! (docs/design/gnome-screens.md, Tiles; docs/design/gnome.md, Grid).
+//!
+//! A tile is square: its height is the width the grid gives it. It holds the thumbnail
+//! whole in a faint well, the kind's icon when there is no thumbnail to show, and the
+//! badge at the bottom start. Bound, it asks the loader for its thumbnail, as on screen
+//! while it is mapped; unbound, it drops the texture and withdraws the request.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use gtk::prelude::*;
+use gtk::subclass::prelude::*;
+use gtk::{gdk, glib};
+use hoard_core::api::ThumbnailSize;
+use hoard_core::grid::{ItemKind, Tile};
+
+use super::layout::{self, Badge};
+use super::model::TileObject;
+use super::thumbnails::{Missing, Shown, Thumbnails, Token};
+
+thread_local! {
+    /// The tile widgets alive, for the frame meter.
+    static WIDGETS: Cell<usize> = const { Cell::new(0) };
+}
+
+/// How many tile widgets are alive.
+pub fn widgets() -> usize {
+    WIDGETS.with(Cell::get)
+}
+
+mod imp {
+    use super::*;
+
+    #[derive(Default)]
+    pub struct TileWidget {
+        pub well: gtk::Overlay,
+        pub picture: gtk::Picture,
+        pub icon: gtk::Image,
+        pub badge: gtk::Box,
+        pub badge_icon: gtk::Image,
+        pub badge_label: gtk::Label,
+        /// The thumbnail's URL shown or asked for.
+        pub url: RefCell<Option<String>>,
+        /// The loader's token while it is asked for.
+        pub token: Cell<Option<Token>>,
+        /// The tile object bound, and the handler that follows it.
+        pub bound: RefCell<Option<(TileObject, glib::SignalHandlerId)>>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for TileWidget {
+        const NAME: &'static str = "HoardTile";
+        type Type = super::TileWidget;
+        type ParentType = gtk::Widget;
+
+        fn class_init(class: &mut Self::Class) {
+            class.set_css_name("hoard-tile");
+        }
+    }
+
+    impl ObjectImpl for TileWidget {
+        fn constructed(&self) {
+            self.parent_constructed();
+            let obj = self.obj();
+            obj.add_css_class("hoard-tile");
+            obj.set_overflow(gtk::Overflow::Hidden);
+
+            self.picture.set_content_fit(gtk::ContentFit::Contain);
+            self.picture.set_can_shrink(true);
+            self.well.set_child(Some(&self.picture));
+            self.well.add_css_class("hoard-tile-well");
+            self.well.set_overflow(gtk::Overflow::Hidden);
+
+            self.icon.set_pixel_size(48);
+            self.icon.add_css_class("hoard-tile-icon");
+            self.icon.set_halign(gtk::Align::Center);
+            self.icon.set_valign(gtk::Align::Center);
+            self.icon.set_visible(false);
+            self.well.add_overlay(&self.icon);
+
+            self.badge.set_spacing(4);
+            self.badge.add_css_class("hoard-tile-badge");
+            self.badge.set_halign(gtk::Align::Start);
+            self.badge.set_valign(gtk::Align::End);
+            self.badge.append(&self.badge_icon);
+            self.badge.append(&self.badge_label);
+            self.badge.set_visible(false);
+            self.well.add_overlay(&self.badge);
+
+            self.well.set_parent(&*obj);
+            WIDGETS.with(|count| count.set(count.get() + 1));
+        }
+
+        fn dispose(&self) {
+            self.well.unparent();
+            WIDGETS.with(|count| count.set(count.get().saturating_sub(1)));
+        }
+    }
+
+    impl WidgetImpl for TileWidget {
+        fn request_mode(&self) -> gtk::SizeRequestMode {
+            gtk::SizeRequestMode::HeightForWidth
+        }
+
+        /// As wide as the grid's column, as high as it is wide.
+        fn measure(&self, orientation: gtk::Orientation, for_size: i32) -> (i32, i32, i32, i32) {
+            // Measured so that GTK may allocate it; its size is not the tile's.
+            let _ = self.well.measure(orientation, -1);
+            match orientation {
+                gtk::Orientation::Vertical if for_size >= 0 => (for_size, for_size, -1, -1),
+                _ => (0, layout::TileSize::default().side(), -1, -1),
+            }
+        }
+
+        fn size_allocate(&self, width: i32, height: i32, baseline: i32) {
+            self.well.allocate(width, height, baseline, None);
+        }
+    }
+}
+
+glib::wrapper! {
+    pub struct TileWidget(ObjectSubclass<imp::TileWidget>)
+        @extends gtk::Widget,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+}
+
+impl TileWidget {
+    fn new() -> TileWidget {
+        glib::Object::new()
+    }
+
+    /// Follows `object` and shows its tile.
+    fn bind(&self, object: &TileObject, loader: &Rc<Thumbnails>, side: &Rc<Cell<i32>>) {
+        let handler = object.connect_changed({
+            let (tile, loader, side) = (self.downgrade(), loader.clone(), side.clone());
+            move |object| {
+                if let Some(tile) = tile.upgrade() {
+                    tile.fill(object, &loader, side.get());
+                }
+            }
+        });
+        *self.imp().bound.borrow_mut() = Some((object.clone(), handler));
+        self.fill(object, loader, side.get());
+    }
+
+    /// Stops following its object, drops the texture and withdraws the request.
+    fn unbind(&self, loader: &Thumbnails) {
+        if let Some((object, handler)) = self.imp().bound.borrow_mut().take() {
+            object.disconnect(handler);
+        }
+        self.clear_thumbnail(loader);
+        self.set_tooltip_text(None);
+    }
+
+    /// Shows the tile `object` holds now.
+    fn fill(&self, object: &TileObject, loader: &Rc<Thumbnails>, side: i32) {
+        let imp = self.imp();
+        match object.tile() {
+            None | Some(Tile::Waiting) => {
+                self.clear_thumbnail(loader);
+                self.show_badge(None);
+                self.set_tooltip_text(None);
+            }
+            Some(Tile::Child { child }) => {
+                self.clear_thumbnail(loader);
+                self.show_icon(Some("folder-symbolic"));
+                self.show_badge(None);
+                self.set_tooltip_text(Some(&child.name));
+            }
+            Some(Tile::Item { item }) => {
+                self.set_tooltip_text(item.title.as_deref());
+                self.show_badge(layout::badge(&item));
+                let Some(thumbnails) = item.thumbnail else {
+                    self.clear_thumbnail(loader);
+                    self.show_icon(Some(layout::kind_icon(item.kind, false)));
+                    return;
+                };
+                let request = match layout::thumbnail_for(side, self.scale_factor()) {
+                    ThumbnailSize::Small => thumbnails.small,
+                    ThumbnailSize::Large => thumbnails.large,
+                };
+                // Already shown, or asked for.
+                if imp.url.borrow().as_deref() == Some(request.url.as_str())
+                    && (imp.token.get().is_some() || imp.picture.paintable().is_some())
+                {
+                    return;
+                }
+                self.clear_thumbnail(loader);
+                *imp.url.borrow_mut() = Some(request.url.clone());
+                let kind = item.kind;
+                match loader.known(&request) {
+                    Some(shown) => self.show(shown, kind),
+                    None => {
+                        let tile = self.downgrade();
+                        let token = loader.want(request, self.is_mapped(), move |shown| {
+                            if let Some(tile) = tile.upgrade() {
+                                tile.imp().token.set(None);
+                                tile.show(shown, kind);
+                            }
+                        });
+                        imp.token.set(Some(token));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Shows the thumbnail, or the icon of what is missing.
+    fn show(&self, shown: Shown, kind: ItemKind) {
+        match shown {
+            Shown::Texture(texture) => {
+                self.imp().picture.set_paintable(Some(&texture));
+                self.show_icon(None);
+            }
+            Shown::Missing(missing) => {
+                self.imp().picture.set_paintable(None::<&gdk::Paintable>);
+                self.show_icon(Some(layout::kind_icon(kind, missing == Missing::Failed)));
+            }
+        }
+    }
+
+    /// Back to the empty well, the request withdrawn.
+    fn clear_thumbnail(&self, loader: &Thumbnails) {
+        let imp = self.imp();
+        if let Some(token) = imp.token.take() {
+            loader.cancel(token);
+        }
+        imp.url.borrow_mut().take();
+        imp.picture.set_paintable(None::<&gdk::Paintable>);
+        self.show_icon(None);
+    }
+
+    fn show_icon(&self, icon: Option<&str>) {
+        let image = &self.imp().icon;
+        image.set_icon_name(icon);
+        image.set_visible(icon.is_some());
+    }
+
+    fn show_badge(&self, badge: Option<Badge>) {
+        let imp = self.imp();
+        let Some(badge) = badge else {
+            imp.badge.set_visible(false);
+            return;
+        };
+        imp.badge_icon.set_icon_name(Some(badge.icon));
+        imp.badge_label.set_label(badge.text.as_deref().unwrap_or_default());
+        imp.badge_label.set_visible(badge.text.is_some());
+        imp.badge.set_visible(true);
+    }
+
+    /// The loader's token while the thumbnail is asked for.
+    fn token(&self) -> Option<Token> {
+        self.imp().token.get()
+    }
+}
+
+/// The factory of a grid's tiles. `side` is a tile's side as the grid lays it out, which
+/// chooses the thumbnail's size.
+pub fn factory(loader: Rc<Thumbnails>, side: Rc<Cell<i32>>) -> gtk::SignalListItemFactory {
+    let factory = gtk::SignalListItemFactory::new();
+    factory.connect_setup({
+        let loader = loader.clone();
+        move |_, item| {
+            let item = item.downcast_ref::<gtk::ListItem>().expect("a list item");
+            let tile = TileWidget::new();
+            // Tiles on screen are fetched before the bound ones around them.
+            for mapped in [true, false] {
+                let loader = loader.clone();
+                let handler = move |tile: &TileWidget| {
+                    if let Some(token) = tile.token() {
+                        loader.mapped(token, mapped);
+                    }
+                };
+                if mapped {
+                    tile.connect_map(handler);
+                } else {
+                    tile.connect_unmap(handler);
+                }
+            }
+            item.set_child(Some(&tile));
+        }
+    });
+    factory.connect_bind({
+        let loader = loader.clone();
+        move |_, item| {
+            let item = item.downcast_ref::<gtk::ListItem>().expect("a list item");
+            let (Some(tile), Some(object)) = (
+                item.child().and_downcast::<TileWidget>(),
+                item.item().and_downcast::<TileObject>(),
+            ) else {
+                return;
+            };
+            tile.bind(&object, &loader, &side);
+        }
+    });
+    factory.connect_unbind(move |_, item| {
+        let item = item.downcast_ref::<gtk::ListItem>().expect("a list item");
+        if let Some(tile) = item.child().and_downcast::<TileWidget>() {
+            tile.unbind(&loader);
+        }
+    });
+    factory
+}

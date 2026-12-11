@@ -9,3 +9,9 @@ pub mod thumbnails;
 
 /// The list model over the core's grid.
 pub mod model;
+
+/// A tile and its factory.
+pub mod tile;
+
+/// The page of one grid.
+pub mod view;

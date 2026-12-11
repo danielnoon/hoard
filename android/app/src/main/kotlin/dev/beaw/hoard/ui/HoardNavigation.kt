@@ -282,6 +282,7 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
                         model = model,
                         grids = grids,
                         missing = (context.applicationContext as HoardApplication).missingThumbnails,
+                        tileSizes = (context.applicationContext as HoardApplication).tileSizes,
                         forgetter = forgetter,
                         asker = asker,
                         onPairAnother = { backStack.openPairAnother() },

@@ -670,6 +670,191 @@ pub fn tile_pages(title: &str, count: u64) -> String {
     }
 }
 
+/// Android grid, the view options button in the search bar or a place's top bar, and the title of the sheet or card it opens
+pub fn view_options() -> &'static str {
+    "View Options"
+}
+
+/// Android view options, the heading of the list of sorts
+pub fn sort_by() -> &'static str {
+    "Sort By"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_title() -> &'static str {
+    "Title"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_description() -> &'static str {
+    "Description"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_artist() -> &'static str {
+    "Artist"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_source() -> &'static str {
+    "Source"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_rating() -> &'static str {
+    "Rating"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_date() -> &'static str {
+    "Date created"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_added() -> &'static str {
+    "Date added"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_added_by() -> &'static str {
+    "Added by"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_changed() -> &'static str {
+    "Date changed"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_changed_by() -> &'static str {
+    "Changed by"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_kind() -> &'static str {
+    "Kind"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_type() -> &'static str {
+    "File type"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_size() -> &'static str {
+    "Size"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_width() -> &'static str {
+    "Width"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_height() -> &'static str {
+    "Height"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_duration() -> &'static str {
+    "Length"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_pages() -> &'static str {
+    "Pages"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_random() -> &'static str {
+    "Random"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_collection() -> &'static str {
+    "Collection order"
+}
+
+/// Android view options, a button of the direction pair for a date
+pub fn direction_newest_first() -> &'static str {
+    "Newest first"
+}
+
+/// Android view options, a button of the direction pair for a date
+pub fn direction_oldest_first() -> &'static str {
+    "Oldest first"
+}
+
+/// Android view options, a button of the direction pair for text
+pub fn direction_a_to_z() -> &'static str {
+    "A to Z"
+}
+
+/// Android view options, a button of the direction pair for text
+pub fn direction_z_to_a() -> &'static str {
+    "Z to A"
+}
+
+/// Android view options, a button of the direction pair for a number or rating
+pub fn direction_highest_first() -> &'static str {
+    "Highest first"
+}
+
+/// Android view options, a button of the direction pair for a number or rating
+pub fn direction_lowest_first() -> &'static str {
+    "Lowest first"
+}
+
+/// Android view options, a button of the direction pair for a size
+pub fn direction_largest_first() -> &'static str {
+    "Largest first"
+}
+
+/// Android view options, a button of the direction pair for a size
+pub fn direction_smallest_first() -> &'static str {
+    "Smallest first"
+}
+
+/// Android view options, a button of the direction pair for any other kind
+pub fn direction_ascending() -> &'static str {
+    "Ascending"
+}
+
+/// Android view options, a button of the direction pair for any other kind
+pub fn direction_descending() -> &'static str {
+    "Descending"
+}
+
+/// Android view options, the button that sets a new random order, in place of the direction buttons
+pub fn shuffle_again() -> &'static str {
+    "Shuffle Again"
+}
+
+/// Android view options, the heading of the tile size buttons
+pub fn tile_size() -> &'static str {
+    "Tile Size"
+}
+
+/// Android view options, a tile size button
+pub fn tile_size_small() -> &'static str {
+    "Small"
+}
+
+/// Android view options, a tile size button
+pub fn tile_size_medium() -> &'static str {
+    "Medium"
+}
+
+/// Android view options, a tile size button
+pub fn tile_size_large() -> &'static str {
+    "Large"
+}
+
+/// Android view options, a tile size button
+pub fn tile_size_extra_large() -> &'static str {
+    "Extra large"
+}
+
 /// Android folder tile, under a collection's or tag's name: how many items are in it and beneath it
 pub fn folder_items(count: u64) -> String {
     if count == 1 {

@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.beaw.hoard.core.GridException
+import dev.beaw.hoard.core.GridOrder
 import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.core.Place
 import androidx.compose.runtime.mutableIntStateOf
@@ -105,6 +106,13 @@ class GridHolder(val logic: GridLogic, startPosition: Int, scope: kotlinx.corout
     fun reload() {
         logic.reload()
         reloads = logic.reloads
+    }
+
+    /** Orders the place, and scrolls it to its top once the core has read it again. */
+    suspend fun setOrder(order: GridOrder) {
+        if (!logic.setOrder(order)) return
+        reloads = logic.reloads
+        listState.scrollToItem(0)
     }
 
     fun refresh() {

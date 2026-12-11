@@ -1,6 +1,7 @@
 package dev.beaw.hoard.ui.library
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -18,12 +19,18 @@ import dev.beaw.hoard.R
 /**
  * The top bar inside a collection or tag, in the search bar's place (docs/design/android-screens.md,
  * "Collections and Tags"): back, the place's [name] and beneath it its [parent]'s, nothing
- * beneath at the first level. The frame slides it away on scrolling as it does the search bar,
+ * beneath at the first level, and the [actions] at its end (the view options button). The frame slides it away on scrolling as it does the search bar,
  * and pads the status bar above it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlaceBar(name: String?, parent: String?, onBack: () -> Unit, modifier: Modifier = Modifier) {
+fun PlaceBar(
+    name: String?,
+    parent: String?,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
     TopAppBar(
         title = {
             Column {
@@ -43,6 +50,7 @@ fun PlaceBar(name: String?, parent: String?, onBack: () -> Unit, modifier: Modif
         navigationIcon = {
             IconButton(onBack) { Icon(painterResource(R.drawable.arrow_back), stringResource(R.string.back)) }
         },
+        actions = actions,
         windowInsets = WindowInsets(0, 0, 0, 0),
     )
 }

@@ -270,6 +270,80 @@
         <item quantity="one">%1$s, one page</item>
         <item quantity="other">%1$s, %2$d pages</item>
     </plurals>
+    <!-- Android grid, the view options button in the search bar or a place's top bar, and the title of the sheet or card it opens -->
+    <string name="view_options">View options</string>
+    <!-- Android view options, the heading of the list of sorts -->
+    <string name="sort_by">Sort by</string>
+    <!-- Android view options, a sort in the Sort by list -->
+    <string name="sort_title">Title</string>
+    <!-- Android view options, a sort in the Sort by list -->
+    <string name="sort_description">Description</string>
+    <!-- Android view options, a sort in the Sort by list -->
+    <string name="sort_artist">Artist</string>
+    <!-- Android view options, a sort in the Sort by list -->
+    <string name="sort_source">Source</string>
+    <!-- Android view options, a sort in the Sort by list -->
+    <string name="sort_rating">Rating</string>
+    <!-- Android view options, a sort in the Sort by list -->
+    <string name="sort_date">Date created</string>
+    <!-- Android view options, a sort in the Sort by list -->
+    <string name="sort_added">Date added</string>
+    <!-- Android view options, a sort in the Sort by list -->
+    <string name="sort_added_by">Added by</string>
+    <!-- Android view options, a sort in the Sort by list -->
+    <string name="sort_changed">Date changed</string>
+    <!-- Android view options, a sort in the Sort by list -->
+    <string name="sort_changed_by">Changed by</string>
+    <!-- Android view options, a sort in the Sort by list -->
+    <string name="sort_kind">Kind</string>
+    <!-- Android view options, a sort in the Sort by list -->
+    <string name="sort_type">File type</string>
+    <!-- Android view options, a sort in the Sort by list -->
+    <string name="sort_size">Size</string>
+    <!-- Android view options, a sort in the Sort by list -->
+    <string name="sort_width">Width</string>
+    <!-- Android view options, a sort in the Sort by list -->
+    <string name="sort_height">Height</string>
+    <!-- Android view options, a sort in the Sort by list -->
+    <string name="sort_duration">Length</string>
+    <!-- Android view options, a sort in the Sort by list -->
+    <string name="sort_pages">Pages</string>
+    <!-- Android view options, a sort in the Sort by list -->
+    <string name="sort_random">Random</string>
+    <!-- Android view options, a sort in the Sort by list -->
+    <string name="sort_collection">Collection order</string>
+    <!-- Android view options, a button of the direction pair for a date -->
+    <string name="direction_newest_first">Newest first</string>
+    <!-- Android view options, a button of the direction pair for a date -->
+    <string name="direction_oldest_first">Oldest first</string>
+    <!-- Android view options, a button of the direction pair for text -->
+    <string name="direction_a_to_z">A to Z</string>
+    <!-- Android view options, a button of the direction pair for text -->
+    <string name="direction_z_to_a">Z to A</string>
+    <!-- Android view options, a button of the direction pair for a number or rating -->
+    <string name="direction_highest_first">Highest first</string>
+    <!-- Android view options, a button of the direction pair for a number or rating -->
+    <string name="direction_lowest_first">Lowest first</string>
+    <!-- Android view options, a button of the direction pair for a size -->
+    <string name="direction_largest_first">Largest first</string>
+    <!-- Android view options, a button of the direction pair for a size -->
+    <string name="direction_smallest_first">Smallest first</string>
+    <!-- Android view options, a button of the direction pair for any other kind -->
+    <string name="direction_ascending">Ascending</string>
+    <!-- Android view options, a button of the direction pair for any other kind -->
+    <string name="direction_descending">Descending</string>
+    <!-- Android view options, the button that sets a new random order, in place of the direction buttons -->
+    <string name="shuffle_again">Shuffle again</string>
+    <!-- Android view options, the heading of the tile size buttons -->
+    <string name="tile_size">Tile size</string>
+    <!-- Android view options, a tile size button -->
+    <string name="tile_size_small">Small</string>
+    <!-- Android view options, a tile size button -->
+    <string name="tile_size_medium">Medium</string>
+    <!-- Android view options, a tile size button -->
+    <string name="tile_size_large">Large</string>
+    <!-- Android view options, a tile size button -->
+    <string name="tile_size_extra_large">Extra large</string>
     <!-- Android folder tile, under a collection's or tag's name: how many items are in it and beneath it -->
     <plurals name="folder_items">
         <item quantity="one">1 item</item>

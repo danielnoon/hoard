@@ -78,9 +78,6 @@ import dev.beaw.hoard.ui.StatusButton
 import dev.beaw.hoard.ui.StatusPage
 import kotlinx.coroutines.launch
 
-/** The size every tile is drawn at until the view options (`android-view-options`). */
-private val TILE_SIZE = TileSize.Medium
-
 /** The catalog's sentence for a reason a place could not be read. */
 @StringRes
 fun GridReason.text(): Int = when (this) {
@@ -109,6 +106,7 @@ private class TileWindow(val first: Int, val tiles: List<Tile>) {
 fun GridArea(
     holder: GridHolder,
     missing: MissingThumbnails,
+    tileSize: TileSize,
     topPadding: Dp,
     barBottom: () -> Int,
     bottomPadding: Dp,
@@ -176,7 +174,7 @@ fun GridArea(
                 body = stringResource(page.reason.text()),
                 first = if (page.canRetry) StatusButton(stringResource(R.string.try_again)) { holder.reload() } else null,
             )
-            GridPage.Grid -> TileGrid(holder, view!!, missing, topPadding, barBottom, bottomPadding, onOpen)
+            GridPage.Grid -> TileGrid(holder, view!!, missing, tileSize, topPadding, barBottom, bottomPadding, onOpen)
         }
         if (newItemsAction(mayHaveChanged, atTop) == NewItems.ShowPill) {
             val density = LocalDensity.current
@@ -212,6 +210,7 @@ private fun TileGrid(
     holder: GridHolder,
     view: GridView,
     missing: MissingThumbnails,
+    tileSize: TileSize,
     topPadding: Dp,
     barBottom: () -> Int,
     bottomPadding: Dp,
@@ -236,7 +235,7 @@ private fun TileGrid(
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val density = LocalDensity.current
-            val columns = gridColumns(maxWidth.value, TILE_SIZE)
+            val columns = gridColumns(maxWidth.value, tileSize)
             val gapPx = with(density) { TILE_GAP_DP.dp.toPx() }
             val tilePx = ((constraints.maxWidth - gapPx * (columns - 1)) / columns).toInt()
             var window by remember { mutableStateOf(TileWindow(0, emptyList())) }
@@ -258,7 +257,7 @@ private fun TileGrid(
                 }
             }
             LazyVerticalGrid(
-                columns = MostSizeCells(TILE_SIZE),
+                columns = MostSizeCells(tileSize),
                 modifier = Modifier.fillMaxSize(),
                 state = listState,
                 contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
@@ -277,6 +276,7 @@ private fun TileGrid(
                     TileView(window.at(children + index), tilePx, missing, holder.thumbnailFailures, holder.reloads)
                 }
             }
+            ScrollHandle(holder, state, children, itemCount, columns, tilePx, gapPx, topPadding, bottomPadding)
         }
     }
 }

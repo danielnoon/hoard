@@ -115,11 +115,11 @@ Follow `android-grid`'s and `android-places`' patterns. **No test waits a fixed 
 
 ## State
 
-Approved by the owner, 2026-12-11. Parked for `android-grid-fixes` (closed 56493a1), and
-re-validated against it, 2026-12-11: the tile size changes folder tiles too, and the
-handle and its label count folder tiles and the filler as lazy items (replan, for the
-owner's approval; approved by the owner, 2026-12-11). The icons `sort.xml` and `refresh.xml` are already committed.
+Built by the implementer, 2026-12-11: steps 1 to 8 are in; the JVM tests of `ui.grid` pass,
+`assembleDebug` and `assembleProfile` build. Not seen on a screen: the sheet, the card, the
+handle and its label are for the orchestrator's device checks.
 
 ## Next step
 
-The implementer builds steps 1 to 8.
+The orchestrator pushes, checks the device (both forms of the view options, tile sizes,
+the handle and its label while dragged), and closes the slice.

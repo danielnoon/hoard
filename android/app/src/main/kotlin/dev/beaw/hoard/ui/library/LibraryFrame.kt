@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
@@ -35,6 +36,7 @@ import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +76,7 @@ import dev.beaw.hoard.core.Place
 import dev.beaw.hoard.ui.grid.GridHolder
 import dev.beaw.hoard.ui.grid.GridsViewModel
 import dev.beaw.hoard.ui.grid.MissingThumbnails
+import dev.beaw.hoard.ui.grid.TileSizeStore
 import dev.beaw.hoard.ui.grid.text
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -110,6 +113,7 @@ fun LibraryFrame(
     model: LibraryViewModel,
     grids: GridsViewModel,
     missing: MissingThumbnails,
+    tileSizes: TileSizeStore,
     forgetter: Forgetter,
     asker: LocalNetworkAsker,
     onPairAnother: () -> Unit,
@@ -120,6 +124,7 @@ fun LibraryFrame(
 ) {
     val state = model.state
     val wide = windowWidthDp() >= MediumWidth
+    val tileSize by tileSizes.size.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     val libraryId = state.shell.library
     // A library opens at the place and position last shown in it, with its ancestors beneath.
@@ -257,10 +262,16 @@ fun LibraryFrame(
                         missing = missing,
                         bottomPadding = gestureBar,
                         nested = place is Place.Collection || place is Place.Tag,
-                        searchBar = {
+                        wide = wide,
+                        tileSize = tileSize,
+                        onTileSize = tileSizes::set,
+                        // Not at the top levels of Collections and Tags.
+                        hasViewOptions = place != Place.Collections && place != Place.Tags,
+                        searchBar = { viewOptions ->
                             FrameSearchBar(
                                 userName = state.shell.userName,
                                 wide = wide,
+                                viewOptions = viewOptions,
                                 onOpenList = {
                                     listLeaving = false
                                     listOpen = true
@@ -420,6 +431,7 @@ private fun LocalNetworkPage(model: LibraryViewModel, asker: LocalNetworkAsker, 
 private fun FrameSearchBar(
     userName: String,
     wide: Boolean,
+    viewOptions: (@Composable () -> Unit)?,
     onOpenList: () -> Unit,
     onAnchor: (IntRect) -> Unit,
 ) {
@@ -441,13 +453,16 @@ private fun FrameSearchBar(
                     placeholder = { Text(stringResource(R.string.search)) },
                     leadingIcon = { Icon(painterResource(R.drawable.search), null) },
                     trailingIcon = {
-                        Box(
-                            Modifier.size(48.dp).onGloballyPositioned {
-                                val bounds = it.boundsInWindow()
-                                onAnchor(IntRect(bounds.left.roundToInt(), bounds.top.roundToInt(), bounds.right.roundToInt(), bounds.bottom.roundToInt()))
-                            },
-                        ) {
-                            AvatarButton(userName, onOpenList)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            viewOptions?.invoke()
+                            Box(
+                                Modifier.size(48.dp).onGloballyPositioned {
+                                    val bounds = it.boundsInWindow()
+                                    onAnchor(IntRect(bounds.left.roundToInt(), bounds.top.roundToInt(), bounds.right.roundToInt(), bounds.bottom.roundToInt()))
+                                },
+                            ) {
+                                AvatarButton(userName, onOpenList)
+                            }
                         }
                     },
                 )

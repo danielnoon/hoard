@@ -18,6 +18,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -28,6 +31,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
@@ -43,10 +47,14 @@ import dev.beaw.hoard.ui.grid.GridHolder
 import dev.beaw.hoard.ui.grid.GridPage
 import dev.beaw.hoard.ui.grid.GridView
 import dev.beaw.hoard.ui.grid.MissingThumbnails
+import dev.beaw.hoard.ui.grid.TileSize
+import dev.beaw.hoard.ui.grid.ViewOptions
+import dev.beaw.hoard.ui.grid.ViewOptionsButton
 import dev.beaw.hoard.ui.heldForBackGesture
 import dev.beaw.hoard.ui.pageTransition
 import dev.beaw.hoard.ui.rememberBackGestureDecorator
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /**
  * The shown tab's back stack, drawn in the place's area with the frame's own page motion:
@@ -105,7 +113,11 @@ fun PlacePage(
     missing: MissingThumbnails,
     bottomPadding: Dp,
     nested: Boolean,
-    searchBar: @Composable () -> Unit,
+    wide: Boolean,
+    tileSize: TileSize,
+    onTileSize: (TileSize) -> Unit,
+    hasViewOptions: Boolean,
+    searchBar: @Composable (viewOptions: (@Composable () -> Unit)?) -> Unit,
     banner: @Composable () -> Unit,
     connectionPage: @Composable (FramePage, Modifier) -> Unit,
     onBack: () -> Unit,
@@ -118,6 +130,15 @@ fun PlacePage(
     val topDp = with(density) { topPx.toDp() }
     val barBottom = { (topPx - bar.hidden).coerceAtLeast(0f).roundToInt() }
     val gridView = holder?.view
+    // The view options: open or not is kept across a turn; the card is placed by the button's bounds.
+    var optionsOpen by rememberSaveable { mutableStateOf(false) }
+    var optionsAnchor by remember { mutableStateOf(IntRect.Zero) }
+    val scope = rememberCoroutineScope()
+    val optionsButton: (@Composable () -> Unit)? = if (hasViewOptions) {
+        { ViewOptionsButton({ optionsOpen = true }, { optionsAnchor = it }) }
+    } else {
+        null
+    }
     // Each page has its own: one leaving during a move does not follow the one arriving.
     val page = pageFor(gridView)
     val showsGrid = page == FramePage.None || page == FramePage.Banner
@@ -136,6 +157,7 @@ fun PlacePage(
                         GridArea(
                             holder = holder,
                             missing = missing,
+                            tileSize = tileSize,
                             topPadding = topDp,
                             barBottom = barBottom,
                             bottomPadding = bottomPadding,
@@ -160,12 +182,25 @@ fun PlacePage(
                         .background(MaterialTheme.colorScheme.surface)
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
                 ) {
-                    PlaceBar(state?.name, state?.path?.lastOrNull()?.name, onBack)
+                    PlaceBar(state?.name, state?.path?.lastOrNull()?.name, onBack, actions = { optionsButton?.invoke() })
                 }
             } else {
-                Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) { searchBar() }
+                Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) { searchBar(optionsButton) }
             }
             if (page == FramePage.Banner) banner()
+        }
+        val optionsState = gridView?.state
+        if (optionsOpen && hasViewOptions && holder != null && optionsState != null) {
+            ViewOptions(
+                wide = wide,
+                state = optionsState,
+                tileSize = tileSize,
+                anchor = optionsAnchor,
+                // The core reads the place again in the new order, and the grid goes to its top behind the sheet.
+                onOrder = { order -> scope.launch { holder.setOrder(order) } },
+                onTileSize = onTileSize,
+                onClose = { optionsOpen = false },
+            )
         }
     }
 }

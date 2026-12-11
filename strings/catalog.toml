@@ -635,6 +635,160 @@ args = { title = "text", count = "number" }
 one = "{title}, one page"
 other = "{title}, {count} pages"
 
+# View options (Android; docs/design/android-screens.md, View options).
+
+[view_options]
+note = "Android grid, the view options button in the search bar or a place's top bar, and the title of the sheet or card it opens"
+text = "View options"
+label = true
+
+[sort_by]
+note = "Android view options, the heading of the list of sorts"
+text = "Sort by"
+label = true
+
+[sort_title]
+note = "Android view options, a sort in the Sort by list"
+text = "Title"
+
+[sort_description]
+note = "Android view options, a sort in the Sort by list"
+text = "Description"
+
+[sort_artist]
+note = "Android view options, a sort in the Sort by list"
+text = "Artist"
+
+[sort_source]
+note = "Android view options, a sort in the Sort by list"
+text = "Source"
+
+[sort_rating]
+note = "Android view options, a sort in the Sort by list"
+text = "Rating"
+
+[sort_date]
+note = "Android view options, a sort in the Sort by list"
+text = "Date created"
+
+[sort_added]
+note = "Android view options, a sort in the Sort by list"
+text = "Date added"
+
+[sort_added_by]
+note = "Android view options, a sort in the Sort by list"
+text = "Added by"
+
+[sort_changed]
+note = "Android view options, a sort in the Sort by list"
+text = "Date changed"
+
+[sort_changed_by]
+note = "Android view options, a sort in the Sort by list"
+text = "Changed by"
+
+[sort_kind]
+note = "Android view options, a sort in the Sort by list"
+text = "Kind"
+
+[sort_type]
+note = "Android view options, a sort in the Sort by list"
+text = "File type"
+
+[sort_size]
+note = "Android view options, a sort in the Sort by list"
+text = "Size"
+
+[sort_width]
+note = "Android view options, a sort in the Sort by list"
+text = "Width"
+
+[sort_height]
+note = "Android view options, a sort in the Sort by list"
+text = "Height"
+
+[sort_duration]
+note = "Android view options, a sort in the Sort by list"
+text = "Length"
+
+[sort_pages]
+note = "Android view options, a sort in the Sort by list"
+text = "Pages"
+
+[sort_random]
+note = "Android view options, a sort in the Sort by list"
+text = "Random"
+
+[sort_collection]
+note = "Android view options, a sort in the Sort by list"
+text = "Collection order"
+
+[direction_newest_first]
+note = "Android view options, a button of the direction pair for a date"
+text = "Newest first"
+
+[direction_oldest_first]
+note = "Android view options, a button of the direction pair for a date"
+text = "Oldest first"
+
+[direction_a_to_z]
+note = "Android view options, a button of the direction pair for text"
+text = "A to Z"
+
+[direction_z_to_a]
+note = "Android view options, a button of the direction pair for text"
+text = "Z to A"
+
+[direction_highest_first]
+note = "Android view options, a button of the direction pair for a number or rating"
+text = "Highest first"
+
+[direction_lowest_first]
+note = "Android view options, a button of the direction pair for a number or rating"
+text = "Lowest first"
+
+[direction_largest_first]
+note = "Android view options, a button of the direction pair for a size"
+text = "Largest first"
+
+[direction_smallest_first]
+note = "Android view options, a button of the direction pair for a size"
+text = "Smallest first"
+
+[direction_ascending]
+note = "Android view options, a button of the direction pair for any other kind"
+text = "Ascending"
+
+[direction_descending]
+note = "Android view options, a button of the direction pair for any other kind"
+text = "Descending"
+
+[shuffle_again]
+note = "Android view options, the button that sets a new random order, in place of the direction buttons"
+text = "Shuffle again"
+label = true
+
+[tile_size]
+note = "Android view options, the heading of the tile size buttons"
+text = "Tile size"
+label = true
+
+[tile_size_small]
+note = "Android view options, a tile size button"
+text = "Small"
+
+[tile_size_medium]
+note = "Android view options, a tile size button"
+text = "Medium"
+
+[tile_size_large]
+note = "Android view options, a tile size button"
+text = "Large"
+
+[tile_size_extra_large]
+note = "Android view options, a tile size button"
+text = "Extra large"
+
 # Collections and Tags (Android; docs/design/android-screens.md, Collections and Tags and
 # A grid's states). GNOME's places may add keys of their own for its different bodies.
 

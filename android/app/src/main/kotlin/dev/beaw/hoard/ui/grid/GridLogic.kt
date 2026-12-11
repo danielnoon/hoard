@@ -3,7 +3,9 @@
 // states" and "Reloading and new items").
 package dev.beaw.hoard.ui.grid
 
+import dev.beaw.hoard.core.GridException
 import dev.beaw.hoard.core.GridFailure
+import dev.beaw.hoard.core.GridOrder
 import dev.beaw.hoard.core.GridState
 import dev.beaw.hoard.core.GridStatus
 import dev.beaw.hoard.core.GridModel
@@ -247,6 +249,21 @@ class GridLogic(
         if (closed) return
         reloads++
         model.reload()
+    }
+
+    /**
+     * Orders the place, which the core keeps for it and reads again in. False when the place
+     * does not offer the order (or the grid is closed), and nothing changes.
+     */
+    fun setOrder(order: GridOrder): Boolean {
+        if (closed) return false
+        return try {
+            model.setOrder(order)
+            reloads++
+            true
+        } catch (e: GridException) {
+            false
+        }
     }
 
     /** A reload the user asked for, whose failure is reported once in [failures]. */

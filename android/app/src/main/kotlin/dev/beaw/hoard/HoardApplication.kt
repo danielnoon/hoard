@@ -10,6 +10,8 @@ import dev.beaw.hoard.http.OkHttpHttpClient
 import dev.beaw.hoard.secrets.KeystoreCipher
 import dev.beaw.hoard.secrets.KeystoreSecretStore
 import dev.beaw.hoard.ui.grid.MissingThumbnails
+import dev.beaw.hoard.ui.grid.PreferencesTileSizeStore
+import dev.beaw.hoard.ui.grid.TileSizeStore
 import java.io.File
 import okhttp3.OkHttpClient
 
@@ -35,6 +37,11 @@ class HoardApplication : Application(), SingletonImageLoader.Factory {
 
     /** The thumbnails the library answered 404 for, never asked for again in this process. */
     val missingThumbnails = MissingThumbnails()
+
+    /** The tile size every grid is drawn at, kept in the app's preferences. */
+    val tileSizes: TileSizeStore by lazy {
+        PreferencesTileSizeStore(getSharedPreferences(PreferencesTileSizeStore.FILE, MODE_PRIVATE))
+    }
 
     /**
      * The image loader, over the app's one [okHttp] (so the request's own headers are the

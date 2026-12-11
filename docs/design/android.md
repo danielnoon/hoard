@@ -326,6 +326,32 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   pull indicator and the pill ride with the bar; the pill never goes above the status
   bar's bottom, since the status bar takes the touches over it (seen on the emulator,
   2026-12-11).
+- **View options and the scroll handle** (`ui/grid/`). `ViewOptions.kt` (no Android types,
+  `ViewOptionsTest`) holds the rules: `sortName` (a built-in key's name in the catalog, a
+  custom field's own name, a key this build does not know as it is), `sortOptions` (the
+  core's `GridState.sortable` in its order, "Collection order" first when `own_order`, then
+  Random), `directionsFor`/`firstDirection` (the two buttons worded for a field's kind, and
+  the direction a new field starts in), `orderOnChoosing` and `shuffled`, and for the
+  handle `handleGeometry`, `draggedFraction`, `positionAt`, `rowsOf`/`lazyRow`/`contentHeight`
+  (the grid measured as every lazy item, folder tiles and the filler included),
+  `shownWhileActive` (the 1.5 s fade, a flow whose time a test gives) and `labelKind`,
+  `handleLabel` and `labelAt` (the label made from the `sort_value` of the item at the top of
+  the view). The order in force is `GridState.order`; `GridLogic.setOrder` calls the core's
+  `set_order`, which keeps the order for the place and reads it again, and
+  `GridHolder.setOrder` then scrolls the grid to its top. `ViewOptions` (`ViewOptionsSheet.kt`)
+  is one content in a `ModalBottomSheet` under 600 dp or a 360 dp `Popup` card from 600 dp,
+  placed by the button's bounds as the account list is (`BelowEnd`); whether it is open is
+  `rememberSaveable` in `PlacePage`, which draws it for its own grid. The button
+  (`ViewOptionsButton`) is in the search bar of All and the Inbox and in `PlaceBar` inside a
+  collection or tag, not at the top of Collections and Tags. The tile size is the app's, in
+  a `TileSizeStore` (`HoardApplication.tileSizes`, `SharedPreferences` file `view`, key
+  `tile-size`; Medium until set): `LibraryFrame` reads its `StateFlow` and hands the size
+  to every page, whose grid takes its columns and tile width from it, so a change moves
+  every grid at once and `settle` keeps the tile at the top in view. `ScrollHandle`
+  draws the handle over the grid: a track 48 dp wide at the end edge, a pointer handler
+  on the track (not on the handle, which moves under the finger) that takes a drag begun on
+  the handle, and `requestScrollToItem` to the lazy item of the position the fraction maps
+  to (`positionToLazy`).
 - **Settings and About** (`ui/settings/`, `ui/about/`). `SettingsLogic` (no Android
   types, `SettingsTest`) makes one `SettingsGroup` for each paired library, the shown one
   first and the others in the list's order, with the "You are …" role (the shell's for the

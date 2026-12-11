@@ -499,6 +499,17 @@ was plain HTTP on the owner's desktop.
 | The MagicDNS name, on mobile data with Wi-Fi off | No prompt; Continue and Pair both went through, ending on the library, with the permission not granted (the owner drove the phone, wireless debugging being down) |
 | A tailnet subnet router | Not tried: no device of the owner's tailnet advertises a route (`tailscale status --json`, 2026-12-10) |
 
+2026-12-11, `android-scanner`, the same phone: this build's debug APK, installed with
+`adb`, the app's data cleared first, QR codes shown on the desktop's screen and scanned
+by the owner. Android's camera prompt came on Scan a code; refused twice, the page read
+Open settings, which opened Hoard's page in settings, and returning with the camera
+allowed started the scanner. A code that is not Hoard's showed its note for about three
+seconds while scanning went on. The torch button showed and turned the torch on and off,
+its icon following. A Hoard invite at the LAN address vibrated, dimmed under "Checking
+the code…", brought Android's local-network prompt over the scanner, and Allow went on
+to the confirmation. Back returned to the scanner and Close to the first screen. The
+status bar's icons were light over the scanner.
+
 Not observed:
 
 - the app on a 16 KB system;

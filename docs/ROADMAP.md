@@ -416,7 +416,7 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   ([the local network](design/android-screens.md#the-local-network),
   [decision 0013](decisions/0013-local-network-permission-when-needed.md)). Takes
   issue #14.
-- [ ] `android-scanner` (medium; after `android-pair-with-link`):
+- [x] `android-scanner` (medium; after `android-pair-with-link`):
   [scanning](design/android-screens.md#scanning) a pairing code with the camera: the
   viewfinder, the torch, a code that is not Hoard's, and the camera refused.
 - [ ] `android-library-frame` (medium; after `android-local-network`,

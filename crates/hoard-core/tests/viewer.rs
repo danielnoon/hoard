@@ -149,9 +149,7 @@ async fn three(harness: &Harness) -> [ItemId; 3] {
     let video = harness
         .add_item_of(Kind::Video, "clip.mp4", Some("video/mp4"))
         .await;
-    tokio::time::sleep(Duration::from_millis(3)).await;
     let image = harness.add_item().await;
-    tokio::time::sleep(Duration::from_millis(3)).await;
     let audio = harness.add_item_of(Kind::Audio, "song.flac", None).await;
     [audio, image, video]
 }

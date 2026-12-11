@@ -198,7 +198,6 @@ async fn all_of_three_items_gives_them_newest_first_with_their_thumbnails() {
     let mut added = Vec::new();
     for _ in 0..3 {
         added.push(harness.add_item().await);
-        tokio::time::sleep(Duration::from_millis(3)).await;
     }
     let desktop = desktop(&harness).await;
     let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
@@ -452,7 +451,6 @@ async fn an_order_is_kept_for_its_place_and_only_offered_where_it_applies() {
         let id = harness.add_item().await;
         title(&owner, id, name).await;
         ids.push(id);
-        tokio::time::sleep(Duration::from_millis(3)).await;
     }
     let desktop = desktop(&harness).await;
     let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
@@ -876,9 +874,8 @@ fn search(text: &str, everywhere: bool) -> Option<GridSearch> {
     })
 }
 
-/// Adds an item titled `title`, a few milliseconds after the one before.
+/// Adds an item titled `title`; its id is later than every id made before it.
 async fn titled(harness: &Harness, title_text: &str) -> ItemId {
-    tokio::time::sleep(Duration::from_millis(3)).await;
     let id = harness.add_item().await;
     title(&harness.owner(), id, title_text).await;
     id

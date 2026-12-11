@@ -292,7 +292,20 @@ Approved by the owner, 2026-12-10. Implementing.
   quota filled (other sessions' scratch folders, about 13 GB); the scratch work moved to
   `~/.cache/hoard-gnome-library-wl`. Not the slice's code.
 
+- Parked 2026-12-11 for a pivot. In the owner's #18 run (1,000 `fill` pictures into the
+  bundled library of the CI Flatpak) most tiles stayed blank until a restart: the
+  thumbnails job announces the item, the grid re-reads it, but the grid item is the same
+  before and after its thumbnail exists, and the app keeps its 404. The owner decided
+  (decision 0057, branch `pivot/inline-thumbnails`): an item appears in no grid, search
+  or count until its thumbnails are made or cannot be, shown in the upload progress; the
+  grid knows nothing of thumbnail generation. The realtime audit that came with it is
+  in the track's notes folder (`realtime-audit-2026-12-11.md`).
+- The owner's library under `~/.var/app/dev.beaw.Hoard/data/hoard/library` holds the
+  1,000 test pictures; the owner agreed to wipe it after the run.
+
 ## Next step
 
-The owner's #18 run (plan step 12) with the CI bundle of run 48701995634, then step 4
-of `finish-slice` (the docs, with the run's findings in gnome.md) and the close-out.
+Wait for the pivot's documents to merge, then take `main` in and re-validate this plan
+against decision 0057 (`start-slice`, resume). What the grid keeps: the 404 handling for
+an item with no thumbnail stays (the kind's icon). Then finish the #18 run with the owner
+and close the slice.

@@ -154,4 +154,10 @@ and fmt pass locally.
 
 ## Next step
 
-The orchestrator: push, read CI on the head.
+Implementer: `a_waiting_row_settles_once_the_stream_reconnects` failed once in the
+orchestrator's first run of the whole file after cb419a6
+(`cargo test -p hoard-core --test upload_queue`: 22 passed, 1 failed; the panic message
+was not captured), then passed in 11 further runs. Find the race by reading the test
+against the waiter and the tap (the file's tests run in parallel, so timing differs
+from a run of the test alone), fix it, and show it holds by running the whole file at
+least 20 times in a row, capturing any panic message.

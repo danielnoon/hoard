@@ -16,6 +16,10 @@ data object FirstPairing : NavKey
 @Serializable
 data object Library : NavKey
 
+/** The scanner: the camera's picture, for reading a pairing code. */
+@Serializable
+data object Scanner : NavKey
+
 /** Pair with a link: a field for the pasted text. */
 @Serializable
 data object PairWithLink : NavKey

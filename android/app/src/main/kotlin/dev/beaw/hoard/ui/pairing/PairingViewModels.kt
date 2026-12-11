@@ -66,6 +66,11 @@ class PairWithLinkViewModel(private val pairing: Pairing) : Attempt<Pair<String,
     fun look(link: String, ask: suspend () -> Boolean) = run { link to pairing.look(link, ask) }
 }
 
+/** The scanner: looks at a code the camera read. */
+class ScannerViewModel(private val pairing: Pairing) : Attempt<Pair<String, Looked>>() {
+    fun look(link: String, ask: suspend () -> Boolean) = run { link to pairing.look(link, ask) }
+}
+
 /** The confirmation: pairs. */
 class ConfirmPairingViewModel(private val pairing: Pairing) : Attempt<Paired>() {
     /** The library refused the name last tried; cleared by the next edit. */

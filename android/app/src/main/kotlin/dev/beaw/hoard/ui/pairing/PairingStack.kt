@@ -7,6 +7,7 @@ import dev.beaw.hoard.ui.ConfirmPairing
 import dev.beaw.hoard.ui.Library
 import dev.beaw.hoard.ui.PairWithLink
 import dev.beaw.hoard.ui.PairingProblem
+import dev.beaw.hoard.ui.Scanner
 
 private fun NavKey.pairingOrigin(): PairingOrigin? = when (this) {
     is ConfirmPairing -> origin
@@ -79,4 +80,16 @@ fun MutableList<NavKey>.leavePairing(origin: PairingOrigin) {
     } else {
         while (size > 1 && lastOrNull()?.pairingOrigin() == origin) removeAt(lastIndex)
     }
+}
+
+/** Scan a code: opens the scanner unless it is already on top. */
+fun MutableList<NavKey>.openScanner() = pushed(Scanner)
+
+/**
+ * A page's second button for a link from another app: leaves that link's entries, then
+ * opens the scanner, or Pair with a link on a device with no camera.
+ */
+fun MutableList<NavKey>.scanAnother(hasCamera: Boolean) {
+    leavePairing(PairingOrigin.External)
+    pushed(if (hasCamera) Scanner else PairWithLink)
 }

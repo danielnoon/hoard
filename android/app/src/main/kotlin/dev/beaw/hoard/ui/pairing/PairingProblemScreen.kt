@@ -42,6 +42,7 @@ fun PairingProblemScreen(
     retrying: Boolean,
     openSettings: Boolean,
     blockBack: Boolean,
+    hasCamera: Boolean,
     onTryAgain: (() -> Unit)?,
     onElsewhere: () -> Unit,
     onBack: () -> Unit,
@@ -107,7 +108,7 @@ fun PairingProblemScreen(
         }
     }
     @StringRes val elsewhere =
-        if (origin == PairingOrigin.Link) R.string.try_another_link else R.string.scan_another_code
+        if (origin == PairingOrigin.Link || (origin == PairingOrigin.External && !hasCamera)) R.string.try_another_link else R.string.scan_another_code
 
     Scaffold(topBar = { PairingTopBar(null, onBack, backEnabled = !blockBack) }) { padding ->
         PairingColumn(Modifier.padding(padding)) {

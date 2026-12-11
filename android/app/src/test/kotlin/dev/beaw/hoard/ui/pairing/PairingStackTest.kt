@@ -6,6 +6,7 @@ import dev.beaw.hoard.ui.FirstPairing
 import dev.beaw.hoard.ui.Library
 import dev.beaw.hoard.ui.PairWithLink
 import dev.beaw.hoard.ui.PairingProblem
+import dev.beaw.hoard.ui.Scanner
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -67,5 +68,43 @@ class PairingStackTest {
         )
         stack.afterPairing(Paired.Done, "p", c.look, PairingOrigin.Link, "Phone")
         assertEquals(listOf<NavKey>(Library), stack)
+    }
+
+    @Test
+    fun a_look_from_the_scanner_goes_over_it_and_back_returns_to_it() {
+        for (looked in listOf(Looked.Code(code("lib")), Looked.Failed(Problem.NotHoards))) {
+            val stack = mutableListOf<NavKey>(FirstPairing, Scanner)
+            stack.showLook("a", looked, PairingOrigin.Scanner, replace = false)
+            assertEquals(3, stack.size)
+            stack.leavePairing(PairingOrigin.Scanner)
+            assertEquals(listOf(FirstPairing, Scanner), stack)
+        }
+    }
+
+    @Test
+    fun scan_another_code_from_an_external_page_leaves_its_entries_and_opens_the_scanner() {
+        val page = PairingProblem(Problem.Used, "x", PairingOrigin.External)
+        val stack = mutableListOf<NavKey>(FirstPairing, page)
+        stack.scanAnother(hasCamera = true)
+        assertEquals(listOf(FirstPairing, Scanner), stack)
+
+        val noCamera = mutableListOf<NavKey>(FirstPairing, page)
+        noCamera.scanAnother(hasCamera = false)
+        assertEquals(listOf(FirstPairing, PairWithLink), noCamera)
+    }
+
+    @Test
+    fun scan_another_code_over_a_scanner_already_there_does_not_push_a_second() {
+        val stack = mutableListOf<NavKey>(FirstPairing, Scanner, confirm("x", PairingOrigin.External))
+        stack.scanAnother(hasCamera = true)
+        assertEquals(listOf(FirstPairing, Scanner), stack)
+    }
+
+    @Test
+    fun opening_the_scanner_twice_pushes_one() {
+        val stack = mutableListOf<NavKey>(FirstPairing)
+        stack.openScanner()
+        stack.openScanner()
+        assertEquals(listOf(FirstPairing, Scanner), stack)
     }
 }

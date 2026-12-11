@@ -45,7 +45,11 @@ import dev.beaw.hoard.ui.pairing.ConfirmPairingViewModel
 import dev.beaw.hoard.ui.pairing.FirstPairingScreen
 import dev.beaw.hoard.ui.pairing.LinkViewModel
 import dev.beaw.hoard.ui.pairing.afterPairing
+import dev.beaw.hoard.ui.pairing.ScannerScreen
+import dev.beaw.hoard.ui.pairing.ScannerViewModel
 import dev.beaw.hoard.ui.pairing.leavePairing
+import dev.beaw.hoard.ui.pairing.openScanner
+import dev.beaw.hoard.ui.pairing.scanAnother
 import dev.beaw.hoard.ui.pairing.showLook
 import dev.beaw.hoard.ui.pairing.PairWithLinkScreen
 import dev.beaw.hoard.ui.pairing.PairWithLinkViewModel
@@ -94,11 +98,27 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
             ),
             entryProvider = entryProvider {
                 entry<FirstPairing> {
-                    // The scanner comes with its own slice.
                     FirstPairingScreen(
                         hasCamera = hasCamera,
-                        onScan = {},
+                        onScan = { backStack.openScanner() },
                         onPairWithLink = { if (backStack.lastOrNull() !is PairWithLink) backStack.add(PairWithLink) },
+                    )
+                }
+                entry<Scanner> {
+                    val model = viewModel { ScannerViewModel(pairingOver(core, context.applicationContext)) }
+                    model.outcome?.let { (text, looked) ->
+                        LaunchedEffect(looked) {
+                            backStack.showLook(text, looked, PairingOrigin.Scanner, replace = false)
+                            model.consume()
+                        }
+                    }
+                    ScannerScreen(
+                        checking = model.working,
+                        idle = !model.working && model.outcome == null,
+                        onLink = { model.look(it, ask) },
+                        onCancelCheck = model::cancel,
+                        onPasteLink = { if (backStack.lastOrNull() !is PairWithLink) backStack.add(PairWithLink) },
+                        onClose = { backStack.removeLastOrNull() },
                     )
                 }
                 entry<PairWithLink> {
@@ -148,6 +168,11 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
                         }
                     }
                     val leave = { backStack.leavePairing(key.origin) }
+                    val elsewhere = if (key.origin == PairingOrigin.External) {
+                        { backStack.scanAnother(hasCamera) }
+                    } else {
+                        leave
+                    }
                     val again = { model.again(key.link, key.deviceName, key.look, ask) }
                     // After a second refusal Android shows no prompt; then Allow is the
                     // app's page in settings, and returning with the permission carries on.
@@ -178,7 +203,8 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
                         } else {
                             null
                         },
-                        onElsewhere = leave,
+                        hasCamera = hasCamera,
+                        onElsewhere = elsewhere,
                         onBack = leave,
                     )
                 }

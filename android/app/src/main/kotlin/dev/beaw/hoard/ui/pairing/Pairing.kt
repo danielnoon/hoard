@@ -20,8 +20,8 @@ enum class PairingOrigin {
     /** Pair with a link. */
     Link,
 
-    /** The first screen, through the scanner once there is one. */
-    FirstScreen,
+    /** The scanner. */
+    Scanner,
 
     /** A link opened from another app. */
     External,

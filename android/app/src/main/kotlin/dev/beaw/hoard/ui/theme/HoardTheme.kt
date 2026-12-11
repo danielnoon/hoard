@@ -9,12 +9,13 @@ import androidx.compose.ui.platform.LocalContext
 
 /**
  * The system's dynamic colours, light or dark as the system is; there is no theme
- * setting (docs/design/android-screens.md, "Colours").
+ * setting (docs/design/android-screens.md, "Colours"). [dark] forces the dark scheme, for
+ * the scanner.
  */
 @Composable
-fun HoardTheme(content: @Composable () -> Unit) {
+fun HoardTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     val context = LocalContext.current
-    val colors = if (isSystemInDarkTheme()) {
+    val colors = if (dark) {
         dynamicDarkColorScheme(context)
     } else {
         dynamicLightColorScheme(context)

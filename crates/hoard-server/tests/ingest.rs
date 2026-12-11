@@ -6,8 +6,9 @@ mod support;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use hoard_api::Role;
+use hoard_api::{Role, ServerEvent};
 use hoard_server::blobs::BlobId;
+use hoard_server::events::Next;
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
 use hyper::{Method, Request};
@@ -17,7 +18,6 @@ use support::{ItemSpec, Paired, Reply, TestServer};
 use tokio::net::{TcpStream, UnixStream};
 
 const OFFSET_TYPE: &str = "application/offset+octet-stream";
-const SETTLE: Duration = Duration::from_millis(300);
 
 /// Where a request goes and as whom.
 #[derive(Clone)]
@@ -492,7 +492,6 @@ async fn bytes_held_only_by_an_item_the_caller_does_not_see_are_reported_hidden(
     while server.sql_integer("SELECT count(*) FROM jobs").await > 0 {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    tokio::time::sleep(SETTLE).await;
 
     let upload = editor.upload(b"secret", &[]).await;
     let mut published = server.hub().subscribe(None);
@@ -507,9 +506,27 @@ async fn bytes_held_only_by_an_item_the_caller_does_not_see_are_reported_hidden(
     assert_eq!(server.sql_integer(changed).await, before);
     assert_eq!(editor.head(&upload).await.status, 404);
     assert!(!server.upload_file(&upload).exists());
-    // A hidden outcome changed nothing, so nothing is told.
-    let next = tokio::time::timeout(SETTLE, published.next()).await;
-    assert!(next.is_err(), "something was published: {next:?}");
+    // A hidden outcome changed nothing, so nothing is told. The probe's own notices were
+    // published before its job's row went; its job events may still be on their way, and
+    // are not the commit's. The sentinel is published after the commit replied, so
+    // anything the commit told would come before it.
+    let sentinel = server.publish_sentinel();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let Next::Event(published) = published.next().await.expect("the hub is open") else {
+                continue;
+            };
+            match published.event {
+                ServerEvent::Job { .. } => {}
+                ServerEvent::ItemsChanged { items, .. } if items[0].to_string() == sentinel => {
+                    break;
+                }
+                other => panic!("something was published: {other:?}"),
+            }
+        }
+    })
+    .await
+    .expect("the sentinel came within five seconds");
 }
 
 #[tokio::test]
@@ -666,17 +683,6 @@ async fn change(stream: &mut support::EventStream) -> Value {
     }
 }
 
-/// Panics if an event that is not about a job arrives within `SETTLE`.
-async fn no_change(stream: &mut support::EventStream) {
-    let _ = tokio::time::timeout(SETTLE, async {
-        loop {
-            let event = stream.data().await;
-            assert_eq!(event["type"], "job", "the stream was not quiet");
-        }
-    })
-    .await;
-}
-
 #[tokio::test]
 async fn each_change_is_told_to_the_event_streams() {
     let server = TestServer::start().await;
@@ -692,7 +698,7 @@ async fn each_change_is_told_to_the_event_streams() {
     let upload = owner.upload(b"watched", &[]).await;
     let reply = owner.commit(json!({"uploads": [upload]})).await;
     assert_eq!(outcome(&reply), "existing");
-    no_change(&mut stream).await;
+    stream.quiet_apart_from_jobs(&server).await;
 
     // With a tag: told, with the places before and after.
     let upload = owner.upload(b"watched", &[]).await;
@@ -833,7 +839,7 @@ async fn a_refused_commit_does_not_stop_an_upload_being_written() {
 
 #[tokio::test]
 async fn a_commit_whose_request_is_dropped_leaves_no_row_without_its_file() {
-    let server = TestServer::start().await;
+    let mut server = TestServer::start().await;
     let owner = Client::owner(&server);
     let mut uploads = Vec::new();
     for round in 0..20u32 {
@@ -856,16 +862,34 @@ async fn a_commit_whose_request_is_dropped_leaves_no_row_without_its_file() {
         drop(stream);
         uploads.push(upload);
     }
-    tokio::time::sleep(Duration::from_secs(1)).await;
+    // The server's drain ends the requests still running, whole or not at all: the
+    // writer finishes the commit it holds, and the connections of clients that went away
+    // end. The library is then read from its file. (A sentinel through the serial writer
+    // would not show that the later requests had reached it.)
+    server.stop_in_place().await;
+    let database = rusqlite::Connection::open_with_flags(
+        server.library().join(hoard_server::db::FILE),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
     // Each upload was committed whole or not touched: its row and its file agree.
     let mut committed = 0;
     for upload in &uploads {
-        let row = owner.head(upload).await.status == 200;
-        let file = server.upload_file(upload).exists();
+        let row: i64 = database
+            .query_row(
+                "SELECT count(*) FROM uploads WHERE id = ?1",
+                [upload],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let (row, file) = (row == 1, server.upload_file(upload).exists());
         assert_eq!(row, file, "{upload}: row {row}, file {file}");
         committed += i64::from(!row);
     }
-    assert_eq!(count(&server, "items").await, committed);
+    let items: i64 = database
+        .query_row("SELECT count(*) FROM items", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(items, committed);
 }
 
 #[tokio::test]

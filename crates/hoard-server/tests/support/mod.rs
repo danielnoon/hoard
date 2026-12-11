@@ -545,6 +545,13 @@ impl TestServer {
 
     /// Stops the server as a shutdown signal would, and waits for it to finish.
     pub async fn stop(mut self) {
+        self.stop_in_place().await;
+    }
+
+    /// The same, leaving the library where it is, so that a test can read what the
+    /// server's drain left: through [`TestServer::library`] and
+    /// [`TestServer::upload_file`], not through the server.
+    pub async fn stop_in_place(&mut self) {
         self.stop.take().unwrap().send(()).unwrap();
         self.task.take().unwrap().await.unwrap().unwrap();
     }
@@ -886,6 +893,16 @@ impl EventStream {
     /// before it replies, so anything the test has ruled out would come before the
     /// sentinel. Sentinels of other calls, left unread in this stream, are skipped, as [`EventStream::next`] skips them.
     pub async fn quiet(&mut self, server: &TestServer) {
+        self.quiet_but(server, false).await;
+    }
+
+    /// The same, but events about jobs may come before the sentinel: for a stream whose
+    /// server has background jobs running, which the test is not about.
+    pub async fn quiet_apart_from_jobs(&mut self, server: &TestServer) {
+        self.quiet_but(server, true).await;
+    }
+
+    async fn quiet_but(&mut self, server: &TestServer, jobs_may_come: bool) {
         let sentinel = server.publish_sentinel();
         loop {
             let event = self
@@ -895,6 +912,7 @@ impl EventStream {
             match sentinel_of(&event.data) {
                 Some(id) if id == sentinel => return,
                 Some(_) => {}
+                None if jobs_may_come && event.data["type"] == "job" => {}
                 None => panic!("the stream was not quiet: {event:?}"),
             }
         }

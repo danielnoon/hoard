@@ -11,7 +11,6 @@ use hyper::Method;
 use serde_json::{Value, json};
 use support::{EventStream, ItemSpec, Paired, TestServer};
 
-
 fn item_path(id: ItemId) -> String {
     format!("/api/items/{id}")
 }

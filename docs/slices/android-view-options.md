@@ -45,19 +45,21 @@ long grid.
   `GridState.order`. JVM test over the core with canned HTTP: the request carries the
   sort.
 - [ ] **Tile size** is a `ButtonGroup` of four `ToggleButton`s: Small, Medium, Large,
-  Extra large. Choosing one changes every grid at once, keeping the tile at the top of
-  the view in view, and is kept in the app's `SharedPreferences` for every place and
+  Extra large. Choosing one changes every grid at once, folder tiles included
+  (decision 0059), keeping the tile at the top of the view in view through
+  `GridHolder.settle`/`columnChangeTarget`, and is kept in the app's `SharedPreferences` for every place and
   library across restarts; a new install starts at Medium. Screenshots at Small and
   Extra large.
 - [ ] **The scroll handle**: 4 dp wide at the end edge, as long as the part of the grid
   in view, at least 48 dp, shown while the grid scrolls and fading 1.5 s after it stops,
   not shown when the grid fits; dragging it (48 dp touch target) moves through the whole
-  grid at once. `handleGeometry` and the fraction-to-position mapping are pure, in a JVM
-  test; the fade is driven by a clock or virtual time in tests, never a real wait.
+  grid at once. The grid it measures is every lazy item, folder tiles and the filler
+  included; a dragged fraction maps to a core position through `positionToLazy`.
+  `handleGeometry` and the fraction-to-position mapping are pure, in a JVM test; the fade is driven by a clock or virtual time in tests, never a real wait.
 - [ ] While dragged, a label beside the handle says where it is: "March 2026" for an
   order by a date, the first letter (uppercased, one grapheme) for an order by title,
-  nothing for the other orders; made from the `sort_value` of the item at the top of the
-  view, keeping its last text until that position loads. `handleLabel` in a JVM test
+  nothing for the other orders, and nothing while folder tiles are at the top of the
+  view; made from the `sort_value` of the item at the top of the view, keeping its last text until that position loads. `handleLabel` in a JVM test
   (a date in the device's zone, a title starting with an accent or an emoji, no value).
   Screenshot while dragging.
 - [ ] No test waits a fixed time (decision 0056).
@@ -85,7 +87,8 @@ Follow `android-grid`'s and `android-places`' patterns. **No test waits a fixed 
    `positionAt(fraction, count)`, `handleLabel(order kind, value, zone, locale)`.
 2. **Tile size** (`ui/grid/TileSizeStore.kt`): an interface with a
    `SharedPreferences` implementation (file `view`, key `tile-size`) and an in-memory
-   one for tests; a `StateFlow<TileSize>` the grids read in place of `TILE_SIZE`.
+   one for tests; a `StateFlow<TileSize>` the grids read in place of `TILE_SIZE`, which
+   drives the item and folder columns, `fillerAfter` and the mapping alike.
 3. **The sheet or card** (`ui/grid/ViewOptionsSheet.kt`): the content once, in a
    `ModalBottomSheet` (opened fully) under 600 dp or a `Popup` card from 600 dp, as
    `AccountList` does (`cardPlace`); whether it is open is `rememberSaveable`.
@@ -112,18 +115,11 @@ Follow `android-grid`'s and `android-places`' patterns. **No test waits a fixed 
 
 ## State
 
-Approved by the owner, 2026-12-11.
-
-Parked, 2026-12-11, before any code: the owner stopped the implementer to report three
-problems found on the phone in `android-grid` and `android-places` (a failed grid kept
-after re-pairing, folder tiles a different size from item tiles, slow scrolling). They
-are a pivot (folder tiles become the item tiles' square, as on GNOME) and a detour slice,
-`android-grid-fixes`, which comes before this one. The two icons `sort.xml` and
-`refresh.xml` are the only work done.
+Approved by the owner, 2026-12-11. Parked for `android-grid-fixes` (closed 56493a1), and
+re-validated against it, 2026-12-11: the tile size changes folder tiles too, and the
+handle and its label count folder tiles and the filler as lazy items (replan, for the
+owner's approval). The icons `sort.xml` and `refresh.xml` are already committed.
 
 ## Next step
 
-When `android-grid-fixes` is closed, re-validate this plan against it (`start-slice`
-step 1): folder tiles now follow the tile size, so "Tile size" changes them too, and the
-grid's scroll path may have changed under the scroll handle. Then dispatch the
-implementer.
+The owner approves the replan; then dispatch the implementer for steps 1 to 8.

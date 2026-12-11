@@ -845,8 +845,8 @@ A screen with a top bar (back, "About Hoard"):
 | Website | `link`. Opens the project's page in the browser |
 | Report a problem | `bug_report`. Opens the issue tracker in the browser |
 | Copy details | `content_copy`. Copies the app's version, the library's version, the phone's model and its Android version, and says "Copied" in a `Snackbar` on Android 12, where the system does not say so itself |
-| Licence | `description`, "MIT or Apache-2.0". Opens the licence text |
-| Open-source licences | `description`. A screen listing what the app is built with, each with its licence |
+| Licence | `description`, "MIT or Apache-2.0". Opens a screen with both licences' texts, `LICENSE-MIT` and `LICENSE-APACHE` copied from the repository into the app when it is built, so they work offline (owner, 2026-12-10) |
+| Open-source licences | `description`. A screen listing what the app is built with, each with its licence: AboutLibraries' Material 3 list, made at build time from the Gradle dependencies and from the Rust crates the core ships, which `cargo xtask` writes from `cargo metadata` (owner, 2026-12-10) |
 
 ## Opening the app
 
@@ -966,8 +966,6 @@ sees. A slice that finds the design cannot be built as written stops and says so
 - **The scroll handle** follows the sample in Now in Android. Its feel on a grid of
   100,000 items, and how far its label lags behind a fast drag, are to be measured on
   the owner's phone.
-- **Open-source licences:** how the list is made at build time is a dependency
-  question for the slice that builds About.
 - **Keyboard and mouse:** that Escape reaches the app as back, and that a `Popup` card
   takes and returns focus properly, are to be checked on a device with a keyboard.
 

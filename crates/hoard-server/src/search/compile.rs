@@ -85,7 +85,7 @@ impl Compiler<'_> {
                 self.subtree(true, subtree)
             ),
             Leaf::Words(query) => format!(
-                "items.rowid IN (SELECT rowid FROM item_text WHERE item_text MATCH {})",
+                "items.text_key IN (SELECT rowid FROM item_text WHERE item_text MATCH {})",
                 self.bind(Value::Text(query.clone()))
             ),
             Leaf::Is(Is::Inbox) => "items.inbox = 1".into(),

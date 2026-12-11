@@ -42,6 +42,7 @@ pub const MIGRATIONS: &[Migration] = &[
     migration!("0011-search"),
     migration!("0012-items-processing"),
     migration!("0013-names-normalized"),
+    migration!("0014-item-text-key"),
 ];
 
 /// Applies every migration in `migrations` after the database's version, each in its own
@@ -445,6 +446,103 @@ mod tests {
             .query_row("SELECT processing FROM items", [], |row| row.get(0))
             .unwrap();
         assert_eq!(processing, 0);
+    }
+
+    /// The items whose `text:` search finds `word`, as their titles, sorted.
+    fn found_by_text(connection: &Connection, word: &str) -> Vec<String> {
+        let mut statement = connection
+            .prepare(
+                "SELECT title FROM items WHERE items.text_key IN \
+                 (SELECT rowid FROM item_text WHERE item_text MATCH ?1) ORDER BY title",
+            )
+            .unwrap();
+        statement
+            .query_map([word], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    /// Migration 0014 keys the full-text table of the items already in a library, and a
+    /// new item takes the greatest key plus one, which is not cleared.
+    #[test]
+    fn items_made_before_the_text_key_are_found_and_new_ones_get_keys() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        let before = MIGRATIONS
+            .iter()
+            .position(|migration| migration.name == "0014-item-text-key")
+            .unwrap();
+        migrate(&mut connection, &MIGRATIONS[..before]).unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO items (id, title, added_at, changed_at)
+                 VALUES (zeroblob(16), 'old cat', 1, 1);",
+            )
+            .unwrap();
+        migrate(&mut connection, MIGRATIONS).unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO items (id, title, added_at, changed_at)
+                 VALUES (x'01000000000000000000000000000000', 'new cat', 1, 1);",
+            )
+            .unwrap();
+        assert_eq!(found_by_text(&connection, "cat"), ["new cat", "old cat"]);
+        let keys: Vec<i64> = connection
+            .prepare("SELECT text_key FROM items ORDER BY text_key")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(keys, [1, 2]);
+        assert!(
+            connection
+                .execute("UPDATE items SET text_key = NULL", [])
+                .is_err()
+        );
+    }
+
+    /// `text:` still finds the right items after items are deleted and the file is
+    /// vacuumed, which may renumber the rowids of `items` (issue #86).
+    #[test]
+    fn text_still_matches_the_right_items_after_a_vacuum() {
+        let directory = std::env::temp_dir().join(format!("hoard-vacuum-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let mut connection = Connection::open(directory.join("library.db")).unwrap();
+        migrate(&mut connection, MIGRATIONS).unwrap();
+        for number in 0..40_u32 {
+            let word = if number % 2 == 0 { "even" } else { "odd" };
+            connection
+                .execute(
+                    "INSERT INTO items (id, title, added_at, changed_at) VALUES (?1, ?2, 1, 1)",
+                    rusqlite::params![
+                        [&[0_u8; 12][..], &number.to_be_bytes()[..]].concat(),
+                        format!("{word} {number:02}")
+                    ],
+                )
+                .unwrap();
+        }
+        // Gaps in the rowids, for a vacuum to close.
+        connection
+            .execute(
+                "DELETE FROM items WHERE title LIKE '% 0%' OR title LIKE '% 1_'",
+                [],
+            )
+            .unwrap();
+        let before = (
+            found_by_text(&connection, "even"),
+            found_by_text(&connection, "odd"),
+        );
+        assert!(!before.0.is_empty() && !before.1.is_empty());
+        connection.execute_batch("VACUUM").unwrap();
+        let after = (
+            found_by_text(&connection, "even"),
+            found_by_text(&connection, "odd"),
+        );
+        std::fs::remove_dir_all(&directory).unwrap();
+        assert_eq!(before, after);
+        assert!(after.0.iter().all(|title| title.starts_with("even")));
+        assert!(after.1.iter().all(|title| title.starts_with("odd")));
     }
 
     /// Migration 0013 rewrites names and keys to the form the validators store, leaves a

@@ -155,7 +155,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   theme's background, follows the system too. The launcher icon is a placeholder
   (`inventory_2` on a plain colour) until issue #46.
 - **Destinations** (`ui/Destinations.kt`): each screen's key is a `@Serializable`
-  `NavKey`: the data objects `FirstPairing`, `Scanner`, `PairWithLink` and `Library`, and
+  `NavKey`: the data objects `FirstPairing`, `PairAnother`, `Scanner`, `PairWithLink` and `Library`, and
   `ConfirmPairing(link, look, origin)` and `PairingProblem(problem, link, origin,
   deviceName)`. `look` is a `@Serializable` copy of the core's `CodeLook`
   (`LookedCode`), so the confirmation needs no second look; `problem` is one row of
@@ -168,7 +168,39 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   starting at `FirstPairing` when the core's state lists no library and at `Library`
   otherwise, in a `NavDisplay` with the saveable-state and ViewModel-store entry
   decorators. Back pops; with one screen left, Navigation 3 lets back through and it
-  leaves the app. `Library` is a stand-in for now: the active library's name, centred.
+  leaves the app. `PairAnother` is the first pairing screen over the library, drawn with
+  a top bar and a close button; Close and back pop it (`closePairAnother`, only when it
+  is on top), and what pairing pushes goes over it and leaves back to it, as over
+  `FirstPairing`. `Library` is the frame ([below](#the-librarys-frame)).
+- **The library's frame** (`ui/library/`). `Library` draws `LibraryFrame`: a
+  `NavigationSuiteScaffold` (`material3-adaptive-navigation-suite`) whose `layoutType` the
+  app sets, `NavigationBar` under 600 dp and `NavigationRail` from 600 dp, holding the four
+  `PlaceTab`s (`All`, `Inbox`, `Collections`, `Tags`) with labels always shown and the
+  filled icon on the chosen one; the Inbox's `Badge` is `inboxBadge(count)`. The chosen
+  place is `rememberSaveable` keyed by the library, so a switch shows All. Inside, a
+  Material `SearchBar` drawn inert (its field disabled, in a live field's colours, so a tap
+  does nothing) with the avatar (`AvatarButton`: `avatarLetter` of the user's name) as its
+  trailing icon, then the place, empty until the grid. The avatar opens `AccountList`, a
+  `ModalBottomSheet` under 600 dp and a `Popup` card under the avatar from 600 dp; whether
+  it is open is `rememberSaveable`, so a turn or resize shows it as the other form.
+  `ForgetDialog` is the "Forget <library>?" dialog, for the frame and Settings.
+  The logic has no Android types (`Frame.kt`, `FrameTest`). `framePage(connection,
+  connectedSinceShown, localWithoutPermission, address)` is the rule for what the
+  connection shows: `NoLibrary`, `Connecting` and `Connected` leave the place alone; a
+  `Retrying` is the banner (`FramePage.Banner`) once the library has answered since it was
+  shown, else the local-network page when the address is local and the permission is not
+  held, else Can't reach; `Ended(DeviceRevoked)` is No longer paired and any other
+  `Ended` Couldn't open. "Answered since shown" stands for "a grid on screen" until
+  `android-grid`, which replaces it with whether the grid has anything shown; it is
+  kept per library and starts over when the shown one changes. `LibraryFrameLogic` (over
+  the core, and the same `LocalNetworkGate` as pairing) combines `ShellModel.states()` and
+  `HoardCore.libraries()` into `FrameState`, asks the gate only while it decides the page,
+  logs a refusal that ended the connection once under the tag `Library`, and does
+  `switch`, `retryNow` (`ShellModel.retry_now()`, which the Try again buttons call) and
+  `forget`; forgetting the shown library shows the one after it in the list as it was
+  (`shownAfterForget`), and forgetting the last leaves the stack as `FirstPairing`
+  alone. `LibraryViewModel` wraps it per entry. `StatusPage` (`ui/StatusPage.kt`) is the
+  page of a grid's states.
 - **The pairing flow.** The first screen's Scan a code pushes `Scanner` (unless it is on top) and its link button pushes `PairWithLink`. A look at a code the scanner read is shown like one from Pair with a link, over the `Scanner` entry, with origin `Scanner`, so back from its page returns to the scanner. A page's "Scan another code" for a link from another app is `scanAnother(hasCamera)`: it leaves that link's entries as back does and pushes `Scanner`, or `PairWithLink` on a device with no camera. Pair with a link's
   Continue looks at the code (`core.look`), in its ViewModel, and pushes `ConfirmPairing`
   or `PairingProblem`; a code of kind `Other` is the "Update Hoard to pair" page. The

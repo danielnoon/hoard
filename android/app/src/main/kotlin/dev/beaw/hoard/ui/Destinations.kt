@@ -12,7 +12,14 @@ import kotlinx.serialization.Serializable
 @Serializable
 data object FirstPairing : NavKey
 
-/** The active library. */
+/**
+ * The first pairing screen opened over the library from the account list, with a close
+ * button.
+ */
+@Serializable
+data object PairAnother : NavKey
+
+/** The active library: its frame. */
 @Serializable
 data object Library : NavKey
 

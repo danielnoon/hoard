@@ -18,7 +18,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -39,7 +38,9 @@ import dev.beaw.hoard.HoardApplication
 import dev.beaw.hoard.R
 import dev.beaw.hoard.net.holdsLocalNetwork
 import dev.beaw.hoard.core.HoardCore
-import dev.beaw.hoard.flows.libraries
+import dev.beaw.hoard.ui.library.LibraryFrame
+import dev.beaw.hoard.ui.library.LibraryViewModel
+import dev.beaw.hoard.ui.library.frameOver
 import dev.beaw.hoard.ui.pairing.ConfirmPairingScreen
 import dev.beaw.hoard.ui.pairing.ConfirmPairingViewModel
 import dev.beaw.hoard.ui.pairing.FirstPairingScreen
@@ -47,7 +48,9 @@ import dev.beaw.hoard.ui.pairing.LinkViewModel
 import dev.beaw.hoard.ui.pairing.afterPairing
 import dev.beaw.hoard.ui.pairing.ScannerScreen
 import dev.beaw.hoard.ui.pairing.ScannerViewModel
+import dev.beaw.hoard.ui.pairing.closePairAnother
 import dev.beaw.hoard.ui.pairing.leavePairing
+import dev.beaw.hoard.ui.pairing.openPairAnother
 import dev.beaw.hoard.ui.pairing.openScanner
 import dev.beaw.hoard.ui.pairing.scanAnother
 import dev.beaw.hoard.ui.pairing.showLook
@@ -89,6 +92,7 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
             onBack = {
                 when (val last = backStack.lastOrNull()) {
                     is PairingProblem -> backStack.leavePairing(last.origin)
+                    is PairAnother -> backStack.closePairAnother()
                     else -> backStack.removeLastOrNull()
                 }
             },
@@ -208,7 +212,29 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
                         onBack = leave,
                     )
                 }
-                entry<Library> { LibraryStandIn(core) }
+                entry<PairAnother> {
+                    FirstPairingScreen(
+                        hasCamera = hasCamera,
+                        onScan = { backStack.openScanner() },
+                        onPairWithLink = { if (backStack.lastOrNull() !is PairWithLink) backStack.add(PairWithLink) },
+                        onClose = { backStack.closePairAnother() },
+                    )
+                }
+                entry<Library> {
+                    val model = viewModel { LibraryViewModel(frameOver(core, context.applicationContext)) }
+                    LibraryFrame(
+                        model = model,
+                        asker = asker,
+                        onPairAnother = { backStack.openPairAnother() },
+                        onPairAgain = {
+                            if (hasCamera) backStack.openScanner() else if (backStack.lastOrNull() !is PairWithLink) backStack.add(PairWithLink)
+                        },
+                        onNoLibrary = {
+                            backStack.clear()
+                            backStack.add(FirstPairing)
+                        },
+                    )
+                }
             },
         )
         if (link.working) {
@@ -234,18 +260,6 @@ private fun CheckingTheCode() {
                 color = Color.White,
                 style = MaterialTheme.typography.bodyLarge,
             )
-        }
-    }
-}
-
-/** A stand-in for the library's frame: the active library's name, centred. */
-@Composable
-private fun LibraryStandIn(core: HoardCore) {
-    val state by remember(core) { core.libraries() }.collectAsState(core.state())
-    val name = state.libraries.firstOrNull { it.id == state.active }?.name.orEmpty()
-    Surface(Modifier.fillMaxSize()) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(name, style = MaterialTheme.typography.headlineMedium)
         }
     }
 }

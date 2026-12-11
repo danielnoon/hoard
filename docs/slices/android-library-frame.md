@@ -267,8 +267,12 @@ scoped to the Navigation 3 entry wrapping a plain class, composables that only d
 
 ## State
 
-Approved by the owner, 2026-12-10.
+Approved by the owner, 2026-12-10. Built by the implementer, steps 1 to 10: core
+`retry_now` and its tests, the dependency, icons, strings, `ui/library/` (Frame,
+LibraryViewModel, LibraryFrame, Avatar, AccountList, Banner, ForgetDialog), `StatusPage`,
+`PairAnother` and its stack functions, #157, android.md and core.md. Host tests and a
+debug build (x86_64) pass. The emulator checks are the orchestrator's.
 
 ## Next step
 
-The implementer starts at step 1 of the plan.
+The orchestrator checks the work (finish-slice) and runs the emulator checks.

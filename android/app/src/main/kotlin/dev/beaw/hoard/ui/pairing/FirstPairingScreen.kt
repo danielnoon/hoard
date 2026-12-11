@@ -14,12 +14,20 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -33,24 +41,48 @@ import dev.beaw.hoard.ui.PairingColumn
  * (docs/design/android-screens.md, "The first screen"). With no camera it offers only a
  * link. In a window too short for it, it scrolls.
  *
- * [onClose] is for the screen opened from the account list, whose top bar with a close
- * button comes with the library's frame; without it there is no top bar.
+ * [onClose] is for the screen opened from the account list, which has a top bar with a
+ * close button; without it there is no top bar. In a window too short for the content
+ * it opens scrolled to the end, its buttons in view.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FirstPairingScreen(
     hasCamera: Boolean,
     onScan: () -> Unit,
     onPairWithLink: () -> Unit,
-    @Suppress("UNUSED_PARAMETER") onClose: (() -> Unit)? = null,
+    onClose: (() -> Unit)? = null,
 ) {
-    Scaffold { padding ->
+    val scroll = rememberScrollState()
+    var scrolledToEnd by rememberSaveable { mutableStateOf(false) }
+    // The range is unknown (Int.MAX_VALUE) until the content is measured.
+    LaunchedEffect(scroll.maxValue) {
+        if (!scrolledToEnd && scroll.maxValue in 1 until Int.MAX_VALUE) {
+            scrolledToEnd = true
+            scroll.scrollTo(scroll.maxValue)
+        }
+    }
+    Scaffold(
+        topBar = {
+            if (onClose != null) {
+                TopAppBar(
+                    title = {},
+                    navigationIcon = {
+                        IconButton(onClick = onClose) {
+                            Icon(painterResource(R.drawable.close), stringResource(R.string.close))
+                        }
+                    },
+                )
+            }
+        },
+    ) { padding ->
         PairingColumn(Modifier.padding(padding)) {
             // At least the window's height, so the content sits at the bottom when it
             // fits, and scrolls in a window too short for it.
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 Column(
                     Modifier
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(scroll)
                         .heightIn(min = maxHeight)
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 24.dp),

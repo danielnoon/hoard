@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:cargo-platform",
+  "artifactVersion": "0.3.3",
+  "name": "cargo-platform",
+  "website": "https://github.com/rust-lang/cargo",
+  "licenses": [
+    "rust:b5ad5c686a4ed361"
+  ]
+}

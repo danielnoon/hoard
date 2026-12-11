@@ -2,6 +2,7 @@
 //! each open from a queue, and, for the release, a real socket.
 
 use std::collections::VecDeque;
+use std::pin::pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -701,4 +702,76 @@ async fn a_subscription_ends_when_its_stream_is_dropped() {
         .await
         .expect("next() does not wait for ever");
     assert_eq!(ended, None);
+}
+
+fn refused() -> Open {
+    Open::Fail(HttpError::Connect {
+        detail: "refused".into(),
+    })
+}
+
+#[tokio::test]
+async fn retry_now_starts_the_next_attempt_at_once_while_a_long_backoff_is_waited_out() {
+    let platform = Platform::new(vec![refused(), stream(vec![Read::Silent])]);
+    let core = Core::new().unwrap();
+    let long = EventSettings {
+        first_wait: Duration::from_secs(60),
+        longest_wait: Duration::from_secs(60),
+    };
+    let events = EventStream::start_with(&core, client(&platform), long);
+    let mut updates = events.subscribe();
+    platform.open_gate();
+    while !matches!(
+        next(&mut updates).await,
+        Update::Connection(Connection::Retrying { .. })
+    ) {}
+    assert_eq!(platform.requests().len(), 1);
+    events.retry_now();
+    while next(&mut updates).await != Update::Connection(Connection::Connected) {}
+    assert_eq!(platform.requests().len(), 2);
+}
+
+#[tokio::test]
+async fn a_press_made_the_moment_retrying_is_published_is_not_lost() {
+    let platform = Platform::new(vec![refused(), stream(vec![Read::Silent])]);
+    let core = Core::new().unwrap();
+    let long = EventSettings {
+        first_wait: Duration::from_secs(3600),
+        longest_wait: Duration::from_secs(3600),
+    };
+    let events = EventStream::start_pressing(&core, client(&platform), long, |retry| {
+        retry.notify_waiters()
+    });
+    let mut updates = events.subscribe();
+    platform.open_gate();
+    while next(&mut updates).await != Update::Connection(Connection::Connected) {}
+    assert_eq!(platform.requests().len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_press_made_before_the_wait_does_not_end_it() {
+    let retry = Notify::new();
+    // Nobody waits: a press leaves nothing behind.
+    retry.notify_waiters();
+    let mut notified = pin!(retry.notified());
+    notified.as_mut().enable();
+    let began = tokio::time::Instant::now();
+    wait_or_retry(notified, Duration::from_secs(60)).await;
+    assert_eq!(began.elapsed(), Duration::from_secs(60));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_press_during_the_wait_ends_it_at_once() {
+    let retry = Arc::new(Notify::new());
+    let presser = retry.clone();
+    let press = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        presser.notify_waiters();
+    });
+    let mut notified = pin!(retry.notified());
+    notified.as_mut().enable();
+    let began = tokio::time::Instant::now();
+    wait_or_retry(notified, Duration::from_secs(60)).await;
+    assert_eq!(began.elapsed(), Duration::from_secs(5));
+    press.await.unwrap();
 }

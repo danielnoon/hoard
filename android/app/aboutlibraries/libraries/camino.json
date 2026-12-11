@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:camino",
+  "artifactVersion": "1.2.6",
+  "name": "camino",
+  "website": "https://github.com/camino-rs/camino",
+  "licenses": [
+    "rust:b4bc0aaabf13a5a9"
+  ]
+}

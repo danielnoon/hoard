@@ -259,6 +259,10 @@ before any request) and `HoardCore`:
   opens no stream) and a new stream opens; what an older library's request answers
   later is dropped. An `Ended` stays so until the library changes, and the last
   `unwatch` leaves the connection as it was. The last listener to go closes the stream.
+  `retry_now()` ends the wait before the active library's next attempt, so that the
+  attempt is made at once (the Can't reach page's Try again); while connected, connecting,
+  ended or not watched it does nothing and leaves nothing behind to cut a later wait
+  short.
   `make_collection(name, parent)` checks the name as the server does (trimmed; not
   empty; at most 128 characters; no control character; no `/`: `InvalidName` with a
   `NameProblem`, sent to no server) and makes a regular collection. It answers the

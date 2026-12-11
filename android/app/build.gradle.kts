@@ -7,6 +7,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
+    id("com.mikepenz.aboutlibraries.plugin.android")
 }
 
 // -Pabis=arm64-v8a,x86_64 adds the emulator's ABI. Which ABIs ship is open
@@ -54,6 +55,7 @@ android {
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material3:material3-adaptive-navigation-suite")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.activity:activity-compose:1.13.0")
     // Navigation 3; its back stack is saved through @Serializable keys.
@@ -76,6 +78,10 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.7.0")
     implementation("androidx.camera:camera-compose:1.7.0")
     implementation("io.github.zxing-cpp:android:3.2.2")
+    // The open-source licences screen. The plugin lists the Gradle dependencies at build
+    // time; the Rust crates come from aboutlibraries/, written by `cargo xtask licences`.
+    implementation("com.mikepenz:aboutlibraries-core:15.3.0")
+    implementation("com.mikepenz:aboutlibraries-compose-m3:15.3.0")
 
     // The HTTP contract suite, on the host's JVM. The plain JNA jar carries the
     // dispatcher library for Linux, which the AAR does not.
@@ -239,6 +245,39 @@ abstract class UniffiBindgen @Inject constructor(private val exec: ExecOperation
     }
 }
 
+aboutLibraries {
+    collect {
+        // The Rust crates' entries, relative to this module (docs/design/tooling.md).
+        configPath = file("aboutlibraries")
+    }
+}
+
+/**
+ * Copies the repository's two licence texts into assets, for the Licence screen to read
+ * offline (docs/design/android-screens.md, "About Hoard").
+ */
+abstract class CopyLicences : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val mit: RegularFileProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val apache: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val out = outputDir.get().asFile.resolve("licences")
+        out.deleteRecursively()
+        out.mkdirs()
+        mit.get().asFile.copyTo(out.resolve("MIT.txt"))
+        apache.get().asFile.copyTo(out.resolve("Apache-2.0.txt"))
+    }
+}
+
 // The Cargo workspace is the repository root, one level above this Gradle project.
 val rustWorkspace = rootProject.layout.projectDirectory.dir("..")
 
@@ -266,6 +305,12 @@ androidComponents {
         val name = variant.name.replaceFirstChar { it.uppercase() }
         val httpTesting = variant.buildType == "httpTesting"
         val coreFeatures = if (httpTesting) listOf("http-testing") else emptyList()
+
+        val licences = tasks.register<CopyLicences>("copyLicences$name") {
+            mit.set(rustWorkspace.file("LICENSE-MIT"))
+            apache.set(rustWorkspace.file("LICENSE-APACHE"))
+        }
+        variant.sources.assets!!.addGeneratedSourceDirectory(licences, CopyLicences::outputDir)
 
         val cargoNdk = tasks.register<CargoNdkBuild>("cargoNdk$name") {
             sources.from(coreSources)

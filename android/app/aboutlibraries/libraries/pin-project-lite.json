@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:pin-project-lite",
+  "artifactVersion": "0.2.19",
+  "name": "pin-project-lite",
+  "website": "https://github.com/taiki-e/pin-project-lite",
+  "licenses": [
+    "rust:ef6ba4a262a7820b"
+  ]
+}

@@ -15,6 +15,7 @@ use crate::blobs::{self, BlobId};
 
 pub mod grid;
 pub mod order;
+pub mod ready;
 
 /// Why a change to an item was refused, or failed.
 #[derive(Debug)]
@@ -126,6 +127,8 @@ pub struct Item {
     pub content_at: Option<i64>,
     pub inbox: bool,
     pub sensitive: bool,
+    /// Whether it is still being processed: it is in no list until it is ready.
+    pub processing: bool,
     /// When it went to the Trash; `None` if it is not there.
     pub trashed_at: Option<i64>,
     pub added_at: i64,
@@ -240,7 +243,8 @@ fn optional_unsigned<T: TryFrom<i64>>(row: &Row<'_>, column: usize) -> rusqlite:
 }
 
 /// Adds an item of `new.pages`, each with its one version, and `new.attachments`, in the
-/// Inbox, not sensitive and not trashed, added and changed by `by` now.
+/// Inbox, not sensitive and not trashed, added and changed by `by` now. It is processing
+/// until [`make_ready`] makes it ready (docs/design/data-model.md#state).
 ///
 /// Each blob is recorded in `blobs` if it is not there. An item without pages is
 /// [`Error::Invalid`], and nothing is written.
@@ -274,8 +278,8 @@ pub fn create(tx: &Transaction<'_>, new: &NewItem, by: i64) -> Result<ItemId, Er
     let id = ItemId::new_v7(u64::try_from(at).unwrap_or(0), random);
 
     tx.execute(
-        "INSERT INTO items (id, added_at, added_by, changed_at, changed_by) \
-         VALUES (?1, ?2, ?3, ?2, ?3)",
+        "INSERT INTO items (id, added_at, added_by, changed_at, changed_by, processing) \
+         VALUES (?1, ?2, ?3, ?2, ?3, 1)",
         params![id.as_bytes().as_slice(), at, by],
     )?;
     for (position, (page, kind)) in new.pages.iter().zip(kinds).enumerate() {
@@ -339,7 +343,8 @@ pub fn find(connection: &Connection, id: ItemId, actor: Actor) -> rusqlite::Resu
     let row = connection
         .query_row(
             "SELECT title, description, artist, source_url, rating, content_at, inbox, \
-                    sensitive, trashed_at, added_at, added_by, changed_at, changed_by \
+                    sensitive, trashed_at, added_at, added_by, changed_at, changed_by, \
+                    processing \
              FROM items WHERE id = ?1 AND (?2 OR NOT sensitive)",
             params![key, actor.sees_sensitive],
             |row| {
@@ -360,6 +365,7 @@ pub fn find(connection: &Connection, id: ItemId, actor: Actor) -> rusqlite::Resu
                     added_by: row.get(10)?,
                     changed_at: row.get(11)?,
                     changed_by: row.get(12)?,
+                    processing: row.get(13)?,
                     pages: Vec::new(),
                     attachments: Vec::new(),
                 })
@@ -492,6 +498,8 @@ pub struct State {
     pub sensitive: bool,
     /// When it went to the Trash; `None` if it is not there.
     pub trashed_at: Option<i64>,
+    /// Whether it is still being processed; no notice names a processing item.
+    pub processing: bool,
 }
 
 impl State {
@@ -510,17 +518,39 @@ impl State {
 pub fn state(connection: &Connection, id: ItemId, actor: Actor) -> rusqlite::Result<Option<State>> {
     connection
         .query_row(
-            "SELECT inbox, sensitive, trashed_at FROM items WHERE id = ?1 AND (?2 OR NOT sensitive)",
+            "SELECT inbox, sensitive, trashed_at, processing FROM items \
+             WHERE id = ?1 AND (?2 OR NOT sensitive)",
             params![id.as_bytes().as_slice(), actor.sees_sensitive],
             |row| {
                 Ok(State {
                     inbox: row.get(0)?,
                     sensitive: row.get(1)?,
                     trashed_at: row.get(2)?,
+                    processing: row.get(3)?,
                 })
             },
         )
         .optional()
+}
+
+/// Makes the processing item `id` ready, and answers its state when it did; `None` when
+/// it was ready already or is gone. Becoming ready is not an edit: `changed_at` and
+/// `changed_by` stay.
+pub fn make_ready(tx: &Transaction<'_>, id: ItemId) -> rusqlite::Result<Option<State>> {
+    tx.query_row(
+        "UPDATE items SET processing = 0 WHERE id = ?1 AND processing = 1 \
+         RETURNING inbox, sensitive, trashed_at",
+        [id.as_bytes().as_slice()],
+        |row| {
+            Ok(State {
+                inbox: row.get(0)?,
+                sensitive: row.get(1)?,
+                trashed_at: row.get(2)?,
+                processing: false,
+            })
+        },
+    )
+    .optional()
 }
 
 /// What serving one of an item's files needs to know.
@@ -857,11 +887,43 @@ mod tests {
     }
 
     #[test]
+    fn a_new_item_is_processing_until_made_ready_once() {
+        let mut connection = new_database();
+        let id = made(&mut connection, &one_page());
+        assert!(find(&connection, id, OWNER).unwrap().unwrap().processing);
+        age(&connection, id);
+        let tx = connection.transaction().unwrap();
+        tx.execute(
+            "UPDATE items SET inbox = 0, sensitive = 1 WHERE id = ?1",
+            [id.as_bytes().as_slice()],
+        )
+        .unwrap();
+        assert_eq!(
+            make_ready(&tx, id).unwrap(),
+            Some(State {
+                inbox: false,
+                sensitive: true,
+                trashed_at: None,
+                processing: false,
+            })
+        );
+        // Ready already, then gone: nothing changes.
+        assert_eq!(make_ready(&tx, id).unwrap(), None);
+        assert_eq!(make_ready(&tx, ItemId::new_v7(1, [0; 10])).unwrap(), None);
+        tx.commit().unwrap();
+        let item = find(&connection, id, SEEING).unwrap().unwrap();
+        assert!(!item.processing);
+        // Becoming ready is not an edit.
+        assert_eq!((item.changed_at, item.changed_by), (5, None));
+    }
+
+    #[test]
     fn an_items_state_says_which_places_it_is_in() {
         let state = |inbox, trashed_at| State {
             inbox,
             sensitive: false,
             trashed_at,
+            processing: false,
         };
         assert_eq!(state(false, None).places(), vec![Place::All]);
         assert_eq!(state(true, None).places(), vec![Place::All, Place::Inbox]);
@@ -879,6 +941,7 @@ mod tests {
                 inbox: true,
                 sensitive: false,
                 trashed_at: None,
+                processing: true,
             })
         );
         let tx = connection.transaction().unwrap();

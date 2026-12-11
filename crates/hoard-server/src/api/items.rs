@@ -418,6 +418,7 @@ async fn run(
                             collections: &collections,
                             may_create_tags: may_create,
                             time_zone: time_zone.as_deref(),
+                            device: Some(device),
                         },
                         actor,
                     )
@@ -425,6 +426,11 @@ async fn run(
             },
             move |events, done| {
                 let Some(change) = &done.change else { return };
+                // A processing item, one just made among them, is announced once it is
+                // ready, by the job that makes it so.
+                if change.after.processing {
+                    return;
+                }
                 let (places, hidden) = match &change.before {
                     Some(before) => (
                         places_of(before, &change.after),
@@ -504,7 +510,7 @@ pub async fn change_tags(
                 Ok::<_, tags::Error>((item_state, changed, tags::of_item(tx, id)?))
             },
             move |events, (item_state, changed, _)| {
-                if *changed {
+                if *changed && !item_state.processing {
                     events.items_changed(ItemsChange {
                         items: vec![id],
                         places: item_state.places(),
@@ -556,7 +562,7 @@ pub async fn change_fields(
                 Ok::<_, fields::Error>((item_state, changed))
             },
             move |events, (item_state, changed)| {
-                if *changed {
+                if *changed && !item_state.processing {
                     events.items_changed(ItemsChange {
                         items: vec![id],
                         places: item_state.places(),
@@ -620,7 +626,7 @@ pub async fn change(
                 Ok::<_, Error>((before, after))
             },
             move |events, (before, after)| {
-                if before != after {
+                if before != after && !after.processing {
                     events.items_changed(ItemsChange {
                         items: vec![id],
                         places: places_of(before, after),
@@ -659,6 +665,7 @@ impl From<items::Item> for Item {
             content_at: item.content_at,
             inbox: item.inbox,
             sensitive: item.sensitive,
+            processing: item.processing,
             trashed_at: item.trashed_at,
             added_at: item.added_at,
             added_by: item.added_by,

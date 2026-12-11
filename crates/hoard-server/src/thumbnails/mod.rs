@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use hoard_api::ItemId;
+use rusqlite::Transaction;
 use serde::{Deserialize, Serialize};
 
 use crate::blobs::BlobId;
@@ -166,14 +167,23 @@ impl Thumbnails {
 
 /// The job: make the thumbnails of the first page of one item. Named apart from the
 /// store, which the plan and the design call `Thumbnails` too.
+/// `device` is the one that committed the item, which the notice that it is ready names.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct MakeThumbnails {
     pub item: ItemId,
+    #[serde(default)]
+    pub device: Option<i64>,
 }
 
 impl Job for MakeThumbnails {
     const KIND: &'static str = "thumbnails";
     const CONCURRENCY: usize = 2;
+
+    /// The item's announcement is this, once both its jobs have ended: the run itself
+    /// publishes nothing.
+    fn ended(&self, tx: &Transaction<'_>) -> Result<Option<ItemsChange>, crate::db::Error> {
+        items::ready::end_job(tx, self.item, self.device)
+    }
 
     async fn run(self, context: Context) -> Result<(), Failure> {
         let item = self.item;
@@ -227,30 +237,7 @@ impl Job for MakeThumbnails {
             Ok(panic) => std::panic::resume_unwind(panic),
             Err(_) => Failure::stopped(),
         })?;
-        made?;
-
-        // The notice runs in a task of its own, as the probe's does, so that a job
-        // dropped at the stop deadline still announces what it made.
-        let (database, events) = (context.database().clone(), context.events().clone());
-        let task = tokio::spawn(async move {
-            let state = database
-                .read(move |connection| items::state(connection, item, SEES_ALL))
-                .await?;
-            if let Some(state) = state {
-                events.items_changed(ItemsChange {
-                    items: vec![item],
-                    places: state.places(),
-                    device: None,
-                    hidden: state.sensitive,
-                });
-            }
-            Ok(())
-        });
-        match task.await {
-            Ok(result) => result,
-            Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
-            Err(_) => Err(Failure::stopped()),
-        }
+        made
     }
 }
 
@@ -399,7 +386,10 @@ mod tests {
     #[tokio::test]
     async fn an_item_whose_file_is_not_stored_fails_for_good() {
         let (_scratch, _database, item, context) = item_without_its_file().await;
-        let failure = MakeThumbnails { item }.run(context).await.unwrap_err();
+        let failure = MakeThumbnails { item, device: None }
+            .run(context)
+            .await
+            .unwrap_err();
         assert!(failure.is_permanent(), "{failure}");
     }
 

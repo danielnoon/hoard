@@ -4,7 +4,7 @@
 //!
 //! Each query of All, the Inbox and the Trash in its default sort (`added:desc`,
 //! `added:asc`, the Trash's `trashed`) is served by one of the partial indexes of
-//! migration 0007, a tag's by the key of `item_tags`, and a collection's by the key or
+//! migration 0012, a tag's by the key of `item_tags`, and a collection's by the key or
 //! the order index of `collection_items`, which the tests check with
 //! `EXPLAIN QUERY PLAN`. Any other sort is ordered in a temporary B-tree.
 
@@ -59,14 +59,16 @@ impl Place {
     /// the place spells it, for the planner to match.
     fn condition(self, place_parameter: &str) -> String {
         match self {
-            Place::All => "trashed_at IS NULL".into(),
-            Place::Inbox => "trashed_at IS NULL AND inbox = 1".into(),
-            Place::Trash => "trashed_at IS NOT NULL".into(),
+            Place::All => "trashed_at IS NULL AND processing = 0".into(),
+            Place::Inbox => "trashed_at IS NULL AND inbox = 1 AND processing = 0".into(),
+            Place::Trash => "trashed_at IS NOT NULL AND processing = 0".into(),
             Place::Tag(_) => format!(
-                "trashed_at IS NULL AND id IN (SELECT item_id FROM item_tags WHERE tag_id = {place_parameter})"
+                "trashed_at IS NULL AND processing = 0 \
+                 AND id IN (SELECT item_id FROM item_tags WHERE tag_id = {place_parameter})"
             ),
             Place::Collection(_) => format!(
-                "trashed_at IS NULL AND id IN (SELECT item_id FROM collection_items WHERE collection_id = {place_parameter})"
+                "trashed_at IS NULL AND processing = 0 \
+                 AND id IN (SELECT item_id FROM collection_items WHERE collection_id = {place_parameter})"
             ),
         }
     }
@@ -123,7 +125,7 @@ impl Statements<'_> {
             format!(
                 "FROM collection_items JOIN items ON items.id = collection_items.item_id \
                  WHERE collection_items.collection_id = {place_parameter} \
-                 AND items.trashed_at IS NULL"
+                 AND items.trashed_at IS NULL AND items.processing = 0"
             )
         } else {
             format!(
@@ -359,6 +361,7 @@ mod tests {
             1,
         )
         .unwrap();
+        items::make_ready(&tx, id).unwrap();
         tx.execute(
             "UPDATE items SET title = ?2, added_at = ?3 WHERE id = ?1",
             rusqlite::params![id.as_bytes().as_slice(), title, at],
@@ -620,7 +623,7 @@ mod tests {
     }
 
     /// Every query of All, the Inbox and the Trash in its default sorts is served by an
-    /// index of migration 0007: nothing scans `items` without one, and no order is made
+    /// index of migration 0012: nothing scans `items` without one, and no order is made
     /// in a temporary B-tree.
     #[test]
     fn every_query_in_a_default_sort_is_served_by_an_index() {

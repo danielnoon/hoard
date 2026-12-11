@@ -271,7 +271,8 @@ pub async fn change_items(
                     let touched: Vec<_> = changed
                         .touched
                         .iter()
-                        .filter(|(_, state)| state.sensitive == sensitive)
+                        // A processing item is announced once it is ready.
+                        .filter(|(_, state)| state.sensitive == sensitive && !state.processing)
                         .collect();
                     if touched.is_empty() {
                         continue;

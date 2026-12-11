@@ -172,8 +172,13 @@ None yet.
 
 ## State
 
-Approved by the owner, 2026-12-11.
+Approved by the owner, 2026-12-11. Implementing: steps 1-9 are in the code (migration,
+`items::make_ready`, `State::processing`, the filters, the ending hook, `items::ready`,
+`device` on the jobs, the sweep at open, the publishers, purge); the unit tests pass with
+the fixtures made ready.
 
 ## Next step
 
-Implement from step 1 of the plan.
+Step 10's new tests: the hook in `jobs::tests`, `items::ready`, the lists leaving out a
+processing item, the sweep through `Server::open`, the publishers; then the integration
+tests in `tests/` and `hoard-core`'s, then step 11 (docs) and `cargo xtask openapi`.

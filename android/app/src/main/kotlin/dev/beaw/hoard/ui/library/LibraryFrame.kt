@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -181,20 +182,21 @@ fun LibraryFrame(
             var topPx by remember { mutableIntStateOf(0) }
             bar.max = topPx.toFloat()
             val topDp = with(density) { topPx.toDp() }
-            val barBottom = with(density) { (topPx - bar.hidden).coerceAtLeast(0f).toDp() }
+            val barBottom = { (topPx - bar.hidden).coerceAtLeast(0f).roundToInt() }
             Box(
                 Modifier.fillMaxSize().then(if (showsGrid) Modifier.nestedScroll(bar) else Modifier),
             ) {
                 when (page) {
                     FramePage.None, FramePage.Banner -> if (holder != null) {
-                        GridArea(
-                            holder = holder,
-                            missing = missing,
-                            topPadding = topDp,
-                            indicatorTop = barBottom,
-                            pillTop = barBottom + 8.dp,
-                            bottomPadding = gestureBar,
-                        )
+                        key(holder) {
+                            GridArea(
+                                holder = holder,
+                                missing = missing,
+                                topPadding = topDp,
+                                barBottom = barBottom,
+                                bottomPadding = gestureBar,
+                            )
+                        }
                     }
                     is FramePage.CantReach -> StatusPage(
                         R.drawable.cloud_off,

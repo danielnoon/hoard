@@ -254,8 +254,20 @@ the emulator. The full check runs in CI on push.
 
 Approved by the owner, 2026-12-11.
 
-Nothing built yet.
+Built and committed on the track's branch: all of steps 1 to 11. The core's
+`GridState.refreshing` (grid tests pass), #38 (`ReadBudgetTest`, the contract suite
+pass), Coil and the image loader, `ui/grid/` (`Tiles.kt`, `GridLogic.kt`, `MostSizeCells.kt`,
+`GridsViewModel.kt`, `Grid.kt`), the frame's layout (`BarScroll.kt`, `LibraryFrame.kt`),
+the strings and icons, and the docs (`android.md`, `core.md`, `interaction.md`). The JVM
+tests of the slice pass and `assembleDebug` builds. Nothing is checked on the emulator.
+
+Departures from the plan: each place's `LazyGridState` is kept in `GridHolder` in the
+`GridsViewModel`, not in a `SaveableStateProvider` (the frame needs the shown grid's first
+index at `ON_STOP`, and the grid starts at `startPlace`'s position by its initial
+index); the failures of a thumbnail other than 404 end at the next reload by a count
+(`GridHolder.reloads`), not a set that is cleared.
 
 ## Next step
 
-The implementer starts at step 1 of the plan.
+The orchestrator runs the emulator checks (grid, badges, 404 request once, the bar
+sliding, pull to reload, the pill, reopening the app) and takes the screenshots.

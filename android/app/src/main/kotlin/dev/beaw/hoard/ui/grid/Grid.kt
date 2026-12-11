@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -53,6 +54,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.network.HttpException
@@ -90,7 +92,8 @@ private class TileWindow(val first: Int, val tiles: List<Tile>) {
  * What the area of a place of All or the Inbox draws (docs/design/android-screens.md,
  * "Tiles", "Reloading and new items" and "A grid's states"): the tiles under the bar
  * and banner, which the first row is padded below by [topPadding], a progress ring or a
- * page in their place, and the "New items" pill [pillTop] down. The frame draws the
+ * page in their place, and the "New items" pill under the bar. [barBottom] is where the
+ * bar's visible part ends, in pixels from the top, as it slides. The frame draws the
  * connection's pages over all of these.
  */
 @Composable
@@ -98,8 +101,7 @@ fun GridArea(
     holder: GridHolder,
     missing: MissingThumbnails,
     topPadding: Dp,
-    indicatorTop: Dp,
-    pillTop: Dp,
+    barBottom: () -> Int,
     bottomPadding: Dp,
     modifier: Modifier = Modifier,
 ) {
@@ -137,11 +139,12 @@ fun GridArea(
                 body = stringResource(page.reason.text()),
                 first = if (page.canRetry) StatusButton(stringResource(R.string.try_again)) { holder.reload() } else null,
             )
-            GridPage.Grid -> TileGrid(holder, view!!, missing, topPadding, indicatorTop, bottomPadding)
+            GridPage.Grid -> TileGrid(holder, view!!, missing, topPadding, barBottom, bottomPadding)
         }
         if (newItemsAction(mayHaveChanged, atTop) == NewItems.ShowPill) {
+            val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
             NewItemsPill(
-                Modifier.align(Alignment.TopCenter).padding(top = pillTop),
+                Modifier.align(Alignment.TopCenter).offset { IntOffset(0, barBottom() + gap) },
                 onClick = {
                     holder.reload()
                     scope.launch { listState.animateScrollToItem(0) }
@@ -168,7 +171,7 @@ private fun TileGrid(
     view: GridView,
     missing: MissingThumbnails,
     topPadding: Dp,
-    indicatorTop: Dp,
+    barBottom: () -> Int,
     bottomPadding: Dp,
 ) {
     val state = view.state
@@ -183,7 +186,7 @@ private fun TileGrid(
             PullToRefreshDefaults.Indicator(
                 state = pull,
                 isRefreshing = state.refreshing,
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = indicatorTop),
+                modifier = Modifier.align(Alignment.TopCenter).offset { IntOffset(0, barBottom()) },
             )
         },
     ) {

@@ -163,9 +163,8 @@ Owner, 2026-12-11, through the question tool:
 
 ## State
 
-Approved by the owner, 2026-12-11. Waiting for pivot #209 to merge.
+Approved by the owner, 2026-12-11. Pivot #209 merged; `main` merged in (a9323ea).
 
 ## Next step
 
-Once #209 merges, merge `origin/main` into the branch; then the implementer (medium)
-starts at Plan step 1.
+Plan step 1: monotonic ids in `items::create`, test-first.

@@ -8,7 +8,9 @@ use adw::prelude::*;
 use qrcode::{Color, QrCode};
 
 /// The code's side, in application pixels.
-const SIZE: i32 = 190;
+const SIZE: i32 = 260;
+/// The white square's corner radius, in pixels.
+const RADIUS: f64 = 12.0;
 /// The blank border around the modules, in modules.
 const QUIET_ZONE: usize = 4;
 
@@ -80,22 +82,40 @@ impl Code {
     }
 }
 
-/// `modules` in black on a white square with a quiet zone round them, each module the
-/// same whole size where it fits, centred.
+/// The white square's module size and side in pixels for `modules` and the `space`
+/// given: whole pixels per module where they fit, the quiet zone inside the square.
+fn square(modules: usize, space: i32) -> (f64, f64) {
+    let units = (modules + 2 * QUIET_ZONE) as f64;
+    let space = f64::from(space);
+    let whole = (space / units).floor();
+    // A smaller space than a pixel per module falls back to a fraction.
+    let module = if whole >= 1.0 { whole } else { space / units };
+    (module, module * units)
+}
+
+/// A white rounded square holding the modules in black, centred; nothing is drawn
+/// outside it, so what is behind shows around it.
 fn draw(modules: &Modules, cairo: &gtk::cairo::Context, width: i32, height: i32) {
-    let side = f64::from(width.min(height));
-    let units = (modules.width + 2 * QUIET_ZONE) as f64;
-    let whole = (side / units).floor();
-    // Whole pixels per module keep the edges sharp; a smaller drawing area than a pixel
-    // per module falls back to a fraction.
-    let module = if whole >= 1.0 { whole } else { side / units };
-    let used = module * units;
+    let (module, side) = square(modules.width, width.min(height));
     let (left, top) = (
-        ((f64::from(width) - used) / 2.0).floor(),
-        ((f64::from(height) - used) / 2.0).floor(),
+        ((f64::from(width) - side) / 2.0).floor(),
+        ((f64::from(height) - side) / 2.0).floor(),
     );
+    let radius = RADIUS.min(side / 2.0);
+    let pi = std::f64::consts::PI;
+    cairo.new_sub_path();
+    cairo.arc(left + side - radius, top + radius, radius, -pi / 2.0, 0.0);
+    cairo.arc(
+        left + side - radius,
+        top + side - radius,
+        radius,
+        0.0,
+        pi / 2.0,
+    );
+    cairo.arc(left + radius, top + side - radius, radius, pi / 2.0, pi);
+    cairo.arc(left + radius, top + radius, radius, pi, 3.0 * pi / 2.0);
+    cairo.close_path();
     cairo.set_source_rgb(1.0, 1.0, 1.0);
-    cairo.rectangle(left, top, used, used);
     let _ = cairo.fill();
     cairo.set_source_rgb(0.0, 0.0, 0.0);
     for y in 0..modules.width {
@@ -127,5 +147,19 @@ mod tests {
         assert!(modules.dark.iter().any(|d| *d));
         // The finder pattern's corner is dark.
         assert!(modules.dark(0, 0));
+    }
+
+    #[test]
+    fn the_square_has_whole_pixels_per_module_with_the_quiet_zone_inside() {
+        // 29 modules and a quiet zone of 4 on each side: 37 units across.
+        let (module, side) = square(29, 260);
+        assert_eq!((module, side), (7.0, 259.0));
+        // Never larger than the space; a space of 37 or less per unit falls back.
+        let (module, side) = square(29, 37);
+        assert_eq!((module, side), (1.0, 37.0));
+        let (module, side) = square(29, 20);
+        assert!(module < 1.0 && (side - 20.0).abs() < 1e-9);
+        let (_, side) = square(57, 100);
+        assert!(side <= 100.0);
     }
 }

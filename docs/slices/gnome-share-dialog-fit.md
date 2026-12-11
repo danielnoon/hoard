@@ -76,9 +76,28 @@ restart). Start `session.sh` in the background first; it was stopped.
 
 ## State
 
-Approved by the owner, 2026-12-10, through their answers on the route, the size and
-the dark card.
+Built, 2026-12-10. The implementer was stopped by a harness crash after steps 1 and 2;
+the orchestrator finished it. Departures from the plan:
+
+- `content-height` -1 alone was not enough: `AdwDialog` measures its content once, when
+  it is presented, and keeps that height (libadwaita 1.10, `adw_dialog_root`), which
+  was the spinner card's. `draw` now calls `set_content_height(-1)` after each layout,
+  which measures again at the dialog's width.
+- The card's stack is homogeneous in height, so the card keeps the code's height while
+  it holds the spinner or a failure.
+- The owner set a new process on 2026-12-10: no local `cargo xtask check`; CI is the
+  check. `cargo fmt --check` and `cargo clippy -p hoard-gnome --all-targets -D
+  warnings` passed; `qr` tests pass.
+
+Checked under the headless Weston (1100 x 1000, pixman), screenshots in the shared
+notes folder's `pr-screenshots/`: on and off in the light style fit with no
+scrollbar; the code with its quiet zone is 259 px (37 modules of 7 px); dark style
+(`ADW_DEBUG_COLOR_SCHEME=prefer-dark`) shows a dark card and the white rounded square
+only; a 500-tall window scrolls the dialog; a 380-wide window gives the bottom sheet.
+Not shown: the dialog growing as sharing turns on while it is open (no keyboard input
+under Weston; Broadway crashes on a QR redraw; the API's switch is not seen by the
+app's model). It follows from `draw` running on every state change.
 
 ## Next step
 
-The implementer builds steps 1 to 3.
+Independent review of the diff, then close.

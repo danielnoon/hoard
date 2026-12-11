@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use adw::prelude::*;
 use futures_util::StreamExt;
-use gtk::{gdk, glib};
+use gtk::glib;
 use hoard_core::listener::ListenerError;
 use hoard_core::sharing::{
     CodeView, SharingError, SharingFailure, SharingListener, SharingModel, SharingState,
@@ -18,19 +18,14 @@ use crate::qr;
 use crate::sharing::{self, Card};
 use crate::strings;
 
-/// The dialog's width, in application pixels, and its height off and on (the content
-/// scrolls where the window is shorter).
-const WIDTH: i32 = 440;
-const HEIGHT_OFF: i32 = 440;
-const HEIGHT_ON: i32 = 660;
+/// The dialog's width, in application pixels; its height is its content's, and the
+/// content scrolls where the window is shorter.
+const WIDTH: i32 = 520;
 
 /// The card's pages.
 const WORKING: &str = "working";
 const READY: &str = "ready";
 const FAILED: &str = "failed";
-
-/// The white the code is drawn on, whatever the theme.
-const CSS: &str = ".share-card { background: white; color: black; }";
 
 /// What the model tells the main loop.
 enum Told {
@@ -105,22 +100,6 @@ fn spinner() -> adw::Spinner {
         .build()
 }
 
-fn install_css() {
-    thread_local!(static DONE: Cell<bool> = const { Cell::new(false) });
-    if DONE.replace(true) {
-        return;
-    }
-    if let Some(display) = gdk::Display::default() {
-        let provider = gtk::CssProvider::new();
-        provider.load_from_string(CSS);
-        gtk::style_context_add_provider_for_display(
-            &display,
-            &provider,
-            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
-        );
-    }
-}
-
 impl ShareDialog {
     /// Builds the dialog over `model` and starts watching it. `failure` is shown until
     /// the switch is next used; `on_change` is given each state the dialog draws and
@@ -131,7 +110,6 @@ impl ShareDialog {
         on_change: impl Fn(&SharingState) + 'static,
         on_flipped: impl Fn(&SharingState) + 'static,
     ) -> ShareDialog {
-        install_css();
         let switch = adw::SwitchRow::builder()
             .title(strings::share_on_network())
             .subtitle(strings::share_on_network_subtitle())
@@ -220,13 +198,13 @@ impl ShareDialog {
 
         let card = gtk::Stack::builder()
             .hhomogeneous(true)
-            .vhomogeneous(false)
+            .vhomogeneous(true)
             .build();
         card.add_named(&spinner(), Some(WORKING));
         card.add_named(&ready, Some(READY));
         card.add_named(&failed, Some(FAILED));
         let card_box = gtk::Box::builder()
-            .css_classes(["card", "share-card"])
+            .css_classes(["card"])
             .margin_top(6)
             .build();
         card.set_margin_top(18);
@@ -442,8 +420,16 @@ impl Inner {
             .set_label(&strings::code_expires(u64::from(left)));
     }
 
-    /// Shows the state, and what the person asked of the switch before it answered.
+    /// Shows the state, and what the person asked of the switch before it answered,
+    /// then fits the dialog's height to it.
     fn draw(self: &Rc<Self>) {
+        self.lay_out();
+        // The dialog measures its content once when shown and keeps that height; -1
+        // measures it again.
+        self.dialog.set_content_height(-1);
+    }
+
+    fn lay_out(self: &Rc<Self>) {
         let state = self.state.borrow().clone();
         let pending = self.pending.get();
         let layout = sharing::layout(
@@ -499,8 +485,6 @@ impl Inner {
             self.failure_in_group.set(true);
         }
 
-        self.dialog
-            .set_content_height(if on { HEIGHT_ON } else { HEIGHT_OFF });
         self.off_page.set_visible(!on);
         self.add_group.set_visible(on);
         if !on {

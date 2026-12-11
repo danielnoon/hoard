@@ -173,6 +173,6 @@ of it; `EventStream::next` skips sentinels left unread.
 
 ## Next step
 
-Step 8, the proof: the whole `hoard-server` test run once, then each rewritten test file
-and the unit-test modules 20 times in a row pinned to two cores, `TMPDIR` under
-`/var/tmp`.
+Done and proven (2026-12-11): the whole `hoard-server` run passes; the rewritten test
+files and the unit-test modules passed 20 pinned runs each. Left to the orchestrator:
+the checks of the report, the CI run, and closing the slice.

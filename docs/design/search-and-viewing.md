@@ -283,11 +283,11 @@ How a person moves through these views is in [interaction.md](interaction.md).
 - A collection or a tag is hierarchical: opening one shows its children as folder
   tiles, followed by the items directly inside it.
 - A search has a scope beside its query: the place it was started in and everything
-  beneath it, or the whole library. A smart collection is not a scope: a search in one
-  runs as `(saved) (typed)`, and a mistake in the saved part fails the grid, not the
-  text ([decision 0052](../decisions/0052-a-smart-collections-search-combines-its-query.md)).
-  While the text is unfinished or wrong, the grid keeps the last good result. A search
-  starts newest added first.
+  beneath it, or the whole library. The server has no scope for a smart collection: a
+  search in one runs as `(saved) (typed)` over the whole library, and a mistake in the
+  saved part fails the grid, not the text ([decision
+  0052](../decisions/0052-a-smart-collections-search-combines-its-query.md)). While the
+  text is unfinished or wrong, the grid keeps the last good result.
 - A grid starts newest added first in All, the Inbox, tags and searches; in its own
   order in a regular collection; in its saved sort in a smart collection; most
   recently trashed first in the Trash. The order chosen is remembered per place on

@@ -75,7 +75,9 @@ its own session; how many run at once is the owner's call.
 
 - A backlog track's "Starts after" keeps it from running beside a feature track that
   changes the same code: the GNOME and Android ones run after their app's feature
-  tracks, and `android-release` waits for `backlog-android`.
+  tracks, and `android-release` waits for `backlog-android`. `backlog-tooling` is the
+  exception: it changes the strings generator and the SDK pins, which every feature
+  track only uses, so it waits only for `android-pairing`, which changed the generator.
 - A GNOME track and an Android track share no app code and run side by side. Two
   tracks of one app meet in that app's window and navigation, so they are best run one
   after the other even where the table lets both start.
@@ -299,8 +301,9 @@ plan. Its plan settles the design questions those issues raise with the owner fi
   changes to tags, collections, field definitions and a user's role, and the shell,
   the grids and the query editor follow them. Takes issues #68, #75, #80, #99 and #104.
 - [ ] `core-streams` (large; after `change-notices`): the shell and sharing use the
-  library's one shared event stream; the hardening and race tests the reviews of
-  `core-events`, `vm-sharing` and `vm-shell` found. Takes issues #76, #81, #98 and #100.
+  library's one shared event stream; the hardening and race tests the reviews of the
+  core's event stream, sharing and shell view-models found. Takes issues #76, #81, #98
+  and #100.
 - [ ] `uploads-hardening` (medium): the core's uploader and the upload list hardened
   against odd settings, answers and files, with the fault tests they lack. Takes issues
   #113, #114, #115, #116, #128, #129 and #179.
@@ -319,9 +322,10 @@ plan. Its plan settles the design questions those issues raise with the owner fi
   quit behave. Takes issues #132, #133, #134, #135, #136, #137, #139, #140 and #141.
 - [ ] `gnome-background-sharing` (medium; after `gnome-supervisor`): the Background
   portal's calls time out, are checked and tested, and Preferences and Background Apps
-  show the present state; the Share dialog draws only the listener's states, keeps its
-  rows, says when a link cannot be drawn, and its rules are tested. Takes issues #148,
-  #149, #150, #151, #162, #163, #164 and #165.
+  show the present state; the owner sees Start at Login start Hoard windowless; the
+  Share dialog draws only the listener's states, keeps its rows, says when a link cannot
+  be drawn, and its rules are tested. Takes issues #8, #148, #149, #150, #151, #162,
+  #163, #164 and #165.
 - [ ] `android-pairing-hardening` (medium; after `android-background-playback`): the
   token store, backup, the core made off the main thread, the pairing link and code
   kept safely, a local-network ask that always returns, and body reads' own threads.

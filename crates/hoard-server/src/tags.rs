@@ -322,13 +322,19 @@ pub fn children(
 /// later word, then a name before an alias.
 type Rank = (bool, bool, bool);
 
+/// Whether `c` is part of a word: alphanumeric, or a combining mark (general category M),
+/// which folding can leave on its own, as the dot of "İ" lowercased.
+fn in_word(c: char) -> bool {
+    c.is_alphanumeric() || crate::names::is_mark(c)
+}
+
 /// Whether `folded` starts with `text` at its beginning, or at the start of a word: after
-/// a character that is not alphanumeric. Answers the rank's second part: `Some(false)` for
+/// a character that is not part of a word ([`in_word`]). Answers the rank's second part: `Some(false)` for
 /// the beginning, `Some(true)` for a later word.
 fn word_match(folded: &str, text: &str) -> Option<bool> {
     let mut previous: Option<char> = None;
     for (at, c) in folded.char_indices() {
-        let starts_word = previous.is_none_or(|p| !p.is_alphanumeric());
+        let starts_word = previous.is_none_or(|p| !in_word(p));
         if starts_word && folded[at..].starts_with(text) {
             return Some(previous.is_some());
         }
@@ -354,7 +360,7 @@ fn loose(folded: &str) -> String {
 fn matched_run(shown: &str, text: &str) -> MatchedRun {
     let mut previous: Option<char> = None;
     for (start, c) in shown.char_indices() {
-        let starts_word = previous.is_none_or(|p| !p.is_alphanumeric());
+        let starts_word = previous.is_none_or(|p| !in_word(p));
         previous = Some(c);
         if !starts_word || !fold_run(&shown[start..]).starts_with(text) {
             continue;
@@ -370,7 +376,7 @@ fn matched_run(shown: &str, text: &str) -> MatchedRun {
             .find(|&end| fold_run(&rest[..end]) == text)
             .unwrap_or_else(|| {
                 rest.char_indices()
-                    .find(|&(at, c)| at > 0 && !c.is_alphanumeric())
+                    .find(|&(at, c)| at > 0 && !in_word(c))
                     .map_or(rest.len(), |(at, _)| at)
             });
         return run(start, start + end);
@@ -720,6 +726,21 @@ pub fn change_item(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_combining_mark_is_part_of_the_word_it_follows() {
+        let dotted = fold("\u{130}stanbul");
+        assert_eq!(word_match(&dotted, "stanbul"), None);
+        assert_eq!(word_match(&dotted, &fold("\u{130}st")), Some(false));
+        let decomposed = "poke\u{301}mon";
+        assert_eq!(word_match(decomposed, "mon"), None);
+        assert_eq!(word_match("a-b", "b"), Some(true));
+        // The run of "İst" on "İstanbul" is the İ and "st".
+        assert_eq!(
+            matched_run("\u{130}stanbul", &fold("\u{130}st")),
+            run(0, 4)
+        );
+    }
+
     use hoard_api::Kind;
 
     use super::*;

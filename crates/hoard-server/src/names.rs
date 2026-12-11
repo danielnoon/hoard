@@ -41,6 +41,13 @@ pub(crate) fn clean(text: &str) -> String {
     }
 }
 
+/// Whether `c` is a combining mark (Unicode general category M).
+pub(crate) fn is_mark(c: char) -> bool {
+    use icu_properties::CodePointMapData;
+    use icu_properties::props::{GeneralCategory, GeneralCategoryGroup};
+    GeneralCategoryGroup::Mark.contains(CodePointMapData::<GeneralCategory>::new().get(c))
+}
+
 /// A name as the namespace compares it: in NFC without invisible characters, trimmed,
 /// then in uppercase and back to lowercase. Lowercase alone applies the final-sigma rule,
 /// so "ΟΔΟΣ" and "οδοσ" would be two names; through uppercase they are one, and "ß" and

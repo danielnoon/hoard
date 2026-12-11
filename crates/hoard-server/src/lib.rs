@@ -228,8 +228,9 @@ impl Server {
             library_name,
             library,
         } = self;
-        let jobs = jobs.start();
+        // Before the start, so that the hub misses none of the first jobs' events.
         let forwarding = events.forward_jobs(jobs.subscribe());
+        let jobs = jobs.start();
         let router = api::router(AppState {
             database: database.clone(),
             blobs,

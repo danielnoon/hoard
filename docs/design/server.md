@@ -323,7 +323,8 @@ import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
 - **Progress.** A job reports done-of-total through its context. Progress is published
   to subscribers and not stored: a job that runs again starts over (owner's choice,
   2026-12-08).
-- **Events.** `Jobs::subscribe` gives every event after it: started (with the attempt),
+- **Events.** `Jobs::subscribe` gives every event after it, and `Runner::subscribe`,
+  before the start, every event from the start on: started (with the attempt),
   progress, succeeded, retrying (when, and the error), failed (the error), and requeued
   by a stop, each with the job's ID and kind. An event for a change of state is
   published once that state is written down. A subscriber more than 1024 events behind misses some and is told so.
@@ -1239,7 +1240,7 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   appends it to the ring and sends it on a tokio broadcast channel of 1024, so the ring,
   the order streams see and the IDs agree; a stream subscribes and copies the ring's
   events after its last under the same lock. `Server::run` forwards the jobs' events to
-  it; job events the forwarder falls behind on are dropped and logged.
+  it, subscribed before the jobs start so that it misses none of the first; job events the forwarder falls behind on are dropped and logged.
 
 ### Uploads
 

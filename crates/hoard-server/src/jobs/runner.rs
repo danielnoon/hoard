@@ -34,6 +34,8 @@ pub struct Runner {
     kinds: Arc<Kinds>,
     /// The highest job ID whose kind has been checked.
     checked: JobId,
+    /// Made here, so that a subscriber made before the start misses nothing.
+    events: broadcast::Sender<Event>,
 }
 
 /// The running jobs. [`Jobs::stop`] stops them; dropping this without stopping aborts
@@ -72,6 +74,7 @@ impl Jobs {
             hub: events,
             kinds,
             checked,
+            events: broadcast::channel(EVENTS).0,
         })
     }
 
@@ -112,9 +115,14 @@ impl Runner {
         }
     }
 
+    /// What happens to jobs from the start on, the first job included.
+    pub fn subscribe(&self) -> broadcast::Receiver<Event> {
+        self.events.subscribe()
+    }
+
     /// Starts working jobs, on the current tokio runtime.
     pub fn start(self) -> Jobs {
-        let (events, _) = broadcast::channel(EVENTS);
+        let events = self.events;
         let (stop, stopping) = watch::channel(None);
         let scheduler = Scheduler {
             inserts: self.database.inserts("jobs"),

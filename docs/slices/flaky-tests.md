@@ -272,6 +272,8 @@ out of 3 before the fix ("no state with a ready code"), and passes after it.
 - Step 5: the Fable review ran on `bc055c4`. Its findings are plan step 6, sent to the
   implementer. Those fixes are not reviewed again.
 
+**Step 6 (implementer, 2026-12-10):** a, b and c built; loops running.
+
 ## Next step
 
-Implementer: plan step 6 (a, b, c), then step 6's loops.
+Implementer: step 6's three loops, then the counts here.

@@ -234,20 +234,28 @@ impl Inner {
     }
 
     /// Reads again what events may have missed: the switch and the shown code. A read of
-    /// the switch that a change overlapped is dropped.
+    /// the switch begun before or during a change of it does not undo the change: it is
+    /// read again.
     async fn resync(&self) {
-        let switch = self.data.lock().expect("sharing lock").switch;
-        if let Ok(sharing) = self.client.sharing().await {
-            self.update(|data| {
+        loop {
+            let switch = self.data.lock().expect("sharing lock").switch;
+            let Ok(sharing) = self.client.sharing().await else {
+                break;
+            };
+            let applied = self.update(|data| {
                 if data.switch != switch {
-                    return;
+                    return false;
                 }
                 data.view.on = sharing.on;
                 data.view.addresses = sharing.addresses;
                 if sharing.on {
                     data.view.failure = None;
                 }
+                true
             });
+            if applied {
+                break;
+            }
         }
         let Some(id) = self.shown() else {
             return;

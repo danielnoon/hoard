@@ -224,7 +224,7 @@ before any request) and `HoardCore`:
   state, a refusal being in it, not an error. While at least one listener watches, one
   task holds the library's event stream, reads the switch again at each (re)connection
   and `reset` (a read begun before or during a change of the switch does not undo
-  it), and while sharing is on keeps one add-a-device code: made at once,
+  it, and is taken again), and while sharing is on keeps one add-a-device code: made at once,
   renewed at its `expires_at` and when `code_used` names it, asked about again after a
   `reset` or reconnect. A `code_used` of any code this watch made, the one being
   replaced included, names the device to the listeners once. A code that cannot be made

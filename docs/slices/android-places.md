@@ -170,6 +170,62 @@ Built (steps 1 to 10): `TabStacks` and its test, grids by place, `PlacesArea`/`P
 docs. JVM tests for `ui.*` pass and `assembleDebug` builds. Not run: the emulator checks
 (motion, back gesture, rotation, `am kill`, screenshots), which the orchestrator runs.
 
+Checks by the orchestrator (2026-12-11):
+- CI on 90d8c65: pending at the time of the review.
+- Emulator, 411 dp: Collections' top level (six tiles, three columns) and Anatomy (three
+  folder tiles, one of them smart with the filter icon, then six items on a new row) look as
+  the design says. The other checks wait for the fixes below.
+- Review (Opus, one pass) done. Its findings are under Next step; all are being fixed in this
+  round, and none is reviewed again (for "Not verified").
+
 ## Next step
 
-The orchestrator runs the emulator checks and the screenshots, then finishes the slice.
+The implementer fixes these review findings, each with a JVM test where the logic allows
+one, and runs only the aimed tests (`./gradlew :app:testHttpTestingUnitTest --tests
+'<class>'`) and `:app:assembleDebug`. No workspace-wide build, no fixed waits in tests.
+
+1. **Opaque place pages.** `Places.kt` `PlacePage`'s root Box has no background, so during
+   the page move and the back gesture the page underneath shows through gaps, margins and
+   status pages. Give it `MaterialTheme.colorScheme.surface` (the colour the outer screens
+   paint).
+2. **A closed holder drawn again.** Back closes the leaving place's `GridHolder` at once
+   (`retain` from a `LaunchedEffect`), but its page is still composed for the 450 ms move; a
+   tap on the same tile within that time re-targets the same composition, whose
+   `remember(libraryId, place)` keeps the closed holder while `shownHolder` gets a new one.
+   Close a holder only once no page of it is composed and its place is on no stack (for
+   example from the entry's `DisposableEffect` `onDispose`, with `retain` left for places
+   never drawn), so a page and the frame always read the same, open holder.
+3. **Library switch without motion.** `key(stacks.tab)` around the inner `NavDisplay` makes
+   a switch between libraries on the same tab play the page-open move, drawing the old
+   library's closed holders, and composes a second account sheet. Key it on
+   `(library, stacks.tab)` so a switch rebuilds the display at once, as before this slice,
+   and hoist the `AccountList` sheet out of the per-page search bar into `LibraryFrame`, so
+   the one sheet slides away over what it opens (android-screens.md, "The account list").
+4. **Rotation must not lose a place.** `start` and `startSettled` in `LibraryFrame` are plain
+   `remember`, so after a rotation a shown place that answers `Gone` or `NotAllowed` is
+   treated as the lost start place and the user is thrown to All. Keep both across
+   configuration changes and process death (`rememberSaveable` keyed by the library, or the
+   ViewModel), so `lost()` applies only to the place kept at the app's start.
+5. **Ring when the children count is slow.** `GridLogic.views()` treats the page as counted
+   once `itemCount` is known; in a collection or tag `childrenCount` may come later, and the
+   page then stays blank with no ring. Count as not yet known while either is null; add the
+   case to `GridLogicTest`.
+6. **The network gate on every state.** `LibraryViewModel` asks `gate.mustAsk(address)` on
+   every state while `Retrying`, which may resolve a host name and hold back the banner.
+   Ask it only when the page that needs it would be shown (the shown grid has shown
+   nothing), and restore a test that the banner case never asks the gate.
+7. **A place twice on a stack.** `TabStacks.open` refuses only the place on top. When the
+   place is already deeper on the stack, cut the stack back to it instead of pushing a
+   second copy; test it, and `back()` with `from` equal to the top.
+8. **Each page its own connection page.** The `FramePage` is computed once from the shown
+   holder and passed to every composed `PlacePage`, so the leaving page flips between the
+   banner and Can't reach during a move. Compute it per page from that page's holder.
+9. **Tests that test the claim.** `FrameTest.the_shown_grid_decides_the_banner_for_every_place`
+   and `LibraryFrameLogicTest.the_banner_follows_a_connection_that_dropped_and_a_switch_starts_over`
+   now pass the answer in by hand. Move the choice of page into a plain function that takes
+   the shown holder's state (or `shownSomething`) and the connection, and test that.
+10. **Unused code.** Remove `GridsViewModel.peek()`, and `lazyCount` unless code other than
+    its test uses it.
+
+Update the design files if any of these changes what they say, write what was done into
+State, and commit with a message naming the slice.

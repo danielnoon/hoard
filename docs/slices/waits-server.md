@@ -163,9 +163,9 @@ Owner, 2026-12-11, through the question tool:
 
 ## State
 
-Planned, awaiting the owner's approval and the merge of pivot #209.
+Approved by the owner, 2026-12-11. Waiting for pivot #209 to merge.
 
 ## Next step
 
-Owner approves the plan; #209 merges and `main` is merged in; then dispatch the
-implementer (medium).
+Once #209 merges, merge `origin/main` into the branch; then the implementer (medium)
+starts at Plan step 1.

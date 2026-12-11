@@ -573,10 +573,13 @@ async fn a_commit_whose_answer_is_lost_fails_and_a_retry_ends_with_the_item_it_m
     let harness = Harness::local_only(0).await;
     let desk = desktop(&harness).await;
     desk.tap.lose_commit.store(true, Ordering::SeqCst);
+    let mut notices = harness.notices();
     desk.queue
         .add(vec![desk.file("a.bin", 1, 5000)], AddOptions::default())
         .unwrap();
     let state = desk.settled(1).await;
+    // In the Inbox once it is ready.
+    support::next_change(&mut notices).await;
     assert_eq!(
         state.rows[0].state,
         UploadRowState::Failed {

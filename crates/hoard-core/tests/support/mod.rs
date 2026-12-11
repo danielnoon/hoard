@@ -88,7 +88,7 @@ impl Harness {
         Arc::new(ReqwestHttpClient::new())
     }
 
-    /// Adds an item as `TestServer::add_item` does: a blob, then the item.
+    /// Adds an item as `TestServer::add_item` does: a blob, then the item, ready.
     pub async fn add_item(&self) -> ItemId {
         self.add_item_of(Kind::Image, "file.png", None).await
     }
@@ -113,17 +113,18 @@ impl Harness {
             .database
             .write(move |tx| {
                 let owner = hoard_server::accounts::users::owner(tx)?;
-                Ok::<_, hoard_server::accounts::Error>(
-                    items::create(
-                        tx,
-                        &NewItem {
-                            pages,
-                            attachments: vec![],
-                        },
-                        owner.id,
-                    )
-                    .expect("an item is created"),
+                let id = items::create(
+                    tx,
+                    &NewItem {
+                        pages,
+                        attachments: vec![],
+                    },
+                    owner.id,
                 )
+                .expect("an item is created");
+                // Ready, as its jobs would leave it.
+                items::make_ready(tx, id)?;
+                Ok::<_, hoard_server::accounts::Error>(id)
             })
             .await
             .expect("an item is added")
@@ -143,6 +144,12 @@ impl Harness {
                 hidden: false,
             });
         id
+    }
+
+    /// The server's notices from now on, to wait for an item committed through the API
+    /// to be ready with [`next_change`]: until then it is in no list.
+    pub fn notices(&self) -> hoard_server::events::Subscription {
+        self.state.events.subscribe(None)
     }
 
     /// Makes a finished upload of the owner's holding `bytes`, as the tus endpoints leave
@@ -312,5 +319,20 @@ impl hoard_core::http::ResponseBody for CountedBody {
             self.open.fetch_sub(1, Ordering::SeqCst);
         }
         self.body.release();
+    }
+}
+
+/// The items the next `items_changed` on `notices` names, within five seconds.
+pub async fn next_change(notices: &mut hoard_server::events::Subscription) -> Vec<ItemId> {
+    loop {
+        let next = tokio::time::timeout(std::time::Duration::from_secs(5), notices.next())
+            .await
+            .expect("a notice arrived")
+            .expect("the server is running");
+        if let hoard_server::events::Next::Event(published) = next
+            && let hoard_api::ServerEvent::ItemsChanged { items, .. } = published.event
+        {
+            return items;
+        }
     }
 }

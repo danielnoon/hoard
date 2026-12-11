@@ -303,9 +303,28 @@ Approved by the owner, 2026-12-10. Implementing.
 - The owner's library under `~/.var/app/dev.beaw.Hoard/data/hoard/library` holds the
   1,000 test pictures; the owner agreed to wipe it after the run.
 
+- Resumed 2026-12-11 after `items-ready` (#196) merged: `main` taken in (`dc8b4f8`).
+  Re-validated against decision 0057: one change, approved by the owner the same day
+  (step 13 below).
+
 ## Next step
 
-Wait for the pivot's documents to merge, then take `main` in and re-validate this plan
-against decision 0057 (`start-slice`, resume). What the grid keeps: the 404 handling for
-an item with no thumbnail stays (the kind's icon). Then finish the #18 run with the owner
-and close the slice.
+**Step 13 (replan, 2026-12-11): a 404 is final.** Under decision 0057 every item a grid
+shows has its thumbnail made or has none, so `docs/design/gnome.md` (Thumbnails, Tiles)
+now says a 404 shows the kind's icon and is never asked for again, not even at a reload
+or a new generation; only another failure (`Missing::Failed`) is remembered per
+generation and asked for again. In `crates/hoard-gnome/src/grid/thumbnails.rs`:
+`Failures` keeps 404s (`Missing::None`) across `new_generation` and clears only
+`Failed`; `needs_asking` never asks again for a URL held as missing with
+`Missing::None`, whatever its generation (give `Held::Missing` the `Missing` kind, or
+an equivalent); `retry_thumbnails` / the reload path in `grid/view.rs` refills tiles but
+does not re-ask a 404. Update the module and item doc comments that say "none, or not
+yet (a 404)" or that a reload picks up a thumbnail made after a 404. Tests: extend
+`failures_are_kept_until_a_new_generation` and
+`a_tile_asks_again_only_for_another_url_or_a_failure_of_an_earlier_generation` so a 404
+survives a new generation and is not asked again, while `Failed` is. Run only
+`cargo test -p hoard-gnome --lib grid` and `cargo clippy -p hoard-gnome`; no
+workspace-wide build (decision 0054), no fixed waits (decision 0056).
+
+Then: push; the CI Flatpak of that head is the build for the owner's #18 run over the
+1,000 items already in the owner's library; then `finish-slice` step 4 and the close-out.

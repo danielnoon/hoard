@@ -147,15 +147,29 @@ impl Settings {
     }
 }
 
-/// The key file at `path`: an empty one when the file is missing, over `MAX_FILE`, cannot
-/// be read or cannot be parsed.
+/// The key file at `path`: an empty one when it is not a regular file, is over `MAX_FILE`,
+/// is missing, cannot be read or cannot be parsed. At most `MAX_FILE + 1` bytes are read.
 fn load_keys(path: &std::path::Path) -> glib::KeyFile {
+    use std::io::Read;
     let keys = glib::KeyFile::new();
-    let small = std::fs::metadata(path).is_ok_and(|meta| meta.len() <= MAX_FILE);
-    if small
-        && keys
-            .load_from_file(path, glib::KeyFileFlags::KEEP_COMMENTS)
-            .is_err()
+    let Some(data) = std::fs::metadata(path)
+        .ok()
+        .filter(|meta| meta.is_file() && meta.len() <= MAX_FILE)
+        .and_then(|_| std::fs::File::open(path).ok())
+        .and_then(|file| {
+            let mut data = Vec::new();
+            file.take(MAX_FILE + 1).read_to_end(&mut data).ok()?;
+            (data.len() as u64 <= MAX_FILE).then_some(data)
+        })
+    else {
+        return keys;
+    };
+    if keys
+        .load_from_bytes(
+            &glib::Bytes::from_owned(data),
+            glib::KeyFileFlags::KEEP_COMMENTS,
+        )
+        .is_err()
     {
         return glib::KeyFile::new();
     }
@@ -418,5 +432,54 @@ mod tests {
         assert_eq!(keys.string("future", "thing").unwrap().as_str(), "yes");
         assert_eq!(keys.string(GROUP, "split").unwrap().as_str(), "3");
         assert_eq!(keys.string(VIEW, "tile-size").unwrap().as_str(), "large");
+    }
+
+    #[test]
+    fn only_a_regular_file_is_read() {
+        let dir = dir("regular");
+        let path = dir.join("settings.ini");
+        // A directory, and a FIFO, which would block a read, give the defaults.
+        std::fs::create_dir(&path).unwrap();
+        assert_eq!(Settings::load(path.clone()).tile_size(), TileSize::Medium);
+        std::fs::remove_dir(&path).unwrap();
+        let made = std::process::Command::new("mkfifo").arg(&path).status();
+        if made.is_ok_and(|status| status.success()) {
+            assert_eq!(Settings::load(path.clone()).tile_size(), TileSize::Medium);
+            std::fs::remove_file(&path).unwrap();
+        }
+        // A symlink to a regular file is followed.
+        let real = dir.join("real.ini");
+        std::fs::write(&real, "[view]\ntile-size=large\n").unwrap();
+        std::os::unix::fs::symlink(&real, &path).unwrap();
+        assert_eq!(Settings::load(path).tile_size(), TileSize::Large);
+    }
+
+    #[test]
+    fn a_comment_written_by_hand_survives_a_write() {
+        let dir = dir("comment");
+        let path = dir.join("settings.ini");
+        std::fs::write(&path, "# mine\n[window]\nwidth=900\nheight=500\n").unwrap();
+        let mut settings = Settings::load(path.clone());
+        settings.set_tile_size(TileSize::Large).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("# mine"), "{text}");
+    }
+
+    #[test]
+    fn a_failed_write_keeps_the_value_and_the_next_write_carries_it() {
+        let dir = dir("failed");
+        // The settings file's parent is a file, so the directory cannot be made.
+        let blocker = dir.join("blocker");
+        std::fs::write(&blocker, "").unwrap();
+        let path = blocker.join("settings.ini");
+        let mut settings = Settings::load(path);
+        assert!(settings.set_tile_size(TileSize::Small).is_err());
+        assert_eq!(settings.tile_size(), TileSize::Small);
+        // Now the place is writable.
+        settings.path = dir.join("ok").join("settings.ini");
+        settings.set_sharing(true).unwrap();
+        let read = Settings::load(settings.path.clone());
+        assert_eq!(read.tile_size(), TileSize::Small);
+        assert!(read.sharing());
     }
 }

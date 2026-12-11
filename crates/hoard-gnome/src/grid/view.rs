@@ -751,9 +751,10 @@ impl GridPage {
         self.grid.set_order(order)?;
         self.scroll_to.set(None);
         self.focus_to.set(None);
-        self.scrolled.vadjustment().set_value(0.0);
+        // Before the scroll, whose arrival at the top would read the place again.
         self.changes.borrow_mut().clicked();
         self.pill.set_visible(false);
+        self.scrolled.vadjustment().set_value(0.0);
         Ok(())
     }
 

@@ -427,10 +427,11 @@ impl Content {
     /// grid that cannot keep it is logged, and the popover goes back to the order in force.
     fn set_order(&self, order: impl FnOnce(&GridState) -> Option<hoard_core::grid::GridOrder>) {
         let grid = self.grid.borrow().clone();
-        let Some((page, state)) = grid.and_then(|page| page.state().map(|state| (page, state)))
-        else {
+        let Some(page) = grid else {
             return;
         };
+        // The core's state, not the last one delivered: it holds what was just set.
+        let state = page.model().state();
         let Some(order) = order(&state) else {
             return;
         };

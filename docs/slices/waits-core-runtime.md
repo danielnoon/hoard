@@ -139,8 +139,8 @@ Owner, 2026-12-11, through the question tool:
 
 ## State
 
-Planned, awaiting the owner's approval.
+Approved by the owner, 2026-12-11.
 
 ## Next step
 
-Owner approves the plan; then dispatch the implementer (large).
+Step 1: `Core::paused()` in `src/runtime.rs`, test-first.

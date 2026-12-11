@@ -15,6 +15,8 @@ use hoard_core::grid::{
     SortValue, Tile,
 };
 use hoard_core::grid::{GridError, GridSearch};
+use hoard_core::http::HttpMethod;
+use hoard_core::http::testing::{At, GatedClient};
 use hoard_core::libraries::HoardCore;
 use hoard_core::query::{MistakeKind, QueryState, TextUnits};
 use hoard_core::secrets::MemorySecretStore;
@@ -30,6 +32,10 @@ struct Desktop {
     core: Arc<HoardCore>,
     open: Arc<std::sync::atomic::AtomicUsize>,
     urls: Arc<Mutex<Vec<String>>>,
+    /// Holds the bundled client's requests and logs them.
+    gate: Arc<GatedClient>,
+    /// The streams opened and let go, in order, with the test's markers.
+    events: Arc<Mutex<Vec<String>>>,
     secrets: Arc<MemorySecretStore>,
     dir: Scratch,
 }
@@ -60,11 +66,14 @@ async fn desktop(harness: &Harness) -> Desktop {
     let secrets = Arc::new(MemorySecretStore::new());
     let tap = Counting::new(&harness.socket);
     let (open, urls) = (tap.open.clone(), tap.urls.clone());
+    let (gate, events) = (tap.gate.clone(), tap.events.clone());
     let core = core_in(&dir, harness, &secrets, Some(tap)).await;
     Desktop {
         core,
         open,
         urls,
+        gate,
+        events,
         secrets,
         dir,
     }
@@ -639,7 +648,17 @@ async fn an_item_another_device_added_may_have_changed_the_grid_until_it_reloads
     assert!(!state.may_have_changed);
 }
 
-/// Waits until the event stream is open, and a moment for the server to register it.
+/// The requests the bundled client sent, each as `METHOD path`, not counting the opening
+/// of the event stream.
+fn sent(desktop: &Desktop) -> Vec<String> {
+    let mut log = desktop.gate.log();
+    log.retain(|request| request != "GET /api/events");
+    log
+}
+
+/// Waits until the event stream is open. The server subscribes the stream before it
+/// answers the head (`hoard-server/src/api/events.rs`), and `Counting` counts an open
+/// only after the head, so an open stream is a subscribed one.
 async fn wait_for_stream(desktop: &Desktop) {
     let deadline = tokio::time::Instant::now() + SOON;
     while desktop.open.load(Ordering::SeqCst) == 0 {
@@ -649,7 +668,6 @@ async fn wait_for_stream(desktop: &Desktop) {
         );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    tokio::time::sleep(Duration::from_millis(200)).await;
 }
 
 #[tokio::test]
@@ -790,9 +808,11 @@ async fn two_grids_of_a_library_share_one_event_stream_closed_with_the_last() {
     ready(&two).await;
     wait_for_stream(&desktop).await;
     assert_eq!(desktop.open.load(Ordering::SeqCst), 1);
+    // Sentinel: a marker between the two drops. Letting the stream go is asynchronous and
+    // the same for either drop, so a release the first drop caused comes before the
+    // marker; the one the last drop causes, after it.
     drop(one);
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert_eq!(desktop.open.load(Ordering::SeqCst), 1);
+    desktop.events.lock().unwrap().push("marker".into());
     drop(two);
     let deadline = tokio::time::Instant::now() + SOON;
     while desktop.open.load(Ordering::SeqCst) != 0 {
@@ -802,6 +822,10 @@ async fn two_grids_of_a_library_share_one_event_stream_closed_with_the_last() {
         );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+    assert_eq!(
+        *desktop.events.lock().unwrap(),
+        ["open", "marker", "release"]
+    );
 }
 
 #[tokio::test]
@@ -809,14 +833,30 @@ async fn a_grid_dropped_with_a_read_out_starts_no_read_when_it_answers() {
     let harness = Harness::local_only(0).await;
     harness.add_item().await;
     let desktop = desktop(&harness).await;
+    // The answer to the grid's read of the fields is held.
+    let fields = desktop
+        .gate
+        .hold(HttpMethod::Get, "/api/fields", At::Answer);
     let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
-    // The fields are being read; the first page is read once they answer.
+    fields.reached(1).await;
+    // The first page is read once the fields answer.
     drop(grid);
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    let urls = desktop.urls.lock().unwrap().clone();
-    assert!(
-        !urls.iter().any(|url| url.contains("/api/places/all/items")),
-        "{urls:?}"
+    fields.open();
+    fields.passed(1).await;
+    // Sentinel: a request of the test's own through the same client. `run` checks
+    // `stopped`, which the drop has set, after the answer and before it starts anything,
+    // with no await between (`grid/mod.rs`), so nothing of the grid's can follow the
+    // held answer; the sentinel's round trip comes after any that would.
+    ApiClient::local(desktop.gate.clone())
+        .fields()
+        .await
+        .unwrap();
+    let log = sent(&desktop);
+    let held = log.iter().position(|r| r == "GET /api/fields").unwrap();
+    assert_eq!(
+        log[held..],
+        ["GET /api/fields", "GET /api/fields"],
+        "{log:?}"
     );
 }
 
@@ -1404,8 +1444,7 @@ async fn a_search_over_a_place_already_read_costs_one_request_and_is_empty_at_on
     ready(&grid).await;
     grid.show(0, 4);
     loaded(&grid, 0, 1).await;
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    let before = desktop.urls.lock().unwrap().len();
+    let before = sent(&desktop).len();
     grid.set_search(search("title:none", false)).unwrap();
     let state = until(&grid, "no matches", |s| {
         matches!(
@@ -1417,8 +1456,14 @@ async fn a_search_over_a_place_already_read_costs_one_request_and_is_empty_at_on
     })
     .await;
     assert_eq!(state.item_count, Some(0));
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    let urls = desktop.urls.lock().unwrap()[before..].to_vec();
-    assert_eq!(urls.len(), 1, "{urls:?}");
+    // Sentinel: a request of the test's own, sent after the state with no matches. Any
+    // other the search caused is sent before that state is told or with it, so it is in
+    // the log before the sentinel.
+    ApiClient::local(desktop.gate.clone())
+        .fields()
+        .await
+        .unwrap();
+    let urls = sent(&desktop)[before..].to_vec();
+    assert_eq!(urls.len(), 2, "{urls:?}");
     assert!(urls[0].starts_with("GET /api/search"), "{urls:?}");
 }

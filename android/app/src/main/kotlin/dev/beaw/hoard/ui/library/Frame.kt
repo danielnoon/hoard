@@ -8,7 +8,9 @@ import dev.beaw.hoard.core.LibraryEntry
 import dev.beaw.hoard.core.LibraryRole
 import dev.beaw.hoard.core.ShellConnection
 import dev.beaw.hoard.ui.pairing.addressInWords
+import dev.beaw.hoard.core.ShellState
 import java.text.BreakIterator
+import java.util.Locale
 
 /** The four places, in the order of the navigation bar and rail. */
 enum class PlaceTab { All, Inbox, Collections, Tags }
@@ -57,6 +59,15 @@ fun framePage(
     }
 }
 
+/**
+ * Whether the library has answered since it was shown: it did before ([seen]), or the
+ * shell is connected or holds what only a connection reads. The Flow conflates and the
+ * core may skip a state, so a short `Connected` can be missed.
+ */
+fun answeredSinceShown(seen: Boolean, shell: ShellState): Boolean =
+    seen || shell.connection == ShellConnection.Connected ||
+        shell.serverVersion != null || shell.inboxCount != null || shell.role != null
+
 /** The Inbox's badge: nothing for none, the count to 999, else [many]. */
 fun inboxBadge(count: ULong?, many: String): String? = when {
     count == null || count == 0uL -> null
@@ -82,7 +93,7 @@ fun avatarLetter(name: String): String {
     if (name.isEmpty()) return "?"
     val breaks = BreakIterator.getCharacterInstance()
     breaks.setText(name)
-    return name.substring(0, breaks.next()).uppercase()
+    return name.substring(0, breaks.next()).uppercase(Locale.getDefault())
 }
 
 /** A library's address as the list shows it: the host, with the port unless it is Hoard's. */

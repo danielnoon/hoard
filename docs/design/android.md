@@ -178,8 +178,8 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `PlaceTab`s (`All`, `Inbox`, `Collections`, `Tags`) with labels always shown and the
   filled icon on the chosen one; the Inbox's `Badge` is `inboxBadge(count)`. The chosen
   place is `rememberSaveable` keyed by the library, so a switch shows All. Inside, a
-  Material `SearchBar` drawn inert (its field disabled, in a live field's colours, so a tap
-  does nothing) with the avatar (`AvatarButton`: `avatarLetter` of the user's name) as its
+  Material `SearchBar` drawn inert (its field read-only, given a search-bar state that no
+  bar draws, so a tap expands nothing and TalkBack does not read it as disabled) with the avatar (`AvatarButton`: `avatarLetter` of the user's name) as its
   trailing icon, then the place, empty until the grid. The avatar opens `AccountList`, a
   `ModalBottomSheet` under 600 dp and a `Popup` card under the avatar from 600 dp; whether
   it is open is `rememberSaveable`, so a turn or resize shows it as the other form.
@@ -190,16 +190,21 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `Retrying` is the banner (`FramePage.Banner`) once the library has answered since it was
   shown, else the local-network page when the address is local and the permission is not
   held, else Can't reach; `Ended(DeviceRevoked)` is No longer paired and any other
-  `Ended` Couldn't open. "Answered since shown" stands for "a grid on screen" until
-  `android-grid`, which replaces it with whether the grid has anything shown; it is
-  kept per library and starts over when the shown one changes. `LibraryFrameLogic` (over
+  `Ended` Couldn't open. "Answered since shown" (`answeredSinceShown`) is true once
+  `Connected` was seen or the shell holds what only a connection reads (the server's
+  version, the Inbox's count, the role), since the Flow conflates and a short `Connected`
+  can be skipped; it stands for "a grid on screen" until `android-grid`, which replaces
+  it with whether the grid has anything shown. It is kept per library and starts over
+  when the shown one changes. `LibraryFrameLogic` (over
   the core, and the same `LocalNetworkGate` as pairing) combines `ShellModel.states()` and
   `HoardCore.libraries()` into `FrameState`, asks the gate only while it decides the page,
   logs a refusal that ended the connection once under the tag `Library`, and does
   `switch`, `retryNow` (`ShellModel.retry_now()`, which the Try again buttons call) and
-  `forget`; forgetting the shown library shows the one after it in the list as it was
-  (`shownAfterForget`), and forgetting the last leaves the stack as `FirstPairing`
-  alone. `LibraryViewModel` wraps it per entry. `StatusPage` (`ui/StatusPage.kt`) is the
+  `forget`; forgetting the shown library, while another remains, first shows the one after
+  it in the list as it was (`shownAfterForget`) so that no other flashes, and shows it
+  again if the forgetting fails; the ViewModel keeps the outcome (`ForgetReport`) for the
+  composition to act on once (the snackbar, or the first pairing screen when no library
+  is left), and ignores a second forget while one is in flight. `LibraryViewModel` wraps it per entry. `StatusPage` (`ui/StatusPage.kt`) is the
   page of a grid's states.
 - **The pairing flow.** The first screen's Scan a code pushes `Scanner` (unless it is on top) and its link button pushes `PairWithLink`. A look at a code the scanner read is shown like one from Pair with a link, over the `Scanner` entry, with origin `Scanner`, so back from its page returns to the scanner. A page's "Scan another code" for a link from another app is `scanAnother(hasCamera)`: it leaves that link's entries as back does and pushes `Scanner`, or `PairWithLink` on a device with no camera. Pair with a link's
   Continue looks at the code (`core.look`), in its ViewModel, and pushes `ConfirmPairing`

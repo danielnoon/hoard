@@ -13,6 +13,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
 import dev.beaw.hoard.R
@@ -22,6 +25,7 @@ import dev.beaw.hoard.R
 fun Banner(library: String, modifier: Modifier = Modifier) {
     Row(
         modifier
+            .semantics { liveRegion = LiveRegionMode.Polite }
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.errorContainer)
             .padding(horizontal = 16.dp, vertical = 12.dp),

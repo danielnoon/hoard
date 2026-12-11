@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -27,6 +28,7 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,12 +91,11 @@ fun LibraryFrame(
     val state = model.state
     val wide = windowWidthDp() >= MediumWidth
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     // The place is All again when another library is shown.
     var tab by rememberSaveable(state.shell.library) { mutableStateOf(PlaceTab.All) }
     var listOpen by rememberSaveable { mutableStateOf(false) }
-    var forgetting by rememberSaveable { mutableStateOf(false) }
+    var confirming by rememberSaveable { mutableStateOf(false) }
     val many = stringResource(R.string.inbox_badge_many)
     val badge = inboxBadge(state.shell.inboxCount, many)
     val library = state.shell.name.ifEmpty { state.entry?.name.orEmpty() }
@@ -145,15 +146,15 @@ fun LibraryFrame(
                             R.drawable.cloud_off,
                             stringResource(R.string.cant_reach_title, library),
                             body = stringResource(R.string.cant_reach_body, page.host, page.port),
-                            first = StatusButton(stringResource(R.string.try_again), model::retryNow),
+                            first = StatusButton(stringResource(R.string.try_again), onClick = model::retryNow),
                         )
                         is FramePage.LocalNetwork -> LocalNetworkPage(model, asker, library)
                         FramePage.NoLongerPaired -> StatusPage(
                             R.drawable.devices,
                             stringResource(R.string.no_longer_paired_title),
                             body = stringResource(R.string.no_longer_paired_body, library),
-                            first = StatusButton(stringResource(R.string.pair_again), onPairAgain),
-                            second = StatusButton(stringResource(R.string.forget_this_library)) { forgetting = true },
+                            first = StatusButton(stringResource(R.string.pair_again), onClick = onPairAgain),
+                            second = StatusButton(stringResource(R.string.forget_this_library), enabled = !model.forgetting) { confirming = true },
                         )
                         FramePage.CouldntOpen -> StatusPage(
                             R.drawable.warning,
@@ -168,26 +169,31 @@ fun LibraryFrame(
     }
 
     val shown = state.shell.library
-    if (forgetting && shown != null) {
+    if (confirming && shown != null && !model.forgetting) {
         ForgetDialog(
             library = library,
-            onDismiss = { forgetting = false },
+            onDismiss = { confirming = false },
             onConfirm = {
-                forgetting = false
-                model.forget(shown) { outcome ->
-                    if (!outcome.librariesLeft) {
-                        onNoLibrary()
-                    } else {
-                        val message = when (outcome.result) {
-                            ForgetResult.Done -> null
-                            ForgetResult.NotTold -> context.getString(R.string.forget_not_told, library)
-                            ForgetResult.Failed -> context.getString(R.string.forget_failed, library)
-                        }
-                        if (message != null) scope.launch { snackbar.showSnackbar(message) }
-                    }
-                }
+                confirming = false
+                model.forget(shown, library)
             },
         )
+    }
+
+    // Acted on by the composition that is there when the forgetting ends, after a turn too.
+    val forgot = model.forgot
+    LaunchedEffect(forgot) {
+        if (forgot == null) return@LaunchedEffect
+        model.consumeForget()
+        if (!forgot.outcome.librariesLeft) {
+            onNoLibrary()
+        } else {
+            when (forgot.outcome.result) {
+                ForgetResult.Done -> null
+                ForgetResult.NotTold -> context.getString(R.string.forget_not_told, forgot.library)
+                ForgetResult.Failed -> context.getString(R.string.forget_failed, forgot.library)
+            }?.let { snackbar.showSnackbar(it) }
+        }
     }
 }
 
@@ -221,7 +227,7 @@ private fun LocalNetworkPage(model: LibraryViewModel, asker: LocalNetworkAsker, 
                 }
             }
         },
-        second = StatusButton(stringResource(R.string.try_again), model::retryNow),
+        second = StatusButton(stringResource(R.string.try_again), onClick = model::retryNow),
     )
 }
 
@@ -241,15 +247,10 @@ private fun FrameSearchBar(
     onPairAnother: () -> Unit,
 ) {
     val searchState = rememberSearchBarState()
+    // The field's taps expand the state it is given: a state no bar draws, so nothing
+    // expands. The field is read-only, not disabled, so TalkBack does not read it as off.
+    val tapped = rememberSearchBarState()
     val text = rememberTextFieldState()
-    // A disabled field takes no tap, so nothing expands; it keeps the colours of a live one.
-    val live = SearchBarDefaults.inputFieldColors()
-    val colors = live.copy(
-        disabledTextColor = live.unfocusedTextColor,
-        disabledPlaceholderColor = live.unfocusedPlaceholderColor,
-        disabledLeadingIconColor = live.unfocusedLeadingIconColor,
-        disabledTrailingIconColor = live.unfocusedTrailingIconColor,
-    )
     Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.TopCenter) {
         SearchBar(
             state = searchState,
@@ -257,20 +258,18 @@ private fun FrameSearchBar(
             inputField = {
                 SearchBarDefaults.InputField(
                     textFieldState = text,
-                    searchBarState = searchState,
+                    searchBarState = tapped,
                     onSearch = {},
-                    enabled = false,
-                    colors = colors,
+                    readOnly = true,
                     placeholder = { Text(stringResource(R.string.search)) },
                     leadingIcon = { Icon(painterResource(R.drawable.search), null) },
                     trailingIcon = {
-                        Box {
+                        Box(Modifier.size(48.dp)) {
                             AvatarButton(state.shell.userName, onOpenList)
                             if (listOpen) {
                                 AccountList(
                                     wide = wide,
                                     state = state,
-                                    anchorHeightPx = with(androidx.compose.ui.platform.LocalDensity.current) { 48.dp.roundToPx() },
                                     onSwitch = onSwitch,
                                     onPairAnother = onPairAnother,
                                     onClose = onCloseList,

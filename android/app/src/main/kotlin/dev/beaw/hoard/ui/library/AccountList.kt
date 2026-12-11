@@ -1,6 +1,7 @@
 package dev.beaw.hoard.ui.library
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -11,18 +12,26 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import dev.beaw.hoard.R
 
@@ -33,6 +42,8 @@ private fun AccountContent(
     onLibrary: (String) -> Unit,
     onPairAnother: () -> Unit,
 ) {
+    // One surface with the sheet or the card, not a band of its own colour for each row.
+    val transparent = ListItemDefaults.colors(containerColor = Color.Transparent)
     val entry = state.entry
     val device = entry?.deviceName.orEmpty()
     val role = when (roleLine(shownRole(state.shell.role, entry))) {
@@ -43,6 +54,7 @@ private fun AccountContent(
     }
     Column(Modifier.verticalScroll(rememberScrollState())) {
         ListItem(
+            colors = transparent,
             supportingContent = { Text(role) },
             leadingContent = { Avatar(state.shell.userName, 40.dp) },
         ) { Text(state.shell.userName) }
@@ -54,7 +66,12 @@ private fun AccountContent(
         )
         for (library in state.libraries.libraries) {
             ListItem(
-                modifier = Modifier.clickable { onLibrary(library.id) },
+                modifier = Modifier.selectable(
+                    selected = library.id == state.shell.library,
+                    role = Role.RadioButton,
+                    onClick = { onLibrary(library.id) },
+                ),
+                colors = transparent,
                 supportingContent = { Text(addressShown(library.address)) },
                 leadingContent = { Icon(painterResource(R.drawable.dns), null) },
                 trailingContent = {
@@ -64,6 +81,7 @@ private fun AccountContent(
         }
         ListItem(
             modifier = Modifier.clickable(onClick = onPairAnother),
+            colors = transparent,
             leadingContent = { Icon(painterResource(R.drawable.qr_code_scanner), null) },
         ) { Text(stringResource(R.string.pair_with_another_library)) }
     }
@@ -79,19 +97,18 @@ private fun AccountContent(
 fun AccountList(
     wide: Boolean,
     state: FrameState,
-    anchorHeightPx: Int,
     onSwitch: (String) -> Unit,
     onPairAnother: () -> Unit,
     onClose: () -> Unit,
 ) {
+    val gapPx = with(LocalDensity.current) { 4.dp.roundToPx() }
     val choose = { id: String ->
         onClose()
         if (id != state.shell.library) onSwitch(id)
     }
     if (wide) {
         Popup(
-            alignment = Alignment.TopEnd,
-            offset = IntOffset(0, anchorHeightPx),
+            popupPositionProvider = remember(gapPx) { BelowEnd(gapPx) },
             onDismissRequest = onClose,
             properties = PopupProperties(focusable = true),
         ) {
@@ -111,5 +128,19 @@ fun AccountList(
                 AccountContent(state, choose, onPairAnother)
             }
         }
+    }
+}
+
+/** The card's place: its top a little under the anchor's bottom, its end at the anchor's end. */
+private class BelowEnd(private val gapPx: Int) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val end = if (layoutDirection == LayoutDirection.Ltr) anchorBounds.right - popupContentSize.width else anchorBounds.left
+        val x = end.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
+        return IntOffset(x, anchorBounds.bottom + gapPx)
     }
 }

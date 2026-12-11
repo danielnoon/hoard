@@ -23,7 +23,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 /** A button of a [StatusPage]. */
-class StatusButton(val label: String, val onClick: () -> Unit)
+class StatusButton(val label: String, val enabled: Boolean = true, val onClick: () -> Unit)
 
 /**
  * A page in place of a screen's content, centred: an icon 48 dp, a title in the headline
@@ -52,7 +52,7 @@ fun StatusPage(
             Text(body, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
         }
         if (first != null || second != null) Spacer(Modifier.height(24.dp))
-        if (first != null) Button(onClick = first.onClick) { Text(first.label) }
-        if (second != null) TextButton(onClick = second.onClick) { Text(second.label) }
+        if (first != null) Button(onClick = first.onClick, enabled = first.enabled) { Text(first.label) }
+        if (second != null) TextButton(onClick = second.onClick, enabled = second.enabled) { Text(second.label) }
     }
 }

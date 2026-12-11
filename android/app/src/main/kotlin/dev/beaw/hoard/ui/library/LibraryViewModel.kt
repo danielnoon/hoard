@@ -90,7 +90,7 @@ class LibraryFrameLogic(
                     shown = s.library
                     connectedSince = false
                 }
-                if (s.connection == ShellConnection.Connected) connectedSince = true
+                connectedSince = answeredSinceShown(connectedSince, s)
                 val reason = (s.connection as? ShellConnection.Ended)?.reason as? ConnectionEnd.Refused
                 if (reason != null && s.library != null && logged != s.library to reason) {
                     logged = s.library to reason
@@ -118,31 +118,41 @@ class LibraryFrameLogic(
     fun retryNow() = shell.retryNow()
 
     /**
-     * Forgets [id], telling its library. When the one shown was forgotten and another
-     * remains, the one after it in the list as it was is shown.
+     * Forgets [id], telling its library. When the one shown is forgotten and another
+     * remains, the one after it in the list as it was is shown first, so the first of the
+     * list does not flash; if the forgetting fails, the library is shown again.
      */
     suspend fun forget(id: String): ForgetOutcome {
         val before = core.state()
+        val shownFirst = before.active == id && before.libraries.size > 1
+        if (shownFirst) shownAfterForget(before.libraries, id)?.let(::switch)
         val told = try {
             core.forget(id)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             log("forgetting a library failed: $e")
-            return ForgetOutcome(ForgetResult.Failed, before.libraries.isNotEmpty())
+            if (shownFirst && core.state().libraries.any { it.id == id }) switch(id)
+            return ForgetOutcome(ForgetResult.Failed, core.state().libraries.isNotEmpty())
         }
-        val after = core.state()
-        if (before.active == id && after.libraries.isNotEmpty()) {
-            val next = shownAfterForget(before.libraries, id)
-            if (next != null && next != after.active && after.libraries.any { it.id == next }) switch(next)
-        }
-        return ForgetOutcome(if (told) ForgetResult.Done else ForgetResult.NotTold, after.libraries.isNotEmpty())
+        return ForgetOutcome(if (told) ForgetResult.Done else ForgetResult.NotTold, core.state().libraries.isNotEmpty())
     }
 }
+
+/** How forgetting [library] went, for the frame to act on once. */
+data class ForgetReport(val library: String, val outcome: ForgetOutcome)
 
 /** The frame's [FrameState], kept across rotation and the commands that need a scope. */
 class LibraryViewModel(private val logic: LibraryFrameLogic) : ViewModel() {
     var state by mutableStateOf(logic.initial())
+        private set
+
+    /** A forgetting is in flight: another is not started. */
+    var forgetting by mutableStateOf(false)
+        private set
+
+    /** The last forgetting's end, for the screen to act on and then [consumeForget]. */
+    var forgot by mutableStateOf<ForgetReport?>(null)
         private set
 
     init {
@@ -155,8 +165,20 @@ class LibraryViewModel(private val logic: LibraryFrameLogic) : ViewModel() {
 
     fun recheckLocalNetwork() = logic.recheckLocalNetwork()
 
-    /** Forgets [id]; [done] gets how it went, on the main thread. */
-    fun forget(id: String, done: (ForgetOutcome) -> Unit) {
-        viewModelScope.launch { done(logic.forget(id)) }
+    /** Forgets [id], named [library] in what it tells. A second is ignored while one is in flight. */
+    fun forget(id: String, library: String) {
+        if (forgetting) return
+        forgetting = true
+        viewModelScope.launch {
+            try {
+                forgot = ForgetReport(library, logic.forget(id))
+            } finally {
+                forgetting = false
+            }
+        }
+    }
+
+    fun consumeForget() {
+        forgot = null
     }
 }

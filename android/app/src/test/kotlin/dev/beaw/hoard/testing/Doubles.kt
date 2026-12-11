@@ -7,6 +7,7 @@ import dev.beaw.hoard.core.HttpRequest
 import dev.beaw.hoard.core.HttpResponse
 import dev.beaw.hoard.core.HttpResponseHead
 import dev.beaw.hoard.core.OpenResponse
+import dev.beaw.hoard.core.ResponseBody
 import dev.beaw.hoard.core.SecretStore
 import dev.beaw.hoard.core.StreamTimeouts
 import java.time.Duration
@@ -36,6 +37,8 @@ class CannedHttp : HttpClient {
             """{"api_version":1,"server_version":"9","library_name":"lounge"}""",
         "/api/codes/read" to
             """{"kind":"device","library_name":"lounge","user_name":"ann","role":"editor","expires_at":1000}""",
+        // Revoking this device, which forgetting a library does.
+        "/api/devices/7" to "",
         "/api/codes/use" to
             """{"token":"tok","user":{"id":1,"name":"ann","role":"editor","sensitive_granted":false,"owner":false,"created_at":1},"device":{"id":7,"user_id":1,"name":"Phone","local":false,"shows_sensitive":false,"created_at":2,"last_seen_at":null},"library_name":"lounge"}""",
     )
@@ -55,8 +58,44 @@ class CannedHttp : HttpClient {
         }
     }
 
-    override suspend fun open(request: HttpRequest, timeouts: StreamTimeouts): OpenResponse =
-        throw IllegalStateException("not used")
+    /** The event stream opens and stays open; else it does not open. */
+    @Volatile var streamUp = false
+
+    /** Completed to cut the stream that is open: the next read fails. */
+    @Volatile var cut = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    /** The status and error code the stream is refused with, in place of opening. */
+    @Volatile var streamRefusal: Pair<Int, String>? = null
+
+    /** The streams opened, for a test to wait on. */
+    val opened = java.util.concurrent.atomic.AtomicInteger()
+
+    override suspend fun open(request: HttpRequest, timeouts: StreamTimeouts): OpenResponse {
+        opened.incrementAndGet()
+        streamRefusal?.let { (status, code) ->
+            var sent = false
+            return OpenResponse(
+                HttpResponseHead(status.toUShort(), listOf(HttpHeader("content-type", "application/json"))),
+                object : ResponseBody {
+                    override suspend fun nextChunk(): ByteArray? =
+                        if (sent) null else "{\"code\":\"$code\",\"message\":\"canned\"}".toByteArray().also { sent = true }
+                    override fun release() = Unit
+                },
+            )
+        }
+        if (!streamUp || down) throw HttpException.Connect("refused")
+        val mine = cut
+        return OpenResponse(
+            HttpResponseHead(200u, listOf(HttpHeader("content-type", "text/event-stream"))),
+            object : ResponseBody {
+                override suspend fun nextChunk(): ByteArray? {
+                    mine.await()
+                    throw HttpException.ConnectionLost("cut")
+                }
+                override fun release() = Unit
+            },
+        )
+    }
 
     private fun reply(status: Int, body: String) = HttpResponse(
         HttpResponseHead(status.toUShort(), listOf(HttpHeader("content-type", "application/json"))),

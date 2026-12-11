@@ -1,9 +1,11 @@
 package dev.beaw.hoard.ui.library
 
+import dev.beaw.hoard.core.Abilities
 import dev.beaw.hoard.core.ConnectionEnd
 import dev.beaw.hoard.core.LibraryEntry
 import dev.beaw.hoard.core.LibraryRole
 import dev.beaw.hoard.core.ShellConnection
+import dev.beaw.hoard.core.ShellState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -112,5 +114,43 @@ class FrameTest {
         assertEquals("a", shownAfterForget(listOf(entry("a"), entry("b")), "b"))
         assertNull(shownAfterForget(listOf(entry("a")), "a"))
         assertNull(shownAfterForget(list, "z"))
+    }
+
+    @Test
+    fun an_ipv6_host_keeps_its_brackets_and_a_port_other_than_hoards_is_shown() {
+        assertEquals("[fd00::1]", addressShown("http://[fd00::1]:4673"))
+        assertEquals("[fd00::1]:8080", addressShown("http://[fd00::1]:8080"))
+    }
+
+    @Test
+    fun the_letter_is_upper_cased_in_the_default_locale() {
+        val before = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr"))
+            assertEquals("\u0130", avatarLetter("ill"))
+            java.util.Locale.setDefault(java.util.Locale.ENGLISH)
+            assertEquals("I", avatarLetter("ill"))
+        } finally {
+            java.util.Locale.setDefault(before)
+        }
+    }
+
+    private fun shell(connection: ShellConnection, version: String? = null, inbox: ULong? = null, role: LibraryRole? = null) =
+        ShellState(
+            library = "a", name = "a", userName = "ann", serverVersion = version, role = role,
+            abilities = Abilities(add = false, makeCollection = false, seeTrash = false, administer = false),
+            inboxCount = inbox, collections = null, connection = connection,
+        )
+
+    @Test
+    fun a_library_has_answered_when_connected_was_seen_or_the_shell_holds_what_only_a_connection_reads() {
+        assertEquals(false, answeredSinceShown(false, shell(ShellConnection.Connecting)))
+        assertEquals(false, answeredSinceShown(false, shell(retrying)))
+        assertEquals(true, answeredSinceShown(false, shell(ShellConnection.Connected)))
+        assertEquals(true, answeredSinceShown(true, shell(retrying)))
+        // A short Connected the Flow skipped: what it read is still there.
+        assertEquals(true, answeredSinceShown(false, shell(retrying, version = "9")))
+        assertEquals(true, answeredSinceShown(false, shell(retrying, inbox = 0uL)))
+        assertEquals(true, answeredSinceShown(false, shell(retrying, role = LibraryRole.VIEWER)))
     }
 }

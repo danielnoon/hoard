@@ -423,7 +423,24 @@ clicks, Enter, double-click, mouse back and forward, the "…" menu open, the "N
   new grid out from the width of the one it replaces, with no transition (Files swaps a
   folder's content the same way), over a crossfade or `AdwNavigationView`'s slide.
 
+- The owner's run of `18f3da1` (2026-12-11): everything on the checklist as expected
+  (folder tiles by click, middle click, double-click and Enter; keys over the fillers;
+  back, forward and up by keys and mouse buttons; the path bar and its menu; the sidebar's
+  row; tags; reopening where it quit). Choosing a collection's row always goes to its
+  top level, as designed. The kit's loupe icon is drawn with thinner strokes than the
+  theme's `folder-symbolic`: the owner chose (2026-12-11) the kit's `icons/folder.svg` for
+  regular collections so the two match (a funnel like Android's is not in the kit).
+
 ## Next step
 
-A new grid is laid out from the width of the page it replaces (owner, 2026-12-11;
-`GridPage::new`'s `width`); the owner's run again.
+**The regular collection's icon from the kit.** The kit's `icons/folder.svg` at the pinned
+commit `ec29596a6ed363cbad1f6b36ac64f76f30d41ea0` is already fetched, unchanged, at
+`/tmp/claude-1000/s/669776790757/scratchpad/icons/folder.svg` (copy it; check it with
+`cmp` against nothing else). Bundle it as
+`crates/hoard-gnome/resources/icons/scalable/actions/collection-symbolic.svg` (a name of
+its own, because the theme's `folder-symbolic` would win a lookup by the same name), add it
+to the GResource XML and the folder's README, and use `collection-symbolic` wherever
+`folder-symbolic` stands for a regular collection or `ChildKind::Other` (sidebar rows,
+folder tiles, the path bar's menu, the empty collection's page, `navigation.rs`'s
+`FOLDER`), updating the tests that name it and gnome-screens.md's icons. Check it draws
+beside the loupe in a Weston screenshot of the sidebar and Hands' folder tiles.

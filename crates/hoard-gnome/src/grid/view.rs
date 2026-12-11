@@ -734,7 +734,7 @@ impl GridPage {
         let Some(core) = self.focused() else {
             return false;
         };
-        let columns = u32::from(self.columns.get());
+        let columns = self.columns.get();
         let Some(target) = spaced.across_filler(spaced.to_list(core), step, columns) else {
             return false;
         };

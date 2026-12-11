@@ -225,8 +225,11 @@ A `GtkGridView` in a `GtkScrolledWindow`, built as [gnome.md](gnome.md#grid) say
   Found with GTK 4.24.1 on 2026-12-11: `GtkGridView` has no sections, so the fillers
   are list positions whose `GtkListItem` has `focusable`, `activatable` and
   `selectable` off. The focus never lands on one, but it does not skip them either:
-  Down from a folder reaches the item below it, and Right from the last folder stays
-  where it is. The grid's own key handler takes Right and Left over the fillers.
+  a key whose step lands on one leaves the focus where it is. The grid's own key
+  handler, in the capture phase, takes those steps over the fillers: Right and Left go
+  to the first item or the last folder; Down, Up, Page Down and Page Up go on by the
+  same step, to the tile below or above the fillers (to the last item or folder when
+  there is none). With no items there are no fillers.
 - **A tile whose thumbnail is loading** is the empty well. Every item a grid shows has
   its thumbnail made, or has none ([server.md](server.md#media)), so a thumbnail the
   library does not have (a 404) is never asked for again: the tile shows its kind's
@@ -268,10 +271,10 @@ top level of Tags. All and the Inbox have none.
 - Nothing is highlighted under the pointer, and M2 draws no selection. The grid view
   is given a selection model that selects nothing; M3 puts the model of
   [decision 0015](../decisions/0015-grid-own-selection-model.md) in its place.
-- A middle click and a double-click do nothing more than a click. A page opened from
-  a folder tile ignores presses for the desktop's double-click time
-  (`gtk-double-click-time`), so a double-click goes one level deeper, not two (owner,
-  2026-12-11).
+- A middle click opens a folder tile as a click does (owner, 2026-12-11); a
+  double-click does nothing more than a click. Every new page ignores presses for the
+  desktop's double-click time (`gtk-double-click-time`), so a double-click goes one
+  level deeper, not two (owner, 2026-12-11).
 
 ### Keyboard
 

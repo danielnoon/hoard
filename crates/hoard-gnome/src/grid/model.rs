@@ -210,7 +210,9 @@ impl Spaced {
         }
         let forward = step > 0;
         let first_item = self.children.checked_add(self.pad)?;
-        let along_row = step.unsigned_abs() % u64::from(columns.max(1)) != 0;
+        let along_row = !step
+            .unsigned_abs()
+            .is_multiple_of(u64::from(columns.max(1)));
         if !along_row {
             // The fillers are one row, so one more step clears them.
             let beyond = landing + step;

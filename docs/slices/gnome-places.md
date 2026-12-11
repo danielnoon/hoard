@@ -395,52 +395,22 @@ clicks, Enter, double-click, mouse back and forward, the "…" menu open, the "N
 
 - Review (Opus, 2026-12-11) run once on `3d78a3d^..2e9f4fd`. Its findings are below
   under Next step; their fixes will not be reviewed again ("Not verified").
+- Review fixes: `Spaced::across_filler(from, step, columns)` for every arrow and page;
+  no pad without items; `model::Positions` holds the list's positions with the weak table
+  and tells each `items-changed` (tested as a sequence); a restore ending at the top
+  reloads a pill put up meanwhile; `navigation::restored_by` keeps a restored place
+  waiting through `NoAnswer`; `child_location`, `up_location` and `Location::new` are
+  pure (a child of an unread place has no top); `sidebar::follow_row` drops the wait
+  once the collections are read; the "…" has a label child, its menu is made by the
+  create-popup function, and the row is laid out by text direction (`start_at`); a middle
+  click opens a folder tile; gnome-screens.md and gnome.md corrected (owner's decisions
+  of 2026-12-11: middle click opens; the double-click guard is for every new page).
 - `main` merged in (`efecad6`): the catalog's `try_again` note joined from both sides,
   the generated files regenerated, `cargo test -p hoard-gnome` 151 passed.
 
 ## Next step
 
-Fix the review's findings, test-first where the logic is pure, in this slice's files:
-
-1. **Up, Down, Page Up and Page Down over fillers.** `across_filler` handles only ±1.
-   With 7 children in 5 columns, Down from children 2–4 lands on a filler and focus stays;
-   Up from the items under the fillers stays too. Generalise the step to ±k columns (and
-   a page) in `Spaced` with unit tests, and handle it in the view's capture controller.
-   Correct gnome-screens.md's finding ("Down from a folder reaches the item below it")
-   to what is then true.
-2. **No fillers without items.** `Spaced::new(3, 0, 5)` gives pad 2, so End lands on a
-   filler. Pad is 0 when there are no items. Unit tests of `Spaced` with `items == 0`
-   (`n_items`, `slot`, `core_range`).
-3. **The pill over a grid at its top.** When a pending restore ends at the top (`Done`
-   because it fits, or `To(0.0)`) with the pill shown, reload quietly and hide the pill
-   (the owner's rule: at the top it reloads). Unit test of `Changes` for that sequence.
-4. **`restored` ends only on `Ready` or `Empty`** (`window.rs` ~371-387), so a kept place
-   that first answers `NoAnswer` and then `Gone` or `NotAllowed` is still replaced by All.
-   Unit-test the rule if it can be made pure.
-5. **The "…" button shows no dropdown arrow** (`place_row.rs` ~58-64): give the
-   `GtkMenuButton` a `gtk::Label` child "…" (or turn the arrow off) so it reads as the
-   mockup's bare "…"; screenshot it closed.
-6. **A middle click on a folder tile opens it, as a click does** (owner, 2026-12-11:
-   gnome-screens.md, Pointer, stands). The gesture takes buttons 1 and 2 for folder
-   tiles.
-7. **The double-click guard applies to every new page** (owner, 2026-12-11): correct
-   gnome-screens.md, Pointer, to say so (the code already does).
-8. **Right-to-left path bar** (`place_row.rs` ~148-156, ~336-345): lay out parts and the
-   count by `TextDirection`.
-9. **No menu rebuild in `size_allocate`** (`place_row.rs` ~116-119): rebuild the fold
-   menu when the fold count changes, outside allocation (in `set`, or an idle).
-10. **A stale pending row** (`sidebar.rs`): `follow(Top::Collection(id))` sets `pending`
-    only while the collections are unread; once read, an unknown id leaves the row as is.
-    Unit test.
-11. **Provisional path before the place is read** (`window.rs` `open_child`, `up`, ~262-311):
-    move the path-building rule into `navigation.rs` as a pure function with unit tests;
-    a child opened before its parent's name is read has `top` unknown (`None`) rather than
-    itself.
-12. **A test of `GridListModel::set_columns`/`update` as a sequence**: the
-    `items_changed` arguments and the weak table's keys together, with no GTK widgets
-    if possible (or the model alone).
-
-Run `cargo test -p hoard-gnome`, `cargo clippy -p hoard-gnome --all-targets`, `cargo fmt
---check -p hoard-gnome`. Observe what can be under headless Weston (the "…" closed;
-the fillers' Down by `gtk::Widget::child_focus` driven over a debug action is not
-required). Stop every process started.
+The review's 12 findings are fixed (2026-12-11); the slice waits for the orchestrator's
+check of the pull request's run. Not observed: Down, Up and the pages over the fillers by
+key, a middle click, the "…" menu open, a right-to-left run (all need input or a locale
+under Weston); the "…" closed was shot (`shots/dots_closed.png`, bare, no arrow).

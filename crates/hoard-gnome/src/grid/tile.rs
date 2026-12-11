@@ -336,6 +336,12 @@ impl TileWidget {
     }
 }
 
+/// Whether a click with this mouse `button` opens a tile: the primary and the middle
+/// buttons do.
+fn opens(button: u32) -> bool {
+    matches!(button, 1 | 2)
+}
+
 /// The factory of a grid's tiles. `side` is a tile's side as the grid lays it out, which
 /// chooses the thumbnail's size; `open` is called with the core's position of a tile
 /// that is clicked, once on its release.
@@ -348,11 +354,13 @@ pub fn factory(
     factory.connect_setup(move |_, item| {
         let item = item.downcast_ref::<gtk::ListItem>().expect("a list item");
         let tile = TileWidget::new();
-        let click = gtk::GestureClick::builder().button(1).build();
+        // Any button, to take the primary and the middle ones: the secondary is the
+        // tile's menu.
+        let click = gtk::GestureClick::builder().button(0).build();
         click.connect_released({
             let (tile, open) = (tile.downgrade(), open.clone());
-            move |_, presses, _, _| {
-                if presses != 1 {
+            move |click, presses, _, _| {
+                if presses != 1 || !opens(click.current_button()) {
                     return;
                 }
                 if let Some(position) = tile.upgrade().and_then(|tile| tile.core_position()) {
@@ -404,4 +412,18 @@ pub fn position_of(widget: &gtk::Widget) -> Option<u64> {
         at = widget.parent();
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_primary_and_middle_buttons_open_a_tile() {
+        assert!(opens(1));
+        assert!(opens(2));
+        // The secondary button is the menu's.
+        assert!(!opens(3));
+        assert!(!opens(0));
+    }
 }

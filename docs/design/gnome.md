@@ -312,10 +312,12 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
   (`WeakTable::shift`), so a resize keeps the items on their row and the tile at the
   top in view. A filler hides its well, takes no pointer (`can-target` off) and its
   `GtkListItem` is not focusable, activatable or selectable. GTK 4.24.1 leaves the
-  focus where it is when an arrow's step lands on one, so Down from a folder reaches
-  the item below, but Right from the last folder stayed: the view's capture-phase key
-  controller takes Right and Left over the fillers (`Spaced::across_filler`). A click
-  (the tile's `GtkGestureClick`, on release, one press) and the view's `activate`
+  focus where it is when an arrow's, Page Up's or Page Down's step lands on one: the
+  view's capture-phase key controller takes those steps over the fillers
+  (`Spaced::across_filler`: along a row to the first item or the last folder; down or
+  up by the same step again, to the tile below or above them). With no items there are
+  no fillers. A click of the primary or the middle button (the tile's
+  `GtkGestureClick`, on release, one press) and the view's `activate`
   (Enter) both call `GridPage::open`, which opens a folder through the window and
   ignores an item (`gnome-viewer`); a page ignores both for `gtk-double-click-time`
   after it was made, so a double-click on a folder goes one level deeper, not two.
@@ -325,7 +327,9 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
   widget of the app's own that places its children by hand: a flat button per part
   with `go-next-symbolic` between, the place shown as a bold label, and when the
   path is wider than its room the leading parts folded into a "…" `GtkMenuButton`
-  (`navigation::fold`; its menu's items are `win.go-to-path` with the part's index).
+  (`navigation::fold`; its menu's items are `win.go-to-path` with the part's index,
+  made as the menu opens, `GtkMenuButton`'s create-popup function, not during the
+  allocation). The row is laid out from the right in a right-to-left language.
   The count (`navigation::count_text`) leaves when it and the path do not both fit
   (`fits`); under 700 sp, the window's breakpoint, it gives the items alone.
 - **Showing.** The page (`grid/view.rs`, `GridPage`) works out the tiles on screen from

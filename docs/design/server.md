@@ -806,6 +806,49 @@ per 1,000 items skipped. A faster way
 to a position than OFFSET, or a count kept apart, is for an issue if these numbers prove
 too slow in an app.
 
+#### Measured at 10k and 100k items
+
+`crates/hoard-server/tests/search_at_scale.rs` (ignored; release mode, `HOARD_SCALE_ITEMS`
+items, two build jobs, one run at a time) fills a library of one page and one version per
+item, 5 % sensitive, 2 % trashed, 30 % in the Inbox, titles of a few words (one in ten
+with an accented word), a custom text field on half, a tag per 20 items in a tree three
+deep with two on each item, a collection per 50 (a fifth of those below the top level
+smart), and times as a caller who does not see sensitive items. Measured on 2026-12-11 on
+the owner's desktop (AMD Ryzen 5 5600X, Bazzite), SQLite 3.54.1 bundled by rusqlite,
+release build, medians of five, after the fixes below:
+
+| Operation (ranges of 200 unless said) | 10k | 100k | Budget (100k) |
+|---|---|---|---|
+| search, empty query, `added:desc` / `title:asc` | 0.8 / 8.3 ms | 5.1 / 70.9 ms | 100 ms |
+| search, `text:` common word | 5.2 / 6.5 ms | 58.7 / 71.1 ms | 100 ms |
+| search, `text:` rare word | 0.2 / 0.2 ms | 1.0 / 1.1 ms | 100 ms |
+| search, `text:` prefix | 5.0 / 7.0 ms | 55.9 / 66.0 ms | 100 ms |
+| search, `title:` contains | 3.3 / 7.9 ms | 29.7 / 74.3 ms | 100 ms |
+| search, a tag term (root / leaf) | 1.4 / 0.4 ms | 4.5 / 0.3 ms | 100 ms |
+| search, an `in:` term | 1.0 ms | 0.2 ms | 100 ms |
+| search, 20 `title:` terms | 21 / 40 ms | 180 / 387 ms | over, accepted |
+| the Trash, first range with its count | 0.6 ms | 2.6 to 4.4 ms | 100 ms |
+| `GET /api/tags`, 100 with counts | 14.6 ms (50 tags) | 86 ms | 100 ms |
+| `GET /api/collections`, 100 with counts | 5.7 ms (50) | 47 ms | 100 ms |
+| tag suggestion | 2 ms | see the Tags text | 20 ms |
+
+(Search times are `added:desc` / `title:asc`.) The slope between the sizes is about
+linear in the items for everything that reads each item's row (a sort by title, `text:`
+of a common word, `title:` contains, the 20-term query): ten times the items is eight to
+ten times the time. What reads an index by key (a tag or `in:` term, the Trash's range,
+a rare word) grows by less. The 20-term query folds each title once per item
+(`hoard_fold_value` keeps its last text) and still misses its budget at 180 and 387 ms;
+the owner accepted that on 2026-12-11 (stored folded columns are a later issue).
+
+What was changed to meet the budgets, each re-measured: a tag or `in:` term, and a
+tag's or collection's scope, read the pairs by key and look the items up
+(`items.id IN (SELECT item_id FROM item_tags WHERE tag_id IN (...))`), where each item
+had been tested for a pair (539 ms at 100k before, 4.5 ms after); the item counts of a
+range of tags or collections are one grouped query over all their subtrees, not one
+query per tile (101 ms before, 86 ms after for 100 tags). The collections' range went from 14 to 47 ms
+at 100k, because the fill's change in the same round put visible items in the
+collections it reads; its first figure counted mostly hidden ones.
+
 ### Items
 
 `GET /api/items/{id}` (`view`) answers the item with its pages, their versions
@@ -898,9 +941,10 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
 
 - **Item counts** (`item_count`, on a tag and on every tile of a list) are the number of
   distinct untrashed, [ready](#items) items the caller sees that carry the tag or any tag beneath it, so
-  a count never betrays a sensitive item. Each is a query of its own, so a range of 500
-  tags is 500 of them; how long that takes at the full library size is not measured
-  (issue if a client finds it slow).
+  a count never betrays a sensitive item. The counts of a range of tags are read in one
+  query (`tags::item_counts`): the subtrees of all the tags are walked together and the
+  distinct items counted per tag asked about. A range of 100 with counts takes 86 ms at
+  100k items ([Measured](#measured-at-10k-and-100k-items)).
 - **Suggestions** (`tags::suggestions`, owner's choice, 2026-12-09). The text is folded
   as names are (`names::fold`, trimmed). A name or alias matches when its folded form
   starts with the text at its start or at the start of a word: after a character that is
@@ -909,8 +953,13 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
   above, so "stanbul" is not a later word of "İstanbul", and "mon" is none of "Pokémon"
   in any spelling; owner's choice, 2026-12-11, issue #103). A tag is answered once, by its best
   match, ranked by an exact name, then a start of the name or alias before a start of
-  a later word, a name before an alias at each; ties go to the tag with more items (the
-  item counts above, read for the tags that could be answered), then to the folded name.
+  a later word, a name before an alias at each; ties go to the tag carrying more items itself, then to
+  the folded name. The order uses each tag's own pairs in `item_tags`, counted by key
+  for the candidates of the ranks that fit in `limit`, and not filtered for the Trash,
+  readiness or sensitivity, so it may differ from the `item_count` shown (read, as the
+  tiles' are, for the tags answered only), and a hidden item can nudge it: sensitive is
+  a viewing preference, not a secret ([auth.md](auth.md)), and the order leaks no more
+  than a tag's presence.
   Matching reads a final sigma `ς` as `σ` on both sides, so that a typed prefix ending in
   a sigma matches (folding gives `ς` only at the end of a word); the stored folded names are
   unchanged. The text's length (at most 128 characters) is counted after trimming.
@@ -979,8 +1028,9 @@ levels of a path in a query's `in:`; a smart collection has no children
   items the caller sees that are in the collection or any collection beneath it (a
   recursive query over `collections.parent_id`). A smart collection's is how many
   untrashed, ready items the caller sees its query matches, its dates read in UTC (`search::count`), and null while the query
-  has mistakes. As for tags, each is a query of its own and its time at the full library
-  size is not measured.
+  has mistakes. The regular collections of a range are counted in one query
+  (`collections::item_counts`, as for tags); each smart one is a search of its own. A
+  range of 100 takes 47 ms at 100k items ([Measured](#measured-at-10k-and-100k-items)).
 - **A smart collection's query** is checked against the library when it is made and when
   it changes, as a search's is (`search::check`); one with mistakes is refused as
   `invalid_query` with its mistakes, and one over 4096 bytes as `invalid_request`. The

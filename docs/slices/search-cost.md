@@ -381,22 +381,12 @@ recorded, and an issue proposes stored folded columns.
 
 ## Next step
 
-Step 5, second round, for the implementer; then return with "ready to re-measure":
-
-1. **The fill's `in:` case**: collection 1 receives only items whose number is a
-   multiple of the collection count (all sensitive, as every 20th item is). Change the
-   assignment (an offset, e.g. `((n * 2654435761 + 7) % collections) + 1`) so that
-   collection 1 holds visible items at every size, and assert in the test that `in:col1`
-   matches at least one item.
-2. **Suggestions rank ties by own pairs** (`src/tags.rs`, server.md, Tags,
-   "Suggestions"): among candidates tied on the match, the tag carrying more items itself
-   goes first, its count read from `item_tags` by key (`SELECT tag_id, count(*) ... WHERE
-   tag_id IN (...) GROUP BY tag_id`), not filtered for the Trash, readiness or
-   sensitivity; then the folded name. Read the filtered `item_count` (`tags::item_counts`)
-   only for the tags answered. A unit test where own-pair counts decide the order.
-   Write in server.md that the order uses own pairs and may differ from the counts shown,
-   and that hidden items can nudge it (sensitive is a viewing preference, auth.md).
-3. **Design text**: the Measured section in server.md, with both runs' numbers (the
-   orchestrator gives the final ones after the re-measure), the slope, the 20-term
-   query accepted at 180/387 ms (owner's choice) with the issue the orchestrator files;
-   Tags and Collections' counts paragraphs (one query per range).
+Step 5, second round, built (2026-12-11), awaiting the orchestrator's re-measure at 10,000
+and 100,000 items: the fill spreads items by `((n * 2654435761 + 7) % collections) + 1`
+(checked by script for 500 to 1M items: collection 1 holds 50 visible items) and the test
+asserts `in:col1` matches; suggestions tie-break by `tags::own_pair_counts` and read the
+filtered `item_counts` for the answered tags only (unit test
+`suggestions_tied_on_the_match_go_by_the_tags_own_pairs`); server.md has the Measured
+section (suggestion row to be set from the re-measure: update the "see the Tags text"
+cell with the numbers and the 100k suggestion budget result), the Tags and Collections
+count text and the suggestions' order.

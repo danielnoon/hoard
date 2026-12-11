@@ -193,6 +193,28 @@ fn item_count(connection: &Connection, id: TagId, actor: Actor) -> rusqlite::Res
     Ok(u64::try_from(count).unwrap_or(0))
 }
 
+/// How many pairs in `item_tags` each of `ids` has itself, not its descendants, read by
+/// the key of `item_tags` whatever the items' state. A tag with none has 0.
+fn own_pair_counts(
+    connection: &Connection,
+    ids: &[i64],
+) -> rusqlite::Result<std::collections::HashMap<i64, u64>> {
+    let list = serde_json::to_string(ids).expect("a list of integers is JSON");
+    let mut statement = connection.prepare_cached(
+        "SELECT tag_id, count(*) FROM item_tags \
+         WHERE tag_id IN (SELECT value FROM json_each(?1)) GROUP BY tag_id",
+    )?;
+    let rows = statement.query_map([list], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+    })?;
+    let mut counts: std::collections::HashMap<i64, u64> = ids.iter().map(|&id| (id, 0)).collect();
+    for row in rows {
+        let (id, count) = row?;
+        counts.insert(id, u64::try_from(count).unwrap_or(0));
+    }
+    Ok(counts)
+}
+
 /// [`item_count`] of each of `ids` in one query: the subtrees of all of them are walked
 /// together, and the items counted per tag asked about. A tag no item carries has 0.
 fn item_counts(
@@ -488,15 +510,30 @@ pub fn suggestions(
         .into_iter()
         .map(|(id, (canonical, rank, name, alias))| (id, canonical, rank, name, alias))
         .collect();
-    // Item counts only break ties, so they are read for the tags that could be answered:
-    // all those of the best ranks that fit in `limit`, and the ties at the last.
+    // Ties on the match go to the tag carrying more items itself, counted from its own
+    // pairs by key (no read of `items`: the Trash, readiness and sensitivity are not
+    // looked at), so only the candidates of the ranks that fit in `limit` are counted.
     ranked.sort_by(|a, b| (a.2, &a.1, a.0).cmp(&(b.2, &b.1, b.0)));
-    let mut counted: Vec<(i64, String, Rank, String, bool, u64)> = Vec::new();
     let cut = ranked
         .get(limit as usize - 1)
         .map(|last| last.2)
         .unwrap_or((true, true, true));
     ranked.retain(|candidate| candidate.2 <= cut);
+    let own = own_pair_counts(
+        connection,
+        &ranked
+            .iter()
+            .map(|candidate| candidate.0)
+            .collect::<Vec<_>>(),
+    )?;
+    ranked.sort_by(|a, b| {
+        a.2.cmp(&b.2)
+            .then(own[&b.0].cmp(&own[&a.0]))
+            .then_with(|| a.1.cmp(&b.1))
+            .then(a.0.cmp(&b.0))
+    });
+    ranked.truncate(limit as usize);
+    // The item counts shown are those a tag's tile shows, read for the tags answered.
     let counts = item_counts(
         connection,
         &ranked
@@ -505,16 +542,10 @@ pub fn suggestions(
             .collect::<Vec<_>>(),
         actor,
     )?;
-    for (id, canonical, rank, name, alias) in ranked {
-        counted.push((id, canonical, rank, name, alias, counts[&id]));
-    }
-    counted.sort_by(|a, b| {
-        a.2.cmp(&b.2)
-            .then(b.5.cmp(&a.5))
-            .then_with(|| a.1.cmp(&b.1))
-            .then(a.0.cmp(&b.0))
-    });
-    counted.truncate(limit as usize);
+    let counted: Vec<(i64, String, Rank, String, bool, u64)> = ranked
+        .into_iter()
+        .map(|(id, canonical, rank, name, alias)| (id, canonical, rank, name, alias, counts[&id]))
+        .collect();
     let mut answer = Vec::with_capacity(counted.len());
     for (id, _, _, shown, alias, item_count) in counted {
         let id = TagId(id);
@@ -1139,6 +1170,36 @@ mod tests {
         let count = |tag, actor| find(&db, tag, actor).unwrap().unwrap().item_count;
         assert_eq!((count(animals, SEES), count(cats, SEES)), (3, 2));
         assert_eq!((count(animals, BLIND), count(cats, BLIND)), (2, 2));
+    }
+
+    /// Ties on the match go by the pairs a tag has itself, whatever state their items are
+    /// in, and the count shown is the filtered one.
+    #[test]
+    fn suggestions_tied_on_the_match_go_by_the_tags_own_pairs() {
+        let mut db = new_database();
+        let few = tag(&mut db, "Bird a", None);
+        let many = tag(&mut db, "Bird b", None);
+        let child = tag(&mut db, "Bird c", Some(many));
+        let one = item(&mut db, 1);
+        let two = item(&mut db, 2);
+        let three = item(&mut db, 3);
+        tagged(&mut db, one, &[few]);
+        tagged(&mut db, two, &[many]);
+        tagged(&mut db, three, &[many, child]);
+        db.execute(
+            "UPDATE items SET trashed_at = 9 WHERE id != ?1",
+            [one.as_bytes().as_slice()],
+        )
+        .unwrap();
+        let found = suggestions(&db, "bird", 8, SEES).unwrap();
+        // "Bird b" has two pairs of its own though both its items are trashed.
+        assert_eq!(
+            found
+                .iter()
+                .map(|s| (s.id, s.item_count))
+                .collect::<Vec<_>>(),
+            [(many, 0), (few, 1), (child, 0)]
+        );
     }
 
     #[test]

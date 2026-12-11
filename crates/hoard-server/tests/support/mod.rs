@@ -301,6 +301,9 @@ impl TestServer {
                 };
                 let id = items::create(tx, &NewItem { pages, attachments }, owner.id)
                     .expect("an item is created");
+                if !spec.processing {
+                    items::make_ready(tx, id)?;
+                }
                 tx.execute(
                     "UPDATE items SET title = ?2, added_at = coalesce(?3, added_at) WHERE id = ?1",
                     rusqlite::params![id.as_bytes().as_slice(), spec.title, spec.added_at],
@@ -534,8 +537,8 @@ impl Drop for TestServer {
     }
 }
 
-/// An item for [`TestServer::add_item`]: in the Inbox, not sensitive and not trashed
-/// unless it says so.
+/// An item for [`TestServer::add_item`]: ready, in the Inbox, not sensitive and not
+/// trashed unless it says so.
 #[derive(Clone, Debug)]
 pub struct ItemSpec {
     pub title: Option<String>,
@@ -546,6 +549,8 @@ pub struct ItemSpec {
     pub inbox: bool,
     pub sensitive: bool,
     pub trashed_at: Option<i64>,
+    /// Whether it is left processing, as a commit leaves it until its jobs end.
+    pub processing: bool,
     /// The bytes of every page; each page's own text when `None`.
     pub bytes: Option<Vec<u8>>,
     pub media_type: Option<String>,
@@ -564,6 +569,7 @@ impl Default for ItemSpec {
             inbox: true,
             sensitive: false,
             trashed_at: None,
+            processing: false,
             bytes: None,
             media_type: None,
             attachments: vec![],
@@ -618,6 +624,13 @@ impl ItemSpec {
     pub fn trashed_at(self, at: i64) -> ItemSpec {
         ItemSpec {
             trashed_at: Some(at),
+            ..self
+        }
+    }
+
+    pub fn processing(self) -> ItemSpec {
+        ItemSpec {
+            processing: true,
             ..self
         }
     }

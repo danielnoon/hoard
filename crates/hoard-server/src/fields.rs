@@ -777,6 +777,7 @@ mod tests {
             1,
         )
         .unwrap();
+        items::make_ready(&tx, id).unwrap();
         tx.commit().unwrap();
         id
     }

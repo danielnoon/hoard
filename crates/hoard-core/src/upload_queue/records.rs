@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use hoard_api::{CommitOutcome, Committed, ErrorCode, TagChoice, TagId};
+use hoard_api::{CommitOutcome, Committed, ErrorCode, ItemId, TagChoice, TagId};
 
 use crate::api::ClientError;
 use crate::http::HttpError;
@@ -78,10 +78,11 @@ pub enum UploadRowState {
     Uploading {
         sent: u64,
     },
-    /// Sent, and being committed.
+    /// Sent, and being committed or waiting for its item to be ready.
     Processing,
     Added {
-        item: String,
+        /// `None`: an item purged before it was ready.
+        item: Option<String>,
     },
     AlreadyHeld {
         /// `None`: an item the user cannot see.
@@ -123,8 +124,10 @@ pub struct BatchProgress {
     pub failed: u32,
     /// Their sizes.
     pub bytes: u64,
-    /// A finished or failed row counts its size.
+    /// A processing, finished or failed row counts its size.
     pub sent: u64,
+    /// Every byte of the batch is sent and some row of it is still `Processing`.
+    pub finishing: bool,
     pub seconds_left: Option<u64>,
 }
 
@@ -242,20 +245,33 @@ pub(super) fn failure_of_commit(error: &ClientError) -> (UploadFailure, bool) {
     }
 }
 
-/// The state a commit's answer leaves a row in. After a commit whose answer was lost, the
-/// item `existing` holds is the one that commit made.
-pub(super) fn state_of_commit(committed: &Committed, after_lost_commit: bool) -> UploadRowState {
-    let item = committed.item.map(|item| item.to_string());
-    match (committed.outcome, item) {
-        (CommitOutcome::Added, Some(item)) => UploadRowState::Added { item },
-        (CommitOutcome::Existing, Some(item)) if after_lost_commit => {
-            UploadRowState::Added { item }
+/// When a committed row settles, and in what state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Settle {
+    Now(UploadRowState),
+    /// Once `item` is ready.
+    WhenReady {
+        item: ItemId,
+        then: UploadRowState,
+    },
+}
+
+/// The state a commit's answer leaves a row in, once the item it names is ready. After a
+/// commit whose answer was lost, the item `existing` holds is the one that commit made.
+pub(super) fn state_of_commit(committed: &Committed, after_lost_commit: bool) -> Settle {
+    let Some(item) = committed.item else {
+        return Settle::Now(UploadRowState::AlreadyHeld { item: None });
+    };
+    let text = Some(item.to_string());
+    let then = match committed.outcome {
+        CommitOutcome::Hidden => return Settle::Now(UploadRowState::AlreadyHeld { item: None }),
+        CommitOutcome::Added | CommitOutcome::Unknown => UploadRowState::Added { item: text },
+        CommitOutcome::Existing if after_lost_commit => UploadRowState::Added { item: text },
+        CommitOutcome::Existing | CommitOutcome::Restored => {
+            UploadRowState::AlreadyHeld { item: text }
         }
-        (CommitOutcome::Hidden, _) => UploadRowState::AlreadyHeld { item: None },
-        (CommitOutcome::Unknown, None) => UploadRowState::AlreadyHeld { item: None },
-        (CommitOutcome::Unknown, Some(item)) => UploadRowState::Added { item },
-        (_, item) => UploadRowState::AlreadyHeld { item },
-    }
+    };
+    Settle::WhenReady { item, then }
 }
 
 /// Whether a commit's refusal says the upload is gone from the server.
@@ -272,8 +288,6 @@ pub(super) fn upload_not_found(error: &ClientError) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use hoard_api::ItemId;
-
     use super::*;
 
     fn refused(status: u16) -> ClientError {
@@ -371,53 +385,65 @@ mod tests {
     }
 
     #[test]
-    fn every_commit_outcome_is_a_row_state() {
+    fn every_commit_outcome_is_a_row_state_once_its_item_is_ready() {
         let item = ItemId::new_v7(1, [0; 10]);
         let text = item.to_string();
         let committed = |outcome, item| Committed { outcome, item };
+        let when_ready = |then| Settle::WhenReady { item, then };
         let cases = [
             (
                 committed(CommitOutcome::Added, Some(item)),
                 false,
-                UploadRowState::Added { item: text.clone() },
+                when_ready(UploadRowState::Added {
+                    item: Some(text.clone()),
+                }),
             ),
             (
                 committed(CommitOutcome::Existing, Some(item)),
                 false,
-                UploadRowState::AlreadyHeld {
+                when_ready(UploadRowState::AlreadyHeld {
                     item: Some(text.clone()),
-                },
+                }),
             ),
             (
                 committed(CommitOutcome::Existing, Some(item)),
                 true,
-                UploadRowState::Added { item: text.clone() },
+                when_ready(UploadRowState::Added {
+                    item: Some(text.clone()),
+                }),
             ),
             (
                 committed(CommitOutcome::Restored, Some(item)),
                 false,
-                UploadRowState::AlreadyHeld {
+                when_ready(UploadRowState::AlreadyHeld {
                     item: Some(text.clone()),
-                },
+                }),
             ),
             (
                 committed(CommitOutcome::Hidden, None),
                 false,
-                UploadRowState::AlreadyHeld { item: None },
+                Settle::Now(UploadRowState::AlreadyHeld { item: None }),
+            ),
+            (
+                committed(CommitOutcome::Hidden, Some(item)),
+                false,
+                Settle::Now(UploadRowState::AlreadyHeld { item: None }),
             ),
             (
                 committed(CommitOutcome::Unknown, Some(item)),
                 false,
-                UploadRowState::Added { item: text.clone() },
+                when_ready(UploadRowState::Added {
+                    item: Some(text.clone()),
+                }),
             ),
             (
                 committed(CommitOutcome::Unknown, None),
                 false,
-                UploadRowState::AlreadyHeld { item: None },
+                Settle::Now(UploadRowState::AlreadyHeld { item: None }),
             ),
         ];
-        for (answer, lost, state) in cases {
-            assert_eq!(state_of_commit(&answer, lost), state, "{answer:?}");
+        for (answer, lost, settle) in cases {
+            assert_eq!(state_of_commit(&answer, lost), settle, "{answer:?}");
         }
     }
 }

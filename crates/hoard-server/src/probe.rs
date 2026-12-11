@@ -32,17 +32,24 @@ const FFPROBE: &str = "ffprobe";
 const TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The job: probe the files of one item. `time_zone` is the IANA name of the zone the
-/// uploading client is in, which a zoneless date is read in; UTC without one.
+/// uploading client is in, which a zoneless date is read in; UTC without one. `device` is
+/// the one that committed the item, which the notice that it is ready names.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Probe {
     pub item: ItemId,
     #[serde(default)]
     pub time_zone: Option<String>,
+    #[serde(default)]
+    pub device: Option<i64>,
 }
 
 impl Job for Probe {
     const KIND: &'static str = "probe";
     const CONCURRENCY: usize = 2;
+
+    fn ended(&self, tx: &Transaction<'_>) -> Result<Option<ItemsChange>, crate::db::Error> {
+        items::ready::end_job(tx, self.item, self.device)
+    }
 
     async fn run(self, context: Context) -> Result<(), Failure> {
         // The commit checked the name; a zone that is gone since is read as UTC.
@@ -110,7 +117,8 @@ impl Job for Probe {
             let changed = database
                 .write(move |tx| apply(tx, item, &updates, &meta))
                 .await?;
-            if let Some(state) = changed {
+            // A processing item is announced once, when it becomes ready.
+            if let Some(state) = changed.filter(|state| !state.processing) {
                 events.items_changed(ItemsChange {
                     items: vec![item],
                     places: state.places(),

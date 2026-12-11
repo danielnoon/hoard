@@ -131,6 +131,11 @@ impl Server {
         )
         .await
         .map_err(in_database)?;
+        // After the recovery, which may have failed a job of an item that is processing.
+        database
+            .write(items::ready::sweep)
+            .await
+            .map_err(in_database)?;
         enqueue_reconcile(&database).await.map_err(in_database)?;
         let uploads = Uploads::open(library.root()).map_err(StartError::Uploads)?;
         if let Err(error) = uploads.sweep(&database, accounts::now()).await {

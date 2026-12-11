@@ -258,8 +258,9 @@ import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
   0057](../decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)). A new item
   is [processing](#items) until both its `probe` and its `thumbnails` jobs have ended:
   succeeded (a change made, nothing to do, a file that has no thumbnail) or failed after
-  their attempts. Each, in the write that ends it ([Finishing](#jobs), below), looks for
-  the other job of the item still queued or running; when there is none it sets the item
+  their attempts. Each, in the write that ends it ([Finishing](#jobs), below;
+  `items::ready::end_job`), looks, through an index of the queued and running jobs by
+  the item their payload names (migration `0012-items-processing`), for the other job of the item still queued or running; when there is none it sets the item
   ready, and once that has committed publishes `items_changed` with its payload's
   device, the item's places and its sensitivity as `hidden`. So whichever ends second
   makes the item ready, and its first notice carries the device that committed it: that
@@ -270,7 +271,7 @@ import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
   the item processing until it ends; an item purged while processing is gone, and its
   jobs find nothing to set.
 - **The ready sweep.** `Server::open`, after recovering the jobs, makes ready in one
-  write every processing item that has no queued or running `probe` or `thumbnails`
+  write (`items::ready::sweep`) every processing item that has no queued or running `probe` or `thumbnails`
   job: those whose job the runner ended itself (failed at recovery after its attempts,
   or of a kind it did not know). It publishes nothing:
   no stream is open yet, and a client reads every place again at its (re)connection.
@@ -279,18 +280,20 @@ import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
   /api/trash/empty` ([Trash](#trash)) enqueues it, with the time read inside its write as
   `until` and the asking device (owner's choice, 2026-12-09, over deleting every trashed
   item in the request's own write, which would hold every other write for seconds in a
-  large Trash). It counts the items trashed at or before `until` that are not sensitive
-  (the total), then works in batches of at most 500 (`purge::BATCH`), each in a task of its own, so that a job
+  large Trash). It counts the ready items trashed at or before `until` that are not
+  sensitive (the total), then works in batches of at most 500 (`purge::BATCH`), each in a task of its own, so that a job
   dropped at the stop deadline still finishes the batch it began: take the store's
   `Removal`; in one write, `purge::batch` deletes the oldest 500 such items (by
-  `trashed_at`, then ID, read from the Trash's index), which cascades to their pages,
+  `trashed_at`, then ID, read from the Trash's index, which holds ready items only; once
+  the ready ones run short, the batch is filled with processing ones, read from their
+  own partial index), which cascades to their pages,
   versions, attachments, tags, collection memberships and field values, then deletes
   each `blobs` row they referred to that no version or attachment of any remaining item
   refers to; remove those blobs' files and both thumbnails; drop the guard; publish
-  `items_changed` with the batch's items, places `trash` and the asking device, the
-  sensitive ones in a notice of their own with `hidden`. It reports
-  `progress(done, total)` after each batch, counting only the items that are not
-  sensitive, so that the job events every stream carries betray no sensitive item
+  `items_changed` with the batch's ready items, places `trash` and the asking device, the
+  sensitive ones in a notice of their own with `hidden`; no notice names a processing
+  one. It reports `progress(done, total)` after each batch, counting only the ready
+  items that are not sensitive, so that the job events every stream carries betray no sensitive item
   (owner's choice, 2026-12-09); sensitive items are purged all the same. It gives up with
   `Failure::stopped` between batches when the server is stopping. An item restored before
   its batch is reached is kept; one trashed after the request's millisecond has a later
@@ -329,8 +332,10 @@ import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
   `failed` with its last error and when it failed; nothing prunes failed jobs yet
   (owner's choice, 2026-12-08). A kind may write in the transaction that ends its job,
   on success and on failing for good alike, and publish once it has committed: `probe`
-  and `thumbnails` set their item [ready](#jobs) there. If that write fails, the job is
-  not written down as ended and is retried as any retryable failure is. A job requeued
+  and `thumbnails` set their item [ready](#jobs) there (`Job::ended`, given the
+  transaction after the job's own row is written, answering an `ItemsChange` to publish).
+  If that write fails, the job has not ended: it is written down as to be retried after
+  its attempt's delay, whatever attempts it has left, with that write's error. A job requeued
   by a stop or a crash has not ended. A job the runner fails itself (an unknown kind,
   or at recovery after its attempts) runs no such write; the ready sweep covers its
   item. A job may run more than once (below), so a kind's effects are the same when it
@@ -463,9 +468,9 @@ priorities and a cap across kinds (issue #42).
     success with nothing made. A blob not stored is a permanent failure. Otherwise the
     picture is decoded and both sizes are made and written (the server stopping is
     checked between them). A file with no picture (an audio file without cover art,
-    random bytes) is success with nothing made. Every ending but a requeue may make the
-    item ready ([Jobs](#jobs)), and that notice is published in a task of its own, as
-    the probe's is.
+    random bytes) is success with nothing made. Its run publishes nothing: every ending
+    but a requeue may make the item ready ([Jobs](#jobs)), and the runner publishes that
+    notice once the ending's write has committed.
   - *The source.* The file is decoded by `image` first, with its EXIF orientation applied.
     The decoder's output is reserved against `image`'s default 512 MiB allocation limit
     before decoding (`image` does not do it itself), and a picture with no pixels or a
@@ -744,8 +749,8 @@ answers no list of sorts. A thumbnail's address is made of the item's ID and `fi
   neither a count nor an `until` betrays an item the caller does not see.
 - **Indexes.** One partial index per place, on its default sort's value, the ID and
   `sensitive`, its condition the place's with the item ready (first made by migration
-  `0007-grid-indexes`, remade with the readiness condition by the migration that adds
-  `processing`): in `added:desc` and `added:asc` in All
+  `0007-grid-indexes`, remade with the readiness condition by `0012-items-processing`,
+  which adds `processing`): in `added:desc` and `added:asc` in All
   and the Inbox, and `trashed:desc` and `trashed:asc` in the Trash, the range, the count
   and the snapshot are served by an index with or without the filter, with no sort in a
   temporary B-tree and no read of the rows skipped over to reach an offset. A unit test
@@ -813,7 +818,7 @@ changed by: it is not an edit. `PATCH /api/items/{id}` changes the other states 
 processing item and leaves it processing. No `items_changed` names a processing item:
 its commit, its probe and any edit to it (its states, tags, fields or collections)
 publish nothing about it, and the notice that makes it ready is its first. The Trash's
-emptying covers a trashed processing item as any other ([Trash](#trash)).
+emptying purges a trashed processing item too, announcing nothing ([Trash](#trash)).
 
 `PATCH /api/items/{id}` (`triage`) takes `inbox`, `sensitive` and `trashed`, each a
 boolean and each optional, and applies those given in that order in one write: all or
@@ -1073,8 +1078,9 @@ a `GridRange` of its matches:
 Built by `trash-purge`, in `api::trash` ([decision
 0049](../decisions/0049-the-trash-is-emptied-by-a-job-behind-a-gate.md)). The Trash's grid
 is under [Grids](#grids); like every grid it leaves out a [processing](#items) item.
-A processing item reaches the Trash only by `PATCH /api/items/{id}`; the `purge` job's
-count, progress and batches take it as any trashed item.
+A processing item reaches the Trash only by `PATCH /api/items/{id}`; the `purge` job
+deletes it with the others, after the ready ones, and leaves it out of its notices and
+its progress.
 
 `POST /api/trash/empty` (`empty_trash`, which only an admin has; operation
 `empty_trash`) takes no body and, in one write, enqueues a [`purge`](#jobs) job for the
@@ -1457,7 +1463,7 @@ publishes nothing, as its item is processing; `existing` and `restored` only whe
 something changed (the item left the Trash, or gained a tag or collection) and the item
 is ready, with the item's places before and after; `hidden` publishes nothing.
 
-`ingest::enqueue_jobs(tx, item, time_zone)` is called in the write that makes an item,
+`ingest::enqueue_jobs(tx, item, time_zone, device)` is called in the write that makes an item,
 and only there: an `existing`, `restored` or `hidden` commit enqueues nothing. It
 enqueues `Probe { item, time_zone, device }`, then `MakeThumbnails { item, device }`,
 with the caller's device; a later job slice adds its kind and its line there. Every
@@ -1699,7 +1705,9 @@ state.database.write(move |tx| tags::add(tx, item, &tag)).await?;
 1. Make the job a type that derives `Serialize` and `Deserialize`, holding what the job
    needs to find its work (an item's ID, not the item), and implement `jobs::Job` for
    it: `KIND`, a name never changed once released, and `run`. Override `CONCURRENCY`,
-   `MAX_ATTEMPTS` or `FIRST_RETRY` when the defaults (1, 5, 10 s) do not suit it.
+   `MAX_ATTEMPTS` or `FIRST_RETRY` when the defaults (1, 5, 10 s) do not suit it, and
+   `ended` when the job's end must write something in the same transaction, as `probe`
+   and `thumbnails` make their item ready ([Finishing](#jobs)).
 2. In `run`, use the context's `database()`, report `progress(done, total)` when the job
    is long, and return `Failure::retry` for what may pass, `Failure::permanent` for what
    will not, and `Failure::stopped` when it gives up because `is_stopping()`. A
@@ -1711,7 +1719,7 @@ state.database.write(move |tx| tags::add(tx, item, &tag)).await?;
 ```rust
 state.database.write(move |tx| {
     let item = items::create(tx, &upload)?;
-    jobs::enqueue(tx, &Probe { item, time_zone: None })?;
+    jobs::enqueue(tx, &Probe { item, time_zone: None, device: None })?;
     Ok(item)
 }).await?;
 ```

@@ -174,6 +174,59 @@ loop at a time. Write the counts in **State**.
 `cargo fmt --all`, then `cargo clippy -p hoard-core --tests` and
 `cargo clippy -p hoard-server --tests`. No workspace-wide run (decision 0054).
 
+### 6. Review fixes (replan, 2026-12-10)
+
+The Fable review of `bc055c4` found the items below. The owner agreed to item c, which
+lies outside the files above, on 2026-12-10.
+
+**a. Defect: a dropped read of the switch is never taken again.**
+- `Inner::resync` drops the switch half of its answer when the counter moved, and does
+  not read again.
+- When the overlapping `set_sharing` fails with anything but `PortInUse` (a transport
+  error, say), or its future is dropped, nothing writes `on`. A real server state can then
+  be lost until the next reconnection.
+- Fix: when the counter moved, `resync` reads the switch again, until it gets an answer
+  that no change overlapped, then applies it.
+- Test, with gates only:
+  1. Start a server whose switch is already on (`Harness::start`, network listener open).
+  2. Hold the resync's `GET /api/sharing` at the gate, with its answer (on).
+  3. Make `Tap` fail the next `PUT /api/sharing` with `HttpError::Connect`, and call
+     `set_sharing(false)`; it returns a `Failed` failure.
+  4. Release the gate.
+  5. The view comes to on, and a code is shown.
+
+  The test fails before the fix.
+
+**b. Hardening:**
+- `resync`'s doc comment says that any overlapped read is dropped. A read begun and
+  answered inside one change is applied and then overwritten. Word it as the field's
+  comment does.
+- Add a test for a read begun during a change and answered after it, if gates alone can
+  arrange that order, for instance by holding the `PUT` at a gate. If they cannot,
+  say so in **State**.
+
+**c. Replan (owner): the hub can miss a job's first events.**
+- In `crates/hoard-server/src/lib.rs:231-232`, `jobs.start()` spawns the scheduler
+  before `events.forward_jobs(jobs.subscribe())` subscribes to its broadcast.
+- A job that finishes in that gap (the start's reconcile, on a multi-threaded runtime)
+  never reaches the hub, and `TestServer::open` would then fail after 20 s.
+- Fix in `crates/hoard-server/src/jobs/runner.rs` and `lib.rs`, the smallest change: the
+  receiver that `forward_jobs` reads is made before the scheduler is spawned. Possible
+  ways: `start` hands back a first receiver, or `forward_jobs` is wired before the spawn.
+- Add a test that a job enqueued before the start, which finishes at once, has its
+  `Succeeded` forwarded. Say whether it fails before the fix. A race this narrow may not
+  show reliably, and that is acceptable if it is stated.
+- If `docs/design/server.md` describes this wiring, bring it to the new state.
+
+**Dropped findings:**
+- `a_subscriber_made_before_the_first_open_gets_every_update` can pass without the gate,
+  whenever the task has not yet run. It shows the gate's behaviour as the plan words it.
+- `Tap.read_gate` holds the first `GET /api/sharing` from any caller. Today only
+  `resync` sends one, and `waits-core-models` replaces this gate with the shared one.
+
+Then run the three loops of step 4 again: 50 runs each, pinned to two cores. Write the
+counts in **State**.
+
 ## Decisions made here
 
 Owner, 2026-12-10, through the question tool:
@@ -216,8 +269,9 @@ out of 3 before the fix ("no state with a ready code"), and passes after it.
 - Step 4: the `core.md` sharing paragraph matches the code. No decision record; 0056 covers
   the rule.
 - Step 2: CI on `bc055c4` is running.
-- Step 5: the Fable review is running.
+- Step 5: the Fable review ran on `bc055c4`. Its findings are plan step 6, sent to the
+  implementer. Those fixes are not reviewed again.
 
 ## Next step
 
-Orchestrator: push, read CI's full check on the head, review and close the slice.
+Implementer: plan step 6 (a, b, c), then step 6's loops.

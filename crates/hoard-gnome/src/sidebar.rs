@@ -119,6 +119,34 @@ pub fn keep(chosen: &Place, rows: &Rows) -> Place {
     }
 }
 
+/// What the sidebar does to follow the content to a top.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Follow {
+    /// Select this row.
+    Select(Place),
+    /// A collection not shown because the collections are unread: wait for them.
+    Pending(i64),
+    /// A collection not among those read: the row stays, and no wait is left over.
+    Keep,
+}
+
+/// The row that follows `top`, over the collections `shown`, which are `read` or not.
+pub fn follow_row(top: Top, shown: &[CollectionRow], read: bool) -> Follow {
+    match top {
+        Top::All => Follow::Select(Place::All),
+        Top::Inbox => Follow::Select(Place::Inbox),
+        Top::Tags => Follow::Select(Place::Tags),
+        Top::Collection(id) => match shown.iter().find(|row| row.id == id) {
+            Some(row) => Follow::Select(Place::Collection {
+                id,
+                name: row.name.clone(),
+            }),
+            None if read => Follow::Keep,
+            None => Follow::Pending(id),
+        },
+    }
+}
+
 /// The sidebar's places before the collections, in order.
 const FIXED: [Place; 3] = [Place::All, Place::Inbox, Place::Tags];
 
@@ -134,6 +162,8 @@ pub struct Sidebar {
     /// The place of each item, by its index in the sidebar.
     places: RefCell<Vec<Place>>,
     chosen: RefCell<Place>,
+    /// Whether the collections have been read.
+    read: Cell<bool>,
     /// A collection to choose once the collections are read.
     pending: RefCell<Option<i64>>,
     /// Whether the person has chosen a place: the place kept from the last run is then
@@ -199,6 +229,7 @@ impl Sidebar {
             inbox_count,
             places: RefCell::new(FIXED.to_vec()),
             chosen: RefCell::new(Place::All),
+            read: Cell::new(false),
             pending: RefCell::new(None),
             person_chose: Cell::new(false),
             shown: RefCell::new(Vec::new()),
@@ -252,29 +283,15 @@ impl Sidebar {
     /// Selects the row of `top` without telling the content, which is already there: a
     /// collection waits as pending until the collections are read.
     pub fn follow(&self, top: Top) {
-        let row = match top {
-            Top::All => Some(Place::All),
-            Top::Inbox => Some(Place::Inbox),
-            Top::Tags => Some(Place::Tags),
-            Top::Collection(id) => self
-                .shown
-                .borrow()
-                .iter()
-                .find(|row| row.id == id)
-                .map(|row| Place::Collection {
-                    id,
-                    name: row.name.clone(),
-                }),
-        };
-        match row {
-            Some(place) => {
+        let follow = follow_row(top, &self.shown.borrow(), self.read.get());
+        match follow {
+            Follow::Select(place) => {
                 self.pending.borrow_mut().take();
                 self.select(&place);
             }
-            None => {
-                if let Top::Collection(id) = top {
-                    *self.pending.borrow_mut() = Some(id);
-                }
+            Follow::Pending(id) => *self.pending.borrow_mut() = Some(id),
+            Follow::Keep => {
+                self.pending.borrow_mut().take();
             }
         }
     }
@@ -291,6 +308,9 @@ impl Sidebar {
             None => self.inbox_count.set_visible(false),
         }
 
+        if state.collections.is_some() {
+            self.read.set(true);
+        }
         let before = self.chosen.borrow().clone();
         let wanted = match *self.pending.borrow() {
             Some(id) if state.collections.is_some() => Place::Collection {
@@ -383,6 +403,30 @@ mod tests {
             id,
             name: name.to_owned(),
         }
+    }
+
+    #[test]
+    fn a_collection_unknown_once_the_collections_are_read_leaves_the_row() {
+        let shown = vec![CollectionRow {
+            id: 4,
+            name: "Hands".to_owned(),
+            icon: "folder-symbolic",
+        }];
+        assert_eq!(
+            follow_row(Top::Collection(4), &shown, true),
+            Follow::Select(named(4, "Hands"))
+        );
+        // Unread: wait for them.
+        assert_eq!(
+            follow_row(Top::Collection(9), &[], false),
+            Follow::Pending(9)
+        );
+        // Read, and not among them: nothing waits, so no row jumps later.
+        assert_eq!(follow_row(Top::Collection(9), &shown, true), Follow::Keep);
+        assert_eq!(
+            follow_row(Top::Tags, &shown, true),
+            Follow::Select(Place::Tags)
+        );
     }
 
     #[test]

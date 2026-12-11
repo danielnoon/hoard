@@ -538,7 +538,7 @@ before any request) and `HoardCore`:
   `CollectionNode` with `id`, `name`, `parent` and `path` (the names above it); smart
   collections are left out, and their children not read (the server makes none there)
   (`CollectionTreeError`: `NoLibrary`, `NoAnswer`, `Failed`). Rust-only,
-  `set_upload_settings` and `set_add_delay`, for tests. A cancel while a row's upload is
+  `set_upload_settings`, for tests. A cancel while a row's upload is
   being made lets the call finish and then deletes the upload it made.
 
 - `query_editor(units)` is the `QueryEditor` (`hoard_core::query`). Every position in a
@@ -744,6 +744,14 @@ and cancellation on 2026-12-08
   and any other host is a name that does not resolve. It passes every case, and the
   core's own tests use it. It is a model, not a network: a script's waits elapse only
   while it is being read, and a script that runs out without finishing ends its body.
+- **`GatedClient`** and **`RequestGate`**, in the same module, are how the core's tests
+  force an order. `GatedClient` wraps any client, logs each request as `METHOD path`,
+  and holds the `send`s that match a rule (`hold(method, path_ends_with, At::Send |
+  At::Answer)`, before the request goes or after its answer has come back) and, with
+  `hold_opens`, the `open`s. Each rule returns a `RequestGate`: `reached(n)` waits for
+  the `n`th request to arrive, `release()` lets one go, `open()` lets every one go,
+  `passed(n)` waits for `n` to have gone. A wait that does not end in 10 s panics. They
+  are not exported through the bindings.
 - **`OkHttpHttpClient`**, in the Android app, is Android's. How it meets the contract,
   and what OkHttp needed beyond its settings, is in
   [android.md](android.md#the-http-trait-in-kotlin).
@@ -771,7 +779,8 @@ shipped app never enables.
   logs each request it received and when the client closed or abandoned the
   connection. `ScriptedServer` listens on `127.0.0.1` inside the library;
   `MemoryHttpClient` plays the same scripts without the socket, so the cases serve
-  both. `Route`, `Step`, `RecordedRequest`, `ScriptedServer` and `MemoryHttpClient` are
+  both. `Route`, `Step`, `RecordedRequest`, `ScriptedServer`, `MemoryHttpClient`, `GatedClient` and
+  `RequestGate` are
   public, for the core's own tests.
 - The cases cover [the contract](#the-contract) above, with these limits:
   - Nothing on loopback reliably provokes a connect that times out, or lets a case

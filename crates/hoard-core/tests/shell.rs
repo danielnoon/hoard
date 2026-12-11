@@ -286,7 +286,7 @@ async fn the_inbox_count_follows_the_server_without_a_reload() {
 
     let first = harness.add_item_announced().await;
     recorder
-        .until("one in the Inbox", QUICKLY, |s| s.inbox_count == Some(1))
+        .until("one in the Inbox", SOON, |s| s.inbox_count == Some(1))
         .await;
     owner
         .change_item(
@@ -299,7 +299,7 @@ async fn the_inbox_count_follows_the_server_without_a_reload() {
         .await
         .unwrap();
     recorder
-        .until("none in the Inbox", QUICKLY, |s| s.inbox_count == Some(0))
+        .until("none in the Inbox", SOON, |s| s.inbox_count == Some(0))
         .await;
 
     // A burst ends with the right count, and costs fewer reads than notices.

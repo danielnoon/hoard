@@ -251,6 +251,7 @@ library (`kept.json`, [core.md](core.md)) is the core's, not here.
 | `window` | `maximized` | Whether it was maximised |
 | `background` | `run-in-background` | Run in Background, on in a new install |
 | `background` | `start-at-login` | Start at Login, off in a new install. Turned off when it is switched on and the portal does not grant autostart, and when Run in Background is turned off; a later refusal leaves it as stored |
+| `view` | `tile-size` | The tile size of every grid: `small`, `medium`, `large` or `extra-large`; a missing or unknown value is `medium`. Written at each change, read at start |
 | `sharing` | `on` | Whether Share on the Network was left on: the app opens the listener when the library is ready. Off in a new install; set to the result of each flip of the switch, so a port in use stores off; a failed reopen at start leaves it as stored |
 
 Each group is read on its own: a missing or unparsable key gives its default whatever
@@ -442,6 +443,22 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
   restores, and until it is scrolled to it is the position kept again. The scroll is
   set in an idle: set from the adjustment's `changed`, which comes during the view's
   allocation, it is put back.
+- **View options** (`grid/order.rs`, `grid/view_options.rs`; the actions in
+  `window.rs`). `order.rs` has no GTK: from a `GridState` its `options` gives the sort
+  rows (the core's `sortable` as it lists them, Collection Order first where
+  `own_order`, then Random), the target of the order in force (its key matched to a
+  `sortable` key ignoring ASCII case) and the direction's words by `SortKind`;
+  `choose`, `with_direction` and `new_seed` give the order a choice sets. The popover's
+  radio items are `GtkCheckButton`s on the stateful window actions `win.sort` and
+  `win.sort-direction` (targets `field:<key>`, `collection`, `random`; `desc`, `asc`),
+  Shuffle Again is `win.shuffle-again`, and the tile size is an `AdwToggleGroup` over
+  `win.tile-size`, stepped by `win.tile-larger` and `win.tile-smaller` (Ctrl+Plus and
+  Ctrl+Minus). A choice is not written to an action's state: `GridPage::set_order`
+  asks the core and scrolls to the top, and the next `GridState` sets the states
+  through `Content::refresh_view_options`, which also rebuilds the popover's rows when
+  their names change (so Collection Order and the custom fields appear as they are
+  read). `GridPage::set_size` keeps the first tile shown as the position to scroll back
+  to and lays the grid out again; every grid made later takes the window's size.
 - **Frame meter** (`grid/frames.rs`). With `HOARD_FRAME_STATS` set, the window's
   `GdkFrameClock` times each frame on the main thread from `before-paint` to
   `after-paint`. At the end of each second in which frames were drawn (a GLib timeout

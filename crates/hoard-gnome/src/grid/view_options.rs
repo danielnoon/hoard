@@ -208,14 +208,16 @@ impl ViewOptions {
             match &wanted {
                 DirectionRow::None => {}
                 DirectionRow::ShuffleAgain => {
-                    let again = gtk::Button::builder()
+                    let label = gtk::Label::builder()
                         .label(strings::shuffle_again())
+                        .xalign(0.0)
+                        .halign(gtk::Align::Start)
+                        .build();
+                    let again = gtk::Button::builder()
+                        .child(&label)
                         .action_name("win.shuffle-again")
                         .css_classes(["flat"])
                         .build();
-                    if let Some(label) = again.child().and_downcast::<gtk::Label>() {
-                        label.set_xalign(0.0);
-                    }
                     self.direction.append(&again);
                 }
                 DirectionRow::Pair {

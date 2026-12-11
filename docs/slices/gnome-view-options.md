@@ -387,9 +387,11 @@ when a page is replaced. Each observation marked "screenshot" is kept as one.
 
 ## State
 
-Approved by the owner, 2026-12-11. Implementing.
+Approved by the owner, 2026-12-11. Implemented: order.rs, TileSize helpers, settings.rs
+(#139), view_options.rs, the actions in window.rs, strings, shortcuts, documents.
+Observed under Weston (scratch in `~/.cache/hoard-gnome-view-options/`). Ready for the
+orchestrator's check.
 
 ## Next step
 
-The orchestrator commits this file with gnome-screens.md as `Plan slice
-gnome-view-options`, then shows the plan to the owner for approval.
+The orchestrator checks and reviews the diff, then closes the slice.

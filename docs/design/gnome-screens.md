@@ -377,6 +377,13 @@ A `GtkPopover` from the header's button
   `view-grid-symbolic` drawn at a growing size (10, 14, 18 and 22 px), with the
   tooltips "Small", "Medium", "Large", "Extra Large".
   Ctrl+Plus and Ctrl+Minus step through them from anywhere in the library.
+- Built in `gnome-view-options`: the direction's items are listed descending first, but
+  for text, which lists "A to Z" (ascending) first, as the words read. A change of tile
+  size keeps the row at the top of the view (the tile at its start); each step may move
+  it to the start of the row it is in, so steps one way and back can drift by a row.
+  Observed under Weston on 2026-12-11 at 1200 × 760 with the sidebar shown: Small 7
+  columns, Medium 5, Large 4, Extra Large 3. Tile size is also the window's: a grid
+  made by a folder tile, Back or Up takes it.
 - The order belongs to the place and is the core's to remember. Tile size belongs to
   the app on this computer and is in its settings.
 - Choosing an order reloads the grid from its top. The popover stays open until it is

@@ -159,10 +159,58 @@ Orchestrator's calls:
 
 Approved by the owner, 2026-12-11.
 
-Built 2026-12-11: every step of the plan and its acceptance checks, with tests; design
-files brought to the code. `cargo test -p hoard-server`, `cargo clippy -p hoard-server
---all-targets` and `cargo fmt --all` pass locally. Not yet read by CI.
+Built 2026-12-11 (518528f..1c5030d). Finish-slice, 2026-12-11:
+
+- Step 1, acceptance checks: shown by the implementer's named tests; the orchestrator
+  reruns them after the review round. One check changed with the owner: the suggestion
+  of `ist` for `İstanbul` is not met (a typed `İst` is), and accent-insensitive
+  suggestions are issue #215 (owner's choice, 2026-12-11).
+- Step 2, CI: pushed 1c5030d; the review round follows.
+- Step 3, scope: every file is the plan's. The ICU crates take
+  `default-features = false, features = ["compiled_data"]` rather than default features,
+  so that `Cargo.lock` gains no package, as the plan required (dependencies.md says so);
+  `migrate` registers the SQL functions itself; `hoard_fold_value` is new. Accepted.
+- Step 5, review: done on the large model. The findings below are fixed in one round and
+  not reviewed again ("Not verified"). Dropped: blank values cleared by the migration
+  leave `changed_at` alone, as reading a file does not edit an item; a migration is not
+  an edit either.
 
 ## Next step
 
-The orchestrator's: check and review the diff, push, read CI.
+The review round, for the implementer. Fix each, test-first where it is a test; then
+run the touched tests, `cargo clippy -p hoard-server --all-targets` and `cargo fmt --all`:
+
+1. **Migration 0013 writes what the validators would store.** Names (tag names and
+   aliases, collection names, field names, choice names): `trim(clean(x))` by Rust's
+   trim, through the SQL function (make `hoard_clean` trim, or add one that does); a row
+   whose new form is empty keeps its old text. Field keys: the same, and a row whose new
+   key would be empty, fail `hoard_query::is_valid_key`, or fold to a built-in key or a
+   query keyword keeps its old key. Simplest: one SQL function per kind that answers the
+   new stored form or NULL when the row is to be left, and `WHERE` it is not NULL.
+2. **The migration test** covers, with real rows: a field key and name, a choice name,
+   an alias, a name `"Cats \u{200b}"` (stored as `"Cats"`), a name that would become
+   blank (left as it was), a key `"title\u{200b}"` and `"\u{200b}-x"` (both left), and
+   a collision where both rows change. Then a tag left old by a collision still answers
+   by ID and can be renamed (`tags::find` and `tags::change`).
+3. **Design text and comments name `hoard_fold_value`** where a search's text keys
+   compare: server.md, Search, "Folding" (about line 1102) and the list of
+   `db::add_functions` (about line 1614); dependencies.md's rusqlite row; the doc comment
+   of `add_functions` in `src/db/mod.rs` (rewrap it to the file's width).
+4. **An empty value after a comparison stays `not_a_value`** (`added:>""`, `kind:>""`,
+   `pages:>""`, `changed:>""`), as server.md says: in `src/search/validate.rs` about line
+   524, the operator guard comes before the new `empty_not_allowed` arms. A test of each.
+5. **`a_control_character_in_a_text_value_finds_nothing_and_is_no_error`**
+   (`tests/search.rs` about line 1142): give an item the memo value `"ab"` so the custom
+   field's half compares against a stored value; remove the dead `let _ = memo;`.
+6. **A search value of only spaces** (`title:" "`, `title:"\u{3000}"`) now matches
+   every title containing that space: pin it with a test and say it in
+   search-and-viewing.md, Values.
+7. **`sort_key` and NUL**: escape the byte 0x00 in both parts of the key (0x00 as
+   0x01 0x01, 0x01 as 0x01 0x02), so that a NUL in text cannot order against the
+   separator. A unit test with `"e\0x"` and `"é"`.
+8. **`text:` word check** (`validate.rs` about line 461): a character of general
+   category M counts with letters and digits (`names::is_mark`), as unicode61 counts it.
+   A unit test.
+9. In `src/tags.rs`'s test module, move the new test below the module's `use` lines.
+
+Commit, update State, and report.

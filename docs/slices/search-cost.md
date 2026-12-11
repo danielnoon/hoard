@@ -121,8 +121,14 @@ Owner's choices, 2026-12-11, through the question tool:
 
 Approved by the owner, 2026-12-11.
 
-Planned 2026-12-11. Nothing built yet. The decisions are written into server.md with the plan.
+Built 2026-12-11: step 1 (the Trash's snapshot, `grid::snapshot_of`, unit plan test and
+`tests/sorting.rs` test), step 2 (migration `0014-item-text-key`, the `text:` join, two
+tests in `db::migrations`), step 3 (`tests/search_at_scale.rs`, tried in debug at 500
+items). server.md's Grids and Full text bullets are brought to the code; its Measured
+section, Tags and Collections text wait for the numbers (step 6).
 
 ## Next step
 
-Step 1 of the plan: the Trash's snapshot, test first.
+Step 4, the orchestrator's: measure at 10,000 then 100,000 items in release, as the plan
+says. The test prints SQLite's version and the CPU; the 20-term query is 20 `title:`
+terms joined by `or`, and every search is measured in `added:desc` and `title:asc`.

@@ -772,8 +772,9 @@ answers no list of sorts. A thumbnail's address is made of the item's ID and `fi
   checks the plan of every such query, on a library with no statistics: nothing runs
   `ANALYZE` or `PRAGMA optimize`, and a slice that adds either checks the plans again on
   a filled library, where `sqlite_stat1` can change them. Any other sort orders the range in a temporary
-  B-tree, and the Trash's count and snapshot in a field sort read its rows (accepted;
-  indexes for them and their time at 1M items are issue #85).
+  B-tree (accepted, issue #85). The Trash's count and snapshot in a field sort are
+  served by its index, since its snapshot is the trashed date in every sort (a unit test
+  checks their plans); only its range is ordered in a temporary B-tree there.
 - **Refused** as `invalid_request`: a sort that does not parse, a key no field has or
   that no value sorts by (`text`, `in`, `is`), `collection` outside a regular
   collection, `trashed` outside the Trash, a `limit` of 0 or over 500, and a query
@@ -1096,7 +1097,7 @@ a `GridRange` of its matches:
 - **Full text.** `text:` searches the table `item_text` of migration `0011-search`, an FTS5
   table (`unicode61`, `remove_diacritics 2`, so case and accents are ignored) of each
   item's title, description, artist, and custom text values joined by spaces, whose rowid
-  is the item's rowid. Triggers keep it right: after an insert into, an update of the
+  is the item's `text_key`. Triggers keep it right: after an insert into, an update of the
   title, description or artist of, and a delete from `items`, and after any insert,
   update or delete on `item_fields`, which rebuilds that item's custom text. Each word
   given is an FTS5 phrase with a prefix (`"pand"*`, a `"` inside doubled), side by side so
@@ -1104,7 +1105,10 @@ a `GridRange` of its matches:
   word with no letter or digit matches nothing alone and is passed over beside others.
   It is keyed on `items.text_key`, an integer column of the item's own that a `VACUUM`
   keeps, not on the item's rowid, which `VACUUM` may renumber (owner's choice,
-  2026-12-11, issue #86; built by `search-cost`).
+  2026-12-11, issue #86; migration `0014-item-text-key`). The column is unique; a new
+  item's key is the greatest plus one, set by the insert trigger. SQLite cannot add a
+  `NOT NULL` column to a table without a default, so a trigger refuses to set it null.
+  `text:` joins on it (`items.text_key IN (SELECT rowid FROM item_text ...)`).
 - **Folding.** Every connection has the SQL functions `hoard_fold(text)`, which is
   `names::fold`, and `hoard_fold_value(text)`, which is `names::fold_value` (both null
   for null), registered by `db::add_functions` with rusqlite's `functions` feature. A

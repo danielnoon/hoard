@@ -48,3 +48,60 @@ async fn opening_a_library_recovers_its_jobs() {
     assert_eq!(state, "failed");
     assert!(error.contains("gone"), "{error}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn opening_a_library_makes_ready_the_processing_items_whose_jobs_have_all_ended() {
+    let scratch = Scratch::new();
+    let library = scratch.path().join("library");
+    std::fs::create_dir(&library).unwrap();
+    let database = Database::open(&library.join(db::FILE)).unwrap();
+    let stranded = hoard_api::ItemId::new_v7(1, [1; 10]);
+    let waiting = hoard_api::ItemId::new_v7(2, [2; 10]);
+    database
+        .write(move |tx| {
+            for item in [stranded, waiting] {
+                tx.execute(
+                    "INSERT INTO items (id, added_at, changed_at, processing) VALUES (?1, 0, 0, 1)",
+                    [item.as_bytes().as_slice()],
+                )?;
+            }
+            // Cut off by as many crashes as its attempts: the recovery fails it, which
+            // ends nothing, so the sweep after it makes the item ready.
+            tx.execute(
+                "INSERT INTO jobs (kind, payload, state, attempts, run_at, enqueued_at)
+                 VALUES ('probe', ?1, 'running', 5, 0, 0)",
+                [serde_json::json!({ "item": stranded }).to_string()],
+            )?;
+            tx.execute(
+                "INSERT INTO jobs (kind, payload, run_at, enqueued_at)
+                 VALUES ('thumbnails', ?1, 0, 0)",
+                [serde_json::json!({ "item": waiting }).to_string()],
+            )
+        })
+        .await
+        .unwrap();
+    database.close().await;
+
+    let server = Server::open(&ServeOptions {
+        library: library.clone(),
+        socket: None,
+        local_only: true,
+        port: 0,
+    })
+    .await
+    .unwrap();
+    drop(server);
+
+    let database = Database::open(&library.join(db::FILE)).unwrap();
+    let processing = |item: hoard_api::ItemId| {
+        database.read(move |connection| {
+            connection.query_row(
+                "SELECT processing FROM items WHERE id = ?1",
+                [item.as_bytes().as_slice()],
+                |row| row.get::<_, bool>(0),
+            )
+        })
+    };
+    assert!(!processing(stranded).await.unwrap());
+    assert!(processing(waiting).await.unwrap());
+}

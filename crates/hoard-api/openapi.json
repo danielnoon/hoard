@@ -3960,6 +3960,7 @@
           "page_count",
           "inbox",
           "sensitive",
+          "processing",
           "added_at",
           "changed_at",
           "tags",
@@ -4069,6 +4070,10 @@
             "items": {
               "$ref": "#/components/schemas/Page"
             }
+          },
+          "processing": {
+            "type": "boolean",
+            "description": "Whether the item is still being processed: it is in no list until it is ready."
           },
           "rating": {
             "type": [

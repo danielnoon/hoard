@@ -22,13 +22,21 @@ use crate::jobs::{Context, Failure, Job};
 /// The most items one batch deletes.
 pub const BATCH: usize = 500;
 
-/// The oldest items in the Trash trashed by a cutoff (`?1`), at most `?2`: read from the
-/// Trash's index.
+/// The oldest ready items in the Trash trashed by a cutoff (`?1`), at most `?2`: read
+/// from the Trash's index.
 const OLDEST: &str = "SELECT id, sensitive FROM items \
-     WHERE trashed_at IS NOT NULL AND trashed_at <= ?1 ORDER BY trashed_at, id LIMIT ?2";
-/// How many items in the Trash that are not sensitive were trashed by a cutoff (`?1`).
+     WHERE trashed_at IS NOT NULL AND processing = 0 AND trashed_at <= ?1 \
+     ORDER BY trashed_at, id LIMIT ?2";
+/// The processing items in the Trash trashed by a cutoff (`?1`), at most `?2`. The
+/// Trash's index holds ready items only; processing ones are few, read from their own
+/// index once the ready ones run short.
+const PROCESSING: &str = "SELECT id FROM items \
+     WHERE processing = 1 AND trashed_at IS NOT NULL AND trashed_at <= ?1 \
+     ORDER BY trashed_at, id LIMIT ?2";
+/// How many ready items in the Trash that are not sensitive were trashed by a cutoff
+/// (`?1`).
 const COUNT: &str = "SELECT count(*) FROM items \
-     WHERE trashed_at IS NOT NULL AND trashed_at <= ?1 AND NOT sensitive";
+     WHERE trashed_at IS NOT NULL AND processing = 0 AND trashed_at <= ?1 AND NOT sensitive";
 
 /// The job: delete every item trashed at or before `until`.
 #[derive(Debug, Serialize, Deserialize)]
@@ -42,16 +50,19 @@ pub struct Purge {
 /// What one batch deleted.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Batch {
-    /// The items, oldest in the Trash first, each with whether it was sensitive.
+    /// The ready items, oldest in the Trash first, each with whether it was sensitive.
     pub items: Vec<(ItemId, bool)>,
+    /// The processing items, which no notice names.
+    pub processing: Vec<ItemId>,
     /// The blobs whose rows went with them, which nothing refers to any more: their files
     /// and thumbnails are to be removed.
     pub removed: Vec<BlobId>,
 }
 
 /// Deletes the oldest `limit` items in the Trash trashed at or before `until` (by when
-/// they were trashed, then by ID), with everything that belongs to them, and the rows of
-/// the blobs they referred to that no version or attachment refers to any more.
+/// they were trashed, then by ID), the ready ones before the processing ones, with
+/// everything that belongs to them, and the rows of the blobs they referred to that no
+/// version or attachment refers to any more.
 pub fn batch(tx: &Transaction, until: i64, limit: usize) -> Result<Batch, db::Error> {
     let items = tx
         .prepare(OLDEST)?
@@ -63,6 +74,16 @@ pub fn batch(tx: &Transaction, until: i64, limit: usize) -> Result<Batch, db::Er
             },
         )?
         .collect::<Result<Vec<(ItemId, bool)>, _>>()?;
+    let processing = match limit - items.len() {
+        0 => Vec::new(),
+        room => tx
+            .prepare(PROCESSING)?
+            .query_map(
+                params![until, i64::try_from(room).unwrap_or(i64::MAX)],
+                |row| row.get::<_, [u8; 16]>(0).map(ItemId::from_bytes),
+            )?
+            .collect::<Result<Vec<_>, _>>()?,
+    };
 
     // The blobs they refer to, each once.
     let mut referred = BTreeSet::new();
@@ -73,7 +94,7 @@ pub fn batch(tx: &Transaction, until: i64, limit: usize) -> Result<Batch, db::Er
              UNION SELECT blob_id FROM attachments WHERE item_id = ?1",
         )?;
         let mut delete = tx.prepare("DELETE FROM items WHERE id = ?1")?;
-        for (item, _) in &items {
+        for item in items.iter().map(|(item, _)| item).chain(&processing) {
             let key = item.as_bytes().as_slice();
             for blob in blobs_of.query_map([key], |row| row.get::<_, String>(0))? {
                 referred.insert(blob?);
@@ -95,12 +116,16 @@ pub fn batch(tx: &Transaction, until: i64, limit: usize) -> Result<Batch, db::Er
             })?);
         }
     }
-    Ok(Batch { items, removed })
+    Ok(Batch {
+        items,
+        processing,
+        removed,
+    })
 }
 
-/// How many items that are not sensitive are in the Trash trashed at or before `until`:
-/// the job's progress counts those only, so that it betrays no sensitive item to those
-/// who do not see them (owner's choice, 2026-12-09).
+/// How many ready items that are not sensitive are in the Trash trashed at or before
+/// `until`: the job's progress counts those only, so that it betrays no sensitive or
+/// processing item to those who do not see them (owner's choice, 2026-12-09).
 pub fn remaining(connection: &Connection, until: i64) -> Result<u64, db::Error> {
     let count: i64 = connection.query_row(COUNT, [until], |row| row.get(0))?;
     Ok(u64::try_from(count).unwrap_or(0))
@@ -114,8 +139,8 @@ impl Job for Purge {
     }
 }
 
-/// The job's work, in batches of at most `limit`. Its progress counts the items that are
-/// not sensitive; the sensitive ones are purged all the same.
+/// The job's work, in batches of at most `limit`. Its progress counts the ready items
+/// that are not sensitive; the others are purged all the same.
 async fn purge(
     context: Context,
     until: i64,
@@ -151,7 +176,7 @@ async fn purge(
 }
 
 /// Deletes one batch, removes the files of the blobs it left without a row and announces
-/// it; how many items it deleted, and how many of those were not sensitive.
+/// it; how many items it deleted, and how many of those were ready and not sensitive.
 async fn one_batch(
     context: Context,
     until: i64,
@@ -193,7 +218,7 @@ async fn one_batch(
             "a file of a purged blob could not be removed: {error}"
         ))),
         None => Ok((
-            done.items.len(),
+            done.items.len() + done.processing.len(),
             done.items
                 .iter()
                 .filter(|(_, sensitive)| !sensitive)
@@ -202,8 +227,9 @@ async fn one_batch(
     }
 }
 
-/// Tells the event streams which items left the Trash for good: those that were sensitive
-/// in a notice of their own, for those who see them.
+/// Tells the event streams which ready items left the Trash for good: those that were
+/// sensitive in a notice of their own, for those who see them. No notice names a
+/// processing item.
 fn announce(events: &Events, items: &[(ItemId, bool)], device: Option<i64>) {
     for hidden in [false, true] {
         let items: Vec<ItemId> = items
@@ -265,7 +291,7 @@ mod tests {
         }
     }
 
-    /// An item of these pages and attachments, trashed at `trashed_at` if given.
+    /// A ready item of these pages and attachments, trashed at `trashed_at` if given.
     fn add(
         tx: &Transaction,
         pages: &[Stored],
@@ -282,6 +308,7 @@ mod tests {
             1,
         )
         .unwrap();
+        items::make_ready(tx, id).unwrap();
         tx.execute(
             "UPDATE items SET trashed_at = ?2, sensitive = ?3 WHERE id = ?1",
             params![id.as_bytes().as_slice(), trashed_at, sensitive],
@@ -414,6 +441,38 @@ mod tests {
     }
 
     #[test]
+    fn a_processing_item_is_purged_after_the_ready_ones_and_listed_apart() {
+        let mut connection = new_database();
+        let tx = connection.transaction().unwrap();
+        let processing = add(&tx, &[stored("p")], &[], Some(5), false);
+        tx.execute(
+            "UPDATE items SET processing = 1 WHERE id = ?1",
+            [processing.as_bytes().as_slice()],
+        )
+        .unwrap();
+        let ready = add(&tx, &[stored("r")], &[], Some(10), false);
+        // Not counted: the progress tells of ready items only.
+        assert_eq!(remaining(&tx, 100).unwrap(), 1);
+        assert_eq!(
+            batch(&tx, 100, 1).unwrap(),
+            Batch {
+                items: vec![(ready, false)],
+                processing: vec![],
+                removed: vec![stored("r").id],
+            }
+        );
+        assert_eq!(
+            batch(&tx, 100, 1).unwrap(),
+            Batch {
+                items: vec![],
+                processing: vec![processing],
+                removed: vec![stored("p").id],
+            }
+        );
+        assert_eq!(count(&tx, "SELECT count(*) FROM items"), 0);
+    }
+
+    #[test]
     fn an_item_restored_or_trashed_after_the_cutoff_is_kept() {
         let mut connection = new_database();
         let tx = connection.transaction().unwrap();
@@ -467,7 +526,7 @@ mod tests {
     }
 
     #[test]
-    fn the_batch_and_the_count_read_the_trashs_index() {
+    fn the_batch_and_the_count_read_their_indexes() {
         let connection = new_database();
         for (sql, parameters) in [(OLDEST, params![0, 1]), (COUNT, params![0])] {
             let plan: Vec<String> = connection
@@ -481,6 +540,15 @@ mod tests {
             assert!(plan.contains("items_trash_by_trashed"), "{plan}");
             assert!(!plan.contains("TEMP B-TREE"), "{plan}");
         }
+        let plan: Vec<String> = connection
+            .prepare(&format!("EXPLAIN QUERY PLAN {PROCESSING}"))
+            .unwrap()
+            .query_map(params![0, 1], |row| row.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let plan = plan.join("; ");
+        assert!(plan.contains("items_processing"), "{plan}");
     }
 
     // The job.

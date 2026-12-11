@@ -337,6 +337,8 @@ pub struct Item {
     /// Whether the item is in the Inbox.
     pub inbox: bool,
     pub sensitive: bool,
+    /// Whether the item is still being processed: it is in no list until it is ready.
+    pub processing: bool,
     /// When the item went to the Trash; null if it is not there.
     pub trashed_at: Option<i64>,
     /// Milliseconds since the Unix epoch, UTC.

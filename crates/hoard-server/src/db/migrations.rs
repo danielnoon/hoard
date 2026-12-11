@@ -40,6 +40,7 @@ pub const MIGRATIONS: &[Migration] = &[
     migration!("0009-collections"),
     migration!("0010-fields"),
     migration!("0011-search"),
+    migration!("0012-items-processing"),
 ];
 
 /// Applies every migration in `migrations` after the database's version, each in its own
@@ -419,6 +420,28 @@ mod tests {
         assert_eq!(version(&connection).unwrap(), MIGRATIONS.len() as i64);
         let loose = loose_tables(&connection);
         assert!(loose.is_empty(), "tables not declared STRICT: {loose:?}");
+    }
+
+    /// Migration 0012 leaves every item already in a library ready.
+    #[test]
+    fn an_item_made_before_processing_existed_is_ready() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        let before = MIGRATIONS
+            .iter()
+            .position(|migration| migration.name == "0012-items-processing")
+            .unwrap();
+        migrate(&mut connection, &MIGRATIONS[..before]).unwrap();
+        connection
+            .execute(
+                "INSERT INTO items (id, added_at, changed_at) VALUES (zeroblob(16), 1, 1)",
+                [],
+            )
+            .unwrap();
+        migrate(&mut connection, MIGRATIONS).unwrap();
+        let processing: i64 = connection
+            .query_row("SELECT processing FROM items", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(processing, 0);
     }
 
     #[test]

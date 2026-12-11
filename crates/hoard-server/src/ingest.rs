@@ -193,7 +193,7 @@ pub fn matching(connection: &Connection, blob: &BlobId, actor: Actor) -> rusqlit
     let found = connection
         .prepare(
             "SELECT items.id, items.inbox, items.sensitive, items.trashed_at, \
-                    (?2 OR NOT items.sensitive) AS visible \
+                    (?2 OR NOT items.sensitive) AS visible, items.processing \
              FROM versions \
              JOIN pages ON pages.id = versions.page_id \
              JOIN items ON items.id = pages.item_id \
@@ -208,6 +208,7 @@ pub fn matching(connection: &Connection, blob: &BlobId, actor: Actor) -> rusqlit
                 inbox: row.get(1)?,
                 sensitive: row.get(2)?,
                 trashed_at: row.get(3)?,
+                processing: row.get(5)?,
             };
             Ok((id, state, row.get::<_, bool>(4)?))
         })?
@@ -234,6 +235,8 @@ pub struct Commit<'a> {
     /// The IANA name of the zone the uploading client is in, already checked with
     /// [`check_time_zone`]; the probe reads a photo's zoneless date in it.
     pub time_zone: Option<&'a str>,
+    /// The device committing, which the notice that the item is ready names.
+    pub device: Option<i64>,
 }
 
 /// What a commit did, and what to tell the event streams.
@@ -302,7 +305,7 @@ pub fn commit(tx: &Transaction<'_>, commit: Commit<'_>, actor: Actor) -> Result<
                 actor.user,
             )?;
             apply(tx, item, &commit, actor)?;
-            enqueue_jobs(tx, item, commit.time_zone)?;
+            enqueue_jobs(tx, item, commit.time_zone, commit.device)?;
             let after = items::state(tx, item, actor)?.expect("the item was just made");
             Done {
                 committed: Committed {
@@ -358,20 +361,23 @@ fn apply(
 
 /// Queues the background jobs of a new item, each a line, in the write that makes the
 /// item: the probe, which reads its files, and the thumbnails of its first page. The job
-/// slices add their kinds here.
+/// slices add their kinds here. Whichever of the two ends second makes the item ready,
+/// and its notice names `device`, the one that committed the item.
 pub fn enqueue_jobs(
     tx: &Transaction<'_>,
     item: ItemId,
     time_zone: Option<&str>,
+    device: Option<i64>,
 ) -> Result<(), rusqlite::Error> {
     jobs::enqueue(
         tx,
         &Probe {
             item,
             time_zone: time_zone.map(str::to_owned),
+            device,
         },
     )?;
-    jobs::enqueue(tx, &MakeThumbnails { item })?;
+    jobs::enqueue(tx, &MakeThumbnails { item, device })?;
     Ok(())
 }
 
@@ -463,6 +469,7 @@ mod tests {
             collections: &[],
             may_create_tags: create,
             time_zone: None,
+            device: Some(7),
         }
     }
 
@@ -495,6 +502,11 @@ mod tests {
         let thumbnails = queued(&connection, "thumbnails");
         assert_eq!(thumbnails.len(), 1);
         assert_eq!(thumbnails[0]["item"], serde_json::to_value(item).unwrap());
+        // Each names the committing device, for the notice that the item is ready.
+        assert_eq!(
+            (&payloads[0]["device"], &thumbnails[0]["device"]),
+            (&7.into(), &7.into())
+        );
 
         // The same bytes again: existing, then restored, then hidden. None enqueues.
         let tx = connection.transaction().unwrap();

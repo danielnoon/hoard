@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Semaphore, broadcast, mpsc};
 
@@ -194,8 +195,95 @@ scripted_kind!(Wide, "wide", concurrency 2, attempts 3);
 scripted_kind!(Twice, "twice", concurrency 1, attempts 2);
 scripted_kind!(Unregistered, "unregistered", concurrency 1, attempts 3);
 
+/// What one ending of an [`Ending`] job does in its write.
+#[derive(Clone, Debug)]
+enum End {
+    /// Notes the job's label in `endings` and answers a change naming [`ENDED`].
+    Answer,
+    /// Fails the write.
+    Fail,
+}
+
+/// The item an [`End::Answer`] names.
+const ENDED: hoard_api::ItemId = hoard_api::ItemId(uuid::Uuid::from_u128(0xe17d));
+
+/// The endings each script's [`Ending`] jobs take, in order; [`End::Answer`] when none is
+/// left.
+static ENDS: LazyLock<Mutex<HashMap<u64, VecDeque<End>>>> = LazyLock::new(Default::default);
+
+/// A kind with an ending, which runs as its script says and ends as [`ENDS`] says. Its
+/// ending also records the state of its own row as the ending's write sees it.
+#[derive(Debug, Serialize, Deserialize)]
+struct Ending {
+    script: u64,
+    label: String,
+}
+
+impl From<(u64, &'static str)> for Ending {
+    fn from((script, label): (u64, &'static str)) -> Self {
+        Ending {
+            script,
+            label: label.into(),
+        }
+    }
+}
+
+impl Job for Ending {
+    const KIND: &'static str = "ending";
+    const MAX_ATTEMPTS: u32 = 2;
+    const FIRST_RETRY: Duration = Duration::from_millis(40);
+
+    fn run(self, context: Context) -> impl Future<Output = Result<(), Failure>> + Send {
+        run_script(self.script, self.label, context)
+    }
+
+    fn ended(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+    ) -> Result<Option<crate::events::ItemsChange>, db::Error> {
+        let end = ENDS
+            .lock()
+            .unwrap()
+            .get_mut(&self.script)
+            .and_then(VecDeque::pop_front)
+            .unwrap_or(End::Answer);
+        match end {
+            End::Fail => {
+                tx.execute("INSERT INTO no_such_table VALUES (1)", [])?;
+                unreachable!("the table does not exist")
+            }
+            End::Answer => {
+                // The job's own row, as this write sees it: gone or failed.
+                let state: Option<String> = tx
+                    .query_row(
+                        "SELECT state FROM jobs WHERE json_extract(payload, '$.label') = ?1 \
+                         AND json_extract(payload, '$.script') = ?2",
+                        (&self.label, self.script as i64),
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+                tx.execute_batch("CREATE TABLE IF NOT EXISTS endings (label TEXT, state TEXT)")?;
+                tx.execute(
+                    "INSERT INTO endings (label, state) VALUES (?1, ?2)",
+                    (&self.label, state),
+                )?;
+                Ok(Some(crate::events::ItemsChange {
+                    items: vec![ENDED],
+                    places: vec![hoard_api::Place::All],
+                    device: Some(7),
+                    hidden: false,
+                }))
+            }
+        }
+    }
+}
+
 fn kinds() -> Kinds {
-    Kinds::new().add::<Plain>().add::<Wide>().add::<Twice>()
+    Kinds::new()
+        .add::<Plain>()
+        .add::<Wide>()
+        .add::<Twice>()
+        .add::<Ending>()
 }
 
 fn open(scratch: &Scratch) -> Database {
@@ -213,11 +301,17 @@ fn services(scratch: &Scratch) -> (crate::blobs::BlobStore, Thumbnails, Events) 
 }
 
 async fn start(scratch: &Scratch, database: &Database) -> Jobs {
+    start_with_hub(scratch, database).await.0
+}
+
+/// Started jobs, and the hub their endings publish on.
+async fn start_with_hub(scratch: &Scratch, database: &Database) -> (Jobs, Events) {
     let (blobs, thumbnails, events) = services(scratch);
-    Jobs::recover(database.clone(), kinds(), blobs, thumbnails, events)
+    let jobs = Jobs::recover(database.clone(), kinds(), blobs, thumbnails, events.clone())
         .await
         .unwrap()
-        .start()
+        .start();
+    (jobs, events)
 }
 
 async fn enqueue<J: Job>(database: &Database, job: J) -> JobId {
@@ -739,4 +833,162 @@ async fn a_kind_is_enqueued_unless_one_is_queued_or_running() {
         .map(|row| row.kind)
         .collect();
     assert_eq!(kinds, ["plain", "wide", "plain"]);
+}
+
+// The ending.
+
+/// The endings written down so far: each job's label, and its own row's state as the
+/// ending's write saw it.
+async fn endings(database: &Database) -> Vec<(String, Option<String>)> {
+    database
+        .read(|connection| {
+            let exists: bool = connection.query_row(
+                "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name = 'endings')",
+                [],
+                |row| row.get(0),
+            )?;
+            if !exists {
+                return Ok(Vec::new());
+            }
+            connection
+                .prepare("SELECT label, state FROM endings ORDER BY rowid")?
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect::<Result<Vec<_>, db::Error>>()
+        })
+        .await
+        .unwrap()
+}
+
+/// The next change to items on the hub, within five seconds.
+async fn next_change(hub: &mut crate::events::Subscription) -> hoard_api::ServerEvent {
+    loop {
+        let next = tokio::time::timeout(Duration::from_secs(5), hub.next())
+            .await
+            .expect("a change arrived")
+            .unwrap();
+        if let crate::events::Next::Event(published) = next
+            && matches!(published.event, hoard_api::ServerEvent::ItemsChanged { .. })
+        {
+            return published.event;
+        }
+    }
+}
+
+fn ended_change() -> hoard_api::ServerEvent {
+    hoard_api::ServerEvent::ItemsChanged {
+        items: vec![ENDED],
+        places: vec![hoard_api::Place::All],
+        device: Some(7),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_that_succeeds_ends_in_the_write_that_deletes_its_row_and_its_change_follows_the_commit()
+ {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let (jobs, hub) = start_with_hub(&scratch, &database).await;
+    let mut events = jobs.subscribe();
+    let mut changes = hub.subscribe(None);
+    let script = Scripted::new([Step::Succeed]);
+    let id = enqueue(&database, script.job::<Ending>("succeeds")).await;
+    assert_eq!(next_change(&mut changes).await, ended_change());
+    // Published once the write has committed: what it wrote is there to read.
+    assert_eq!(endings(&database).await, [("succeeds".into(), None)]);
+    events_until(&mut events, id, succeeded).await;
+    assert_eq!(rows(&database).await, []);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_that_fails_for_good_ends_in_the_write_that_fails_it() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let (jobs, hub) = start_with_hub(&scratch, &database).await;
+    let mut events = jobs.subscribe();
+    let mut changes = hub.subscribe(None);
+    let script = Scripted::new([Step::Permanent("broken")]);
+    let id = enqueue(&database, script.job::<Ending>("fails")).await;
+    assert_eq!(next_change(&mut changes).await, ended_change());
+    assert_eq!(
+        endings(&database).await,
+        [("fails".into(), Some("failed".into()))]
+    );
+    events_until(&mut events, id, failed).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_retry_is_no_ending() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let jobs = start(&scratch, &database).await;
+    let mut events = jobs.subscribe();
+    let script = Scripted::new([Step::Retry("busy"), Step::Succeed]);
+    let id = enqueue(&database, script.job::<Ending>("flaky")).await;
+    let seen = events_until(&mut events, id, succeeded).await;
+    assert!(
+        seen.iter()
+            .any(|happened| matches!(happened, Happened::Retrying { .. })),
+        "{seen:?}"
+    );
+    // The ending's write comes before the event, so every ending is written by now.
+    assert_eq!(endings(&database).await, [("flaky".into(), None)]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_requeue_is_no_ending() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let jobs = start(&scratch, &database).await;
+    let mut script = Scripted::new([Step::StopWhenAsked]);
+    enqueue(&database, script.job::<Ending>("stopped")).await;
+    script.next_run().await;
+    // The stop returns once the job's end is written down.
+    jobs.stop(Duration::from_secs(5)).await.unwrap();
+    let rows = rows(&database).await;
+    assert_eq!((rows[0].state.as_str(), rows[0].attempts), ("queued", 0));
+    assert_eq!(endings(&database).await, []);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ending_whose_write_fails_leaves_the_job_to_be_retried_whatever_its_attempts() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let (jobs, hub) = start_with_hub(&scratch, &database).await;
+    let mut events = jobs.subscribe();
+    let mut changes = hub.subscribe(None);
+    let script = Scripted::new([Step::Succeed, Step::Permanent("broken"), Step::Succeed]);
+    // Its kind has two attempts: the second fails for good, and its ending fails too.
+    ENDS.lock()
+        .unwrap()
+        .insert(script.number, VecDeque::from([End::Fail, End::Fail]));
+    let id = enqueue(&database, script.job::<Ending>("unlucky")).await;
+    let seen = events_until(&mut events, id, succeeded).await;
+    let retried: Vec<_> = seen
+        .iter()
+        .filter_map(|happened| match happened {
+            Happened::Retrying { error, .. } => Some(error.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(retried.len(), 2, "{seen:?}");
+    assert!(
+        retried.iter().all(|error| error.contains("no_such_table")),
+        "{seen:?}"
+    );
+    assert!(
+        !seen
+            .iter()
+            .any(|happened| matches!(happened, Happened::Failed { .. })),
+        "{seen:?}"
+    );
+    assert_eq!(
+        seen.iter()
+            .filter(|happened| matches!(happened, Happened::Started { .. }))
+            .count(),
+        3
+    );
+    // Only the third attempt's ending was written, and only it was published.
+    assert_eq!(endings(&database).await, [("unlucky".into(), None)]);
+    assert_eq!(next_change(&mut changes).await, ended_change());
+    assert_eq!(rows(&database).await, []);
 }

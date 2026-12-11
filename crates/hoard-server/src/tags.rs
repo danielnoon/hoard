@@ -186,7 +186,8 @@ fn item_count(connection: &Connection, id: TagId, actor: Actor) -> rusqlite::Res
              SELECT count(DISTINCT item_tags.item_id) FROM item_tags \
              JOIN items ON items.id = item_tags.item_id \
              WHERE item_tags.tag_id IN (SELECT id FROM sub) \
-               AND items.trashed_at IS NULL AND (?2 OR NOT items.sensitive)",
+               AND items.trashed_at IS NULL AND items.processing = 0 \
+               AND (?2 OR NOT items.sensitive)",
         )?
         .query_row(params![id.0, actor.sees_sensitive], |row| row.get(0))?;
     Ok(u64::try_from(count).unwrap_or(0))
@@ -761,6 +762,7 @@ mod tests {
             1,
         )
         .unwrap();
+        items::make_ready(&tx, id).unwrap();
         tx.commit().unwrap();
         id
     }

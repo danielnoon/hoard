@@ -100,3 +100,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0056](0056-no-test-waits-a-fixed-time.md) | No test waits a fixed time; it waits for the state or event it checks | Superseded by 0058 |
 | [0057](0057-an-item-appears-once-its-thumbnails-are-made.md) | An item appears in no list, search or count until its thumbnails are made | Accepted |
 | [0058](0058-the-no-fixed-waits-lint-is-a-track-of-its-own.md) | The no-fixed-waits lint is a track of its own, and bans `sleep_until` too | Accepted |
+| [0059](0059-android-folder-tiles-are-the-item-tiles-square.md) | Android's folder tiles are the item tiles' square, as on GNOME | Accepted |

@@ -344,13 +344,14 @@ Pictures: [library](mockups/android/library.png),
 
 - **The top level** of each is a grid of folder tiles with no items (1, 3) and no view
   options: folder tiles have one order, by name.
-- **A folder tile** is a square on the tinted well with 12 dp corners: the icon
-  (`folder`, `filter_alt` for a smart collection, `sell` for a tag), the name on one
-  line, ending in an ellipsis when it does not fit, and "86 items" beneath, counting
-  what is in it and beneath it. Folder tiles are 160 dp at most with 8 dp between and
-  16 dp margins, whatever the tile size: columns = ⌈(W − 32 + 8) / (160 + 8)⌉ for a
-  grid `W` wide, which is three across on a 412 dp phone, two at 360 dp, five on that
-  phone on its side and six in a 1000 dp window.
+- **A folder tile** is the same square as an item tile ([Tiles](#tiles)), in the same
+  columns for the tile size, with the same 3 dp gaps and no side margins, at the top
+  levels as inside a place; the tile size option changes it as it changes items
+  ([decision 0059](../decisions/0059-android-folder-tiles-are-the-item-tiles-square.md),
+  as on GNOME). It holds, on the tinted well, the icon (`folder`, `filter_alt` for a
+  smart collection, `sell` for a tag), the name on one line, ending in an ellipsis when
+  it does not fit, and "86 items" beneath, counting what is in it and beneath it. The
+  mockup draws folder tiles at an older, larger size.
 - **Inside a place** (4 to 6) a `TopAppBar` replaces the search bar: back (says
   "Back"), the place's name with its parent's name beneath (nothing beneath at the
   first level), then `search` (says "Search in Anatomy") and `sort` (says "View

@@ -30,6 +30,49 @@ struct Recorder {
     threads: Mutex<Vec<Option<String>>>,
     busy: AtomicUsize,
     overlapped: AtomicBool,
+    /// While closed, a call waits inside the listener, so that a second call would find
+    /// the first still running.
+    hold: Hold,
+}
+
+/// A door the listener waits at, closed by [`Hold::closed`] and opened once.
+struct Hold {
+    closed: Mutex<bool>,
+    opened: std::sync::Condvar,
+}
+
+impl Default for Hold {
+    fn default() -> Self {
+        Hold {
+            closed: Mutex::new(false),
+            opened: std::sync::Condvar::new(),
+        }
+    }
+}
+
+impl Hold {
+    fn closed() -> Hold {
+        Hold {
+            closed: Mutex::new(true),
+            ..Hold::default()
+        }
+    }
+
+    fn open(&self) {
+        *self.closed.lock().unwrap() = false;
+        self.opened.notify_all();
+    }
+
+    /// Waits at the door; a bound that turns a hang into a failure.
+    fn pass(&self) {
+        let closed = self.closed.lock().unwrap();
+        let (guard, result) = self
+            .opened
+            .wait_timeout_while(closed, Duration::from_secs(30), |closed| *closed)
+            .unwrap();
+        assert!(!result.timed_out(), "the listener was never let go");
+        drop(guard);
+    }
 }
 
 impl Recorder {
@@ -58,7 +101,7 @@ impl LibrariesListener for Recorder {
             .lock()
             .unwrap()
             .push(std::thread::current().name().map(str::to_owned));
-        std::thread::sleep(Duration::from_millis(2));
+        self.hold.pass();
         self.states.lock().unwrap().push(state);
         self.busy.fetch_sub(1, Ordering::SeqCst);
         Ok(())
@@ -545,12 +588,17 @@ async fn a_listener_that_fails_is_not_called_again_and_the_others_are() {
     recorder.settled(&core).await;
     assert_eq!(*throwing.calls.lock().unwrap(), 1);
 
+    // Sentinel: a listener still watching, added after the one that left. Listeners are
+    // told in the order they were added (`listener.rs`, `notify`), so when this one has
+    // been told the change, the one that left would have been told it before.
+    let live = Arc::new(Recorder::default());
+    core.watch_libraries(live.clone());
     core.unwatch_libraries(watched);
     let told = recorder.seen().len();
     core.rename_this_device(core.state().libraries[0].id.clone(), "C".into())
         .await
         .unwrap();
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    live.settled(&core).await;
     assert_eq!(recorder.seen().len(), told);
     harness.stop().await;
 }
@@ -570,7 +618,12 @@ async fn listeners_are_called_in_order_one_at_a_time_on_a_core_thread() {
         .pair(device_link(&second).await, "B".into())
         .await
         .unwrap();
-    let recorder = Arc::new(Recorder::default());
+    // The first call to the listener waits until every command has been made, so that a
+    // call that did not wait for it would overlap it.
+    let recorder = Arc::new(Recorder {
+        hold: Hold::closed(),
+        ..Recorder::default()
+    });
     core.watch_libraries(recorder.clone());
 
     // Synchronous commands from several threads at once.
@@ -588,6 +641,7 @@ async fn listeners_are_called_in_order_one_at_a_time_on_a_core_thread() {
     for worker in workers {
         worker.join().unwrap();
     }
+    recorder.hold.open();
     recorder.settled(&core).await;
     assert!(
         !recorder.overlapped.load(Ordering::SeqCst),

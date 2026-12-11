@@ -4,6 +4,7 @@
 //! changes an item applies the sensitive filter (docs/design/auth.md#sensitive-items).
 
 use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use hoard_api::{AttachmentRole, ErrorCode, ItemId, Kind, Place};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
@@ -242,6 +243,30 @@ fn optional_unsigned<T: TryFrom<i64>>(row: &Row<'_>, column: usize) -> rusqlite:
         .transpose()
 }
 
+/// The millisecond of the last id [`create`] made, in this process.
+static LAST_ID_MILLISECOND: AtomicU64 = AtomicU64::new(0);
+
+/// The millisecond a new item's id carries: `now`, or one after the last id's if that is
+/// not earlier, so that ids made in this process strictly increase however fast they are
+/// made (docs/design/server.md#item-ids). Under a burst an id's time runs ahead of
+/// `added_at`.
+fn next_id_millisecond(now: i64) -> u64 {
+    let now = u64::try_from(now).unwrap_or(0);
+    let mut last = LAST_ID_MILLISECOND.load(Ordering::Relaxed);
+    loop {
+        let next = now.max(last.saturating_add(1));
+        match LAST_ID_MILLISECOND.compare_exchange_weak(
+            last,
+            next,
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        ) {
+            Ok(_) => return next,
+            Err(seen) => last = seen,
+        }
+    }
+}
+
 /// Adds an item of `new.pages`, each with its one version, and `new.attachments`, in the
 /// Inbox, not sensitive and not trashed, added and changed by `by` now. It is processing
 /// until [`make_ready`] makes it ready (docs/design/data-model.md#state).
@@ -275,7 +300,7 @@ pub fn create(tx: &Transaction<'_>, new: &NewItem, by: i64) -> Result<ItemId, Er
     let at = now();
     let mut random = [0; 10];
     getrandom::fill(&mut random).map_err(Error::Random)?;
-    let id = ItemId::new_v7(u64::try_from(at).unwrap_or(0), random);
+    let id = ItemId::new_v7(next_id_millisecond(at), random);
 
     tx.execute(
         "INSERT INTO items (id, added_at, added_by, changed_at, changed_by, processing) \
@@ -799,7 +824,6 @@ mod tests {
 
         let mut connection = new_database();
         let first = made(&mut connection, &one_page());
-        std::thread::sleep(std::time::Duration::from_millis(3));
         let second = made(&mut connection, &one_page());
         assert_eq!(first.0.get_version_num(), 7);
         assert!(first < second && first.as_bytes() < second.as_bytes());
@@ -809,6 +833,19 @@ mod tests {
             })
             .unwrap();
         assert_eq!(stored, first.as_bytes());
+    }
+
+    #[test]
+    fn ids_made_in_a_row_strictly_increase() {
+        let mut connection = new_database();
+        let ids: Vec<ItemId> = (0..100)
+            .map(|_| made(&mut connection, &one_page()))
+            .collect();
+        assert!(ids.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(
+            ids.windows(2)
+                .all(|pair| pair[0].as_bytes() < pair[1].as_bytes())
+        );
     }
 
     #[test]

@@ -321,7 +321,7 @@ into a failure.
 | The test needs | It uses |
 |---|---|
 | To see that something happened | The listener's next state, an event on a stream, or a channel the fake signals |
-| To force an order between two things | A gate or hook in a fake, which holds one side until the test lets it go |
+| To force an order between two things | A gate or hook in a fake, which holds one side until the test lets it go; in the core, `http::testing::RequestGate` through a `GatedClient` |
 | To see that something did not happen | A sentinel: an action whose effect must come after anything the test rules out. The test waits for the sentinel's effect and asserts that nothing came before it |
 | Code that waits, retries or expires | tokio's paused clock (`#[tokio::test(start_paused = true)]`), or a clock the code is given |
 | Two ids or times that differ | An id or clock source the test controls |

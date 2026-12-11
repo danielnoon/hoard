@@ -11,7 +11,7 @@ use std::future::Future;
 use std::io;
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, SocketAddrV4, UdpSocket};
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -52,6 +52,8 @@ struct Inner {
     port: AtomicU16,
     /// Addresses a test fixed, reported in place of the ones found.
     fixed_addresses: Mutex<Option<Vec<String>>>,
+    /// Whether a test fixed the address to loopback on whatever port the listener opens on.
+    fixed_loopback: AtomicBool,
 }
 
 #[derive(Debug)]
@@ -83,6 +85,9 @@ struct Serving {
     /// Ends when the listening socket is closed.
     closed: oneshot::Receiver<()>,
     task: JoinHandle<()>,
+    /// What the listener has open, read by tests through [`Sharing::connections`].
+    #[cfg(test)]
+    connections: Connections,
 }
 
 impl Sharing {
@@ -100,6 +105,7 @@ impl Sharing {
                 open_port: Mutex::new(None),
                 port: AtomicU16::new(port),
                 fixed_addresses: Mutex::new(None),
+                fixed_loopback: AtomicBool::new(false),
             }),
         }
     }
@@ -117,19 +123,28 @@ impl Sharing {
         *self.inner.fixed_addresses.lock().expect("never poisoned") = Some(addresses);
     }
 
+    /// For tests, as [`Sharing::fix_addresses`] is, for a listener opened on port 0: reports
+    /// `http://127.0.0.1:<the port it got>` while the listener is open.
+    pub fn fix_loopback(&self) {
+        self.inner.fixed_loopback.store(true, Ordering::Relaxed);
+    }
+
     /// Whether the listener is open, and where it can be reached.
     pub fn state(&self) -> hoard_api::Sharing {
         let open_port = *self.inner.open_port.lock().expect("never poisoned");
         match open_port {
             Some(port) => hoard_api::Sharing {
                 on: true,
-                addresses: self
-                    .inner
-                    .fixed_addresses
-                    .lock()
-                    .expect("never poisoned")
-                    .clone()
-                    .unwrap_or_else(|| addresses(port)),
+                addresses: if self.inner.fixed_loopback.load(Ordering::Relaxed) {
+                    vec![format!("http://127.0.0.1:{port}")]
+                } else {
+                    self.inner
+                        .fixed_addresses
+                        .lock()
+                        .expect("never poisoned")
+                        .clone()
+                        .unwrap_or_else(|| addresses(port))
+                },
             },
             None => hoard_api::Sharing {
                 on: false,
@@ -214,6 +229,24 @@ impl Sharing {
         control.router = Some(router);
     }
 
+    /// How many connections the open listener has, as it changes; `None` while it is not
+    /// serving. For tests, which wait for the server to have accepted a connection.
+    #[cfg(test)]
+    pub(crate) async fn connections(&self) -> Option<watch::Receiver<usize>> {
+        match &self.inner.control.lock().await.listener {
+            Listener::Serving(serving) => Some(
+                serving
+                    .connections
+                    .0
+                    .lock()
+                    .expect("never poisoned")
+                    .count
+                    .subscribe(),
+            ),
+            _ => None,
+        }
+    }
+
     /// Closes the listener for good, as the server stops, and returns once every
     /// connection it had has finished or been given up on at the deadline.
     pub(crate) async fn stop(&self) {
@@ -244,7 +277,9 @@ impl Sharing {
                 drop(listener);
                 true
             }
-            Listener::Serving(Serving { stop, closed, task }) => {
+            Listener::Serving(Serving {
+                stop, closed, task, ..
+            }) => {
                 stop.send_replace(true);
                 // Written down before the wait, so that it holds even if this is dropped.
                 control.draining.push(task);
@@ -265,6 +300,8 @@ fn serve(listener: TcpListener, router: Router, deadline: Duration) -> Serving {
     let (stop, stopping) = watch::channel(false);
     let (closed_tx, closed) = oneshot::channel();
     let connections = Connections::default();
+    #[cfg(test)]
+    let tracked = connections.clone();
     let listener = NetworkListener {
         listener,
         connections: connections.clone(),
@@ -301,7 +338,13 @@ fn serve(listener: TcpListener, router: Router, deadline: Duration) -> Serving {
             }
         }
     });
-    Serving { stop, closed, task }
+    Serving {
+        stop,
+        closed,
+        task,
+        #[cfg(test)]
+        connections: tracked,
+    }
 }
 
 /// The TCP listener as axum serves it. Dropping it closes the listening socket and
@@ -338,13 +381,16 @@ impl axum::serve::Listener for NetworkListener {
 /// The connections a listener accepted that are still open, each by a second handle on
 /// its socket, so that they can be ended at the deadline. A connection leaves when it
 /// ends, so nothing accumulates.
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default)]
 struct Connections(Arc<Mutex<Tracked>>);
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Tracked {
     next: u64,
     open: HashMap<u64, std::net::TcpStream>,
+    /// How many are open, for [`Sharing::connections`].
+    #[cfg(test)]
+    count: watch::Sender<usize>,
 }
 
 impl Connections {
@@ -357,6 +403,8 @@ impl Connections {
         let id = tracked.next;
         tracked.next += 1;
         tracked.open.insert(id, handle);
+        #[cfg(test)]
+        tracked.count.send_replace(tracked.open.len());
         Ok(Connection {
             stream,
             _leaves: Leaves {
@@ -369,7 +417,11 @@ impl Connections {
     /// Shuts down every connection still open, which ends what serves it at its next read
     /// or write. Says how many there were.
     fn end_all(&self) -> usize {
-        let open = std::mem::take(&mut self.0.lock().expect("never poisoned").open);
+        let mut tracked = self.0.lock().expect("never poisoned");
+        let open = std::mem::take(&mut tracked.open);
+        #[cfg(test)]
+        tracked.count.send_replace(0);
+        drop(tracked);
         for handle in open.values() {
             let _ = handle.shutdown(Shutdown::Both);
         }
@@ -387,6 +439,8 @@ impl Drop for Leaves {
     fn drop(&mut self) {
         let mut tracked = self.connections.0.lock().expect("never poisoned");
         tracked.open.remove(&self.id);
+        #[cfg(test)]
+        tracked.count.send_replace(tracked.open.len());
     }
 }
 
@@ -586,6 +640,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_fixed_loopback_address_names_the_port_the_listener_got() {
+        let sharing = Sharing::new(0);
+        sharing.fix_loopback();
+        let on = sharing.open().await.unwrap();
+        assert_eq!(
+            on.addresses,
+            [format!("http://127.0.0.1:{}", sharing.port())]
+        );
+        sharing.stop().await;
+    }
+
+    #[tokio::test]
     async fn port_zero_binds_a_free_port_and_opens_on_it_again() {
         let sharing = Sharing::new(0);
         let on = sharing.open().await.unwrap();
@@ -620,16 +686,24 @@ mod tests {
     }
 
     /// A connection that has sent part of a request head, accepted by the server.
-    async fn half_a_request(port: u16) -> TcpStream {
+    async fn half_a_request(sharing: &Sharing) -> TcpStream {
         use tokio::io::AsyncWriteExt;
-        let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port))
+        let mut connections = sharing.connections().await.expect("the listener serves");
+        let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, sharing.port()))
             .await
             .unwrap();
         stream
             .write_all(b"GET /api/server-info HTTP/1.1\r\nHost: localhost\r\n")
             .await
             .unwrap();
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        // Until the server has taken the connection.
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            connections.wait_for(|open| *open >= 1),
+        )
+        .await
+        .expect("the server accepted the connection")
+        .unwrap();
         stream
     }
 
@@ -652,7 +726,7 @@ mod tests {
         let deadline = Duration::from_millis(500);
         let sharing = serving(deadline).await;
         let port = sharing.port();
-        let mut stream = half_a_request(port).await;
+        let mut stream = half_a_request(&sharing).await;
         // Polled once, then dropped, as a handler is when its client goes away.
         tokio::select! {
             biased;
@@ -670,21 +744,24 @@ mod tests {
         TcpStream::connect((Ipv4Addr::LOCALHOST, port))
             .await
             .unwrap_err();
-        // Stopping waits for the closed listener's connections, cut at the deadline.
+        // A test of the drain deadline: stopping waits for the closed listener's
+        // connections, cut at the 500 ms deadline.
         sharing.stop().await;
         assert!(
             started.elapsed() >= deadline / 2,
             "stopping did not wait for the closed listener ({:?})",
             started.elapsed()
         );
-        assert!(ended(&mut stream, Duration::from_millis(100)).await);
+        // Ended already, since stopping waited for it: a hang bound, not a wait.
+        assert!(ended(&mut stream, Duration::from_secs(5)).await);
     }
 
     #[tokio::test]
     async fn the_deadline_ends_the_connections_of_a_closed_listener() {
+        // A test of the drain deadline: 300 ms, and a hang bound of two seconds more.
         let deadline = Duration::from_millis(300);
         let sharing = serving(deadline).await;
-        let mut stream = half_a_request(sharing.port()).await;
+        let mut stream = half_a_request(&sharing).await;
         sharing.close().await;
         assert!(
             ended(&mut stream, deadline + Duration::from_secs(2)).await,

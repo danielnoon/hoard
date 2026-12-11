@@ -696,29 +696,39 @@ mod tests {
         let wal = scratch.path().join(format!("{FILE}-wal"));
         let database = open(&scratch);
         let (started, has_started) = tokio::sync::oneshot::channel();
-        let (finish, may_finish) = mpsc::channel::<()>();
+        let returned = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let write = tokio::spawn({
-            let database = database.clone();
+            let (database, returned) = (database.clone(), returned.clone());
+            let closing = database.clone();
             async move {
                 database
                     .write(move |tx| {
                         started.send(()).unwrap();
-                        may_finish.recv().unwrap();
-                        tx.execute("UPDATE counter SET n = 2", [])
+                        // Until the close has begun: it shuts the readers' pool first.
+                        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+                        while !closing.readers.available.is_closed() {
+                            assert!(std::time::Instant::now() < deadline, "closing began");
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
+                        let updated = tx.execute("UPDATE counter SET n = 2", []);
+                        returned.store(true, std::sync::atomic::Ordering::SeqCst);
+                        updated
                     })
                     .await
             }
         });
         has_started.await.unwrap();
+        // The write sets the flag as it returns; the close's own future reads it when
+        // closing is done, so a close that did not wait would find it unset.
         let close = tokio::spawn({
-            let database = database.clone();
-            async move { database.close().await }
+            let (database, returned) = (database.clone(), returned.clone());
+            async move {
+                database.close().await;
+                returned.load(std::sync::atomic::Ordering::SeqCst)
+            }
         });
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        assert!(!close.is_finished(), "closing did not wait for the write");
-        finish.send(()).unwrap();
         write.await.unwrap().unwrap();
-        close.await.unwrap();
+        assert!(close.await.unwrap(), "closing did not wait for the write");
         // A clone is still held, and every connection is closed all the same.
         assert!(!wal.exists());
         let error = database.read(count).await.unwrap_err();
@@ -879,11 +889,12 @@ mod tests {
         assert_eq!(read_count(&reopened).await, 3);
     }
 
-    /// Whether `notify` has been woken, without waiting longer than a moment.
-    async fn woken(notify: &Notify) -> bool {
-        tokio::time::timeout(Duration::from_millis(50), notify.notified())
-            .await
-            .is_ok()
+    /// Whether `notify` has been woken, which is asked at once: a write wakes before it
+    /// returns, so a wake that is coming has come by the time the test asks, and one
+    /// that is not there is not on its way.
+    async fn has_been_woken(notify: &Notify) -> bool {
+        use futures_util::FutureExt;
+        notify.notified().now_or_never().is_some()
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -909,17 +920,20 @@ mod tests {
             }
         });
         has_started.await.unwrap();
-        assert!(!woken(&parents).await, "woken before the commit");
+        assert!(!has_been_woken(&parents).await, "woken before the commit");
         finish.send(()).unwrap();
         write.await.unwrap().unwrap();
         // Woken even though nothing was waiting at the commit.
-        assert!(woken(&parents).await);
-        assert!(woken(&also_parents).await);
+        assert!(has_been_woken(&parents).await);
+        assert!(has_been_woken(&also_parents).await);
         assert!(
-            !woken(&children).await,
+            !has_been_woken(&children).await,
             "another table's subscriber was woken"
         );
-        assert!(!woken(&parents).await, "woken twice for one commit");
+        assert!(
+            !has_been_woken(&parents).await,
+            "woken twice for one commit"
+        );
     }
 
     #[tokio::test]
@@ -934,13 +948,13 @@ mod tests {
             })
             .await
             .unwrap_err();
-        assert!(!woken(&parents).await);
+        assert!(!has_been_woken(&parents).await);
         // Nor does the rolled-back insert reach the next write's commit.
         database
             .write(|tx| tx.execute("UPDATE counter SET n = 1", []))
             .await
             .unwrap();
-        assert!(!woken(&parents).await);
+        assert!(!has_been_woken(&parents).await);
     }
 
     #[tokio::test]
@@ -959,7 +973,7 @@ mod tests {
             })
             .await
             .unwrap();
-        assert!(!woken(&parents).await);
+        assert!(!has_been_woken(&parents).await);
     }
 
     #[tokio::test]

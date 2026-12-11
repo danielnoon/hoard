@@ -45,6 +45,9 @@ struct Data {
     version: u64,
     /// Counts the times the last listener left, so that a code made meanwhile is dropped.
     generation: u64,
+    /// Counts the starts and ends of changes of the switch, so that a read of the switch
+    /// begun before or during one does not undo it.
+    switch: u64,
     /// Whether a listener watches: a code is made only then.
     watched: bool,
     /// The codes this watch made that no use has been told of: a use of one that is no
@@ -230,16 +233,29 @@ impl Inner {
         self.data.lock().expect("sharing lock").code_id
     }
 
-    /// Reads again what events may have missed: the switch and the shown code.
+    /// Reads again what events may have missed: the switch and the shown code. A read of
+    /// the switch begun before or during a change of it does not undo the change: it is
+    /// read again.
     async fn resync(&self) {
-        if let Ok(sharing) = self.client.sharing().await {
-            self.update(|data| {
+        loop {
+            let switch = self.data.lock().expect("sharing lock").switch;
+            let Ok(sharing) = self.client.sharing().await else {
+                break;
+            };
+            let applied = self.update(|data| {
+                if data.switch != switch {
+                    return false;
+                }
                 data.view.on = sharing.on;
                 data.view.addresses = sharing.addresses;
                 if sharing.on {
                     data.view.failure = None;
                 }
+                true
             });
+            if applied {
+                break;
+            }
         }
         let Some(id) = self.shown() else {
             return;
@@ -352,6 +368,7 @@ impl SharingModel {
                 code_id: None,
                 version: 1,
                 generation: 0,
+                switch: 0,
                 watched: false,
                 unclaimed: Vec::new(),
             }),
@@ -429,10 +446,14 @@ impl SharingModel {
         Ok(self
             .core
             .run(async move {
-                inner.update(|data| data.view.changing = true);
+                inner.update(|data| {
+                    data.switch += 1;
+                    data.view.changing = true;
+                });
                 match inner.client.change_sharing(on).await {
                     Ok(sharing) => {
                         inner.update(|data| {
+                            data.switch += 1;
                             data.view.changing = false;
                             data.view.on = sharing.on;
                             data.view.addresses = sharing.addresses;
@@ -453,6 +474,7 @@ impl SharingModel {
                             }
                         );
                         inner.update(|data| {
+                            data.switch += 1;
                             data.view.changing = false;
                             if port {
                                 data.view.on = false;

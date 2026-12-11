@@ -85,7 +85,9 @@ async fn paired(harness: &Harness, name: &str, role: Role) -> ApiClient {
     client
 }
 
-/// Waits until the event stream is open, and a moment for the server to register it.
+/// Waits until the event stream is open. The server subscribes the stream before it
+/// answers the head (`hoard-server/src/api/events.rs`), and `Counting` counts an open
+/// only after the head, so an open stream is a subscribed one.
 async fn wait_for_stream(desktop: &Desktop) {
     let deadline = tokio::time::Instant::now() + SOON;
     while desktop.open.load(Ordering::SeqCst) == 0 {
@@ -95,7 +97,6 @@ async fn wait_for_stream(desktop: &Desktop) {
         );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    tokio::time::sleep(Duration::from_millis(200)).await;
 }
 
 /// Waits until the viewer's state satisfies `ok`.
@@ -148,9 +149,7 @@ async fn three(harness: &Harness) -> [ItemId; 3] {
     let video = harness
         .add_item_of(Kind::Video, "clip.mp4", Some("video/mp4"))
         .await;
-    tokio::time::sleep(Duration::from_millis(3)).await;
     let image = harness.add_item().await;
-    tokio::time::sleep(Duration::from_millis(3)).await;
     let audio = harness.add_item_of(Kind::Audio, "song.flac", None).await;
     [audio, image, video]
 }

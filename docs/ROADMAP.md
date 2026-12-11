@@ -62,7 +62,8 @@ its own session; how many run at once is the owner's call.
 | `items-ready` | `items-ready`, `upload-waits-ready` | nothing |
 | `android-pairing` | `android-foundation`, `android-pair-with-link`, `android-local-network`, `android-scanner` | nothing |
 | `android-frame` | `android-library-frame`, `android-settings-and-about` | `android-pairing` |
-| `android-library` | `android-grid`, `android-places`, `android-view-options`, `android-search` | `android-frame`, `items-ready` |
+| `android-library` | `android-grid`, `android-places`, `android-grid-fixes`, `android-view-options` | `android-frame`, `items-ready` |
+| `android-search` | `android-search` | `android-library` |
 | `android-viewer` | `android-viewer`, `android-details`, `android-playback`, `android-background-playback` | `android-library` |
 | `android-release` | `android-release-build` | `android-viewer`, `backlog-android` |
 | `backlog-flaky` | `flaky-tests`, `waits-core-models`, `waits-core-runtime`, `waits-server` | nothing |
@@ -257,11 +258,17 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   [Collections and Tags](design/android-screens.md#collections-and-tags): their top
   levels of folder tiles, a place's top bar, folder tiles before the items, and each of
   the four places keeping its own back stack.
-- [ ] `android-view-options` (medium; after `android-grid`):
+- [ ] `android-grid-fixes` (medium; after `android-places`): folder tiles are the item
+  tiles' square ([decision 0059](decisions/0059-android-folder-tiles-are-the-item-tiles-square.md));
+  a place's grid that failed is read again once the library is paired again; and
+  scrolling a grid keeps up with the phone's display, measured on the owner's phone.
+  Found by the owner on the phone, 2026-12-11.
+- [ ] `android-view-options` (medium; after `android-grid-fixes`):
   [view options](design/android-screens.md#view-options) as a sheet or a card, with the
   sort, its direction and the tile size, and
   [the scroll handle](design/android-screens.md#the-scroll-handle) with its label.
-- [ ] `android-search` (medium; after `android-places`, `android-view-options`):
+- [ ] `android-search` (medium; after `android-view-options`; its own track since
+  [decision 0059](decisions/0059-android-folder-tiles-are-the-item-tiles-square.md)):
   [search](design/android-screens.md#search): typing full screen or in a panel, scope
   chips, suggestions, recent searches, a mistake underlined with its reason in words,
   and the results screen. Takes issue #88, with `gnome-search`.
@@ -297,22 +304,23 @@ The `waits-` slices close no group: three remove the fixed waits that
 what replaces them, and `waits-lint` adds the lint that holds the rule
 ([decision 0058](decisions/0058-the-no-fixed-waits-lint-is-a-track-of-its-own.md)).
 
-- [ ] `flaky-tests` (large): the five tests that fail under load pass reliably, each
+- [x] `flaky-tests` (large): the five tests that fail under load pass reliably, each
   waiting for the state it checks rather than for a time or an order the scheduler
   picks. Takes issues #90, #97, #125, #138 and #160.
-- [ ] `waits-core-models` (medium; after `flaky-tests`): no test of the sharing, upload
+- [x] `waits-core-models` (medium; after `flaky-tests`): no test of the sharing, upload
   queue, grid, viewer, shell and libraries view-models waits a fixed time. A request
   gate shared by the fake `HttpClient`s, in `crates/hoard-core/src/http/testing/`, holds
-  a chosen request until the test lets it go; the sharing code's expiry reads a clock the
-  test drives; the upload queue's `set_add_delay` is gone. The sleeps that keep two
+  a chosen request until the test lets it go; a sharing test that needs a code to run out
+  is handed one already expired, and a gate holds its renewal; the upload queue's
+  `set_add_delay` is gone. The sleeps that keep two
   items' ids apart stay for `waits-server`.
-- [ ] `waits-core-runtime` (large; after `waits-core-models`): the core's event-stream
+- [x] `waits-core-runtime` (large; after `waits-core-models`): the core's event-stream
   tests run on tokio's paused clock; the tests of `runtime.rs` and `http/mod.rs` wait
   for a signal from the task they watch; the HTTP conformance suite
   (`http/testing/cases.rs`) shows that no further request came with a sentinel request,
   and measures time only in its cases for a time limit. Takes the timing point of issue
   #71.
-- [ ] `waits-server` (medium; after `waits-core-runtime`): no test of `hoard-server` or
+- [x] `waits-server` (medium; after `waits-core-runtime`): no test of `hoard-server` or
   `hoard-gnome` waits a fixed time. A sentinel replaces `quiet_for`, `no_run_within`,
   `is_quiet`, `woken`, `completes`, `notices` and the waits like them; the blob pin gate
   has hooks a test waits on; the job tests drive the jobs' due times; items made in a

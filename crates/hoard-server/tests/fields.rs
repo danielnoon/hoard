@@ -681,7 +681,7 @@ async fn a_field_edit_is_announced_and_one_that_changes_nothing_is_not() {
     edit(json!({"set": [{"key": "t", "value": "a"}]})).await;
     edit(json!({"set": [{"key": "title", "value": "new"}]})).await;
     assert_eq!(owner.data().await, expected);
-    owner.quiet_for(std::time::Duration::from_millis(200)).await;
+    owner.quiet(&server).await;
 }
 
 #[tokio::test]

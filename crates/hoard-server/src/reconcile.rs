@@ -122,7 +122,6 @@ async fn reconcile(context: &Context, folder: u8) -> Result<(), Failure> {
 #[cfg(test)]
 mod tests {
     use std::sync::{Arc, Mutex};
-    use std::time::Duration;
 
     use tokio::io::AsyncWriteExt;
 
@@ -276,7 +275,13 @@ mod tests {
         let stored = writer.finish().await.unwrap();
         let (context, _events, _stop) = library.context();
         let job = tokio::spawn(Reconcile.run(context));
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        // It is counted waiting once it has asked for the gate, which a pin holds.
+        library
+            .blobs
+            .waiting()
+            .wait_for(|waiting| waiting.removals == 1)
+            .await
+            .unwrap();
         assert!(!job.is_finished());
         library.row(stored.id).await;
         drop(pin);
@@ -298,7 +303,13 @@ mod tests {
         // deadline.
         let pin = library.blobs.pin().await;
         let job = tokio::spawn(Reconcile.run(context));
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        // It is counted waiting once it has asked for the gate, which a pin holds.
+        library
+            .blobs
+            .waiting()
+            .wait_for(|waiting| waiting.removals == 1)
+            .await
+            .unwrap();
         job.abort();
         assert!(job.await.unwrap_err().is_cancelled());
         drop(pin);
@@ -314,7 +325,13 @@ mod tests {
         // The first folder waits at the gate until the server is stopping.
         let pin = library.blobs.pin().await;
         let job = tokio::spawn(Reconcile.run(context));
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        // It is counted waiting once it has asked for the gate, which a pin holds.
+        library
+            .blobs
+            .waiting()
+            .wait_for(|waiting| waiting.removals == 1)
+            .await
+            .unwrap();
         stop.send_replace(Some(std::time::Instant::now()));
         drop(pin);
         let failure = job.await.unwrap().unwrap_err();

@@ -971,21 +971,32 @@ mod tests {
 
     #[test]
     fn one_core_is_made_at_a_time() {
+        use std::sync::{Barrier, TryLockError};
         let slot = Arc::new(Mutex::new(None));
         let makes = Arc::new(AtomicUsize::new(0));
-        let threads: Vec<_> = (0..4)
-            .map(|_| {
-                let (slot, makes) = (slot.clone(), makes.clone());
-                std::thread::spawn(move || {
-                    make_once(&slot, || {
-                        makes.fetch_add(1, Ordering::SeqCst);
-                        std::thread::sleep(Duration::from_millis(50));
-                        Ok(())
-                    })
+        let spawn = |wait: Option<(Arc<Barrier>, Arc<Barrier>)>| {
+            let (slot, makes) = (slot.clone(), makes.clone());
+            std::thread::spawn(move || {
+                make_once(&slot, || {
+                    makes.fetch_add(1, Ordering::SeqCst);
+                    if let Some((inside, release)) = wait {
+                        inside.wait();
+                        release.wait();
+                    }
+                    Ok(())
                 })
             })
-            .collect();
-        let made: Vec<_> = threads.into_iter().map(|t| t.join().unwrap()).collect();
+        };
+        // The first maker holds at a barrier, inside `make`, until the test lets it go.
+        let (inside, release) = (Arc::new(Barrier::new(2)), Arc::new(Barrier::new(2)));
+        let first = spawn(Some((inside.clone(), release.clone())));
+        inside.wait();
+        // It is making, and the slot's lock is held meanwhile.
+        assert!(matches!(slot.try_lock(), Err(TryLockError::WouldBlock)));
+        let others: Vec<_> = (0..3).map(|_| spawn(None)).collect();
+        release.wait();
+        let mut made = vec![first.join().unwrap()];
+        made.extend(others.into_iter().map(|t| t.join().unwrap()));
         assert_eq!(makes.load(Ordering::SeqCst), 1);
         assert_eq!(made.iter().filter(|m| *m == &Ok(Some(()))).count(), 1);
     }

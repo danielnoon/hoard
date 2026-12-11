@@ -525,7 +525,7 @@ async fn a_change_of_an_items_tags_is_announced_and_one_that_changes_nothing_is_
     tag_as_editor(json!({"add": [cats], "remove": [999]})).await;
     tag_as_editor(json!({"remove": [cats]})).await;
     assert_eq!(owner.data().await, expected);
-    owner.quiet_for(std::time::Duration::from_millis(200)).await;
+    owner.quiet(&server).await;
 }
 
 #[tokio::test]

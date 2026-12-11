@@ -183,9 +183,23 @@ Orchestrator's calls under the design as it stands, shown to the owner with the 
 
 Approved by the owner, 2026-12-11.
 
-Steps 1 to 7 built and committed; every acceptance check has a passing test (see the
-implementer's report). Nothing left but the orchestrator's checks.
+Built (772c77e, 07b0666, 3773ef9). Finish-slice, 2026-12-11:
+
+- Step 1, acceptance checks: shown by the orchestrator's runs of the named tests
+  (`--lib` 5 passed; `--test collections` 3, `--test sorting` 2, `--test items` 1, each
+  filtered to the slice's tests). The offset-past-end and empty `sort=` checks were
+  already covered (`tests/items.rs` `offset=50`; `tests/sorting.rs`
+  `a_sort_a_place_does_not_offer_or_that_does_not_parse_is_refused`). The OpenAPI diff
+  is the `SmartQuery` descriptions only (`NameTaken` and `NotSharing` carry no
+  description there). The "untouched" cases of a rename are shown over the socket, not
+  in a unit test. `trashing_reads_the_clock_once` cannot force a millisecond tick; the
+  code passes one time to both columns.
+- Step 2, CI: pushed with `origin/main` merged in (33628ad); run in progress.
+- Step 3, scope: every changed file is the plan's.
+- Step 4, documentation: server.md, data-model.md, auth.md match (written with the plan
+  and by the implementer for the reserved words).
+- Step 5, review: running on the large model.
 
 ## Next step
 
-The orchestrator pushes and reads CI.
+Read CI on 33628ad and the review's findings; sort them.

@@ -252,8 +252,10 @@ the emulator. The full check runs in CI on push.
 
 ## State
 
-Planned 2026-12-11; awaiting the owner's approval.
+Approved by the owner, 2026-12-11.
+
+Nothing built yet.
 
 ## Next step
 
-The owner approves the plan; then dispatch the implementer.
+The implementer starts at step 1 of the plan.

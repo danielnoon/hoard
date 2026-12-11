@@ -141,12 +141,13 @@ whether it is and what it does with the merged tag's aliases and children
   positions with gaps, kept in tables of their own (`collections.position`,
   `collection_items.position`), not on items: an item has a position in each collection it
   is in. A regular collection keeps who filed each item and when
-  (`collection_items.added_by`, `added_at`). A smart collection's query and sort are
-  stored as the text given; the query is checked against the library when it is given
-  and run for the collection's items and count. The sort is checked when it is given
-  (it parses, its key names a field, and it is neither `collection` nor `trashed`) and
-  is the default of the collection's items; a field it names may be deleted later, and
-  they then fall back to `added:desc`. Its kind is fixed when it is made
+  (`collection_items.added_by`, `added_at`). A smart collection's query is
+  stored as the text given; it is checked against the library when it is given and run
+  for the collection's items and count. Its sort is checked when it is given (it parses,
+  its key names a field, and it is neither `collection` nor `trashed`), stored in the
+  library's spelling, and is the default of the collection's items. Renaming the key of
+  the field it names rewrites it (owner's choice, 2026-12-11, issue #91); the field may
+  be deleted later, and the items then fall back to `added:desc`. Its kind is fixed when it is made
   ([server.md](server.md#collections)).
 - A smart collection's count is how many items its query matches, as the caller sees
   them; it has none while its query has mistakes, as when a tag it names was deleted.

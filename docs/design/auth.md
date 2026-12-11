@@ -201,6 +201,19 @@ slices that serve items (`item-model`, `items-api`, `derivatives`, `media-servin
 it: a sensitive item's files and thumbnails are `not_found` for a request that does not
 see sensitive items, as is a trashed item's for one without `triage`.
 
+Sensitive is a viewing preference, not a security boundary: it keeps out of sight what
+someone may not want to see, such as NSFW items (owner's choice, 2026-12-11, issues #78
+and #83). The filter never shows a hidden item, its count or its fields, but small
+channels that only say some hidden item exists are accepted:
+
+- In a regular collection's own order, `sort_value` is the item's position, so the
+  numbers of two visible neighbours can differ by more than the usual gap where a hidden
+  item sits between them. The grid itself shows no gap.
+- Moving the last item a caller sees to the end writes, and is announced, only when a
+  hidden item sits after it.
+- `PATCH /api/fields/{id}` answers `in_use` for values held by hidden or trashed items:
+  changing a field is an admin's operation.
+
 ## The API
 
 Lists of users and devices are returned whole, not paginated: they are bounded by the

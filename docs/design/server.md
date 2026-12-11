@@ -684,7 +684,7 @@ Built by `items-api`, its sorts by `sorting`. `GET /api/places/all/items`,
 |---|---|
 | `offset` | Items to skip, default 0 |
 | `limit` | 1 to 500, default 100 |
-| `sort` | A sort as `hoard_api::Sort` writes it ([search-and-viewing.md](search-and-viewing.md#query-language)): `<key>:asc` or `<key>:desc` by any field, built-in or custom, its key compared ignoring case; `random:<seed>`, a seed from 0 to 4294967295; `collection` in a regular collection; `trashed:asc` or `trashed:desc` in the Trash. The place's default when left out: `added:desc`, `collection` in a regular collection, `trashed:desc` in the Trash |
+| `sort` | A sort as `hoard_api::Sort` writes it ([search-and-viewing.md](search-and-viewing.md#query-language)): `<key>:asc` or `<key>:desc` by any field, built-in or custom, its key compared as `names::fold` compares it, ignoring case and surrounding whitespace (owner's choice, 2026-12-11; a space after the direction is refused); `random:<seed>`, a seed from 0 to 4294967295; `collection` in a regular collection; `trashed:asc` or `trashed:desc` in the Trash. The place's default when left out: `added:desc`, `collection` in a regular collection, `trashed:desc` in the Trash |
 | `until` | The snapshot of an earlier range of the same grid |
 
 The answer is `total`, `offset`, `sort` (the sort in force, its key as the library
@@ -741,7 +741,9 @@ answers no list of sorts. A thumbnail's address is made of the item's ID and `fi
   old too), an item that became ready after the first read (its added date is its
   commit's), an item put back in the Inbox, an item un-marked sensitive for such a
   caller, in the Trash in any sort but `trashed` an item trashed after the first read,
-  and in `trashed` two items trashed in one millisecond. Either way the
+  in `trashed` two items trashed in one millisecond, and an item added while the wall
+  clock stood behind an earlier add (no guard keeps `added_at` and `trashed_at`
+  increasing). Either way the
   client's grid may have changed, which the [event stream](#events) says; a reload starts
   again.
 - **The sensitive filter** is applied to the range, to the total and to the snapshot, so
@@ -753,7 +755,9 @@ answers no list of sorts. A thumbnail's address is made of the item's ID and `fi
   and the Inbox, and `trashed:desc` and `trashed:asc` in the Trash, the range, the count
   and the snapshot are served by an index with or without the filter, with no sort in a
   temporary B-tree and no read of the rows skipped over to reach an offset. A unit test
-  checks the plan of every such query. Any other sort orders the range in a temporary
+  checks the plan of every such query, on a library with no statistics: nothing runs
+  `ANALYZE` or `PRAGMA optimize`, and a slice that adds either checks the plans again on
+  a filled library, where `sqlite_stat1` can change them. Any other sort orders the range in a temporary
   B-tree, and the Trash's count and snapshot in a field sort read its rows (accepted;
   indexes for them and their time at 1M items are issue #85).
 - **Refused** as `invalid_request`: a sort that does not parse, a key no field has or
@@ -798,6 +802,9 @@ named `b3:` and 64 hex digits. The paths are those `GET /api/tags/{id}` and
 `GET /api/collections/{id}` give; `PATCH /api/items/{id}/tags` still answers `TagRef`s.
 `not_found` answers an ID that is no item, a sensitive item for
 a caller who does not see them, and a trashed one for a caller without `triage`.
+`items::find` reads pages through their versions, so it relies on every page having a
+default version ([data-model.md](data-model.md#items-and-their-files)); M3's operations
+on versions keep that rule.
 
 **Processing and ready** ([data-model.md](data-model.md#state), [decision
 0057](../decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)). An item is
@@ -838,9 +845,9 @@ rules of keys, types and values are in [data-model.md](data-model.md#fields).
 |---|---|---|
 | `GET /api/fields` | `view` | Every custom field, by lowercase name: `id`, `key`, `name`, `type` (`text`, `number`, `date`, `url`, `choice`, `yes_no`) and `choices` (`id` and `name`, in order; empty unless a choice field), as a JSON array |
 | `POST /api/fields` | `define_fields` | 201 with the `Field` made from `key`, `name`, `type` and, for `choice`, `choices` (names, at least one). `invalid_request` for a key the query language cannot write or that holds a control character, a built-in key or query keyword, one over 64 characters, an empty, over-long or control-character name, `choices` on another type or none on a choice, an unknown type; `name_taken` for a key or name another field has, or two choices the same ignoring case |
-| `PATCH /api/fields/{id}` | `define_fields` | Renames (`name`), changes the key (`key`) and the type (`type`), and adds (`add_choices`, names), renames (`rename_choices`, `id` and `name`) and removes (`remove_choices`, IDs) choices, all or none, applied in the order choices removed, renamed, added, then name, key, type; the `Field`. A type that differs while any item has a value for the field, and removing a choice an item uses, are `in_use`; a choice that is not the field's, choices added to a field that is not a choice after the change, and a change that would leave a choice field with no choice are `invalid_request`; a key or name another field has is `name_taken` |
+| `PATCH /api/fields/{id}` | `define_fields` | Renames (`name`), changes the key (`key`) and the type (`type`), and adds (`add_choices`, names), renames (`rename_choices`, `id` and `name`) and removes (`remove_choices`, IDs) choices, all or none, applied in the order choices removed, renamed, added, then name, key, type; the `Field`. A changed key rewrites the smart collections' saved sorts that name the field ([Collections](#collections)). A type that differs while any item has a value for the field, and removing a choice an item uses, are `in_use`; a choice that is not the field's, choices added to a field that is not a choice after the change, and a change that would leave a choice field with no choice are `invalid_request`; a key or name another field has is `name_taken` |
 | `DELETE /api/fields/{id}` | `define_fields` | 204; the field, its choices and every item's value for it are deleted |
-| `PATCH /api/items/{id}/fields` | `edit_items` | `clear` (keys) then `set` (`key` and `value`), all or none, answering 204; a key at most once in the request, ignoring case. A value is checked against the field's type: a string for text (the empty string clears), a number for a number (an integer only up to 2^53 in size; answered as a decimal), an integer of milliseconds for a date, an absolute URL for a URL (at most 2048 characters, with no whitespace or control characters), the name of one of the choices for a choice, a boolean for yes/no. The editable built-in keys are `title`, `description`, `artist` (strings; empty clears), `source` (a URL), `rating` (an integer 1 to 5) and `date` (an integer of milliseconds, the content date). An unknown key, a built-in key that cannot be edited, a key given twice and a value of the wrong type are `invalid_request`; an item the caller does not see (a trashed one without `triage`) is `not_found`, also for an empty body |
+| `PATCH /api/items/{id}/fields` | `edit_items` | `clear` (keys) then `set` (`key` and `value`), all or none, answering 204; a key at most once in the request. Keys are matched by `names::fold`, ignoring case and surrounding whitespace (owner's choice, 2026-12-11). A value is checked against the field's type: a string for text (the empty string clears), a number for a number (an integer only up to 2^53 in size; answered as a decimal), an integer of milliseconds for a date, an absolute URL for a URL (at most 2048 characters, with no whitespace or control characters), the name of one of the choices for a choice, a boolean for yes/no. The editable built-in keys are `title`, `description`, `artist` (strings; empty clears), `source` (a URL), `rating` (an integer 1 to 5) and `date` (an integer of milliseconds, the content date). An unknown key, a built-in key that cannot be edited, a key given twice and a value of the wrong type are `invalid_request`; an item the caller does not see (a trashed one without `triage`) is `not_found`, also for an empty body |
 
 - **Values.** Each custom value is a row of `item_fields` with one typed column
   ([data-model.md](data-model.md#fields)); `fields::change_item` resolves each key by fold
@@ -958,8 +965,13 @@ levels of a path in a query's `in:`; a smart collection has no children
   library can change under a stored query afterwards: its grid then answers
   `invalid_query` and its count is null. Its sort is checked when it is given
   (`collections::check_sort`: it parses, its key names a field, and it is one a search
-  offers) and stored as given; a field it names may be deleted afterwards, and the grid
-  then falls back to `added:desc`.
+  offers) and stored in the library's spelling, the one a grid answers in `sort`.
+  Changing a field's key rewrites, in the same write, every saved sort whose key folds
+  to the old one (`collections::rename_sort_key`; owner's choice, 2026-12-11, issue
+  #91); a sort stored before this rule keeps its text until then. A field it names may
+  be deleted afterwards, and the grid then falls back to `added:desc`. A stored query is
+  not rewritten: one naming a renamed key, tag or collection has mistakes until it is
+  changed.
 - **Children's snapshot.** `until` is the greatest collection ID among the children when
   the list was first read; a later range sends it back and collections with a greater ID
   are left out of the range and the total. IDs are never given again (`AUTOINCREMENT`).

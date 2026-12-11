@@ -279,8 +279,9 @@ settles what replaces them.
 - [ ] `waits-core-models` (medium; after `flaky-tests`): no test of the sharing, upload
   queue, grid, viewer, shell and libraries view-models waits a fixed time. A request
   gate shared by the fake `HttpClient`s, in `crates/hoard-core/src/http/testing/`, holds
-  a chosen request until the test lets it go; the sharing code's expiry reads a clock the
-  test drives; the upload queue's `set_add_delay` is gone. The sleeps that keep two
+  a chosen request until the test lets it go; a sharing test that needs a code to run out
+  is handed one already expired, and a gate holds its renewal; the upload queue's
+  `set_add_delay` is gone. The sleeps that keep two
   items' ids apart stay for `waits-server`.
 - [ ] `waits-core-runtime` (large; after `waits-core-models`): the core's event-stream
   tests run on tokio's paused clock; the tests of `runtime.rs` and `http/mod.rs` wait

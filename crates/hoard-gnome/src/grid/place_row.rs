@@ -20,6 +20,12 @@ const HEIGHT: i32 = 44;
 /// The space between the path and the count, at the least.
 const SPACING: i32 = 12;
 
+/// Where a child `wide` that starts `x` from the row's start is put in a row `width`
+/// wide: from the left, or from the right in a right-to-left language.
+fn start_at(rtl: bool, width: i32, x: i32, wide: i32) -> i32 {
+    if rtl { width - x - wide } else { x }
+}
+
 /// The window action that goes to the part of the path with an index (a `u32`).
 pub const GO_TO_PATH: &str = "win.go-to-path";
 
@@ -55,13 +61,21 @@ mod path_imp {
             self.parent_constructed();
             let obj = self.obj();
             obj.set_overflow(gtk::Overflow::Hidden);
+            // A bare "…", with no arrow: the menu is the folded parts.
             let more = gtk::MenuButton::builder()
-                .label("…")
+                .child(&gtk::Label::new(Some("…")))
                 .tooltip_text(strings::path_parent_places())
                 .css_classes(["flat"])
                 .valign(gtk::Align::Center)
                 .menu_model(&gio::Menu::new())
                 .build();
+            // The menu is made as it opens, from the parts folded then, and not while
+            // the row is being allocated.
+            more.set_create_popup_func(glib::clone!(
+                #[weak]
+                obj,
+                move |_| obj.imp().fill_menu()
+            ));
             more.set_parent(&*obj);
             *self.more.borrow_mut() = Some(more);
         }
@@ -114,9 +128,8 @@ mod path_imp {
             let separator = self.separator_width();
             let ellipsis = self.ellipsis_width();
             let folded = fold(&widths, ellipsis, separator, width);
-            if self.folded.replace(folded) != folded {
-                self.fill_menu(folded);
-            }
+            self.folded.set(folded);
+            let rtl = self.obj().direction() == gtk::TextDirection::Rtl;
             let parts = self.parts.borrow();
             let separators = self.separators.borrow();
             let more = self.more.borrow();
@@ -149,8 +162,10 @@ mod path_imp {
             for (widget, wide) in &row {
                 // The last that fits is cut short; the place shown ellipsizes.
                 let wide = (*wide).min((width - x).max(0));
-                let at =
-                    gtk::gsk::Transform::new().translate(&gtk::graphene::Point::new(x as f32, 0.0));
+                let at = gtk::gsk::Transform::new().translate(&gtk::graphene::Point::new(
+                    start_at(rtl, width, x, wide) as f32,
+                    0.0,
+                ));
                 widget.allocate(wide, height, -1, Some(at));
                 x += wide;
             }
@@ -180,8 +195,9 @@ mod path_imp {
                 .map_or(0, |more| more.measure(gtk::Orientation::Horizontal, -1).1)
         }
 
-        /// The menu of the first `folded` parts, in order, each with its icon.
-        fn fill_menu(&self, folded: usize) {
+        /// The menu of the parts the last allocation folded, in order, each with its icon.
+        fn fill_menu(&self) {
+            let folded = self.folded.get();
             let menu = gio::Menu::new();
             for (index, part) in self.shown.borrow().iter().take(folded).enumerate() {
                 let item = gio::MenuItem::new(Some(&part.name), None);
@@ -240,7 +256,7 @@ mod path_imp {
                 }
             }
             *self.shown.borrow_mut() = parts;
-            self.folded.set(usize::MAX);
+            self.folded.set(0);
             obj.queue_resize();
         }
     }
@@ -332,17 +348,20 @@ mod row_imp {
             let count = self.count_width();
             let show = count > 0 && fits(natural, count, SPACING, width);
             self.count.set_child_visible(show);
-            path.allocate(natural.min(width), height, -1, None);
+            let rtl = self.obj().direction() == gtk::TextDirection::Rtl;
+            let path_width = natural.min(width);
+            let at = |x: i32, wide: i32| {
+                Some(
+                    gtk::gsk::Transform::new().translate(&gtk::graphene::Point::new(
+                        start_at(rtl, width, x, wide) as f32,
+                        0.0,
+                    )),
+                )
+            };
+            path.allocate(path_width, height, -1, at(0, path_width));
             if show {
-                self.count.allocate(
-                    count,
-                    height,
-                    -1,
-                    Some(
-                        gtk::gsk::Transform::new()
-                            .translate(&gtk::graphene::Point::new((width - count) as f32, 0.0)),
-                    ),
-                );
+                self.count
+                    .allocate(count, height, -1, at(width - count, count));
             }
         }
     }
@@ -387,5 +406,22 @@ impl PlaceRow {
         } else {
             self.remove_css_class("narrow");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_right_to_left_row_is_laid_out_from_the_right() {
+        // 100 wide, a child 30 wide at 10 from the start.
+        assert_eq!(start_at(false, 100, 10, 30), 10);
+        assert_eq!(start_at(true, 100, 10, 30), 60);
+        // The count at the end of the row is at the start of a right-to-left one.
+        assert_eq!(start_at(false, 100, 100 - 20, 20), 80);
+        assert_eq!(start_at(true, 100, 100 - 20, 20), 0);
+        // A child that fills the row is at 0 both ways.
+        assert_eq!(start_at(true, 100, 0, 100), 0);
     }
 }

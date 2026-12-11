@@ -258,7 +258,7 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   [Collections and Tags](design/android-screens.md#collections-and-tags): their top
   levels of folder tiles, a place's top bar, folder tiles before the items, and each of
   the four places keeping its own back stack.
-- [ ] `android-grid-fixes` (medium; after `android-places`): folder tiles are the item
+- [x] `android-grid-fixes` (medium; after `android-places`): folder tiles are the item
   tiles' square ([decision 0059](decisions/0059-android-folder-tiles-are-the-item-tiles-square.md));
   a place's grid that failed is read again once the library is paired again; and
   scrolling a grid keeps up with the phone's display, measured on the owner's phone.

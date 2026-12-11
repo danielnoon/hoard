@@ -17,7 +17,7 @@ session needs is written into one of these before the session ends.
 | Domain vocabulary | The glossary in `docs/design/overview.md`; use its words in code, API and UI |
 
 Design documents describe the present. History goes in decision records. The backlog is
-GitHub issues.
+GitHub issues, each filed with its `area:` label.
 
 ## Tracks and slices
 
@@ -31,8 +31,9 @@ the slice to an **implementer** subagent that writes its code and tests, checks 
 reviews what comes back, and opens the track's pull request. A design slice, a pivot
 and a hygiene pass have no implementer: the session does that work itself.
 
-A slice builds the smallest thing that makes its roadmap line true. Hardening and
-extras the plan does not name become GitHub issues.
+A slice builds the smallest thing that makes its roadmap line true. Extras the plan
+does not name become GitHub issues; what the review finds in the slice's own code is
+fixed before the slice closes.
 
 - Beginning or resuming a track: use the `run-track` skill. It uses `start-slice` to
   plan each slice and `finish-slice` to check and close each one.

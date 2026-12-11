@@ -10,7 +10,11 @@ The order of work. This is the only place "what's next" lives.
 - A slice's box is ticked in the commit that closes it, on its track's branch.
 - A track is **active** or **parked** when a `track/<slug>` branch exists for it; that
   is read from git, never written here.
-- Ideas and follow-ups that are not yet slices are GitHub issues.
+- Ideas and follow-ups that are not yet slices are GitHub issues. Each hygiene pass
+  gives every open one to a slice ("Takes issue #N" on its line), to a **backlog
+  track** (`backlog-<slug>`: a track whose slices each close a group of issues), or to
+  the owner to close or park
+  ([decision 0053](decisions/0053-every-open-issue-gets-an-outcome.md)).
 - A slice's line gives the size proposed for its implementer (the Models section of
   [`CLAUDE.md`](../CLAUDE.md)), which the owner confirms with the slice's plan, and the
   slices it stands on.

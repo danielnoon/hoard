@@ -176,6 +176,14 @@ How the app is compiled in each place (owner's choices, 2026-12-09,
 - **The CI images** of the check job and the Flatpak job are pinned by digest. Dependabot
   cannot update a workflow's container reference, so the hygiene pass refreshes them
   ([dependencies.md](dependencies.md#tooling)).
+- **Flatpak's installation in the Flatpak job** is a volume, not part of the container's
+  own filesystem. The build updates the image's SDK from Flathub, and the update moves
+  the old SDK's directory, which came with the image. The container's overlay filesystem
+  refuses to move such a directory ("Invalid cross-device link") unless the runner's
+  kernel has overlay's `redirect_dir` on, and GitHub's runners have it on in Azure and
+  off in AWS: without the volume the job failed on every runner in AWS, about one run
+  in seven. Docker fills the volume from the image when it creates the container, which
+  adds 20 to 30 seconds to the job.
 
 ### Development sessions
 

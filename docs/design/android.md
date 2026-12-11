@@ -182,7 +182,9 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   Material `SearchBar` drawn inert (its field read-only, given a search-bar state that no
   bar draws, so a tap expands nothing and TalkBack does not read it as disabled) with the avatar (`AvatarButton`: `avatarLetter` of the user's name) as its
   trailing icon, then the place, empty until the grid. The avatar opens `AccountList`, a
-  `ModalBottomSheet` under 600 dp and a `Popup` card under the avatar from 600 dp; whether
+  `ModalBottomSheet` under 600 dp, opened fully expanded, and a `Popup` card under the
+  avatar from 600 dp, its end at the avatar's end and its height held to the room between
+  the avatar and the navigation bar, scrolling when the list is longer (`cardPlace`); whether
   it is open is `rememberSaveable`, so a turn or resize shows it as the other form.
   `ForgetDialog` is the "Forget <library>?" dialog, for the frame and Settings; the account
   list ends with a divider, Settings and About Hoard.

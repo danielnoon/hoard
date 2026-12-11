@@ -221,7 +221,7 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   list](design/android-screens.md#the-account-list) with switching and Pair with another
   library, and the pages and banner for a library that does not answer or no longer
   accepts this device. The places are empty until `android-grid`.
-- [ ] `android-settings-and-about` (medium; after `android-library-frame`):
+- [x] `android-settings-and-about` (medium; after `android-library-frame`):
   [Settings](design/android-screens.md#settings), with this device's name and Forget
   this library for each paired library, and
   [About Hoard](design/android-screens.md#about-hoard).

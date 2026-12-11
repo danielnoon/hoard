@@ -846,7 +846,7 @@ A screen with a top bar (back, "About Hoard"):
 | Report a problem | `bug_report`. Opens the issue tracker in the browser |
 | Copy details | `content_copy`. Copies the app's version, the library's version, the phone's model and its Android version, and says "Copied" in a `Snackbar` on Android 12, where the system does not say so itself |
 | Licence | `description`, "MIT or Apache-2.0". Opens a screen with both licences' texts, `LICENSE-MIT` and `LICENSE-APACHE` copied from the repository into the app when it is built, so they work offline (owner, 2026-12-10) |
-| Open-source licences | `description`. A screen listing what the app is built with, each with its licence: AboutLibraries' Material 3 list, made at build time from the Gradle dependencies and from the Rust crates the core ships, which `cargo xtask` writes from `cargo metadata` (owner, 2026-12-10) |
+| Open-source licences | `description`. A screen listing what the app is built with, each with its licence: AboutLibraries' Material 3 list, made at build time from the Gradle dependencies and from the Rust crates the core ships, which `cargo xtask licences` writes from what `cargo tree` lists for the core on Android ([tooling.md](tooling.md#the-check-command); owner, 2026-12-10) |
 
 ## Opening the app
 

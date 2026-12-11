@@ -174,6 +174,10 @@ store; it needs the library's lock and no database.
   every pin is dropped, and gives a `Removal`; a pin asked for while a removal waits
   waits behind it. Both are owned guards, held across `.await`. Who takes which:
   [below](#what-the-code-around-the-store-must-hold-to).
+  `BlobStore::waiting()` is a `watch::Receiver<Waiting>` of how many pins and removals
+  (`Waiting { pins, removals }`) have asked and not yet got the gate: each counts itself
+  before it awaits the lock and stops counting when it has the gate or is dropped. A test
+  that must see one parked waits for the count instead of a time.
 - **Removing.** `BlobStore::remove(id, &Removal)` deletes the file and says whether it
   was there; it cannot be called without the exclusive guard. A reader that had the
   blob open reads it to the end. The store never removes anything by itself, and it
@@ -328,6 +332,16 @@ import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
   its jobs run at once (one by default); there is no cap across kinds (owner's choice,
   2026-12-08). One scheduler task claims jobs, in one write that marks them running and
   counts the attempt, and runs each in a task of its own.
+- **The clock.** The runner reads the time (what is due, a retry's `at`, when a requeue is
+  written) once it has started and waits for the next due time through a `Clock`
+  it is given: `Clock::System`, the wall clock and tokio's timer, in `Server` and every
+  production caller, or in tests (`#[cfg(test)]`) `Clock::Manual`, which moves only when the
+  test calls `advance`, handed to a runner with `Runner::with_clock`. `jobs::enqueue`
+  dates a row with the system clock, so a manual clock starts an hour ahead of it, and
+  rows enqueued during a test are due at once. The stop deadline is not read from it: it
+  is a time limit, on `Instant`. A test of backoff reads each `Retrying { at }` against
+  the manual clock, advances to one millisecond before it, shows another job run first, and
+  advances to `at`.
 - **Finishing.** A job that succeeds is deleted. One that fails for good stays, as
   `failed` with its last error and when it failed; nothing prunes failed jobs yet
   (owner's choice, 2026-12-08). A kind may write in the transaction that ends its job,
@@ -785,6 +799,14 @@ to a position than OFFSET, or a count kept apart, is for an issue if these numbe
 too slow in an app.
 
 ### Items
+
+**Ids.** `items::create` makes an item's ID a version-7 UUID of the millisecond it is made in,
+except that the ID's millisecond is at least one after the last ID's this process made
+(a process-wide atomic, updated by compare-and-swap), so ids made
+in one process strictly increase and sort in the order the items were made, however fast
+they are made. Under a burst an ID's time can run ahead of the item's `added_at`, which
+stays the clock's own; nothing reads one as the other. Tests rely on it in place of a wait
+between two items.
 
 `GET /api/items/{id}` (`view`) answers the item with its pages, their versions
 (`is_default` first), its attachments, its tags (`id`, `name` and `path` from the root,
@@ -1641,6 +1663,18 @@ async fn server_info_reports_the_api_version() {
     assert_eq!(reply.json()["api_version"], hoard_api::API_VERSION);
 }
 ```
+
+A test that nothing came on an event stream does not wait for a quiet time. It calls
+`stream.quiet(&server)` (`quiet_apart_from_jobs` where job events are no concern), which
+publishes a sentinel, an `items_changed` for an item that does not exist, in every place
+and for every role (`TestServer::publish_sentinel`), and reads the stream up to it,
+panicking on anything else: the hub delivers in publish order and a handler publishes
+before it replies, so what the test rules out would have come first. `next()` skips
+sentinels that earlier calls left unread. Where the effect ruled out comes from a job, the
+test first waits for the job's ending event. `stop_in_place()` stops the server and leaves its
+library to be read from its files, which is how a test sees what the drain finished. Unit
+tests of the hub, the purge and the database wake do the same with a sentinel of their own, and
+the database's wake is read at once, since a write wakes before it returns.
 
 A test of uploads (`tests/uploads.rs`) builds its requests with hyper's client, whose
 body can be sent in pieces and cut off; `backdate_upload(id, expires_at)` moves an

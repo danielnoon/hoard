@@ -3,8 +3,6 @@
 
 mod support;
 
-use std::time::Duration;
-
 use hoard_api::{ItemId, Role};
 use hyper::Method;
 use serde_json::{Value, json};

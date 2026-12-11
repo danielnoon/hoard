@@ -165,6 +165,14 @@ Owner, 2026-12-11, through the question tool:
 
 Approved by the owner, 2026-12-11. Pivot #209 merged; `main` merged in (a9323ea).
 
+Implemented 2026-12-11, plan steps 1-7 (commits on the track's branch): monotonic ids,
+event sentinels, the gate's waiting count, the jobs runner's `Clock`, the rest of the
+test waits, the GNOME barrier test, `server.md` and `data-model.md`. Departures from the
+plan: `jobs::enqueue` keeps the system clock, so `Clock::manual()` starts an hour ahead
+of it; `EventStream::next` skips sentinels left unread.
+
 ## Next step
 
-Plan step 1: monotonic ids in `items::create`, test-first.
+Step 8, the proof: the whole `hoard-server` test run once, then each rewritten test file
+and the unit-test modules 20 times in a row pinned to two cores, `TMPDIR` under
+`/var/tmp`.

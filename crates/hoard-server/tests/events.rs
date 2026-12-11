@@ -200,7 +200,7 @@ async fn reset_then_live(server: &TestServer, stream: &mut EventStream, id: Item
     assert_eq!(reset.data, json!({"type": "reset"}));
     notice(server, id, false);
     assert_eq!(stream.data().await, the_notice(id));
-    stream.quiet(&server).await;
+    stream.quiet(server).await;
     reset.id
 }
 

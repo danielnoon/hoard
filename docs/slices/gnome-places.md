@@ -408,9 +408,18 @@ clicks, Enter, double-click, mouse back and forward, the "…" menu open, the "N
 - `main` merged in (`efecad6`): the catalog's `try_again` note joined from both sides,
   the generated files regenerated, `cargo test -p hoard-gnome` 151 passed.
 
+- The owner's run of the CI Flatpak of `54a5da8` (2026-12-11): a flash on every new grid,
+  the first tile filling the whole view before the columns are set. Cause: the view is
+  built with `max_columns(1)` and `lay_out` runs on an idle after the width is known, so a
+  frame can be drawn with one column. The sidebar not showing collections made meanwhile
+  is issue #75 (no change notices for collections); the owner keeps it in the backlog.
+
 ## Next step
 
-The review's 12 findings are fixed (2026-12-11); the slice waits for the orchestrator's
-check of the pull request's run. Not observed: Down, Up and the pages over the fillers by
-key, a middle click, the "…" menu open, a right-to-left run (all need input or a locale
-under Weston); the "…" closed was shot (`shots/dots_closed.png`, bare, no arrow).
+**The flash.** In `grid/view.rs`, a page's grid is not drawn until `lay_out` has set the
+columns from a real width: the scrolled window's opacity is 0 until `laid_out` becomes
+true, then 1 (no animation); `lay_out` also runs from the first `size_allocate`/width
+notification rather than only on an idle, if that can be done without a relayout loop.
+A unit test is not needed for the opacity; say in the report how it was checked (a
+Weston screenshot taken as early as possible after opening a folder shows no single
+wide tile). Then the owner's run again.

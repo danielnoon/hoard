@@ -154,7 +154,7 @@ private fun ViewOptionsContent(
             Spacer(Modifier.height(16.dp))
             Group { each ->
                 for (direction in directionsFor(field.kind)) {
-                    Choice((order as GridOrder.Field).descending == direction.descending, stringResource(direction.label), each) {
+                    Choice(order.descending == direction.descending, stringResource(direction.label), each) {
                         onOrder(orderFor(field, direction.descending))
                     }
                 }

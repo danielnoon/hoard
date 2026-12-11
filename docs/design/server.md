@@ -740,7 +740,7 @@ answers no list of sorts. A thumbnail's address is made of the item's ID and `fi
 - **The snapshot** (owner's choice, 2026-12-09). The first range, which sends no
   `until`, answers the newest added date in the place, read in the same transaction as
   the range, whatever the sort; but in `collection` the greatest position, and in the
-  Trash's `trashed` the newest trashed date. Every later range of the grid sends it
+  Trash, in every sort, the newest trashed date (owner's choice, 2026-12-11, issue #93). Every later range of the grid sends it
   back, and the range and the total leave out whatever has a greater one: items added
   after it, or filed after it in a collection's own order, or trashed after it in
   `trashed`. A reload sends none and sees the place as it is; an empty place answers
@@ -781,7 +781,11 @@ answers no list of sorts. A thumbnail's address is made of the item's ID and `fi
 
 #### Measured at 1M items
 
-Positional fetching has no budget (owner's choice, 2026-12-09, issue #19); this records
+Positional fetching has no budget at 1M items (owner's choice, 2026-12-09, issue #19);
+the owner doubts a library reaches 1M, and the budget is set at 100k items: a range of
+200 (a grid, a search, the Trash) or a list of 100 tags or collections with their counts
+within 100 ms, a tag suggestion within 20 ms (owner's choice, 2026-12-11, `search-cost`).
+This records
 what it costs. `crates/hoard-server/tests/grid_at_scale.rs` (ignored; run by hand in
 release mode) fills a library with 1,000,000 items (one page and one version each, 5 %
 sensitive, 2 % trashed, 30 % in the Inbox, blobs as rows) and times `items::grid` with
@@ -1098,8 +1102,9 @@ a `GridRange` of its matches:
   given is an FTS5 phrase with a prefix (`"pand"*`, a `"` inside doubled), side by side so
   that all must match; FTS5 splits a word at punctuation as it splits the text, and a
   word with no letter or digit matches nothing alone and is passed over beside others.
-  An item's rowid is not an `INTEGER PRIMARY KEY`, which `VACUUM` may renumber: nothing
-  runs `VACUUM`, and whatever first does rebuilds `item_text` after it.
+  It is keyed on `items.text_key`, an integer column of the item's own that a `VACUUM`
+  keeps, not on the item's rowid, which `VACUUM` may renumber (owner's choice,
+  2026-12-11, issue #86; built by `search-cost`).
 - **Folding.** Every connection has the SQL functions `hoard_fold(text)`, which is
   `names::fold`, and `hoard_fold_value(text)`, which is `names::fold_value` (both null
   for null), registered by `db::add_functions` with rusqlite's `functions` feature. A

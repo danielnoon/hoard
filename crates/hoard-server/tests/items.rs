@@ -612,3 +612,158 @@ async fn a_query_that_is_not_valid_is_refused() {
         200
     );
 }
+
+/// Every list and count, each with the IDs it lists or the count it gives.
+async fn every_list(server: &TestServer, tag: i64, shelf: i64, smart: i64) -> Vec<(String, Value)> {
+    let mut seen = Vec::new();
+    for path in [
+        "/api/places/all/items".to_owned(),
+        "/api/places/inbox/items".into(),
+        "/api/places/trash/items".into(),
+        format!("/api/tags/{tag}/items"),
+        format!("/api/collections/{shelf}/items"),
+        format!("/api/collections/{smart}/items"),
+        "/api/search".into(),
+        "/api/search?scope=inbox".into(),
+        format!("/api/search?scope=tag:{tag}"),
+        format!("/api/search?scope=collection:{shelf}"),
+        "/api/search?q=title:cats".into(),
+    ] {
+        let reply = server.get(&path).await;
+        assert_eq!(reply.status, 200, "{path}: {reply:?}");
+        let body = reply.json();
+        let ids: Vec<Value> = body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["id"].clone())
+            .collect();
+        seen.push((
+            path,
+            json!({"items": ids, "total": body["total"], "until": body["until"]}),
+        ));
+    }
+    for path in [format!("/api/tags/{tag}"), format!("/api/collections/{shelf}")] {
+        let count = server.get(&path).await.json()["item_count"].clone();
+        seen.push((path, count));
+    }
+    let suggested = server.get("/api/tags/suggestions?text=Cat").await.json();
+    seen.push(("suggestions".into(), suggested[0]["item_count"].clone()));
+    seen
+}
+
+#[tokio::test]
+async fn a_processing_item_is_in_no_list_or_count_until_it_is_ready() {
+    let server = TestServer::start().await;
+    let made = |body: Value, path: &'static str| {
+        let server = &server;
+        async move {
+            let reply = server.send(Method::POST, path, body).await;
+            assert_eq!(reply.status, 201, "{reply:?}");
+            reply.json()["id"].as_i64().unwrap()
+        }
+    };
+    let tag = made(json!({"name": "Cats"}), "/api/tags").await;
+    let shelf = made(json!({"name": "Shelf"}), "/api/collections").await;
+    let smart = made(
+        json!({"name": "Smart", "smart": {"query": "title:cats"}}),
+        "/api/collections",
+    )
+    .await;
+    let ready = server.add_item(ItemSpec::titled("cats").added_at(10)).await;
+    let ready_trashed = server
+        .add_item(ItemSpec::titled("cats").added_at(10).trashed_at(15))
+        .await;
+    // Added and trashed later than the ready ones, so a snapshot would show them.
+    let processing = server
+        .add_item(ItemSpec::titled("cats").added_at(20).processing())
+        .await;
+    let processing_trashed = server
+        .add_item(
+            ItemSpec::titled("cats")
+                .added_at(20)
+                .trashed_at(25)
+                .processing(),
+        )
+        .await;
+    for item in [ready, processing] {
+        let reply = server
+            .send(
+                Method::PATCH,
+                &format!("/api/items/{item}/tags"),
+                json!({"add": [tag]}),
+            )
+            .await;
+        assert_eq!(reply.status, 200, "{reply:?}");
+        let reply = server
+            .send(
+                Method::PATCH,
+                &format!("/api/collections/{shelf}/items"),
+                json!({"add": [item]}),
+            )
+            .await;
+        assert_eq!(reply.status, 204, "{reply:?}");
+    }
+
+    let listed = |items: &[ItemId], until: i64| {
+        json!({"items": items, "total": items.len(), "until": until})
+    };
+    let only_ready = every_list(&server, tag, shelf, smart).await;
+    // A collection's own order snapshots its greatest position: the first item's, then the
+    // second's.
+    let expected = [
+        listed(&[ready], 10),
+        listed(&[ready], 10),
+        listed(&[ready_trashed], 15),
+        listed(&[ready], 10),
+        listed(&[ready], 1024),
+        listed(&[ready], 10),
+        listed(&[ready], 10),
+        listed(&[ready], 10),
+        listed(&[ready], 10),
+        listed(&[ready], 10),
+        listed(&[ready], 10),
+        json!(1),
+        json!(1),
+        json!(1),
+    ];
+    for ((path, seen), expected) in only_ready.iter().zip(&expected) {
+        assert_eq!(seen, expected, "{path}");
+    }
+
+    server
+        .sql("UPDATE items SET processing = 0", Vec::new())
+        .await;
+    let all = every_list(&server, tag, shelf, smart).await;
+    let expected = [
+        listed(&[processing, ready], 20),
+        listed(&[processing, ready], 20),
+        listed(&[processing_trashed, ready_trashed], 25),
+        listed(&[processing, ready], 20),
+        listed(&[ready, processing], 2048),
+        listed(&[processing, ready], 20),
+        listed(&[processing, ready], 20),
+        listed(&[processing, ready], 20),
+        listed(&[processing, ready], 20),
+        listed(&[processing, ready], 20),
+        listed(&[processing, ready], 20),
+        json!(2),
+        json!(2),
+        json!(2),
+    ];
+    for ((path, seen), expected) in all.iter().zip(&expected) {
+        assert_eq!(seen, expected, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn an_item_says_whether_it_is_processing() {
+    let server = TestServer::start().await;
+    let ready = server.add_item(ItemSpec::default()).await;
+    let processing = server.add_item(ItemSpec::default().processing()).await;
+    assert_eq!(server.get(&item_path(ready)).await.json()["processing"], false);
+    assert_eq!(
+        server.get(&item_path(processing)).await.json()["processing"],
+        true
+    );
+}

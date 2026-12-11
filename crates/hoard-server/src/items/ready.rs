@@ -63,3 +63,203 @@ fn pending(connection: &Connection, item: ItemId) -> Result<bool, db::Error> {
     let mut statement = connection.prepare_cached(PENDING)?;
     statement.exists((item.to_string(), Probe::KIND, MakeThumbnails::KIND))
 }
+
+#[cfg(test)]
+mod tests {
+    use hoard_api::{Kind, Place};
+    use rusqlite::params;
+
+    use super::*;
+    use crate::accounts::new_database;
+    use crate::blobs::{self, BlobId};
+    use crate::ingest;
+    use crate::items::{self, NewItem, NewVersion};
+
+    /// A processing item with its two jobs queued, as a commit by device 5 leaves it.
+    fn committed(connection: &mut Connection, seed: u8) -> ItemId {
+        let tx = connection.transaction().unwrap();
+        let item = items::create(
+            &tx,
+            &NewItem {
+                pages: vec![NewVersion {
+                    blob: blobs::Stored {
+                        id: BlobId::of(&[seed]),
+                        size: 1,
+                    },
+                    file_name: None,
+                    media_type: None,
+                    kind: Kind::Image,
+                }],
+                attachments: vec![],
+            },
+            1,
+        )
+        .unwrap();
+        ingest::enqueue_jobs(&tx, item, None, Some(5)).unwrap();
+        tx.commit().unwrap();
+        item
+    }
+
+    /// Ends the pending job of `kind` for `item` as the runner does: its own row written
+    /// (deleted on success, marked on failing for good), then its ending, in one write.
+    fn end(
+        connection: &mut Connection,
+        kind: &str,
+        item: ItemId,
+        failed: bool,
+    ) -> Option<ItemsChange> {
+        let tx = connection.transaction().unwrap();
+        let (id, payload): (i64, String) = tx
+            .query_row(
+                "SELECT id, payload FROM jobs WHERE kind = ?1 AND state = 'queued' \
+                 AND json_extract(payload, '$.item') = ?2",
+                params![kind, item.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        if failed {
+            tx.execute(
+                "UPDATE jobs SET state = 'failed', failed_at = 0 WHERE id = ?1",
+                [id],
+            )
+            .unwrap();
+        } else {
+            tx.execute("DELETE FROM jobs WHERE id = ?1", [id]).unwrap();
+        }
+        let change = match kind {
+            Probe::KIND => serde_json::from_str::<Probe>(&payload)
+                .unwrap()
+                .ended(&tx),
+            _ => serde_json::from_str::<MakeThumbnails>(&payload)
+                .unwrap()
+                .ended(&tx),
+        }
+        .unwrap();
+        tx.commit().unwrap();
+        change
+    }
+
+    fn processing(connection: &Connection, item: ItemId) -> bool {
+        connection
+            .query_row(
+                "SELECT processing FROM items WHERE id = ?1",
+                [item.as_bytes().as_slice()],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn the_probe_ending_first_leaves_the_item_processing_and_the_thumbnails_make_it_ready() {
+        let mut connection = new_database();
+        let item = committed(&mut connection, 1);
+        assert_eq!(end(&mut connection, Probe::KIND, item, false), None);
+        assert!(processing(&connection, item));
+        assert_eq!(
+            end(&mut connection, MakeThumbnails::KIND, item, false),
+            Some(ItemsChange {
+                items: vec![item],
+                places: vec![Place::All, Place::Inbox],
+                device: Some(5),
+                hidden: false,
+            })
+        );
+        assert!(!processing(&connection, item));
+    }
+
+    #[test]
+    fn the_thumbnails_ending_first_leave_it_to_the_probe_which_announces_its_state() {
+        let mut connection = new_database();
+        let item = committed(&mut connection, 1);
+        connection
+            .execute(
+                "UPDATE items SET inbox = 0, sensitive = 1 WHERE id = ?1",
+                [item.as_bytes().as_slice()],
+            )
+            .unwrap();
+        assert_eq!(end(&mut connection, MakeThumbnails::KIND, item, false), None);
+        assert!(processing(&connection, item));
+        assert_eq!(
+            end(&mut connection, Probe::KIND, item, false),
+            Some(ItemsChange {
+                items: vec![item],
+                places: vec![Place::All],
+                device: Some(5),
+                hidden: true,
+            })
+        );
+        assert!(!processing(&connection, item));
+    }
+
+    #[test]
+    fn a_job_failed_for_good_has_ended() {
+        let mut connection = new_database();
+        let item = committed(&mut connection, 1);
+        assert_eq!(end(&mut connection, Probe::KIND, item, true), None);
+        assert!(end(&mut connection, MakeThumbnails::KIND, item, true).is_some());
+        assert!(!processing(&connection, item));
+    }
+
+    #[test]
+    fn another_items_jobs_are_not_in_the_way() {
+        let mut connection = new_database();
+        let item = committed(&mut connection, 1);
+        let other = committed(&mut connection, 2);
+        end(&mut connection, Probe::KIND, item, false);
+        assert!(end(&mut connection, MakeThumbnails::KIND, item, false).is_some());
+        assert!(processing(&connection, other));
+    }
+
+    #[test]
+    fn an_item_purged_while_processing_is_left_alone() {
+        let mut connection = new_database();
+        let item = committed(&mut connection, 1);
+        connection
+            .execute(
+                "DELETE FROM items WHERE id = ?1",
+                [item.as_bytes().as_slice()],
+            )
+            .unwrap();
+        assert_eq!(end(&mut connection, Probe::KIND, item, false), None);
+        assert_eq!(end(&mut connection, MakeThumbnails::KIND, item, false), None);
+    }
+
+    #[test]
+    fn a_payload_enqueued_before_jobs_named_the_device_names_none() {
+        let item = ItemId::new_v7(1, [0; 10]);
+        let payload = serde_json::json!({ "item": item }).to_string();
+        assert_eq!(serde_json::from_str::<Probe>(&payload).unwrap().device, None);
+        assert_eq!(
+            serde_json::from_str::<MakeThumbnails>(&payload)
+                .unwrap()
+                .device,
+            None
+        );
+    }
+
+    #[test]
+    fn the_sweep_makes_ready_the_processing_items_with_no_job_pending() {
+        let mut connection = new_database();
+        let stranded = committed(&mut connection, 1);
+        let waiting = committed(&mut connection, 2);
+        // The runner failed the stranded item's jobs itself, which ends nothing.
+        connection
+            .execute(
+                "UPDATE jobs SET state = 'failed', failed_at = 0 \
+                 WHERE json_extract(payload, '$.item') = ?1",
+                [stranded.to_string()],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "DELETE FROM jobs WHERE kind = 'probe' AND json_extract(payload, '$.item') = ?1",
+                [waiting.to_string()],
+            )
+            .unwrap();
+        let tx = connection.transaction().unwrap();
+        assert_eq!(sweep(&tx).unwrap(), 1);
+        tx.commit().unwrap();
+        assert!(!processing(&connection, stranded));
+        assert!(processing(&connection, waiting));
+    }
+}

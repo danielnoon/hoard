@@ -349,6 +349,7 @@ async fn collections_get_the_item_at_the_end_and_an_unknown_or_smart_one_is_refu
     };
     let shelf = make(json!({"name": "Shelf"})).await;
     let smart = make(json!({"name": "Smart", "smart": {"query": "title:cats"}})).await;
+    let mut stream = server.events(None).await;
     let mut ids = Vec::new();
     for bytes in [&b"one"[..], b"two"] {
         let upload = owner.upload(bytes, &[]).await;
@@ -357,6 +358,8 @@ async fn collections_get_the_item_at_the_end_and_an_unknown_or_smart_one_is_refu
             .await;
         assert_eq!(reply.status, 201, "{reply:?}");
         ids.push(id_of(&reply));
+        // Listed once it is ready, which its first notice says.
+        assert_eq!(change(&mut stream).await["items"], json!([id_of(&reply)]));
     }
     let reply = owner
         .get(&format!("/api/collections/{shelf}/items?sort=collection"))

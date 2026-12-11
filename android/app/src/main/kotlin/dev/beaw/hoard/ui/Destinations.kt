@@ -1,0 +1,49 @@
+// Each screen's key on Navigation 3's back stack, saved with it by serialization
+// (docs/design/android.md, "The app's structure").
+package dev.beaw.hoard.ui
+
+import androidx.navigation3.runtime.NavKey
+import dev.beaw.hoard.ui.pairing.LookedCode
+import dev.beaw.hoard.ui.pairing.PairingOrigin
+import dev.beaw.hoard.ui.pairing.Problem
+import kotlinx.serialization.Serializable
+
+/** The first pairing screen, shown while no library is paired. */
+@Serializable
+data object FirstPairing : NavKey
+
+/** The active library. */
+@Serializable
+data object Library : NavKey
+
+/** The scanner: the camera's picture, for reading a pairing code. */
+@Serializable
+data object Scanner : NavKey
+
+/** Pair with a link: a field for the pasted text. */
+@Serializable
+data object PairWithLink : NavKey
+
+/** The confirmation: what the code [look]ed like, for the [link] it came with. */
+@Serializable
+data class ConfirmPairing(
+    val link: String,
+    val look: LookedCode,
+    val origin: PairingOrigin,
+    /** The name the library refused on a retried pairing: the field starts with it, with its error. */
+    val refusedName: String? = null,
+) : NavKey
+
+/**
+ * A page for a pairing that did not work. [deviceName] is set when it failed while
+ * pairing, so Try again repeats the pairing rather than the look.
+ */
+@Serializable
+data class PairingProblem(
+    val problem: Problem,
+    val link: String,
+    val origin: PairingOrigin,
+    val deviceName: String? = null,
+    /** What the code said, once the look had succeeded: a retried pairing needs it. */
+    val look: LookedCode? = null,
+) : NavKey

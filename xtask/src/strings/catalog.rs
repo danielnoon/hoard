@@ -3,6 +3,8 @@
 
 use serde::Deserialize;
 
+use super::capitals::title_case;
+
 /// What a placeholder holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ArgKind {
@@ -36,7 +38,10 @@ pub struct Entry {
     pub note: String,
     /// The placeholders, in the order the catalog declares them.
     pub args: Vec<(String, ArgKind)>,
-    pub forms: Forms,
+    /// Android's forms: the text as written, or its `android` override.
+    pub android: Forms,
+    /// GNOME's forms: a label raised to title case, or the `gnome` override.
+    pub gnome: Forms,
 }
 
 impl Entry {
@@ -71,6 +76,10 @@ struct RawEntry {
     text: Option<String>,
     one: Option<String>,
     other: Option<String>,
+    label: Option<bool>,
+    dialog: Option<bool>,
+    gnome: Option<String>,
+    android: Option<String>,
 }
 
 /// Reads a catalog, or lists every rule it breaks, one message per problem.
@@ -147,10 +156,22 @@ fn parse_entry(key: &str, value: toml::Value, problems: &mut Vec<String>) -> Opt
         declared.push(name);
     }
 
+    let platform = Platform {
+        label: raw.label,
+        dialog: raw.dialog,
+        gnome: raw.gnome,
+        android: raw.android,
+    };
     let plural = match (raw.text, raw.one, raw.other) {
         (Some(text), None, None) => {
-            let text = check_form("text", &text, &declared, false, problems);
-            return Some(entry(key, note, args, Forms::Single(text?)));
+            let (android, gnome) = single_forms(&text, platform, &declared, problems)?;
+            return Some(entry(
+                key,
+                note,
+                args,
+                Forms::Single(android),
+                Forms::Single(gnome),
+            ));
         }
         (None, Some(one), Some(other)) => (one, other),
         (Some(_), _, _) => {
@@ -170,6 +191,19 @@ fn parse_entry(key: &str, value: toml::Value, problems: &mut Vec<String>) -> Opt
         }
     };
 
+    for (field, present) in [
+        ("label", platform.label.is_some()),
+        ("dialog", platform.dialog.is_some()),
+        ("gnome", platform.gnome.is_some()),
+        ("android", platform.android.is_some()),
+    ] {
+        if present {
+            problems.push(format!(
+                "a plural takes no `{field}`; `label`, `dialog`, `gnome` and `android` go \
+                 only with `text`"
+            ));
+        }
+    }
     if !args.contains(&("count".to_owned(), ArgKind::Number)) {
         problems.push(
             "a plural must declare `count = \"number\"` in `args`; the count chooses the form"
@@ -178,23 +212,89 @@ fn parse_entry(key: &str, value: toml::Value, problems: &mut Vec<String>) -> Opt
     }
     let one = check_form("one", &plural.0, &declared, true, problems);
     let other = check_form("other", &plural.1, &declared, false, problems);
-    Some(entry(
-        key,
-        note,
-        args,
-        Forms::Plural {
-            one: one?,
-            other: other?,
-        },
-    ))
+    let forms = Forms::Plural {
+        one: one?,
+        other: other?,
+    };
+    Some(entry(key, note, args, forms.clone(), forms))
 }
 
-fn entry(key: &str, note: String, args: Vec<(String, ArgKind)>, forms: Forms) -> Entry {
+fn entry(
+    key: &str,
+    note: String,
+    args: Vec<(String, ArgKind)>,
+    android: Forms,
+    gnome: Forms,
+) -> Entry {
     Entry {
         key: key.to_owned(),
         note: note.trim().to_owned(),
         args,
-        forms,
+        android,
+        gnome,
+    }
+}
+
+/// The fields that make a text's platform forms differ.
+struct Platform {
+    label: Option<bool>,
+    dialog: Option<bool>,
+    gnome: Option<String>,
+    android: Option<String>,
+}
+
+/// Android's and GNOME's form of a single text: each derived from `text` by the rule in
+/// docs/design/strings.md ("Capitals"), or that platform's override.
+fn single_forms(
+    text: &str,
+    platform: Platform,
+    declared: &[String],
+    problems: &mut Vec<String>,
+) -> Option<(Text, Text)> {
+    let label = platform.label.unwrap_or(false);
+    let dialog = platform.dialog.unwrap_or(false);
+    if dialog && !label {
+        problems.push("`dialog` goes only with `label = true`".to_owned());
+    }
+    if label && text.contains('\n') {
+        problems.push(
+            "a `label` holds no line break; its words are raised to title case on one line"
+                .to_owned(),
+        );
+    }
+    let parsed = check_form("text", text, declared, false, problems);
+
+    let android = text.to_owned();
+    let gnome = match (label, dialog) {
+        (true, true) => format!("{}…", title_case(text)),
+        (true, false) => title_case(text),
+        (false, _) => text.to_owned(),
+    };
+    let android = platform_form("android", platform.android, android, declared, problems);
+    let gnome = platform_form("gnome", platform.gnome, gnome, declared, problems);
+    parsed?;
+    Some((android?, gnome?))
+}
+
+/// A platform's form: its override, checked as a text and refused when it equals the
+/// derived form, or else the derived form.
+fn platform_form(
+    field: &str,
+    override_text: Option<String>,
+    derived: String,
+    declared: &[String],
+    problems: &mut Vec<String>,
+) -> Option<Text> {
+    match override_text {
+        Some(text) if text == derived => {
+            problems.push(format!(
+                "`{field}` is the form derived from `text` already; remove it"
+            ));
+            None
+        }
+        Some(text) => check_form(field, &text, declared, false, problems),
+        // Checked as `text` was: raising capitals and adding "…" break no rule.
+        None => parse_text(&derived).ok(),
     }
 }
 
@@ -539,7 +639,7 @@ mod tests {
         let tag = &catalog.entries[2];
         assert_eq!(tag.note, "Toast");
         assert_eq!(
-            tag.forms,
+            tag.android,
             Forms::Plural {
                 one: vec![lit("Added "), ph("tag"), lit(" to one item")],
                 other: vec![
@@ -684,11 +784,128 @@ mod tests {
         for text in ["line\\nbreak", "One.\\n\\nTwo.", "line \\nbreak"] {
             let source = format!("[a]\nnote = \"n\"\ntext = \"{text}\"");
             let catalog = parse(&source).unwrap();
-            let Forms::Single(parsed) = &catalog.entries[0].forms else {
+            let Forms::Single(parsed) = &catalog.entries[0].android else {
                 panic!("not a single form");
             };
             assert_eq!(parsed.len(), 1);
         }
+    }
+
+    /// A catalog of one key, `a`, with a note and the given fields.
+    fn one_key(fields: &str) -> String {
+        format!("[a]\nnote = \"n\"\n{fields}")
+    }
+
+    /// The single forms of a catalog's only key: Android's, then GNOME's.
+    fn single_forms(fields: &str) -> (Text, Text) {
+        let catalog = parse(&one_key(fields)).unwrap();
+        match (&catalog.entries[0].android, &catalog.entries[0].gnome) {
+            (Forms::Single(android), Forms::Single(gnome)) => (android.clone(), gnome.clone()),
+            other => panic!("not single forms: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_text_is_both_platforms_form_unless_a_label() {
+        let (android, gnome) = single_forms("text = \"Details copied to clipboard\"");
+        assert_eq!(android, vec![lit("Details copied to clipboard")]);
+        assert_eq!(gnome, android);
+    }
+
+    #[test]
+    fn a_label_is_raised_to_title_case_for_gnome_only() {
+        let (android, gnome) = single_forms("text = \"Show or hide the sidebar\"\nlabel = true");
+        assert_eq!(android, vec![lit("Show or hide the sidebar")]);
+        assert_eq!(gnome, vec![lit("Show or Hide the Sidebar")]);
+
+        let (_, gnome) = single_forms(
+            "args = { name = \"text\" }\ntext = \"open {name} in another app\"\nlabel = true",
+        );
+        assert_eq!(
+            gnome,
+            vec![lit("Open "), ph("name"), lit(" in Another App")]
+        );
+    }
+
+    #[test]
+    fn a_dialog_label_ends_in_an_ellipsis_on_gnome() {
+        let (android, gnome) =
+            single_forms("text = \"Open in another app\"\nlabel = true\ndialog = true");
+        assert_eq!(android, vec![lit("Open in another app")]);
+        assert_eq!(gnome, vec![lit("Open in Another App…")]);
+    }
+
+    #[test]
+    fn an_override_replaces_its_platforms_form() {
+        let (android, gnome) =
+            single_forms("text = \"Turn on sharing\"\nlabel = true\ngnome = \"Turn On Sharing\"");
+        assert_eq!(android, vec![lit("Turn on sharing")]);
+        assert_eq!(gnome, vec![lit("Turn On Sharing")]);
+
+        let (android, gnome) = single_forms("text = \"Sign in\"\nandroid = \"Log in\"");
+        assert_eq!(android, vec![lit("Log in")]);
+        assert_eq!(gnome, vec![lit("Sign in")]);
+    }
+
+    #[test]
+    fn a_dialog_must_be_a_label() {
+        fails_with(&one_key("text = \"Open\"\ndialog = true"), "dialog");
+        fails_with(
+            &one_key("text = \"Open\"\nlabel = false\ndialog = true"),
+            "dialog",
+        );
+    }
+
+    #[test]
+    fn a_label_holds_no_line_break() {
+        fails_with(
+            &one_key("text = \"Try\\nagain\"\nlabel = true"),
+            "line break",
+        );
+        parse(&one_key("text = \"Try\\nagain\"")).unwrap();
+    }
+
+    #[test]
+    fn a_plural_takes_no_label_dialog_or_override() {
+        let plural = "args = { count = \"number\" }\none = \"One\"\nother = \"{count}\"";
+        for (field, value) in [
+            ("label", "true"),
+            ("dialog", "false"),
+            ("gnome", "\"{count}\""),
+            ("android", "\"{count}\""),
+        ] {
+            fails_with(&one_key(&format!("{plural}\n{field} = {value}")), field);
+        }
+    }
+
+    #[test]
+    fn an_override_uses_the_same_placeholders_as_the_text() {
+        let text = "args = { name = \"text\" }\ntext = \"Open {name}\"\nlabel = true";
+        fails_with(&one_key(&format!("{text}\ngnome = \"Open It\"")), "gnome");
+        fails_with(
+            &one_key(&format!("{text}\nandroid = \"Open {{name}} {{other}}\"")),
+            "android",
+        );
+    }
+
+    #[test]
+    fn an_override_equal_to_the_form_it_replaces_is_refused() {
+        fails_with(
+            &one_key("text = \"Try again\"\nlabel = true\ngnome = \"Try Again\""),
+            "gnome",
+        );
+        fails_with(
+            &one_key("text = \"Open\"\nlabel = true\ndialog = true\ngnome = \"Open…\""),
+            "gnome",
+        );
+        fails_with(
+            &one_key("text = \"Try again\"\ngnome = \"Try again\""),
+            "gnome",
+        );
+        fails_with(
+            &one_key("text = \"Try again\"\nandroid = \"Try again\""),
+            "android",
+        );
     }
 
     #[test]

@@ -131,8 +131,8 @@ platform, and leaves rendering and navigation to each toolkit.
   implement. The core keeps a library's token under `pairing::token_key(base URL)`.
   `MemorySecretStore` serves tests; the developer client keeps its tokens in a JSON
   file readable by the user only (mode 0600) in its own configuration directory
-  (owner's choice, 2026-12-09). Android's store, over the Keystore, comes with
-  `android-foundation` (issue #73). The GNOME app of M2 shows only its bundled
+  (owner's choice, 2026-12-09). Android's is `KeystoreSecretStore`, over the Keystore
+  ([android.md](android.md#platform-pieces)). The GNOME app of M2 shows only its bundled
   library, which needs no token; its store comes in M3, with pairing with another
   library (issue #72).
 - **A per-device store** for what is kept between uses and is not secret (the place
@@ -182,7 +182,9 @@ names the Kotlin package. The release profile does not strip
 with its `HttpClient`, its `SecretStore`, the store directory and, on the desktop, a
 client bound to the bundled server's local socket. It owns the runtime and the paired
 libraries, and the view-models that follow hang off it. The exported surface so far is
-`core_version()`, which the app shows to prove the path end to end, and `HoardCore`:
+`core_version()`, which no app calls any more, `pairing_link_address(text)` (the normalized
+address a pairing link names, or `None` for text that is not one, so an app can tell a link
+before any request) and `HoardCore`:
 
 - `state()` is a `LibrariesState`: `libraries` (`LibraryEntry`: `id`, `name`, `address`,
   `user_name`, `device_name`, `bundled`, `role`: the user's role there, `None` for a

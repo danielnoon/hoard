@@ -1,0 +1,251 @@
+package dev.beaw.hoard.ui
+
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.ui.NavDisplay
+import dev.beaw.hoard.HoardApplication
+import dev.beaw.hoard.R
+import dev.beaw.hoard.net.holdsLocalNetwork
+import dev.beaw.hoard.core.HoardCore
+import dev.beaw.hoard.flows.libraries
+import dev.beaw.hoard.ui.pairing.ConfirmPairingScreen
+import dev.beaw.hoard.ui.pairing.ConfirmPairingViewModel
+import dev.beaw.hoard.ui.pairing.FirstPairingScreen
+import dev.beaw.hoard.ui.pairing.LinkViewModel
+import dev.beaw.hoard.ui.pairing.afterPairing
+import dev.beaw.hoard.ui.pairing.ScannerScreen
+import dev.beaw.hoard.ui.pairing.ScannerViewModel
+import dev.beaw.hoard.ui.pairing.leavePairing
+import dev.beaw.hoard.ui.pairing.openScanner
+import dev.beaw.hoard.ui.pairing.scanAnother
+import dev.beaw.hoard.ui.pairing.showLook
+import dev.beaw.hoard.ui.pairing.PairWithLinkScreen
+import dev.beaw.hoard.ui.pairing.PairWithLinkViewModel
+import dev.beaw.hoard.ui.pairing.PairingOrigin
+import dev.beaw.hoard.ui.pairing.PairingProblemScreen
+import dev.beaw.hoard.ui.pairing.PairingProblemViewModel
+import dev.beaw.hoard.ui.pairing.Problem
+import dev.beaw.hoard.ui.pairing.pairingOver
+
+/**
+ * The screens and the back stack. The app opens on the first pairing screen while no
+ * library is paired, else on the library (docs/design/android-screens.md, "Opening the
+ * app"). Back pops; the last back leaves the app. A pairing link opened from another app
+ * is checked by [link] over whatever is shown.
+ */
+@Composable
+fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
+    val context = LocalContext.current
+    val asker = (context.applicationContext as HoardApplication).localNetworkAsker
+    val ask = asker::ask
+    val start = remember { if (core.state().libraries.isEmpty()) FirstPairing else Library }
+    val backStack = rememberNavBackStack(start)
+    val hasCamera = remember {
+        context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
+    }
+
+    link.outcome?.let { (text, looked) ->
+        LaunchedEffect(looked) {
+            backStack.showLook(text, looked, PairingOrigin.External, replace = false)
+            link.consume()
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        NavDisplay(
+            backStack = backStack,
+            onBack = {
+                when (val last = backStack.lastOrNull()) {
+                    is PairingProblem -> backStack.leavePairing(last.origin)
+                    else -> backStack.removeLastOrNull()
+                }
+            },
+            entryDecorators = listOf(
+                rememberSaveableStateHolderNavEntryDecorator(),
+                rememberViewModelStoreNavEntryDecorator(),
+            ),
+            entryProvider = entryProvider {
+                entry<FirstPairing> {
+                    FirstPairingScreen(
+                        hasCamera = hasCamera,
+                        onScan = { backStack.openScanner() },
+                        onPairWithLink = { if (backStack.lastOrNull() !is PairWithLink) backStack.add(PairWithLink) },
+                    )
+                }
+                entry<Scanner> {
+                    val model = viewModel { ScannerViewModel(pairingOver(core, context.applicationContext)) }
+                    model.outcome?.let { (text, looked) ->
+                        LaunchedEffect(looked) {
+                            backStack.showLook(text, looked, PairingOrigin.Scanner, replace = false)
+                            model.consume()
+                        }
+                    }
+                    ScannerScreen(
+                        checking = model.working,
+                        onLink = { model.look(it, ask) },
+                        onCancelCheck = model::cancel,
+                        onPasteLink = { if (backStack.lastOrNull() !is PairWithLink) backStack.add(PairWithLink) },
+                        onClose = { if (backStack.lastOrNull() is Scanner) backStack.removeLastOrNull() },
+                    )
+                }
+                entry<PairWithLink> {
+                    val model = viewModel { PairWithLinkViewModel(pairingOver(core, context.applicationContext)) }
+                    model.outcome?.let { (text, looked) ->
+                        LaunchedEffect(looked) {
+                            backStack.showLook(text, looked, PairingOrigin.Link, replace = false)
+                            model.consume()
+                        }
+                    }
+                    PairWithLinkScreen(
+                        looking = model.working,
+                        onContinue = { model.look(it, ask) },
+                        // A second tap during the fade must not pop what is beneath.
+                        onBack = { if (backStack.lastOrNull() is PairWithLink) backStack.removeLastOrNull() },
+                    )
+                }
+                entry<ConfirmPairing> { key ->
+                    val model = viewModel { ConfirmPairingViewModel(pairingOver(core, context.applicationContext)) }
+                    model.outcome?.let { paired ->
+                        LaunchedEffect(paired) {
+                            backStack.afterPairing(paired, key.link, key.look, key.origin, model.attempted)
+                            model.consume()
+                        }
+                    }
+                    ConfirmPairingScreen(
+                        look = key.look,
+                        alreadyPaired = remember(key) { model.alreadyPaired(key.look.address) },
+                        working = model.working,
+                        nameRefused = model.nameRefused || (key.refusedName != null && !model.refusedCleared),
+                        initialName = key.refusedName ?: Build.MODEL,
+                        onNameEdited = { model.nameRefused = false; model.refusedCleared = true },
+                        onPair = { model.pair(key.link, key.look, it, ask) },
+                        onBack = { if (backStack.lastOrNull() == key) backStack.removeLastOrNull() },
+                    )
+                }
+                entry<PairingProblem> { key ->
+                    val model = viewModel { PairingProblemViewModel(pairingOver(core, context.applicationContext)) }
+                    model.outcome?.let { result ->
+                        LaunchedEffect(result) {
+                            when (result) {
+                                is PairingProblemViewModel.Result.Looked ->
+                                    backStack.showLook(key.link, result.looked, key.origin, replace = true)
+                                is PairingProblemViewModel.Result.Paired ->
+                                    backStack.afterPairing(result.paired, key.link, key.look, key.origin, key.deviceName.orEmpty())
+                            }
+                            model.consume()
+                        }
+                    }
+                    val leave = { backStack.leavePairing(key.origin) }
+                    val elsewhere = if (key.origin == PairingOrigin.External) {
+                        { backStack.scanAnother(hasCamera) }
+                    } else {
+                        leave
+                    }
+                    val again = { model.again(key.link, key.deviceName, key.look, ask) }
+                    // After a second refusal Android shows no prompt; then Allow is the
+                    // app's page in settings, and returning with the permission carries on.
+                    val settings = asker.openSettings
+                    if (key.problem is Problem.LocalNetwork) {
+                        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                            if (holdsLocalNetwork(context)) again()
+                        }
+                    }
+                    PairingProblemScreen(
+                        problem = key.problem,
+                        origin = key.origin,
+                        retrying = model.working,
+                        blockBack = model.working && key.deviceName != null,
+                        openSettings = settings,
+                        onTryAgain = if (key.problem is Problem.LocalNetwork) {
+                            {
+                                if (settings) {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
+                                    )
+                                } else {
+                                    again()
+                                }
+                            }
+                        } else if (key.problem is Problem.NoAnswer || key.problem is Problem.Failed) {
+                            again
+                        } else {
+                            null
+                        },
+                        hasCamera = hasCamera,
+                        onElsewhere = elsewhere,
+                        onBack = leave,
+                    )
+                }
+                entry<Library> { LibraryStandIn(core) }
+            },
+        )
+        if (link.working) {
+            // Back gives up the check and leaves what is beneath as it was.
+            BackHandler { link.cancel() }
+            CheckingTheCode()
+        }
+    }
+}
+
+/** A scrim with a progress ring over the screen while a link from another app is checked. */
+@Composable
+private fun CheckingTheCode() {
+    Surface(
+        Modifier.fillMaxSize().clickable(enabled = true, onClick = {}),
+        color = Color.Black.copy(alpha = 0.5f),
+    ) {
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center) {
+            CircularProgressIndicator(Modifier.size(48.dp), color = Color.White)
+            Text(
+                stringResource(R.string.checking_the_code),
+                Modifier.padding(top = 16.dp),
+                color = Color.White,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        }
+    }
+}
+
+/** A stand-in for the library's frame: the active library's name, centred. */
+@Composable
+private fun LibraryStandIn(core: HoardCore) {
+    val state by remember(core) { core.libraries() }.collectAsState(core.state())
+    val name = state.libraries.firstOrNull { it.id == state.active }?.name.orEmpty()
+    Surface(Modifier.fillMaxSize()) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(name, style = MaterialTheme.typography.headlineMedium)
+        }
+    }
+}

@@ -172,8 +172,8 @@ None yet.
 
 ## State
 
-Planned.
+Approved by the owner, 2026-12-11.
 
 ## Next step
 
-Get the owner's approval of this plan.
+Implement from step 1 of the plan.

@@ -210,7 +210,7 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
 - [x] `android-scanner` (medium; after `android-pair-with-link`):
   [scanning](design/android-screens.md#scanning) a pairing code with the camera: the
   viewfinder, the torch, a code that is not Hoard's, and the camera refused.
-- [ ] `android-library-frame` (medium; after `android-local-network`,
+- [x] `android-library-frame` (medium; after `android-local-network`,
   `android-scanner`): a paired library opens on [its
   frame](design/android-screens.md#the-top-level): the four places in a bar or a rail by
   width, the search bar with the avatar, the Inbox's badge, [the account

@@ -31,6 +31,8 @@ enum Read {
     Silent,
     /// Answers with the next read after this long.
     Pause(Duration),
+    /// Answers with the next read once the test opens the gate.
+    Gate(Arc<tokio::sync::Notify>),
 }
 
 /// What the scripted platform does at one open.
@@ -144,6 +146,10 @@ impl ResponseBody for ScriptedBody {
             Some(Read::End) => Ok(None),
             Some(Read::Pause(wait)) => {
                 tokio::time::sleep(wait).await;
+                Box::pin(self.next_chunk()).await
+            }
+            Some(Read::Gate(gate)) => {
+                gate.notified().await;
                 Box::pin(self.next_chunk()).await
             }
             Some(Read::Silent) | None => std::future::pending().await,
@@ -647,28 +653,33 @@ async fn retry_now_starts_the_next_attempt_at_once_while_a_long_backoff_is_waite
 
 #[tokio::test]
 async fn retry_now_while_connected_does_not_cut_a_later_backoff_short() {
+    let gate = Arc::new(tokio::sync::Notify::new());
     let platform = Platform::new(vec![
-        stream(vec![Read::Pause(Duration::from_millis(100)), lost()]),
-        refused(),
+        stream(vec![Read::Gate(gate.clone()), lost()]),
         stream(vec![Read::Silent]),
     ]);
     let core = Core::new().unwrap();
-    let settings = EventSettings {
-        first_wait: Duration::from_millis(500),
-        longest_wait: Duration::from_millis(500),
+    let long = EventSettings {
+        first_wait: Duration::from_secs(60),
+        longest_wait: Duration::from_secs(60),
     };
-    let events = EventStream::start_with(&core, client(&platform), settings);
+    let events = EventStream::start_with(&core, client(&platform), long);
     let mut updates = events.subscribe();
     while next(&mut updates).await != Update::Connection(Connection::Connected) {}
+    // The press is made while connected; only then does the stream drop.
     events.retry_now();
+    gate.notify_one();
     while !matches!(
         next(&mut updates).await,
         Update::Connection(Connection::Retrying { .. })
     ) {}
-    // The press was made before this backoff began: the wait runs its course (at least
-    // 400 ms with the jitter), and only then is the next attempt made.
-    tokio::time::sleep(Duration::from_millis(250)).await;
+    // A press left behind would end this wait at once; give the task every chance to run.
+    for _ in 0..200 {
+        tokio::task::yield_now().await;
+    }
     assert_eq!(platform.requests().len(), 1);
+    // The wait is what holds the next attempt: a press made now ends it.
+    events.retry_now();
     while next(&mut updates).await != Update::Connection(Connection::Connected) {}
-    assert_eq!(platform.requests().len(), 3);
+    assert_eq!(platform.requests().len(), 2);
 }

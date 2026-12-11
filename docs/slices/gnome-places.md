@@ -386,9 +386,13 @@ needs from the core). Local runs only as the last acceptance check names (decisi
 
 ## State
 
-Approved by the owner, 2026-12-11. Implementing.
+Approved by the owner, 2026-12-11. Implemented and observed under headless Weston
+(screenshots in `~/.cache/hoard-gnome-places/shots/`); with the orchestrator for review.
+Departures: `PageEvents` has no `go` (the path bar's buttons and menu use `win.go-to-path`);
+`PathPart` carries its `path`; no `Window::go_to` wrapper (no caller yet); the view's key
+controller takes Right and Left over the fillers (GTK stays put there). Not observed:
+clicks, Enter, double-click, mouse back and forward, the "…" menu open, the "No Tags" page.
 
 ## Next step
 
-The orchestrator commits `Plan slice gnome-places` with the design files' changes,
-shows the owner the plan for approval, and files the issue for grouped digits.
+The orchestrator reviews, pushes, and closes the slice.

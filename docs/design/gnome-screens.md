@@ -222,6 +222,11 @@ A `GtkGridView` in a `GtkScrolledWindow`, built as [gnome.md](gnome.md#grid) say
   filler positions after the folder tiles to the end of their row, which draw
   nothing, take no pointer and are not focusable, and change with the columns (owner,
   2026-12-11).
+  Found with GTK 4.24.1 on 2026-12-11: `GtkGridView` has no sections, so the fillers
+  are list positions whose `GtkListItem` has `focusable`, `activatable` and
+  `selectable` off. The focus never lands on one, but it does not skip them either:
+  Down from a folder reaches the item below it, and Right from the last folder stays
+  where it is. The grid's own key handler takes Right and Left over the fillers.
 - **A tile whose thumbnail is loading** is the empty well. Every item a grid shows has
   its thumbnail made, or has none ([server.md](server.md#media)), so a thumbnail the
   library does not have (a 404) is never asked for again: the tile shows its kind's
@@ -1043,10 +1048,6 @@ A slice that finds the design cannot be built as written stops and says so.
   The documentation does not say; the code suggests it can. If it cannot, the viewer
   is a second child of a stack and the back gestures are bound by hand.
 - Whether Escape can be handled by the viewer first with `pop-on-escape` left on.
-- Whether GTK 4.24's grid view skips the folder tiles' filler positions
-  ([Tiles](#tiles)) when focus moves by the keyboard, which `gnome-places` finds:
-  `GtkGridView` has no sections in 4.24, so the fillers are list positions with
-  `focusable` off. If focus lands on one, the slice stops and says so.
 - How the error underline renders on a `GtkEntry`, and whether `GtkSearchEntry` could
   have carried it after all.
 - Folders through the sandbox: whether a folder that was dropped or pasted, or chosen

@@ -534,6 +534,35 @@ impl GridPage {
                 }
             }
         });
+        // GTK stops at the fillers after the folder tiles when the arrows move along a
+        // row: Right and Left go over them.
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        keys.connect_key_pressed({
+            let page = weak.clone();
+            move |_, key, _, state| {
+                let plain = !state.intersects(
+                    gtk::gdk::ModifierType::CONTROL_MASK
+                        | gtk::gdk::ModifierType::ALT_MASK
+                        | gtk::gdk::ModifierType::SHIFT_MASK,
+                );
+                let Some(page) = page.upgrade() else {
+                    return glib::Propagation::Proceed;
+                };
+                let right = match key {
+                    gtk::gdk::Key::Right => true,
+                    gtk::gdk::Key::Left => false,
+                    _ => return glib::Propagation::Proceed,
+                };
+                let ltr = page.view.direction() != gtk::TextDirection::Rtl;
+                if plain && page.step_over_fillers(right == ltr) {
+                    glib::Propagation::Stop
+                } else {
+                    glib::Propagation::Proceed
+                }
+            }
+        });
+        page.view.add_controller(keys);
         // The columns follow the width; the shown tiles follow the scroll.
         page.scrolled.hadjustment().connect_page_size_notify({
             let page = weak.clone();
@@ -672,6 +701,21 @@ impl GridPage {
             return None;
         }
         tile::position_of(&focus)
+    }
+
+    /// Moves the focus over the fillers when the next tile `forward` or back is beyond
+    /// them; whether it did.
+    fn step_over_fillers(&self, forward: bool) -> bool {
+        let spaced = self.list.spaced();
+        let Some(core) = self.focused() else {
+            return false;
+        };
+        let Some(target) = spaced.across_filler(spaced.to_list(core), forward) else {
+            return false;
+        };
+        self.view
+            .scroll_to(target, gtk::ListScrollFlags::FOCUS, None);
+        true
     }
 
     /// Opens the tile at `position` of the core's: a folder goes into its place; an item

@@ -280,25 +280,59 @@ runtime and its automatically installed codecs extension.
 A `GtkGridView` over a sparse list model. Measured in a spike to hold at 100k and 1M
 items with 256 px textures at scale 1; 512 px textures cost frames when scrolling fast,
 and HiDPI was not measured ([below](#grid-measured-on-the-owners-desktop)). Built by
-`gnome-grid` for All and the Inbox (`crates/hoard-gnome/src/grid/`); the other places
-are `gnome-places`'s.
+`gnome-grid` for All and the Inbox and by `gnome-places` for collections, tags and the
+Tags top level (`crates/hoard-gnome/src/grid/`).
 
 - **Model** (`grid/model.rs`). `GridListModel`, a `gio::ListModel` whose size is the
   grid's tile count, the children and the items once both are counted, 0 before
   ([decision 0014](../decisions/0014-grid-fetched-by-position.md)). `item(position)`
-  makes a small `TileObject` holding its position and the core's `Tile`, read with
-  `GridModel::tiles(position, 1)`; the model keeps only weak references, by position, so
+  makes a small `TileObject` holding its core position and the core's `Tile`, read with
+  `GridModel::tiles(position, 1)`; the model keeps only weak references, by list
+  position, so
   a position gives the same object while GTK holds it and nothing otherwise. The table
   is pruned of dead references when it has doubled since the last prune (64 at the
   least), which keeps its cost amortised however many objects are made. The grid's
   states cross from the core's listener to the main loop over an unbounded channel; on
-  each, a changed count is told as `items-changed` at the end, and a risen
+  each, a changed count of items is told as `items-changed` at the end, a changed count
+  of children as one `items-changed` of the whole list (the table cleared), and a risen
   `tiles_version` reads the live objects' tiles again, in runs of positions no more than
   64 apart, and an object whose tile differs says `changed` to the tile bound to it.
+- **Places, folder tiles and fillers.** Every place but the Trash and the collections'
+  top level is a grid over `HoardCore::grid(place, ..)`, which the window makes and
+  keeps (a visit holds its model). A child comes first as a folder tile: the same
+  square, its icon, its name on one line and "86 items" in the well
+  (`grid/tile.rs`, `layout::folder_icon`, `folder_count`). The items begin on a new
+  row because the list holds filler positions after the children, up to the end of
+  their row: `model::Spaced { children, pad, items }` with `pad = (k − C mod k) mod
+  k`, whose `slot`, `to_list` and `core_range` map the list's positions to the core's
+  one space and back. The core's positions are what the shell keeps, what
+  `GridModel::show`, the thumbnails and the tile objects use; the list's are GTK's and
+  the weak table's keys. `set_columns` changes only the pad, as one `items-changed`
+  at the children's end, forgetting the fillers' keys and shifting those past them
+  (`WeakTable::shift`), so a resize keeps the items on their row and the tile at the
+  top in view. A filler hides its well, takes no pointer (`can-target` off) and its
+  `GtkListItem` is not focusable, activatable or selectable. GTK 4.24.1 leaves the
+  focus where it is when an arrow's step lands on one, so Down from a folder reaches
+  the item below, but Right from the last folder stayed: the view's capture-phase key
+  controller takes Right and Left over the fillers (`Spaced::across_filler`). A click
+  (the tile's `GtkGestureClick`, on release, one press) and the view's `activate`
+  (Enter) both call `GridPage::open`, which opens a folder through the window and
+  ignores an item (`gnome-viewer`); a page ignores both for `gtk-double-click-time`
+  after it was made, so a double-click on a folder goes one level deeper, not two.
+- **The row above the grid** (`grid/place_row.rs`). In a collection, a tag and at
+  Tags, once the place is read (its name known), a `PlaceRow` 44 px high holds the
+  path bar and the count; it stays over the place's status pages. The path bar is a
+  widget of the app's own that places its children by hand: a flat button per part
+  with `go-next-symbolic` between, the place shown as a bold label, and when the
+  path is wider than its room the leading parts folded into a "…" `GtkMenuButton`
+  (`navigation::fold`; its menu's items are `win.go-to-path` with the part's index).
+  The count (`navigation::count_text`) leaves when it and the path do not both fit
+  (`fits`); under 700 sp, the window's breakpoint, it gives the items alone.
 - **Showing.** The page (`grid/view.rs`, `GridPage`) works out the tiles on screen from
   the vertical adjustment, the columns and a row's height, and calls
-  `GridModel::show(first, count)` whenever that range changes, so the core reads their
-  pages first; the thumbnails' loader is given the same range.
+  `GridModel::show(first, count)` whenever that range changes, with the core's
+  positions (fillers left out), so the core reads their pages first; the thumbnails'
+  loader is given the same range.
 - **Selection.** M2 has none: the view is given a `gtk::NoSelection`, rubber-band
   selection is off, and the grid's CSS draws nothing under the pointer. M3 puts in its
   own `GtkSelectionModel`: a `gtk::Bitset` of positions that never asks the model for
@@ -311,7 +345,9 @@ are `gnome-places`'s.
   The width is read in an idle after the horizontal adjustment's page size changes, so
   the property is not set during an allocation. The grid's margin is CSS padding on the
   grid view (its margin less the 6 px each tile has around it), 6 px under a 500 px
-  wide content and 12 px otherwise, so the gaps are 12 px everywhere; the vertical
+  wide content and 12 px otherwise, so the gaps are 12 px everywhere; the breakpoint
+  is 500 × the text scale (`gtk-xft-dpi` / 98304, as libadwaita reads it; the page
+  lays out again when it changes: `layout::margin`, `view::text_scale`); the vertical
   adjustment does not count it. GTK keeps
   `max-columns × 32` tile widgets alive however many fit on screen
   (`GTK_GRID_VIEW_MAX_VISIBLE_ROWS` is 30, plus a row above and below; `gtkgridview.c`,
@@ -364,11 +400,16 @@ are `gnome-places`'s.
   Again does, and starts a generation of the thumbnails' failures. A state with
   `may_have_changed` reloads at once when the grid is at its top, once: the states
   queued before the reload still carry the flag, and the next reload waits for a state
-  without it (`view::Changes`). Scrolled down it does nothing yet (the New Items pill is
-  `gnome-places`'s).
+  without it (`view::Changes`). Scrolled down, or with a kept position still to be
+  scrolled to, it shows the New Items pill instead: a suggested pill button in a
+  `GtkOverlay` over the top of the grid. A click reloads, scrolls to the top and hides
+  it; scrolling back to the top with it shown reloads quietly and hides it; a state
+  without the flag (the grid was read again) or leaving the place hides it.
 - **States.** The page is a `GtkStack` of the grid and its state pages
   ([gnome-screens.md](gnome-screens.md#states)); `view::page_for` maps the core's
-  `GridStatus` to one. While the status is `Loading` a one-second timer runs, and the
+  `GridStatus` and the kind of place (`PageKind`, from the state's place, name and
+  collection kind) to one, including the pages of an empty collection, a smart one, a
+  tag and no tags. While the status is `Loading` a one-second timer runs, and the
   spinner shows once it fires. The empty library's page depends on whether the role can
   add, which is unknown until the shell has read the user: until then the empty grid
   stays. The library's banner (restarting, stopped) is an `AdwBanner` under the content
@@ -380,11 +421,11 @@ are `gnome-places`'s.
 - **Last shown.** When the window closes or the app quits, where the window's size is
   written, the app has the shell keep the place and the first tile shown
   (`keep_last_shown`, called on the main thread: a small write, as the settings file
-  is). When the core is made, `last_shown` chooses the sidebar's place (a collection by
-  its id once the collections are read, Tags for the tags' top level, All for anything
-  else), unless the person has chosen one while the library started, and an All or
-  Inbox grid scrolls to the position once its count is known and the view's height is
-  that of its columns (`view::restore`). A grid that fits in the view drops the
+  is), in the core's positions, not the list's with fillers. When the core is made,
+  `last_shown` chooses the place to show (see Navigation), unless the person has chosen
+  one while the library started, and the grid scrolls to the position once its count
+  is known and the view's height is that of its columns (`view::restore`, the
+  position mapped through `Spaced::to_list`). A grid that fits in the view drops the
   position; an empty one too; one loading or failed keeps it, so that Try Again still
   restores, and until it is scrolled to it is the position kept again. The scroll is
   set in an idle: set from the adjustment's `changed`, which comes during the view's
@@ -478,20 +519,44 @@ remote library over a real network (issue #204).
 ## Navigation
 
 The app owns where the content is (interaction.md, What each screen needs from the
-core); `gnome-places` builds it.
+core). `navigation.rs` is the pure part, with no GTK: `Location` (the place, its name and
+path, provisional until the grid's state gives them, and its `Top`), `top_of`, `parent`,
+`path_parts`, `fold`, `fits`, `count_text`, `History` and `follows_unprompted`;
+`window.rs` (`Content`) does the rest.
 
-- **History.** Back and forward walk the places visited, up to 20 behind the place
-  shown, the oldest dropped past that. Each keeps its live `GridModel`, with its loaded
-  pages and its share of the event stream, so that a return is immediate, at its
-  scroll position and with focus on the tile it was on (owner, 2026-12-11). Going
-  somewhere new clears forward. A folder tile, a part of the path bar, Up and the
-  sidebar are each a visit.
+- **History.** Back (Alt+Left, the mouse's back button) and forward (Alt+Right, the
+  forward button) walk the places visited, up to 20 behind the place shown
+  (`History::LIMIT`), the oldest dropped past that. A visit keeps the `Location` as read,
+  its live `GridModel`, with its loaded pages and its share of the event stream, so
+  that a return is immediate, and `Kept`: the first tile shown and the tile the focus
+  was on, in the core's positions. A return builds a new `GridPage` over the model,
+  scrolls to that and, when the keyboard was in the grid, puts the focus back on the
+  tile (owner, 2026-12-11). Going somewhere new clears forward. A folder tile, a part
+  of the path bar, Up and the sidebar are each a visit (`Content::go_to`); a place
+  replaced without one is the kept place that is gone, and a top-level collection that
+  is gone. `win.go-back`, `win.go-forward` and `win.go-up` are enabled only when they
+  can act. The mouse's buttons 8 and 9 are a capture-phase `GtkGestureClick` on the
+  library page's split view.
 - **Up** goes to a nested collection's or tag's parent, and from a top-level tag to
   Tags. A top-level collection, All, the Inbox and Tags have none, and the action is
   unavailable there (owner, 2026-12-11).
+- **The path bar's parts** go through `win.go-to-path` with the part's index (a `u32`),
+  for the buttons and the "…" menu alike; each part carries its ancestors, so that the
+  visit has its path before the grid reads it.
+- **The sidebar's row** is the top of the place shown: All, the Inbox, Tags for any tag,
+  or the top-level collection (`path[0]`, or the collection itself with an empty path).
+  `Sidebar::follow` selects it without telling the content, and a collection waits as
+  pending until the collections are read. The grid's state gives the name and path of
+  the place, which resolves the top of a collection restored at start. Choosing the
+  row already selected goes to its place's top level as a visit when the content is
+  deeper, and does nothing at it. A collection renamed by the shell's update changes
+  nothing in the content; a top-level collection that is gone moves it to All, with no
+  visit (`follows_unprompted`).
 - **Last shown.** The place kept from the last run opens at its position whatever its
-  depth, the sidebar's row following once its path is read. A kept place that answers
-  gone or not allowed at start opens All instead (owner, 2026-12-11).
+  depth, a tag with the Tags row selected and a collection's row following once its path
+  is read. The Trash and the collections' top level, which the app never shows, open
+  All. A kept place that answers gone or not allowed before the person has gone
+  anywhere is replaced by All, with no visit (owner, 2026-12-11).
 
 ## Adding media
 

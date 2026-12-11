@@ -186,6 +186,26 @@ impl Spaced {
         }
     }
 
+    /// Where the keyboard goes from the list's `from` one step `forward` or back, when
+    /// that step lands on a filler: past them, to the first item or the last folder.
+    /// GTK leaves the focus where it is instead, there being no tile to go to.
+    pub fn across_filler(self, from: u32, forward: bool) -> Option<u32> {
+        let next = if forward {
+            from.checked_add(1)?
+        } else {
+            from.checked_sub(1)?
+        };
+        if next >= self.n_items() || self.slot(next) != Slot::Filler {
+            return None;
+        }
+        if forward {
+            let first_item = self.children + self.pad;
+            (first_item < self.n_items()).then_some(first_item)
+        } else {
+            self.children.checked_sub(1)
+        }
+    }
+
     /// The core's positions `(first, count)` the list's `count` positions from `first`
     /// hold, fillers left out; none when they hold no tile.
     pub fn core_range(&self, first: u32, count: u32) -> Option<(u64, u64)> {
@@ -669,6 +689,22 @@ mod tests {
         // A pad of none.
         let full = Spaced::new(5, 3, 5);
         assert_eq!(full.core_range(4, 3), Some((4, 3)));
+    }
+
+    #[test]
+    fn the_keyboard_steps_over_the_fillers() {
+        let spaced = Spaced::new(3, 4, 5);
+        // Right from the last folder goes to the first item; Left from it, back.
+        assert_eq!(spaced.across_filler(2, true), Some(5));
+        assert_eq!(spaced.across_filler(5, false), Some(2));
+        // Steps that land on a tile are GTK's.
+        assert_eq!(spaced.across_filler(0, true), None);
+        assert_eq!(spaced.across_filler(5, true), None);
+        assert_eq!(spaced.across_filler(2, false), None);
+        assert_eq!(spaced.across_filler(0, false), None);
+        // No fillers, or no items to go to.
+        assert_eq!(Spaced::new(5, 4, 5).across_filler(4, true), None);
+        assert_eq!(Spaced::new(3, 0, 5).across_filler(2, true), None);
     }
 
     #[test]

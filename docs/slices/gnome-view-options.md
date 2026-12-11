@@ -385,6 +385,11 @@ when a page is replaced. Each observation marked "screenshot" is kept as one.
    and keeps keys it does not know (the bounds are the orchestrator's, 2026-12-11).
    gnome.md, Settings.
 
+9. For text, the direction items list "A to Z" (ascending) first, as Android's
+   `ViewOptions.kt` does; for the other kinds the descending item comes first
+   (orchestrator, 2026-12-11, settling the plan's contradiction). gnome-screens.md, View
+   options.
+
 ## State
 
 Approved by the owner, 2026-12-11. Implemented: order.rs, TileSize helpers, settings.rs
@@ -392,6 +397,33 @@ Approved by the owner, 2026-12-11. Implemented: order.rs, TileSize helpers, sett
 Observed under Weston (scratch in `~/.cache/hoard-gnome-view-options/`). Ready for the
 orchestrator's check.
 
+- Review (Opus, 2026-12-11) run once on `b5b721e^..2660be7`; its findings are below.
+  Their fixes will not be reviewed again ("Not verified"). The toggle group calling
+  `Content::set_tile_size` directly, not through `win.tile-size`, is accepted.
+
 ## Next step
 
-The orchestrator checks and reviews the diff, then closes the slice.
+Fix the review's findings, test-first where pure, in this slice's files:
+
+1. **Choosing an order with the pill shown reloads twice** (`grid/view.rs` ~754-755):
+   in `GridPage::set_order` call `changes.clicked()` before setting the scroll to 0, as
+   the pill's own handler does. A unit test of `Changes` for the sequence if it can be
+   made pure.
+2. **`Content::set_order` works from a stale state** (`window.rs` ~428-431): read the
+   order in force from `GridModel::state()` (through the page), not the last delivered
+   state, so a sort then a direction at once, or two Shuffle Agains, act on what was just
+   set.
+3. **The settings file must be a regular file, read bounded** (`settings.rs` ~154):
+   require `metadata().is_file()`, read at most `MAX_FILE + 1` bytes (`File::take`) and
+   load with `load_from_data`; anything else gives the defaults. Unit tests: a FIFO or a
+   symlink to `/dev/zero` gives the defaults without hanging (a test that a directory or
+   a FIFO is refused is enough if `/dev/zero` is awkward in tests).
+4. **The first write is not synced** (`g_file_set_contents` syncs only an existing file):
+   say so in gnome.md's Settings ("its data synced, except the very first write, when no
+   file existed").
+5. **Tests**: a hand-written `# comment` survives `set_tile_size`; a failed write
+   (an unwritable directory) keeps the value in memory and the next successful write
+   carries it to disk.
+
+Run `cargo test -p hoard-gnome`, `cargo clippy -p hoard-gnome --all-targets`, `cargo fmt
+--check -p hoard-gnome`.

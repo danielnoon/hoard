@@ -111,6 +111,10 @@ Moving between pages is Android's own transition between activities, as AOSP dra
   Cancelled, both go back. Not drawn: the bounce after a fast fling, and the status bar's
   colour following the page.
 
+Going into a collection or tag and back out is the same move and the same gesture,
+drawn in the place's area only: the navigation bar or rail stays still (owner,
+2026-12-11).
+
 Opened and back mirror in right-to-left languages; the gesture, like Android's, does not.
 
 | From | Back goes to |
@@ -880,7 +884,10 @@ A screen with a top bar (back, "About Hoard"):
 - With no library paired: [the first pairing screen](#the-first-screen).
 - Otherwise the library last shown, at the place and scroll position it was left at
   ([interaction.md](interaction.md#viewer-and-details)). The viewer is not reopened:
-  an app closed from the viewer opens at the grid, at that item.
+  an app closed from the viewer opens at the grid, at that item. A place inside
+  Collections or Tags opens with its ancestors beneath it, so back goes up through
+  them; one that is gone, or that the user may no longer see, opens All (owner,
+  2026-12-11, as on the desktop).
 - While the library has not answered yet, the place is shown as it loads
   ([A grid's states](#a-grids-states)). A library that does not answer, or no longer accepts the phone,
   shows its page there.

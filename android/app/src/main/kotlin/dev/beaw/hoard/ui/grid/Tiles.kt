@@ -124,14 +124,18 @@ class ThumbnailFailures {
     fun failed(url: String, reloads: Int): Boolean = failedAt[url] == reloads
 }
 
-/** A folder tile is 160 dp at most, with 8 dp between and 16 dp margins, whatever the tile size. */
-const val FOLDER_MAX_DP = 160
-const val FOLDER_GAP_DP = 8
-const val FOLDER_MARGIN_DP = 16
+/** A folder tile's text: the grid's body or label styles. */
+enum class FolderText { Body, Label }
 
-/** How many folder tiles a grid [widthDp] wide has across: as few as keep a tile at or under 160 dp. */
-fun folderColumns(widthDp: Float): Int =
-    ceil((widthDp - 2 * FOLDER_MARGIN_DP + FOLDER_GAP_DP) / (FOLDER_MAX_DP + FOLDER_GAP_DP)).toInt().coerceAtLeast(1)
+/** What a folder tile is drawn with: its icon's side in dp, its text, and its padding in dp. */
+data class FolderStyle(val iconDp: Int, val text: FolderText, val paddingDp: Int)
+
+/** The widest a folder tile may be and still get the small style: under 100 dp. */
+const val FOLDER_LARGE_DP = 100
+
+/** A tile 100 dp or wider has the large style; a narrower one the small, so nothing is clipped. */
+fun folderStyle(tileDp: Int): FolderStyle =
+    if (tileDp >= FOLDER_LARGE_DP) FolderStyle(32, FolderText.Body, 8) else FolderStyle(24, FolderText.Label, 4)
 
 /** The icon of a folder tile. */
 enum class FolderIcon { Folder, SmartFolder, Tag }
@@ -147,31 +151,33 @@ fun folderIcon(kind: ChildKind): FolderIcon = when (kind) {
 fun placeOfChild(child: GridChild): Place =
     if (child.kind == ChildKind.TAG) Place.Tag(child.id) else Place.Collection(child.id)
 
-// Folder tiles and items share one lazy grid: the folder tiles are [columns] to a row, each
-// row one item across the grid's whole width, and the items follow, one lazy item each.
-// The core counts positions of tiles, children first (`GridModel.tiles`); these map between
-// them and the lazy grid's indices. [children] is the core's children count.
+// Folder tiles and items share one lazy grid in the item tiles' columns: one lazy item for
+// each folder tile, then a filler spanning the rest of their last row when it is short, so
+// the items begin on a new row, then the items. The core counts positions of tiles, children
+// first (`GridModel.tiles`); these map between them and the lazy grid's indices. [children]
+// is the core's children count.
 
-/** The lazy items the [children] folder tiles take: rows of [columns]. */
-fun folderRows(children: Int, columns: Int): Int = (children + columns - 1) / columns
+/** The lazy items after the [children] folder tiles that fill the rest of their last row: 0 or 1. */
+fun fillerAfter(children: Int, columns: Int): Int = if (children % columns == 0) 0 else 1
 
-/** The core's position of the first tile in the lazy item [index]. */
-fun lazyToPosition(index: Int, children: Int, columns: Int): Int {
-    val rows = folderRows(children, columns)
-    return if (index < rows) index * columns else children + (index - rows)
-}
+/** The core's position of the tile in the lazy item [index]; the filler's is the first item's. */
+fun lazyToPosition(index: Int, children: Int, columns: Int): Int =
+    if (index < children) index else maxOf(children, index - fillerAfter(children, columns))
 
 /** The lazy item that holds the tile at core position [position]. */
 fun positionToLazy(position: Int, children: Int, columns: Int): Int =
-    if (position < children) position / columns else folderRows(children, columns) + (position - children)
+    if (position < children) position else position + fillerAfter(children, columns)
 
 /**
  * The core positions in view when the lazy items [firstIndex] to [lastIndex] are: where they
- * start and how many.
+ * start and how many. The filler counts as the first item's position.
  */
 fun positionsShown(firstIndex: Int, lastIndex: Int, children: Int, columns: Int): Pair<Int, Int> {
-    val rows = folderRows(children, columns)
     val first = lazyToPosition(firstIndex, children, columns)
-    val last = if (lastIndex < rows) minOf((lastIndex + 1) * columns, children) - 1 else children + (lastIndex - rows)
+    val last = lazyToPosition(lastIndex, children, columns)
     return first to (last - first + 1).coerceAtLeast(0)
 }
+
+/** The lazy item to scroll to so the tile at [firstIndex] with [previous] columns stays in view at [columns]. */
+fun columnChangeTarget(firstIndex: Int, children: Int, previous: Int, columns: Int): Int =
+    positionToLazy(lazyToPosition(firstIndex, children, previous), children, columns)

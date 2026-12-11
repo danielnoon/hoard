@@ -30,32 +30,31 @@ class GridHolder(val logic: GridLogic, startPosition: Int, scope: kotlinx.corout
     /** The core position to scroll to once the grid is drawn, for a place opened at one. */
     private var pendingPosition: Int? = startPosition.takeIf { it > 0 }
 
-    /** How many folder tiles across the grid was last drawn with; 0 before it was. */
-    private var folderColumns = 0
+    /** How many columns the grid was last drawn with; 0 before it was. */
+    private var columns = 0
 
     /** The core's position of the first tile in view: what the frame keeps. */
     fun firstPosition(): Int {
         pendingPosition?.let { return it }
         val children = (view?.state?.childrenCount ?: 0uL).coerceAtMost(Int.MAX_VALUE.toULong()).toInt()
-        return lazyToPosition(listState.firstVisibleItemIndex, children, folderColumns.coerceAtLeast(1))
+        return lazyToPosition(listState.firstVisibleItemIndex, children, columns.coerceAtLeast(1))
     }
 
     /**
-     * Called as the grid is drawn with [columns] folder tiles across over [children] of
-     * them: the lazy item to scroll to, when the position the place opened at is to be
+     * Called as the grid is drawn with [columns] across and [children] folder tiles: the lazy item to scroll to, when the position the place opened at is to be
      * reached, or the columns changed and the tile in view keeps its place.
      */
     fun settle(children: Int, columns: Int): Int? {
         val pending = pendingPosition
-        val previous = folderColumns
-        folderColumns = columns
+        val previous = this.columns
+        this.columns = columns
         return when {
             pending != null -> {
                 pendingPosition = null
                 positionToLazy(pending, children, columns)
             }
             previous != 0 && previous != columns ->
-                positionToLazy(lazyToPosition(listState.firstVisibleItemIndex, children, previous), children, columns)
+                columnChangeTarget(listState.firstVisibleItemIndex, children, previous, columns)
             else -> null
         }
     }
@@ -168,6 +167,9 @@ class GridsViewModel(private val core: HoardCore) : ViewModel() {
             holder.close()
         }
     }
+
+    /** Closes every grid but keeps the library: the pages make new ones. */
+    fun startOver() = closeAll()
 
     private fun closeAll() {
         holders.values.forEach { it.close() }

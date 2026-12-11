@@ -139,16 +139,28 @@ fun LibraryFrame(
         libraryId,
         stateSaver = listSaver(save = { it.encode() }, restore = { TabStacks.decode(it) ?: TabStacks.fresh() }),
     ) { mutableStateOf(TabStacks.restore(start.place)) }
+    // The library paired again after it ended: the grids that failed are closed and the pages
+    // make new ones, which [generation] tells them to.
+    var generation by remember { mutableIntStateOf(0) }
+    val connection = state.shell.connection
+    var previousConnection by remember(libraryId) { mutableStateOf(connection) }
+    LaunchedEffect(libraryId, connection) {
+        if (connectionStartsOver(previousConnection, connection)) {
+            grids.startOver()
+            generation++
+        }
+        previousConnection = connection
+    }
     fun holderOf(place: Place): GridHolder? =
         libraryId?.let { grids.holder(it, place, if (place == start.place) start.position else 0) }
     // The grids of places on no tab's stack are closed.
     LaunchedEffect(libraryId, stacks.places) { if (libraryId != null) grids.retain(stacks.places) }
-    val shownHolder = if (libraryId != null) remember(libraryId, stacks.shown) { holderOf(stacks.shown) } else null
+    val shownHolder = if (libraryId != null) remember(libraryId, stacks.shown, generation) { holderOf(stacks.shown) } else null
 
     // The place the app opened at has its ancestors read from its first state, or is lost.
     val nestedStart = start.place is Place.Collection || start.place is Place.Tag
     val startHolder = if (libraryId != null && nestedStart && start.place in stacks.places) {
-        remember(libraryId, start.place) { holderOf(start.place) }
+        remember(libraryId, start.place, generation) { holderOf(start.place) }
     } else {
         null
     }
@@ -239,7 +251,7 @@ fun LibraryFrame(
                     stacks = stacks,
                     onBack = { stacks.back()?.let { stacks = it } },
                 ) { place ->
-                    val holder = remember(libraryId, place) { holderOf(place) }
+                    val holder = remember(libraryId, place, generation) { holderOf(place) }
                     // Its grid stays open while this page draws it, however it left the stacks.
                     DisposableEffect(holder) {
                         holder?.let(grids::attach)

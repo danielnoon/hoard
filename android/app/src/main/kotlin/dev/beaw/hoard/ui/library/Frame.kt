@@ -91,6 +91,13 @@ fun framePage(
 fun pageForGrid(connection: ShellConnection, grid: GridView?, local: Boolean, address: String): FramePage =
     framePage(connection, grid?.shownSomething == true, local, address)
 
+/**
+ * Whether the shown library's grids are made anew: its connection left `Ended` (a refused
+ * or revoked device) for `Connecting` or `Connected`, as when the library is paired again.
+ */
+fun connectionStartsOver(previous: ShellConnection, now: ShellConnection): Boolean =
+    previous is ShellConnection.Ended && (now == ShellConnection.Connecting || now == ShellConnection.Connected)
+
 /** The Inbox's badge: nothing for none, the count to 999, else [many]. */
 fun inboxBadge(count: ULong?, many: String): String? = when {
     count == null || count == 0uL -> null

@@ -237,23 +237,21 @@ private fun TileGrid(
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val density = LocalDensity.current
             val columns = gridColumns(maxWidth.value, TILE_SIZE)
-            val folderColumns = folderColumns(maxWidth.value)
-            val rows = folderRows(children, folderColumns)
             val gapPx = with(density) { TILE_GAP_DP.dp.toPx() }
             val tilePx = ((constraints.maxWidth - gapPx * (columns - 1)) / columns).toInt()
             var window by remember { mutableStateOf(TileWindow(0, emptyList())) }
             // A place opened at a position is scrolled to it before the first frame, and a
             // turn that changes the folder tiles across keeps the tile in view.
-            SideEffect { holder.settle(children, folderColumns)?.let { listState.requestScrollToItem(it) } }
+            SideEffect { holder.settle(children, columns)?.let { listState.requestScrollToItem(it) } }
             // The tiles in view are what the core reads, and what it has read of them is
             // asked for again when it says a loaded tile changed.
-            LaunchedEffect(holder, children, folderColumns) {
+            LaunchedEffect(holder, children, columns) {
                 snapshotFlow {
                     val shown = listState.layoutInfo.visibleItemsInfo
                     Triple(shown.firstOrNull()?.index ?: -1, shown.lastOrNull()?.index ?: -1, holder.view?.state?.tilesVersion)
                 }.collect { (first, last, _) ->
                     if (first >= 0) {
-                        val (position, count) = positionsShown(first, last, children, folderColumns)
+                        val (position, count) = positionsShown(first, last, children, columns)
                         holder.logic.show(position, count)
                         window = TileWindow(position, holder.logic.tiles(position, count))
                     }
@@ -267,9 +265,13 @@ private fun TileGrid(
                 verticalArrangement = Arrangement.spacedBy(TILE_GAP_DP.dp),
                 horizontalArrangement = Arrangement.spacedBy(TILE_GAP_DP.dp),
             ) {
-                // The folder tiles, a row of them to one lazy item across the grid, come first.
-                items(rows, span = { GridItemSpan(maxLineSpan) }) { row ->
-                    FolderRow(row * folderColumns, folderColumns, children, window, onOpen)
+                // The folder tiles come first, in the item tiles' columns, then a filler that
+                // spans the rest of their last row so the items begin on a new row.
+                items(children) { position ->
+                    FolderTile((window.at(position) as? Tile.Child)?.child, tilePx, onOpen)
+                }
+                if (fillerAfter(children, columns) == 1) {
+                    item(span = { GridItemSpan(maxLineSpan - children % maxLineSpan) }) { Spacer(Modifier.height(0.dp)) }
                 }
                 items(itemCount) { index ->
                     TileView(window.at(children + index), tilePx, missing, holder.thumbnailFailures, holder.reloads)
@@ -279,38 +281,23 @@ private fun TileGrid(
     }
 }
 
-/** One row of folder tiles, [columns] across in 16 dp margins with 8 dp between, from position [first]. */
-@Composable
-private fun FolderRow(first: Int, columns: Int, children: Int, window: TileWindow, onOpen: (Place) -> Unit) {
-    // The grid's own 3 dp between rows, and 5 dp more: 8 dp between rows of folder tiles.
-    Row(
-        Modifier.fillMaxWidth().padding(start = FOLDER_MARGIN_DP.dp, end = FOLDER_MARGIN_DP.dp, bottom = (FOLDER_GAP_DP - TILE_GAP_DP).dp),
-        horizontalArrangement = Arrangement.spacedBy(FOLDER_GAP_DP.dp),
-    ) {
-        for (column in 0 until columns) {
-            val position = first + column
-            if (position < children) {
-                FolderTile((window.at(position) as? Tile.Child)?.child, Modifier.weight(1f), onOpen)
-            } else {
-                Spacer(Modifier.weight(1f))
-            }
-        }
-    }
-}
-
 /**
- * A folder tile: a square on the tinted well with 12 dp corners, the icon, the name on one
- * line and "86 items" beneath. An empty well until its child is read.
+ * A folder tile: the item tiles' square on the tinted well with 4 dp corners, the icon, the
+ * name on one line and "86 items" beneath, in the style of [folderStyle] for its width. An
+ * empty well until its child is read.
  */
 @Composable
-private fun FolderTile(child: GridChild?, modifier: Modifier, onOpen: (Place) -> Unit) {
+private fun FolderTile(child: GridChild?, tilePx: Int, onOpen: (Place) -> Unit) {
+    val tileDp = with(LocalDensity.current) { tilePx.toDp().value.toInt() }
+    val style = folderStyle(tileDp)
     Column(
-        modifier
+        Modifier
+            .fillMaxWidth()
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(4.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .then(if (child != null) Modifier.clickable { onOpen(placeOfChild(child)) } else Modifier)
-            .padding(8.dp),
+            .padding(style.paddingDp.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -320,11 +307,12 @@ private fun FolderTile(child: GridChild?, modifier: Modifier, onOpen: (Place) ->
             FolderIcon.SmartFolder -> R.drawable.filter_alt
             FolderIcon.Tag -> R.drawable.sell
         }
-        Icon(painterResource(icon), null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        val body = style.text == FolderText.Body
+        Icon(painterResource(icon), null, Modifier.size(style.iconDp.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(4.dp))
         Text(
             child.name,
-            style = MaterialTheme.typography.bodyLarge,
+            style = if (body) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.labelLarge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
@@ -333,7 +321,7 @@ private fun FolderTile(child: GridChild?, modifier: Modifier, onOpen: (Place) ->
             val n = count.coerceAtMost(Int.MAX_VALUE.toULong()).toInt()
             Text(
                 pluralStringResource(R.plurals.folder_items, n, n),
-                style = MaterialTheme.typography.bodySmall,
+                style = if (body) MaterialTheme.typography.bodySmall else MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

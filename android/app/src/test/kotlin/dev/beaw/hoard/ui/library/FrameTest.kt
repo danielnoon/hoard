@@ -27,6 +27,19 @@ class FrameTest {
         framePage(connection, since, local, address)
 
     @Test
+    fun grids_start_over_only_when_the_connection_leaves_ended_for_a_working_one() {
+        val all = listOf(
+            ShellConnection.NoLibrary, ShellConnection.Connecting, ShellConnection.Connected,
+            retrying, revoked, refused,
+        )
+        for (previous in all) for (now in all) {
+            val expected = previous is ShellConnection.Ended &&
+                (now == ShellConnection.Connecting || now == ShellConnection.Connected)
+            assertEquals("$previous to $now", expected, connectionStartsOver(previous, now))
+        }
+    }
+
+    @Test
     fun a_connection_that_is_not_failing_leaves_the_place_alone() {
         for (connection in listOf(ShellConnection.NoLibrary, ShellConnection.Connecting, ShellConnection.Connected)) {
             for (since in listOf(false, true)) {

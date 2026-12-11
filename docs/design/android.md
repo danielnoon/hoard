@@ -27,6 +27,13 @@ file is the platform under them.
 
 ## Building the core in
 
+A third build type next to `debug` and `release`, `profile`, is `release` that is not
+debuggable and not minified, signed with the debug key, with the same application id, so it
+installs over a debug build and keeps its data. It is the build to run on a phone and judge
+speed by: a debug build is never used for judging speed (it ran All at 7.9% janky frames
+where `profile` ran it at 0.49%, 2026-12-11). `./gradlew assembleProfile` builds it. A
+minified release build and its keep rules are `android-release-build`.
+
 `cd android && ./gradlew assembleDebug` builds the APK, with the toolchain in
 [tooling.md](tooling.md#android-toolchain). Two Gradle tasks, written in
 `android/app/build.gradle.kts`, build the core into the app. No third-party Gradle plugin
@@ -280,15 +287,22 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   entry, holds a `GridHolder` for each place once shown (the logic, what it
   draws, and the grid's `LazyGridState`, so a place left and returned to is where it was and
   the frame can read where the shown one is); a library switched to closes them all.
-  Folder tiles and items are one `LazyVerticalGrid`: the folder tiles, `folderColumns(W)`
-  across (16 dp margins, 8 dp between, 160 dp at most), are one full-width lazy item for each
-  row, and the items follow, one lazy item each at the tile size's columns, so a row of
-  items starts on a new row. The core counts the tiles in one space, children first;
+  Folder tiles and items are one `LazyVerticalGrid` in the item tiles' columns
+  (`MostSizeCells`, 3 dp gaps): one lazy item for each folder tile, then, when the folder
+  tiles do not fill their last row (`fillerAfter`), one filler item spanning the rest of
+  that row, which draws nothing, so the items begin on a new row, then the items. The core
+  counts the tiles in one space, children first;
   `lazyToPosition`, `positionToLazy` and `positionsShown` (`Tiles.kt`, `FolderTilesTest`)
-  map between it and the lazy items, for the tiles asked of the core, the position kept
+  map between it and the lazy items (the filler maps to the first item's position), for
+  the tiles asked of the core, the position kept
   (`GridHolder.firstPosition`) and the scroll to a position opened at (`settle`, applied
-  before the first frame; it also keeps the tile in view when a turn changes the folder
-  columns). `gridPage` also takes the place and gives `EmptyCollection`,
+  before the first frame; it also keeps the tile in view when a turn or the tile size
+  changes the columns, `columnChangeTarget`). A folder tile's icon, text and padding follow
+  its width (`folderStyle`: 100 dp or wider, or narrower). When the shown library's
+  connection leaves `Ended` for `Connecting` or `Connected` (`connectionStartsOver`, as when
+  it is paired again), `LibraryFrame` calls `GridsViewModel.startOver()`, which closes every
+  grid and keeps the library, and the pages make new ones, so a place that failed because
+  the device was refused loads again without restarting the app. `gridPage` also takes the place and gives `EmptyCollection`,
   `EmptySmartCollection`, `EmptyTag`, `NoCollections` and `NoTags`, waiting (Blank) for the
   name of a collection or tag not yet read; a place is a grid once both counts are known (`countKnown`), else blank, then the ring.
   `GridArea` (`Grid.kt`) is the grid, `PullToRefreshBox` over a `LazyVerticalGrid` of

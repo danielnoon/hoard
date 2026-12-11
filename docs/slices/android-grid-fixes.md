@@ -114,8 +114,11 @@ one `./gradlew :app:assembleProfile`. No emulator, no device.
 
 ## State
 
-Approved by the owner, 2026-12-11. #217 merged; `main` merged into the track (cda981e).
+Steps 1 to 7 built: mapping, grid, folder tile style, holder, starting over, `profile`
+build type, docs. Tests of `FolderTilesTest`, `FrameTest`, `LibraryFrameLogicTest`,
+`GridLogicTest` and `TilesTest` pass; `assembleDebug` and `assembleProfile` build. The
+screenshots and the device and measurement checks are the orchestrator's.
 
 ## Next step
 
-The implementer builds steps 1 to 7.
+The orchestrator checks the device and the measurement and reviews.

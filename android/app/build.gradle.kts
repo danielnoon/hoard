@@ -41,6 +41,15 @@ android {
             // Installs beside the debug app rather than over it.
             applicationIdSuffix = ".httptesting"
         }
+        // The build to run on a phone and judge speed by: the release build, not
+        // debuggable and not minified, signed with the debug key so it installs over a
+        // debug build and keeps its data (docs/design/android.md, "The build").
+        create("profile") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            isDebuggable = false
+            isMinifyEnabled = false
+        }
     }
     testBuildType = "httpTesting"
 

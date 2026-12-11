@@ -355,7 +355,11 @@ Pictures: [library](mockups/android/library.png),
   as on GNOME). It holds, on the tinted well, the icon (`folder`, `filter_alt` for a
   smart collection, `sell` for a tag), the name on one line, ending in an ellipsis when
   it does not fit, and "86 items" beneath, counting what is in it and beneath it. The
-  mockup draws folder tiles at an older, larger size.
+  tile has the item tiles' 4 dp corners. On a tile 100 dp or wider the icon is 32 dp, the
+  name `bodyLarge`, the count `bodySmall` and the padding 8 dp; on a narrower one (Small
+  at five columns) the icon is 24 dp, the name `labelLarge`, the count `labelSmall` and the
+  padding 4 dp, so nothing is clipped. The mockup draws folder tiles at an older, larger
+  size.
 - **Inside a place** (4 to 6) a `TopAppBar` replaces the search bar: back (says
   "Back"), the place's name with its parent's name beneath (nothing beneath at the
   first level), then `search` (says "Search in Anatomy") and `sort` (says "View
@@ -996,14 +1000,12 @@ sees. A slice that finds the design cannot be built as written stops and says so
   `SearchBarDefaults.InputField` was not run.
 - **Open in another app** needs a `FileProvider` for the cached file and a view intent
   that grants reading it; no app answering shows as `ActivityNotFoundException`.
-- **Folder tiles and items in one scroll** is settled for Android (`android-places`):
-  one `LazyVerticalGrid` whose folder tiles come as full-width rows, a `Row` of
-  `folderColumns` tiles in 16 dp margins with 8 dp between, one lazy item each, followed by
-  the items as single items at the tile size's columns. No common multiple of the two column
-  counts is needed, and no tile is placed outside its cell (the folder margins and gaps
-  cannot be made from per-cell padding without negative padding). The core's positions and
-  the lazy indices are mapped by pure functions (`lazyToPosition`, `positionToLazy`,
-  `positionsShown`). `gnome-places` finds its own.
+- **Folder tiles and items in one scroll** is settled for Android (`android-grid-fixes`,
+  after `android-places`): one `LazyVerticalGrid` in the item tiles' columns, one lazy item
+  for each folder tile, then a filler item spanning the rest of the last row of folder
+  tiles when it is short, so the items begin on a new row, then the items. The core's
+  positions and the lazy indices are mapped by pure functions (`lazyToPosition`,
+  `positionToLazy`, `positionsShown`). `gnome-places` finds its own.
 - **The scroll handle** follows the sample in Now in Android. Its feel on a grid of
   100,000 items, and how far its label lags behind a fast drag, are to be measured on
   the owner's phone.

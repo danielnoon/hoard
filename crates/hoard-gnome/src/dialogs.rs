@@ -19,7 +19,13 @@ pub fn shortcuts() -> adw::ShortcutsDialog {
     ] {
         general.add(adw::ShortcutsItem::new(title, accelerator));
     }
+    let library = adw::ShortcutsSection::new(Some(strings::shortcuts_library()));
+    library.add(adw::ShortcutsItem::new(
+        strings::shortcut_reload(),
+        "F5 <Control>r",
+    ));
     let dialog = adw::ShortcutsDialog::new();
+    dialog.add(library);
     dialog.add(general);
     dialog
 }

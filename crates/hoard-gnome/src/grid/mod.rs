@@ -15,3 +15,6 @@ pub mod tile;
 
 /// The page of one grid.
 pub mod view;
+
+/// The frame meter of `HOARD_FRAME_STATS`.
+pub mod frames;

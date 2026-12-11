@@ -166,9 +166,7 @@ mod imp {
             let grid = self.grid.get()?;
             let tile = grid.tiles(u64::from(position), 1).pop();
             let object = super::TileObject::new(position, tile);
-            self.table
-                .borrow_mut()
-                .insert(position, object.downgrade());
+            self.table.borrow_mut().insert(position, object.downgrade());
             Some(object.upcast())
         }
     }

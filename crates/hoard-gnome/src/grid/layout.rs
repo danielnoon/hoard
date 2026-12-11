@@ -7,7 +7,15 @@ use hoard_core::grid::{GridItem, ItemKind};
 /// The space between two tiles, and twice the space around one.
 pub const GAP: i32 = 12;
 
-/// The four tile sizes, each the most a tile's side may measure.
+/// The four tile sizes, each the most a tile's side may measure. The grid is medium
+/// until choosing a size is built (`gnome-view-options`).
+#[cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "the other sizes are chosen from gnome-view-options"
+    )
+)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TileSize {
     Small,

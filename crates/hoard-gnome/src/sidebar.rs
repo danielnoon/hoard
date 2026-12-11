@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::gio;
-use hoard_core::shell::{ShellCollectionKind, ShellState};
+use hoard_core::shell::{self, ShellCollectionKind, ShellState};
 
 use crate::strings;
 
@@ -28,6 +28,38 @@ impl Place {
             Place::Tags => strings::place_tags().to_owned(),
             Place::Collection { name, .. } => name.clone(),
         }
+    }
+}
+
+/// The core's place for the sidebar's, as the shell keeps it.
+pub fn core_place(place: &Place) -> shell::Place {
+    match place {
+        Place::All => shell::Place::All,
+        Place::Inbox => shell::Place::Inbox,
+        Place::Tags => shell::Place::Tags,
+        Place::Collection { id, .. } => shell::Place::Collection { id: *id },
+    }
+}
+
+/// What the sidebar chooses for a place the shell kept.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Restore {
+    Place(Place),
+    /// A collection, by its id once the collections are read.
+    Collection(i64),
+}
+
+/// The sidebar's place for one the shell kept: a collection by its id, Tags for the
+/// tags' top level, All for anything else.
+pub fn restore(place: shell::Place) -> Restore {
+    match place {
+        shell::Place::Inbox => Restore::Place(Place::Inbox),
+        shell::Place::Tags => Restore::Place(Place::Tags),
+        shell::Place::Collection { id } => Restore::Collection(id),
+        shell::Place::All
+        | shell::Place::Trash
+        | shell::Place::Collections
+        | shell::Place::Tag { .. } => Restore::Place(Place::All),
     }
 }
 
@@ -99,6 +131,8 @@ pub struct Sidebar {
     /// The place of each item, by its index in the sidebar.
     places: RefCell<Vec<Place>>,
     chosen: RefCell<Place>,
+    /// A collection to choose once the collections are read.
+    pending: RefCell<Option<i64>>,
     /// The collections' rows as shown.
     shown: RefCell<Vec<CollectionRow>>,
     menu_button: gtk::MenuButton,
@@ -159,6 +193,7 @@ impl Sidebar {
             inbox_count,
             places: RefCell::new(FIXED.to_vec()),
             chosen: RefCell::new(Place::All),
+            pending: RefCell::new(None),
             shown: RefCell::new(Vec::new()),
             menu_button,
             chosen_changed: Box::new(chosen_changed),
@@ -184,7 +219,30 @@ impl Sidebar {
         &self.view
     }
 
-    /// Shows what `state` gives, keeping the chosen place.
+    /// The place chosen.
+    pub fn chosen(&self) -> Place {
+        self.chosen.borrow().clone()
+    }
+
+    /// Chooses the place kept from the last run, without telling: a collection waits
+    /// for the collections to be read.
+    pub fn restore(&self, restore: Restore) {
+        let place = match restore {
+            Restore::Place(place) => place,
+            Restore::Collection(id) => {
+                *self.pending.borrow_mut() = Some(id);
+                return;
+            }
+        };
+        self.pending.borrow_mut().take();
+        if let Some(index) = self.places.borrow().iter().position(|p| *p == place) {
+            self.sidebar.set_selected(index as u32);
+        }
+        *self.chosen.borrow_mut() = place;
+    }
+
+    /// Shows what `state` gives, keeping the chosen place, or choosing the collection
+    /// kept from the last run once the collections are read.
     pub fn update(&self, state: &ShellState) {
         let rows = rows(state);
         match rows.inbox_count {
@@ -196,7 +254,17 @@ impl Sidebar {
         }
 
         let before = self.chosen.borrow().clone();
-        let chosen = keep(&before, &rows);
+        let wanted = match *self.pending.borrow() {
+            Some(id) if state.collections.is_some() => Place::Collection {
+                id,
+                name: String::new(),
+            },
+            _ => before.clone(),
+        };
+        if state.collections.is_some() {
+            self.pending.borrow_mut().take();
+        }
+        let chosen = keep(&wanted, &rows);
         // Rebuilt only when the collections differ, so that a row keeps its focus and
         // tooltip while the Inbox's count changes.
         if *self.shown.borrow() != rows.collections {
@@ -350,6 +418,32 @@ mod tests {
         let unread = rows(&state(None, None));
         assert_eq!(keep(&named(7, "Trips"), &unread), Place::All);
         assert_eq!(keep(&Place::Inbox, &unread), Place::Inbox);
+    }
+
+    #[test]
+    fn the_core_keeps_the_sidebars_place_and_gives_it_back() {
+        for place in [Place::All, Place::Inbox, Place::Tags] {
+            assert_eq!(restore(core_place(&place)), Restore::Place(place));
+        }
+        assert_eq!(
+            core_place(&named(7, "Trips")),
+            shell::Place::Collection { id: 7 }
+        );
+        assert_eq!(
+            restore(shell::Place::Collection { id: 7 }),
+            Restore::Collection(7)
+        );
+    }
+
+    #[test]
+    fn a_place_the_sidebar_has_no_row_for_gives_all() {
+        for place in [
+            shell::Place::Trash,
+            shell::Place::Collections,
+            shell::Place::Tag { id: 3 },
+        ] {
+            assert_eq!(restore(place), Restore::Place(Place::All));
+        }
     }
 
     #[test]

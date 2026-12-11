@@ -244,7 +244,8 @@ impl TileWidget {
             return;
         };
         imp.badge_icon.set_icon_name(Some(badge.icon));
-        imp.badge_label.set_label(badge.text.as_deref().unwrap_or_default());
+        imp.badge_label
+            .set_label(badge.text.as_deref().unwrap_or_default());
         imp.badge_label.set_visible(badge.text.is_some());
         imp.badge.set_visible(true);
     }

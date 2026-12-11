@@ -128,6 +128,7 @@ impl<K: Clone + Eq + Hash, R> Queue<K, R> {
         self.running.remove(key).unwrap_or_default()
     }
 
+    #[cfg(test)]
     pub fn running(&self) -> usize {
         self.running.len()
     }
@@ -194,6 +195,7 @@ impl<K: Clone + Eq + Hash, V> Cache<K, V> {
     }
 
     /// The summed cost of what is kept.
+    #[cfg(test)]
     pub fn cost(&self) -> usize {
         self.cost
     }
@@ -316,9 +318,7 @@ impl Thumbnails {
             let loader = Rc::downgrade(self);
             glib::spawn_future_local(async move {
                 let shown = match fetched.await {
-                    Ok(Ok(response)) if response.head.status == 200 => {
-                        decode(response.body).await
-                    }
+                    Ok(Ok(response)) if response.head.status == 200 => decode(response.body).await,
                     Ok(Ok(response)) if response.head.status == 404 => {
                         Shown::Missing(Missing::None)
                     }
@@ -337,7 +337,8 @@ impl Thumbnails {
             let mut state = self.state.borrow_mut();
             match &shown {
                 Shown::Texture(texture) => {
-                    let cost = texture.width().max(0) as usize * texture.height().max(0) as usize * 4;
+                    let cost =
+                        texture.width().max(0) as usize * texture.height().max(0) as usize * 4;
                     state.cache.insert(url.clone(), texture.clone(), cost);
                 }
                 Shown::Missing(missing) => {
@@ -363,8 +364,7 @@ impl Thumbnails {
 /// gdk-pixbuf hands AVIF to glycin's sandboxed loader.
 async fn decode(body: Vec<u8>) -> Shown {
     let decoded =
-        gio::spawn_blocking(move || gdk::Texture::from_bytes(&glib::Bytes::from_owned(body)))
-            .await;
+        gio::spawn_blocking(move || gdk::Texture::from_bytes(&glib::Bytes::from_owned(body))).await;
     match decoded {
         Ok(Ok(texture)) => Shown::Texture(texture),
         Ok(Err(error)) => {

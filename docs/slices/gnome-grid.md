@@ -225,10 +225,14 @@ xtask check` and no workspace-wide build, lint or test on this machine (decision
 
 Approved by the owner, 2026-12-10. Implementing.
 
-- Step 1 done: the grid's strings are in the catalog and generated; `image-symbolic`
-  (kit `icons/image.svg`) and the pages glyph `pages-symbolic` (kit
-  `icons/view-paged.svg`) are bundled with `style.css` in the GResource.
+- Steps 1 to 9 are written, with their unit tests passing and clippy clean
+  (`crates/hoard-gnome/src/grid/`: `layout`, `thumbnails`, `model`, `tile`, `view`,
+  `frames`; the window's content, banner, `win.reload` and last shown in `window.rs`,
+  `sidebar.rs` and `application.rs`). The pages glyph is `pages-symbolic`, the kit's
+  `icons/view-paged.svg`; `image-symbolic` is the kit's `icons/image.svg`.
+- Not yet run under Weston against a server.
 
 ## Next step
 
-Step 2, `grid/layout.rs`.
+Step 10, `hoard-dev fill`; then run the app under headless Weston over a filled
+library; then step 11, the docs.

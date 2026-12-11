@@ -98,7 +98,6 @@ pub struct GridPage {
     list: GridListModel,
     grid: Arc<GridModel>,
     watch: u64,
-    place: Place,
     loader: Rc<Thumbnails>,
     failed: adw::StatusPage,
     try_again: gtk::Button,
@@ -196,7 +195,6 @@ impl GridPage {
             list,
             grid,
             watch,
-            place,
             loader,
             failed,
             try_again,
@@ -269,11 +267,6 @@ impl GridPage {
 
     pub fn widget(&self) -> &gtk::Stack {
         &self.stack
-    }
-
-    /// The place shown.
-    pub fn place(&self) -> Place {
-        self.place
     }
 
     /// Puts the keyboard's focus in the grid.
@@ -383,8 +376,7 @@ impl GridPage {
         } else {
             self.view.remove_css_class("narrow");
         }
-        self.side
-            .set((inside + GAP) / columns.max(1) as i32 - GAP);
+        self.side.set((inside + GAP) / columns.max(1) as i32 - GAP);
         if self.columns.replace(columns) != columns || self.view.max_columns() != columns {
             self.view.set_max_columns(columns);
         }
@@ -445,8 +437,8 @@ impl GridPage {
         if self.scrolled.width() <= 0 || adjustment.upper() + 1.0 < height {
             return;
         }
-        let target = f64::from(self.padding.get())
-            + (position.min(count - 1) / columns) as f64 * row;
+        let target =
+            f64::from(self.padding.get()) + (position.min(count - 1) / columns) as f64 * row;
         adjustment.set_value(target.min(adjustment.upper() - adjustment.page_size()));
         self.scroll_to.set(None);
     }

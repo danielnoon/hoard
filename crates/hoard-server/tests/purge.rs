@@ -216,7 +216,7 @@ async fn each_batch_is_announced_with_the_device_that_asked_sensitive_items_apar
             seen.push(event);
         }
     }
-    stream.quiet_for(Duration::from_millis(200)).await;
+    stream.quiet(&server).await;
     assert_eq!(seen, vec![notice(plain)]);
 }
 

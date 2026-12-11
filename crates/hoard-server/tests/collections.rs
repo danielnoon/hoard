@@ -498,7 +498,7 @@ async fn filing_and_moving_are_announced_and_a_change_that_changes_nothing_is_no
     assert_eq!(owner.data().await, notice(&[y], json!(["all", "inbox"])));
     as_editor(json!({"remove": [x]})).await;
     assert_eq!(owner.data().await, notice(&[x], json!(["all", "inbox"])));
-    owner.quiet_for(Duration::from_millis(200)).await;
+    owner.quiet(&server).await;
 }
 
 #[tokio::test]
@@ -520,7 +520,7 @@ async fn filing_sensitive_and_ordinary_items_together_is_two_notices_and_the_sen
     assert_eq!(first["items"], json!([plain.to_string()]));
     assert_eq!(second["items"], json!([hidden.to_string()]));
     assert_eq!(ed.data().await["items"], json!([plain.to_string()]));
-    ed.quiet_for(Duration::from_millis(200)).await;
+    ed.quiet(&server).await;
 }
 
 // A collection's grid.

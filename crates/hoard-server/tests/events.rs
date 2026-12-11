@@ -11,8 +11,6 @@ use hyper::Method;
 use serde_json::{Value, json};
 use support::{EventStream, ItemSpec, Paired, TestServer};
 
-/// Long enough for an event that is coming to have arrived.
-const SETTLE: Duration = Duration::from_millis(200);
 
 fn item_path(id: ItemId) -> String {
     format!("/api/items/{id}")
@@ -129,7 +127,7 @@ async fn a_change_reaches_every_stream_with_the_device_that_made_it() {
         owner.data().await,
         changed(id, &["all", "inbox", "trash"], Some(editor.device.id))
     );
-    owner.quiet_for(SETTLE).await;
+    owner.quiet(&server).await;
 }
 
 #[tokio::test]
@@ -157,7 +155,7 @@ async fn a_notice_about_a_sensitive_item_reaches_only_those_who_see_it_unless_it
         assert_eq!(stream.data().await, changed(plain, &["all"], by));
         assert_eq!(stream.data().await, changed(hidden, &["all"], by));
     }
-    does_not.quiet_for(SETTLE).await;
+    does_not.quiet(&server).await;
 }
 
 #[tokio::test]
@@ -189,12 +187,12 @@ async fn a_resume_gets_what_it_missed_and_may_see_then_live_events() {
     notice(&server, ids[1], false);
     let live = resumed.next().await.unwrap();
     assert_eq!(live.data, the_notice(ids[1]));
-    resumed.quiet_for(SETTLE).await;
+    resumed.quiet(&server).await;
 
     // Over the socket too.
     let mut owner = server.events(Some(&third.id)).await;
     assert_eq!(owner.next().await.unwrap(), live);
-    owner.quiet_for(SETTLE).await;
+    owner.quiet(&server).await;
 }
 
 /// Reads a reset, then a live notice, and returns the reset's ID.
@@ -203,7 +201,7 @@ async fn reset_then_live(server: &TestServer, stream: &mut EventStream, id: Item
     assert_eq!(reset.data, json!({"type": "reset"}));
     notice(server, id, false);
     assert_eq!(stream.data().await, the_notice(id));
-    stream.quiet_for(SETTLE).await;
+    stream.quiet(&server).await;
     reset.id
 }
 
@@ -230,13 +228,14 @@ async fn a_resume_that_cannot_be_served_gets_a_reset_first() {
     let reset = reset_then_live(&server, &mut too_old, id).await;
     // A reset carries the ID of the latest event it covers, so resuming from it misses
     // nothing after.
-    let latest = sequence + 2 + BUFFER;
+    // Each of the two earlier resumes published a notice and a sentinel.
+    let latest = sequence + 4 + BUFFER;
     assert_eq!(reset, format!("{instance}-{latest}"));
     let mut again = server.events(Some(&reset)).await;
     let replayed = again.next().await.unwrap();
     assert_eq!(replayed.id, format!("{instance}-{}", latest + 1));
     assert_eq!(replayed.data, the_notice(id));
-    again.quiet_for(SETTLE).await;
+    again.quiet(&server).await;
 }
 
 #[tokio::test]
@@ -419,8 +418,8 @@ async fn a_used_code_is_told_to_its_makers_streams_only() {
     assert_eq!(use_code(&server, &code, "Phone").await.status, 200);
     let expected = json!({"type": "code_used", "code": code["id"], "used_by": "Phone"});
     assert_eq!(owner.data().await, expected);
-    sams.quiet_for(SETTLE).await;
-    others.quiet_for(SETTLE).await;
+    sams.quiet(&server).await;
+    others.quiet(&server).await;
 
     // The maker's own code, made by a device of theirs, reaches only them too.
     let code = make_code(&server, Some(&sam)).await;
@@ -429,8 +428,8 @@ async fn a_used_code_is_told_to_its_makers_streams_only() {
         sams.data().await,
         json!({"type": "code_used", "code": code["id"], "used_by": "Tablet"})
     );
-    owner.quiet_for(SETTLE).await;
-    others.quiet_for(SETTLE).await;
+    owner.quiet(&server).await;
+    others.quiet(&server).await;
 }
 
 #[tokio::test]
@@ -449,7 +448,7 @@ async fn a_resume_from_before_a_use_gets_it_only_if_it_is_the_makers() {
     let mut owner = server.events(Some(&before)).await;
     assert_eq!(owner.data().await, expected);
     let mut sams = server.device(&sam).events(Some(&before)).await;
-    sams.quiet_for(SETTLE).await;
+    sams.quiet(&server).await;
 }
 
 #[tokio::test]
@@ -460,9 +459,9 @@ async fn a_refused_use_tells_nobody() {
     let bad = json!({"code": "0".repeat(32), "id": 0});
     assert_eq!(use_code(&server, &bad, "Phone").await.status, 404);
     assert_eq!(use_code(&server, &code, "  ").await.status, 400);
-    owner.quiet_for(SETTLE).await;
+    owner.quiet(&server).await;
     assert_eq!(use_code(&server, &code, "Phone").await.status, 200);
     assert_eq!(owner.data().await["type"], "code_used");
     assert_eq!(use_code(&server, &code, "Again").await.status, 410);
-    owner.quiet_for(SETTLE).await;
+    owner.quiet(&server).await;
 }

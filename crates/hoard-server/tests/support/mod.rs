@@ -22,14 +22,17 @@
 #![allow(dead_code)] // Each test file uses a different part of this module.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use axum::extract::ConnectInfo;
-use hoard_api::{AttachmentRole, Device, ItemId, JobHappened, Kind, Role, ServerEvent, User};
+use hoard_api::{
+    AttachmentRole, Device, ItemId, JobHappened, Kind, Place, Role, ServerEvent, User,
+};
 use hoard_server::accounts::{devices, users};
 use hoard_server::api::{self, AppState};
 use hoard_server::auth::Peer;
-use hoard_server::events::{Events, Next, Subscription};
+use hoard_server::events::{Events, ItemsChange, Next, Subscription};
 use hoard_server::items::{self, Actor, NewAttachment, NewItem, NewVersion};
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
@@ -241,6 +244,24 @@ impl TestServer {
             .write(move |tx| devices::revoke(tx, user, device))
             .await
             .expect("the write works");
+    }
+
+    /// Publishes an `items_changed` for an item that does not exist, in every place and
+    /// for every role, through the hub the handlers publish to, and returns the item's ID
+    /// as a stream carries it. [`EventStream::quiet`] reads up to it.
+    pub fn publish_sentinel(&self) -> String {
+        let count = SENTINELS.fetch_add(1, Ordering::Relaxed);
+        let mut random = [0; 10];
+        random[0..8].copy_from_slice(&count.to_be_bytes());
+        random[8..10].copy_from_slice(&SENTINEL_TAG);
+        let id = ItemId::new_v7(0, random);
+        self.hub().items_changed(ItemsChange {
+            items: vec![id],
+            places: vec![Place::All],
+            device: None,
+            hidden: false,
+        });
+        id.to_string()
     }
 
     /// The server's event hub, the one its handlers publish to.
@@ -772,6 +793,27 @@ impl Network {
     }
 }
 
+/// The last two bytes of a sentinel's item ID, which has no time.
+const SENTINEL_TAG: [u8; 2] = *b"SN";
+
+/// The sentinel IDs made so far, counting.
+static SENTINELS: AtomicU64 = AtomicU64::new(0);
+
+/// The sentinel an `items_changed` event carries, if it is one made by
+/// [`TestServer::publish_sentinel`].
+fn sentinel_of(data: &serde_json::Value) -> Option<String> {
+    if data["type"] != "items_changed" {
+        return None;
+    }
+    let [id] = data["items"].as_array()?.as_slice() else {
+        return None;
+    };
+    let id = id.as_str()?;
+    let parsed: ItemId = id.parse().ok()?;
+    (parsed.as_bytes()[0..6] == [0; 6] && parsed.as_bytes()[14..16] == SENTINEL_TAG)
+        .then(|| id.to_owned())
+}
+
 /// How long a test waits for something an event stream should carry.
 const EVENT_WAIT: Duration = Duration::from_secs(5);
 
@@ -811,9 +853,24 @@ impl EventStream {
             .expect("the event stream carried something within five seconds")
     }
 
-    /// The next event, skipping keep-alives; `None` once the stream has ended. Panics if
-    /// none arrives within five seconds.
+    /// The next event, skipping keep-alives and the sentinels of [`EventStream::quiet`];
+    /// `None` once the stream has ended. Panics if none arrives within five seconds.
     pub async fn next(&mut self) -> Option<Event> {
+        let next = async {
+            loop {
+                let event = self.event().await?;
+                if sentinel_of(&event.data).is_none() {
+                    return Some(event);
+                }
+            }
+        };
+        tokio::time::timeout(EVENT_WAIT, next)
+            .await
+            .expect("the event stream carried an event within five seconds")
+    }
+
+    /// The next event or sentinel, skipping keep-alives, within five seconds.
+    async fn next_raw(&mut self) -> Option<Event> {
         tokio::time::timeout(EVENT_WAIT, self.event())
             .await
             .expect("the event stream carried an event within five seconds")
@@ -824,10 +881,22 @@ impl EventStream {
         self.next().await.expect("the stream is open").data
     }
 
-    /// Panics if an event arrives, or the stream ends, within `wait`.
-    pub async fn quiet_for(&mut self, wait: Duration) {
-        if let Ok(event) = tokio::time::timeout(wait, self.event()).await {
-            panic!("the stream was not quiet: {event:?}");
+    /// Panics if an event arrives, or the stream ends, before a sentinel the server
+    /// publishes now. The hub delivers in publish order, and every handler publishes
+    /// before it replies, so anything the test has ruled out would come before the
+    /// sentinel. Sentinels of other calls, left unread in this stream, are skipped, as [`EventStream::next`] skips them.
+    pub async fn quiet(&mut self, server: &TestServer) {
+        let sentinel = server.publish_sentinel();
+        loop {
+            let event = self
+                .next_raw()
+                .await
+                .expect("the stream stayed open until the sentinel");
+            match sentinel_of(&event.data) {
+                Some(id) if id == sentinel => return,
+                Some(_) => {}
+                None => panic!("the stream was not quiet: {event:?}"),
+            }
         }
     }
 

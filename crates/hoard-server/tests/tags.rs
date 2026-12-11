@@ -157,7 +157,11 @@ async fn a_name_is_kept_in_nfc_without_invisible_characters_and_compared_so() {
         assert_error(&reply, 409, "name_taken");
     }
     let reply = server
-        .send(Method::POST, "/api/tags", json!({"name": "\u{200b}\u{feff}"}))
+        .send(
+            Method::POST,
+            "/api/tags",
+            json!({"name": "\u{200b}\u{feff}"}),
+        )
         .await;
     assert_error(&reply, 400, "invalid_request");
 }

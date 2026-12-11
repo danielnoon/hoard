@@ -159,8 +159,10 @@ Orchestrator's calls:
 
 Approved by the owner, 2026-12-11.
 
-Planned 2026-12-11. Nothing built yet. The decisions are written into data-model.md (Tags, Fields) and server.md (Grids, the text order) with the plan; the implementer brings the rest of the design text to the code.
+Built 2026-12-11: every step of the plan and its acceptance checks, with tests; design
+files brought to the code. `cargo test -p hoard-server`, `cargo clippy -p hoard-server
+--all-targets` and `cargo fmt --all` pass locally. Not yet read by CI.
 
 ## Next step
 
-Step 1 of the plan: the two dependencies, checking that `Cargo.lock` gains no package.
+The orchestrator's: check and review the diff, push, read CI.

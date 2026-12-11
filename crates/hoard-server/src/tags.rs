@@ -735,10 +735,7 @@ mod tests {
         assert_eq!(word_match(decomposed, "mon"), None);
         assert_eq!(word_match("a-b", "b"), Some(true));
         // The run of "İst" on "İstanbul" is the İ and "st".
-        assert_eq!(
-            matched_run("\u{130}stanbul", &fold("\u{130}st")),
-            run(0, 4)
-        );
+        assert_eq!(matched_run("\u{130}stanbul", &fold("\u{130}st")), run(0, 4));
     }
 
     use hoard_api::Kind;

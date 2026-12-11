@@ -99,7 +99,9 @@ mod tests {
     fn names_fold_by_normal_form_and_without_invisible_characters() {
         assert_eq!(fold("Pok\u{e9}mon"), fold("Poke\u{301}mon"));
         assert_eq!(fold("Cats\u{200b}"), fold("Cats"));
-        for c in ['\u{2060}', '\u{feff}', '\u{202a}', '\u{202e}', '\u{2066}', '\u{2069}'] {
+        for c in [
+            '\u{2060}', '\u{feff}', '\u{202a}', '\u{202e}', '\u{2066}', '\u{2069}',
+        ] {
             assert_eq!(fold(&format!("a{c}b")), "ab", "{c:?}");
         }
         assert_ne!(fold("a\u{200c}b"), fold("ab"));

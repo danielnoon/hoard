@@ -57,8 +57,10 @@ code in `hoard_server::db`
 
 - Every connection is in WAL mode with `synchronous` FULL, so a committed write survives
   a power cut and not only a crash (owner's choice, 2026-12-08), foreign keys on, and a
-  busy timeout of five seconds, and has Hoard's SQL function `hoard_fold`
-  ([Search](#search)).
+  busy timeout of five seconds, and has Hoard's SQL functions `hoard_fold`,
+  `hoard_fold_value`, `hoard_sort_key` and `hoard_shuffle` ([Search](#search)), and
+  `hoard_clean` and `hoard_blank`, which migration `0013-names-normalized` calls: the
+  migration runner adds them before it migrates, so a bare connection can be migrated.
 - `Database::write(f)` runs `f` with an immediate transaction on the one writer,
   commits it when `f` returns `Ok` and rolls it back when `f` returns `Err`. Writes run
   one at a time, in the order they asked.
@@ -105,6 +107,13 @@ named `NNNN-slug.sql`, listed in order in `db::migrations::MIGRATIONS`. The data
   Hoard, and a negative one by none; the server refuses either and does not start. There
   are no down migrations: a database never goes back to an older version.
 - A merged migration is never edited; a change is a new migration.
+- A migration may call Hoard's SQL functions: the runner adds them to the connection
+  first. Migration `0013-names-normalized` does, to rewrite every stored name, alias,
+  key and choice name to the form `names::valid_name` keeps (NFC without invisible
+  characters) and its folded column to the current fold, with `UPDATE OR IGNORE`: a row
+  whose new form collides with another keeps its old text rather than failing the
+  server's start; and to clear the blank text values (`items.title`, `description`,
+  `artist`, and the text rows of `item_fields`).
 
 ### Schema conventions
 
@@ -889,7 +898,10 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
 - **Suggestions** (`tags::suggestions`, owner's choice, 2026-12-09). The text is folded
   as names are (`names::fold`, trimmed). A name or alias matches when its folded form
   starts with the text at its start or at the start of a word: after a character that is
-  not alphanumeric (`char::is_alphanumeric`). A tag is answered once, by its best
+  not part of a word, a part being alphanumeric (`char::is_alphanumeric`) or a combining
+  mark (Unicode category M, through `icu_properties`: folding "İ" leaves a lone dot
+  above, so "stanbul" is not a later word of "İstanbul", and "mon" is none of "Pokémon"
+  in any spelling; owner's choice, 2026-12-11, issue #103). A tag is answered once, by its best
   match, ranked by an exact name, then a start of the name or alias before a start of
   a later word, a name before an alias at each; ties go to the tag with more items (the
   item counts above, read for the tags that could be answered), then to the folded name.
@@ -1033,15 +1045,21 @@ a `GridRange` of its matches:
   `unknown_key`, `no_such_tag`, `no_such_collection`, `smart_collection` (an `in:` naming
   one), `no_such_user`, `no_such_choice`, `not_a_value` (the value does not read for the
   key's type, its words included: `kind:`, `is:`, `yes`/`no`; and a `text:` word holding
-  a control character, NUL included, which FTS5 would read only up to the NUL),
+  a control character, NUL included, which FTS5 would read only up to the NUL, or with
+  no letter or digit in it, such as `text:---` or `text:*`; `text:c++` searches the
+  prefix `c`),
   `operator_not_allowed` (a
   comparison or a range on a key with no order, or a comparison with a range or list),
-  `list_not_allowed` (`text:`) and `empty_not_allowed` (`text:""`, `is:""`, `in:""`). An
+  `list_not_allowed` (`text:`) and `empty_not_allowed` (`text:""`, `is:""`, `in:""`, and
+  an empty value for a key every item has a value for: `added`, `changed`, `pages`,
+  `kind`; it would never be true). An
   empty value with a comparison (`rating:>""`) is `not_a_value`. A key is compared as a
   field's key is (`names::fold`), the built-in keys and keywords first.
 - **How each key reads** its value is under
   [Values](search-and-viewing.md#values). In the code: text keys and custom text and URL
-  fields contain the value as `names::fold` folds both; `kind`, `type`, `width`,
+  fields contain the value as `names::fold_value` folds both: `names::fold` without the
+  trim, so `title:" cat"` finds "the cat" and not "bobcat" (`hoard_fold_value` in SQL;
+  owner's choice, 2026-12-11, issue #87); `kind`, `type`, `width`,
   `height`, `duration` and `size` are those of the default version of the item's first
   page (its blob's size); `pages` counts the pages; `added_by` and `changed_by` name a
   user (`users.name`, ignoring ASCII case); a choice is named as the API names it

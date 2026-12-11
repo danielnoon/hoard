@@ -220,15 +220,19 @@ The reasons a query is a mistake are the syntax errors above and these, which on
 validation finds: an unknown key; no such tag, collection, user or choice; a smart
 collection named by `in:`; a value that does not read for its key; a comparison, range
 or list where the key does not take one (a list or range of `text:`, a range of an
-unordered key); and an empty quoted value where none is allowed (`text:""`, `is:""`,
-`in:""`, or one after an operator).
+unordered key); a `text:` word with no letter or digit (`text:---`; `text:c++` searches
+the prefix `c`); and an empty quoted value where none is allowed (`text:""`, `is:""`,
+`in:""`, `kind:""`, `pages:""`, `added:""` and `changed:""`, which every item has a value
+for, or one after an operator).
 
 ### Values
 
 The owner's choices of 2026-12-09, for `search-execution`:
 
 - **Text** (`title`, `description`, `artist`, `source`, `type`, and custom text and URL
-  fields): `key:value` matches a value that contains it, ignoring case. `text:` is the
+  fields): `key:value` matches a value that contains it, ignoring case and normal form,
+  and keeping the spaces around the value: `title:" cat"` finds "the cat" and not
+  "bobcat" (owner's choice, 2026-12-11). `text:` is the
   full-text key instead: it matches words that start with each word given, all of them,
   ignoring case and accents, over the title, description, artist and custom text fields
   (`text:pand` finds "Red Panda").

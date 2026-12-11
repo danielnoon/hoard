@@ -1122,7 +1122,10 @@ async fn a_search_at_its_extremes_answers_what_the_numbers_say() {
         .await;
     assert_eq!(range.status, 200, "{range:?}");
     let range = range.json();
-    assert_eq!((titles(&range).len(), range["total"].clone()), (0, json!(2)));
+    assert_eq!(
+        (titles(&range).len(), range["total"].clone()),
+        (0, json!(2))
+    );
     let range = server.get(&path("", &format!("&until={}", i64::MIN))).await;
     assert_eq!(range.status, 200, "{range:?}");
     assert_eq!(titles(&range.json()).len(), 0);

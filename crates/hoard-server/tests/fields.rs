@@ -581,8 +581,16 @@ async fn a_blank_text_value_clears_a_built_in_or_custom_field() {
     define(&server, "note", "text", &[]).await;
     let x = server.add_item(ItemSpec::titled("x")).await;
     for key in ["title", "description", "artist", "note"] {
-        assert_eq!(set(&server, x, key, json!("kept")).await.status, 204, "{key}");
-        assert_eq!(set(&server, x, key, json!("  \u{2003} ")).await.status, 204, "{key}");
+        assert_eq!(
+            set(&server, x, key, json!("kept")).await.status,
+            204,
+            "{key}"
+        );
+        assert_eq!(
+            set(&server, x, key, json!("  \u{2003} ")).await.status,
+            204,
+            "{key}"
+        );
     }
     let got = item(&server, x).await;
     for key in ["title", "description", "artist"] {

@@ -540,11 +540,13 @@ fn wrong_type(key: &str, wants: &str) -> Error {
 /// The value to put in the column of a built-in key; null clears.
 fn built_in_value(key: &str, value: &FieldValue) -> Result<Value, Error> {
     match (key, value) {
-        ("title" | "description" | "artist", FieldValue::Text(text)) => Ok(if text.trim().is_empty() {
-            Value::Null
-        } else {
-            Value::Text(text.clone())
-        }),
+        ("title" | "description" | "artist", FieldValue::Text(text)) => {
+            Ok(if text.trim().is_empty() {
+                Value::Null
+            } else {
+                Value::Text(text.clone())
+            })
+        }
         ("title" | "description" | "artist", _) => Err(wrong_type(key, "a string")),
         ("source", FieldValue::Text(text)) if is_absolute_url(text) => {
             Ok(Value::Text(text.clone()))

@@ -746,6 +746,10 @@ async fn each_mistake_against_the_library_spans_its_term_and_is_never_unfinished
         ("changed:\"\"", "empty_not_allowed"),
         ("pages:\"\"", "empty_not_allowed"),
         ("kind:\"\"", "empty_not_allowed"),
+        ("added:>\"\"", "not_a_value"),
+        ("changed:>\"\"", "not_a_value"),
+        ("pages:>\"\"", "not_a_value"),
+        ("kind:>\"\"", "not_a_value"),
         ("text:---", "not_a_value"),
         ("text:*", "not_a_value"),
     ] {
@@ -1110,6 +1114,9 @@ async fn a_text_values_surrounding_spaces_count_and_a_word_of_punctuation_is_not
     assert_eq!(found(&server, "title:cat").await, ["bobcat", "the cat"]);
     // The prefix `c`, as FTS5 reads the word.
     assert_eq!(found(&server, "text:c++").await, ["c++ primer", "the cat"]);
+    // A combining mark counts as part of a word, as FTS5's tokenizer counts it.
+    let reply = server.get(&path("text:\"\u{301}\"", "")).await;
+    assert_eq!(reply.status, 200, "{reply:?}");
 }
 
 #[tokio::test]
@@ -1137,12 +1144,25 @@ async fn a_search_at_its_extremes_answers_what_the_numbers_say() {
 #[tokio::test]
 async fn a_control_character_in_a_text_value_finds_nothing_and_is_no_error() {
     let server = TestServer::start().await;
-    add(&server, "ab").await;
-    let memo = define(&server, "memo", "text", &[]).await;
-    let _ = memo;
+    let item = add(&server, "ab").await;
+    define(&server, "memo", "text", &[]).await;
+    set(&server, item, "memo", json!("ab")).await;
     for q in ["title:\"a\u{1}b\"", "memo:\"a\u{1}b\""] {
         let reply = server.get(&path(q, "")).await;
         assert_eq!(reply.status, 200, "{q}: {reply:?}");
         assert_eq!(titles(&reply.json()).len(), 0, "{q}");
     }
+}
+
+#[tokio::test]
+async fn a_value_of_only_spaces_matches_every_title_holding_that_space() {
+    let server = TestServer::start().await;
+    add(&server, "the cat").await;
+    add(&server, "bobcat").await;
+    add(&server, "ideographic\u{3000}space").await;
+    assert_eq!(found(&server, "title:\" \"").await, ["the cat"]);
+    assert_eq!(
+        found(&server, "title:\"\u{3000}\"").await,
+        ["ideographic\u{3000}space"]
+    );
 }

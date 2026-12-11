@@ -232,7 +232,7 @@ The owner's choices of 2026-12-09, for `search-execution`:
 - **Text** (`title`, `description`, `artist`, `source`, `type`, and custom text and URL
   fields): `key:value` matches a value that contains it, ignoring case and normal form,
   and keeping the spaces around the value: `title:" cat"` finds "the cat" and not
-  "bobcat" (owner's choice, 2026-12-11). `text:` is the
+  "bobcat" (owner's choice, 2026-12-11); a value of only spaces, `title:" "`, matches every title that holds that space). `text:` is the
   full-text key instead: it matches words that start with each word given, all of them,
   ignoring case and accents, over the title, description, artist and custom text fields
   (`text:pand` finds "Red Panda").

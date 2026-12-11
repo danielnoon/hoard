@@ -254,15 +254,27 @@ pub fn sort_key(text: &str) -> Vec<u8> {
     let base: String = decomposed.chars().filter(|&c| !is_mark(c)).collect();
     push_base(&mut key, &base);
     key.push(0);
-    key.extend_from_slice(folded.as_bytes());
+    escape(&mut key, &folded);
     key
+}
+
+/// Appends `text`'s bytes with 0x00 as 0x01 0x01 and 0x01 as 0x01 0x02, so that the zero
+/// byte that separates the two parts of a key appears nowhere else in it.
+fn escape(key: &mut Vec<u8>, text: &str) {
+    for &byte in text.as_bytes() {
+        match byte {
+            0 => key.extend_from_slice(&[1, 1]),
+            1 => key.extend_from_slice(&[1, 2]),
+            byte => key.push(byte),
+        }
+    }
 }
 
 /// Appends `text` to `key` with each run of ASCII digits written by its value.
 fn push_base(key: &mut Vec<u8>, text: &str) {
     let mut rest = text;
     while let Some(start) = rest.find(|c: char| c.is_ascii_digit()) {
-        key.extend_from_slice(&rest.as_bytes()[..start]);
+        escape(key, &rest[..start]);
         let run = &rest[start..];
         let end = run.find(|c: char| !c.is_ascii_digit()).unwrap_or(run.len());
         let digits = run[..end].trim_start_matches('0');
@@ -275,7 +287,7 @@ fn push_base(key: &mut Vec<u8>, text: &str) {
         key.extend_from_slice(digits.as_bytes());
         rest = &run[end..];
     }
-    key.extend_from_slice(rest.as_bytes());
+    escape(key, rest);
 }
 
 /// A 64-bit number mixing `seed` and an item's ID, whose order is a shuffle that the same
@@ -318,6 +330,15 @@ mod tests {
         assert_eq!(sort_key("E\u{301}mile"), sort_key("\u{c9}mile"));
         // Digit runs still compare by value beside accents.
         assert_eq!(sorted(&["\u{e9}10", "\u{e9}9"]), ["\u{e9}9", "\u{e9}10"]);
+    }
+
+    #[test]
+    fn a_nul_in_text_cannot_order_against_the_separator() {
+        // "e\0x" has the base "e\0x"; "\u{e9}" the base "e", then the separator.
+        assert!(sort_key("\u{e9}") < sort_key("e\0x"));
+        assert_eq!(sorted(&["e\0x", "\u{e9}"]), ["\u{e9}", "e\0x"]);
+        assert!(sort_key("e\u{1}") != sort_key("e\0\u{1}"));
+        assert!(!sort_key("e\0x").contains(&0));
     }
 
     #[test]

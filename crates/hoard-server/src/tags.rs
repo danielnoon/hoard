@@ -726,18 +726,6 @@ pub fn change_item(
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn a_combining_mark_is_part_of_the_word_it_follows() {
-        let dotted = fold("\u{130}stanbul");
-        assert_eq!(word_match(&dotted, "stanbul"), None);
-        assert_eq!(word_match(&dotted, &fold("\u{130}st")), Some(false));
-        let decomposed = "poke\u{301}mon";
-        assert_eq!(word_match(decomposed, "mon"), None);
-        assert_eq!(word_match("a-b", "b"), Some(true));
-        // The run of "İst" on "İstanbul" is the İ and "st".
-        assert_eq!(matched_run("\u{130}stanbul", &fold("\u{130}st")), run(0, 4));
-    }
-
     use hoard_api::Kind;
 
     use super::*;
@@ -753,6 +741,18 @@ mod tests {
         user: 1,
         sees_sensitive: false,
     };
+
+    #[test]
+    fn a_combining_mark_is_part_of_the_word_it_follows() {
+        let dotted = fold("\u{130}stanbul");
+        assert_eq!(word_match(&dotted, "stanbul"), None);
+        assert_eq!(word_match(&dotted, &fold("\u{130}st")), Some(false));
+        let decomposed = "poke\u{301}mon";
+        assert_eq!(word_match(decomposed, "mon"), None);
+        assert_eq!(word_match("a-b", "b"), Some(true));
+        // The run of "İst" on "İstanbul" is the İ and "st".
+        assert_eq!(matched_run("\u{130}stanbul", &fold("\u{130}st")), run(0, 4));
+    }
 
     fn tag(connection: &mut Connection, name: &str, parent: Option<TagId>) -> TagId {
         let tx = connection.transaction().unwrap();

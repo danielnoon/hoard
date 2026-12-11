@@ -59,7 +59,7 @@ code in `hoard_server::db`
   a power cut and not only a crash (owner's choice, 2026-12-08), foreign keys on, and a
   busy timeout of five seconds, and has Hoard's SQL functions `hoard_fold`,
   `hoard_fold_value`, `hoard_sort_key` and `hoard_shuffle` ([Search](#search)), and
-  `hoard_clean` and `hoard_blank`, which migration `0013-names-normalized` calls: the
+  `hoard_name`, `hoard_key` and `hoard_blank`, which migration `0013-names-normalized` calls: the
   migration runner adds them before it migrates, so a bare connection can be migrated.
 - `Database::write(f)` runs `f` with an immediate transaction on the one writer,
   commits it when `f` returns `Ok` and rolls it back when `f` returns `Err`. Writes run
@@ -109,8 +109,9 @@ named `NNNN-slug.sql`, listed in order in `db::migrations::MIGRATIONS`. The data
 - A merged migration is never edited; a change is a new migration.
 - A migration may call Hoard's SQL functions: the runner adds them to the connection
   first. Migration `0013-names-normalized` does, to rewrite every stored name, alias,
-  key and choice name to the form `names::valid_name` keeps (NFC without invisible
-  characters) and its folded column to the current fold, with `UPDATE OR IGNORE`: a row
+  key and choice name to the form `names::valid_name` (`fields::valid_key` for a key)
+  keeps (NFC without invisible characters, trimmed; a row those would refuse is left as
+  it is) and its folded column to the current fold, with `UPDATE OR IGNORE`: a row
   whose new form collides with another keeps its old text rather than failing the
   server's start; and to clear the blank text values (`items.title`, `description`,
   `artist`, and the text rows of `item_fields`).
@@ -1099,10 +1100,11 @@ a `GridRange` of its matches:
   word with no letter or digit matches nothing alone and is passed over beside others.
   An item's rowid is not an `INTEGER PRIMARY KEY`, which `VACUUM` may renumber: nothing
   runs `VACUUM`, and whatever first does rebuilds `item_text` after it.
-- **Folding.** Every connection has the SQL function `hoard_fold(text)`, which is
-  `names::fold` (null for null), registered by `db::add_functions` with rusqlite's
-  `functions` feature. A text key's condition is `instr(hoard_fold(column), ?) > 0`, the
-  needle folded in Rust.
+- **Folding.** Every connection has the SQL functions `hoard_fold(text)`, which is
+  `names::fold`, and `hoard_fold_value(text)`, which is `names::fold_value` (both null
+  for null), registered by `db::add_functions` with rusqlite's `functions` feature. A
+  text key's condition is `instr(hoard_fold_value(column), ?) > 0`, the needle folded in
+  Rust by `names::fold_value`.
 - **A smart collection's** items and count come from the same code with the scope `all`
   ([Collections](#collections)): `search::search` and `search::count`.
 
@@ -1611,7 +1613,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::Server` (`lib.rs`) | Opening a library, its database (recovering its jobs and enqueuing `reconcile`), its blob store, its thumbnails, its socket and, unless `local_only`, its network listener (`Server::open`, async), then serving and working jobs until a shutdown future completes (`Server::run`) |
 | `hoard_server::library` | The library directory and its lock; the `library` row; the library's name (`library::name`) |
 | `hoard_server::blobs` | The [blob store](#blob-store) and its [seam](#the-seam): `BlobId`, `BlobStore`, `BlobWriter`, `BlobReader`, and the gate's guards `Pin` and `Removal` |
-| `hoard_server::db` | The [database](#database-access): `Database` with its writer and readers, `db::Error`, `db::add_functions` (the SQL functions every connection has: `hoard_fold`), and `db::migrations` with the runner and the list |
+| `hoard_server::db` | The [database](#database-access): `Database` with its writer and readers, `db::Error`, `db::add_functions` (the SQL functions every connection has: `hoard_fold`, `hoard_fold_value`, `hoard_sort_key`, `hoard_shuffle`, `hoard_name`, `hoard_key`, `hoard_blank`), and `db::migrations` with the runner and the list |
 | `crates/hoard-server/migrations/` | The numbered migrations |
 | `hoard_server::thumbnails` | The [thumbnails](#derivatives): `Thumbnails` (the files in `derivatives/`: `open`, `path`, `write`, `remove`, `list`; `AppState` and the jobs' `Context` hold one), `Size`, and the `MakeThumbnails` job with its pipeline in `thumbnails::make` and its sources in `thumbnails::decode` |
 | `hoard_server::jobs` | The [jobs](#jobs): the `Job` trait, `enqueue`, `enqueue_unless_pending`, `kinds()` (every kind the server works) and the runner, `Jobs` |

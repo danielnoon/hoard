@@ -447,20 +447,25 @@ mod tests {
         assert_eq!(processing, 0);
     }
 
-    /// Migration 0013 rewrites names and keys to the stored form, keeps a row whose new
-    /// form would collide, and clears blank text values.
+    /// Migration 0013 rewrites names and keys to the form the validators store, leaves a
+    /// row they would refuse or whose new form would collide, and clears blank text
+    /// values.
     #[test]
     fn names_are_normalized_and_blank_values_cleared() {
+        use crate::items::Actor;
+        use hoard_api::{TagChange, TagId};
+
         let mut connection = Connection::open_in_memory().unwrap();
         let before = MIGRATIONS
             .iter()
             .position(|migration| migration.name == "0013-names-normalized")
             .unwrap();
         migrate(&mut connection, &MIGRATIONS[..before]).unwrap();
-        let fold_old = |text: &str| text.to_lowercase();
+        let old_fold = |text: &str| text.to_lowercase();
         connection
             .execute_batch(
-                "INSERT INTO tags (id, created_at) VALUES (1, 1), (2, 1), (3, 1);
+                "INSERT INTO tags (id, created_at) VALUES (1, 1), (2, 1), (3, 1), (4, 1),
+                                                           (5, 1), (6, 1), (7, 1);
                  INSERT INTO items (id, title, description, artist, added_at, changed_at)
                  VALUES (zeroblob(16), '   ', 'kept', char(8195), 1, 1);
                  INSERT INTO fields (id, key, key_folded, name, name_folded, type, created_at)
@@ -469,48 +474,127 @@ mod tests {
                  VALUES (zeroblob(16), 1, ' ');",
             )
             .unwrap();
-        let decomposed = "Poke\u{301}mon";
-        let spaced = "Cats\u{200b}";
-        let colliding = "Ame\u{301}lie";
-        let composed = "Am\u{e9}lie";
-        for (id, name) in [(1, decomposed), (2, colliding), (3, composed)] {
+        let tag_names = [
+            (1, "Poke\u{301}mon", 0),
+            (2, "Ame\u{301}lie", 0),
+            (3, "Am\u{e9}lie", 0),
+            (4, "Cafe\u{301}", 0),
+            (5, "Cafe\u{301}\u{200b}", 0),
+            (6, "Cats \u{200b}", 0),
+            (7, "\u{200b}\u{200b}", 0),
+            (1, "Pi\u{301}ka", 1),
+        ];
+        for (id, name, alias) in tag_names {
             connection
                 .execute(
-                    "INSERT INTO tag_names (folded, name, tag_id, alias) VALUES (?1, ?2, ?3, 0)",
-                    rusqlite::params![fold_old(name), name, id],
+                    "INSERT INTO tag_names (folded, name, tag_id, alias) VALUES (?1, ?2, ?3, ?4)",
+                    rusqlite::params![old_fold(name), name, id, alias],
                 )
                 .unwrap();
         }
+        let spaced = "Cats\u{200b}";
         connection
             .execute(
                 "INSERT INTO collections (name, folded, position, smart, created_at) \
                  VALUES (?1, ?2, 0, 0, 1)",
-                rusqlite::params![spaced, fold_old(spaced)],
+                rusqlite::params![spaced, old_fold(spaced)],
+            )
+            .unwrap();
+        for (id, key, name) in [
+            (2, "Mo\u{301}od", "Name\u{301}"),
+            (3, "title\u{200b}", "Second"),
+            (4, "\u{200b}-x", "Third"),
+        ] {
+            connection
+                .execute(
+                    "INSERT INTO fields (id, key, key_folded, name, name_folded, type, created_at) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, 'choice', 1)",
+                    rusqlite::params![id, key, old_fold(key), name, old_fold(name)],
+                )
+                .unwrap();
+        }
+        let choice = "Ca\u{301}lm";
+        connection
+            .execute(
+                "INSERT INTO field_choices (field_id, name, folded, position) VALUES (2, ?1, ?2, 0)",
+                rusqlite::params![choice, old_fold(choice)],
             )
             .unwrap();
         migrate(&mut connection, MIGRATIONS).unwrap();
 
-        let tag_names: Vec<(String, String)> = connection
-            .prepare("SELECT folded, name FROM tag_names ORDER BY tag_id")
+        let tag_names: Vec<(i64, String, String)> = connection
+            .prepare("SELECT tag_id, name, folded FROM tag_names ORDER BY tag_id, alias, name")
             .unwrap()
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
-        assert_eq!(
-            tag_names,
-            [
-                ("pok\u{e9}mon".to_owned(), "Pok\u{e9}mon".to_owned()),
-                (fold_old(colliding), colliding.to_owned()),
-                ("am\u{e9}lie".to_owned(), composed.to_owned()),
-            ]
-        );
+        let name = |id: i64, alias: &str| {
+            tag_names
+                .iter()
+                .filter(|row| row.0 == id)
+                .map(|row| row.1.as_str())
+                .find(|name| *name == alias)
+                .is_some()
+        };
+        assert!(name(1, "Pok\u{e9}mon"));
+        assert!(name(1, "P\u{ed}ka"));
+        assert!(name(3, "Am\u{e9}lie"));
+        // The old text stays where the new form collides.
+        assert!(name(2, "Ame\u{301}lie"));
+        let cafe: Vec<&str> = [4, 5]
+            .iter()
+            .flat_map(|id| tag_names.iter().filter(move |row| row.0 == *id))
+            .map(|row| row.1.as_str())
+            .collect();
+        assert_eq!(cafe.iter().filter(|name| **name == "Caf\u{e9}").count(), 1);
+        assert_eq!(cafe.len(), 2);
+        // Trimmed once the invisible character is gone; blank, left as it was.
+        assert!(name(6, "Cats"));
+        assert!(name(7, "\u{200b}\u{200b}"));
+        let folded = tag_names
+            .iter()
+            .find(|row| row.0 == 1 && row.1 == "Pok\u{e9}mon");
+        assert_eq!(folded.unwrap().2, "pok\u{e9}mon");
+
         let collection: (String, String) = connection
             .query_row("SELECT name, folded FROM collections", [], |row| {
                 Ok((row.get(0)?, row.get(1)?))
             })
             .unwrap();
         assert_eq!(collection, ("Cats".to_owned(), "cats".to_owned()));
+        let fields: Vec<(i64, String, String, String)> = connection
+            .prepare("SELECT id, key, key_folded, name FROM fields WHERE id > 1 ORDER BY id")
+            .unwrap()
+            .query_map([], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            fields,
+            [
+                (
+                    2,
+                    "M\u{f3}od".into(),
+                    "m\u{f3}od".into(),
+                    "Nam\u{e9}".into()
+                ),
+                (
+                    3,
+                    "title\u{200b}".into(),
+                    "title\u{200b}".into(),
+                    "Second".into()
+                ),
+                (4, "\u{200b}-x".into(), "\u{200b}-x".into(), "Third".into()),
+            ]
+        );
+        let choice: String = connection
+            .query_row("SELECT name FROM field_choices", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(choice, "C\u{e1}lm");
+
         let (title, description, artist): (Option<String>, Option<String>, Option<String>) =
             connection
                 .query_row("SELECT title, description, artist FROM items", [], |row| {
@@ -525,6 +609,39 @@ mod tests {
             .query_row("SELECT count(*) FROM item_fields", [], |row| row.get(0))
             .unwrap();
         assert_eq!(values, 0);
+
+        // A tag left as it was still answers by ID and can be renamed.
+        let actor = Actor {
+            user: 1,
+            sees_sensitive: true,
+        };
+        let left = [4, 5]
+            .into_iter()
+            .find(|id| {
+                !tag_names
+                    .iter()
+                    .any(|row| row.0 == *id && row.1 == "Caf\u{e9}")
+            })
+            .unwrap();
+        let found = crate::tags::find(&connection, TagId(left), actor)
+            .unwrap()
+            .unwrap();
+        assert_eq!(found.id, TagId(left));
+        let tx = connection.transaction().unwrap();
+        crate::tags::change(
+            &tx,
+            TagId(left),
+            &TagChange {
+                name: Some("Espresso".into()),
+                ..TagChange::default()
+            },
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        let renamed = crate::tags::find(&connection, TagId(left), actor)
+            .unwrap()
+            .unwrap();
+        assert_eq!(renamed.name, "Espresso");
     }
 
     #[test]

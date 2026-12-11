@@ -292,13 +292,18 @@ fn configure(connection: &Connection, query_only: bool) -> Result<(), Error> {
     add_functions(connection)
 }
 
-/// Adds Hoard's SQL functions to a connection: `hoard_fold(text)`, which is
-/// [`crate::names::fold`], and null for null (a search's text contains compares the
-/// folded value with a folded needle); `hoard_fold_value(text)`, [`crate::names::fold_value`], which a search's text contains uses; `hoard_clean(text)`, [`crate::names::clean`], for
-/// the migration that normalizes names; `hoard_blank(text)`, 1 when the text trims to
-/// nothing; `hoard_sort_key(text)`, the blob a text sorts by
-/// ([`crate::items::order::sort_key`]), and null for null; and `hoard_shuffle(seed, id)`,
-/// a random sort's key for an item ([`crate::items::order::shuffle`]).
+/// Adds Hoard's SQL functions to a connection:
+/// - `hoard_fold(text)`, [`crate::names::fold`], and null for null;
+/// - `hoard_fold_value(text)`, [`crate::names::fold_value`]: a search's text contains
+///   compares the value so folded with a needle folded the same way;
+/// - `hoard_name(text)` and `hoard_key(text)`, what [`crate::names::valid_name`] and
+///   [`crate::fields::valid_key`] keep, or null where they refuse, for the migration
+///   that normalizes names;
+/// - `hoard_blank(text)`, 1 when the text trims to nothing;
+/// - `hoard_sort_key(text)`, the blob a text sorts by
+///   ([`crate::items::order::sort_key`]), and null for null;
+/// - `hoard_shuffle(seed, id)`, a random sort's key for an item
+///   ([`crate::items::order::shuffle`]).
 pub(crate) fn add_functions(connection: &Connection) -> Result<(), Error> {
     use crate::items::order::{shuffle, sort_key};
     use rusqlite::functions::FunctionFlags;
@@ -313,10 +318,15 @@ pub(crate) fn add_functions(connection: &Connection) -> Result<(), Error> {
             .get::<Option<String>>(0)?
             .map(|text| crate::names::fold_value(&text)))
     })?;
-    connection.create_scalar_function("hoard_clean", 1, flags, |context| {
+    connection.create_scalar_function("hoard_name", 1, flags, |context| {
         Ok(context
             .get::<Option<String>>(0)?
-            .map(|text| crate::names::clean(&text)))
+            .and_then(|text| crate::names::valid_name(&text).ok()))
+    })?;
+    connection.create_scalar_function("hoard_key", 1, flags, |context| {
+        Ok(context
+            .get::<Option<String>>(0)?
+            .and_then(|text| crate::fields::valid_key(&text).ok()))
     })?;
     connection.create_scalar_function("hoard_blank", 1, flags, |context| {
         Ok(context

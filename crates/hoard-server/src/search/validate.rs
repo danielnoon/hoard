@@ -12,7 +12,7 @@ use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::values::{self, Bounds, Num, Shape};
-use crate::names::{fold, fold_value};
+use crate::names::{fold, fold_value, is_mark};
 use crate::{collections, fields, tags};
 
 /// A query checked against the library.
@@ -305,14 +305,14 @@ impl Validator<'_> {
     ) -> rusqlite::Result<Result<Checked, MistakeReason>> {
         if value.quoted && value.text.is_empty() {
             let of = match key {
-                Key::Words | Key::Is | Key::In | Key::Kind => {
-                    return Ok(Err(MistakeReason::EmptyNotAllowed));
-                }
-                // Every item has a value for these: none is never true.
-                Key::Ordered(Of::Item("added_at" | "changed_at") | Of::Pages, _) => {
+                Key::Words | Key::Is | Key::In => {
                     return Ok(Err(MistakeReason::EmptyNotAllowed));
                 }
                 _ if op.is_some() => return Ok(Err(MistakeReason::NotAValue)),
+                // Every item has a value for these: none is never true.
+                Key::Kind | Key::Ordered(Of::Item("added_at" | "changed_at") | Of::Pages, _) => {
+                    return Ok(Err(MistakeReason::EmptyNotAllowed));
+                }
                 Key::Text(of)
                 | Key::Ordered(of, _)
                 | Key::User(of)
@@ -458,11 +458,11 @@ impl Validator<'_> {
                 Err(NotAValue)
             }
             Key::Words => {
-                // A word with no letter or digit, "---" or "*", matches nothing FTS5 could
-                // tell from the words around it.
+                // A word with no letter, digit or combining mark (as FTS5's tokenizer counts
+                // them), "---" or "*", matches nothing it could tell from the words around it.
                 if text
                     .split_whitespace()
-                    .any(|word| !word.chars().any(char::is_alphanumeric))
+                    .any(|word| !word.chars().any(|c| c.is_alphanumeric() || is_mark(c)))
                 {
                     return Ok(Err(NotAValue));
                 }

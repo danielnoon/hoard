@@ -176,6 +176,14 @@ How the app is compiled in each place (owner's choices, 2026-12-09,
 - **The CI images** of the check job and the Flatpak job are pinned by digest. Dependabot
   cannot update a workflow's container reference, so the hygiene pass refreshes them
   ([dependencies.md](dependencies.md#tooling)).
+- **Flatpak's installation in the Flatpak job** is a volume, not part of the container's
+  own filesystem. The build updates the image's SDK from Flathub, and the update moves
+  the old SDK's directory, which came with the image. The container's overlay filesystem
+  refuses to move such a directory ("Invalid cross-device link") unless the runner's
+  kernel has overlay's `redirect_dir` on, and GitHub's runners have it on in Azure and
+  off in AWS: without the volume the job failed on every runner in AWS, about one run
+  in seven. Docker fills the volume from the image when it creates the container, which
+  adds 20 to 30 seconds to the job.
 
 ### Development sessions
 
@@ -300,6 +308,36 @@ binding generator) are on the list (owner's choice, 2026-12-08, over an exceptio
 crate), and so is BSD-3-Clause, for `matchit`, axum's router (owner's choice,
 2026-12-08). LGPL is never allowed outright: a dynamically linked LGPL crate gets its own exception entry.
 Workspace crates are checked too.
+
+## Tests and time
+
+No test waits a fixed time
+([decision 0056](../decisions/0056-no-test-waits-a-fixed-time.md)). It waits for the
+state or event it checks, and a time appears only as a generous bound that turns a hang
+into a failure.
+
+| The test needs | It uses |
+|---|---|
+| To see that something happened | The listener's next state, an event on a stream, or a channel the fake signals |
+| To force an order between two things | A gate or hook in a fake, which holds one side until the test lets it go |
+| To see that something did not happen | A sentinel: an action whose effect must come after anything the test rules out. The test waits for the sentinel's effect and asserts that nothing came before it |
+| Code that waits, retries or expires | tokio's paused clock (`#[tokio::test(start_paused = true)]`), or a clock the code is given |
+| Two ids or times that differ | An id or clock source the test controls |
+| To look at a state nothing announces | A poll inside a deadline: look, sleep a few milliseconds, look again |
+
+The one exception is a test of a time limit itself (the HTTP timeouts, the shutdown
+deadline, a backoff), which measures elapsed time against that limit.
+
+Review holds the rule: an implementer writes tests to it, and a slice's reviewer reports
+a fixed wait as a defect. Track `backlog-flaky` is removing the waits written before the
+rule, in its `waits-` slices ([roadmap](../ROADMAP.md#backlog)).
+
+**The lint**, which `waits-server`, the last of those slices, adds: a `clippy.toml` whose
+`disallowed-methods` names `tokio::time::sleep` and `std::thread::sleep`, so the
+`clippy` step fails on either, in test targets too. Each production sleep and each
+poll's sleep then carries `#[allow(clippy::disallowed_methods, reason = "…")]`, and so
+does a fake that sleeps on the paused clock. The lint cannot see an absence wait written
+as a short `timeout()`, and does not read Kotlin; those stay with review.
 
 ## CI
 

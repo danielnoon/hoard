@@ -64,8 +64,9 @@ Done when every design file the slice touched has been compared and matches.
 Give a fresh subagent the slice's diff (from the commit before `Plan slice <slug>`) and
 the slice file, on the reviewer's model in the Models section of `CLAUDE.md`. Give it no
 summary of your own view. Ask it for **defects**: behaviour that is wrong, an input or
-sequence that breaks it, a place where code and design files disagree, and anything
-built outside the plan.
+sequence that breaks it, a place where code and design files disagree, a test that
+waits a fixed time (`docs/design/tooling.md`, "Tests and time"), and anything built
+outside the plan.
 
 One pass. Sort what comes back:
 

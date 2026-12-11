@@ -21,7 +21,7 @@ Read only the area you are working on.
 | [android-screens.md](android-screens.md) | Any screen of the Android app: the component of each part, the layout from a phone held upright to a wide window, touch, back and keys, states, icons and starting copy, for everything M2 builds |
 | [android.md](android.md) | The Android app: building the core into it, 16 KB pages, the HTTP trait in Kotlin, network permissions, what was observed on the owner's phone |
 | [dependencies.md](dependencies.md) | Which library fills which slot, why, and what was ruled out |
-| [tooling.md](tooling.md) | The build environment, what a development session runs into, `cargo xtask check`, CI, branch protection, how pull requests merge |
+| [tooling.md](tooling.md) | The build environment, what a development session runs into, `cargo xtask check`, how a test waits, CI, branch protection, how pull requests merge |
 
 ## Level of detail
 

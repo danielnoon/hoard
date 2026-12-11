@@ -210,6 +210,12 @@ jobs:
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51@sha256:c9ef2bd7f2458a5c9066ad991017f3b7545f8ba6cffdac262f0785f952ff682f
       options: --privileged
+      # Flatpak's installation is a volume, off the container's overlay filesystem. The
+      # build updates the image's SDK, which moves directories that came with the image,
+      # and overlay refuses that where the runner's kernel has redirect_dir off
+      # (docs/design/tooling.md#flatpak).
+      volumes:
+        - /var/lib/flatpak
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

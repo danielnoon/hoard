@@ -127,6 +127,130 @@ tests in `db::migrations`), step 3 (`tests/search_at_scale.rs`, tried in debug a
 items). server.md's Grids and Full text bullets are brought to the code; its Measured
 section, Tags and Collections text wait for the numbers (step 6).
 
+Step 4, measured by the orchestrator, 2026-12-11, owner's desktop (AMD Ryzen 5 5600X,
+Bazzite), SQLite 3.54.1, release, `CARGO_BUILD_JOBS=2`, nothing else building; the test
+as of 368741a (one title in ten holds an accented word). Medians of five:
+
+```text
+10,000 items
+running 1 test
+filled 10000 items in 202.9642ms
+SQLite 3.54.1; AMD Ryzen 5 5600X 6-Core Processor; 10000 items
+search, an empty query, added:desc: median 953.807µs
+    9300 matches, 200 items returned
+search, an empty query, title:asc: median 9.380923ms
+    9300 matches, 200 items returned
+search, text: of a common word, added:desc: median 6.328095ms
+    3100 matches, 200 items returned
+search, text: of a common word, title:asc: median 7.091522ms
+    3100 matches, 200 items returned
+search, text: of a rare word, added:desc: median 223.289µs
+    10 matches, 10 items returned
+search, text: of a rare word, title:asc: median 291.779µs
+    10 matches, 10 items returned
+search, text: of a prefix, added:desc: median 5.351919ms
+    3302 matches, 200 items returned
+search, text: of a prefix, title:asc: median 10.680589ms
+    3302 matches, 200 items returned
+search, title: contains, added:desc: median 2.972139ms
+    2636 matches, 200 items returned
+search, title: contains, title:asc: median 7.65164ms
+    2636 matches, 200 items returned
+search, a tag term, a root, added:desc: median 43.559271ms
+    380 matches, 200 items returned
+search, a tag term, a root, title:asc: median 54.09422ms
+    380 matches, 200 items returned
+search, a tag term, a leaf, added:desc: median 9.014485ms
+    40 matches, 40 items returned
+search, a tag term, a leaf, title:asc: median 9.079665ms
+    40 matches, 40 items returned
+search, an in: term, added:desc: median 22.363032ms
+    100 matches, 100 items returned
+search, an in: term, title:asc: median 22.709282ms
+    100 matches, 100 items returned
+search, a 20-term query, added:desc: median 28.48273ms
+    3100 matches, 200 items returned
+search, a 20-term query, title:asc: median 54.198389ms
+    3100 matches, 200 items returned
+tag suggestion of "a": median 4.99994ms
+    10 suggestions
+tag suggestion of "ani": median 4.804731ms
+    10 suggestions
+the Trash, first range, title:asc: median 667.607µs
+    200 trashed, 200 items returned
+the Trash, first range, added:asc: median 432.008µs
+    200 trashed, 200 items returned
+tags, a range of 100 with counts: median 19.724353ms
+    50 top-level tags, 50 returned
+collections, a range of 100 with counts: median 11.913674ms
+    50 top-level collections, 50 returned
+collections, a range of 100 of a parent's children with counts: median 524.478µs
+    3 children, 3 returned
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.92s
+
+100,000 items
+running 1 test
+filled 100000 items in 2.657130659s
+SQLite 3.54.1; AMD Ryzen 5 5600X 6-Core Processor; 100000 items
+search, an empty query, added:desc: median 5.13087ms
+    93000 matches, 200 items returned
+search, an empty query, title:asc: median 70.904064ms
+    93000 matches, 200 items returned
+search, text: of a common word, added:desc: median 57.408846ms
+    31000 matches, 200 items returned
+search, text: of a common word, title:asc: median 70.783665ms
+    31000 matches, 200 items returned
+search, text: of a rare word, added:desc: median 1.164075ms
+    100 matches, 100 items returned
+search, text: of a rare word, title:asc: median 1.107666ms
+    100 matches, 100 items returned
+search, text: of a prefix, added:desc: median 57.618066ms
+    33002 matches, 200 items returned
+search, text: of a prefix, title:asc: median 67.169819ms
+    33002 matches, 200 items returned
+search, title: contains, added:desc: median 28.834448ms
+    26336 matches, 200 items returned
+search, title: contains, title:asc: median 73.173305ms
+    26336 matches, 200 items returned
+search, a tag term, a root, added:desc: median 539.115382ms
+    380 matches, 200 items returned
+search, a tag term, a root, title:asc: median 638.775645ms
+    380 matches, 200 items returned
+search, a tag term, a leaf, added:desc: median 106.797095ms
+    40 matches, 40 items returned
+search, a tag term, a leaf, title:asc: median 108.509398ms
+    40 matches, 40 items returned
+search, an in: term, added:desc: median 80.776186ms
+    0 matches, 0 items returned
+search, an in: term, title:asc: median 82.170601ms
+    0 matches, 0 items returned
+search, a 20-term query, added:desc: median 262.00483ms
+    31000 matches, 200 items returned
+search, a 20-term query, title:asc: median 539.69671ms
+    31000 matches, 200 items returned
+tag suggestion of "a": median 56.4502ms
+    10 suggestions
+tag suggestion of "ani": median 54.652288ms
+    10 suggestions
+the Trash, first range, title:asc: median 4.803892ms
+    2000 trashed, 200 items returned
+the Trash, first range, added:asc: median 3.314167ms
+    2000 trashed, 200 items returned
+tags, a range of 100 with counts: median 100.714758ms
+    500 top-level tags, 100 returned
+collections, a range of 100 with counts: median 13.932495ms
+    500 top-level collections, 100 returned
+collections, a range of 100 of a parent's children with counts: median 159.06µs
+    3 children, 3 returned
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.86s
+```
+
+Over budget at 100k: a tag term (root 539/639 ms, leaf 107/109 ms), the 20-term
+`title:` query (262/540 ms), a tag suggestion (55 ms), the tags' range of 100 with
+counts (101 ms). `in:col1` found 0 items at 100k against 100 at 10k: unexplained.
+
 ## Next step
 
 Step 4, the orchestrator's: measure at 10,000 then 100,000 items in release, as the plan

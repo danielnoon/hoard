@@ -756,7 +756,8 @@ answers no list of sorts. A thumbnail's address is made of the item's ID and `fi
 - **The snapshot** (owner's choice, 2026-12-09). The first range, which sends no
   `until`, answers the newest added date in the place, read in the same transaction as
   the range, whatever the sort; but in `collection` the greatest position, and in the
-  Trash, in every sort, the newest trashed date (owner's choice, 2026-12-11, issue #93). Every later range of the grid sends it
+  Trash, in every sort, the newest trashed date (owner's choice, 2026-12-11, issue #93,
+  [decision 0061](../decisions/0061-the-trash-bounds-every-sort-by-its-trashed-date.md)). Every later range of the grid sends it
   back, and the range and the total leave out whatever has a greater one: items added
   after it, or filed after it in a collection's own order, or trashed after it in
   its trashed date in the Trash. A reload sends none and sees the place as it is; an empty place answers
@@ -800,7 +801,8 @@ answers no list of sorts. A thumbnail's address is made of the item's ID and `fi
 Positional fetching has no budget at 1M items (owner's choice, 2026-12-09, issue #19);
 the owner doubts a library reaches 1M, and the budget is set at 100k items: a range of
 200 (a grid, a search, the Trash) or a list of 100 tags or collections with their counts
-within 100 ms, a tag suggestion within 20 ms (owner's choice, 2026-12-11, `search-cost`).
+within 100 ms, a tag suggestion within 20 ms (owner's choice, 2026-12-11, `search-cost`,
+[decision 0063](../decisions/0063-search-and-lists-have-a-budget-at-100k-items.md)).
 This records
 what it costs. `crates/hoard-server/tests/grid_at_scale.rs` (ignored; run by hand in
 release mode) fills a library with 1,000,000 items (one page and one version each, 5 %

@@ -78,7 +78,8 @@ Owner's choices, 2026-12-09, with `ingest-commit`
   ([decision 0039](../decisions/0039-tag-names-fold-upper-then-lower.md)). Names are
   stored and compared in Unicode NFC, with zero-width spaces (U+200B, U+2060, U+FEFF)
   and bidi controls (U+202A to U+202E, U+2066 to U+2069) removed, so that names that
-  look alike are one name (owner's choice, 2026-12-11, issue #69); the joiners U+200C
+  look alike are one name (owner's choice, 2026-12-11, issue #69,
+  [decision 0060](../decisions/0060-names-are-compared-in-nfc-without-invisible-characters.md)); the joiners U+200C
   and U+200D stay, as emoji sequences and some scripts need them.
 - Single parent only. The structure is a forest: a tag cannot be moved under itself or
   a tag beneath it. An alias that another tag holds as a name or alias is refused; adding

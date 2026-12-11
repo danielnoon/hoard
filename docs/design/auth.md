@@ -203,7 +203,7 @@ see sensitive items, as is a trashed item's for one without `triage`.
 
 Sensitive is a viewing preference, not a security boundary: it keeps out of sight what
 someone may not want to see, such as NSFW items (owner's choice, 2026-12-11, issues #78
-and #83). The filter never shows a hidden item, its count or its fields, but small
+and #83, [decision 0062](../decisions/0062-sensitive-is-a-viewing-preference.md)). The filter never shows a hidden item, its count or its fields, but small
 channels that only say some hidden item exists are accepted:
 
 - In a regular collection's own order, `sort_value` is the item's position, so the

@@ -387,8 +387,7 @@ when a page is replaced. Each observation marked "screenshot" is kept as one.
 
 ## State
 
-Drafted 2026-12-11. The open points were answered on 2026-12-11 (Decisions made here)
-and written into gnome-screens.md. Not yet approved.
+Approved by the owner, 2026-12-11. Implementing.
 
 ## Next step
 

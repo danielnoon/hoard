@@ -9,7 +9,8 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::filestore;
-use crate::shell::LastShown;
+use crate::grid::RecentSearch;
+use crate::shell::{LastShown, Place};
 
 const FILE: &str = "kept.json";
 const VERSION: u32 = 1;
@@ -20,6 +21,65 @@ const VERSION: u32 = 1;
 struct Library {
     #[serde(default)]
     last_shown: Option<LastShown>,
+    /// The order kept for each place, as the server's sort text, by [`place_key`].
+    #[serde(default)]
+    orders: BTreeMap<String, String>,
+    /// The last searches submitted, newest first.
+    #[serde(default)]
+    recent_searches: Vec<StoredSearch>,
+}
+
+/// The most recent searches a library keeps.
+const MOST_RECENT: usize = 10;
+
+/// A recent search as `kept.json` writes it: the place as [`place_key`] names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct StoredSearch {
+    text: String,
+    place: String,
+    everywhere: bool,
+}
+
+/// Puts `search` first in `list`, with no other of the same text and at most
+/// [`MOST_RECENT`] in all.
+fn add_recent(list: &mut Vec<StoredSearch>, search: StoredSearch) {
+    let text = search.text.trim().to_owned();
+    list.retain(|kept| kept.text.trim() != text);
+    list.insert(0, StoredSearch { text, ..search });
+    list.truncate(MOST_RECENT);
+}
+
+/// How `kept.json` names a place.
+fn place_key(place: Place) -> String {
+    match place {
+        Place::All => "all".to_owned(),
+        Place::Inbox => "inbox".to_owned(),
+        Place::Trash => "trash".to_owned(),
+        Place::Collections => "collections".to_owned(),
+        Place::Tags => "tags".to_owned(),
+        Place::Collection { id } => format!("collection:{id}"),
+        Place::Tag { id } => format!("tag:{id}"),
+    }
+}
+
+/// The place `key` names, as [`place_key`] writes it.
+fn place_of_key(key: &str) -> Option<Place> {
+    Some(match key {
+        "all" => Place::All,
+        "inbox" => Place::Inbox,
+        "trash" => Place::Trash,
+        "collections" => Place::Collections,
+        "tags" => Place::Tags,
+        _ => {
+            let (kind, id) = key.split_once(':')?;
+            let id = id.parse().ok()?;
+            match kind {
+                "collection" => Place::Collection { id },
+                "tag" => Place::Tag { id },
+                _ => return None,
+            }
+        }
+    })
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -66,6 +126,79 @@ impl Kept {
                 .or_default()
                 .last_shown = Some(shown);
             true
+        })
+    }
+
+    /// The order kept for `place` in `library`, as the server's sort text.
+    pub(crate) fn order(&self, library: &str, place: Place) -> Option<String> {
+        self.file
+            .lock()
+            .expect("kept lock")
+            .libraries
+            .get(library)
+            .and_then(|kept| kept.orders.get(&place_key(place)).cloned())
+    }
+
+    /// Keeps `order`, a sort's text, for `place` in `library` and saves at once.
+    pub(crate) fn keep_order(&self, library: &str, place: Place, order: &str) -> io::Result<()> {
+        self.change(|file| {
+            file.libraries
+                .entry(library.to_owned())
+                .or_default()
+                .orders
+                .insert(place_key(place), order.to_owned());
+            true
+        })
+    }
+
+    /// The searches kept for `library`, newest first. An entry whose place is not one this
+    /// build knows is left out.
+    pub(crate) fn recent_searches(&self, library: &str) -> Vec<RecentSearch> {
+        self.file
+            .lock()
+            .expect("kept lock")
+            .libraries
+            .get(library)
+            .map(|kept| {
+                kept.recent_searches
+                    .iter()
+                    .filter_map(|stored| {
+                        Some(RecentSearch {
+                            text: stored.text.clone(),
+                            place: place_of_key(&stored.place)?,
+                            everywhere: stored.everywhere,
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Keeps `search` as the newest of `library`'s recent searches and saves at once.
+    pub(crate) fn keep_search(&self, library: &str, search: &RecentSearch) -> io::Result<()> {
+        self.change(|file| {
+            add_recent(
+                &mut file
+                    .libraries
+                    .entry(library.to_owned())
+                    .or_default()
+                    .recent_searches,
+                StoredSearch {
+                    text: search.text.clone(),
+                    place: place_key(search.place),
+                    everywhere: search.everywhere,
+                },
+            );
+            true
+        })
+    }
+
+    /// Empties `library`'s recent searches and saves at once.
+    pub(crate) fn forget_searches(&self, library: &str) -> io::Result<()> {
+        self.change(|file| {
+            file.libraries
+                .get_mut(library)
+                .is_some_and(|kept| !std::mem::take(&mut kept.recent_searches).is_empty())
         })
     }
 
@@ -205,6 +338,128 @@ mod tests {
         assert_eq!(
             Kept::load(dir.clone()).unwrap().last_shown("a"),
             Some(shown(Place::Inbox, 5))
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_order_is_kept_per_place_and_a_file_from_before_orders_loads() {
+        let dir = dir("orders");
+        let kept = Kept::load(dir.clone()).unwrap();
+        assert_eq!(kept.order("a", Place::All), None);
+        kept.keep_order("a", Place::All, "title:asc").unwrap();
+        kept.keep_order("a", Place::Collection { id: 4 }, "random:9")
+            .unwrap();
+        kept.keep_last_shown("a", shown(Place::All, 1)).unwrap();
+        let again = Kept::load(dir.clone()).unwrap();
+        assert_eq!(again.order("a", Place::All).as_deref(), Some("title:asc"));
+        assert_eq!(
+            again.order("a", Place::Collection { id: 4 }).as_deref(),
+            Some("random:9")
+        );
+        assert_eq!(again.order("a", Place::Collection { id: 5 }), None);
+        assert_eq!(again.order("b", Place::All), None);
+        let text = fs::read_to_string(dir.join(FILE)).unwrap();
+        assert!(text.contains("\"collection:4\""), "{text}");
+        // What a version of this file from before the orders held still loads.
+        fs::write(
+            dir.join(FILE),
+            br#"{"version":1,"libraries":{"a":{"last_shown":{"place":"Inbox","position":5}}}}"#,
+        )
+        .unwrap();
+        let old = Kept::load(dir.clone()).unwrap();
+        assert_eq!(old.last_shown("a"), Some(shown(Place::Inbox, 5)));
+        assert_eq!(old.order("a", Place::All), None);
+        old.keep_order("a", Place::Tags, "added:desc").unwrap();
+        assert_eq!(old.last_shown("a"), Some(shown(Place::Inbox, 5)));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    fn search(text: &str, place: Place, everywhere: bool) -> RecentSearch {
+        RecentSearch {
+            text: text.to_owned(),
+            place,
+            everywhere,
+        }
+    }
+
+    #[test]
+    fn recent_searches_are_newest_first_ten_at_most_and_each_text_once() {
+        let dir = dir("recent");
+        let kept = Kept::load(dir.clone()).unwrap();
+        assert!(kept.recent_searches("a").is_empty());
+        for n in 0..12 {
+            kept.keep_search("a", &search(&format!("q{n}"), Place::All, true))
+                .unwrap();
+        }
+        let list = kept.recent_searches("a");
+        assert_eq!(list.len(), 10);
+        assert_eq!(list[0].text, "q11");
+        assert_eq!(list[9].text, "q2");
+        // The same text again moves to the front, with its new place and scope.
+        kept.keep_search("a", &search("q5", Place::Tag { id: 3 }, false))
+            .unwrap();
+        let list = kept.recent_searches("a");
+        assert_eq!(list.len(), 10);
+        assert_eq!(list[0], search("q5", Place::Tag { id: 3 }, false));
+        assert_eq!(list.iter().filter(|s| s.text == "q5").count(), 1);
+        assert_eq!(list[1].text, "q11");
+        // Another library has its own, and they survive loading again.
+        assert!(kept.recent_searches("b").is_empty());
+        let again = Kept::load(dir.clone()).unwrap();
+        assert_eq!(again.recent_searches("a"), list);
+        let text = fs::read_to_string(dir.join(FILE)).unwrap();
+        assert!(text.contains("\"tag:3\""), "{text}");
+        again.forget_searches("a").unwrap();
+        assert!(again.recent_searches("a").is_empty());
+        assert!(
+            Kept::load(dir.clone())
+                .unwrap()
+                .recent_searches("a")
+                .is_empty()
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_text_is_kept_and_compared_trimmed() {
+        let mut list = Vec::new();
+        for text in ["red", " red ", "blue"] {
+            add_recent(
+                &mut list,
+                StoredSearch {
+                    text: text.into(),
+                    place: "all".into(),
+                    everywhere: true,
+                },
+            );
+        }
+        let texts: Vec<_> = list.iter().map(|s| s.text.as_str()).collect();
+        assert_eq!(texts, ["blue", "red"]);
+    }
+
+    #[test]
+    fn a_file_from_before_recent_searches_loads_and_an_unknown_place_is_left_out() {
+        let dir = dir("recent-old");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join(FILE),
+            br#"{"version":1,"libraries":{"a":{"last_shown":{"place":"Inbox","position":5}}}}"#,
+        )
+        .unwrap();
+        let kept = Kept::load(dir.clone()).unwrap();
+        assert!(kept.recent_searches("a").is_empty());
+        fs::write(
+            dir.join(FILE),
+            br#"{"version":1,"libraries":{"a":{"recent_searches":[
+                {"text":"x","place":"somewhere:1","everywhere":false},
+                {"text":"y","place":"collection:2","everywhere":true}]}}}"#,
+        )
+        .unwrap();
+        let kept = Kept::load(dir.clone()).unwrap();
+        assert_eq!(
+            kept.recent_searches("a"),
+            vec![search("y", Place::Collection { id: 2 }, true)]
         );
         let _ = fs::remove_dir_all(dir);
     }

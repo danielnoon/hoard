@@ -3982,6 +3982,13 @@
             "format": "int64",
             "description": "The user who added it; null once that user is removed."
           },
+          "added_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of `added_by`; null once that user is removed."
+          },
           "artist": {
             "type": [
               "string",
@@ -4006,10 +4013,17 @@
             ],
             "format": "int64"
           },
+          "changed_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of `changed_by`; null once that user is removed."
+          },
           "collections": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/CollectionRef"
+              "$ref": "#/components/schemas/ItemCollection"
             },
             "description": "The regular collections the item is in, ordered by lowercase name."
           },
@@ -4077,7 +4091,7 @@
           "tags": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/TagRef"
+              "$ref": "#/components/schemas/ItemTag"
             },
             "description": "The tags the item carries itself, not those they imply, ordered by lowercase name."
           },
@@ -4094,6 +4108,29 @@
             ],
             "format": "int64",
             "description": "When the item went to the Trash; null if it is not there."
+          }
+        }
+      },
+      "ItemCollection": {
+        "type": "object",
+        "description": "A collection an item is in, with where it is in the tree.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/CollectionId"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CollectionRef"
+            },
+            "description": "Its ancestors from the top level, nearest last; empty at the top level. Absent from\na server that answered before it was added."
           }
         }
       },
@@ -4183,6 +4220,29 @@
           }
         },
         "additionalProperties": false
+      },
+      "ItemTag": {
+        "type": "object",
+        "description": "A tag an item carries, with where it is in the tree.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/TagId"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagRef"
+            },
+            "description": "Its ancestors from the root, nearest last; empty at the root. Absent from a server\nthat answered before it was added."
+          }
+        }
       },
       "ItemTagsChange": {
         "type": "object",

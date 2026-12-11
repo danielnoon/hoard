@@ -200,17 +200,9 @@ fn name_of(connection: &Connection, id: TagId) -> rusqlite::Result<String> {
     )
 }
 
-/// The tag, with its aliases, path and item count as `actor` sees it.
-pub fn find(connection: &Connection, id: TagId, actor: Actor) -> Result<Option<Tag>, Error> {
-    let parent: Option<Option<i64>> = connection
-        .query_row("SELECT parent_id FROM tags WHERE id = ?1", [id.0], |row| {
-            row.get(0)
-        })
-        .optional()?;
-    let Some(parent) = parent else {
-        return Ok(None);
-    };
-    let path = connection
+/// The tag's ancestors from the root, nearest last; empty at the root.
+fn path_of(connection: &Connection, id: TagId) -> rusqlite::Result<Vec<TagRef>> {
+    connection
         .prepare(
             "WITH RECURSIVE up(id, parent_id, depth) AS ( \
                  SELECT id, parent_id, 0 FROM tags WHERE id = ?1 \
@@ -226,7 +218,20 @@ pub fn find(connection: &Connection, id: TagId, actor: Actor) -> Result<Option<T
                 name: row.get(1)?,
             })
         })?
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect()
+}
+
+/// The tag, with its aliases, path and item count as `actor` sees it.
+pub fn find(connection: &Connection, id: TagId, actor: Actor) -> Result<Option<Tag>, Error> {
+    let parent: Option<Option<i64>> = connection
+        .query_row("SELECT parent_id FROM tags WHERE id = ?1", [id.0], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    let Some(parent) = parent else {
+        return Ok(None);
+    };
+    let path = path_of(connection, id)?;
     Ok(Some(Tag {
         id,
         name: name_of(connection, id)?,
@@ -626,6 +631,23 @@ pub fn of_item(connection: &Connection, item: ItemId) -> rusqlite::Result<Vec<Ta
                 name: row.get(1)?,
             })
         })?
+        .collect()
+}
+
+/// The tags an item carries itself, each with its path, ordered by lowercase name.
+pub fn of_item_with_paths(
+    connection: &Connection,
+    item: ItemId,
+) -> rusqlite::Result<Vec<hoard_api::ItemTag>> {
+    of_item(connection, item)?
+        .into_iter()
+        .map(|tag| {
+            Ok(hoard_api::ItemTag {
+                path: path_of(connection, tag.id)?,
+                id: tag.id,
+                name: tag.name,
+            })
+        })
         .collect()
 }
 

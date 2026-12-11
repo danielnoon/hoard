@@ -93,3 +93,6 @@ What this makes easy, what it makes hard, what must be watched.
 | [0049](0049-the-trash-is-emptied-by-a-job-behind-a-gate.md) | The Trash is emptied by a `purge` job in batches; blob removals wait at a gate commits hold; reconcile runs at start and daily | Accepted |
 | [0050](0050-the-http-trait-carries-options.md) | The HTTP trait carries OPTIONS, so the core calls tus's discovery request | Accepted |
 | [0051](0051-the-flatpak-builds-offline-with-the-pinned-toolchain.md) | The Flatpak builds offline, with the pinned Rust and crate sources generated from `Cargo.lock` | Accepted |
+| [0052](0052-a-smart-collections-search-combines-its-query.md) | A search in a smart collection combines its saved query with the typed one | Accepted |
+| [0053](0053-every-open-issue-gets-an-outcome.md) | Every open issue gets an outcome at each hygiene pass, and slices file fewer | Accepted |
+| [0054](0054-the-full-check-runs-in-ci.md) | The full check runs in CI, never on the owner's machine | Accepted |

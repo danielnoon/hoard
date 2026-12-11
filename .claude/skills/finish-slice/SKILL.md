@@ -23,10 +23,18 @@ needs a real device, or the owner's eyes) is listed for "Not verified".
 
 Done when every check is either ticked with evidence or listed as not verified.
 
-## 2. The check command
+## 2. The check, in CI
 
-Run `cargo xtask check` and read its last lines. When it fails, send the failure to the
-implementer and run it again when they return.
+Push the branch. CI runs the full check on the track's pull request; read the run on
+the commit you pushed (`gh pr checks`, then `gh run view --log-failed` for a job that
+failed). It takes several minutes, so push as soon as the implementer reports and work
+through steps 1, 3 and 4 while it runs.
+
+- A failure this slice caused goes to the implementer; push again when they return.
+- A failure in a test this slice cannot reach is a flaky test: rerun the failed jobs
+  (`gh run rerun --failed`) and add the failure to that test's issue, or file one.
+
+Done when every job of the run on the pushed head has passed.
 
 ## 3. Scope
 
@@ -63,21 +71,28 @@ One pass. Sort what comes back:
 
 - **A defect** is fixed now: send it to the implementer, then rerun step 2. The fix is
   not reviewed again; note it for "Not verified".
-- **Everything else** (hardening, more tests, another way to build it) becomes a GitHub
-  issue. A finding that is mistaken is dropped with a line saying why.
+- **Hardening or a missing test in this slice's own code** is fixed now too, in the
+  same round as the defects and under the same note. It qualifies when its fix stays
+  inside the files this slice changed and needs neither a decision from the owner nor
+  a change to the plan.
+- **Everything else** (work in other files, a choice for the owner, another way to
+  build it) becomes a GitHub issue. A finding that is mistaken is dropped with a line
+  saying why.
 
 Done when every finding is fixed, filed or dropped.
 
 ## 6. Close out
 
 - Tick the slice's box in `docs/ROADMAP.md`.
-- File each follow-up or discovery that is not being done now as a GitHub issue.
+- File each follow-up or discovery that is not being done now as a GitHub issue: added
+  to an open issue that already covers it, a new one otherwise.
 - Delete `docs/slices/<slug>.md`. Its content worth keeping is already in the design
   files, a decision record, or an issue.
 - Commit with the subject `Close slice <slug>` and a body that holds what the pull
   request will say of this slice: its goal, what changed, the owner's decisions, how
-  each acceptance check was shown to pass, what was not verified, and the issues
-  filed. The track's pull request is written from these commits, so the body is
-  complete without this conversation and without the slice file.
+  each acceptance check was shown to pass, what was not verified, the issues filed,
+  and a `Closes #N` line for each issue the slice took. The track's pull request is
+  written from these commits, so the body is complete without this conversation and
+  without the slice file, and its merge closes those issues.
 
 Done when the commit exists and `docs/slices/` holds no file for this slice.

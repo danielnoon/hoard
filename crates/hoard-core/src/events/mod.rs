@@ -18,6 +18,7 @@ use crate::http::{Body, HttpError};
 use crate::runtime::{Core, Task};
 
 pub mod parser;
+pub(crate) mod shared;
 
 use parser::SseParser;
 

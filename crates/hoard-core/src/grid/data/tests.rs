@@ -1,0 +1,543 @@
+use hoard_api::{ItemId, Place as ApiPlace};
+
+use super::*;
+use crate::grid::records::{ChildKind, GridChild, GridItem, ItemKind};
+
+fn item(n: u128) -> Tile {
+    Tile::Item {
+        item: GridItem {
+            id: ItemId::from_bytes(n.to_be_bytes()).to_string(),
+            kind: ItemKind::Image,
+            title: None,
+            duration_ms: None,
+            page_count: 1,
+            thumbnail: None,
+            sort_value: None,
+        },
+    }
+}
+
+fn child(id: i64) -> Tile {
+    Tile::Child {
+        child: GridChild {
+            id,
+            name: format!("c{id}"),
+            kind: ChildKind::Regular,
+            item_count: None,
+        },
+    }
+}
+
+fn page(first: u128, n: u128) -> Vec<Tile> {
+    (first..first + n).map(item).collect()
+}
+
+/// A grid of All whose first read answered with `total` items.
+fn learned(total: u64) -> Data {
+    let mut data = Data::new(Place::All, None);
+    data.fields = Step::Done;
+    data.items.learned = true;
+    data.items.total = Some(total);
+    data.items.until = Some(9);
+    data.derive();
+    data
+}
+
+fn pages(jobs: &[Job]) -> Vec<(ListKind, u32)> {
+    jobs.iter()
+        .filter_map(|job| match job {
+            Job::Page { list, page, .. } => Some((*list, *page)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_pages_wanted_are_the_covering_ones_then_the_neighbours_within_the_count() {
+    assert_eq!(
+        pages_wanted(Some((200, 220)), None, true),
+        (vec![2], vec![1, 3])
+    );
+    assert_eq!(
+        pages_wanted(Some((200, 220)), Some(250), true),
+        (vec![2], vec![1])
+    );
+    assert_eq!(
+        pages_wanted(Some((0, 5)), Some(500), true),
+        (vec![0], vec![1])
+    );
+    assert_eq!(
+        pages_wanted(Some((90, 110)), None, false),
+        (vec![0, 1], vec![])
+    );
+    // Past the end, or nothing on screen, nothing is wanted.
+    assert_eq!(
+        pages_wanted(Some((300, 320)), Some(250), true),
+        (vec![], vec![])
+    );
+    assert_eq!(pages_wanted(Some((5, 5)), None, true), (vec![], vec![]));
+    assert_eq!(pages_wanted(None, None, true), (vec![], vec![]));
+}
+
+#[test]
+fn the_page_farthest_from_what_is_shown_goes_first() {
+    assert_eq!(farthest([1, 5, 9, 4].into_iter(), 4), Some(9));
+    assert_eq!(farthest([0, 8].into_iter(), 4), Some(8));
+    assert_eq!(farthest([].into_iter(), 4), None);
+}
+
+#[test]
+fn the_first_read_of_a_list_is_the_page_the_first_shown_tile_is_in() {
+    let mut data = Data::new(Place::All, None);
+    // Nothing is read before the place and fields are, unless something is shown.
+    assert_eq!(data.plan(), vec![Job::Fields]);
+    assert!(data.plan().is_empty());
+    data.fields = Step::Done;
+    data.shown = Some((200, 20));
+    assert_eq!(
+        data.plan(),
+        vec![Job::Page {
+            list: ListKind::Items,
+            page: 2,
+            until: None
+        }]
+    );
+    // Only one read of an unlearned list at a time, whatever is shown meanwhile.
+    data.shown = Some((0, 20));
+    assert!(data.plan().is_empty());
+}
+
+#[test]
+fn without_a_show_the_first_page_is_read_once_the_place_and_fields_are() {
+    let mut data = Data::new(Place::All, None);
+    assert_eq!(data.plan(), vec![Job::Fields]);
+    data.fields = Step::Done;
+    assert_eq!(pages(&data.plan()), vec![(ListKind::Items, 0)]);
+}
+
+#[test]
+fn a_learned_list_reads_what_is_shown_then_its_neighbours_two_at_a_time() {
+    let mut data = learned(1000);
+    data.shown = Some((250, 20));
+    assert_eq!(
+        pages(&data.plan()),
+        vec![(ListKind::Items, 2), (ListKind::Items, 1)]
+    );
+    // Two are in flight: nothing more until one answers.
+    assert!(data.plan().is_empty());
+    data.items.in_flight.remove(&2);
+    data.store(ListKind::Items, 2, page(0, 100));
+    assert_eq!(pages(&data.plan()), vec![(ListKind::Items, 3)]);
+    // A page that failed is asked for again at the next show.
+    data.items.in_flight.clear();
+    data.items.failed.insert(1, GridFailure::NoAnswer);
+    data.items.failed.insert(3, GridFailure::NoAnswer);
+    assert!(data.plan().is_empty());
+    data.items.failed.clear();
+    assert_eq!(
+        pages(&data.plan()),
+        vec![(ListKind::Items, 1), (ListKind::Items, 3)]
+    );
+}
+
+#[test]
+fn a_place_with_children_reads_the_first_page_of_each_until_the_count_is_known() {
+    let mut data = Data::new(Place::Tag { id: 3 }, None);
+    data.shown = Some((0, 30));
+    assert_eq!(
+        data.plan(),
+        vec![Job::Info, Job::Fields]
+            .into_iter()
+            .chain([
+                Job::Page {
+                    list: ListKind::Children,
+                    page: 0,
+                    until: None
+                },
+                Job::Page {
+                    list: ListKind::Items,
+                    page: 0,
+                    until: None
+                },
+            ])
+            .collect::<Vec<_>>()
+    );
+    // Items are placed after the children once their count is known: 300 children
+    // push the items' first page beyond what is shown.
+    let mut data = Data::new(Place::Tag { id: 3 }, None);
+    data.fields = Step::Done;
+    data.info = Step::Done;
+    data.children.learned = true;
+    data.children.total = Some(300);
+    data.children.until = Some(1);
+    data.shown = Some((120, 30));
+    data.derive();
+    assert_eq!(data.state.children_count, Some(300));
+    // The unlearned items list reads its first page; the children their shown ones.
+    assert_eq!(
+        pages(&data.plan()),
+        vec![(ListKind::Children, 1), (ListKind::Items, 0)]
+    );
+}
+
+#[test]
+fn a_collections_children_wait_for_its_kind_and_a_smart_one_has_none() {
+    let mut data = Data::new(Place::Collection { id: 5 }, None);
+    data.shown = Some((0, 30));
+    let jobs = data.plan();
+    assert_eq!(pages(&jobs), vec![(ListKind::Items, 0)]);
+    data.info = Step::Done;
+    data.has_children = false;
+    data.state.collection_kind = Some(ShellCollectionKind::Smart);
+    data.items.in_flight.clear();
+    data.items.learned = true;
+    data.items.total = Some(2);
+    data.fields = Step::Done;
+    data.derive();
+    assert_eq!(data.state.children_count, Some(0));
+    assert_eq!(data.state.status, GridStatus::Ready);
+    assert!(!data.state.own_order);
+    data.state.collection_kind = Some(ShellCollectionKind::Regular);
+    data.derive();
+    assert!(data.state.own_order);
+}
+
+#[test]
+fn tiles_are_the_children_then_the_items_and_waiting_where_not_loaded() {
+    let mut data = Data::new(Place::Collection { id: 5 }, None);
+    data.info = Step::Done;
+    data.fields = Step::Done;
+    data.children.learned = true;
+    data.children.total = Some(2);
+    data.items.learned = true;
+    data.items.total = Some(3);
+    data.store(ListKind::Children, 0, vec![child(1), child(2)]);
+    data.store(ListKind::Items, 0, page(10, 3));
+    data.derive();
+    let tiles = data.tiles(0, 10);
+    assert_eq!(tiles.len(), 5);
+    assert_eq!(tiles[0], child(1));
+    assert_eq!(tiles[2], item(10));
+    assert_eq!(tiles[4], item(12));
+    assert_eq!(data.tiles(4, 5), vec![item(12)]);
+    assert!(data.tiles(5, 5).is_empty());
+    // Before the counts are known every tile asked for is waiting.
+    let fresh = Data::new(Place::Tag { id: 1 }, None);
+    assert_eq!(fresh.tiles(0, 3), vec![Tile::Waiting; 3]);
+}
+
+#[test]
+fn past_the_bound_the_farthest_pages_are_dropped() {
+    let mut data = learned(10_000);
+    data.shown = Some((0, 10));
+    for page_index in 0..=MAX_ITEM_PAGES as u32 + 1 {
+        data.store(
+            ListKind::Items,
+            page_index,
+            page(u128::from(page_index) * 100, 1),
+        );
+    }
+    assert!(data.evict());
+    assert_eq!(data.items.pages.len(), MAX_ITEM_PAGES);
+    assert!(data.items.pages.contains_key(&0));
+    assert!(!data.items.pages.contains_key(&(MAX_ITEM_PAGES as u32 + 1)));
+    assert!(!data.items.pages.contains_key(&(MAX_ITEM_PAGES as u32)));
+    assert!(!data.evict());
+}
+
+#[test]
+fn a_reload_keeps_the_old_pages_until_the_first_answer_then_those_on_screen() {
+    let mut data = learned(1000);
+    data.shown = Some((250, 20));
+    data.store(ListKind::Items, 0, page(0, 100));
+    data.store(ListKind::Items, 2, page(200, 100));
+    data.begin_generation(true);
+    assert_eq!(data.generation, 2);
+    assert_eq!(data.items.pages.len(), 2);
+    assert!(data.items.pages.values().all(|p| !p.fresh));
+    assert_eq!(data.state.item_count, Some(1000));
+    // The tile shown stays until the new page replaces it.
+    assert_eq!(data.tile_at(250), item(250));
+    assert!(data.drop_stale(ListKind::Items));
+    assert_eq!(
+        data.items.pages.keys().copied().collect::<Vec<_>>(),
+        vec![2]
+    );
+    // Ordering again clears them.
+    data.begin_generation(false);
+    assert!(data.items.pages.is_empty());
+}
+
+#[test]
+fn the_pages_holding_items_are_found_among_the_fresh_ones_only() {
+    let mut data = learned(1000);
+    data.store(ListKind::Items, 0, page(0, 100));
+    data.store(ListKind::Items, 3, page(300, 100));
+    let id = |n: u128| ItemId::from_bytes(n.to_be_bytes());
+    assert_eq!(
+        data.pages_holding(&[id(5), id(305), id(6)]),
+        Some(BTreeSet::from([0, 3]))
+    );
+    assert_eq!(data.pages_holding(&[id(5), id(777)]), None);
+    assert_eq!(data.pages_holding(&[]), None);
+    data.begin_generation(true);
+    assert_eq!(data.pages_holding(&[id(5)]), None);
+}
+
+#[test]
+fn each_notice_touches_the_places_it_can_and_is_met_by_who_made_it() {
+    use Reaction::*;
+    let all = [ApiPlace::All, ApiPlace::Inbox];
+    let react =
+        |place, places: &[ApiPlace], device, loaded| react(place, places, device, 7, loaded);
+    for place in [
+        Place::All,
+        Place::Collection { id: 1 },
+        Place::Tag { id: 1 },
+        Place::Collections,
+        Place::Tags,
+    ] {
+        assert_eq!(react(place, &all, None, false), MayHaveChanged, "{place:?}");
+        assert_eq!(
+            react(place, &all, Some(8), true),
+            RefreshLoaded,
+            "{place:?}"
+        );
+        assert_eq!(react(place, &all, Some(7), true), ReloadNow, "{place:?}");
+        assert_eq!(
+            react(place, &[ApiPlace::Unknown], None, false),
+            MayHaveChanged
+        );
+        assert_eq!(
+            react(place, &[ApiPlace::Trash], None, false),
+            Ignore,
+            "{place:?}"
+        );
+        assert_eq!(react(place, &[], None, false), Ignore);
+    }
+    assert_eq!(react(Place::Inbox, &all, Some(8), false), MayHaveChanged);
+    assert_eq!(react(Place::Inbox, &[ApiPlace::All], None, false), Ignore);
+    assert_eq!(
+        react(Place::Inbox, &[ApiPlace::Unknown], None, false),
+        Ignore
+    );
+    assert_eq!(
+        react(Place::Trash, &[ApiPlace::Trash], Some(7), false),
+        ReloadNow
+    );
+    assert_eq!(react(Place::Trash, &all, Some(7), false), Ignore);
+}
+
+#[test]
+fn the_state_follows_the_reads_a_library_that_has_nothing_is_empty() {
+    let mut data = Data::new(Place::All, None);
+    assert_eq!(data.state.status, GridStatus::Loading);
+    data.fields = Step::Done;
+    data.items.learned = true;
+    data.items.total = Some(0);
+    data.derive();
+    assert_eq!(
+        data.state.status,
+        GridStatus::Empty {
+            kind: EmptyKind::Library
+        }
+    );
+    let mut inbox = Data::new(Place::Inbox, None);
+    inbox.fields = Step::Done;
+    inbox.items.learned = true;
+    inbox.items.total = Some(0);
+    inbox.derive();
+    assert_eq!(
+        inbox.state.status,
+        GridStatus::Empty {
+            kind: EmptyKind::Place
+        }
+    );
+    assert_eq!(inbox.state.children_count, Some(0));
+    inbox.failure = Some(GridFailure::NoAnswer);
+    inbox.derive();
+    assert_eq!(
+        inbox.state.status,
+        GridStatus::Failed {
+            reason: GridFailure::NoAnswer,
+            can_retry: true
+        }
+    );
+    // A reload of a failed grid is loading, not failed.
+    inbox.begin_generation(true);
+    inbox.derive();
+    assert_eq!(inbox.state.status, GridStatus::Loading);
+}
+
+fn answer(
+    total: u64,
+    offset: u64,
+    tiles: Vec<Tile>,
+) -> Result<crate::grid::Answer, crate::api::ClientError> {
+    Ok(crate::grid::Answer {
+        total,
+        until: Some(9),
+        offset,
+        tiles,
+        orders: None,
+    })
+}
+
+#[test]
+fn a_later_page_that_disagrees_with_the_count_or_is_empty_is_not_asked_for_in_a_loop() {
+    let mut data = learned(250);
+    data.shown = Some((200, 20));
+    data.items.in_flight.insert(2);
+    data.answered(1, ListKind::Items, 2, answer(250, 200, page(200, 50)));
+    assert!(!data.state.may_have_changed);
+    // The place shrank under the snapshot: the page is empty and the count differs.
+    data.items.in_flight.insert(1);
+    data.answered(1, ListKind::Items, 1, answer(120, 100, vec![]));
+    assert!(data.state.may_have_changed);
+    assert!(data.items.failed.contains_key(&1));
+    // An empty page whatever the total is asked for again only at the next show.
+    data.items.in_flight.insert(3);
+    data.answered(1, ListKind::Items, 3, answer(250, 300, vec![]));
+    assert!(data.items.failed.contains_key(&3));
+    assert!(pages(&data.plan()).is_empty());
+}
+
+#[test]
+fn a_refresh_is_not_lost_to_a_children_answer_of_the_same_page_number() {
+    let mut data = Data::new(Place::Tag { id: 1 }, None);
+    data.info = Step::Done;
+    data.fields = Step::Done;
+    data.children.learned = true;
+    data.children.total = Some(1);
+    data.items.learned = true;
+    data.items.total = Some(1);
+    data.store(ListKind::Items, 0, page(0, 1));
+    data.refresh.insert(0);
+    data.children.in_flight.insert(0);
+    data.answered(1, ListKind::Children, 0, answer(1, 0, vec![child(1)]));
+    assert!(data.refresh.contains(&0));
+}
+
+#[test]
+fn a_refreshed_page_changes_in_place_only_if_no_item_moved() {
+    let mut data = learned(3);
+    data.store(ListKind::Items, 0, page(0, 3));
+    let mut renamed = page(0, 3);
+    if let Tile::Item { item } = &mut renamed[1] {
+        item.title = Some("new".into());
+    }
+    data.refresh.insert(0);
+    data.items.in_flight.insert(0);
+    data.answered(1, ListKind::Items, 0, answer(3, 0, renamed.clone()));
+    assert_eq!(data.items.pages[&0].tiles, renamed);
+    assert!(!data.state.may_have_changed);
+    assert!(data.state.tiles_version > 0);
+
+    // An item that left, moved, or a different count: nothing is stored and the grid
+    // says it may have changed.
+    for (total, tiles) in [
+        (2, page(0, 2)),
+        (3, vec![item(1), item(0), item(2)]),
+        (4, page(0, 3)),
+    ] {
+        data.refresh.insert(0);
+        data.items.in_flight.insert(0);
+        data.state.may_have_changed = false;
+        data.answered(1, ListKind::Items, 0, answer(total, 0, tiles));
+        assert_eq!(data.items.pages[&0].tiles, renamed, "{total}");
+        assert!(data.state.may_have_changed, "{total}");
+    }
+}
+
+#[test]
+fn reads_of_an_earlier_generation_count_toward_the_limit_until_they_answer() {
+    let mut data = learned(1000);
+    data.shown = Some((250, 20));
+    assert_eq!(pages(&data.plan()).len(), 2);
+    data.begin_generation(true);
+    assert_eq!(data.orphans, 2);
+    data.items.learned = true;
+    data.items.until = Some(9);
+    assert!(pages(&data.plan()).is_empty());
+    data.answered(1, ListKind::Items, 2, answer(1000, 200, page(200, 100)));
+    assert_eq!(pages(&data.plan()).len(), 1);
+    data.answered(1, ListKind::Items, 1, answer(1000, 100, page(100, 100)));
+    assert_eq!(data.orphans, 0);
+    // The old answers stored nothing.
+    assert!(data.items.pages.is_empty());
+}
+
+#[test]
+fn a_grid_is_learning_until_each_list_answered_or_the_grid_failed() {
+    let mut data = Data::new(Place::Tag { id: 1 }, None);
+    assert!(data.learning());
+    data.children.learned = true;
+    assert!(data.learning());
+    data.items.learned = true;
+    assert!(!data.learning());
+    data.reload_pending = true;
+    data.begin_generation(true);
+    assert!(!data.reload_pending);
+    assert!(data.learning());
+    data.failure = Some(GridFailure::NoAnswer);
+    assert!(!data.learning());
+}
+
+#[test]
+fn eviction_keeps_the_pages_a_read_would_ask_for_at_the_last_show() {
+    let mut data = learned(100_000);
+    // A show wider than the bound: 45 pages on screen.
+    data.shown = Some((0, 4500));
+    for page_index in 0..60 {
+        data.store(
+            ListKind::Items,
+            page_index,
+            page(u128::from(page_index) * 100, 1),
+        );
+    }
+    data.evict();
+    // Pages 0 to 45 are shown or beside what is shown; the rest went.
+    assert_eq!(data.items.pages.len(), 46);
+    assert!((0..46).all(|p| data.items.pages.contains_key(&p)));
+}
+
+#[test]
+fn a_reset_means_the_place_may_have_changed() {
+    assert_eq!(react_to_reset(), Reaction::MayHaveChanged);
+}
+
+#[test]
+fn each_viewer_keeps_its_own_tile_wanted_and_a_dropped_ones_goes() {
+    let mut data = learned(1000);
+    data.shown = Some((0, 10));
+    data.viewing.insert(1, 450);
+    data.viewing.insert(2, 850);
+    // The shown page, then the viewers' (and the neighbours after).
+    assert_eq!(
+        wanted_pages(&data),
+        vec![(vec![0, 4, 8], vec![1, 3, 5, 7, 9])]
+    );
+    // One viewer's step moves its own tile only.
+    data.viewing.insert(1, 150);
+    assert_eq!(wanted_pages(&data), vec![(vec![0, 1, 8], vec![2, 7, 9])]);
+    // One dropped: the other's stays.
+    data.viewing.remove(&1);
+    assert_eq!(wanted_pages(&data), vec![(vec![0, 8], vec![1, 7, 9])]);
+}
+
+#[test]
+fn a_viewers_tile_is_kept_from_eviction_without_a_show_on_it() {
+    let mut data = learned(10_000);
+    data.shown = Some((0, 10));
+    data.viewing.insert(1, 5_000);
+    for n in 0..=(MAX_ITEM_PAGES as u32 + 5) {
+        data.store(ListKind::Items, n, page(u128::from(n) * 100, 100));
+    }
+    data.store(ListKind::Items, 50, page(5_000, 100));
+    data.evict();
+    assert!(data.items.pages.contains_key(&50));
+}
+
+fn wanted_pages(data: &Data) -> Vec<(Vec<u32>, Vec<u32>)> {
+    vec![data.wanted(ListKind::Items)]
+}

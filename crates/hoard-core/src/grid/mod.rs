@@ -1,0 +1,955 @@
+//! The grid view-model: a place's children and items, loaded by position with the ones
+//! on screen first, in an order kept per place on the device (docs/design/interaction.md,
+//! "Grids"; docs/design/core.md, "Bindings").
+//!
+//! A grid is made for one library and place and does not follow a switch. Reads are
+//! spawned on the core's runtime as they are wanted, at most two pages at a time, and
+//! each answer carries the generation it was asked in, so one made before a reload or a
+//! new order is dropped. The grid subscribes to the library's shared event stream and
+//! reads again, or says the place may have changed, as [`data::react`] decides.
+
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+use hoard_api::{
+    CollectionId, CollectionItemsQuery, CollectionsQuery, ErrorCode, GridQuery, ItemId,
+    Place as ApiPlace, SearchQuery, SearchScope, ServerEvent, Sort, TagId, TagsQuery,
+};
+use tokio::sync::{Notify, watch};
+
+use crate::api::{ApiClient, ClientError, GridPlace};
+use crate::events::{EventStream, Update};
+use crate::libraries::Shared;
+use crate::listener::{ListenerError, Listeners};
+use crate::query::{QueryState, TextUnits};
+use crate::runtime::{Core, Task};
+use crate::shell::{Place, ShellCollectionKind};
+use crate::viewer::ItemViewer;
+
+mod data;
+mod records;
+mod search;
+
+use data::{Data, Job, ListKind, PAGE, Reaction, Step, react, react_to_reset, same_items};
+pub use records::{
+    ChildKind, EmptyKind, GridChild, GridError, GridFailure, GridItem, GridOrder, GridSearch,
+    GridState, GridStatus, ItemKind, PathStep, RecentSearch, SearchView, SortField, SortKind,
+    SortValue, Thumbnails, Tile,
+};
+use search::{MAX_QUERY, SearchJob, SearchOutcome, SearchRead};
+
+/// Told the state when it is first watched and after each change. Called on a core
+/// thread, one call at a time, never with a lock of the view-model held. A state may be
+/// skipped when changes come quickly, but an older one never follows a newer. The tiles
+/// are read with [`GridModel::tiles`] when `tiles_version` has risen.
+#[uniffi::export(foreign)]
+pub trait GridListener: Send + Sync {
+    fn on_change(&self, state: GridState) -> Result<(), ListenerError>;
+}
+
+pub(crate) struct Inner {
+    pub(crate) core: Arc<Core>,
+    pub(crate) shared: Arc<Shared>,
+    pub(crate) client: ApiClient,
+    /// The library's id and the device it is used as.
+    pub(crate) library: String,
+    pub(crate) device: i64,
+    utc_offset: i32,
+    /// What positions in a query text count, as the app's strings do.
+    units: TextUnits,
+    data: Mutex<Data>,
+    listeners: Listeners<dyn GridListener>,
+    /// Wakes the notifier.
+    wake: Notify,
+    /// The model was dropped: no answer is kept and no read is started.
+    stopped: AtomicBool,
+    /// The version of the state, sent whenever it changes, and when a read fails: what a
+    /// viewer follows.
+    changes: watch::Sender<u64>,
+    /// Counts the viewers opened, for their ids.
+    next_viewer: AtomicU64,
+}
+
+/// What a viewer sees of a grid.
+pub(crate) struct Peek {
+    pub place: Place,
+    /// `None` until known.
+    pub children: Option<u64>,
+    pub items: Option<u64>,
+    /// Why the grid's first read failed.
+    pub failure: Option<GridFailure>,
+    /// The tile asked for, `Waiting` while it is not loaded; `None` while the children's
+    /// count is not known.
+    pub tile: Option<Tile>,
+    /// Why the read of the page holding the tile failed, until asked for again.
+    pub tile_failure: Option<GridFailure>,
+}
+
+/// What a read of a page answered.
+struct Answer {
+    total: u64,
+    until: Option<i64>,
+    offset: u64,
+    tiles: Vec<Tile>,
+    /// The order in force and the place's default, for a list of items.
+    orders: Option<(String, String)>,
+}
+
+/// What a read of a collection or tag answered.
+struct Info {
+    name: String,
+    path: Vec<PathStep>,
+    kind: Option<ShellCollectionKind>,
+    /// A smart collection's saved query.
+    saved_query: Option<String>,
+}
+
+impl Inner {
+    /// Changes the data, brings the state up to date with it, announces a change and
+    /// reads what is now wanted.
+    fn mutate<R>(self: &Arc<Self>, change: impl FnOnce(&mut Data) -> R) -> R {
+        let result = {
+            let mut data = self.data.lock().expect("grid lock");
+            let before = data.state.clone();
+            let result = change(&mut data);
+            if data.reload_pending && !data.learning() {
+                data.begin_generation(true);
+            }
+            data.derive();
+            if data.state != before {
+                data.version += 1;
+                self.wake.notify_one();
+                self.changes.send_replace(data.version);
+            } else if data.nudge {
+                self.changes.send_replace(data.version);
+            }
+            data.nudge = false;
+            result
+        };
+        self.pump();
+        result
+    }
+
+    /// Starts the reads the data wants.
+    fn pump(self: &Arc<Self>) {
+        if self.stopped.load(Ordering::SeqCst) {
+            return;
+        }
+        let (generation, jobs, sort) = {
+            let mut data = self.data.lock().expect("grid lock");
+            let jobs = data.plan();
+            (
+                data.generation,
+                jobs,
+                data.read_sort().as_ref().map(ToString::to_string),
+            )
+        };
+        for job in jobs {
+            let inner = self.clone();
+            let sort = sort.clone();
+            self.core
+                .spawn_detached(async move { inner.run(generation, job, sort).await });
+        }
+    }
+
+    async fn run(self: Arc<Self>, generation: u64, job: Job, sort: Option<String>) {
+        if self.stopped.load(Ordering::SeqCst) {
+            return;
+        }
+        match job {
+            Job::Info => {
+                let info = self.read_info().await;
+                if self.stopped.load(Ordering::SeqCst) {
+                    return;
+                }
+                self.mutate(|data| {
+                    if data.generation != generation {
+                        return;
+                    }
+                    data.info = Step::Done;
+                    match info {
+                        Ok(info) => {
+                            data.state.name = Some(info.name);
+                            data.state.path = info.path;
+                            if let Some(kind) = info.kind {
+                                data.learn_collection(kind, info.saved_query);
+                            }
+                        }
+                        Err(error) => data.failure = Some(error.into()),
+                    }
+                });
+            }
+            Job::Fields => {
+                let fields = self.client.fields().await;
+                if self.stopped.load(Ordering::SeqCst) {
+                    return;
+                }
+                self.mutate(|data| {
+                    if data.generation != generation {
+                        return;
+                    }
+                    data.fields = Step::Done;
+                    // The built-in keys stay if the fields could not be read.
+                    if let Ok(fields) = fields {
+                        data.state.sortable = records::sortable(&fields);
+                    }
+                });
+            }
+            Job::Page { list, page, until } => {
+                let answer = self.read_page(list, page, until, sort).await;
+                if self.stopped.load(Ordering::SeqCst) {
+                    return;
+                }
+                self.mutate(|data| data.answered(generation, list, page, answer));
+            }
+        }
+    }
+
+    async fn read_info(&self) -> Result<Info, ClientError> {
+        match self.place() {
+            Place::Collection { id } => {
+                let collection = self.client.collection(CollectionId(id)).await?;
+                Ok(Info {
+                    name: collection.name,
+                    path: collection
+                        .path
+                        .into_iter()
+                        .map(|step| PathStep {
+                            id: step.id.0,
+                            name: step.name,
+                        })
+                        .collect(),
+                    kind: Some(collection.kind.into()),
+                    saved_query: collection.query,
+                })
+            }
+            Place::Tag { id } => {
+                let tag = self.client.tag(TagId(id)).await?;
+                Ok(Info {
+                    name: tag.name,
+                    path: tag
+                        .path
+                        .into_iter()
+                        .map(|step| PathStep {
+                            id: step.id.0,
+                            name: step.name,
+                        })
+                        .collect(),
+                    kind: None,
+                    saved_query: None,
+                })
+            }
+            _ => Err(ClientError::Internal {
+                detail: "a place with nothing to read".to_owned(),
+            }),
+        }
+    }
+
+    fn place(&self) -> Place {
+        self.data.lock().expect("grid lock").place()
+    }
+
+    /// What a viewer needs of the grid: the counts, why it failed if it did, and the
+    /// tile at `position` among its items.
+    pub(crate) fn peek(&self, position: Option<u64>) -> Peek {
+        let data = self.data.lock().expect("grid lock");
+        let children = data.state.children_count;
+        Peek {
+            place: data.state.place,
+            children,
+            items: data.state.item_count,
+            failure: data.failure.clone(),
+            tile: position
+                .zip(children)
+                .map(|(position, children)| data.tile_at(children + position)),
+            tile_failure: position
+                .and_then(|position| data.items.failed.get(&((position / PAGE) as u32)).cloned()),
+        }
+    }
+
+    /// Counts a viewer in: while one is open on the grid, a notice made by this device
+    /// does not reload it. The id is for `want` and `close_viewer`.
+    pub(crate) fn open_viewer(self: &Arc<Self>) -> u64 {
+        let id = self.next_viewer.fetch_add(1, Ordering::SeqCst);
+        self.data.lock().expect("grid lock").viewers.insert(id);
+        id
+    }
+
+    /// Counts a viewer out and forgets the tile it wanted.
+    pub(crate) fn close_viewer(self: &Arc<Self>, viewer: u64) {
+        self.mutate(|data| {
+            data.viewers.remove(&viewer);
+            data.viewing.remove(&viewer);
+        });
+    }
+
+    /// Asks for the tile at `tile` to be read for `viewer`, besides the ones shown and
+    /// those other viewers want; `None` asks for nothing. A failed page is asked for
+    /// again by [`Inner::retry_viewers`].
+    pub(crate) fn want(self: &Arc<Self>, viewer: u64, tile: Option<u64>) {
+        self.mutate(|data| match tile {
+            Some(tile) => {
+                if data.viewing.insert(viewer, tile) != Some(tile) {
+                    data.children.failed.clear();
+                    data.items.failed.clear();
+                }
+            }
+            None => {
+                data.viewing.remove(&viewer);
+            }
+        });
+    }
+
+    /// Lets the pages that failed be asked for again.
+    pub(crate) fn retry_viewers(self: &Arc<Self>) {
+        self.mutate(|data| {
+            data.children.failed.clear();
+            data.items.failed.clear();
+        });
+    }
+
+    /// The state's versions, as they rise.
+    pub(crate) fn changes(&self) -> watch::Receiver<u64> {
+        self.changes.subscribe()
+    }
+
+    /// Reads the grid again, as [`GridModel::reload`] does.
+    pub(crate) fn reload(self: &Arc<Self>) {
+        let job = self.mutate(Data::reload);
+        self.spawn_search(job);
+    }
+
+    async fn read_page(
+        &self,
+        list: ListKind,
+        page: u32,
+        until: Option<i64>,
+        sort: Option<String>,
+    ) -> Result<Answer, ClientError> {
+        let (offset, limit) = (page * PAGE as u32, PAGE as u32);
+        let grid_query = |sort| GridQuery {
+            offset,
+            limit,
+            sort,
+            until,
+        };
+        let client = &self.client;
+        let reading = self.data.lock().expect("grid lock").reading.clone();
+        if let (ListKind::Items, Some(read)) = (list, reading) {
+            let range = client
+                .search(SearchQuery {
+                    q: read.q,
+                    scope: read.scope,
+                    utc_offset: self.utc_offset.clamp(-1080, 1080),
+                    sort,
+                    offset,
+                    limit,
+                    until,
+                })
+                .await?;
+            return items_answer(range, client);
+        }
+        match (list, self.place()) {
+            (ListKind::Items, place @ (Place::All | Place::Inbox | Place::Trash)) => {
+                let place = match place {
+                    Place::All => GridPlace::All,
+                    Place::Inbox => GridPlace::Inbox,
+                    _ => GridPlace::Trash,
+                };
+                items_answer(client.grid(place, grid_query(sort)).await?, client)
+            }
+            (ListKind::Items, Place::Tag { id }) => {
+                items_answer(client.tag_items(TagId(id), grid_query(sort)).await?, client)
+            }
+            (ListKind::Items, Place::Collection { id }) => items_answer(
+                client
+                    .collection_items(
+                        CollectionId(id),
+                        CollectionItemsQuery {
+                            offset,
+                            limit,
+                            sort,
+                            until,
+                            utc_offset: self.utc_offset.clamp(-1080, 1080),
+                        },
+                    )
+                    .await?,
+                client,
+            ),
+            (ListKind::Children, place @ (Place::Collections | Place::Collection { .. })) => {
+                let range = client
+                    .collections(CollectionsQuery {
+                        parent: match place {
+                            Place::Collection { id } => Some(CollectionId(id)),
+                            _ => None,
+                        },
+                        offset,
+                        limit,
+                        until,
+                    })
+                    .await?;
+                Ok(Answer {
+                    total: range.total,
+                    until: range.until,
+                    offset: u64::from(range.offset),
+                    tiles: range
+                        .collections
+                        .into_iter()
+                        .map(|c| Tile::Child {
+                            child: GridChild {
+                                id: c.id.0,
+                                name: c.name,
+                                kind: c.kind.into(),
+                                item_count: c.item_count,
+                            },
+                        })
+                        .collect(),
+                    orders: None,
+                })
+            }
+            (ListKind::Children, place @ (Place::Tags | Place::Tag { .. })) => {
+                let range = client
+                    .tags(TagsQuery {
+                        parent: match place {
+                            Place::Tag { id } => Some(TagId(id)),
+                            _ => None,
+                        },
+                        offset,
+                        limit,
+                        until,
+                    })
+                    .await?;
+                Ok(Answer {
+                    total: range.total,
+                    until: range.until,
+                    offset: u64::from(range.offset),
+                    tiles: range
+                        .tags
+                        .into_iter()
+                        .map(|t| Tile::Child {
+                            child: GridChild {
+                                id: t.id.0,
+                                name: t.name,
+                                kind: ChildKind::Tag,
+                                item_count: Some(t.item_count),
+                            },
+                        })
+                        .collect(),
+                    orders: None,
+                })
+            }
+            _ => Err(ClientError::Internal {
+                detail: "a list the place does not have".to_owned(),
+            }),
+        }
+    }
+
+    /// Reads the search set again from its first read, apart from the generation; what
+    /// is on screen stays until it answers. Nothing is read where its text is not good.
+    fn start_search(self: &Arc<Self>) {
+        let job = self.mutate(Data::begin_search_read);
+        self.spawn_search(job);
+    }
+
+    fn spawn_search(self: &Arc<Self>, job: Option<SearchJob>) {
+        if let Some(job) = job {
+            let inner = self.clone();
+            self.core
+                .spawn_detached(async move { inner.run_search(job).await });
+        }
+    }
+
+    async fn run_search(self: Arc<Self>, job: SearchJob) {
+        let seq = job.seq;
+        let (outcome, learned) = self.search_first(job).await;
+        if self.stopped.load(Ordering::SeqCst) {
+            return;
+        }
+        self.mutate(|data| {
+            if let Some((kind, saved)) = learned {
+                data.learn_collection(kind, saved);
+            }
+            data.search_answered(seq, outcome);
+        });
+    }
+
+    /// The first page of a search, with the query and scope it is read with.
+    async fn search_first(
+        &self,
+        job: SearchJob,
+    ) -> (SearchOutcome, Option<(ShellCollectionKind, Option<String>)>) {
+        let mut learned = None;
+        let outcome = self.search_page(job, &mut learned).await;
+        (outcome, learned)
+    }
+
+    /// As [`Inner::search_first`]; `learned` is what had to be read of the place.
+    async fn search_page(
+        &self,
+        job: SearchJob,
+        learned: &mut Option<(ShellCollectionKind, Option<String>)>,
+    ) -> SearchOutcome {
+        let SearchJob {
+            place,
+            text,
+            everywhere,
+            scoped,
+            sort,
+            kind,
+            saved,
+            ..
+        } = job;
+        let mut composed = None;
+        let scope = match place {
+            Place::Inbox if !everywhere => SearchScope::Inbox,
+            Place::Tag { id } if !everywhere => SearchScope::Tag(TagId(id)),
+            Place::Collection { id } if !everywhere => {
+                let (kind, saved) = match kind {
+                    Some(kind) => (kind, saved),
+                    None => match self.client.collection(CollectionId(id)).await {
+                        Ok(collection) => {
+                            let kind: ShellCollectionKind = collection.kind.into();
+                            *learned = Some((kind, collection.query.clone()));
+                            (kind, collection.query)
+                        }
+                        Err(error) => return SearchOutcome::Failed(error.into()),
+                    },
+                };
+                if kind == ShellCollectionKind::Smart {
+                    // The server has no scope for a smart collection: its saved query
+                    // is part of the query sent.
+                    composed = Some(search::compose(&saved.unwrap_or_default(), &text));
+                    SearchScope::All
+                } else {
+                    SearchScope::Collection(CollectionId(id))
+                }
+            }
+            _ => SearchScope::All,
+        };
+        let q = composed
+            .as_ref()
+            .map_or_else(|| text.clone(), |c| c.q.clone());
+        if q.len() > MAX_QUERY {
+            return SearchOutcome::Check(search::too_long(self.units, &text));
+        }
+        let query = SearchQuery {
+            q: q.clone(),
+            scope,
+            utc_offset: self.utc_offset.clamp(-1080, 1080),
+            sort: Some(sort.to_string()),
+            offset: 0,
+            limit: PAGE as u32,
+            until: None,
+        };
+        match self.client.search(query).await {
+            Ok(range) => match items_answer(range, &self.client) {
+                Ok(answer) => SearchOutcome::Found(
+                    SearchRead {
+                        q,
+                        scope,
+                        scoped,
+                        sort,
+                    },
+                    answer,
+                ),
+                Err(error) => SearchOutcome::Failed(error.into()),
+            },
+            Err(error) => {
+                if let ClientError::Refused {
+                    code: ErrorCode::InvalidQuery,
+                    mistakes,
+                    ..
+                } = &error
+                {
+                    match search::refusal(self.units, &text, composed.as_ref(), mistakes) {
+                        Some(Ok(check)) => return SearchOutcome::Check(check),
+                        Some(Err(failure)) => return SearchOutcome::Failed(failure),
+                        None => {}
+                    }
+                }
+                SearchOutcome::Failed(error.into())
+            }
+        }
+    }
+
+    /// Tells the listeners, one call at a time, for as long as the model lives.
+    async fn announce(self: Arc<Self>) {
+        loop {
+            self.wake.notified().await;
+            let (version, state) = {
+                let data = self.data.lock().expect("grid lock");
+                (data.version, data.state.clone())
+            };
+            self.listeners
+                .notify(version, |listener| listener.on_change(state.clone()));
+        }
+    }
+
+    /// What a notice of changed items asks, done.
+    fn items_changed(self: &Arc<Self>, items: &[ItemId], places: &[ApiPlace], device: Option<i64>) {
+        self.mutate(|data| {
+            data.note_during_search(places, device, self.device);
+            let holding = data.pages_holding(items);
+            // A search is touched by what touches All.
+            let place = if data.reading.is_some() {
+                Place::All
+            } else {
+                data.place()
+            };
+            match react(place, places, device, self.device, holding.is_some()) {
+                Reaction::Ignore => {}
+                // While the first reads are out, one more reload waits for them.
+                // With a viewer open nothing moves: this device's change is another's.
+                Reaction::ReloadNow if !data.viewers.is_empty() => {
+                    data.state.may_have_changed = true;
+                }
+                Reaction::ReloadNow if data.learning() => data.reload_pending = true,
+                Reaction::ReloadNow => data.begin_generation(true),
+                Reaction::RefreshLoaded => {
+                    if let Some(pages) = holding {
+                        data.refresh.extend(pages);
+                    }
+                }
+                Reaction::MayHaveChanged => data.state.may_have_changed = true,
+            }
+        });
+    }
+}
+
+impl Data {
+    /// Takes the answer of a read of a page, unless it was asked in an earlier
+    /// generation.
+    fn answered(
+        &mut self,
+        generation: u64,
+        kind: ListKind,
+        page: u32,
+        answer: Result<Answer, ClientError>,
+    ) {
+        if self.generation != generation {
+            self.orphans = self.orphans.saturating_sub(1);
+            return;
+        }
+        self.list_mut(kind).in_flight.remove(&page);
+        let refreshing = kind == ListKind::Items && self.refresh.remove(&page);
+        let answer = match answer {
+            Ok(answer) => answer,
+            Err(error) => {
+                // The read that learns the count fails the grid; a later one leaves its
+                // tiles waiting.
+                if self.list_mut(kind).learned {
+                    if !refreshing {
+                        self.list_mut(kind).failed.insert(page, error.into());
+                        self.nudge = true;
+                    }
+                } else {
+                    self.failure = Some(error.into());
+                }
+                return;
+            }
+        };
+        let mut changed = false;
+        let first_read = !self.list_mut(kind).learned;
+        if first_read {
+            let list = self.list_mut(kind);
+            list.learned = true;
+            list.until = answer.until;
+            list.total = Some(answer.total);
+            if let Some((sort, default)) = &answer.orders {
+                let parse = |text: &str| text.parse::<Sort>().ok().map(GridOrder::from);
+                if let Some(order) = parse(sort) {
+                    self.state.order = Some(order);
+                }
+                self.state.default_order = parse(default);
+            }
+            changed |= self.drop_stale(kind);
+        } else if self.list_mut(kind).total != Some(answer.total) {
+            // The place changed under the snapshot: what is on screen stays.
+            self.state.may_have_changed = true;
+        }
+        let page = (answer.offset / PAGE) as u32;
+        if refreshing && !first_read {
+            // A refreshed page changes in place only if nothing moved.
+            let same = self.items.pages.get(&page).is_some_and(|old| {
+                same_items(&old.tiles, &answer.tiles) && self.items.total == Some(answer.total)
+            });
+            if same {
+                changed |= self.store(kind, page, answer.tiles);
+            } else {
+                self.state.may_have_changed = true;
+            }
+        } else if answer.tiles.is_empty() {
+            self.list_mut(kind).failed.insert(
+                page,
+                GridFailure::Failed {
+                    detail: "the page had no tiles".to_owned(),
+                },
+            );
+            self.nudge = true;
+        } else {
+            changed |= self.store(kind, page, answer.tiles);
+        }
+        if kind == ListKind::Items {
+            changed |= self.evict();
+        }
+        if changed {
+            self.state.tiles_version += 1;
+        }
+    }
+}
+
+fn items_answer(range: hoard_api::GridRange, client: &ApiClient) -> Result<Answer, ClientError> {
+    Ok(Answer {
+        total: range.total,
+        until: range.until,
+        offset: u64::from(range.offset),
+        tiles: range
+            .items
+            .into_iter()
+            .map(|item| Tile::Item {
+                item: GridItem::from_api(item, client),
+            })
+            .collect(),
+        orders: Some((range.sort, range.default_sort)),
+    })
+}
+
+/// Reads the shared event stream for as long as the grid lives, holding its share of it.
+async fn follow_events(
+    inner: Arc<Inner>,
+    stream: Arc<EventStream>,
+    mut updates: crate::events::Subscription,
+) {
+    while let Some(update) = updates.next().await {
+        match update {
+            Update::Event(ServerEvent::ItemsChanged {
+                items,
+                places,
+                device,
+            }) => inner.items_changed(&items, &places, device),
+            Update::Event(ServerEvent::Reset) => inner.mutate(|data| {
+                if react_to_reset() == Reaction::MayHaveChanged {
+                    data.state.may_have_changed = true;
+                }
+            }),
+            _ => {}
+        }
+    }
+    // The stream ended for good; keep the share until the grid goes.
+    let _keep = stream;
+    std::future::pending::<()>().await;
+}
+
+/// The grid view-model of one place.
+#[derive(uniffi::Object)]
+pub struct GridModel {
+    // Stop the tasks when the model is dropped, before the runtime goes.
+    _announcer: Task,
+    _events: Task,
+    inner: Arc<Inner>,
+}
+
+impl GridModel {
+    pub(crate) fn new(
+        core: Arc<Core>,
+        shared: Arc<Shared>,
+        library: String,
+        device: i64,
+        client: ApiClient,
+        place: Place,
+        // Where the device is, and the unit of the positions in a query text.
+        (utc_offset, units): (i32, TextUnits),
+    ) -> Arc<GridModel> {
+        let requested = shared
+            .kept
+            .order(&library, place)
+            .and_then(|text| text.parse::<Sort>().ok());
+        let (stream, updates) =
+            shared
+                .streams
+                .subscribe(&core, (library.clone(), device), client.clone());
+        let inner = Arc::new(Inner {
+            core: core.clone(),
+            shared,
+            client,
+            library,
+            device,
+            utc_offset,
+            units,
+            data: Mutex::new(Data::new(place, requested)),
+            listeners: Listeners::default(),
+            wake: Notify::new(),
+            stopped: AtomicBool::new(false),
+            changes: watch::channel(0).0,
+            next_viewer: AtomicU64::new(1),
+        });
+        let announcer = core.spawn(inner.clone().announce());
+        let events = core.spawn(follow_events(inner.clone(), stream, updates));
+        inner.pump();
+        Arc::new(GridModel {
+            _announcer: announcer,
+            _events: events,
+            inner,
+        })
+    }
+}
+
+fn saving(error: std::io::Error) -> GridError {
+    GridError::Failed {
+        detail: format!("what the device keeps could not be saved: {error}"),
+    }
+}
+
+impl Drop for GridModel {
+    fn drop(&mut self) {
+        self.inner.stopped.store(true, Ordering::SeqCst);
+    }
+}
+
+#[uniffi::export]
+impl GridModel {
+    pub fn state(&self) -> GridState {
+        self.inner.data.lock().expect("grid lock").state.clone()
+    }
+
+    /// Calls `listener` with the current state, then with each change. The id stops it.
+    pub fn watch(&self, listener: Arc<dyn GridListener>) -> u64 {
+        let id = self.inner.listeners.add(listener);
+        self.inner.wake.notify_one();
+        id
+    }
+
+    pub fn unwatch(&self, id: u64) {
+        self.inner.listeners.remove(id);
+    }
+
+    /// Says which tiles are on screen: `count` of them from position `first`. Tiles are
+    /// one space, the children first and then the items. The pages they are in are read
+    /// first, then those beside.
+    pub fn show(&self, first: u64, count: u64) {
+        self.inner.mutate(|data| {
+            data.shown = Some((first, count));
+            data.children.failed.clear();
+            data.items.failed.clear();
+        });
+    }
+
+    /// The tiles from position `first`, at most `count`, from what is loaded: `Waiting`
+    /// where not, and fewer than `count` past the end.
+    pub fn tiles(&self, first: u64, count: u64) -> Vec<Tile> {
+        self.inner
+            .data
+            .lock()
+            .expect("grid lock")
+            .tiles(first, count)
+    }
+
+    /// A viewer of the item at `tile`, a position in the one space the tiles are; a tile
+    /// that is a child or past the end opens at the item nearest after it. The viewer
+    /// follows this grid, which it asks to read the tiles it needs: keep the model for
+    /// as long as the viewer is used.
+    pub fn open(&self, tile: u64) -> Arc<ItemViewer> {
+        ItemViewer::over(self.inner.clone(), tile)
+    }
+
+    /// Orders the grid, keeps the order for this place on this device, and reads again
+    /// in it.
+    pub fn set_order(&self, order: GridOrder) -> Result<(), GridError> {
+        let (place, searching) = {
+            let data = self.inner.data.lock().expect("grid lock");
+            let state = &data.state;
+            let offered = match &order {
+                GridOrder::Collection => state.own_order,
+                GridOrder::Trashed { .. } => state.trashed_order,
+                GridOrder::Field { key, .. } => state
+                    .sortable
+                    .iter()
+                    .any(|field| field.key.eq_ignore_ascii_case(key)),
+                GridOrder::Random { .. } => true,
+            };
+            if !offered {
+                return Err(GridError::OrderNotOffered);
+            }
+            (state.place, state.search.is_some())
+        };
+        let sort = Sort::from(order.clone());
+        if searching {
+            // A search's order lasts for that search and is kept nowhere.
+            self.inner.mutate(|data| data.search_order = Some(sort));
+            self.inner.start_search();
+            return Ok(());
+        }
+        self.inner
+            .shared
+            .kept
+            .keep_order(&self.inner.library, place, &sort.to_string())
+            .map_err(saving)?;
+        self.inner.mutate(|data| {
+            data.requested = Some(sort);
+            data.state.order = Some(order);
+            data.begin_generation(false);
+        });
+        Ok(())
+    }
+
+    /// Reads the place or the search, the fields and the shown tiles again, and clears
+    /// `may_have_changed`. What is on screen stays until its new tile answers.
+    pub fn reload(&self) {
+        // A search whose first read failed or is out has no results of its own to read
+        // again: its first read is made again.
+        self.inner.reload();
+    }
+
+    /// Shows the items a query matches in place of the place's own, or with `None` the
+    /// place again, in its kept order. The query is checked at once: while it is
+    /// `Incomplete` or `Wrong` (see the state's `search`) the last good result stays on
+    /// screen. A good one is run in the place and everything beneath it, or with
+    /// `everywhere` the whole library, and its results replace what is shown when they
+    /// answer; one set later drops the answer to an older one. The results are flat,
+    /// newest added first until `set_order`.
+    pub fn set_search(&self, search: Option<GridSearch>) -> Result<(), GridError> {
+        self.inner
+            .mutate(|data| data.set_search(search, self.inner.units))?;
+        self.inner.start_search();
+        Ok(())
+    }
+
+    /// Adds the search set to the library's recent searches, if its text is good and
+    /// not blank. Saved at once.
+    pub fn keep_search(&self) -> Result<(), GridError> {
+        let recent = {
+            let data = self.inner.data.lock().expect("grid lock");
+            data.state.search.as_ref().and_then(|view| {
+                (view.check.state == QueryState::Good && !view.text.trim().is_empty()).then(|| {
+                    RecentSearch {
+                        text: view.text.clone(),
+                        place: data.state.place,
+                        everywhere: view.everywhere,
+                    }
+                })
+            })
+        };
+        let Some(recent) = recent else {
+            return Ok(());
+        };
+        self.inner
+            .shared
+            .kept
+            .keep_search(&self.inner.library, &recent)
+            .map_err(saving)
+    }
+
+    /// The library's recent searches, newest first, at most ten.
+    pub fn recent_searches(&self) -> Vec<RecentSearch> {
+        self.inner.shared.kept.recent_searches(&self.inner.library)
+    }
+
+    /// Empties the library's recent searches.
+    pub fn forget_searches(&self) -> Result<(), GridError> {
+        self.inner
+            .shared
+            .kept
+            .forget_searches(&self.inner.library)
+            .map_err(saving)
+    }
+}

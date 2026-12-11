@@ -16,7 +16,7 @@ slice. Your context holds plans and results; the implementer's holds the code.
   tracks have all merged, in whichever milestone the roadmap has cut into tracks.
 - List existing work with `git branch --list 'track/*'` and `git worktree list`.
 - **If a `track/<slug>` branch already exists**, this is a resume: open its worktree and
-  rebase onto `main`. The roadmap's ticks on the branch say which slices are done; a
+  merge `origin/main` in. The roadmap's ticks on the branch say which slices are done; a
   file in `docs/slices/` is the slice in progress, and its **State** and **Next step**
   say where it stands. Do step 2, then re-enter step 3 at that point.
 - **Otherwise**, from an up-to-date `main` with no uncommitted changes, create branch
@@ -44,6 +44,11 @@ track; each slice's plan adds only what the slices before it built.
 ### Plan
 
 Use the `start-slice` skill. It ends with a slice file the owner has approved.
+
+After the track's first `Plan slice` commit, push the branch and open the track's pull
+request as a **draft** (`gh pr create --draft`), from the repository's template with
+only its Track section filled in. From here every push runs CI on it, which is where
+this track's full check runs.
 
 ### Implement
 
@@ -86,26 +91,26 @@ implementer, do that yourself too.
 
 ## 4. Pull request
 
-`main` takes only a branch that is up to date with it. Rebase onto `origin/main`, then
-run `cargo xtask check --for-main`, which also enforces that `docs/slices/` holds no
-files, as CI will. Once the pull request is open, "Update branch" brings `main` in by
-merging.
+`main` takes only a branch that is up to date with it: merge `origin/main` in.
 
 When `core-api-client` is on `main` by now, add the core's call for each endpoint this
 track built, and its command in the developer client, before the pull request.
 
-Open a pull request using the repository's template, with one section per slice taken
-from that slice's close-out commit. Paste the `--for-main` run under Evidence. Fill in
-"Not verified" honestly, including each review fix that was not reviewed again. The
-owner reviews the description and whichever parts of the diff they choose; merging is
-the owner's call.
+Write the draft's description from the repository's template, with one section per
+slice taken from that slice's close-out commit (`gh pr edit --body-file`). Fill in "Not
+verified" honestly, including each review fix that was not reviewed again.
+
+Push, and mark the pull request ready (`gh pr ready`). That starts the CI run that also
+enforces that `docs/slices/` holds no files. When every job of it has passed, put its
+link under Evidence. The owner reviews the description and whichever parts of the diff
+they choose; merging is the owner's call.
 
 When the track changed what a client's window or screen shows, the description carries
 **screenshots**: one of each changed view, taken from a build of the branch's head,
 under the template's Screenshots heading, with a line saying how and when they were
 taken. The image files stay outside the repository: the body file names each by its
-local path, and `gh pr create --attach <path>`, once per image, uploads it and rewrites
-that path (`gh pr edit --attach` for one added later; GitHub CLI 2.99.0 or later). A
+local path, and `gh pr edit --body-file <file> --attach <path>`, with `--attach` once
+per image, uploads it and rewrites that path (GitHub CLI 2.99.0 or later). A
 screenshot shows how a view looks in this build. What only the owner's desktop or phone
 can show still goes under "Not verified".
 

@@ -39,7 +39,7 @@ The slice cannot finish without it, and it stands on its own in another area.
    - commit and push.
 2. Run the detour as a track of its own from `main`, in a fresh session with the
    `run-track` skill, through to merge.
-3. Resume the parked track with `run-track`, which rebases it; `start-slice` then
+3. Resume the parked track with `run-track`, which brings `main` in; `start-slice` then
    re-validates the slice's plan against what the detour changed.
 
 ## Not blocking

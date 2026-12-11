@@ -56,21 +56,21 @@ its own session; how many run at once is the owner's call.
 |---|---|---|
 | `gnome-app` | `gnome-flatpak`, `gnome-bundled-server`, `gnome-window` | nothing |
 | `gnome-background-and-sharing` | `gnome-background`, `gnome-share-dialog`, `gnome-share-dialog-fit` | `gnome-app` |
-| `gnome-library` | `gnome-grid`, `gnome-places`, `gnome-view-options`, `gnome-search` | `gnome-app` |
+| `gnome-library` | `gnome-grid`, `gnome-places`, `gnome-view-options`, `gnome-search` | `gnome-app`, `items-ready` |
 | `gnome-viewer` | `gnome-viewer`, `gnome-details`, `gnome-playback`, `gnome-item-actions` | `gnome-library` |
 | `gnome-adding` | `gnome-add`, `gnome-add-progress`, `gnome-add-with-options`, `gnome-new-collection` | `gnome-viewer`, `gnome-background-and-sharing`, `items-ready` |
-| `items-ready` | `items-ready` | nothing |
+| `items-ready` | `items-ready`, `upload-waits-ready` | nothing |
 | `android-pairing` | `android-foundation`, `android-pair-with-link`, `android-local-network`, `android-scanner` | nothing |
 | `android-frame` | `android-library-frame`, `android-settings-and-about` | `android-pairing` |
-| `android-library` | `android-grid`, `android-places`, `android-view-options`, `android-search` | `android-frame` |
+| `android-library` | `android-grid`, `android-places`, `android-view-options`, `android-search` | `android-frame`, `items-ready` |
 | `android-viewer` | `android-viewer`, `android-details`, `android-playback`, `android-background-playback` | `android-library` |
 | `android-release` | `android-release-build` | `android-viewer`, `backlog-android` |
 | `backlog-flaky` | `flaky-tests`, `waits-core-models`, `waits-core-runtime`, `waits-server` | nothing |
 | `backlog-tooling` | `tooling-pins` | `android-pairing` |
 | `backlog-server-organising` | `server-organising`, `names-and-values`, `search-cost` | nothing |
-| `backlog-server-storage` | `server-storage`, `purge-and-media`, `probe-and-thumbnails` | nothing |
-| `backlog-events` | `server-connections`, `change-notices`, `core-streams` | `backlog-flaky`, `backlog-server-organising` |
-| `backlog-core` | `uploads-hardening`, `core-libraries`, `grid-and-query` | nothing |
+| `backlog-server-storage` | `server-storage`, `purge-and-media`, `probe-and-thumbnails` | `items-ready` |
+| `backlog-events` | `server-connections`, `change-notices`, `core-streams` | `backlog-flaky`, `backlog-server-organising`, `items-ready` |
+| `backlog-core` | `uploads-hardening`, `core-libraries`, `grid-and-query` | `items-ready` |
 | `backlog-gnome` | `gnome-supervisor`, `gnome-background-sharing` | `gnome-adding` |
 | `backlog-android` | `android-pairing-hardening`, `android-screens` | `android-viewer` |
 
@@ -99,15 +99,20 @@ its own session; how many run at once is the owner's call.
 
 ### Server and core
 
-- [ ] `items-ready` (large): an item appears in no list, search or count until its
-  thumbnails are made or cannot be
-  ([decision 0057](decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)):
-  the item's processing state, with a migration that makes every existing item ready
-  and remakes the places' indexes; every grid's, search's and count's filter; the
-  `thumbnails` job setting the item ready in the write that ends it, however it ends,
-  and announcing it with the committing device; and the core's upload list keeping a
-  new item's file Processing until the event stream says it is ready
-  ([server.md](design/server.md#items), [core.md](design/core.md)).
+- [ ] `items-ready` (large): an item appears in no list, search or count until it is
+  ready ([decision 0057](decisions/0057-an-item-appears-once-its-thumbnails-are-made.md),
+  [server.md](design/server.md#items)): the item's processing state, with a migration
+  that makes every existing item ready and remakes the places' indexes;
+  `hoard_api::Item::processing` and the OpenAPI document; every grid's, search's and
+  count's filter; the runner's ending-write hook, through which whichever of `probe`
+  and `thumbnails` ends second sets the item ready and announces it with the
+  committing device; the ready sweep at server open; and no notice naming a processing
+  item. Takes issue #108's notice for a second item sharing a blob.
+- [ ] `upload-waits-ready` (large; after `items-ready`): the core's upload list keeps a
+  file Processing from its commit until its item is ready, a file a processing item
+  already holds included, learning it from the event stream with no timer of its own;
+  a batch ends only then; `finishing` for a full bar while files are still processed
+  ([core.md](design/core.md)).
 
 ### GNOME
 
@@ -332,8 +337,8 @@ settles what replaces them.
   answers 404; reconcile does not delete what a restored database lacks without a
   safeguard; purge and reconcile hardened. Takes issues #120, #122 and #123.
 - [ ] `probe-and-thumbnails` (medium; after `purge-and-media`): a video's date and
-  rotation, probing again, thumbnails' notices for a shared blob, and AVIF originals'
-  alpha. Takes issues #105, #106, #108 and #109.
+  rotation, probing again, and AVIF originals' alpha. Takes issues #105, #106 and #109
+  (#108 is delivered by `items-ready`).
 - [ ] `server-connections` (large; after `waits-server`, `search-cost`): the network
   listener and the local socket bound slow clients and end their connections at the
   drain deadline, and an event stream ends when its listener closes. Takes issues #52,

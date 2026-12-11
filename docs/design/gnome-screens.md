@@ -698,7 +698,7 @@ makes nothing in the library.
 
 Every new item arrives in the Inbox. Added while a regular collection is shown, by any
 of the ways above, the items join that collection too. Each appears there, and in All,
-once its thumbnail has been made ([Progress](#progress)). A smart collection, a tag, All
+once it is ready ([Progress](#progress)). A smart collection, a tag, All
 and the Inbox add nothing of their own.
 
 ### Add With Options
@@ -744,15 +744,18 @@ picture is named.
 
 - **Foot of the sidebar** (1): custom, a flat button holding "Adding 7 of 12", dimmed
   "40 seconds left", and a `GtkProgressBar` for the whole batch. The time left is the
-  upload list's estimate; the line is left out until there is one. The bar is the
-  batch's bytes sent: a file being processed counts all its bytes, so the bar can be
-  full while the last files are processed, and "Adding 11 of 12" counts a file once its
-  item is in the library. The foot is there only while files are waiting, uploading or
-  being processed, or a failure has not been looked at; then
+  upload list's estimate; the line is left out until there is one. The bar counts
+  bytes only: the batch's bytes sent, a file being processed counting all of its.
+  "Adding 7 of 12" counts a file once its item is ready. When every byte is sent and
+  files are still being processed (the upload list's `finishing`), the line reads
+  "Finishing up…" in place of the time left, and the bar pulses instead of sitting full.
+  The foot is there only while files are waiting, uploading or being processed, or a
+  failure has not been looked at; then
   it reads `dialog-warning-symbolic` "2 files couldn't be added"
   ([add-finished](mockups/gnome/add-finished.png) (2)).
 - **Under 700 sp**, where the sidebar is hidden, a header button, tooltip "Adding
-  Files", with a small ring that fills with the batch's progress takes its place
+  Files", with a small ring that fills with the batch's progress (and turns, full, while
+  finishing up; the tooltip then reads "Finishing up…") takes its place
   ([add-progress-narrow](mockups/gnome/add-progress-narrow.png) (1)), with
   `dialog-warning-symbolic` in place of the ring for a failure
   ([add-more](mockups/gnome/add-more.png) (2)).
@@ -767,9 +770,9 @@ picture is named.
 |---|---|---|
 | Waiting | Waiting | `window-close-symbolic`, tooltip "Cancel" (6) |
 | Uploading | 86 of 131 MB | An `AdwSpinner`; the same Cancel |
-| Being processed: committed, or a new item whose thumbnail is being made | Processing | An `AdwSpinner` |
-| Added | Added | `object-select-symbolic`; a click on the row shows the item |
-| Already in the library (3) | Already in the library | Show |
+| Being processed: from its commit until its item is ready, a file a processing item already holds included | Processing | An `AdwSpinner` |
+| Added | Added | `object-select-symbolic`; a click on the row shows the item, unless the item was purged before it was ready, when the row does nothing |
+| Already in the library (3), once that item is ready | Already in the library | Show |
 | Failed (4) | Couldn't be added: the reason | Try Again, when trying again can help |
 
 - Cancel All stops everything unfinished at once, without asking. What was already
@@ -777,8 +780,8 @@ picture is named.
 - Show on a file already held opens that item by itself in the viewer.
 - Closing the list with nothing unfinished forgets the finished rows, and the line at
   the sidebar's foot leaves.
-- A new item appears in the Inbox, and in any place shown that it belongs to, once its
-  thumbnail has been made, when its row turns to Added (5); until then it is in no grid
+- A new item appears in the Inbox, and in any place shown that it belongs to, once it
+  is ready, when its row turns to Added (5); until then it is in no grid
   ([interaction.md](interaction.md#places)).
 
 ### When a batch has finished
@@ -804,16 +807,19 @@ picture is named.
 | Closing the window when | Does |
 |---|---|
 | Hoard stays in the background: Run in Background is on and the system allows it | Hides the window. The files go on being added; Background Apps says "Adding 5 files" |
-| Closing quits Hoard: Run in Background is off, or the system refuses it | Asks first, if anything is waiting, uploading or being processed ([add-close](mockups/gnome/add-close.png)). With nothing unfinished it quits without a word |
+| Closing quits Hoard: Run in Background is off, or the system refuses it | Asks first, if anything is waiting or uploading ([add-close](mockups/gnome/add-close.png)). With nothing unfinished it quits without a word |
 | Ctrl+Q, or the close button in Background Apps | The same question; asked from Background Apps, the window comes up to ask it ([Left to the slices](#left-to-the-slices-that-build-it)) |
 
 The question is an `AdwAlertDialog`: "Stop Adding Files?", "5 of 12 files have not been
 added yet. Closing Hoard now stops them, and they will have to be added again.", with
 "Keep Open", the default and what Escape does, and the destructive "Stop and Close".
+The count is of the files waiting or uploading. A file being processed is not asked
+about: it is committed, and the server finishes it (the bundled server at its next
+start), when it appears in the library.
 
-**Nothing unfinished is kept when Hoard quits** (owner, 2026-12-08). Files already added
-stay; the rest are dropped, and nothing resumes them when Hoard is next opened. The
-upload list is in memory only.
+**Nothing unfinished is kept when Hoard quits** (owner, 2026-12-08). Files already
+committed stay, those being processed included; the rest are dropped, and nothing
+resumes them when Hoard is next opened. The upload list is in memory only.
 
 ## Making a collection
 

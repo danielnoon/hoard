@@ -37,8 +37,9 @@ view-models and in both apps.
 ### Places
 
 - **All** holds every ready item that is not in the Trash, the Inbox's items included.
-  A new file is therefore never out of sight: it appears once its thumbnail is made, in
-  every place it belongs to at once. Until then it is
+  A new file is therefore never out of sight: it appears once it is ready (its file
+  read and its thumbnail made, or found impossible), in every place it belongs to at
+  once. Until then it is
   [processing](data-model.md#state), and only the upload list shows it
   ([decision 0057](../decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)).
 - **Inbox** holds the items nobody has triaged. **Trash** holds what was deleted. Both
@@ -383,7 +384,7 @@ Inbox is for.
   library" with Show, and the collection and options of this add are applied to the
   existing item (3).
 - A new item appears in the Inbox, and in every place shown that it belongs to, once
-  its thumbnail has been made; until then its row in the list says Processing. When a
+  it is ready; until then its row in the list says Processing. When a
   batch finishes, a toast says how many items were added, with Show, which opens the Inbox;
   when the window is not in front, a desktop notification says it
   ([gnome/add-finished](mockups/gnome/add-finished.png)).
@@ -650,15 +651,17 @@ Selection is not here in M2. It is added in M3, with the
   names starting with a dot left out.
 - For Add With Options: the regular collections as a tree to choose from.
 - Per file: name, size, and a state: waiting; uploading, with progress; being
-  processed (committed, or a new item not ready yet); added, with the item's id, once
-  the item is ready; already in the library, with the existing
-  item's id, or none when the user cannot see that item; failed, with the reason and
-  whether trying again can help.
-- For the whole: how many of how many, overall progress, the time left when it can be
-  estimated, whether anything failed, and whether anything is unfinished, a file being
-  processed included (the app warns before a quit). A file is finished when its item is
-  ready, or the add ended otherwise (already in the library, failed); the list learns
-  that an item is ready from the library's event stream.
+  processed, from its commit until its item is ready (a new item, or one already in
+  the library that is still processing); added, with the item's id, once the item is
+  ready; already in the library, with the existing item's id, or none when the user
+  cannot see that item, once that item is ready; failed, with the reason and whether
+  trying again can help.
+- For the whole: how many of how many, overall progress (of bytes only), whether every
+  byte is sent while files are still being processed, the time left when it can be
+  estimated, whether anything failed, and whether anything is waiting or uploading (the
+  app warns before a quit; a file being processed is committed and finishes on the
+  server). A file is finished when its item is ready, or the add ended otherwise
+  (failed); the list learns that an item is ready from the library's event stream.
 - Commands: cancel all, cancel one, try one again, forget the finished ones. Only a
   waiting or uploading file can be cancelled; one tried again goes to the end of the
   queue.
@@ -721,7 +724,7 @@ The view-model slices of M1 ([roadmap](../ROADMAP.md#done)) were cut from this f
 | `derivatives` | A grid thumbnail is the whole picture, cut to 2:1 from its middle when it is longer than that. The viewer enlarges it while the file loads |
 | `ingest-commit` | An add names a collection as well as tags; a tag it names that does not exist yet is made with the commit; a duplicate reports the existing item's id and applies the add's tags and collections to it |
 | `event-stream` | Change notices are enough to tell whether a given grid may have changed, to update an item on screen in place, and to tell a change this device made from another's: built as `items_changed` in [server.md](server.md#events), naming the items, the places they were in before or are in after, and the device that made the change |
-| `items-ready` | A new item is in no grid, search or count until its thumbnail is made or cannot be, and the device that added it hears when it is ready, so a grid needs no thumbnail state and the upload list shows the wait ([decision 0057](../decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)) |
+| `items-ready`, `upload-waits-ready` | A new item is in no grid, search or count until it is ready (its file read and its thumbnail made, or found impossible), and the device that added it hears when it is ready, so a grid needs no thumbnail state and the upload list shows the wait ([decision 0057](../decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)) |
 
 ## Findings that bear on this
 

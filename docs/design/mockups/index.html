@@ -137,7 +137,7 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <div class="pic"><img src="gnome/grid-states.png" alt="GNOME: the grid when there is nothing, or trouble" loading="lazy"></div>
 <ol><li>An empty library, on first run. The whole window is a drop target.</li>
   <li>Loading a place: the grid takes its size from the item count as soon as that is known, and shows empty tiles. A spinner appears only if the count itself takes more than a second.</li>
-  <li>Tiles fill in as thumbnails arrive, the ones on screen first. Scrolling or jumping anywhere shows empty tiles at once and fills them the same way.</li>
+  <li>Tiles fill in as thumbnails load, the ones on screen first. Scrolling or jumping anywhere shows empty tiles at once and fills them the same way.</li>
   <li>A search with no matches. Inside a place, it offers the whole library.</li>
   <li>An empty collection says how files get into it. The Inbox, a tag and a smart collection have words of their own, in the second picture.</li>
   <li>The bundled server stopped and could not be restarted by itself. For a library on another machine this reads "Can't Reach" with Try Again. Copy Details copies the server's last lines of output for a report. If it stops while a grid is shown, the grid stays, with a banner across its top.</li></ol>
@@ -414,7 +414,7 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 </section>
 <section class="phone"><h3>Android: a grid while loading, empty or in trouble<small>android/grid-states.html</small></h3>
 <div class="pic"><img src="android/grid-states.png" alt="Android: a grid while loading, empty or in trouble" loading="lazy"></div>
-<ol><li>Loading: the grid takes its length from the item count as soon as that is known and shows empty tiles, which fill in as thumbnails arrive, the ones on screen first. A progress ring appears only when the count itself takes more than a second.</li>
+<ol><li>Loading: the grid takes its length from the item count as soon as that is known and shows empty tiles, which fill in as thumbnails load, the ones on screen first. A progress ring appears only when the count itself takes more than a second.</li>
   <li>The connection dropped while browsing: what is on screen stays, under a banner until the library answers again. The app keeps trying by itself.</li>
   <li>Opening the app when the library cannot be reached. The avatar still leads to the other paired libraries. When the address is local and Android's permission is missing, the page of the permissions picture is shown in place of this one.</li>
   <li>Opening the app when the library no longer accepts this phone. Pair again opens the scanner; Forget this library removes it from this phone.</li>

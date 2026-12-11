@@ -94,7 +94,8 @@ Use these words, with these meanings, in code, API, UI and documents.
 | **Collection** | A named, nestable group of items. A **regular** collection is hand-curated and ordered; a **smart** collection is a saved query. |
 | **Field** | A typed piece of metadata on an item, built in or user-defined. |
 | **Inbox** | The state of an item nobody has triaged yet. |
-| **Processing** | The state of a newly added item whose thumbnails are not made yet: it is in no place, search or count until it is **ready**. |
+| **Processing** | The state of a newly made item whose metadata and thumbnails the server has not finished with: it is in no place, search or count. |
+| **Ready** | The state of every item that is not processing: it is in every place it belongs to. |
 | **Place** | Somewhere in a library that has a grid of its own: All, the Inbox, the Trash, a collection, a tag. |
 | **Scope** | Where a search looks: one place and everything beneath it, or the whole library. |
 | **Grid** | The items of one place or one search, as tiles, in one order. |

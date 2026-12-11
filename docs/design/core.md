@@ -248,7 +248,8 @@ before any request) and `HoardCore`:
   listener watches, one task holds the active library's event stream, reads the
   library's name, the user (`GET /api/me`), the Inbox's count and every page of the
   top-level collections at each (re)connection and `reset`, and the Inbox's count again
-  at each `items_changed` naming the Inbox or a place this build does not know (a burst
+  at each `items_changed` naming the Inbox or a place this build does not know, the
+  notice that makes a new item [ready](server.md#items) included (a burst
   of notices costs one read in flight and one after it). A read that fails keeps what
   was known, to be tried at the next (re)connection, `reset` or notice. When the active
   library changes (a switch, a forget, a pairing) the stream is dropped, the state
@@ -404,7 +405,9 @@ before any request) and `HoardCore`:
     grid's own device reloads at once, keeping what is shown in place; while a generation's
     first reads are out it starts no new one but marks one more reload, begun when they
     have answered or failed, so a burst of notices costs one reload in flight and one
-    after it. Another's, or the server's own, whose items are all loaded in this
+    after it. A grid never sees a [processing](server.md#items) item, and no notice
+    names one: an item enters a grid, its thumbnail made, with the notice that makes it
+    ready. Another's, or the server's own, whose items are all loaded in this
     generation, makes the pages holding them be read again with the same snapshot; the
     page is applied in place (`tiles_version` rises) only if its count and its items,
     in order, are the stored page's, so a title or a badge changes in place and an item
@@ -495,23 +498,32 @@ before any request) and `HoardCore`:
   added. `watch(listener)` and `unwatch(id)` take an `UploadListener`
   (`on_change(state)`, `on_batch_finished`). The state is an `UploadListState`: `rows`
   (`UploadRow` with `id`, `name`, `size` and a state: `Waiting`, `Uploading { sent }`,
-  `Processing`, `Added { item }`, `AlreadyHeld { item }` (`None`: an item the user
-  cannot see) or `Failed { reason, can_retry }`), `batch` and `busy` (anything waiting,
+  `Processing`, `Added { item }` (`None`: an item purged before it was ready),
+  `AlreadyHeld { item }` (`None`: an item the user cannot see) or `Failed { reason, can_retry }`), `batch` and `busy` (anything waiting,
   uploading or processing, and any call of `add` or `add_image` whose rows are not
-  appended yet; such a call joins the running batch, or starts one). A commit's `added`
-  leaves the row `Processing` until its item is [ready](server.md#items), then it is
-  `Added`; `existing` and `restored` are `AlreadyHeld`; `hidden` is `AlreadyHeld {
-  None }`; an outcome this build does not know is `Added` with its item, else
-  `AlreadyHeld { None }`. **Waiting for ready** ([decision
+  appended yet; such a call joins the running batch, or starts one). `busy` keeps a
+  batch open; whether a quit would interrupt anything is whether a row is `Waiting` or
+  `Uploading`, as a `Processing` row is committed and finishes on the server. A row is `Processing` from its
+  commit until the item the commit names is [ready](server.md#items) (one state for the
+  commit request and the wait after it, which the user sees as one). A commit's `added` then makes it `Added`;
+  `existing` and `restored` make it `AlreadyHeld`, so a file whose bytes a processing
+  item already holds (another device's, or another row of the same batch) stays
+  `Processing` until that item is ready, and the batch waits for it; `hidden` is
+  `AlreadyHeld { None }` at once; an outcome this build does not know is `Added` with
+  its item, else `AlreadyHeld { None }`. **Waiting for ready** ([decision
   0057](../decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)): while any
-  row is `Processing` after an `added`, the queue holds a `Subscription` to the shared
-  stream of that row's library, and reads the item (`GET /api/items/{id}`) when an
-  `items_changed` names it, and every such item at a `reset` or a (re)connection, and
-  once just after the commit, so a notice published before the subscription is not
-  missed. A record with `processing: false` makes the row `Added { item }`; a 404 (the
-  item purged meanwhile) makes it `Added` too, as the item was made. A read that fails
-  is tried again at the next notice, `reset` or (re)connection. An `existing` after a
-  lost commit (shown as `Added`) waits the same way. `UploadFailure` is `Unreadable`, `NoAnswer` (the send gave up,
+  row waits for an item, the queue holds a `Subscription` to the shared stream of that
+  row's library, which stays open while any of its rows waits, the library active or
+  not. It reads the item (`GET /api/items/{id}`) once just after the commit, so a notice
+  published before the subscription is not missed; when an `items_changed` names it; at
+  a `reset` and when the stream connects; and, while the stream is not connected, at
+  each of the stream's own attempts to reconnect. It keeps no timer of its own. A
+  record with `processing: false` settles the row as the commit's outcome says. A 404
+  (the item purged while processing, after a `PATCH` put it in the Trash) makes it
+  `Added { item: None }`: it was added, and there is nothing to show, so the app offers
+  no Show for it. A read that fails is
+  tried again at the next of those moments. An `existing` after a lost commit (shown as
+  `Added`) waits the same way. `UploadFailure` is `Unreadable`, `NoAnswer` (the send gave up,
   or a commit's answer was lost), `Interrupted` (the library no longer has the upload),
   `TooLarge` (413), `NotAllowed` (403), `DeviceRevoked` (401), `Refused { status, detail
   }` (another refusal) and `Failed { detail }`; `NoAnswer`, `Interrupted`, `Failed` and
@@ -532,7 +544,9 @@ before any request) and `HoardCore`:
   everything added while anything was waiting, uploading or being processed; a row added
   or retried while nothing is busy starts a new one. `BatchProgress` is `files`
   (cancelled rows not counted), `finished`, `failed`, `bytes`, `sent` (a processing,
-  finished or failed row counts its size) and `seconds_left`: the unsent bytes over the rate of the
+  finished or failed row counts its size), `finishing` (every byte of
+  the batch sent and some row still `Processing`, for the app to say so rather than sit
+  at a full bar) and `seconds_left`: the unsent bytes over the rate of the
   ten seconds before now, rounded up. The rate is of the bytes PATCHes carried, not of
   rows finishing, failing or leaving (those change the unsent bytes, not the rate; the
   first progress report of a send, the server's offset on resuming, carries none). It is

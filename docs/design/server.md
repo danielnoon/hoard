@@ -241,27 +241,39 @@ and `reconcile` (below). To come, each with its slice: fetch a URL, apply an ima
 import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
 
 - **`probe`** (`hoard_server::probe`, `probe-and-metadata`): one job per new item,
-  enqueued by the commit that makes it, payload `{item, time_zone}`; concurrency 2, the
-  other settings the defaults. It reads every version of every page, sets each version's
-  kind, media type, width, height and duration where they differ, and fills the item's
-  content date, title and artist where they are empty, then publishes `items_changed`
-  with `device: null` when it changed anything. It does not wait for `thumbnails` nor
-  change whether the item is ready; its notice for a processing item changes nothing a
-  list shows. Details under [Derivatives](#derivatives).
+  enqueued by the commit that makes it, payload `{item, time_zone, device}`, `device`
+  the one that committed the item (a payload without it reads as null); concurrency 2,
+  the other settings the defaults. It reads every version of every page, sets each
+  version's kind, media type, width, height and duration where they differ, and fills
+  the item's content date, title and artist where they are empty. For a ready item it
+  then publishes `items_changed` with `device: null` when it changed anything; for a
+  processing one it publishes nothing of its own (below). Details under
+  [Derivatives](#derivatives).
 - **`thumbnails`** (`hoard_server::thumbnails::MakeThumbnails`, `derivatives`): one job
   per new item, enqueued by the commit beside `probe` and independent of it, payload
-  `{item, device}`, the device that committed the item (a payload without it reads
-  as null); concurrency 2, the other
-  settings the defaults. It makes the thumbnails of the first page's default version.
-  However it ends (thumbnails made, nothing to make, a file that has none, or failed
-  after its attempts), the write that ends it sets the item
-  [ready](#items) ([decision
-  0057](../decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)), and once
-  that has committed it publishes `items_changed` with the committing device, the
-  item's places and its sensitivity as `hidden`. Each item's own job ends and announces
-  it, so a second item sharing a blob whose thumbnails exist is announced as the first
-  was. A job requeued by a stop or a crash leaves the item processing until it ends.
-  Details under [Derivatives](#derivatives).
+  `{item, device}` as `probe`'s; concurrency 2, the other settings the defaults. It
+  makes the thumbnails of the first page's default version. Details under
+  [Derivatives](#derivatives).
+- **Ready** ([decision
+  0057](../decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)). A new item
+  is [processing](#items) until both its `probe` and its `thumbnails` jobs have ended:
+  succeeded (a change made, nothing to do, a file that has no thumbnail) or failed after
+  their attempts. Each, in the write that ends it ([Finishing](#jobs), below), looks for
+  the other job of the item still queued or running; when there is none it sets the item
+  ready, and once that has committed publishes `items_changed` with its payload's
+  device, the item's places and its sensitivity as `hidden`. So whichever ends second
+  makes the item ready, and its first notice carries the device that committed it: that
+  device reloads at once, others read "may have changed". No `items_changed` names a
+  processing item, so nothing about a tile changes after it appears. Each item's own
+  jobs end and announce it, so a second item sharing a blob whose thumbnails exist is
+  announced as the first was (issue #108). A job requeued by a stop or a crash leaves
+  the item processing until it ends; an item purged while processing is gone, and its
+  jobs find nothing to set.
+- **The ready sweep.** `Server::open`, after recovering the jobs, makes ready in one
+  write every processing item that has no queued or running `probe` or `thumbnails`
+  job: those whose job the runner ended itself (failed at recovery after its attempts,
+  or of a kind it did not know). It publishes nothing:
+  no stream is open yet, and a client reads every place again at its (re)connection.
 - **`purge`** (`hoard_server::purge::Purge`, `trash-purge`): emptying the Trash, payload
   `{until, device}`; concurrency 1, the other settings the defaults. `POST
   /api/trash/empty` ([Trash](#trash)) enqueues it, with the time read inside its write as
@@ -316,9 +328,12 @@ import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
 - **Finishing.** A job that succeeds is deleted. One that fails for good stays, as
   `failed` with its last error and when it failed; nothing prunes failed jobs yet
   (owner's choice, 2026-12-08). A kind may write in the transaction that ends its job,
-  on success and on failing for good alike, and publish once it has committed:
-  `thumbnails` sets its item ready there. A job requeued by a stop or a crash has not
-  ended. A job may run more than once (below), so a kind's effects are the same when it
+  on success and on failing for good alike, and publish once it has committed: `probe`
+  and `thumbnails` set their item [ready](#jobs) there. If that write fails, the job is
+  not written down as ended and is retried as any retryable failure is. A job requeued
+  by a stop or a crash has not ended. A job the runner fails itself (an unknown kind,
+  or at recovery after its attempts) runs no such write; the ready sweep covers its
+  item. A job may run more than once (below), so a kind's effects are the same when it
   runs again.
 - **Retries.** A job's failure is either worth retrying (a network error, a busy
   database) or permanent (a file that is not an image); a panic is retryable. A
@@ -331,8 +346,8 @@ import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
   (`events()`), which `Jobs::recover` takes
   from `Server::open`, so a job reads a file through `BlobStore::local_path` and
   announces its change with `items_changed` and `device: None`, unless it acts for a
-  device, as `purge` does for the one that asked for the emptying and `thumbnails` for
-  the one that committed the item. Scheduling does not
+  device, as `purge` does for the one that asked for the emptying, and `probe` and
+  `thumbnails` for the one that committed the item when they make it ready. Scheduling does not
   depend on them.
 - **Progress.** A job reports done-of-total through its context. Progress is published
   to subscribers and not stored: a job that runs again starts over (owner's choice,
@@ -447,10 +462,9 @@ priorities and a cap across kinds (issue #42).
     success with nothing made. A blob not stored is a permanent failure. Otherwise the
     picture is decoded and both sizes are made and written (the server stopping is
     checked between them). A file with no picture (an audio file without cover art,
-    random bytes) is success with nothing made. Every ending but a requeue sets the item
-    ready in the write that ends the job, and the notice (the committing device, the
-    item's places, `hidden` its sensitivity) is published in a task of its own, as the
-    probe's is.
+    random bytes) is success with nothing made. Every ending but a requeue may make the
+    item ready ([Jobs](#jobs)), and that notice is published in a task of its own, as
+    the probe's is.
   - *The source.* The file is decoded by `image` first, with its EXIF orientation applied.
     The decoder's output is reserved against `image`'s default 512 MiB allocation limit
     before decoding (`image` does not do it itself), and a picture with no pixels or a
@@ -782,18 +796,23 @@ a caller who does not see them, and a trashed one for a caller without `triage`.
 
 **Processing and ready** ([data-model.md](data-model.md#state), [decision
 0057](../decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)). An item is
-processing from the commit that makes it until its [`thumbnails`](#jobs) job ends,
-then ready; the column `items.processing` (0 or 1, default 0) holds it, and the
-migration that adds it leaves every existing item ready. A processing item is in no
+processing from the write that makes it (a commit, an import, a fetch by URL) until
+both its `probe` and its `thumbnails` jobs have ended ([Ready](#jobs)), then ready; the
+column `items.processing` (0 or 1, default 0) holds it, and the migration that adds it
+leaves every existing item ready. A processing item is in no
 grid, search, count or suggestion count: the places of [Grids](#grids), a tag's and a
 collection's items, [search](#search) and a smart collection's items, the Inbox's
 count, a tag's and a collection's item count, a tag suggestion's `item_count`, and the
 Trash's grid. `GET /api/items/{id}` still answers it, with `processing: true` in the
-`Item` beside `inbox` and `sensitive`, and its [files and thumbnails](#media) are
+`Item` beside `inbox` and `sensitive` (`hoard_api::Item::processing`, in the OpenAPI
+document), and its [files and thumbnails](#media) are
 served, so the uploader and Show reach it. Its tags and collections are written at the
 commit and show once it is ready. Becoming ready sets neither the changed date nor
 changed by: it is not an edit. `PATCH /api/items/{id}` changes the other states of a
-processing item and leaves it processing.
+processing item and leaves it processing. No `items_changed` names a processing item:
+its commit, its probe and any edit to it (its states, tags, fields or collections)
+publish nothing about it, and the notice that makes it ready is its first. The Trash's
+emptying covers a trashed processing item as any other ([Trash](#trash)).
 
 `PATCH /api/items/{id}` (`triage`) takes `inbox`, `sensitive` and `trashed`, each a
 boolean and each optional, and applies those given in that order in one write: all or
@@ -1052,8 +1071,9 @@ a `GridRange` of its matches:
 
 Built by `trash-purge`, in `api::trash` ([decision
 0049](../decisions/0049-the-trash-is-emptied-by-a-job-behind-a-gate.md)). The Trash's grid
-is under [Grids](#grids); like every grid it leaves out a [processing](#items) item,
-which emptying the Trash purges all the same when it is trashed.
+is under [Grids](#grids); like every grid it leaves out a [processing](#items) item.
+A processing item reaches the Trash only by `PATCH /api/items/{id}`; the `purge` job's
+count, progress and batches take it as any trashed item.
 
 `POST /api/trash/empty` (`empty_trash`, which only an admin has; operation
 `empty_trash`) takes no body and, in one write, enqueues a [`purge`](#jobs) job for the
@@ -1264,12 +1284,13 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   `places` is the union of
   `items::State::places` before and after, which says All when not trashed, the Inbox when
   not trashed and in it, the Trash when trashed; `hidden` is whether the items were
-  sensitive both before and after. `PATCH /api/items/{id}` does so now, and so does
-  `POST /api/items` ([Ingest](#ingest)); the `probe` job does so with `device: None`, the
-  item's places and its sensitivity as `hidden`, when it changed something; the
-  `thumbnails` job does so when it ends and the item becomes ready, with the device that
-  committed the item ([Jobs](#jobs)), so that device reloads at once and others read
-  "may have changed". The `purge` job publishes once per batch with
+  sensitive both before and after. No notice names a [processing](#items) item: each
+  publisher below leaves one out. `PATCH /api/items/{id}` does so now, and so does
+  `POST /api/items` ([Ingest](#ingest)) for an item it found; the `probe` job does so
+  with `device: None`, the item's places and its sensitivity as `hidden`, when it
+  changed something of a ready item; whichever of an item's `probe` and `thumbnails`
+  jobs makes it ready does so with the device that committed the item ([Jobs](#jobs)),
+  so that device reloads at once and others read "may have changed". The `purge` job publishes once per batch with
   the device that asked for the emptying and places `trash`, its sensitive items in a
   notice of their own ([Jobs](#jobs)). `PATCH /api/items/{id}/tags` does so too, when it
   changes the item's tags, and `PATCH /api/items/{id}/fields` when it changes the item's fields, a built-in field's included. The tag tree's own changes (a tag made, renamed, moved,
@@ -1353,7 +1374,7 @@ As built (`tus-uploads`), in `hoard_server::uploads` (the store) and `api::uploa
   item's source. Page-scraping extractors are out of scope.
 - On commit the server hashes the bytes, resolves [duplicates](data-model.md#duplicates),
   creates the item in the Inbox, processing, and enqueues probing, metadata extraction
-  and derivatives. The item appears once its thumbnails are made ([Items](#items)).
+  and derivatives. The item appears once those jobs have ended ([Items](#items)).
 
 **Open:** limits for URL fetches (maximum size, whether private addresses are allowed).
 
@@ -1423,20 +1444,23 @@ The steps, in this order:
    leftover for the `reconcile` job; the client uploads again. The file is stored
    before the row that names it commits ([above](#what-the-code-around-the-store-must-hold-to)).
 
-`added` makes the item [processing](#items): it is in no list until its `thumbnails` job
-ends, which announces it ([Jobs](#jobs)). `existing` and `restored` change no item's
-state, a processing match included, which stays processing.
+`added` makes the item [processing](#items): it is in no list until its `probe` and
+`thumbnails` jobs have ended, and the one that ends second announces it
+([Jobs](#jobs)). `existing` and `restored` change no item's state, a processing match
+included, which stays processing; the answer names it all the same, and an uploader
+waits for it to be ready as for its own ([core.md](core.md)).
 
-`items_changed` is published once per change, with the caller's device: `added` with the
-new item and places `all` and `inbox`, which changes nothing a list shows while it is
-processing; `existing` and `restored` only when something
-changed (the item left the Trash, or gained a tag or collection), with the item's places
-before and after; `hidden` publishes nothing.
+`items_changed` is published once per change, with the caller's device: `added`
+publishes nothing, as its item is processing; `existing` and `restored` only when
+something changed (the item left the Trash, or gained a tag or collection) and the item
+is ready, with the item's places before and after; `hidden` publishes nothing.
 
 `ingest::enqueue_jobs(tx, item, time_zone)` is called in the write that makes an item,
 and only there: an `existing`, `restored` or `hidden` commit enqueues nothing. It
-enqueues `Probe { item, time_zone }`, then `MakeThumbnails { item, device }` with the
-caller's device; a later job slice adds its kind and its line there.
+enqueues `Probe { item, time_zone, device }`, then `MakeThumbnails { item, device }`,
+with the caller's device; a later job slice adds its kind and its line there. Every
+other way of making an item (the wtag import, a fetch by URL, an import of an export)
+makes it processing and calls it the same way, with no device.
 
 ## Listening
 
@@ -1515,7 +1539,10 @@ directory, optionally archived:
 - optionally, users and device enrolments, so paired devices keep working against the
   new server and only need its address.
 
-Any Hoard server can import an export. A person can also read it without Hoard.
+Any Hoard server can import an export. A person can also read it without Hoard. An
+export writes every item, processing or ready; an import makes each item it makes
+[processing](#items) and enqueues its `probe` and `thumbnails`, so it appears as its
+jobs end.
 Export and import are the supported way to back up and to move a library.
 
 ## wtag import
@@ -1528,6 +1555,8 @@ Built in M3. A separate tool pulls a library from a running wtag server through 
 - Its "autotagged" marker is kept as an ordinary tag.
 - Other tags arrive flat, to be arranged into a tree afterwards.
 - Files are imported as wtag stored them; wtag did not keep originals.
+- Each item is made [processing](#items) with its `probe` and `thumbnails` jobs, as a
+  commit's is, and appears as they end.
 
 ## Building on the server
 

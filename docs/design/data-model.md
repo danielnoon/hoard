@@ -252,11 +252,13 @@ Beside these, an item is **processing** or **ready**, which the server sets and 
 changes by hand ([decision
 0057](../decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)):
 
-- Adding a file that makes a new item makes it processing. Adding a file an item
-  already holds, or adding to an existing item, changes no item's state.
-- It becomes ready when the server has made its thumbnails, or found it cannot make one
-  (a file with no picture, or a failure after its retries). Becoming ready is not an
-  edit: the changed date and changed by stay.
+- Every way of making a new item (adding a file, an import) makes it processing.
+  Adding a file an item already holds, or adding to an existing item, changes no item's
+  state.
+- It becomes ready when the server has read its file's metadata and made its
+  thumbnails, or found it cannot (a file with no picture, or a failure after its
+  retries), so nothing about it changes on its own after it appears. Becoming ready is
+  not an edit: the changed date and changed by stay.
 - A processing item is in no place, search or count, and is no tag suggestion's count.
   It can still be read by its ID, with its files and thumbnails, so whoever added it can
   be shown it. Its tags and collections are applied when it is added, and show once it

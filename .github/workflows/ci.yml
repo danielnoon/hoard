@@ -8,6 +8,10 @@ name: ci
 
 on:
   pull_request:
+    # ready_for_review: a draft's run leaves the slices step out, so the pull request is
+    # checked again, with it, when it is marked ready. A draft made of a ready pull
+    # request starts no run: its next push does.
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
@@ -29,10 +33,36 @@ defaults:
 jobs:
   changes:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       android: ${{ steps.areas.outputs.android }}
       gnome: ${{ steps.areas.outputs.gnome }}
+      for_main: ${{ steps.aim.outputs.for_main }}
     steps:
+      # A draft pull request is a track with a slice still open, whose slice file is
+      # meant to exist: only a ready pull request and a push to main are held to
+      # --for-main. The pull request is asked for its state now, because the event can
+      # be stale: a push and "ready for review" made together each start a run, and the
+      # one left running may be the push's, whose event still says draft. Anything but
+      # a clear "draft" is held to --for-main.
+      - name: Decide whether this run is held to main's rules
+        id: aim
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          draft=false
+          if [ -n "$PR" ]; then
+            draft=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .draft || echo unknown)
+          fi
+          echo "pull request ${PR:-none}, draft: $draft"
+          if [ "$draft" = "true" ]; then
+            echo "for_main=" | tee -a "$GITHUB_OUTPUT"
+          else
+            echo "for_main=--for-main" | tee -a "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # A pull request is checked out as its merge commit, whose first parent is
@@ -54,6 +84,7 @@ jobs:
           fi
 
   check:
+    needs: changes
     runs-on: ubuntu-latest
     # Ubuntu 26.10, the dev container's distribution: its GTK 4.24 and libadwaita 1.10
     # are the GNOME 51 runtime's, which the runners' Ubuntu 26.04 does not have. Pinned
@@ -92,7 +123,10 @@ jobs:
       - name: Hand what the cache restored to builder
         run: chown -R builder "$GITHUB_WORKSPACE" "$HOME"
       # The deny and android steps run in their own jobs below.
-      - run: runuser -u builder -m -- cargo xtask check --for-main --skip deny --skip android
+      # The changes job decides whether --for-main is given.
+      - env:
+          FOR_MAIN: ${{ needs.changes.outputs.for_main }}
+        run: runuser -u builder -m -- cargo xtask check $FOR_MAIN --skip deny --skip android
 
   deny:
     runs-on: ubuntu-latest

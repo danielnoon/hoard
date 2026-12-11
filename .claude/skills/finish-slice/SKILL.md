@@ -23,10 +23,18 @@ needs a real device, or the owner's eyes) is listed for "Not verified".
 
 Done when every check is either ticked with evidence or listed as not verified.
 
-## 2. The check command
+## 2. The check, in CI
 
-Run `cargo xtask check` and read its last lines. When it fails, send the failure to the
-implementer and run it again when they return.
+Push the branch. CI runs the full check on the track's pull request; read the run on
+the commit you pushed (`gh pr checks`, then `gh run view --log-failed` for a job that
+failed). It takes several minutes, so push as soon as the implementer reports and work
+through steps 1, 3 and 4 while it runs.
+
+- A failure this slice caused goes to the implementer; push again when they return.
+- A failure in a test this slice cannot reach is a flaky test: rerun the failed jobs
+  (`gh run rerun --failed`) and add the failure to that test's issue, or file one.
+
+Done when every job of the run on the pushed head has passed.
 
 ## 3. Scope
 

@@ -49,8 +49,14 @@ Design discussion happens in its own session and ends in a document, not in code
 
 ## Done means evidence
 
-- `cargo xtask check` runs everything CI runs. Run it before claiming anything works and
-  put its output in the pull request.
+- **The full check runs in CI, never on this machine.** `cargo xtask check` and any
+  workspace-wide build, lint or test run belong to the track's pull request, which is
+  open as a draft from the track's first push: several sessions building at once have
+  brought the owner's machine down. Push, then read the run on your head commit before
+  claiming anything works.
+- Locally, run what is aimed at the code you are changing: a named test, a test file,
+  one crate's tests or lints, a formatter, a generator, the build of an app you need to
+  see.
 - State plainly what was not verified. GUI behaviour on a phone or desktop usually needs
   the owner's eyes; say so.
 - Documentation changes in the same pull request as the behaviour it describes.

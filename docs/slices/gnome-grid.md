@@ -274,5 +274,14 @@ Approved by the owner, 2026-12-10. Implementing.
 
 ## Next step
 
-The orchestrator checks the review's fixes (they are not reviewed again), pushes,
-reruns CI, takes the screenshots and key presses, and asks the owner for the #18 run.
+The orchestrator resumes `finish-slice` at step 1 (the review has run and its findings
+are fixed at a69b028, not reviewed again):
+1. Read the CI run on the pushed head (`gh pr checks 182`); only the `slices` step may
+   fail while this file exists.
+2. Screenshots under headless Weston (`--renderer=pixman --idle-time=0`) over a filled
+   library: All with thumbnails (a 2026-12-10 run over a debug-built server showed only
+   kind icons; check that thumbnails appear once made), the empty library, the empty
+   Inbox, could-not-load (SIGSTOP the server, F5, wait out the 30 s limit), the stopped
+   banner. Keys and the focus ring under Broadway. Thumbnailing is slow with a debug
+   server: use a release `hoard-server` or wait.
+3. Ask the owner for the #18 run (plan step 12), then docs, close-out.

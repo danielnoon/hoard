@@ -414,7 +414,19 @@ clicks, Enter, double-click, mouse back and forward, the "…" menu open, the "N
   frame can be drawn with one column. The sidebar not showing collections made meanwhile
   is issue #75 (no change notices for collections); the owner keeps it in the backlog.
 
+- The smart collection's icon is the Icon Development Kit's `icons/folder-loupe.svg`,
+  bundled as `folder-loupe-symbolic` in place of `folder-saved-search-symbolic` (owner,
+  2026-12-11, chosen from the kit's folder-loupe, filter and magic-wand and the current one).
+
 ## Next step
 
-The flash is fixed (the grid's scrolled window is at opacity 0 until `lay_out` sets the
-columns, then 1); the owner's run again.
+**The smart collection's icon.** Copy `icons/folder-loupe.svg` from the Icon Development
+Kit at the pinned commit `ec29596a6ed363cbad1f6b36ac64f76f30d41ea0`
+(https://gitlab.gnome.org/Teams/Design/icon-development-kit/-/raw/<commit>/icons/folder-loupe.svg)
+unchanged as `crates/hoard-gnome/resources/icons/scalable/actions/folder-loupe-symbolic.svg`,
+add it to the GResource XML and to that folder's README (file list, CC0-1.0), and use
+`folder-loupe-symbolic` wherever `folder-saved-search-symbolic` is used for a smart
+collection (sidebar rows, folder tiles, the path bar's menu, the empty smart collection's
+page) and in gnome-screens.md and gnome.md. Update the unit tests that name the icon.
+Check it draws (a Weston screenshot of the sidebar and Hands' folder tiles). Then the
+owner's run again on the CI Flatpak.

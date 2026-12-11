@@ -249,7 +249,7 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   [Settings](design/android-screens.md#settings), with this device's name and Forget
   this library for each paired library, and
   [About Hoard](design/android-screens.md#about-hoard).
-- [ ] `android-grid` (medium; after `android-library-frame`): All and the Inbox are
+- [x] `android-grid` (medium; after `android-library-frame`): All and the Inbox are
   grids: [tiles](design/android-screens.md#tiles) with thumbnails and badges at the four
   sizes' columns, pulling down to reload, the New items pill, every
   [state](design/android-screens.md#a-grids-states) of All and the Inbox, and the place

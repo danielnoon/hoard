@@ -219,7 +219,7 @@ impl Job for MakeThumbnails {
         };
 
         let stopping = context.clone();
-        let made = tokio::task::spawn_blocking(move || {
+        tokio::task::spawn_blocking(move || {
             let prepared = make::Prepared::new(picture).map_err(Failure::permanent)?;
             for size in Size::ALL {
                 if stopping.is_stopping() {
@@ -236,8 +236,7 @@ impl Job for MakeThumbnails {
         .map_err(|error| match error.try_into_panic() {
             Ok(panic) => std::panic::resume_unwind(panic),
             Err(_) => Failure::stopped(),
-        })?;
-        made
+        })?
     }
 }
 

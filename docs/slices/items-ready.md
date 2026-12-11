@@ -18,45 +18,45 @@ device that committed it.
 
 ## Acceptance checks
 
-- [ ] Migration `0012-items-processing.sql` adds `items.processing` (0 or 1, default 0),
+- [x] Migration `0012-items-processing.sql` adds `items.processing` (0 or 1, default 0),
   leaves every existing item ready, and remakes the three indexes of `0007-grid-indexes`
   with `AND processing = 0` in their conditions; the unit test that checks the grid
   queries' plans passes with the new conditions (every query it checked is still served
   by its index).
-- [ ] `items::create` makes an item with `processing = 1`; a test shows such an item is in
+- [x] `items::create` makes an item with `processing = 1`; a test shows such an item is in
   none of: All, the Inbox, the Trash (once trashed), a tag's place, a collection's place,
   a search (every scope), a smart collection's items, a tag's and a collection's
   `item_count`, a tag suggestion's `item_count`, a grid's `total` and `until`.
-- [ ] `GET /api/items/{id}` answers a processing item with `"processing": true` and a
+- [x] `GET /api/items/{id}` answers a processing item with `"processing": true` and a
   ready one with `false`; `hoard_api::Item::processing` is in the checked-in OpenAPI
   document (`cargo xtask openapi` regenerated).
-- [ ] `jobs::Job` has the ending hook; scripted-kind tests in `jobs::tests` show it runs
+- [x] `jobs::Job` has the ending hook; scripted-kind tests in `jobs::tests` show it runs
   in the write that ends a job on success and on failing for good, never on a retry or a
   requeue; what it answers is published only after that write commits; a hook whose
   write fails leaves the job retried, not ended.
-- [ ] `Probe` and `MakeThumbnails` carry `device` (`#[serde(default)]`, so a payload
+- [x] `Probe` and `MakeThumbnails` carry `device` (`#[serde(default)]`, so a payload
   without it reads as `None`); `ingest::enqueue_jobs` takes the committing device.
-- [ ] Ready, tested through the jobs: with probe ending first, then thumbnails, and the
+- [x] Ready, tested through the jobs: with probe ending first, then thumbnails, and the
   other order, the item becomes ready in the second's ending write and exactly one
   `items_changed` names it, with the committing device, its places and `hidden` = its
   sensitivity; a job failed for good counts as ended; an item purged while processing
   is left alone (no error, no notice).
-- [ ] #108: two items whose first page shares a blob each become ready and each get
+- [x] #108: two items whose first page shares a blob each become ready and each get
   their own notice, the second's thumbnails job finding the files already made.
-- [ ] The ready sweep: `Server::open` makes ready every processing item with no queued
+- [x] The ready sweep: `Server::open` makes ready every processing item with no queued
   or running `probe` or `thumbnails` job, and publishes nothing; a test shows a
   processing item with no jobs is ready after open, and one with a queued job is not.
-- [ ] No notice names a processing item: tests show none for `POST /api/items` `existing`
+- [x] No notice names a processing item: tests show none for `POST /api/items` `existing`
   or `restored` on a processing match, `PATCH /api/items/{id}`, `PATCH
   /api/items/{id}/tags`, `PATCH /api/items/{id}/fields`, `PATCH
   /api/collections/{id}/items` filing one, the probe changing one, and the purge of a
   trashed processing one. The thumbnails job publishes nothing of its own.
-- [ ] Becoming ready sets neither `changed_at` nor `changed_by`.
-- [ ] Tests that relied on a fresh item being visible at once still pass: fixtures that
+- [x] Becoming ready sets neither `changed_at` nor `changed_by`.
+- [x] Tests that relied on a fresh item being visible at once still pass: fixtures that
   write items straight to the database make them ready with `items::make_ready`; tests
   that commit through the API wait for the item's ready notice (an event, never a fixed
   time, decision 0056).
-- [ ] `cargo test -p hoard-server`, `cargo test -p hoard-core` for the test files touched,
+- [x] `cargo test -p hoard-server`, `cargo test -p hoard-core` for the test files touched,
   `cargo clippy -p hoard-server -p hoard-api -p hoard-core` and `cargo fmt --all` pass
   locally; CI's full check passes on the pushed head.
 
@@ -172,13 +172,22 @@ None yet.
 
 ## State
 
-Approved by the owner, 2026-12-11. Implementing: steps 1-9 are in the code (migration,
-`items::make_ready`, `State::processing`, the filters, the ending hook, `items::ready`,
-`device` on the jobs, the sweep at open, the publishers, purge); the unit tests pass with
-the fixtures made ready.
+Approved by the owner, 2026-12-11. Built, 2026-12-11: every step of the plan is in the
+code with its tests; `cargo test -p hoard-server`, the touched `hoard-core` tests,
+`cargo clippy -p hoard-server -p hoard-api -p hoard-core --all-targets` and `cargo fmt
+--all --check` pass locally; the OpenAPI document is regenerated; `server.md` is brought
+to the code. Departures from the plan, for the orchestrator to judge:
+
+- `purge`: the Trash's partial index now holds ready items only, so `OLDEST` reads ready
+  items by the index and a batch with room left is filled with processing ones from a
+  second query (`PROCESSING`, no index). Processing items go after the ready ones and
+  are left out of the notices and of the progress count (`COUNT` gained
+  `processing = 0`, which keeps it on the index). `server.md` says so.
+- `ingest::Commit` gained `device`, to reach `enqueue_jobs` from `POST /api/items`.
+- `items::make_ready` answers `rusqlite::Result`, not `items::Error`.
+- `items::ready::sweep` is a loop over the processing items (`end_job`'s test, then
+  `make_ready`) in one write, not one `UPDATE`: the payload names the item as text.
 
 ## Next step
 
-Step 10's new tests: the hook in `jobs::tests`, `items::ready`, the lists leaving out a
-processing item, the sweep through `Server::open`, the publishers; then the integration
-tests in `tests/` and `hoard-core`'s, then step 11 (docs) and `cargo xtask openapi`.
+The orchestrator's: push, read CI's full check on the head, review.

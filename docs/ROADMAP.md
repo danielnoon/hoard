@@ -273,7 +273,7 @@ The three `waits-` slices close no group: they remove the fixed waits that
 [decision 0056](decisions/0056-no-test-waits-a-fixed-time.md) bans, and each plan
 settles what replaces them.
 
-- [ ] `flaky-tests` (large): the five tests that fail under load pass reliably, each
+- [x] `flaky-tests` (large): the five tests that fail under load pass reliably, each
   waiting for the state it checks rather than for a time or an order the scheduler
   picks. Takes issues #90, #97, #125, #138 and #160.
 - [ ] `waits-core-models` (medium; after `flaky-tests`): no test of the sharing, upload

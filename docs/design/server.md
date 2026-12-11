@@ -1240,7 +1240,8 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   appends it to the ring and sends it on a tokio broadcast channel of 1024, so the ring,
   the order streams see and the IDs agree; a stream subscribes and copies the ring's
   events after its last under the same lock. `Server::run` forwards the jobs' events to
-  it, subscribed before the jobs start so that it misses none of the first; job events the forwarder falls behind on are dropped and logged.
+  it, subscribed before the jobs start so that it misses none of the first; job events
+  the forwarder falls behind on are dropped and logged.
 
 ### Uploads
 

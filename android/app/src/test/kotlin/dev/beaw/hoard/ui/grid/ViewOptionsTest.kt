@@ -235,6 +235,24 @@ class ViewOptionsTest {
         assertNull(directionField(null, sortable))
     }
 
+    // --- The card's place ---
+
+    @Test
+    fun a_tall_window_keeps_the_card_under_the_button_as_tall_as_the_room() {
+        // Window 2400 high, 100 for the gesture bar, button ends at 200, gap 4, margin 16.
+        assertEquals(CardSpot(204, 2400 - 100 - 16 - 204), cardSpot(200, 2400, 100, 16, 4, minHeight = 420))
+    }
+
+    @Test
+    fun a_short_window_moves_the_card_up_just_enough_for_its_least_height() {
+        // Room under the button is 860, enough: it stays under it.
+        assertEquals(CardSpot(204, 860), cardSpot(200, 1080, 0, 16, 4, minHeight = 420))
+        // Room is 260, less than 420: the card's top is 420 above the floor (1064), no further.
+        assertEquals(CardSpot(644, 420), cardSpot(800, 1080, 0, 16, 4, minHeight = 420))
+        // Never above the margin, however short the window.
+        assertEquals(CardSpot(16, 168), cardSpot(100, 200, 0, 16, 4, 420))
+    }
+
     // --- Where a drag lands ---
 
     @Test

@@ -136,6 +136,24 @@ fun orderOnChoosing(option: SortOption, current: GridOrder?, random: Random): Gr
         }
     }
 
+// --- The card ---
+
+/** Where the card goes vertically and how tall it may be, in pixels. */
+data class CardSpot(val y: Int, val maxHeight: Int)
+
+/**
+ * The card under a button whose bottom is [anchorBottom] in a window [windowHeight] high with
+ * [bottomInset] below and [margin] kept clear: its top [gap] under the button and as tall as the
+ * room there, or, when that is less than [minHeight], moved up only as far as it needs.
+ */
+fun cardSpot(anchorBottom: Int, windowHeight: Int, bottomInset: Int, margin: Int, gap: Int, minHeight: Int): CardSpot {
+    val floor = windowHeight - bottomInset - margin
+    val top = anchorBottom + gap
+    if (floor - top >= minHeight) return CardSpot(top, floor - top)
+    val y = maxOf(margin, floor - minHeight)
+    return CardSpot(y, (floor - y).coerceAtLeast(0))
+}
+
 // --- The scroll handle ---
 
 /** Where the handle is drawn on a track: its length and the distance of its top from the track's. */

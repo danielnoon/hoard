@@ -84,6 +84,9 @@ private fun TileSize.label(): Int = when (this) {
 /** The least height of the sort list: about three rows, however short the window. */
 private val SORT_LIST_MIN = 144.dp
 
+/** The least height of the card: the sort list's least and the controls under it. */
+private val CARD_MIN = 420.dp
+
 /** A heading above a group of the options. */
 @Composable
 private fun Heading(text: String) {
@@ -237,15 +240,14 @@ fun ViewOptions(
         val marginPx = with(density) { 16.dp.roundToPx() }
         val bottomInsetPx = WindowInsets.navigationBars.getBottom(density)
         val windowHeight = LocalWindowInfo.current.containerSize.height
-        // At most the window's height less its margins: the card moves up to fit, and the sort list takes what is left.
-        val maxHeight = with(density) { (windowHeight - bottomInsetPx - 2 * marginPx).coerceAtLeast(0).toDp() }
+        val spot = cardSpot(anchor.bottom, windowHeight, bottomInsetPx, marginPx, gapPx, with(density) { CARD_MIN.roundToPx() })
         Popup(
-            popupPositionProvider = remember(gapPx, marginPx, bottomInsetPx, anchor) { CardUnder(anchor, gapPx, marginPx, bottomInsetPx) },
+            popupPositionProvider = remember(anchor, spot) { CardUnder(anchor, spot.y, bottomInsetPx, gapPx) },
             onDismissRequest = onClose,
             properties = PopupProperties(focusable = true),
         ) {
             Surface(
-                Modifier.width(360.dp).heightIn(max = maxHeight),
+                Modifier.width(360.dp).heightIn(max = with(density) { spot.maxHeight.toDp() }),
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 tonalElevation = 3.dp,
@@ -279,12 +281,12 @@ fun ViewOptionsButton(onClick: () -> Unit, onAnchor: (IntRect) -> Unit) {
     }
 }
 
-/** The card's place: under the anchor at its end, moved up as far as it needs to keep its [margin] above the window's bottom. */
+/** The card's place: at the anchor's end, at the [y] [cardSpot] gave. */
 private class CardUnder(
     private val anchor: IntRect,
-    private val gapPx: Int,
-    private val marginPx: Int,
+    private val y: Int,
     private val bottomInsetPx: Int,
+    private val gapPx: Int,
 ) : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect,
@@ -296,7 +298,6 @@ private class CardUnder(
             anchor.left, anchor.right, anchor.bottom, windowSize.width, windowSize.height,
             popupContentSize.width, gapPx, bottomInsetPx, layoutDirection == LayoutDirection.Ltr,
         )
-        val lowest = windowSize.height - bottomInsetPx - marginPx - popupContentSize.height
-        return IntOffset(place.x, place.y.coerceAtMost(lowest).coerceAtLeast(marginPx))
+        return IntOffset(place.x, y)
     }
 }

@@ -162,6 +162,9 @@ Checks of the review fixes (orchestrator, 2026-12-11, emulator, debug build of 5
 - Found: at 1800x2400 the card grows to the window's height and moves up over the search
   bar and its own button, where the earlier build sat under the button.
 
+Card placement fix by the implementer (2026-12-11): `cardSpot` (pure, tested) keeps the card under the
+button, as tall as the room there, and moves it up only when the room is under its 420 dp least.
+
 ## Next step
 
 1. **The card stays under its button.** Cap the card's height at the space between the

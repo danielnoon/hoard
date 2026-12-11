@@ -457,6 +457,24 @@ flings stand in for it); frame costs under real wheel, scrollbar and keyboard in
 renderer; real AVIF decoding and a real network; GPU memory; a screen reader at 1M
 items.
 
+**The built grid, 2026-12-11.** The owner ran the CI Flatpak of `gnome-grid`
+(`eb230cd`, the Vulkan renderer, the same desktop and monitor, the window maximised)
+with `HOARD_FRAME_STATS=1` over 1,000 pictures from `hoard-dev fill`, at the one tile
+size this build offers (256 px), each item's AVIF thumbnail fetched from the bundled
+server and decoded by glycin. They scrolled All by wheel, by scrollbar drag (a jump from
+top to bottom among them) and by keyboard (arrows, Page Down held, End, Home), and found
+it seamless, with the tiles on screen filled first after a jump. The meter printed 34
+periods with tiles alive: 1,347 frames, 4 of them over the 16.7 ms budget (0.3 %); frame
+cost at the median 0.85 ms (the median of the periods' medians; the worst period's
+4.9 ms), at p95 2.65 ms (the worst period's 14.9 ms); at most 353 tile widgets alive.
+The longest intervals between frames in a period were up to 718 ms, gaps in the input
+shorter than the meter's idle cut-off rather than stalls: the owner saw none.
+
+Not observed on the built grid: 10,000 items and more with real thumbnails (the spike's
+figures above stand for them), tile sizes other than 256 px (built by
+`gnome-view-options`), a touchpad, a scale factor above 1, a screen reader, and a
+remote library over a real network (issue #204).
+
 ## Adding media
 
 A file chooser and a folder chooser (the portal opens for one or the other, never

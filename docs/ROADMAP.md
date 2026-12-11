@@ -153,7 +153,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   of #169 (2026-12-10): Share With Other Devices as tall as its content, 520 wide, the
   QR code about 260 across on a white rounded square in a card that follows the light
   or dark style.
-- [ ] `gnome-grid` (large; after `gnome-window`): All and the Inbox are
+- [x] `gnome-grid` (large; after `gnome-window`): All and the Inbox are
   [grids](design/gnome-screens.md#a-grid): the list model over the core's grid, tiles
   with thumbnails and badges at the four sizes' columns, the visible tiles loaded first,
   the keyboard, reloading, every state of All and the Inbox, and the place and position

@@ -334,7 +334,7 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
 - [x] `names-and-values` (medium; after `server-organising`): names and values fold and
   compare one way: whether names are normalized, word starts in tag suggestions, text
   order, and the edges of reading values. Takes issues #69, #87, #92 and #103.
-- [ ] `search-cost` (medium; after `names-and-values`): search, tag suggestions and the
+- [x] `search-cost` (medium; after `names-and-values`): search, tag suggestions and the
   Trash's field sorts measured at 1M items and made fast where they are not; the
   full-text table keyed on something a `VACUUM` keeps. Takes issues #85, #86, #93 and
   #102.

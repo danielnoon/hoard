@@ -814,39 +814,43 @@ with an accented word), a custom text field on half, a tag per 20 items in a tre
 deep with two on each item, a collection per 50 (a fifth of those below the top level
 smart), and times as a caller who does not see sensitive items. Measured on 2026-12-11 on
 the owner's desktop (AMD Ryzen 5 5600X, Bazzite), SQLite 3.54.1 bundled by rusqlite,
-release build, medians of five, after the fixes below:
+release build, medians of five, with nothing else building, on the code of the track's
+commit 237a48b, after the fixes below:
 
 | Operation (ranges of 200 unless said) | 10k | 100k | Budget (100k) |
 |---|---|---|---|
-| search, empty query, `added:desc` / `title:asc` | 0.8 / 8.3 ms | 5.1 / 70.9 ms | 100 ms |
-| search, `text:` common word | 5.2 / 6.5 ms | 58.7 / 71.1 ms | 100 ms |
-| search, `text:` rare word | 0.2 / 0.2 ms | 1.0 / 1.1 ms | 100 ms |
-| search, `text:` prefix | 5.0 / 7.0 ms | 55.9 / 66.0 ms | 100 ms |
-| search, `title:` contains | 3.3 / 7.9 ms | 29.7 / 74.3 ms | 100 ms |
-| search, a tag term (root / leaf) | 1.4 / 0.4 ms | 4.5 / 0.3 ms | 100 ms |
-| search, an `in:` term | TBD | TBD | 100 ms |
-| search, 20 `title:` terms | 21 / 40 ms | 180 / 387 ms | over, accepted |
-| the Trash, first range with its count | 0.6 ms | 2.6 to 4.4 ms | 100 ms |
-| `GET /api/tags`, 100 with counts | 14.6 ms (50 tags) | 86 ms | 100 ms |
-| `GET /api/collections`, 100 with counts | TBD | TBD | 100 ms |
-| tag suggestion | TBD | TBD | 20 ms |
+| search, empty query | 0.7 / 7.5 ms | 5.3 / 67 ms | 100 ms |
+| search, `text:` common word | 4.8 / 6.6 ms | 58 / 72 ms | 100 ms |
+| search, `text:` rare word | 0.2 / 0.2 ms | 1.4 / 1.2 ms | 100 ms |
+| search, `text:` prefix | 4.9 / 6.3 ms | 57 / 69 ms | 100 ms |
+| search, `title:` contains | 3.0 / 7.6 ms | 28 / 72 ms | 100 ms |
+| search, a tag term, root | 1.3 / 2.1 ms | 4.5 / 4.8 ms | 100 ms |
+| search, a tag term, leaf | 0.4 / 0.4 ms | 0.3 / 0.3 ms | 100 ms |
+| search, an `in:` term | 1.4 / 1.5 ms | 2.1 / 2.1 ms | 100 ms |
+| search, 20 `title:` terms joined by `or` | 18 / 37 ms | 176 / 357 ms | over, accepted |
+| the Trash, first range with its count, `title:asc` / `added:asc` | 0.6 / 0.5 ms | 4.4 / 2.7 ms | 100 ms |
+| `GET /api/tags`, 100 with counts | 14 ms (50 tags) | 87 ms | 100 ms |
+| `GET /api/collections`, 100 with counts | 5.4 ms (50) | 47 ms | 100 ms |
+| tag suggestion of one / three letters | 1.3 / 1.6 ms | 7.3 / 6.6 ms | 20 ms |
 
-(Search times are `added:desc` / `title:asc`.) The slope between the sizes is about
-linear in the items for everything that reads each item's row (a sort by title, `text:`
-of a common word, `title:` contains, the 20-term query): ten times the items is eight to
-ten times the time. What reads an index by key (a tag or `in:` term, the Trash's range,
-a rare word) grows by less. The 20-term query folds each title once per item
-(`hoard_fold_value` keeps its last text) and still misses its budget at 180 and 387 ms;
-the owner accepted that on 2026-12-11 (stored folded columns are a later issue).
+(Search times are `added:desc` / `title:asc`.) Ten times the items is eight to ten times
+the time for everything that reads each item's row (a sort by title, `text:` of a common
+word, `title:` contains, the 20-term query, the lists' counts), so 1M items would be
+about ten times the 100k column; what reads an index by key (a tag or `in:` term, the
+Trash's range, a rare word) grows by much less. The 20-term query folds each title once
+per item (`hoard_fold_value` keeps its last text) and still misses its budget; the owner
+accepted that on 2026-12-11 (stored folded columns: issue #220). A run beside an Android
+emulator on the same machine gave figures 30 to 90 % higher, so these are a quiet
+machine's.
 
-What was changed to meet the budgets, each re-measured: a tag or `in:` term reads the
-pairs by key and looks the items up (`items.id IN (SELECT item_id FROM item_tags WHERE
-...)`), where each item had been tested for a pair (539 ms at 100k before, 4.5 ms
-after); the item counts of a range of tags or collections are one grouped query over all
-their subtrees, not one query per tile (101 ms before, 86 ms after for 100 tags). Only
-the scope `all` is measured; a tag's or a collection's scope has the same form but its
-time is not measured. The collections' and suggestions' figures, and the `in:` term's,
-are being re-measured (TBD).
+What was changed to meet the budgets, each re-measured at 100k: a tag or `in:` term reads
+the pairs by key and looks the items up (`items.id IN (SELECT item_id FROM item_tags
+WHERE ...)`), where each item had been tested for a pair (539 ms before for a root tag);
+the item counts of a range of tags or collections are one grouped query over all their
+subtrees, not one query per tile (101 ms before for 100 tags); tag suggestions break ties
+by the tag's own pairs and read the shown counts only for the tags answered (55 ms
+before). Only the scope `all` is measured; a tag's or a collection's scope has the same
+form but its time is not measured.
 
 ### Items
 

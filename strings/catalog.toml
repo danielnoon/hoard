@@ -540,6 +540,91 @@ note = "Android snackbar when forgetting a library did not work"
 args = { library = "text" }
 text = "Couldn’t forget {library}"
 
+# The grids of All and the Inbox (Android; docs/design/android-screens.md, Tiles, Reloading
+# and new items and A grid's states). The keys shared with GNOME's grid have its texts.
+
+[grid_nothing_here_yet]
+note = "GNOME and Android grid of All, a status page's title when the library holds nothing (GNOME: when the user's role cannot add)"
+text = "Nothing here yet"
+label = true
+
+[grid_add_from_computer]
+note = "Android grid of All, under \"Nothing Here Yet\" when the library holds nothing"
+text = "Add files to this library from a computer that runs Hoard"
+
+[grid_empty_inbox]
+note = "GNOME and Android grid of the Inbox, a status page's title when the Inbox holds nothing"
+text = "Nothing in the Inbox"
+label = true
+
+[grid_empty_inbox_body]
+note = "GNOME and Android grid of the Inbox, under \"Nothing in the Inbox\""
+text = "New items arrive here"
+
+[grid_could_not_load]
+note = "GNOME and Android grid, a status page's title when the place could not be read; its body is one of the reasons below"
+text = "Couldn't load this place"
+label = true
+
+[grid_no_answer]
+note = "Why a place could not be read: the library did not answer. One sentence, no full stop"
+text = "The library did not answer"
+
+[grid_gone]
+note = "Why a place could not be read: it is no longer in the library. One sentence, no full stop"
+text = "This place is no longer in the library"
+
+[grid_not_allowed]
+note = "Why a place could not be read: the user's role may not see it. One sentence, no full stop"
+text = "This library does not let you see this place"
+
+[grid_device_revoked]
+note = "Why a place could not be read: the library no longer knows this device. One sentence, no full stop"
+text = "This device is no longer allowed in this library"
+
+[grid_saved_query_wrong]
+note = "Why a place could not be read: a smart collection's saved search can no longer be read. One sentence, no full stop"
+text = "This collection's search can no longer be read"
+
+[grid_failed]
+note = "Why a place could not be read, for any reason without a sentence of its own. One sentence, no full stop"
+text = "The library could not show this place"
+
+[new_items]
+note = "GNOME and Android grid, the pill over the top of a scrolled grid when another device changed what it shows; a tap reloads the place"
+text = "New items"
+label = true
+
+[couldnt_refresh]
+note = "Android snackbar when a reload the user asked for by pulling the grid down failed; the reason is a sentence with no full stop"
+args = { reason = "text" }
+text = "Couldn’t refresh. {reason}."
+
+[tile_untitled]
+note = "Android grid, what a screen reader says for a tile whose item has no title and no file name"
+text = "Untitled"
+
+[tile_video]
+note = "Android grid, what a screen reader says for a video's tile: its title, then its length such as 1:02"
+args = { title = "text", length = "text" }
+text = "{title}, video, {length}"
+
+[tile_sound]
+note = "Android grid, what a screen reader says for a sound's tile: its title, then its length such as 1:02"
+args = { title = "text", length = "text" }
+text = "{title}, sound, {length}"
+
+[tile_animation]
+note = "Android grid, what a screen reader says for an animated image's tile"
+args = { title = "text" }
+text = "{title}, animation"
+
+[tile_pages]
+note = "Android grid, what a screen reader says for the tile of an item of several pages"
+args = { title = "text", count = "number" }
+one = "{title}, one page"
+other = "{title}, {count} pages"
+
 # Settings and About Hoard (Android; docs/design/android-screens.md, Settings and About Hoard).
 
 [settings]

@@ -227,6 +227,45 @@
     <string name="forget_not_told">%1$s couldn’t be told. This device stays in its list until an admin removes it.</string>
     <!-- Android snackbar when forgetting a library did not work -->
     <string name="forget_failed">Couldn’t forget %1$s</string>
+    <!-- GNOME and Android grid of All, a status page's title when the library holds nothing (GNOME: when the user's role cannot add) -->
+    <string name="grid_nothing_here_yet">Nothing here yet</string>
+    <!-- Android grid of All, under "Nothing Here Yet" when the library holds nothing -->
+    <string name="grid_add_from_computer">Add files to this library from a computer that runs Hoard</string>
+    <!-- GNOME and Android grid of the Inbox, a status page's title when the Inbox holds nothing -->
+    <string name="grid_empty_inbox">Nothing in the Inbox</string>
+    <!-- GNOME and Android grid of the Inbox, under "Nothing in the Inbox" -->
+    <string name="grid_empty_inbox_body">New items arrive here</string>
+    <!-- GNOME and Android grid, a status page's title when the place could not be read; its body is one of the reasons below -->
+    <string name="grid_could_not_load">Couldn\'t load this place</string>
+    <!-- Why a place could not be read: the library did not answer. One sentence, no full stop -->
+    <string name="grid_no_answer">The library did not answer</string>
+    <!-- Why a place could not be read: it is no longer in the library. One sentence, no full stop -->
+    <string name="grid_gone">This place is no longer in the library</string>
+    <!-- Why a place could not be read: the user's role may not see it. One sentence, no full stop -->
+    <string name="grid_not_allowed">This library does not let you see this place</string>
+    <!-- Why a place could not be read: the library no longer knows this device. One sentence, no full stop -->
+    <string name="grid_device_revoked">This device is no longer allowed in this library</string>
+    <!-- Why a place could not be read: a smart collection's saved search can no longer be read. One sentence, no full stop -->
+    <string name="grid_saved_query_wrong">This collection\'s search can no longer be read</string>
+    <!-- Why a place could not be read, for any reason without a sentence of its own. One sentence, no full stop -->
+    <string name="grid_failed">The library could not show this place</string>
+    <!-- GNOME and Android grid, the pill over the top of a scrolled grid when another device changed what it shows; a tap reloads the place -->
+    <string name="new_items">New items</string>
+    <!-- Android snackbar when a reload the user asked for by pulling the grid down failed; the reason is a sentence with no full stop -->
+    <string name="couldnt_refresh">Couldn’t refresh. %1$s.</string>
+    <!-- Android grid, what a screen reader says for a tile whose item has no title and no file name -->
+    <string name="tile_untitled">Untitled</string>
+    <!-- Android grid, what a screen reader says for a video's tile: its title, then its length such as 1:02 -->
+    <string name="tile_video">%1$s, video, %2$s</string>
+    <!-- Android grid, what a screen reader says for a sound's tile: its title, then its length such as 1:02 -->
+    <string name="tile_sound">%1$s, sound, %2$s</string>
+    <!-- Android grid, what a screen reader says for an animated image's tile -->
+    <string name="tile_animation">%1$s, animation</string>
+    <!-- Android grid, what a screen reader says for the tile of an item of several pages -->
+    <plurals name="tile_pages">
+        <item quantity="one">%1$s, one page</item>
+        <item quantity="other">%1$s, %2$d pages</item>
+    </plurals>
     <!-- Android account list's row that opens Settings, and Settings' top bar title -->
     <string name="settings">Settings</string>
     <!-- Android Settings, under a library's address: who this device is in it, for an admin -->

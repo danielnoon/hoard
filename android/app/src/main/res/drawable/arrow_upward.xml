@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material Symbols, outlined: symbols/android/arrow_upward/materialsymbolsoutlined/arrow_upward_24px.xml
+     from google/material-design-icons (Apache-2.0), copied 2026-12-11 at commit 10ecc14.
+     The tint names android:attr/colorControlNormal; the original's ?attr needs AppCompat. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960"
+    android:tint="?android:attr/colorControlNormal">
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M440,800L440,313L216,537L160,480L480,160L800,480L744,537L520,313L520,800L440,800Z"/>
+</vector>

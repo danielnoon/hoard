@@ -209,6 +209,15 @@ out of 3 before the fix ("no state with a ready code"), and passes after it.
 - `hoard-core` lib `events::`: 50/50 passed.
 - `hoard-server` `events`: 50/50 passed.
 
+**Finish (orchestrator, 2026-12-10):**
+- Step 1: the checks, read against the diff and the implementer's loop counts. #160's fix is
+  shown by reading only: it never failed here.
+- Step 3: scope holds. Six files changed, all named by the plan.
+- Step 4: the `core.md` sharing paragraph matches the code. No decision record; 0056 covers
+  the rule.
+- Step 2: CI on `bc055c4` is running.
+- Step 5: the Fable review is running.
+
 ## Next step
 
 Orchestrator: push, read CI's full check on the head, review and close the slice.

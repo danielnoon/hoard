@@ -276,7 +276,7 @@ settles what replaces them.
 - [x] `flaky-tests` (large): the five tests that fail under load pass reliably, each
   waiting for the state it checks rather than for a time or an order the scheduler
   picks. Takes issues #90, #97, #125, #138 and #160.
-- [ ] `waits-core-models` (medium; after `flaky-tests`): no test of the sharing, upload
+- [x] `waits-core-models` (medium; after `flaky-tests`): no test of the sharing, upload
   queue, grid, viewer, shell and libraries view-models waits a fixed time. A request
   gate shared by the fake `HttpClient`s, in `crates/hoard-core/src/http/testing/`, holds
   a chosen request until the test lets it go; a sharing test that needs a code to run out

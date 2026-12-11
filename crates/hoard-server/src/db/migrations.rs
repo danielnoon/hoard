@@ -502,13 +502,120 @@ mod tests {
         );
     }
 
-    /// `text:` still finds the right items after items are deleted and the file is
-    /// vacuumed, which may renumber the rowids of `items` (issue #86).
+    /// An item's key never changes once set, and the triggers that read it exist.
     #[test]
-    fn text_still_matches_the_right_items_after_a_vacuum() {
-        let directory = std::env::temp_dir().join(format!("hoard-vacuum-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).unwrap();
-        let mut connection = Connection::open(directory.join("library.db")).unwrap();
+    fn the_text_key_never_changes_and_its_triggers_exist() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        migrate(&mut connection, MIGRATIONS).unwrap();
+        connection
+            .execute(
+                "INSERT INTO items (id, title, added_at, changed_at) \
+                 VALUES (zeroblob(16), 'cat', 1, 1)",
+                [],
+            )
+            .unwrap();
+        for change in ["NULL", "text_key + 1", "5"] {
+            assert!(
+                connection
+                    .execute(&format!("UPDATE items SET text_key = {change}"), [])
+                    .is_err(),
+                "{change}"
+            );
+        }
+        // Setting it to what it is changes nothing.
+        connection
+            .execute("UPDATE items SET text_key = text_key", [])
+            .unwrap();
+        let mut found: Vec<String> = connection
+            .prepare("SELECT name FROM sqlite_schema WHERE type = 'trigger' ORDER BY name")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        found
+            .retain(|name| name.starts_with("item_text_on_") || name.starts_with("items_text_key"));
+        assert_eq!(
+            found,
+            [
+                "item_text_on_delete",
+                "item_text_on_field_delete",
+                "item_text_on_field_insert",
+                "item_text_on_field_update",
+                "item_text_on_insert",
+                "item_text_on_update",
+                "items_text_key_on_update",
+            ]
+        );
+    }
+
+    /// Migration 0014 keeps the custom text values of the items already in a library
+    /// findable by `text:`.
+    #[test]
+    fn custom_text_values_made_before_the_text_key_are_found_after_it() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        let before = MIGRATIONS
+            .iter()
+            .position(|migration| migration.name == "0014-item-text-key")
+            .unwrap();
+        migrate(&mut connection, &MIGRATIONS[..before]).unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO items (id, title, added_at, changed_at)
+                 VALUES (x'01000000000000000000000000000000', 'first', 1, 1),
+                        (x'02000000000000000000000000000000', 'second', 1, 1);
+                 DELETE FROM items WHERE title = 'first';
+                 INSERT INTO fields (id, key, key_folded, name, name_folded, type, created_at)
+                 VALUES (1, 'note', 'note', 'Note', 'note', 'text', 1);
+                 INSERT INTO item_fields (item_id, field_id, text_value)
+                 VALUES (x'02000000000000000000000000000000', 1, 'zebra crossing');",
+            )
+            .unwrap();
+        migrate(&mut connection, MIGRATIONS).unwrap();
+        assert_eq!(searched(&connection, "zebra"), ["second"]);
+        // The trigger on the field keeps working through the key.
+        connection
+            .execute("UPDATE item_fields SET text_value = 'okapi'", [])
+            .unwrap();
+        assert!(searched(&connection, "zebra").is_empty());
+        assert_eq!(searched(&connection, "okapi"), ["second"]);
+    }
+
+    /// The titles `text:word` finds through the search, sorted.
+    fn searched(connection: &Connection, word: &str) -> Vec<String> {
+        use crate::items::Actor;
+        use crate::search::{SearchRequest, search};
+        use hoard_api::SearchScope;
+        let request = SearchRequest {
+            query: format!("text:{word}"),
+            scope: SearchScope::All,
+            utc_offset: 0,
+            sort: None,
+            saved_sort: None,
+            offset: 0,
+            limit: 200,
+            until: None,
+        };
+        let actor = Actor {
+            user: 1,
+            sees_sensitive: true,
+        };
+        let mut titles: Vec<String> = search(connection, &request, actor)
+            .unwrap()
+            .items
+            .into_iter()
+            .map(|item| item.title.unwrap_or_default())
+            .collect();
+        titles.sort();
+        titles
+    }
+
+    /// `text:` finds the right items by their `text_key`, not their rowid: with the rowids
+    /// moved off the keys, and after a `VACUUM` (issue #86).
+    #[test]
+    fn text_matches_the_right_items_by_key_not_rowid_and_after_a_vacuum() {
+        let directory = crate::scratch::Scratch::new();
+        let mut connection = Connection::open(directory.path().join("library.db")).unwrap();
         migrate(&mut connection, MIGRATIONS).unwrap();
         for number in 0..40_u32 {
             let word = if number % 2 == 0 { "even" } else { "odd" };
@@ -522,24 +629,28 @@ mod tests {
                 )
                 .unwrap();
         }
-        // Gaps in the rowids, for a vacuum to close.
         connection
             .execute(
                 "DELETE FROM items WHERE title LIKE '% 0%' OR title LIKE '% 1_'",
                 [],
             )
             .unwrap();
-        let before = (
-            found_by_text(&connection, "even"),
-            found_by_text(&connection, "odd"),
-        );
+        let before = (searched(&connection, "even"), searched(&connection, "odd"));
         assert!(!before.0.is_empty() && !before.1.is_empty());
+        // Rowids that are not the keys.
+        connection
+            .execute("UPDATE items SET rowid = rowid + 1000", [])
+            .unwrap();
+        let differing: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM items WHERE rowid != text_key",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(differing, before.0.len() as i64 + before.1.len() as i64);
         connection.execute_batch("VACUUM").unwrap();
-        let after = (
-            found_by_text(&connection, "even"),
-            found_by_text(&connection, "odd"),
-        );
-        std::fs::remove_dir_all(&directory).unwrap();
+        let after = (searched(&connection, "even"), searched(&connection, "odd"));
         assert_eq!(before, after);
         assert!(after.0.iter().all(|title| title.starts_with("even")));
         assert!(after.1.iter().all(|title| title.starts_with("odd")));

@@ -386,41 +386,9 @@ final re-measure after this round.
 
 ## Next step
 
-The review round, for the implementer. Fix each, test-first where it is a test; then run
-the touched tests (`-j2`, one cargo command at a time), `cargo clippy -j2 -p hoard-server
---all-targets` and `cargo fmt --all`; commit, update State, and report. No measuring.
+The review's eight findings are fixed (2026-12-11), awaiting the orchestrator: the
+re-measure's numbers go in the server.md "Measured" table's TBD cells (`in:`,
+collections, suggestions); then the slice closes.
 
-1. **The VACUUM test proves nothing about #86**: SQLite's VACUUM keeps `items`' rowids
-   (the table has indexes), and `text_key == rowid` in every test, so going back to
-   `rowid` in `search/compile.rs` would fail no test. Make rowids and keys differ (e.g.
-   `UPDATE items SET rowid = rowid + 1000` after the fill, or rebuild the table without
-   its rowids), assert that they differ, and find the items through `search::search` with
-   a `text:` query, not a join of the test's own. Keep the VACUUM. Use
-   `crate::scratch::Scratch` for its directory.
-2. **server.md's snapshot paragraph** (about lines 745 to 758): every Trash sort is now
-   bounded by `trashed_at`; remove "in those two sorts"/"trashed after it in `trashed`"
-   wording that limits it to `trashed`, and the accepted shift "in the Trash in any sort
-   but `trashed` an item trashed after the first read" (two items trashed in one
-   millisecond still shift, in every Trash sort).
-3. **server.md, Search, the module** (about line 1133): tag and `in:` terms compile to
-   `items.id IN (SELECT item_id FROM item_tags | collection_items WHERE ... IN (SELECT
-   value FROM json_each(?)))`, not a plain `EXISTS`; the scope forms likewise; the
-   never-NULL sentence names `IN` over NOT NULL columns.
-4. **`tags::suggestions`' doc comment** (`src/tags.rs` about line 453): ties go by the
-   tag's own pairs, then the folded name.
-5. **server.md, "Measured at 10k and 100k items"**: drop the claim that a tag's or
-   collection's scope was measured (only scope `all` is); leave the figures for the
-   orchestrator (put `TBD` in the cells it will fill: `in:`, collections, suggestions).
-6. **`items_text_key_on_update`** refuses any change of `text_key`
-   (`WHEN NEW.text_key IS NOT OLD.text_key`), with a test. This is in migration 0014,
-   which is not merged, so edit it in place.
-7. **server.md, "Adding to the schema"**: a rebuild of `items` must copy `text_key` and
-   remake the seven triggers that read it; and a test that the triggers exist after
-   `migrate` (names listed).
-8. **Tests**: 0014 on items with custom text values made before it (their
-   `item_text.fields` found by `text:` after); `tags::item_counts` and
-   `collections::item_counts` equal to `item_count` for every tag and collection of a
-   fixture with trashed, processing and sensitive items and a nested subtree; a
-   suggestion with `limit` 2, one exact match and three tied starts, own pairs deciding
-   which tied one is answered; a plan test of the scope forms (`tags::carries_sql`,
-   `collections::holds_sql`) reading their pairs by key.
+Departure: `items_text_key_on_update` refuses a change of a key that is set; setting it
+from null is allowed, since the insert trigger does that.

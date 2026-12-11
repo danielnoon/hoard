@@ -743,9 +743,9 @@ answers no list of sorts. A thumbnail's address is made of the item's ID and `fi
   Trash, in every sort, the newest trashed date (owner's choice, 2026-12-11, issue #93). Every later range of the grid sends it
   back, and the range and the total leave out whatever has a greater one: items added
   after it, or filed after it in a collection's own order, or trashed after it in
-  `trashed`. A reload sends none and sees the place as it is; an empty place answers
-  `until: null` and no items. It holds still the items added after it (and in those two
-  sorts, filed or trashed after it), since the bound is `added_at <= until` (or the
+  its trashed date in the Trash. A reload sends none and sees the place as it is; an empty place answers
+  `until: null` and no items. It holds still the items added after it (and in a
+  collection's own order and in the Trash, filed or trashed after it), since the bound is `added_at <= until` (or the
   position, or `trashed_at`). It does not hold still what changes
   place otherwise: an item that leaves shifts the positions after it (trashed, moved out
   of the Inbox, marked sensitive for a caller who does not see them), and one that comes
@@ -754,8 +754,7 @@ answers no list of sorts. A thumbnail's address is made of the item's ID and `fi
   old too), an item filed into a collection after the first read, in any sort but
   `collection` (its added date is old), an item that became ready after the first read (its added date is its
   commit's), an item put back in the Inbox, an item un-marked sensitive for such a
-  caller, in the Trash in any sort but `trashed` an item trashed after the first read,
-  in `trashed` two items trashed in one millisecond, and an item added while the wall
+  caller, in the Trash, in every sort, two items trashed in one millisecond, and an item added while the wall
   clock stood behind an earlier add (no guard keeps `added_at` and `trashed_at`
   increasing). Either way the
   client's grid may have changed, which the [event stream](#events) says; a reload starts
@@ -825,12 +824,12 @@ release build, medians of five, after the fixes below:
 | search, `text:` prefix | 5.0 / 7.0 ms | 55.9 / 66.0 ms | 100 ms |
 | search, `title:` contains | 3.3 / 7.9 ms | 29.7 / 74.3 ms | 100 ms |
 | search, a tag term (root / leaf) | 1.4 / 0.4 ms | 4.5 / 0.3 ms | 100 ms |
-| search, an `in:` term | 1.0 ms | 0.2 ms | 100 ms |
+| search, an `in:` term | TBD | TBD | 100 ms |
 | search, 20 `title:` terms | 21 / 40 ms | 180 / 387 ms | over, accepted |
 | the Trash, first range with its count | 0.6 ms | 2.6 to 4.4 ms | 100 ms |
 | `GET /api/tags`, 100 with counts | 14.6 ms (50 tags) | 86 ms | 100 ms |
-| `GET /api/collections`, 100 with counts | 5.7 ms (50) | 47 ms | 100 ms |
-| tag suggestion | 2 ms | see the Tags text | 20 ms |
+| `GET /api/collections`, 100 with counts | TBD | TBD | 100 ms |
+| tag suggestion | TBD | TBD | 20 ms |
 
 (Search times are `added:desc` / `title:asc`.) The slope between the sizes is about
 linear in the items for everything that reads each item's row (a sort by title, `text:`
@@ -840,14 +839,14 @@ a rare word) grows by less. The 20-term query folds each title once per item
 (`hoard_fold_value` keeps its last text) and still misses its budget at 180 and 387 ms;
 the owner accepted that on 2026-12-11 (stored folded columns are a later issue).
 
-What was changed to meet the budgets, each re-measured: a tag or `in:` term, and a
-tag's or collection's scope, read the pairs by key and look the items up
-(`items.id IN (SELECT item_id FROM item_tags WHERE tag_id IN (...))`), where each item
-had been tested for a pair (539 ms at 100k before, 4.5 ms after); the item counts of a
-range of tags or collections are one grouped query over all their subtrees, not one
-query per tile (101 ms before, 86 ms after for 100 tags). The collections' range went from 14 to 47 ms
-at 100k, because the fill's change in the same round put visible items in the
-collections it reads; its first figure counted mostly hidden ones.
+What was changed to meet the budgets, each re-measured: a tag or `in:` term reads the
+pairs by key and looks the items up (`items.id IN (SELECT item_id FROM item_tags WHERE
+...)`), where each item had been tested for a pair (539 ms at 100k before, 4.5 ms
+after); the item counts of a range of tags or collections are one grouped query over all
+their subtrees, not one query per tile (101 ms before, 86 ms after for 100 tags). Only
+the scope `all` is measured; a tag's or a collection's scope has the same form but its
+time is not measured. The collections' and suggestions' figures, and the `in:` term's,
+are being re-measured (TBD).
 
 ### Items
 
@@ -1126,16 +1125,18 @@ a `GridRange` of its matches:
   `Checked` tree whose tags, collections, users, fields and choices are named by ID, or
   the mistakes; `search::compile` turns it into a condition over `items` with every value
   from the query bound as a parameter, never written into the SQL text. Every condition
-  is 0 or 1, never NULL (`coalesce`, `IS NULL`, `EXISTS`), so a negation includes the
+  is 0 or 1, never NULL (`coalesce`, `IS NULL`, `EXISTS`, `IN` over columns that are NOT NULL), so a negation includes the
   items with no value: `-rating:>3` finds unrated items. A tag term and an `in:` are
   resolved during validation to the IDs of the tag's or collection's subtree
   (`tags::subtree`, `collections::subtree`), bound once per tag or collection as a JSON
-  array, and compile to a plain `EXISTS` on `item_tags` or `collection_items` whose ID
-  is `IN (SELECT value FROM json_each(?))`. They are never a recursive query each:
+  array, and compile to `items.id IN (SELECT item_id FROM item_tags | collection_items WHERE
+  tag_id | collection_id IN (SELECT value FROM json_each(?)))`, so that SQLite reads the
+  pairs by their key and looks the items up, rather than testing each item for a pair. They are never a recursive query each:
   SQLite counts every recursive query as a level of subquery nesting, against the limit
   of expression depth (1000), and about 250 of them in one statement exceed it, which a
   balanced tree does not help. A tag or collection scope, one per statement, compiles to
-  `tags::carries_sql` or `collections::holds_sql`, a custom field to an `EXISTS` on its
+  `tags::carries_sql` or `collections::holds_sql`, which have the same form around a
+  recursive query of the subtree, a custom field to an `EXISTS` on its
   row of `item_fields` (`NOT EXISTS` for `key:""`). Terms side by side and alternatives
   are joined as a balanced tree, which keeps the expression's own depth to the
   logarithm of the number of terms (SQLite limits it to 1000); a test runs the worst
@@ -1773,7 +1774,10 @@ port is never in their way. Unit tests that need a directory use the `Scratch` t
    its own after taking `main` in. To change a table's constraints, rebuild it: create
    the new table, copy the rows, drop the old one and rename the new one, as SQLite's
    documentation for `ALTER TABLE` describes; the runner keeps the rows that refer to
-   it.
+   it. A rebuild of `items` copies `text_key` too and remakes the seven triggers that
+   read it (`item_text_on_insert`, `_update`, `_delete`, `_field_insert`, `_field_update`,
+   `_field_delete` and `items_text_key_on_update`, of migration 0014); a test checks that
+   they exist after `migrate`.
 2. Write the queries as functions in the module of their area, taking
    `&rusqlite::Connection` to read and `&rusqlite::Transaction` to write, as
    `library::identity` does. Something that has to change with a write, such as a job

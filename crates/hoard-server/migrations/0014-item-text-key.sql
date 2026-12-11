@@ -3,15 +3,17 @@
 -- primary key; it is keyed now on `items.text_key`, which nothing renumbers. A new item's
 -- key is the greatest plus one, set by the insert trigger below; SQLite's `ALTER TABLE`
 -- cannot add a NOT NULL column without a default, so the trigger after it keeps the key
--- from ever being cleared.
+-- from being cleared or changed.
 ALTER TABLE items ADD COLUMN text_key INTEGER;
 UPDATE items SET text_key = rowid;
 CREATE UNIQUE INDEX items_text_key ON items (text_key);
 
+-- Once set, the key never changes: the full-text row is keyed on it. (Setting it from
+-- null, as the insert trigger below does, is not a change.)
 CREATE TRIGGER items_text_key_on_update AFTER UPDATE OF text_key ON items
-WHEN NEW.text_key IS NULL
+WHEN OLD.text_key IS NOT NULL AND NEW.text_key IS NOT OLD.text_key
 BEGIN
-    SELECT RAISE(ABORT, 'items.text_key is not null');
+    SELECT RAISE(ABORT, 'items.text_key does not change');
 END;
 
 DROP TRIGGER item_text_on_insert;

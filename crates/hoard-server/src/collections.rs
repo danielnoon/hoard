@@ -2064,4 +2064,74 @@ mod tests {
         assert_eq!(holding(sub), [b]);
         assert_eq!(holding(sibling), [c]);
     }
+
+    /// A scope's collection condition reads the collection's pairs by key and looks the
+    /// items up.
+    #[test]
+    fn a_collections_scope_reads_its_pairs_by_key() {
+        let db = new_database();
+        let sql = format!(
+            "EXPLAIN QUERY PLAN SELECT id FROM items WHERE {}",
+            holds_sql("items.id", "?1")
+        );
+        let plan: Vec<String> = db
+            .prepare(&sql)
+            .unwrap()
+            .query_map([1], |row| row.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(
+            plan.iter()
+                .any(|line| line.starts_with("SEARCH collection_items")),
+            "{plan:?}"
+        );
+        assert!(
+            !plan.iter().any(|line| line.starts_with("SCAN items")),
+            "{plan:?}"
+        );
+    }
+
+    /// The batch counts equal each collection's own `item_count`, for a caller who sees
+    /// sensitive items and one who does not, over trashed, processing and sensitive
+    /// items and a nested subtree.
+    #[test]
+    fn counts_of_a_batch_equal_the_counts_one_by_one() {
+        let mut db = new_database();
+        let top = collection(&mut db, "Top", None);
+        let middle = collection(&mut db, "Middle", Some(top));
+        let bottom = collection(&mut db, "Bottom", Some(middle));
+        let side = collection(&mut db, "Side", Some(top));
+        let empty = collection(&mut db, "Empty", None);
+        let items: Vec<ItemId> = (1..=7).map(|seed| item(&mut db, seed)).collect();
+        add(&mut db, top, &[items[0]]);
+        add(&mut db, middle, &[items[1], items[2], items[0]]);
+        add(&mut db, bottom, &[items[2], items[3], items[4]]);
+        add(&mut db, side, &[items[5], items[6], items[3]]);
+        for (position, column) in [
+            (2, "trashed_at = 9"),
+            (3, "sensitive = 1"),
+            (5, "processing = 1"),
+        ] {
+            db.execute(
+                &format!("UPDATE items SET {column} WHERE id = ?1"),
+                [items[position].as_bytes().as_slice()],
+            )
+            .unwrap();
+        }
+        let all = [top, middle, bottom, side, empty];
+        let ids: Vec<i64> = all.iter().map(|id| id.0).collect();
+        for actor in [SEES, BLIND] {
+            let batch = item_counts(&db, &ids, actor).unwrap();
+            for id in all {
+                assert_eq!(
+                    batch[&id.0],
+                    item_count(&db, id, actor).unwrap(),
+                    "{id:?} {actor:?}"
+                );
+            }
+        }
+        assert_eq!(item_count(&db, top, SEES).unwrap(), 5);
+        assert_eq!(item_count(&db, top, BLIND).unwrap(), 4);
+    }
 }

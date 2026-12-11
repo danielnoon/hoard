@@ -450,8 +450,8 @@ fn run(start: usize, end: usize) -> MatchedRun {
 
 /// The tags whose name or an alias, or any word in one, starts with `text`, ignoring
 /// case, best first: an exact name, then a name or alias starting with the text, then one
-/// with a later word that does, a name before an alias at each; then by item count,
-/// descending, and the folded name. One entry per tag, by its best match; at most `limit`.
+/// with a later word that does, a name before an alias at each; then by the pairs the tag
+/// has itself (`item_tags`, whatever its items' state), descending, and the folded name. One entry per tag, by its best match; at most `limit`.
 /// Blank text answers nothing.
 pub fn suggestions(
     connection: &Connection,
@@ -1170,6 +1170,105 @@ mod tests {
         let count = |tag, actor| find(&db, tag, actor).unwrap().unwrap().item_count;
         assert_eq!((count(animals, SEES), count(cats, SEES)), (3, 2));
         assert_eq!((count(animals, BLIND), count(cats, BLIND)), (2, 2));
+    }
+
+    /// The batch counts equal each tag's own `item_count`, for a caller who sees
+    /// sensitive items and one who does not, over trashed, processing and sensitive
+    /// items and a nested subtree.
+    #[test]
+    fn counts_of_a_batch_equal_the_counts_one_by_one() {
+        let mut db = new_database();
+        let animals = tag(&mut db, "Animals", None);
+        let cats = tag(&mut db, "Cats", Some(animals));
+        let kittens = tag(&mut db, "Kittens", Some(cats));
+        let dogs = tag(&mut db, "Dogs", Some(animals));
+        let empty = tag(&mut db, "Empty", None);
+        let items: Vec<ItemId> = (1..=8).map(|seed| item(&mut db, seed)).collect();
+        tagged(&mut db, items[0], &[animals, cats]);
+        tagged(&mut db, items[1], &[kittens]);
+        tagged(&mut db, items[2], &[kittens, cats]);
+        tagged(&mut db, items[3], &[dogs]);
+        tagged(&mut db, items[4], &[dogs, kittens]);
+        tagged(&mut db, items[5], &[cats]);
+        tagged(&mut db, items[6], &[animals]);
+        for (position, column) in [
+            (2, "trashed_at = 9"),
+            (4, "sensitive = 1"),
+            (5, "processing = 1"),
+        ] {
+            db.execute(
+                &format!("UPDATE items SET {column} WHERE id = ?1"),
+                [items[position].as_bytes().as_slice()],
+            )
+            .unwrap();
+        }
+        let all = [animals, cats, kittens, dogs, empty];
+        let ids: Vec<i64> = all.iter().map(|tag| tag.0).collect();
+        for actor in [SEES, BLIND] {
+            let batch = item_counts(&db, &ids, actor).unwrap();
+            for tag in all {
+                assert_eq!(
+                    batch[&tag.0],
+                    item_count(&db, tag, actor).unwrap(),
+                    "{tag:?} {actor:?}"
+                );
+            }
+            // A subset is counted the same as within the whole.
+            let some = item_counts(&db, &[cats.0, empty.0], actor).unwrap();
+            assert_eq!(some[&cats.0], batch[&cats.0]);
+            assert_eq!(some[&empty.0], 0);
+        }
+        assert_eq!(item_count(&db, animals, SEES).unwrap(), 5);
+    }
+
+    /// With a limit of 2, one exact match and three tied starts: the own pairs decide
+    /// which tied tag is answered.
+    #[test]
+    fn own_pairs_decide_which_tied_suggestion_fits_the_limit() {
+        let mut db = new_database();
+        let exact = tag(&mut db, "Bird", None);
+        let few = tag(&mut db, "Birdie", None);
+        let most = tag(&mut db, "Birdy", None);
+        let middle = tag(&mut db, "Birdzone", None);
+        let items: Vec<ItemId> = (1..=3).map(|seed| item(&mut db, seed)).collect();
+        tagged(&mut db, items[0], &[few, most, middle]);
+        tagged(&mut db, items[1], &[most, middle]);
+        tagged(&mut db, items[2], &[most]);
+        let found = suggestions(&db, "bird", 2, SEES).unwrap();
+        assert_eq!(
+            found.iter().map(|s| s.id).collect::<Vec<_>>(),
+            [exact, most]
+        );
+        let found = suggestions(&db, "bird", 3, SEES).unwrap();
+        assert_eq!(
+            found.iter().map(|s| s.id).collect::<Vec<_>>(),
+            [exact, most, middle]
+        );
+    }
+
+    /// A scope's tag condition reads the tag's pairs by key and looks the items up.
+    #[test]
+    fn a_tags_scope_reads_its_pairs_by_key() {
+        let db = new_database();
+        let sql = format!(
+            "EXPLAIN QUERY PLAN SELECT id FROM items WHERE {}",
+            carries_sql("items.id", "?1")
+        );
+        let plan: Vec<String> = db
+            .prepare(&sql)
+            .unwrap()
+            .query_map([1], |row| row.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(
+            plan.iter().any(|line| line.starts_with("SEARCH item_tags")),
+            "{plan:?}"
+        );
+        assert!(
+            !plan.iter().any(|line| line.starts_with("SCAN items")),
+            "{plan:?}"
+        );
     }
 
     /// Ties on the match go by the pairs a tag has itself, whatever state their items are

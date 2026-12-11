@@ -349,13 +349,16 @@ pub struct GridPage {
 impl GridPage {
     /// A grid over `grid`, which the page watches and which outlives it:
     /// scrolled to `restore` once its count is known. `narrow` is whether the window is
-    /// under 700 sp.
+    /// under 700 sp. `width` is that of the page this one replaces, 0 when there is none:
+    /// the grid is laid out from it at once, so that its first frame is drawn, and the
+    /// real width corrects it.
     pub fn new(
         grid: Arc<GridModel>,
         loader: Rc<Thumbnails>,
         can_add: Option<bool>,
         restore: Option<Kept>,
         narrow: bool,
+        width: i32,
         events: PageEvents,
     ) -> Rc<GridPage> {
         let list = GridListModel::new(grid.clone());
@@ -654,8 +657,14 @@ impl GridPage {
                 page.take(state);
             }
         });
+        page.lay_out_at(width);
         page.draw();
         page
+    }
+
+    /// The width the page is laid out for; 0 before its first allocation.
+    pub fn width(&self) -> i32 {
+        self.scrolled.width()
     }
 
     pub fn widget(&self) -> &gtk::Box {
@@ -886,7 +895,11 @@ impl GridPage {
 
     /// The columns, margins and tile side for the present width.
     fn lay_out(self: &Rc<Self>) {
-        let width = self.scrolled.width();
+        self.lay_out_at(self.scrolled.width());
+    }
+
+    /// The same for `width`, none if it is not above 0.
+    fn lay_out_at(self: &Rc<Self>, width: i32) {
         if width <= 0 {
             return;
         }

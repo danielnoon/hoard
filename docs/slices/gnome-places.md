@@ -425,12 +425,5 @@ clicks, Enter, double-click, mouse back and forward, the "…" menu open, the "N
 
 ## Next step
 
-**No blank frame between grids.** When the content replaces one page with another (a
-folder tile, the path bar, back, forward, up, the sidebar), the new `GridPage` is given
-the width of the page it replaces (the content's present width, when it is above 0) and
-runs `lay_out` with it before it is first shown, so it is drawn at its opacity of 1 in
-its first frame; `lay_out` from the real width still follows as now and corrects any
-difference. A page made with no known width (the first page at start) keeps the
-opacity-0-until-laid-out rule. Unit-test the pure part if there is one (the columns and
-side for a given width are already tested). Say in the report how it was checked. Write
-the rule into gnome.md's Grid. Then the owner's run again.
+A new grid is laid out from the width of the page it replaces (owner, 2026-12-11;
+`GridPage::new`'s `width`); the owner's run again.

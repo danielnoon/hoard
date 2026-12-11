@@ -321,6 +321,11 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
   (Enter) both call `GridPage::open`, which opens a folder through the window and
   ignores an item (`gnome-viewer`); a page ignores both for `gtk-double-click-time`
   after it was made, so a double-click on a folder goes one level deeper, not two.
+- **No blank frame between grids.** A page made to replace another is given that page's
+  width (`GridPage::new`'s `width`, from `GridPage::width`) and lays itself out from it
+  at once (`lay_out_at`), so its first frame is drawn at opacity 1; the real width
+  follows and corrects it. A page made with no width (the first at start) stays at
+  opacity 0 until `lay_out` has the real one.
 - **The row above the grid** (`grid/place_row.rs`). In a collection, a tag and at
   Tags, once the place is read (its name known), a `PlaceRow` 44 px high holds the
   path bar and the count; it stays over the place's status pages. The path bar is a

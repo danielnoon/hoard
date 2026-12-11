@@ -194,12 +194,16 @@ impl Content {
                             }
                         }),
                     };
+                    // The page replaced gives its width, so that the new one is drawn
+                    // laid out in its first frame.
+                    let width = self.grid.borrow().as_ref().map_or(0, |page| page.width());
                     let page = GridPage::new(
                         model,
                         loader.clone(),
                         self.can_add.get(),
                         kept,
                         self.narrow.get(),
+                        width,
                         events,
                     );
                     self.grid_bin.set_child(Some(page.widget()));

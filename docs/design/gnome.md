@@ -475,6 +475,24 @@ figures above stand for them), tile sizes other than 256 px (built by
 `gnome-view-options`), a touchpad, a scale factor above 1, a screen reader, and a
 remote library over a real network (issue #204).
 
+## Navigation
+
+The app owns where the content is (interaction.md, What each screen needs from the
+core); `gnome-places` builds it.
+
+- **History.** Back and forward walk the places visited, up to 20 behind the place
+  shown, the oldest dropped past that. Each keeps its live `GridModel`, with its loaded
+  pages and its share of the event stream, so that a return is immediate, at its
+  scroll position and with focus on the tile it was on (owner, 2026-12-11). Going
+  somewhere new clears forward. A folder tile, a part of the path bar, Up and the
+  sidebar are each a visit.
+- **Up** goes to a nested collection's or tag's parent, and from a top-level tag to
+  Tags. A top-level collection, All, the Inbox and Tags have none, and the action is
+  unavailable there (owner, 2026-12-11).
+- **Last shown.** The place kept from the last run opens at its position whatever its
+  depth, the sidebar's row following once its path is read. A kept place that answers
+  gone or not allowed at start opens All instead (owner, 2026-12-11).
+
 ## Adding media
 
 A file chooser and a folder chooser (the portal opens for one or the other, never

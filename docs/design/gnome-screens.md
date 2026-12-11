@@ -76,9 +76,10 @@ Two breakpoints (`AdwBreakpoint` on the window), and nothing else moves.
 - A maximised window on a 3440 px monitor is the same layout with more columns
   ([wide](mockups/gnome/wide.png)). The grid fills the window. The entry stays 440 sp
   and centred.
-- The grid's margin is 18 sp, and 12 sp under 500 sp. As built (`gnome-grid`) the
-  grid reads its own width in application pixels for this, which is the window's under
-  700 sp.
+- The grid's margin is 18 sp, and 12 sp under 500 sp. The grid reads its own width,
+  which is the window's under 700 sp, and compares it in sp: the 500 sp breakpoint
+  grows with the desktop's Large Text as the window's own do (issue #205, owner,
+  2026-12-11).
 - The viewer has the same two widths: [the viewer in a narrow window](#the-viewer-in-a-narrow-window).
 
 ### The sidebar
@@ -103,7 +104,9 @@ An `AdwSidebar` ([library](mockups/gnome/library.png)).
   its row is cut with an ellipsis and shown whole in a tooltip.
 - A row is chosen with a click, or with the arrow keys and Enter. The row of the
   top-level place stays selected while the content goes deeper, and during a search
-  started there. Choosing the row already selected goes to that place's top level.
+  started there. Choosing the row already selected goes to that place's top level;
+  at that top level it does nothing, and the grid, its scroll and its tiles stay
+  (owner, 2026-12-11).
 - When the collections change, the chosen collection stays chosen under its present
   name. When it is gone, or the collections are not known after the active library
   changes, All is chosen.
@@ -215,7 +218,10 @@ A `GtkGridView` in a `GtkScrolledWindow`, built as [gnome.md](gnome.md#grid) say
   animated image (the mockups write "GIF" there).
 - **Folder tiles** ([collection](mockups/gnome/collection.png) (3)): the same square,
   with the collection's or tag's icon, its name on one line and "86 items" beneath.
-  They come first, and the items begin on a new row.
+  They come first, and the items begin on a new row: the grid's list holds empty
+  filler positions after the folder tiles to the end of their row, which draw
+  nothing, take no pointer and are not focusable, and change with the columns (owner,
+  2026-12-11).
 - **A tile whose thumbnail is loading** is the empty well. Every item a grid shows has
   its thumbnail made, or has none ([server.md](server.md#media)), so a thumbnail the
   library does not have (a 404) is never asked for again: the tile shows its kind's
@@ -235,9 +241,12 @@ top level of Tags. All and the Inbox have none.
   "Parent Places", that opens them as a menu; the place shown and its parent always
   stay ([path-and-order](mockups/gnome/path-and-order.png) (1)).
 - **Count**, at its end, dimmed (6): "3 collections, 214 items" in a collection,
-  "3 tags, 214 items" in a tag, "1,240 tags" at the top level of Tags. A part that is
+  "3 tags, 214 items" in a tag, "1240 tags" at the top level of Tags. Digits are not grouped for now (owner,
+  2026-12-11). A part that is
   zero is left out. Under 700 sp it gives the items alone, and it yields to the path
   when both do not fit.
+- The row stays above the place's state pages (an empty place, one that could not
+  load) once the place is read, so the path still leads out of it (owner, 2026-12-11).
 - During a search the row holds the result line instead
   ([Search](#the-line-above-the-results)).
 
@@ -254,7 +263,10 @@ top level of Tags. All and the Inbox have none.
 - Nothing is highlighted under the pointer, and M2 draws no selection. The grid view
   is given a selection model that selects nothing; M3 puts the model of
   [decision 0015](../decisions/0015-grid-own-selection-model.md) in its place.
-- A middle click and a double-click do nothing more than a click.
+- A middle click and a double-click do nothing more than a click. A page opened from
+  a folder tile ignores presses for the desktop's double-click time
+  (`gtk-double-click-time`), so a double-click goes one level deeper, not two (owner,
+  2026-12-11).
 
 ### Keyboard
 
@@ -265,7 +277,7 @@ top level of Tags. All and the Inbox have none.
 | Open it with the details shown | Alt+Enter |
 | The tile's menu | Shift+F10 or the Menu key |
 | Copy the focused item | Ctrl+C |
-| Up to the parent place | Alt+Up |
+| Up to the parent place (none at a top-level collection, All, the Inbox or Tags) | Alt+Up |
 | Back, forward | Alt+Left, Alt+Right |
 | Search here; search everywhere | Ctrl+F, or typing; Shift+Ctrl+F |
 | Reload | F5 or Ctrl+R |
@@ -357,7 +369,8 @@ A `GtkPopover` from the header's button
 When another device changes what a grid shows and the grid is scrolled down, a pill
 appears over the top of the grid ([collection](mockups/gnome/collection.png) (5)): a
 suggested pill button in a `GtkOverlay`, labelled "New Items". A click
-reloads the place and goes to its top. It leaves when the grid is reloaded or the place
+reloads the place and goes to its top. Scrolling back to the top while it shows
+reloads the place quietly and the pill goes (owner, 2026-12-11). It leaves when the grid is reloaded or the place
 is left. The rules for when it appears are in
 [interaction.md](interaction.md#a-library-that-changes).
 
@@ -374,6 +387,7 @@ Pictures: [grid-states](mockups/gnome/grid-states.png). Each page is an
 | Empty library, for a role that cannot add (more: 8) | `image-symbolic` | Nothing Here Yet | Nothing has been added to this library | |
 | Empty Inbox (more: 4) | `inbox-symbolic` | Nothing in the Inbox | New items arrive here | |
 | Empty collection (5) | `folder-symbolic` | Empty Collection | Drop files here, or add them, to put them in Hands | |
+| Empty collection, for a role that cannot add | `folder-symbolic` | Empty Collection | None (owner, 2026-12-11) | |
 | Empty smart collection (more: 5) | `folder-saved-search-symbolic` | Empty Collection | Nothing matches this collection's search | |
 | A tag nothing carries (more: 6) | `tag-symbolic` | No Items | Nothing is tagged sketch yet | |
 | No tags at all (more: 7) | `tag-symbolic` | No Tags | Tags appear here once items have them | |
@@ -1029,9 +1043,10 @@ A slice that finds the design cannot be built as written stops and says so.
   The documentation does not say; the code suggests it can. If it cannot, the viewer
   is a second child of a stack and the back gestures are bound by hand.
 - Whether Escape can be handled by the viewer first with `pop-on-escape` left on.
-- How folder tiles and items share one scroll, which `gnome-places` finds: they are
-  fetched by position apart from the items and counted apart
-  ([search-and-viewing.md](search-and-viewing.md#browsing)).
+- Whether GTK 4.24's grid view skips the folder tiles' filler positions
+  ([Tiles](#tiles)) when focus moves by the keyboard, which `gnome-places` finds:
+  `GtkGridView` has no sections in 4.24, so the fillers are list positions with
+  `focusable` off. If focus lands on one, the slice stops and says so.
 - How the error underline renders on a `GtkEntry`, and whether `GtkSearchEntry` could
   have carried it after all.
 - Folders through the sandbox: whether a folder that was dropped or pasted, or chosen

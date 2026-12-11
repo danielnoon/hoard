@@ -391,10 +391,11 @@ How it meets [the contract](core.md#the-contract):
   a blocking read does not notice its coroutine was cancelled, and only cancelling the
   call ends it. This covers connecting, writing, the wait for the head and every body
   read, `send`'s included. `call.execute()` is used, not `enqueue`, so OkHttp's
-  dispatcher and its five-requests-per-host limit are not involved. Each waiting read
-  holds one of `Dispatchers.IO`'s threads (64 by default, shared with the rest of the
-  app) for as long as it waits; the slice that keeps event streams open (`core-events`)
-  decides whether reads get a budget of their own (`limitedParallelism`, issue #38).
+  dispatcher and its five-requests-per-host limit are not involved. The blocking work
+  runs on a budget of its own, `Dispatchers.IO.limitedParallelism(64)`, a view whose
+  threads do not count against `Dispatchers.IO`'s 64, so a waiting read, which holds a
+  thread for as long as it waits, cannot starve the image loader or the rest of the app,
+  nor they the core (owner, 2026-12-11, issue #38).
 - **Requests OkHttp refuses to form** are `Unexpected`: a header value outside visible
   ASCII and tab, which the desktop's client refuses too, and a body on a GET or HEAD,
   which reqwest would send.

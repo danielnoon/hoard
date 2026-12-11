@@ -93,8 +93,6 @@ struct Platform {
     gate: watch::Sender<bool>,
     opens: Mutex<VecDeque<Open>>,
     requests: Mutex<Vec<HttpRequest>>,
-    /// How many opens have recorded their request, for a test to wait on.
-    opened: watch::Sender<usize>,
     timeouts: Mutex<Vec<StreamTimeouts>>,
     released: Arc<AtomicUsize>,
 }
@@ -105,7 +103,6 @@ impl Platform {
             gate: watch::Sender::new(false),
             opens: Mutex::new(opens.into()),
             requests: Mutex::default(),
-            opened: watch::Sender::new(0),
             timeouts: Mutex::default(),
             released: Arc::default(),
         })
@@ -114,17 +111,6 @@ impl Platform {
     /// Lets this and every later open through.
     fn open_gate(&self) {
         self.gate.send_replace(true);
-    }
-
-    /// Waits until `count` opens have recorded their request.
-    async fn opened(&self, count: usize) {
-        tokio::time::timeout(
-            Duration::from_secs(5),
-            self.opened.subscribe().wait_for(|opened| *opened >= count),
-        )
-        .await
-        .expect("the opens are asked for")
-        .expect("the platform holds the sender");
     }
 
     fn requests(&self) -> Vec<HttpRequest> {
@@ -157,7 +143,6 @@ impl HttpClient for Platform {
             .await
             .expect("the platform holds the gate's sender");
         self.requests.lock().unwrap().push(request);
-        self.opened.send_modify(|opened| *opened += 1);
         self.timeouts.lock().unwrap().push(timeouts);
         let open = self.opens.lock().unwrap().pop_front();
         match open {
@@ -567,10 +552,22 @@ async fn a_subscriber_that_fell_behind_still_learns_the_stream_ended() {
         },
     ]);
     let core = Core::paused();
-    let (_events, mut updates) = started(&platform, &core);
-    // The second open comes after the task has published every chunk of the first, so
-    // this subscriber, which has read nothing, has fallen behind.
-    platform.opened(2).await;
+    let (events, mut updates) = started(&platform, &core);
+    // The stream ends after the task has published every chunk of the first open and
+    // read the 401, so this subscriber, which has read nothing, has fallen behind and
+    // the stream has ended meanwhile. A poll, on the test's own clock: nothing but the
+    // updates this subscriber must not read yet announces it.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while !matches!(events.connection(), Connection::Ended { .. })
+        && tokio::time::Instant::now() < deadline
+    {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(
+        matches!(events.connection(), Connection::Ended { .. }),
+        "{:?}",
+        events.connection()
+    );
     let mut last = None;
     while let Some(update) = next_or_end(&mut updates).await {
         last = Some(update);

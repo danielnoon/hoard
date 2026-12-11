@@ -172,9 +172,10 @@ async fn expect_body(what: &str, body: &Arc<dyn ResponseBody>, expected: &[u8]) 
 
 /// Waits for `count` requests, then shows that no further request came: it sends a
 /// sentinel request through the same client and fails unless exactly `count` requests
-/// came before it and it came last. A client that retries does so before it answers
-/// the call the case made, so its retry is recorded before the sentinel is sent.
-/// Returns the requests before the sentinel.
+/// came before it and it came last. That catches a client that retries before it
+/// answers the call the case made, as a retry inside the call does; a request a client
+/// sends after the call returned is not caught. Returns the requests before the
+/// sentinel.
 async fn expect_exactly(
     client: &dyn HttpClient,
     server: &ScriptedServer,
@@ -956,7 +957,10 @@ async fn cancelling_send_while_body_arrives_closes(client: Arc<dyn HttpClient>) 
     let url = server.url("/half");
     let call = tokio::spawn(async move { client.send(get(url), LONG).await });
     // The server has sent the head and part of the body. Whether the client has read
-    // them yet nothing shows, and the check holds in either state.
+    // them yet nothing shows. A Rust client's call is a future on this runtime, reading
+    // or about to read when cancelled; OkHttp reads on a thread of its own, and the
+    // cancel may reach it before it reads (a limit of the suite, #203). The check holds
+    // in either state.
     server.wait_for_gate(1, LONG).await?;
     // Measures the close limit, CLOSE_WITHIN, from the cancel.
     let cancelled = Instant::now();
@@ -1000,9 +1004,10 @@ async fn release_ends_a_waiting_read(client: Arc<dyn HttpClient>) -> CaseResult 
         .open(get(server.url("/s")), STREAM)
         .await
         .map_err(|e| format!("open: {e:?}"))?;
-    // The read is started, polled once, and waits when the body is released. Whether
-    // the client has reached the socket by then nothing shows, and a released body's
-    // read ends Cancelled in either state.
+    // The read is started and polled once. A Rust client's first poll takes the read to
+    // its wait for bytes, so the release finds it waiting. OkHttp's first poll launches
+    // a coroutine, and the release may come before it blocks in the read (a limit of
+    // the suite, #203). A released body's read ends Cancelled in either state.
     let mut read = opened.body.next_chunk();
     ensure!(
         read.as_mut()
@@ -1056,8 +1061,10 @@ async fn dropped_read_then_release_closes(client: Arc<dyn HttpClient>) -> CaseRe
         .open(get(server.url("/s")), STREAM)
         .await
         .map_err(|e| format!("open: {e:?}"))?;
-    // The read is started, polled once, and dropped while it waits. Whether the client
-    // had reached the socket nothing shows, and the check holds in either state.
+    // The read is started, polled once and dropped. A Rust client's first poll takes the
+    // read to its wait for bytes, so it is dropped while it waits. OkHttp's first poll
+    // launches a coroutine, and the drop may cancel it before it blocks in the read (a
+    // limit of the suite, #203). The check holds in either state.
     let mut read = opened.body.next_chunk();
     ensure!(
         read.as_mut()

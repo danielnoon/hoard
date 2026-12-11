@@ -105,10 +105,11 @@ impl Core {
         let driver = std::thread::Builder::new()
             .name("hoard-core-paused".to_owned())
             .spawn(move || {
-                // Ends when the sender is dropped; dropping the runtime then cuts off
-                // whatever task is left, as `shutdown_background` does on `Core::new`'s.
+                // Ends when the sender is dropped; `shutdown_background` then cuts off
+                // whatever task is left without waiting for blocking work, as on
+                // `Core::new`'s runtime.
                 let _ = runtime.block_on(stopped);
-                drop(runtime);
+                runtime.shutdown_background();
             })
             .expect("the paused core's thread starts");
         Core {
@@ -224,7 +225,6 @@ impl<T> Drop for AbortOnDrop<T> {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
     use std::task::{Wake, Waker};
     use std::thread::{self, Thread};
@@ -300,11 +300,10 @@ mod tests {
     }
 
     /// Watches a task: it says when it has started, and when the future it runs has
-    /// been dropped. Whether that future was polled past its wait shows in `happened`.
+    /// been dropped.
     struct Watched {
         started: mpsc::Receiver<()>,
         dropped: mpsc::Receiver<()>,
-        happened: Arc<AtomicBool>,
     }
 
     /// Sends on `dropped` when the task's future drops it.
@@ -316,27 +315,16 @@ mod tests {
         }
     }
 
-    /// Work that says it has started, then waits for ever: it sets `happened` only if
-    /// it is ever polled past that wait.
+    /// Work that says it has started, then waits for ever: only an abort ends it.
     fn watched() -> (Watched, impl Future<Output = ()> + Send + 'static) {
         let (started_tx, started) = mpsc::channel();
         let (dropped_tx, dropped) = mpsc::channel();
-        let happened = Arc::new(AtomicBool::new(false));
-        let flag = Arc::clone(&happened);
         let work = async move {
             let _guard = OnDrop(dropped_tx);
             started_tx.send(()).unwrap();
             std::future::pending::<()>().await;
-            flag.store(true, Ordering::SeqCst);
         };
-        (
-            Watched {
-                started,
-                dropped,
-                happened,
-            },
-            work,
-        )
+        (Watched { started, dropped }, work)
     }
 
     impl Watched {
@@ -351,7 +339,6 @@ mod tests {
             self.dropped
                 .recv_timeout(Duration::from_secs(5))
                 .expect("the task's future is dropped");
-            assert!(!self.happened.load(Ordering::SeqCst), "the task ran on");
         }
     }
 
@@ -394,6 +381,26 @@ mod tests {
             }),
             Ok(7)
         );
+    }
+
+    #[test]
+    fn a_paused_core_dropped_on_its_own_thread_does_not_wait_for_itself() {
+        let core = Arc::new(Core::paused());
+        let (dropped_tx, dropped) = mpsc::channel();
+        let (go_tx, go) = tokio::sync::oneshot::channel::<()>();
+        let held = Arc::clone(&core);
+        core.spawn_detached(async move {
+            go.await.unwrap();
+            drop(held);
+            dropped_tx.send(()).unwrap();
+        });
+        // The task now holds the last handle, and drops it on the core's own thread.
+        drop(core);
+        go_tx.send(()).unwrap();
+        // A bound that turns a hang into a failure.
+        dropped
+            .recv_timeout(Duration::from_secs(5))
+            .expect("dropping the core on its own thread returns");
     }
 
     #[tokio::test]

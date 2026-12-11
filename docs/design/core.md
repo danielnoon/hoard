@@ -827,18 +827,25 @@ shipped app never enables.
     `unrequested_encoding_is_passed_through` runs for all.
   - Every case that cancels or releases keeps the body alive until the server has seen
     the connection close: dropping a Kotlin object tells it nothing.
+  - A read or call blocked at the moment of a release, cancel or drop is reliably
+    reached only with the Rust clients: their first poll takes the read to its wait.
+    OkHttp's first poll launches a coroutine, and the release, cancel or drop may come
+    before it blocks, so for OkHttp those cases may check the earlier state instead
+    (issue #203, for a hook that would show the read is blocked).
 - A case shows that **no further request came**, such as a retry, with a sentinel:
   every case's server answers `/sentinel`, and once the requests it expects have
   arrived the case sends a sentinel request through the same client and fails unless
-  exactly those came before it and it came last. A client retries before it answers
-  the call that failed, so a retry is recorded before the sentinel is sent.
+  exactly those came before it and it came last. That catches a client that retries
+  before it answers the call that failed, as a retry inside the call does; a request a
+  client sends after the call returned is not caught.
 - A case waits for what the server records (a request, a gate reached, a close), or
   for what the client returns. Only the cases of a time limit measure time: the
   exchange limit of `send`, the head and idle limits of `open`, how soon a cancelled or
   released exchange's connection closes, and that `release` does not block. Where the
   client's state cannot be seen from the server, such as whether a cancelled `send` had
-  read the head yet, the case holds whichever state it is in: a read it means to
-  interrupt is started and polled once, so it waits, before the release or drop.
+  read the head yet, the case's check holds whichever state it is in. A read it means
+  to interrupt is started and polled once before the release or drop, which leaves a
+  Rust client's read waiting and only launches OkHttp's (see the limits above).
 - Two functions are exported through the bindings:
 
   ```rust
@@ -861,8 +868,9 @@ shipped app never enables.
   test calls `runHttpContractCase(name, client)` with the OkHttp client for each name in
   `httpContractCases()`, failing on an `HttpContractFailure`
   ([android.md](android.md#the-contract-suite-from-kotlin)). Each call crosses the real
-  binding layer, so cancelling is exercised as it happens in the app: the Rust case
-  drops the call and UniFFI cancels the Kotlin coroutine. It runs on the host's JVM in
+  binding layer, so cancelling goes the way it goes in the app: the Rust case drops
+  the call and UniFFI cancels the Kotlin coroutine, though not always while the
+  coroutine is blocked in a read (see the limits above). It runs on the host's JVM in
   `cargo xtask check` and whenever CI's `android` job runs, and ran once on the owner's
   phone; every case passed in both,
   with the timing margins (two seconds for a connection to close, half a second for

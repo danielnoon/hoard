@@ -143,36 +143,13 @@ Approved by the owner, 2026-12-11. Implemented (fb1097f..aba20fb). Main merged i
 (6ea8432). Orchestrator's check: acceptance greps hold; changed files all in the plan.
 Independent review (extra-large model) done; one defect went to the owner, who chose
 (2026-12-11) to name it as a limit of the suite and file #203 for a hook.
+The six review fixes are made: the limit named in the three cases' comments and in
+`core.md` (with the sentinel's limit and the corrected sentences), the fell-behind test
+polls for `Ended` before draining (the `Platform::opened` helper is gone), the paused
+core's thread calls `shutdown_background`, a test drops a paused `Core` on its own
+thread, and `watched()` lost its `happened` flag. The three 20-run pinned loops passed
+again (2026-12-11).
 
 ## Next step
 
-Review fixes, to the implementer (each one not reviewed again):
-
-1. `cases.rs` `release_ends_a_waiting_read`, `dropped_read_then_release_closes`,
-   `cancelling_send_while_body_arrives_closes`: the read polled once (or nothing after
-   `wait_for_gate`) reaches the socket wait for the Rust clients only; OkHttp launches a
-   coroutine and release can win. Owner's decision: keep the cases as they are, and say
-   so honestly: each case's comment says which state it reaches for which client;
-   `core.md`'s "with these limits" list gains the limit (a read blocked at release,
-   cancel or drop is reliably reached only by the Rust clients; #203), and the sentences
-   that say "polled once, so it waits" (~838-841) and that cancelling is exercised "as it
-   happens in the app" (~864) are corrected.
-2. `events/tests.rs` ~571 `a_subscriber_that_fell_behind_still_learns_the_stream_ended`:
-   `opened(2)` comes before the task has read the 401 and published `Ended`, so which
-   path the drain takes is random. Before draining, wait (poll) until
-   `events.connection()` is `Ended` (bind `_events`), so the test takes the "stream ended
-   meanwhile" path every time.
-3. `runtime.rs` ~107-110: the driver thread drops its runtime, which waits for running
-   `spawn_blocking` work; call `runtime.shutdown_background()` there, as the comment
-   says.
-4. `runtime.rs` ~178: a test for dropping a paused `Core` on its own thread (an
-   `Arc<Core>` moved into a task on the core and dropped there; a channel signals the
-   drop returned).
-5. `cases.rs` `expect_exactly` and `core.md` ~833: word "a client retries before it
-   answers the call" as the sentinel's limit (a request a client sends after the call
-   returned is not caught), not as a fact.
-6. `runtime.rs` `watched()` ~326-331: the `happened` flag can never be set; remove it,
-   leaving the `dropped` check.
-
-Then run the changed tests, the 20-run pinned loops of `events::tests`, `runtime::tests`
-and `http_contract`, clippy and fmt, and report.
+The orchestrator: push, and read CI and the `android` job on the head commit.

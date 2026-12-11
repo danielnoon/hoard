@@ -534,8 +534,8 @@ impl GridPage {
                 }
             }
         });
-        // GTK stops at the fillers after the folder tiles when the arrows move along a
-        // row: Right and Left go over them.
+        // GTK stops at the fillers after the folder tiles when the arrows, Page Up and
+        // Page Down move onto one: they go over them.
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         keys.connect_key_pressed({
@@ -549,13 +549,30 @@ impl GridPage {
                 let Some(page) = page.upgrade() else {
                     return glib::Propagation::Proceed;
                 };
-                let right = match key {
-                    gtk::gdk::Key::Right => true,
-                    gtk::gdk::Key::Left => false,
+                let ltr = page.view.direction() != gtk::TextDirection::Rtl;
+                let columns = i64::from(page.columns.get());
+                let step = match key {
+                    gtk::gdk::Key::Right => {
+                        if ltr {
+                            1
+                        } else {
+                            -1
+                        }
+                    }
+                    gtk::gdk::Key::Left => {
+                        if ltr {
+                            -1
+                        } else {
+                            1
+                        }
+                    }
+                    gtk::gdk::Key::Down => columns,
+                    gtk::gdk::Key::Up => -columns,
+                    gtk::gdk::Key::Page_Down => page.page_step(),
+                    gtk::gdk::Key::Page_Up => -page.page_step(),
                     _ => return glib::Propagation::Proceed,
                 };
-                let ltr = page.view.direction() != gtk::TextDirection::Rtl;
-                if plain && page.step_over_fillers(right == ltr) {
+                if plain && page.step_over_fillers(step) {
                     glib::Propagation::Stop
                 } else {
                     glib::Propagation::Proceed
@@ -703,14 +720,22 @@ impl GridPage {
         tile::position_of(&focus)
     }
 
-    /// Moves the focus over the fillers when the next tile `forward` or back is beyond
-    /// them; whether it did.
-    fn step_over_fillers(&self, forward: bool) -> bool {
+    /// The positions a page moves by: the rows on screen, less the one that stays.
+    fn page_step(&self) -> i64 {
+        let columns = i64::from(self.columns.get());
+        let rows = (self.scrolled.vadjustment().page_size() / self.row_height()) as i64;
+        (rows - 1).max(1) * columns
+    }
+
+    /// Moves the focus by `step` list positions when that lands on a filler, which GTK
+    /// leaves the focus in front of; whether it did.
+    fn step_over_fillers(&self, step: i64) -> bool {
         let spaced = self.list.spaced();
         let Some(core) = self.focused() else {
             return false;
         };
-        let Some(target) = spaced.across_filler(spaced.to_list(core), forward) else {
+        let columns = u32::from(self.columns.get());
+        let Some(target) = spaced.across_filler(spaced.to_list(core), step, columns) else {
             return false;
         };
         self.view

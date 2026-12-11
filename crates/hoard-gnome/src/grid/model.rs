@@ -149,12 +149,18 @@ pub struct Spaced {
 
 impl Spaced {
     /// `children` and `items` in a grid of `columns`: the pad is `(k - C mod k) mod k`,
-    /// none with no children.
+    /// none with no children, and none with no items, which there is nothing to begin
+    /// on a new row.
     pub fn new(children: u32, items: u32, columns: u32) -> Spaced {
         let columns = columns.max(1);
+        let pad = if items == 0 {
+            0
+        } else {
+            (columns - children % columns) % columns
+        };
         Spaced {
             children,
-            pad: (columns - children % columns) % columns,
+            pad,
             items,
         }
     }
@@ -186,21 +192,43 @@ impl Spaced {
         }
     }
 
-    /// Where the keyboard goes from the list's `from` one step `forward` or back, when
-    /// that step lands on a filler: past them, to the first item or the last folder.
-    /// GTK leaves the focus where it is instead, there being no tile to go to.
-    pub fn across_filler(self, from: u32, forward: bool) -> Option<u32> {
-        let next = if forward {
-            from.checked_add(1)?
-        } else {
-            from.checked_sub(1)?
-        };
-        if next >= self.n_items() || self.slot(next) != Slot::Filler {
+    /// Where the keyboard goes from the list's `from` by `step` positions (`1` and `-1`
+    /// for Right and Left; a row, `columns`, for Down and Up; a page's rows for Page Down
+    /// and Page Up) when that lands on a filler, GTK leaving the focus where it is
+    /// instead, there being no tile to go to. A step along a row goes past the fillers:
+    /// to the first item or the last folder. A step down or up goes on by the same step,
+    /// to the tile below or above the fillers, or if there is none to the last tile or
+    /// folder. `None` when the step lands on a tile, or off the list, which are GTK's.
+    pub fn across_filler(self, from: u32, step: i64, columns: u32) -> Option<u32> {
+        let count = i64::from(self.n_items());
+        let landing = i64::from(from) + step;
+        if step == 0 || !(0..count).contains(&landing) {
             return None;
         }
+        if self.slot(landing as u32) != Slot::Filler {
+            return None;
+        }
+        let forward = step > 0;
+        let first_item = self.children.checked_add(self.pad)?;
+        let along_row = step.unsigned_abs() % u64::from(columns.max(1)) != 0;
+        if !along_row {
+            // The fillers are one row, so one more step clears them.
+            let beyond = landing + step;
+            if (0..count).contains(&beyond) {
+                return Some(beyond as u32);
+            }
+        }
         if forward {
-            let first_item = self.children + self.pad;
-            (first_item < self.n_items()).then_some(first_item)
+            if first_item < self.n_items() {
+                // Down and Page Down keep to the column where there is a tile in it.
+                Some(if along_row {
+                    first_item
+                } else {
+                    self.n_items() - 1
+                })
+            } else {
+                None
+            }
         } else {
             self.children.checked_sub(1)
         }
@@ -222,6 +250,80 @@ impl Spaced {
         let start = to_core(u64::from(first));
         let end = to_core(u64::from(first) + u64::from(count));
         (end > start).then_some((start, end - start))
+    }
+}
+
+/// The list's positions and the weak table of what was made at them, which move
+/// together: each change says the `items-changed` it is, as `(position, removed,
+/// added)`, having moved the table to match.
+pub struct Positions<W> {
+    spaced: Spaced,
+    columns: u32,
+    table: WeakTable<W>,
+}
+
+impl<W: Upgrade> Default for Positions<W> {
+    fn default() -> Self {
+        Positions {
+            spaced: Spaced::default(),
+            columns: 1,
+            table: WeakTable::default(),
+        }
+    }
+}
+
+impl<W: Upgrade> Positions<W> {
+    pub fn spaced(&self) -> Spaced {
+        self.spaced
+    }
+
+    pub fn table(&self) -> &WeakTable<W> {
+        &self.table
+    }
+
+    pub fn table_mut(&mut self) -> &mut WeakTable<W> {
+        &mut self.table
+    }
+
+    /// Takes the counts of `children` and `items`. A change of the children's count, or
+    /// of the pad, is one change of the whole list, whose fillers move with it; a
+    /// change of the items' alone is at the end.
+    pub fn update(&mut self, children: u32, items: u32) -> Option<(u32, u32, u32)> {
+        let before = self.spaced;
+        let after = Spaced::new(children, items, self.columns);
+        self.spaced = after;
+        if after.children != before.children || after.pad != before.pad {
+            self.table.clear();
+            Some((0, before.n_items(), after.n_items()))
+        } else if after.items < before.items {
+            let count = after.n_items();
+            self.table.truncate(count);
+            Some((count, before.items - after.items, 0))
+        } else if after.items > before.items {
+            Some((before.n_items(), 0, after.items - before.items))
+        } else {
+            None
+        }
+    }
+
+    /// Takes the number of `columns`, which changes the filler positions after the
+    /// children alone: the items' positions move by the difference.
+    pub fn set_columns(&mut self, columns: u32) -> Option<(u32, u32, u32)> {
+        let columns = columns.max(1);
+        if std::mem::replace(&mut self.columns, columns) == columns {
+            return None;
+        }
+        let before = self.spaced;
+        let after = Spaced::new(before.children, before.items, columns);
+        if after.pad == before.pad {
+            return None;
+        }
+        self.spaced = after;
+        let end = before.children.saturating_add(before.pad);
+        self.table.forget(before.children, end);
+        self.table
+            .shift(end, i64::from(after.pad) - i64::from(before.pad));
+        Some((before.children, before.pad, after.pad))
     }
 }
 
@@ -268,10 +370,8 @@ mod imp {
     #[derive(Default)]
     pub struct GridListModel {
         pub grid: OnceCell<Arc<GridModel>>,
-        pub spaced: Cell<Spaced>,
-        pub columns: Cell<u32>,
+        pub positions: RefCell<Positions<glib::WeakRef<super::TileObject>>>,
         pub version: Cell<u64>,
-        pub table: RefCell<WeakTable<glib::WeakRef<super::TileObject>>>,
         /// The range last given to `GridModel::show`.
         pub shown: Cell<Option<(u64, u64)>>,
     }
@@ -291,15 +391,15 @@ mod imp {
         }
 
         fn n_items(&self) -> u32 {
-            self.spaced.get().n_items()
+            self.positions.borrow().spaced().n_items()
         }
 
         fn item(&self, position: u32) -> Option<glib::Object> {
-            let spaced = self.spaced.get();
+            let spaced = self.positions.borrow().spaced();
             if position >= spaced.n_items() {
                 return None;
             }
-            if let Some(tile) = self.table.borrow().get(position) {
+            if let Some(tile) = self.positions.borrow().table().get(position) {
                 return Some(tile.upcast());
             }
             let object = match spaced.slot(position) {
@@ -309,7 +409,10 @@ mod imp {
                     super::TileObject::new(core as u32, tile)
                 }
             };
-            self.table.borrow_mut().insert(position, object.downgrade());
+            self.positions
+                .borrow_mut()
+                .table_mut()
+                .insert(position, object.downgrade());
             Some(object.upcast())
         }
     }
@@ -385,7 +488,6 @@ const RUN_GAP: u32 = 64;
 impl GridListModel {
     pub fn new(grid: Arc<GridModel>) -> GridListModel {
         let model: GridListModel = glib::Object::new();
-        model.imp().columns.set(1);
         model
             .imp()
             .grid
@@ -399,56 +501,30 @@ impl GridListModel {
     }
 
     /// Takes a state of the grid: its size, and the live tiles read again when the
-    /// tiles' version has risen. A change of the children's count is told as one change
-    /// of the whole list, whose fillers move with it; a change of the items' alone, at
-    /// the end.
+    /// tiles' version has risen.
     pub fn update(&self, state: &GridState) {
         let imp = self.imp();
         let (children, items) = tile_counts(state);
-        let before = imp.spaced.get();
-        let after = Spaced::new(children, items, imp.columns.get());
-        imp.spaced.set(after);
-        if after.children != before.children {
-            imp.table.borrow_mut().clear();
-            self.items_changed(0, before.n_items(), after.n_items());
-        } else if after.items < before.items {
-            let count = after.n_items();
-            imp.table.borrow_mut().truncate(count);
-            self.items_changed(count, before.items - after.items, 0);
-        } else if after.items > before.items {
-            self.items_changed(before.n_items(), 0, after.items - before.items);
+        let change = imp.positions.borrow_mut().update(children, items);
+        if let Some((position, removed, added)) = change {
+            self.items_changed(position, removed, added);
         }
         if imp.version.replace(state.tiles_version) != state.tiles_version {
             self.refresh();
         }
     }
 
-    /// Takes the number of `columns`, which changes the filler positions after the
-    /// children alone: the items' positions move by the difference.
+    /// Takes the number of `columns`, which moves the filler positions.
     pub fn set_columns(&self, columns: u32) {
-        let imp = self.imp();
-        let columns = columns.max(1);
-        if imp.columns.replace(columns) == columns {
-            return;
+        let change = self.imp().positions.borrow_mut().set_columns(columns);
+        if let Some((position, removed, added)) = change {
+            self.items_changed(position, removed, added);
         }
-        let before = imp.spaced.get();
-        let after = Spaced::new(before.children, before.items, columns);
-        if after.pad == before.pad {
-            return;
-        }
-        imp.spaced.set(after);
-        {
-            let mut table = imp.table.borrow_mut();
-            let end = before.children.saturating_add(before.pad);
-            table.forget(before.children, end);
-            table.shift(end, i64::from(after.pad) - i64::from(before.pad));
-        }
-        self.items_changed(before.children, before.pad, after.pad);
     }
 
     /// Reads the live tiles again, in runs, and gives each its tile.
     fn refresh(&self) {
-        let live = self.imp().table.borrow().live();
+        let live = self.imp().positions.borrow().table().live();
         // By the core's position; a filler has no tile.
         let objects: HashMap<u32, TileObject> = live
             .into_iter()
@@ -468,7 +544,7 @@ impl GridListModel {
     /// Has every bound tile show its tile again: after a new generation of the
     /// thumbnails' failures, or a change of the thumbnail size.
     pub fn refill(&self) {
-        for (_, object) in self.imp().table.borrow().live() {
+        for (_, object) in self.imp().positions.borrow().table().live() {
             if !object.is_filler() {
                 object.refill();
             }
@@ -485,7 +561,7 @@ impl GridListModel {
 
     /// The list's positions over the core's.
     pub fn spaced(&self) -> Spaced {
-        self.imp().spaced.get()
+        self.imp().positions.borrow().spaced()
     }
 }
 
@@ -692,19 +768,121 @@ mod tests {
     }
 
     #[test]
-    fn the_keyboard_steps_over_the_fillers() {
+    fn the_keyboard_steps_over_the_fillers_along_a_row() {
         let spaced = Spaced::new(3, 4, 5);
         // Right from the last folder goes to the first item; Left from it, back.
-        assert_eq!(spaced.across_filler(2, true), Some(5));
-        assert_eq!(spaced.across_filler(5, false), Some(2));
+        assert_eq!(spaced.across_filler(2, 1, 5), Some(5));
+        assert_eq!(spaced.across_filler(5, -1, 5), Some(2));
         // Steps that land on a tile are GTK's.
-        assert_eq!(spaced.across_filler(0, true), None);
-        assert_eq!(spaced.across_filler(5, true), None);
-        assert_eq!(spaced.across_filler(2, false), None);
-        assert_eq!(spaced.across_filler(0, false), None);
+        assert_eq!(spaced.across_filler(0, 1, 5), None);
+        assert_eq!(spaced.across_filler(5, 1, 5), None);
+        assert_eq!(spaced.across_filler(2, -1, 5), None);
+        assert_eq!(spaced.across_filler(0, -1, 5), None);
         // No fillers, or no items to go to.
-        assert_eq!(Spaced::new(5, 4, 5).across_filler(4, true), None);
-        assert_eq!(Spaced::new(3, 0, 5).across_filler(2, true), None);
+        assert_eq!(Spaced::new(5, 4, 5).across_filler(4, 1, 5), None);
+        assert_eq!(Spaced::new(3, 0, 5).across_filler(2, 1, 5), None);
+    }
+
+    #[test]
+    fn the_keyboard_steps_over_the_fillers_down_and_up() {
+        // Seven folders in five columns: row 0 is 0..5, row 1 is 5, 6 and three
+        // fillers (7..10), row 2 is the items 10..14, row 3 the item 14.
+        let spaced = Spaced::new(7, 5, 5);
+        assert_eq!(spaced.n_items(), 15);
+        // Down from a folder over a filler goes to the item below the fillers.
+        assert_eq!(spaced.across_filler(2, 5, 5), Some(12));
+        assert_eq!(spaced.across_filler(4, 5, 5), Some(14));
+        // Down onto a folder, or an item, is GTK's.
+        assert_eq!(spaced.across_filler(0, 5, 5), None);
+        assert_eq!(spaced.across_filler(10, 5, 5), None);
+        // Up from the items under the fillers goes to the folder above them.
+        assert_eq!(spaced.across_filler(12, -5, 5), Some(2));
+        assert_eq!(spaced.across_filler(10, -5, 5), None);
+        assert_eq!(spaced.across_filler(11, -5, 5), None);
+        // Past the end: the last item; nothing above: the last folder.
+        let short = Spaced::new(7, 2, 5);
+        assert_eq!(short.across_filler(4, 5, 5), Some(short.n_items() - 1));
+        let one_row = Spaced::new(3, 4, 5);
+        assert_eq!(one_row.across_filler(8, -5, 5), Some(2));
+        // No items below.
+        assert_eq!(Spaced::new(7, 0, 5).across_filler(4, 5, 5), None);
+    }
+
+    #[test]
+    fn there_are_no_fillers_without_items() {
+        let spaced = Spaced::new(3, 0, 5);
+        assert_eq!(spaced.pad, 0);
+        assert_eq!(spaced.n_items(), 3);
+        assert_eq!(spaced.slot(2), Slot::Tile(2));
+        assert_eq!(spaced.core_range(0, 3), Some((0, 3)));
+        assert_eq!(spaced.to_list(2), 2);
+    }
+
+    /// Records what a table holds at the positions, by number.
+    fn held(table: &WeakTable<Weak<u32>>, count: u32) -> Vec<Option<u32>> {
+        (0..count).map(|p| table.get(p).map(|v| *v)).collect()
+    }
+
+    /// Makes what the list would make at each position, and holds it.
+    fn made(positions: &mut Positions<Weak<u32>>, keep: &mut Vec<Rc<u32>>) {
+        for list in 0..positions.spaced().n_items() {
+            let value = Rc::new(match positions.spaced().slot(list) {
+                Slot::Tile(core) => core as u32,
+                Slot::Filler => 1000,
+            });
+            positions.table_mut().insert(list, Rc::downgrade(&value));
+            keep.push(value);
+        }
+    }
+
+    #[test]
+    fn the_list_changes_come_with_the_table_moved_to_match() {
+        let mut positions: Positions<Weak<u32>> = Positions::default();
+        let mut keep = Vec::new();
+        // Three folders and four items, five columns: two fillers.
+        positions.set_columns(5);
+        assert_eq!(positions.update(3, 4), Some((0, 0, 9)));
+        made(&mut positions, &mut keep);
+        assert_eq!(positions.update(3, 4), None);
+        assert_eq!(
+            held(positions.table(), 9),
+            [0, 1, 2, 1000, 1000, 3, 4, 5, 6].map(Some)
+        );
+        // Four columns: one filler. The items move up by one, the fillers are forgotten.
+        assert_eq!(positions.set_columns(4), Some((3, 2, 1)));
+        assert_eq!(
+            held(positions.table(), 8),
+            [
+                Some(0),
+                Some(1),
+                Some(2),
+                None,
+                Some(3),
+                Some(4),
+                Some(5),
+                Some(6)
+            ]
+        );
+        // The same columns again, or a change that moves no pad, tell nothing.
+        assert_eq!(positions.set_columns(4), None);
+        assert_eq!(positions.set_columns(1), Some((3, 1, 0)));
+        assert_eq!(held(positions.table(), 7), [0, 1, 2, 3, 4, 5, 6].map(Some));
+        assert_eq!(positions.set_columns(5), Some((3, 0, 2)));
+        // Items are added at the end and removed from it, the table following.
+        assert_eq!(positions.update(3, 6), Some((9, 0, 2)));
+        assert_eq!(positions.update(3, 2), Some((7, 4, 0)));
+        assert!(positions.table().get(8).is_none());
+        // The children changing is the whole list, and forgets the table.
+        assert_eq!(positions.update(4, 2), Some((0, 7, 7)));
+        assert!(positions.table().live().is_empty());
+        // The items going to none takes the fillers with them: that is the whole list,
+        // as is their coming back.
+        assert_eq!(positions.update(4, 0), Some((0, 7, 4)));
+        assert_eq!(positions.spaced().pad, 0);
+        assert_eq!(positions.update(4, 3), Some((0, 4, 8)));
+        // Columns change with no items: the pad stays none, nothing is told.
+        assert_eq!(positions.update(4, 0), Some((0, 8, 4)));
+        assert_eq!(positions.set_columns(3), None);
     }
 
     #[test]

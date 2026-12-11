@@ -8,6 +8,10 @@ use std::time::Duration;
 
 use hoard_api::{ErrorCode, ItemId, Place};
 
+use std::pin::pin;
+
+use tokio::sync::Notify;
+
 use super::*;
 use crate::api::DeviceToken;
 use crate::http::testing::{Route, ScriptedServer};
@@ -31,8 +35,6 @@ enum Read {
     Silent,
     /// Answers with the next read after this long.
     Pause(Duration),
-    /// Answers with the next read once the test opens the gate.
-    Gate(Arc<tokio::sync::Notify>),
 }
 
 /// What the scripted platform does at one open.
@@ -146,10 +148,6 @@ impl ResponseBody for ScriptedBody {
             Some(Read::End) => Ok(None),
             Some(Read::Pause(wait)) => {
                 tokio::time::sleep(wait).await;
-                Box::pin(self.next_chunk()).await
-            }
-            Some(Read::Gate(gate)) => {
-                gate.notified().await;
                 Box::pin(self.next_chunk()).await
             }
             Some(Read::Silent) | None => std::future::pending().await,
@@ -652,34 +650,45 @@ async fn retry_now_starts_the_next_attempt_at_once_while_a_long_backoff_is_waite
 }
 
 #[tokio::test]
-async fn retry_now_while_connected_does_not_cut_a_later_backoff_short() {
-    let gate = Arc::new(tokio::sync::Notify::new());
-    let platform = Platform::new(vec![
-        stream(vec![Read::Gate(gate.clone()), lost()]),
-        stream(vec![Read::Silent]),
-    ]);
+async fn a_press_made_the_moment_retrying_is_published_is_not_lost() {
+    let platform = Platform::new(vec![refused(), stream(vec![Read::Silent])]);
     let core = Core::new().unwrap();
     let long = EventSettings {
-        first_wait: Duration::from_secs(60),
-        longest_wait: Duration::from_secs(60),
+        first_wait: Duration::from_secs(3600),
+        longest_wait: Duration::from_secs(3600),
     };
-    let events = EventStream::start_with(&core, client(&platform), long);
+    let events = EventStream::start_pressing(&core, client(&platform), long, |retry| {
+        retry.notify_waiters()
+    });
     let mut updates = events.subscribe();
     while next(&mut updates).await != Update::Connection(Connection::Connected) {}
-    // The press is made while connected; only then does the stream drop.
-    events.retry_now();
-    gate.notify_one();
-    while !matches!(
-        next(&mut updates).await,
-        Update::Connection(Connection::Retrying { .. })
-    ) {}
-    // A press left behind would end this wait at once; give the task every chance to run.
-    for _ in 0..200 {
-        tokio::task::yield_now().await;
-    }
-    assert_eq!(platform.requests().len(), 1);
-    // The wait is what holds the next attempt: a press made now ends it.
-    events.retry_now();
-    while next(&mut updates).await != Update::Connection(Connection::Connected) {}
     assert_eq!(platform.requests().len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_press_made_before_the_wait_does_not_end_it() {
+    let retry = Notify::new();
+    // Nobody waits: a press leaves nothing behind.
+    retry.notify_waiters();
+    let mut notified = pin!(retry.notified());
+    notified.as_mut().enable();
+    let began = tokio::time::Instant::now();
+    wait_or_retry(notified, Duration::from_secs(60)).await;
+    assert_eq!(began.elapsed(), Duration::from_secs(60));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_press_during_the_wait_ends_it_at_once() {
+    let retry = Arc::new(Notify::new());
+    let presser = retry.clone();
+    let press = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        presser.notify_waiters();
+    });
+    let mut notified = pin!(retry.notified());
+    notified.as_mut().enable();
+    let began = tokio::time::Instant::now();
+    wait_or_retry(notified, Duration::from_secs(60)).await;
+    assert_eq!(began.elapsed(), Duration::from_secs(5));
+    press.await.unwrap();
 }

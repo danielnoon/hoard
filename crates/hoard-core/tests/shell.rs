@@ -814,29 +814,3 @@ async fn the_version_is_unread_after_a_switch_until_the_new_librarys_is_read() {
     first.stop().await;
     second.stop().await;
 }
-
-#[tokio::test]
-async fn retry_now_reaches_a_server_that_came_back_without_waiting_out_the_backoff() {
-    let mut harness = Harness::local_only(0).await;
-    let desktop = desktop(&harness).await;
-    let recorder = Arc::new(Recorder::default());
-    desktop.shell.watch(recorder.clone());
-    recorder.until("read", SOON, connected).await;
-
-    harness.pause().await;
-    // The failures double the wait: this one is longer than the time the check allows.
-    recorder
-        .until("a long wait", Duration::from_secs(15), |s| {
-            matches!(
-                s.connection,
-                ShellConnection::Retrying { next_attempt_in_ms } if next_attempt_in_ms >= 3000
-            )
-        })
-        .await;
-    harness.resume().await;
-    desktop.shell.retry_now();
-    recorder.until("connected again", QUICKLY, connected).await;
-    // Nothing is held for a press made while connected.
-    desktop.shell.retry_now();
-    harness.stop().await;
-}

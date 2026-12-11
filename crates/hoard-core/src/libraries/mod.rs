@@ -653,6 +653,12 @@ impl SecretStore for CapturedToken {
 }
 
 impl HoardCore {
+    /// The core's runtime and shared state, for the shell's tests.
+    #[cfg(test)]
+    pub(crate) fn parts(&self) -> (Arc<Core>, Arc<Shared>) {
+        (self.core.clone(), self.shared.clone())
+    }
+
     /// A client for the active library, for the view-models that follow. `None` when
     /// there is none, or its token is missing.
     pub fn active_client(&self) -> Option<ApiClient> {

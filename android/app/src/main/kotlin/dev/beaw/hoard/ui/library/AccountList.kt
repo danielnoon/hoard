@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -41,6 +42,8 @@ private fun AccountContent(
     state: FrameState,
     onLibrary: (String) -> Unit,
     onPairAnother: () -> Unit,
+    onSettings: () -> Unit,
+    onAbout: () -> Unit,
 ) {
     // One surface with the sheet or the card, not a band of its own colour for each row.
     val transparent = ListItemDefaults.colors(containerColor = Color.Transparent)
@@ -84,6 +87,17 @@ private fun AccountContent(
             colors = transparent,
             leadingContent = { Icon(painterResource(R.drawable.qr_code_scanner), null) },
         ) { Text(stringResource(R.string.pair_with_another_library)) }
+        HorizontalDivider()
+        ListItem(
+            modifier = Modifier.clickable(onClick = onSettings),
+            colors = transparent,
+            leadingContent = { Icon(painterResource(R.drawable.settings), null) },
+        ) { Text(stringResource(R.string.settings)) }
+        ListItem(
+            modifier = Modifier.clickable(onClick = onAbout),
+            colors = transparent,
+            leadingContent = { Icon(painterResource(R.drawable.info), null) },
+        ) { Text(stringResource(R.string.about_hoard)) }
     }
 }
 
@@ -99,6 +113,8 @@ fun AccountList(
     state: FrameState,
     onSwitch: (String) -> Unit,
     onPairAnother: () -> Unit,
+    onSettings: () -> Unit,
+    onAbout: () -> Unit,
     onClose: () -> Unit,
 ) {
     val gapPx = with(LocalDensity.current) { 4.dp.roundToPx() }
@@ -119,13 +135,13 @@ fun AccountList(
                 tonalElevation = 3.dp,
                 shadowElevation = 3.dp,
             ) {
-                AccountContent(state, choose, onPairAnother)
+                AccountContent(state, choose, onPairAnother, onSettings, onAbout)
             }
         }
     } else {
         ModalBottomSheet(onDismissRequest = onClose) {
             Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
-                AccountContent(state, choose, onPairAnother)
+                AccountContent(state, choose, onPairAnother, onSettings, onAbout)
             }
         }
     }

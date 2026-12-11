@@ -214,6 +214,7 @@ request, which is open as a draft from the track's first push.
 | Step | What runs |
 |---|---|
 | `strings` | `strings/catalog.toml` follows the [catalog's rules](strings.md#the-catalog) and every file generated from it matches what `cargo xtask strings` would write |
+| `licences` | `android/app/aboutlibraries/` holds what `cargo xtask licences` would write: the entries for the Rust crates the core ships ([below](#the-check-command)). Needs no Android toolchain |
 | `openapi` | `crates/hoard-api/openapi.json` matches what `hoard-server openapi` prints ([server.md](server.md#openapi-document)) |
 | `flatpak` | `flatpak/rust-toolchain.json` names the version in `rust-toolchain.toml`'s channel, and `Cargo.lock` holds only crates.io packages ([Flatpak](#flatpak)) |
 | `fmt` | `cargo fmt --all --check` |
@@ -227,6 +228,25 @@ request, which is open as a draft from the track's first push.
 - `cargo xtask strings` regenerates the string files from the catalog; the `strings`
   step names the stale files and says to run it. It formats the GNOME module with
   `rustfmt` from the pinned toolchain.
+- `cargo xtask licences` writes AboutLibraries' entries for the Rust crates the app
+  ships ([android-screens.md](android-screens.md#about-hoard)) into
+  `android/app/aboutlibraries/`, which the app's Gradle build reads as the plugin's
+  `configPath`. It runs `cargo metadata --format-version 1 --locked --filter-platform
+  aarch64-linux-android` (x86_64's graph is the same for these crates) and walks the
+  resolved graph from `hoard-core` through normal dependencies only, leaving out the
+  workspace's own crates. Cargo unifies features across the workspace, so the graph holds
+  what other crates turn on in `hoard-core` too (the desktop's `reqwest`, for one): a list
+  that is longer than what ships, never shorter. For each crate it writes
+  `libraries/<name>.json` (`uniqueId` `rust:<name>`, `name`, `artifactVersion`, `website`
+  from `repository`, else `homepage`, and `licenses`); two versions of a crate are
+  `<name>@<version>`. Where the crate's own directory holds `LICENSE*`, `LICENCE*` or
+  `COPYING*` files, their text goes into `licenses/<name>.json` and the library names
+  that licence, so a copyright line the licence requires is shown; else the library
+  names the SPDX ids of its `license` expression (split at `OR`, `AND`, `WITH`), whose
+  standard texts AboutLibraries' plugin knows and fetches at build time. The output is
+  sorted and stable, and files no longer produced are removed. The `licences` step does
+  the same in memory and fails, naming the files that differ, when the committed ones
+  are not what it makes.
 - `cargo xtask openapi` rewrites the OpenAPI document by running `hoard-server openapi`;
   the `openapi` step runs the same and, when the file differs, says to run it. xtask
   runs the server's binary rather than linking the server, so its other commands do not

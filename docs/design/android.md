@@ -31,8 +31,9 @@ file is the platform under them.
 [tooling.md](tooling.md#android-toolchain). Two Gradle tasks, written in
 `android/app/build.gradle.kts`, build the core into the app. No third-party Gradle plugin
 sits between the build and the Rust toolchain; the only plugins applied are the Android
-application plugin, the Compose compiler plugin and the Kotlin serialization plugin, for
-[the back stack's keys](#platform-pieces). Versions are in
+application plugin, the Compose compiler plugin, the Kotlin serialization plugin, for
+[the back stack's keys](#platform-pieces), and AboutLibraries' Android plugin, for the
+[open-source licences](#the-apps-structure). Versions are in
 [dependencies.md](dependencies.md) (its Android and Tooling tables).
 
 1. **`cargoNdk<Variant>`** runs, in the repository root,
@@ -155,7 +156,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   theme's background, follows the system too. The launcher icon is a placeholder
   (`inventory_2` on a plain colour) until issue #46.
 - **Destinations** (`ui/Destinations.kt`): each screen's key is a `@Serializable`
-  `NavKey`: the data objects `FirstPairing`, `PairAnother`, `Scanner`, `PairWithLink` and `Library`, and
+  `NavKey`: the data objects `FirstPairing`, `PairAnother`, `Scanner`, `PairWithLink`, `Library`, `Settings`, `About`, `Licence` and `OpenSourceLicences`, and
   `ConfirmPairing(link, look, origin)` and `PairingProblem(problem, link, origin,
   deviceName)`. `look` is a `@Serializable` copy of the core's `CodeLook`
   (`LookedCode`), so the confirmation needs no second look; `problem` is one row of
@@ -171,7 +172,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   leaves the app. `PairAnother` is the first pairing screen over the library, drawn with
   a top bar and a close button; Close and back pop it (`closePairAnother`, only when it
   is on top), and what pairing pushes goes over it and leaves back to it, as over
-  `FirstPairing`. `Library` is the frame ([below](#the-librarys-frame)).
+  `FirstPairing`. `Library` is the frame ([below](#the-librarys-frame)); `Settings` and `About` are pushed over it by the account list's rows, which close the list first, and `Licence` and `OpenSourceLicences` over `About` (Settings and About, below).
 - **The library's frame** (`ui/library/`). `Library` draws `LibraryFrame`: a
   `NavigationSuiteScaffold` (`material3-adaptive-navigation-suite`) whose `layoutType` the
   app sets, `NavigationBar` under 600 dp and `NavigationRail` from 600 dp, holding the four
@@ -183,7 +184,8 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   trailing icon, then the place, empty until the grid. The avatar opens `AccountList`, a
   `ModalBottomSheet` under 600 dp and a `Popup` card under the avatar from 600 dp; whether
   it is open is `rememberSaveable`, so a turn or resize shows it as the other form.
-  `ForgetDialog` is the "Forget <library>?" dialog, for the frame and Settings.
+  `ForgetDialog` is the "Forget <library>?" dialog, for the frame and Settings; the account
+  list ends with a divider, Settings and About Hoard.
   The logic has no Android types (`Frame.kt`, `FrameTest`). `framePage(connection,
   connectedSinceShown, localWithoutPermission, address)` is the rule for what the
   connection shows: `NoLibrary`, `Connecting` and `Connected` leave the place alone; a
@@ -199,13 +201,44 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   the core, and the same `LocalNetworkGate` as pairing) combines `ShellModel.states()` and
   `HoardCore.libraries()` into `FrameState`, asks the gate only while it decides the page,
   logs a refusal that ended the connection once under the tag `Library`, and does
-  `switch`, `retryNow` (`ShellModel.retry_now()`, which the Try again buttons call) and
-  `forget`; forgetting the shown library, while another remains, first shows the one after
+  `switch` and `retryNow` (`ShellModel.retry_now()`, which the Try again buttons call).
+  Forgetting is `ForgetLogic` (`ui/library/Forgetting.kt`), which the frame and Settings
+  share: forgetting the shown library, while another remains, first shows the one after
   it in the list as it was (`shownAfterForget`) so that no other flashes, and shows it
-  again if the forgetting fails; the ViewModel keeps the outcome (`ForgetReport`) for the
-  composition to act on once (the snackbar, or the first pairing screen when no library
-  is left), and ignores a second forget while one is in flight. `LibraryViewModel` wraps it per entry. `StatusPage` (`ui/StatusPage.kt`) is the
+  again if the forgetting fails. Each screen's ViewModel holds a `Forgetter` over it, which
+  keeps the outcome (`ForgetReport`) for the composition to act on once (`ForgetEffect`:
+  the snackbar, or the first pairing screen with a `Notice` when no library is left),
+  and ignores a second forget while one is in flight. `LibraryViewModel` wraps the frame's
+  logic per entry. `StatusPage` (`ui/StatusPage.kt`) is the
   page of a grid's states.
+- **Settings and About** (`ui/settings/`, `ui/about/`). `SettingsLogic` (no Android
+  types, `SettingsTest`) makes one `SettingsGroup` for each paired library, the shown one
+  first and the others in the list's order, with the "You are …" role (the shell's for the
+  shown library, else the entry's), and renames this device (`renameThisDevice`; `NameRefused` is
+  `Refused`, `NoAnswer` and any other failure `NoAnswer`, the latter logged under the tag
+  `Settings`); `canSave` is Save's rule. `SettingsViewModel` keeps the groups, the rename
+  dialog (`RenameDialogState`: the text, saving, the error, so a turn keeps them) and a
+  `Forgetter`. `AboutLogic` gives the shown library's name and the server's version
+  (`aboutLibrary`) and `copyDetails` builds the text Copy details puts on the clipboard,
+  untranslated; About reads `versionName` from the package, draws the launcher icon
+  (the adaptive icon rendered to a bitmap, so the device's mask applies), opens the
+  project's pages with the `UriHandler`, and says "Copied" itself only below Android 13.
+  `SettingsColumn` (`WindowWidth.kt`) is the 600 dp column of both from 600 dp.
+  `Licence` shows `LICENSE-MIT` and `LICENSE-APACHE` from `assets/licences/`, which
+  the `copyLicences<Variant>` Gradle task copies from the repository's root into a
+  generated assets directory of each variant. `OpenSourceLicences` is AboutLibraries'
+  `LibrariesContainer` over `R.raw.aboutlibraries`, which its Android Gradle plugin
+  writes from the Gradle dependencies and the entries in `android/app/aboutlibraries/`
+  (its `configPath`), which `cargo xtask licences` writes for the Rust crates
+  ([tooling.md](tooling.md#the-check-command)); `res/raw/keep.xml` keeps the generated
+  JSON through AGP 9's resource shrinking. The plugin comes from the Gradle Plugin
+  Portal, which `pluginManagement` takes for the `com.mikepenz` group only.
+- **Notices** (`ui/Notices.kt`). `NoticeViewModel`, scoped to the activity like
+  `LinkViewModel`, holds one pending `Notice` (`ForgetNotTold`, `ForgetFailed`).
+  `HoardNavigation` draws a `SnackbarHost` over every screen and says the notice once,
+  then clears it. Forgetting the last library posts its notice before the back stack
+  becomes `FirstPairing`, so the first pairing screen says that the library "couldn’t be
+  told" (issue #188); the frame's and Settings' own snackbars stay where the screen stays.
 - **The pairing flow.** The first screen's Scan a code pushes `Scanner` (unless it is on top) and its link button pushes `PairWithLink`. A look at a code the scanner read is shown like one from Pair with a link, over the `Scanner` entry, with origin `Scanner`, so back from its page returns to the scanner. A page's "Scan another code" for a link from another app is `scanAnother(hasCamera)`: it leaves that link's entries as back does and pushes `Scanner`, or `PairWithLink` on a device with no camera. Pair with a link's
   Continue looks at the code (`core.look`), in its ViewModel, and pushes `ConfirmPairing`
   or `PairingProblem`; a code of kind `Other` is the "Update Hoard to pair" page. The
@@ -302,7 +335,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
 - **Navigation:** Navigation 3, with the back stack saved by `rememberNavBackStack`:
   each screen's key is a `@Serializable` `NavKey`, which brings the Kotlin
   serialization compiler plugin, the build's third (owner's choice, 2026-12-10, over a
-  hand-written saver).
+  hand-written saver); AboutLibraries' plugin is the fourth.
 - **Screen state:** a screen with state of its own (text typed, a request in flight)
   keeps it in an AndroidX `ViewModel` scoped to its Navigation 3 entry
   (`lifecycle-viewmodel-navigation3`; `NavDisplay` takes `rememberViewModelStoreNavEntryDecorator()`

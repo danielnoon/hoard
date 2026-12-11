@@ -28,6 +28,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val notices: NoticeViewModel by viewModels()
+
     private val asker get() = (application as HoardApplication).localNetworkAsker
 
     private val permission =
@@ -52,7 +54,7 @@ class MainActivity : ComponentActivity() {
         // A restored activity was handed its link already.
         if (savedInstanceState == null) open(intent)
         setContent {
-            HoardTheme { HoardNavigation(core, link) }
+            HoardTheme { HoardNavigation(core, link, notices) }
         }
     }
 

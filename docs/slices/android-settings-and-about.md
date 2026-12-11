@@ -214,11 +214,11 @@ a `ViewModel` per Navigation 3 entry, composables that only draw.
 
 ## State
 
-Approved by the owner, 2026-12-10. Step 2 done (xtask `licences`, its check step, the
-generated entries in `android/app/aboutlibraries/`); step 1's Gradle lines are written
-and not yet built.
+Approved by the owner, 2026-12-10. All steps built: 120 host tests pass, `assembleDebug`
+holds `res/raw/aboutlibraries.json` and both licence texts, the xtask `licences` command
+and its check step work, the documents are updated. Not run: the emulator checks (the
+orchestrator's).
 
 ## Next step
 
-Step 3 (the licence-text assets task in `app/build.gradle.kts`), then build to confirm
-step 1, then steps 4 onward. Documents (step 11) last.
+The orchestrator runs the emulator checks and reviews.

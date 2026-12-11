@@ -18,7 +18,6 @@ import dev.beaw.hoard.flows.states
 import dev.beaw.hoard.net.holdsLocalNetwork
 import dev.beaw.hoard.net.isLocal
 import dev.beaw.hoard.ui.pairing.LocalNetworkGate
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,7 +26,6 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 private const val TAG = "Library"
 
@@ -36,6 +34,8 @@ fun frameOver(core: HoardCore, context: Context) = LibraryFrameLogic(
     LocalNetworkGate({ isLocal(it) }, { holdsLocalNetwork(context) }),
     { Log.w(TAG, it) },
 )
+
+fun forgetOver(core: HoardCore) = ForgetLogic(core) { Log.w(TAG, it) }
 
 /** What the frame draws: the shell's state, the libraries, and the page they lead to. */
 data class FrameState(
@@ -48,20 +48,6 @@ data class FrameState(
     val address get() = entry?.address.orEmpty()
     val page get() = framePage(shell.connection, connectedSinceShown, localWithoutPermission, address)
 }
-
-/** How forgetting a library went. */
-enum class ForgetResult {
-    /** Forgotten here and the library told. */
-    Done,
-
-    /** Forgotten here; the library could not be told. */
-    NotTold,
-
-    /** Nothing was forgotten. */
-    Failed,
-}
-
-data class ForgetOutcome(val result: ForgetResult, val librariesLeft: Boolean)
 
 /**
  * The frame's state and commands over the core, with no Android types of its own
@@ -116,44 +102,14 @@ class LibraryFrameLogic(
 
     /** Ends the wait before the next attempt, so that it is made at once. */
     fun retryNow() = shell.retryNow()
-
-    /**
-     * Forgets [id], telling its library. When the one shown is forgotten and another
-     * remains, the one after it in the list as it was is shown first, so the first of the
-     * list does not flash; if the forgetting fails, the library is shown again.
-     */
-    suspend fun forget(id: String): ForgetOutcome {
-        val before = core.state()
-        val shownFirst = before.active == id && before.libraries.size > 1
-        if (shownFirst) shownAfterForget(before.libraries, id)?.let(::switch)
-        val told = try {
-            core.forget(id)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            log("forgetting a library failed: $e")
-            if (shownFirst && core.state().libraries.any { it.id == id }) switch(id)
-            return ForgetOutcome(ForgetResult.Failed, core.state().libraries.isNotEmpty())
-        }
-        return ForgetOutcome(if (told) ForgetResult.Done else ForgetResult.NotTold, core.state().libraries.isNotEmpty())
-    }
 }
 
-/** How forgetting [library] went, for the frame to act on once. */
-data class ForgetReport(val library: String, val outcome: ForgetOutcome)
-
 /** The frame's [FrameState], kept across rotation and the commands that need a scope. */
-class LibraryViewModel(private val logic: LibraryFrameLogic) : ViewModel() {
+class LibraryViewModel(private val logic: LibraryFrameLogic, forgetLogic: ForgetLogic) : ViewModel() {
     var state by mutableStateOf(logic.initial())
         private set
 
-    /** A forgetting is in flight: another is not started. */
-    var forgetting by mutableStateOf(false)
-        private set
-
-    /** The last forgetting's end, for the screen to act on and then [consumeForget]. */
-    var forgot by mutableStateOf<ForgetReport?>(null)
-        private set
+    val forgetter = Forgetter(forgetLogic, viewModelScope)
 
     init {
         logic.states().onEach { state = it }.launchIn(viewModelScope)
@@ -164,21 +120,4 @@ class LibraryViewModel(private val logic: LibraryFrameLogic) : ViewModel() {
     fun retryNow() = logic.retryNow()
 
     fun recheckLocalNetwork() = logic.recheckLocalNetwork()
-
-    /** Forgets [id], named [library] in what it tells. A second is ignored while one is in flight. */
-    fun forget(id: String, library: String) {
-        if (forgetting) return
-        forgetting = true
-        viewModelScope.launch {
-            try {
-                forgot = ForgetReport(library, logic.forget(id))
-            } finally {
-                forgetting = false
-            }
-        }
-    }
-
-    fun consumeForget() {
-        forgot = null
-    }
 }

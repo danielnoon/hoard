@@ -252,6 +252,32 @@ aboutLibraries {
     }
 }
 
+/**
+ * Copies the repository's two licence texts into assets, for the Licence screen to read
+ * offline (docs/design/android-screens.md, "About Hoard").
+ */
+abstract class CopyLicences : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val mit: RegularFileProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val apache: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val out = outputDir.get().asFile.resolve("licences")
+        out.deleteRecursively()
+        out.mkdirs()
+        mit.get().asFile.copyTo(out.resolve("MIT.txt"))
+        apache.get().asFile.copyTo(out.resolve("Apache-2.0.txt"))
+    }
+}
+
 // The Cargo workspace is the repository root, one level above this Gradle project.
 val rustWorkspace = rootProject.layout.projectDirectory.dir("..")
 
@@ -279,6 +305,12 @@ androidComponents {
         val name = variant.name.replaceFirstChar { it.uppercase() }
         val httpTesting = variant.buildType == "httpTesting"
         val coreFeatures = if (httpTesting) listOf("http-testing") else emptyList()
+
+        val licences = tasks.register<CopyLicences>("copyLicences$name") {
+            mit.set(rustWorkspace.file("LICENSE-MIT"))
+            apache.set(rustWorkspace.file("LICENSE-APACHE"))
+        }
+        variant.sources.assets!!.addGeneratedSourceDirectory(licences, CopyLicences::outputDir)
 
         val cargoNdk = tasks.register<CargoNdkBuild>("cargoNdk$name") {
             sources.from(coreSources)

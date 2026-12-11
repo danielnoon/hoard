@@ -3,11 +3,28 @@ package dev.beaw.hoard.ui
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.provider.Settings
+import android.provider.Settings as AndroidSettings
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.navigation3.runtime.NavKey
+import dev.beaw.hoard.ui.about.AboutLogic
+import dev.beaw.hoard.ui.about.AboutScreen
+import dev.beaw.hoard.ui.about.AboutViewModel
+import dev.beaw.hoard.ui.about.LicenceScreen
+import dev.beaw.hoard.ui.about.OpenSourceLicencesScreen
+import dev.beaw.hoard.ui.library.forgetOver
+import dev.beaw.hoard.ui.settings.SettingsScreen
+import dev.beaw.hoard.ui.settings.SettingsViewModel
+import dev.beaw.hoard.ui.settings.settingsOver
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -66,10 +83,11 @@ import dev.beaw.hoard.ui.pairing.pairingOver
  * The screens and the back stack. The app opens on the first pairing screen while no
  * library is paired, else on the library (docs/design/android-screens.md, "Opening the
  * app"). Back pops; the last back leaves the app. A pairing link opened from another app
- * is checked by [link] over whatever is shown.
+ * is checked by [link] over whatever is shown. A [Notice] posted to [notices] is said once
+ * over whatever is shown, which may be a screen other than the one that posted it.
  */
 @Composable
-fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
+fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewModel) {
     val context = LocalContext.current
     val asker = (context.applicationContext as HoardApplication).localNetworkAsker
     val ask = asker::ask
@@ -78,6 +96,23 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
     val hasCamera = remember {
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
     }
+
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val notice = notices.notice
+    LaunchedEffect(notice) {
+        if (notice == null) return@LaunchedEffect
+        notices.consume()
+        // Not in this effect: consuming the notice restarts it, which would end the snackbar.
+        scope.launch { snackbar.showSnackbar(notice.text(context)) }
+    }
+    val leaveForPairing = { told: Notice? ->
+        told?.let(notices::post)
+        backStack.clear()
+        backStack.add(FirstPairing)
+        Unit
+    }
+    val pop = { key: NavKey -> if (backStack.lastOrNull() == key) backStack.removeLastOrNull(); Unit }
 
     link.outcome?.let { (text, looked) ->
         LaunchedEffect(looked) {
@@ -196,7 +231,7 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
                             {
                                 if (settings) {
                                     context.startActivity(
-                                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
+                                        Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
                                     )
                                 } else {
                                     again()
@@ -221,21 +256,41 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel) {
                     )
                 }
                 entry<Library> {
-                    val model = viewModel { LibraryViewModel(frameOver(core, context.applicationContext)) }
+                    val model = viewModel {
+                        LibraryViewModel(frameOver(core, context.applicationContext), forgetOver(core))
+                    }
                     LibraryFrame(
                         model = model,
                         asker = asker,
                         onPairAnother = { backStack.openPairAnother() },
+                        onSettings = { if (backStack.lastOrNull() == Library) backStack.add(Settings) },
+                        onAbout = { if (backStack.lastOrNull() == Library) backStack.add(About) },
                         onPairAgain = {
                             if (hasCamera) backStack.openScanner() else if (backStack.lastOrNull() !is PairWithLink) backStack.add(PairWithLink)
                         },
-                        onNoLibrary = {
-                            backStack.clear()
-                            backStack.add(FirstPairing)
-                        },
+                        onNoLibrary = leaveForPairing,
                     )
                 }
+                entry<Settings> {
+                    val model = viewModel { SettingsViewModel(settingsOver(core), forgetOver(core)) }
+                    SettingsScreen(model, onBack = { pop(Settings) }, onNoLibrary = leaveForPairing)
+                }
+                entry<About> {
+                    val model = viewModel { AboutViewModel(AboutLogic(core)) }
+                    AboutScreen(
+                        model,
+                        onBack = { pop(About) },
+                        onLicence = { if (backStack.lastOrNull() == About) backStack.add(Licence) },
+                        onOpenSource = { if (backStack.lastOrNull() == About) backStack.add(OpenSourceLicences) },
+                    )
+                }
+                entry<Licence> { LicenceScreen(onBack = { pop(Licence) }) }
+                entry<OpenSourceLicences> { OpenSourceLicencesScreen(onBack = { pop(OpenSourceLicences) }) }
             },
+        )
+        SnackbarHost(
+            snackbar,
+            Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing),
         )
         if (link.working) {
             // Back gives up the check and leaves what is beneath as it was.

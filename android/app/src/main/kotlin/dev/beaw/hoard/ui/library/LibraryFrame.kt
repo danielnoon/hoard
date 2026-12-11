@@ -49,6 +49,7 @@ import dev.beaw.hoard.net.LocalNetworkAsker
 import dev.beaw.hoard.net.holdsLocalNetwork
 import dev.beaw.hoard.ui.MediumWidth
 import dev.beaw.hoard.ui.StatusButton
+import dev.beaw.hoard.ui.Notice
 import dev.beaw.hoard.ui.StatusPage
 import dev.beaw.hoard.ui.windowWidthDp
 import kotlinx.coroutines.launch
@@ -85,12 +86,13 @@ fun LibraryFrame(
     model: LibraryViewModel,
     asker: LocalNetworkAsker,
     onPairAnother: () -> Unit,
+    onSettings: () -> Unit,
+    onAbout: () -> Unit,
     onPairAgain: () -> Unit,
-    onNoLibrary: () -> Unit,
+    onNoLibrary: (Notice?) -> Unit,
 ) {
     val state = model.state
     val wide = windowWidthDp() >= MediumWidth
-    val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     // The place is All again when another library is shown.
     var tab by rememberSaveable(state.shell.library) { mutableStateOf(PlaceTab.All) }
@@ -136,6 +138,14 @@ fun LibraryFrame(
                         listOpen = false
                         onPairAnother()
                     },
+                    onSettings = {
+                        listOpen = false
+                        onSettings()
+                    },
+                    onAbout = {
+                        listOpen = false
+                        onAbout()
+                    },
                 )
                 val page = state.page
                 if (page == FramePage.Banner) Banner(library)
@@ -154,7 +164,7 @@ fun LibraryFrame(
                             stringResource(R.string.no_longer_paired_title),
                             body = stringResource(R.string.no_longer_paired_body, library),
                             first = StatusButton(stringResource(R.string.pair_again), onClick = onPairAgain),
-                            second = StatusButton(stringResource(R.string.forget_this_library), enabled = !model.forgetting) { confirming = true },
+                            second = StatusButton(stringResource(R.string.forget_this_library), enabled = !model.forgetter.forgetting) { confirming = true },
                         )
                         FramePage.CouldntOpen -> StatusPage(
                             R.drawable.warning,
@@ -169,32 +179,18 @@ fun LibraryFrame(
     }
 
     val shown = state.shell.library
-    if (confirming && shown != null && !model.forgetting) {
+    if (confirming && shown != null && !model.forgetter.forgetting) {
         ForgetDialog(
             library = library,
             onDismiss = { confirming = false },
             onConfirm = {
                 confirming = false
-                model.forget(shown, library)
+                model.forgetter.forget(shown, library)
             },
         )
     }
 
-    // Acted on by the composition that is there when the forgetting ends, after a turn too.
-    val forgot = model.forgot
-    LaunchedEffect(forgot) {
-        if (forgot == null) return@LaunchedEffect
-        model.consumeForget()
-        if (!forgot.outcome.librariesLeft) {
-            onNoLibrary()
-        } else {
-            when (forgot.outcome.result) {
-                ForgetResult.Done -> null
-                ForgetResult.NotTold -> context.getString(R.string.forget_not_told, forgot.library)
-                ForgetResult.Failed -> context.getString(R.string.forget_failed, forgot.library)
-            }?.let { snackbar.showSnackbar(it) }
-        }
-    }
+    ForgetEffect(model.forgetter, snackbar, onNoLibrary)
 }
 
 /** The local network's page in the frame, as the pairing screens have it. */
@@ -245,6 +241,8 @@ private fun FrameSearchBar(
     onCloseList: () -> Unit,
     onSwitch: (String) -> Unit,
     onPairAnother: () -> Unit,
+    onSettings: () -> Unit,
+    onAbout: () -> Unit,
 ) {
     val searchState = rememberSearchBarState()
     // The field's taps expand the state it is given: a state no bar draws, so nothing
@@ -272,6 +270,8 @@ private fun FrameSearchBar(
                                     state = state,
                                     onSwitch = onSwitch,
                                     onPairAnother = onPairAnother,
+                                    onSettings = onSettings,
+                                    onAbout = onAbout,
                                     onClose = onCloseList,
                                 )
                             }

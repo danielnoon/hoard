@@ -89,7 +89,7 @@ pub fn start_again() -> &'static str {
     "Start Again"
 }
 
-/// GNOME window, the button beside Try Again and Start Again that copies the versions and the server's last lines
+/// GNOME window, the button beside Try Again and Start Again that copies the versions and the server's last lines; Android About screen's row that copies the versions and the phone's model
 pub fn copy_details() -> &'static str {
     "Copy Details"
 }
@@ -144,7 +144,7 @@ pub fn keyboard_shortcuts() -> &'static str {
     "Keyboard Shortcuts"
 }
 
-/// GNOME main menu item that opens the About dialog
+/// GNOME main menu item that opens the About dialog; Android account list's row that opens the About screen, and its top bar title
 pub fn about_hoard() -> &'static str {
     "About Hoard"
 }
@@ -564,6 +564,101 @@ pub fn forget_not_told(library: &str) -> String {
 /// Android snackbar when forgetting a library did not work
 pub fn forget_failed(library: &str) -> String {
     format!("Couldn’t forget {library}")
+}
+
+/// Android account list's row that opens Settings, and Settings' top bar title
+pub fn settings() -> &'static str {
+    "Settings"
+}
+
+/// Android Settings, under a library's address: who this device is in it, for an admin
+pub fn you_are_admin(name: &str) -> String {
+    format!("You are {name}, an admin")
+}
+
+/// Android Settings, under a library's address: who this device is in it, for an editor
+pub fn you_are_editor(name: &str) -> String {
+    format!("You are {name}, an editor")
+}
+
+/// Android Settings, under a library's address: who this device is in it, for a viewer
+pub fn you_are_viewer(name: &str) -> String {
+    format!("You are {name}, a viewer")
+}
+
+/// Android Settings, under a library's address: who this device is in it, for a role the app does not know
+pub fn you_are(name: &str) -> String {
+    format!("You are {name}")
+}
+
+/// Android Settings, the row that shows this device's name in a library and opens the dialog that changes it; the dialog's title
+pub fn this_devices_name() -> &'static str {
+    "This Device’s Name"
+}
+
+/// Android This device's name dialog, the label of the field holding the name
+pub fn name_field() -> &'static str {
+    "Name"
+}
+
+/// Android This device's name dialog, under the field
+pub fn name_supporting(library: &str) -> String {
+    format!("What {library} calls this device")
+}
+
+/// Android This device's name dialog's confirming button
+pub fn save() -> &'static str {
+    "Save"
+}
+
+/// Android This device's name dialog, under the field: the library did not answer
+pub fn rename_no_answer(library: &str) -> String {
+    format!("{library} did not answer")
+}
+
+/// Android This device's name dialog, under the field: the library refused the name
+pub fn rename_refused(library: &str) -> String {
+    format!("{library} can’t use that name. Try another.")
+}
+
+/// Android About Hoard, under the app's name: the app's version
+pub fn version(version: &str) -> String {
+    format!("Version {version}")
+}
+
+/// Android About Hoard, under the library's name: the version of the server it runs
+pub fn hoard_server_version(version: &str) -> String {
+    format!("Hoard server {version}")
+}
+
+/// Android About Hoard's row that opens the project's page in the browser
+pub fn website() -> &'static str {
+    "Website"
+}
+
+/// Android About Hoard's row that opens the project's issue tracker in the browser
+pub fn report_a_problem() -> &'static str {
+    "Report a Problem"
+}
+
+/// Android snackbar after About Hoard's Copy details, on the versions of Android that do not say so themselves
+pub fn copied() -> &'static str {
+    "Copied"
+}
+
+/// Android About Hoard's row that opens the licence's texts, and that screen's top bar title
+pub fn licence() -> &'static str {
+    "Licence"
+}
+
+/// Android About Hoard, under Licence: the licences Hoard is under
+pub fn licence_value() -> &'static str {
+    "MIT or Apache-2.0"
+}
+
+/// Android About Hoard's row that opens the list of what the app is built with, and that screen's top bar title
+pub fn open_source_licences() -> &'static str {
+    "Open-Source Licences"
 }
 
 /// GNOME main menu item that opens Preferences, and the dialog's title

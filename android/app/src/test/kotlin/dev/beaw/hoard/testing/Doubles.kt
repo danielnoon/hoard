@@ -18,7 +18,7 @@ val PAIRING_LINK = "hoard://pair?at=http%3A%2F%2F10.0.0.5%3A4673&code=${"ab".rep
 
 /**
  * The core's [HttpClient] with canned answers for pairing with [PAIRING_LINK]: by path,
- * 404 for any other. Records the paths asked. Streams are not answered.
+ * 404 for any other; renaming this device answers with the name asked for. Records the paths asked. Streams are not answered.
  */
 class CannedHttp : HttpClient {
     val paths = CopyOnWriteArrayList<String>()
@@ -49,6 +49,14 @@ class CannedHttp : HttpClient {
         if (down) throw HttpException.Connect("refused")
         refusals[path]?.let { (status, code) ->
             return reply(status, """{"code":"$code","message":"canned"}""")
+        }
+        if (path == "/api/me/device") {
+            // Renaming this device: the answer names it as the request did.
+            val name = Regex("\"name\":\"([^\"]*)\"").find(request.body.decodeToString())?.groupValues?.get(1)
+            return reply(
+                200,
+                """{"id":7,"user_id":1,"name":"$name","local":false,"shows_sensitive":false,"created_at":2,"last_seen_at":null}""",
+            )
         }
         val body = answers[path]?.replace("\"api_version\":1", "\"api_version\":$apiVersion")
         return if (body == null) {

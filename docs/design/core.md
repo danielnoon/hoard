@@ -292,7 +292,9 @@ before any request) and `HoardCore`:
   `collection_kind`, `children_count` and `item_count` (each `None` until known,
   `Some(0)` at once where the place has none), `status`, `order` (in force: the
   server's answer, else what was asked) and `default_order`, `sortable`, `own_order`,
-  `trashed_order`, `may_have_changed`, `tiles_version`, `searchable`, `scoped_search` and
+  `trashed_order`, `may_have_changed`, `refreshing` (true from a `reload()` until the
+  reads it started have all answered or one has failed, and from no other cause),
+  `tiles_version`, `searchable`, `scoped_search` and
   `search`. `GridStatus` is `Loading`,
   `Ready`, `Empty { kind }` (`Library` for All, `Place` for any other) or `Failed {
   reason, can_retry }`; the reason is `NoAnswer`, `Gone` (404), `NotAllowed` (403),

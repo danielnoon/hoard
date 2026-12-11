@@ -418,7 +418,19 @@ clicks, Enter, double-click, mouse back and forward, the "…" menu open, the "N
   bundled as `folder-loupe-symbolic` in place of `folder-loupe-symbolic` (owner,
   2026-12-11, chosen from the kit's folder-loupe, filter and magic-wand and the current one).
 
+- The owner's run of `627f148` (2026-12-11): the one-column flash is gone; a brief blank
+  frame remains when a new grid replaces another. The owner chose (2026-12-11) to lay the
+  new grid out from the width of the one it replaces, with no transition (Files swaps a
+  folder's content the same way), over a crossfade or `AdwNavigationView`'s slide.
+
 ## Next step
 
-The smart collection's icon is `folder-loupe-symbolic` (owner, 2026-12-11), bundled from
-the Icon Development Kit's `folder-loupe.svg`; the owner's run again on the CI Flatpak.
+**No blank frame between grids.** When the content replaces one page with another (a
+folder tile, the path bar, back, forward, up, the sidebar), the new `GridPage` is given
+the width of the page it replaces (the content's present width, when it is above 0) and
+runs `lay_out` with it before it is first shown, so it is drawn at its opacity of 1 in
+its first frame; `lay_out` from the real width still follows as now and corrects any
+difference. A page made with no known width (the first page at start) keeps the
+opacity-0-until-laid-out rule. Unit-test the pure part if there is one (the columns and
+side for a given width are already tested). Say in the report how it was checked. Write
+the rule into gnome.md's Grid. Then the owner's run again.

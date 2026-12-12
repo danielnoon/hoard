@@ -401,6 +401,16 @@ orchestrator's check.
   Their fixes will not be reviewed again ("Not verified"). The toggle group calling
   `Content::set_tile_size` directly, not through `win.tile-size`, is accepted.
 
+- The owner's run of the CI Flatpak of `01f57c4` (2026-12-11): everything as expected
+  (sorts and directions, Random and Shuffle Again, the four sizes by toggle and
+  Ctrl+Plus/Minus, Collection Order with no direction, Tile Size alone at Tags, kept
+  across a restart), except two separators with nothing between them when the order has
+  no direction (Collection Order).
+
 ## Next step
 
-The review's five findings are fixed and committed. The orchestrator closes the slice.
+**One separator when there is no direction** (`grid/view_options.rs`): when the
+direction section is empty (an order with no direction, such as Collection Order, or
+Random if it shows none), hide that section's separator too, so a single separator
+stands between the sort list (or Shuffle Again) and Tile Size. Unit-test the rule if the
+sections' visibility is pure; a Weston screenshot of the popover in a regular collection.

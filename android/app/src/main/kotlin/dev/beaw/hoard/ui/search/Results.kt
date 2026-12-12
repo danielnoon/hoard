@@ -23,6 +23,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.beaw.hoard.R
 import dev.beaw.hoard.core.GridState
+import dev.beaw.hoard.core.GridStatus
 import dev.beaw.hoard.ui.grid.OptionsControls
 import dev.beaw.hoard.ui.grid.SortLabel
 import dev.beaw.hoard.ui.grid.reportAnchor
@@ -85,7 +86,10 @@ fun ResultsHeader(
                     )
                 }
             }
-            ResultCount(state?.itemCount, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            // The no-matches page says so itself.
+            if (state?.status !is GridStatus.Empty) {
+                ResultCount(state?.itemCount, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            }
         }
     }
 }

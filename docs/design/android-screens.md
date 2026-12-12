@@ -1024,6 +1024,13 @@ sees. A slice that finds the design cannot be built as written stops and says so
   the place bar's replacement and the results screen's bar, each drawn as a `SearchBar`
   over the same state with its own icons; the expanded view is drawn by each, and only the
   bar on screen has one.
+- **One search bar state for the frame** (`android-search`, emulator, 2026-12-11):
+  `rememberSearchBarState(initial)` makes a new state whenever `initial` changes, so the
+  initial value is read once; otherwise the frame's bar is replaced when it expands and
+  whatever held the old one (the effect that collapses it after an answer) acts on a bar
+  nobody draws, and the expanded view never closes. The docked panel is held to the width
+  the collapsed bar measured, field and body included, for Material draws its content
+  narrower than the surface it is given.
 - **The results screen's entry without a page move** (found 2026-12-11, `android-search`): the
   results are one more entry on the tab's `NavDisplay`, carrying a metadata flag that its
   `transitionSpec` reads from the target scene's last entry to run no transition

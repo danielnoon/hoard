@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.OutputTransformation
@@ -22,6 +23,7 @@ import androidx.compose.material3.ExpandedDockedSearchBar
 import androidx.compose.material3.ExpandedFullScreenSearchBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -47,6 +49,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -66,6 +73,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.beaw.hoard.R
 import dev.beaw.hoard.core.RecentSearch
@@ -133,7 +141,10 @@ class SearchBars @OptIn(ExperimentalMaterial3Api::class) constructor(
 @Composable
 fun rememberSearchBars(): SearchBars {
     var wasOpen by rememberSaveable { mutableStateOf(false) }
-    val state = rememberSearchBarState(if (wasOpen) SearchBarValue.Expanded else SearchBarValue.Collapsed)
+    // The value it starts at is read once: `rememberSearchBarState` makes a new state when it changes,
+    // and a new state is a new bar for everything that held the old one.
+    val initial = remember { if (wasOpen) SearchBarValue.Expanded else SearchBarValue.Collapsed }
+    val state = rememberSearchBarState(initial)
     val field = rememberTextFieldState()
     val scope = rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(state) { snapshotFlow { state.targetValue == SearchBarValue.Expanded }.collect { wasOpen = it } }
@@ -165,19 +176,22 @@ fun HoardSearchBar(
     drawsCollapsing: Boolean = true,
 ) {
     val panel = windowWidthDp() >= MediumWidth && windowHeightDp().value >= PANEL_MIN_HEIGHT_DP
+    // The panel is as wide as the bar it covers.
+    var barWidth by remember { mutableIntStateOf(0) }
     SearchBar(
         state = bars.state,
         inputField = { SearchInput(bars, typing, logic, scopeName, icons, expandedCopy = false) },
-        modifier = modifier,
+        modifier = modifier.onSizeChanged { barWidth = it.width },
     )
     val expanded = bars.opening || (drawsCollapsing && !bars.settledCollapsed)
     if (!expanded) return
     if (panel) {
+        val width = with(LocalDensity.current) { barWidth.toDp() }.takeIf { barWidth > 0 }
         ExpandedDockedSearchBar(
             state = bars.state,
-            inputField = { SearchInput(bars, typing, logic, scopeName, icons, expandedCopy = true) },
-            modifier = Modifier.widthIn(max = SEARCH_BAR_MAX_WIDTH),
-        ) { TypingBody(bars, typing, logic, scopeName) }
+            inputField = { SearchInput(bars, typing, logic, scopeName, icons, expandedCopy = true, width = width) },
+            modifier = if (width != null) Modifier.requiredWidth(width) else Modifier.widthIn(max = SEARCH_BAR_MAX_WIDTH),
+        ) { TypingBody(bars, typing, logic, scopeName, width) }
     } else {
         ExpandedFullScreenSearchBar(
             state = bars.state,
@@ -200,6 +214,8 @@ private fun SearchInput(
     scopeName: String?,
     icons: BarIcons,
     expandedCopy: Boolean,
+    /** The width the expanded field is held to, where the panel is narrower than Material draws it. */
+    width: Dp? = null,
 ) {
     val scope = rememberCoroutineScope()
     val field = bars.field
@@ -238,7 +254,7 @@ private fun SearchInput(
         searchBarState = bars.state,
         onSearch = { if (expandedCopy) logic.submit() },
         modifier = if (expandedCopy) {
-            Modifier.focusRequester(focus).onPreviewKeyEvent { event ->
+            (if (width != null) Modifier.requiredWidth(width) else Modifier).focusRequester(focus).onPreviewKeyEvent { event ->
                 if (event.key == Key.Escape && event.type == KeyEventType.KeyUp) {
                     bars.leave(logic, scope)
                     true
@@ -277,43 +293,45 @@ private fun SearchInput(
 
 /** Under the field: the scope chips, then the mistake, the suggestions, or the recent searches. */
 @Composable
-private fun ColumnScope.TypingBody(bars: SearchBars, typing: Typing, logic: SearchLogic, scopeName: String?) {
-    if (typing.scoped && scopeName != null) {
-        ScopeChips(
-            scopeName,
-            everywhere = typing.everywhere,
-            onScope = { bars.chooseScope(logic, it) },
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        )
-    }
-    val mistake = typing.shownMistake
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        when {
-            mistake != null -> {
-                val words = mistakeWords(typing.text, mistake)
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Icon(painterResource(R.drawable.warning), null, tint = MaterialTheme.colorScheme.error)
-                    Text(
-                        stringResource(words.id, *words.args.toTypedArray()),
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
+private fun TypingBody(bars: SearchBars, typing: Typing, logic: SearchLogic, scopeName: String?, width: Dp? = null) {
+    Column(if (width != null) Modifier.requiredWidth(width) else Modifier) {
+        if (typing.scoped && scopeName != null) {
+            ScopeChips(
+                scopeName,
+                everywhere = typing.everywhere,
+                onScope = { bars.chooseScope(logic, it) },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+        val mistake = typing.shownMistake
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            when {
+                mistake != null -> {
+                    val words = mistakeWords(typing.text, mistake)
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Icon(painterResource(R.drawable.warning), null, tint = MaterialTheme.colorScheme.error)
+                        Text(
+                            stringResource(words.id, *words.args.toTypedArray()),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    }
                 }
-            }
-            typing.text.isBlank() -> Recent(typing.recent, onClear = logic::forgetRecent) { recent ->
-                bars.field.setTextAndPlaceCursorAtEnd(recent.text)
-                logic.submitRecent(recent)
-            }
-            else -> typing.suggestions.forEach { suggestion ->
-                SuggestionRow(suggestion) {
-                    val (text, cursor) = applySuggestion(bars.field.text.toString(), suggestion)
-                    bars.field.edit {
-                        replace(0, length, text)
-                        selection = TextRange(cursor)
+                typing.text.isBlank() -> Recent(typing.recent, onClear = logic::forgetRecent) { recent ->
+                    bars.field.setTextAndPlaceCursorAtEnd(recent.text)
+                    logic.submitRecent(recent)
+                }
+                else -> typing.suggestions.forEach { suggestion ->
+                    SuggestionRow(suggestion) {
+                        val (text, cursor) = applySuggestion(bars.field.text.toString(), suggestion)
+                        bars.field.edit {
+                            replace(0, length, text)
+                            selection = TextRange(cursor)
+                        }
                     }
                 }
             }
@@ -323,17 +341,25 @@ private fun ColumnScope.TypingBody(bars: SearchBars, typing: Typing, logic: Sear
 
 /** "In Anatomy" and "Everywhere": two chips, of which one is chosen. */
 @Composable
+private fun CheckMark() {
+    Icon(painterResource(R.drawable.check), null, Modifier.size(FilterChipDefaults.IconSize))
+}
+
+/** The two scope chips: the place and everywhere, the chosen one checked. */
+@Composable
 fun ScopeChips(scopeName: String, everywhere: Boolean, onScope: (everywhere: Boolean) -> Unit, modifier: Modifier = Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(
             selected = !everywhere,
             onClick = { onScope(false) },
             label = { Text(stringResource(R.string.search_scope_in, scopeName)) },
+            leadingIcon = if (!everywhere) ({ CheckMark() }) else null,
         )
         FilterChip(
             selected = everywhere,
             onClick = { onScope(true) },
             label = { Text(stringResource(R.string.search_everywhere_chip)) },
+            leadingIcon = if (everywhere) ({ CheckMark() }) else null,
         )
     }
 }

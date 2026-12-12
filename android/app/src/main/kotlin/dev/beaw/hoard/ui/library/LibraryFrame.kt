@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.text.input.placeCursorAtEnd
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.platform.LocalDensity
@@ -270,6 +271,8 @@ fun LibraryFrame(
     val settledResults = if (bars.opening) null else results
     LaunchedEffect(bars.opening, typingPlace, scoped, settledResults) {
         if (bars.opening) {
+            // Opened from the results' query: the cursor goes to the end, not where the tap fell.
+            if (!search.logic.isOpen && results != null) bars.field.edit { placeCursorAtEnd() }
             search.logic.open(
                 typingPlace, scoped, bars.everywhere, bars.field.text.toString(), bars.field.selection.end,
             )

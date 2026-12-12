@@ -174,6 +174,9 @@ class SearchLogic(
         }
     }
 
+    /** Whether typing is open. */
+    val isOpen: Boolean get() = reading.value.open
+
     /** Typing starts in [place] with [text] in the field: the recent searches are read again, a search out is dropped. */
     fun open(place: Place, scoped: Boolean, everywhere: Boolean, text: String, cursor: Int = text.length) {
         val held = state.value

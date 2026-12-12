@@ -366,5 +366,7 @@ Emulator checks of the screens come after the fixes.
 
 ## Next step
 
-The implementer fixes E1 to E5; then the orchestrator rechecks them on the emulator, reruns CI
-and closes the slice.
+Implementer (2026-12-11): E1 to E5 fixed and seen on the emulator (phone and 1800 x 2400
+window); `ui.*` unit tests 245 passed. Not seen: the collapse animation itself (screenshots
+are of the settled screens), the results bar while the bar collapses under TalkBack, a
+physical keyboard. The orchestrator rechecks on the emulator, reruns CI and closes the slice.

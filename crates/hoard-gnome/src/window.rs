@@ -49,9 +49,9 @@ const NARROWEST: &str = "max-width: 500sp";
 const PLACE: &str = "place";
 const EVERYWHERE: &str = "everywhere";
 
-/// The entry's greatest width over 700 sp, in sp, and below it, as much as there is room.
-const ENTRY_MAX: i32 = 440;
-const ENTRY_ROOM: i32 = 4096;
+/// The entry's natural width over 700 sp, in characters of the body font: about 440 sp,
+/// which grows with Large Text as sp does. Below 700 sp it takes the room there is.
+const ENTRY_CHARS: i32 = 44;
 
 /// The window's smallest size, Files' minimum.
 const MIN_WIDTH: i32 = 360;
@@ -161,8 +161,8 @@ struct Content {
     scope_label: gtk::Label,
     /// The header's title widget over 500 sp.
     search_box: gtk::Box,
-    /// Holds the entry in the header, and limits its width over 700 sp.
-    clamp: adw::Clamp,
+    /// Holds the switch beside the entry over 700 sp, and slides it in.
+    scope_reveal: gtk::Revealer,
     search_bar: gtk::SearchBar,
     /// What the search bar holds.
     bar_box: gtk::Box,
@@ -590,22 +590,27 @@ impl Content {
     fn arrange(&self) {
         let entry: &gtk::Widget = self.entry.upcast_ref();
         let scope: &gtk::Widget = self.scope.upcast_ref();
-        if entry.parent().as_ref() == Some(self.clamp.upcast_ref::<gtk::Widget>()) {
-            self.clamp.set_child(None::<&gtk::Widget>);
-        }
         detach(entry);
         detach(scope);
         self.entry.set_hexpand(true);
         self.entry.set_width_chars(10);
+        // Over 700 sp the entry and the switch are centred together, the entry as wide
+        // as its natural width allows up to 440 sp; below, the entry takes the room.
+        let wide = self.width.get() == Width::Wide;
+        self.entry
+            .set_max_width_chars(if wide { ENTRY_CHARS } else { -1 });
+        self.search_box.set_halign(if wide {
+            gtk::Align::Center
+        } else {
+            gtk::Align::Fill
+        });
         match self.width.get() {
             Width::Wide => {
-                self.clamp.set_maximum_size(ENTRY_MAX);
-                self.clamp.set_child(Some(entry));
-                self.search_box.append(scope);
+                self.search_box.prepend(entry);
+                self.scope_reveal.set_child(Some(scope));
             }
             Width::Medium => {
-                self.clamp.set_maximum_size(ENTRY_ROOM);
-                self.clamp.set_child(Some(entry));
+                self.search_box.prepend(entry);
                 // In the row above the grid, once there is a grid.
                 self.search_box.append(scope);
             }
@@ -866,18 +871,14 @@ impl Content {
             grid.set_waiting(dim, line);
         }
         let visible = front.as_ref().is_some_and(search::scope_shown);
-        // Over 700 sp a place with a scope keeps the switch's room beside the entry, so
-        // that the entry does not move when the switch fades in (owner, 2026-12-12).
-        let reserved = self.width.get() == Width::Wide
-            && front
-                .as_ref()
-                .is_some_and(|state| state.scoped_search && state.searchable);
-        self.scope.set_visible(visible || reserved);
-        self.scope.set_sensitive(visible);
-        if visible {
-            self.scope.remove_css_class("hoard-scope-hidden");
+        // Over 700 sp the switch slides in beside the entry, which glides over to make
+        // its room rather than jumping (owner, 2026-12-12).
+        if self.width.get() == Width::Wide {
+            self.scope.set_visible(true);
+            self.scope_reveal.set_reveal_child(visible);
         } else {
-            self.scope.add_css_class("hoard-scope-hidden");
+            self.scope.set_visible(visible);
+            self.scope_reveal.set_reveal_child(false);
         }
         if let Some(grid) = &*self.grid.borrow() {
             grid.refresh_row();
@@ -1122,7 +1123,6 @@ impl Window {
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
             .visible(false)
-            .css_classes(["hoard-scope", "hoard-scope-hidden"])
             .build();
         scope.add(
             adw::Toggle::builder()
@@ -1143,13 +1143,12 @@ impl Window {
             .hexpand(true)
             .halign(gtk::Align::Fill)
             .build();
-        // At most 440 sp over 700 sp, centred; as wide as there is room below it.
-        let clamp = adw::Clamp::builder()
-            .unit(adw::LengthUnit::Sp)
-            .maximum_size(ENTRY_MAX)
-            .hexpand(true)
+        let scope_reveal = gtk::Revealer::builder()
+            .transition_type(gtk::RevealerTransitionType::SlideLeft)
+            .transition_duration(200)
+            .valign(gtk::Align::Center)
             .build();
-        search_box.append(&clamp);
+        search_box.append(&scope_reveal);
         let bar_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(6)
@@ -1210,7 +1209,7 @@ impl Window {
             scope: scope.clone(),
             scope_label,
             search_box,
-            clamp,
+            scope_reveal,
             search_bar: search_bar.clone(),
             bar_box,
             syncing: Cell::new(false),

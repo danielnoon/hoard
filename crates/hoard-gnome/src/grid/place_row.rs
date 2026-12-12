@@ -464,6 +464,8 @@ pub fn detach(widget: &gtk::Widget) {
         container.remove(widget);
     } else if let Some(row) = parent.downcast_ref::<PlaceRow>() {
         row.set_start(None);
+    } else if let Some(revealer) = parent.downcast_ref::<gtk::Revealer>() {
+        revealer.set_child(None::<&gtk::Widget>);
     } else {
         widget.unparent();
     }

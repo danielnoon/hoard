@@ -64,12 +64,3 @@ gridview.hoard-grid > child:focus-visible {
 .hoard-place-row.narrow {
   padding: 0 8px 0 12px;
 }
-
-/* The scope switch fades in where its room was kept (docs/design/gnome-screens.md, Scope). */
-.hoard-scope {
-  transition: opacity 200ms ease-out;
-}
-
-.hoard-scope.hoard-scope-hidden {
-  opacity: 0;
-}

@@ -463,10 +463,10 @@ in All, or at the top level of Tags, looks everywhere and has no switch. Ctrl+F 
 the cursor in the entry and turns a search to the place; Shift+Ctrl+F does the same
 and turns it to everywhere, so that with nothing typed yet the switch appears already
 on "Everywhere" at the first character. Where it sits at each width
-is in [the table above](#what-changes-with-width). Over 700 sp a place that has the switch keeps
-its room beside the entry while nothing is typed, and the switch fades in there, so the
-entry does not move as the search begins (owner, 2026-12-12, on trial: if the entry
-looks off centre, the switch slides in instead).
+is in [the table above](#what-changes-with-width). Over 700 sp the entry and the switch are
+centred as a pair, and the switch slides in beside the entry (a `GtkRevealer`, 200 ms),
+so the entry glides over to make its room rather than jumping (owner, 2026-12-12, over
+keeping the switch's room, which left the entry off centre).
 
 ### As built
 
@@ -475,8 +475,10 @@ looks (2026-12-11):
 
 - The error underline is a `PangoAttrList` with one error underline, set on the entry's
   `attributes` property over the wrong span (`GtkSearchEntry` was not tried).
-- The header's title widget is a box of an `AdwClamp` holding the entry (440 sp at most
-  over 700 sp, as wide as there is room below it) and the `AdwToggleGroup`.
+- The header's title widget is a box of the entry and a `GtkRevealer` holding the
+  `AdwToggleGroup`. Over 700 sp the box is centred and the entry's natural width is 44
+  characters (about 440 sp, growing with Large Text); below, the box fills the header
+  and the entry takes the room (2026-12-12; an `AdwClamp` left room beside the entry).
 - The entry in a `GtkSearchBar` is not connected with `connect_entry`, so that the bar
   never takes Escape from the app; the app opens and closes the bar itself.
 - A key typed in the grid with a search shown leaves its scope as it is.

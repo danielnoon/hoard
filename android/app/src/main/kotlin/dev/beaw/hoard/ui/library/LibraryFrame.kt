@@ -241,9 +241,12 @@ fun LibraryFrame(
     val library = state.shell.name.ifEmpty { state.entry?.name.orEmpty() }
     // Back at the top of the Inbox, Collections or Tags shows All; at All nothing is handled
     // and back leaves the app. Deeper, the places' display handles it.
-    BackHandler(enabled = stacks.stack.size == 1 && stacks.tab != PlaceTab.All && stacks.search == null) {
+    BackHandler(enabled = stacks.stack.size == 1 && stacks.tab != PlaceTab.All && stacks.search == null && !bars.opening) {
         stacks.back()?.let { stacks = it }
     }
+    // Back closes typing before it moves anything: the search bar's own handling is the first to see
+    // it, and this is the same where a page's own back would otherwise come first.
+    BackHandler(enabled = bars.opening) { scope.launch { bars.collapse() } }
 
     // The place bar's search puts the search bar in its place: expanded at once, and the place
     // bar returns when the bar has collapsed.
@@ -323,7 +326,9 @@ fun LibraryFrame(
                 PlacesArea(
                     library = libraryId,
                     stacks = stacks,
-                    onBack = { stacks.back()?.let { stacks = it } },
+                    onBack = {
+                        if (bars.opening) scope.launch { bars.collapse() } else stacks.back()?.let { stacks = it }
+                    },
                     results = { shown ->
                         val holder = remember(libraryId, shown.id, generation) { searchHolderOf(shown) }
                         DisposableEffect(holder) {

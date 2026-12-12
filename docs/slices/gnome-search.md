@@ -396,7 +396,14 @@ so the app handles Escape itself. A search's waiting grid is promoted when its s
 or its status is `Failed`. A key typed in the grid with a search shown leaves the scope
 as it is.
 
+Owner's run of the CI Flatpak of 26d0a6c (2026-12-12), in progress: the scope switch
+did not show at first, then did (not reproduced headless, where it shows at 1200 and
+620 px in the Inbox and a collection); it shoved the entry over at the switch's
+appearance, so over 700 sp its room is now kept in scoped places and it fades in
+(c495816, on trial; the fallback is a slide-in). Tagged items in the Inbox: expected
+(owner). The rest of the checklist is not yet reported.
+
 ## Next step
 
-The review's fix round is done (ten items, 2026-12-11). The orchestrator checks it and
-closes the slice.
+The owner tries c495816's CI Flatpak: the kept room for the switch, and the rest of the
+search checklist; then step 6, close out.

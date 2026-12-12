@@ -21,12 +21,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -53,7 +52,10 @@ class SearchLogicTest {
         val checks = HashMap<String, QueryCheck>()
         val calls = Channel<Call>(Channel.UNLIMITED)
 
-        class Call(val text: String, val cursor: Int, val answer: CompletableDeferred<List<Suggestion>>)
+        class Call(val text: String, val cursor: Int, val answer: CompletableDeferred<List<Suggestion>>) {
+            /** Completed when the read this call is was cancelled: a newer one took its place. */
+            val cancelled = CompletableDeferred<Unit>()
+        }
 
         override fun check(text: String): QueryCheck = checks[text] ?: QueryCheck(QueryState.GOOD, emptyList())
 
@@ -61,21 +63,36 @@ class SearchLogicTest {
             val call = Call(text, cursor, CompletableDeferred())
             calls.send(call)
             check(limit == 8)
-            return call.answer.await()
+            try {
+                return call.answer.await()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                call.cancelled.complete(Unit)
+                throw e
+            }
         }
     }
 
-    private class Pending(override val id: Long, val states: MutableStateFlow<GridState?>) : PendingSearch {
+    private class Pending(override val id: Long, private val ends: Boolean) : PendingSearch {
         var kept = 0
         var discarded = 0
-        /** The grid closes under typing: its states end with no answer. */
-        var ends = false
+        private val sent = Channel<GridState>(Channel.UNLIMITED)
+        private val consumed = Channel<Unit>(Channel.UNLIMITED)
 
-        override fun states(): Flow<GridState> =
-            if (ends) emptyFlow() else kotlinx.coroutines.flow.flow { states.collect { if (it != null) emit(it) } }
+        override fun states(): Flow<GridState> {
+            if (ends) sent.close()
+            return sent.receiveAsFlow().onEach { consumed.send(Unit) }
+        }
+
+        /** Gives the logic [state] and returns once it has taken it up: what it decided is then done. */
+        suspend fun push(state: GridState) {
+            sent.send(state)
+            consumed.receive()
+        }
+
         override fun keep() {
             kept++
         }
+
         override fun discard() {
             discarded++
         }
@@ -92,10 +109,7 @@ class SearchLogicTest {
 
         override fun begin(place: Place, text: String, everywhere: Boolean): PendingSearch {
             begun.add(Triple(place, text, everywhere))
-            return Pending(pendings.size + 1L, MutableStateFlow(null)).also {
-                it.ends = ending
-                pendings.add(it)
-            }
+            return Pending(pendings.size + 1L, ending).also { pendings.add(it) }
         }
 
         override fun recent() = recents
@@ -159,9 +173,9 @@ class SearchLogicTest {
         second.answer.complete(listOf(tag("sketch", 0)))
         val shown = logic.until { it.suggestions.isNotEmpty() }
         assertEquals("sketch", shown.suggestions.single().shown)
-        // The older answer comes late and is not shown.
+        // The older read was cancelled when the newer began; its answer comes to nothing.
+        first.cancelled.await()
         first.answer.complete(listOf(tag("skull", 2)))
-        repeat(3) { yield() }
         assertEquals("sketch", logic.typing.value.suggestions.single().shown)
     }
 
@@ -185,8 +199,9 @@ class SearchLogicTest {
         assertEquals("sk" to 1, call.text to call.cursor)
         logic.close()
         logic.edit("ske", 3)
-        repeat(3) { yield() }
-        assertTrue(editor.calls.tryReceive().isFailure)
+        // A sentinel: an open text is read, and no read came before it.
+        logic.open(Place.All, scoped = false, everywhere = false, text = "zz")
+        assertEquals("zz", editor.calls.receive().text)
     }
 
     @Test
@@ -222,7 +237,7 @@ class SearchLogicTest {
         assertTrue(logic.typing.value.submitting)
         assertEquals(Triple(Place.All, "nosuch", false), source.begun.single())
         val mistake = Mistake(TextSpan(0u, 6u), MistakeKind.NO_SUCH_TAG, false)
-        source.pendings[0].states.value = gridState(GridStatus.Loading, QueryCheck(QueryState.WRONG, listOf(mistake)), refreshing = true)
+        source.pendings[0].push(gridState(GridStatus.Loading, QueryCheck(QueryState.WRONG, listOf(mistake)), refreshing = true))
         val typing = logic.until { !it.submitting }
         assertEquals(listOf(mistake), typing.libraryMistakes)
         assertEquals(mistake, typing.shownMistake)
@@ -243,10 +258,10 @@ class SearchLogicTest {
         logic.submit()
         val pending = source.pendings[0]
         // The place answers first: the search has not (the state still refreshes).
-        pending.states.value = gridState(ready, refreshing = true)
-        repeat(3) { yield() }
+        pending.push(gridState(ready, refreshing = true))
         assertTrue(logic.answers.tryReceive().isFailure)
-        pending.states.value = gridState(ready, refreshing = false)
+        assertTrue(logic.typing.value.submitting)
+        pending.push(gridState(ready, refreshing = false))
         val answered = logic.answers.receive()
         assertEquals(Triple(Place.Collection(4), "sketch", true), Triple(answered.place, answered.text, answered.everywhere))
         assertEquals(pending.id, answered.pending.id)
@@ -259,11 +274,11 @@ class SearchLogicTest {
     fun an_empty_result_and_a_failure_both_open_the_results() = run { logic, _, source ->
         logic.edit("a", 1)
         logic.submit()
-        source.pendings[0].states.value = gridState(GridStatus.Empty(EmptyKind.NoMatches(false)))
+        source.pendings[0].push(gridState(GridStatus.Empty(EmptyKind.NoMatches(false))))
         assertEquals("a", logic.answers.receive().text)
         logic.edit("b", 1)
         logic.submit()
-        source.pendings[1].states.value = gridState(GridStatus.Failed(GridFailure.NoAnswer, true))
+        source.pendings[1].push(gridState(GridStatus.Failed(GridFailure.NoAnswer, true)))
         assertEquals("b", logic.answers.receive().text)
         assertEquals(1, source.pendings[1].kept)
     }
@@ -278,10 +293,10 @@ class SearchLogicTest {
         logic.edit("ab", 2)
         assertEquals(1, source.pendings[1].discarded)
         assertFalse(logic.typing.value.submitting)
-        // An answer to the dropped search comes to nothing.
-        source.pendings[1].states.value = gridState(ready)
-        repeat(3) { yield() }
-        assertTrue(logic.answers.tryReceive().isFailure)
+        // An answer to the dropped search comes to nothing: the next search's answer is the first there is.
+        logic.submit()
+        source.pendings[2].push(gridState(ready))
+        assertEquals(3L, logic.answers.receive().pending.id)
         assertEquals(0, source.pendings[1].kept)
     }
 
@@ -300,7 +315,7 @@ class SearchLogicTest {
         logic.submitRecent(RecentSearch("sketch", Place.Tag(9), false))
         assertEquals(Triple(Place.Tag(9), "sketch", false), source.begun.single())
         assertEquals("sketch", logic.typing.value.text)
-        source.pendings[0].states.value = gridState(ready)
+        source.pendings[0].push(gridState(ready))
         val answered = logic.answers.receive()
         assertEquals(Place.Tag(9), answered.place)
     }

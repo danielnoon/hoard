@@ -1011,8 +1011,29 @@ sees. A slice that finds the design cannot be built as written stops and says so
   (`shouldShowRequestPermissionRationale`) whether another request would show
   anything, for both permissions.
 - **The mistake's underline** in the search field is a span added by an
-  `OutputTransformation`; the API is there, and that it draws inside
-  `SearchBarDefaults.InputField` was not run.
+  `OutputTransformation` (`SearchBarDefaults.InputField` takes one, and
+  `TextFieldBuffer.addStyle` adds the style), found in the library's API on 2026-12-11 by
+  `android-search`; that it draws inside the field on a device was not run. An empty span
+  (something missing) underlines the character before it. The same field, one
+  `SearchBarState` and one `TextFieldState` for the whole frame, serves the top-level bar,
+  the place bar's replacement and the results screen's bar, each drawn as a `SearchBar`
+  over the same state with its own icons; the expanded view is drawn by each, and only the
+  bar on screen has one.
+- **The results screen's entry without a page move** (found 2026-12-11, `android-search`): the
+  results are one more entry on the tab's `NavDisplay`, carrying a metadata flag that its
+  `transitionSpec` reads from the target scene's last entry to run no transition
+  (`EnterTransition.None togetherWith ExitTransition.None`); popping it uses the usual
+  `popTransitionSpec`. A results screen that is leaving has left the stacks already, so
+  the area keeps what each one drew until it is gone. Not seen on a device: the
+  expanded bar's collapse over the new page, with the old page's bar gone from the
+  composition, is as Material draws it for a state both bars share.
+- **Telling the library's answer to a search from the place's** (found 2026-12-11): a
+  grid is made over its place and set to the search at once, and both are read; the
+  state's status is the place's until the search's first page installs, and nothing in the
+  state says which it is. `GridLogic.setSearch` therefore asks for a reload when it is
+  tracked, which marks `refreshing` until the search answers, at the cost of the first
+  read being made twice (its answer is dropped). A flag in the core's state saying the
+  search has answered would make this unnecessary.
 - **Open in another app** needs a `FileProvider` for the cached file and a view intent
   that grants reading it; no app answering shows as `ActivityNotFoundException`.
 - **Folder tiles and items in one scroll** is settled for Android (`android-grid-fixes`,

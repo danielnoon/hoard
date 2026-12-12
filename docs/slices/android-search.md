@@ -249,10 +249,13 @@ Owner, 2026-12-11, written into `docs/design/android-screens.md`, "Search":
 
 ## State
 
-Approved by the owner, 2026-12-11. Implementer: steps 1 to 3 done (strings catalog and
-generated files, `history` icon, `ui/search/Mistakes.kt`, `ui/search/SearchText.kt`, both
-host-tested).
+Approved by the owner, 2026-12-11. Implementer: steps 1 to 9 built and committed, host-tested
+(`ui/search/*Test`, `GridLogicSearchTest`, `GridsViewModelTest`, `TabStacksTest`). Nothing
+was run on a device or emulator: the typing view, the results screen, the page-move
+behaviour and the keyboard are for the owner's eyes. `kotlinx-coroutines-test` was not added
+(a new dependency, not approved here); the tests run on `runBlocking`'s own event loop and wait
+for states and events.
 
 ## Next step
 
-The implementer builds step 5 (search grids), then 4 (typing logic), 6 (stacks), 7 to 9.
+The orchestrator reviews the diff and the report, then closes the slice.

@@ -73,8 +73,7 @@ words, and submitted to a results screen that behaves like any grid.
       the marked text in it where the sentence names them, generated into Android's
       `strings.xml`. Unit tests cover choosing the sentence and its words for each kind,
       including the field reasons, whose span runs from the key to the value's end.
-- [ ] Every new test waits for a state or event on virtual time; none sleeps or polls a
-      fixed time. The app's unit tests and lint for the slice's code pass in CI.
+- [ ] Every new test waits for a state or event; none sleeps or polls a fixed time. The app's unit tests and lint for the slice's code pass in CI.
 
 ## Out of scope
 
@@ -161,7 +160,7 @@ needed, return with the question.
 
 4. **The typing logic** (`ui/search/SearchLogic.kt`, host-tested in
    `SearchLogicTest.kt` with the doubles in `testing/Doubles.kt` and
-   `kotlinx-coroutines-test` on virtual time). A plain class, no Compose, holding:
+   fakes that signal what the test waits for). A plain class, no Compose, holding:
    text and cursor; the scope (`everywhere: Boolean`) and whether the place offers one;
    the syntax check of the text (`QueryEditor.check`, at once on each change); the
    suggestions, read with `QueryEditor.suggest(text, cursor, 8)` on each change of text
@@ -233,6 +232,72 @@ needed, return with the question.
    underline with what was found (date it), and add what was found about the results
    page's no-move entry if it needed anything unusual.
 
+## Replan: the review round (2026-12-11)
+
+The independent review (Opus) found the defects below. The plan's "No Rust changes are
+expected" is replaced by step R1: the core says how far a search has been answered, and
+the app stops forcing a reload to find out. All of R1 to R10 are this slice's; each gets a
+test where a host test can show it.
+
+R1. **The core says how far a search is answered** (`crates/hoard-core/src/grid/`,
+   `records.rs`, `search.rs`, `data.rs`; tests in `grid/search/tests.rs` or beside them).
+   `SearchView` gains two fields, set wherever `search_out`, `installed_seq`, `reading`,
+   `failure_is_search` or the check change (in `derive` is simplest):
+   ```rust
+   /// How far the text last set has been answered.
+   #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+   pub enum SearchAnswer {
+       /// The text is not good, so nothing is read: see `check`.
+       Unread,
+       /// Its first read is out.
+       Reading,
+       /// Its results are shown.
+       Results,
+       /// The library found mistakes in it: `check` holds them.
+       Refused,
+       /// Its first read failed: the status says why.
+       Failed,
+   }
+   pub struct SearchView { /* … */ pub answer: SearchAnswer, pub results_shown: bool }
+   ```
+   `results_shown` is true while the tiles and counts are a search's results (this text's
+   or an earlier one's on the same grid), not the place's. A failure of the place's own
+   reads while the search is out leaves `answer` at `Reading`, and the search's results
+   still install when it answers (test this sequence). Document both fields in
+   `docs/design/interaction.md`, "A grid", "Given back", beside the query's state.
+R2. **The app uses it** (`GridLogic.kt`, `SearchLogic.kt`, `GridsViewModel.kt`). Remove
+   the `tracked` reload and every reading of `refreshing` for a search. A pending search
+   has answered when `answer` is `Results`, `Refused` or `Failed`. The results page draws
+   the grid only while `results_shown`; before it, the loading page, or for `Failed` the
+   failure's page from the status. This also covers a search grid remade after process
+   death or `startOver` (no place items labelled "N results"). Update
+   `android-screens.md`, "Left to the slices", to the present (the bullet on telling the
+   answer apart).
+R3. **Library switch** (review 1): the effect in `LibraryFrame.kt` that takes answers
+   writes to the current `stacks`, not the first composition's (key it on `libraryId` or
+   go through `rememberUpdatedState`); an accepted holder is always either on the stacks
+   or closed.
+R4. **Turning the device** (review 4): reopening typing on recreation keeps what
+   `SearchLogic` holds when it is already open for the same place: the pending search,
+   the library's mistakes and the suggestions (which are read again if they were dropped).
+R5. **A grid closed under a pending search** (review 5): when `GridsViewModel` closes a
+   pending holder (`startOver`, `closeAll`, `discard`), the wait in `SearchLogic` ends
+   (typing stays open, nothing pending), through a signal the real code gives; the test
+   double does what the production flow does.
+R6. **The keyboard after submit** (review 6): only the bar that is expanded on screen
+   draws an expanded view and asks for focus and the keyboard; the results page's bar,
+   composed while the shared state is still collapsing, does neither.
+R7. **A recent search that answers with a mistake** (review 7): typing takes on the
+   recent's place and scope wholly (its chips, placeholder and place name, from the
+   pending grid's state), so a resubmit runs where the recent was made.
+R8. **The scope changed while a submit is pending** (review 8): the pending search is
+   dropped and submitted again in the new scope; the chip stays as tapped.
+R9. **Back while a submit is pending** (review 9): back drops the pending search at
+   once, in the same call that closes typing, so a late answer is not pushed.
+R10. **Leaks** (review 10): `SearchViewModel.onCleared` closes its `QueryEditor`;
+   `PlacesArea` forgets a `ShownSearch` once its page has left; an answered search whose
+   answer is never taken is discarded when `SearchLogic` closes.
+
 ## Decisions made here
 
 Owner, 2026-12-11, written into `docs/design/android-screens.md`, "Search":
@@ -263,9 +328,13 @@ search logic, so channel-signalled fakes meet "Tests and time" without virtual t
 plan's mention of `kotlinx-coroutines-test` is dropped, no dependency added. Open for the
 review round: the app tells the search's answer by forcing a reload (double first read,
 leaning on `refreshing`); the orchestrator wants a core flag instead (replan pending).
-Independent review (Opus) running. Emulator checks of the screens come after the review's
-fixes.
+Independent review (Opus) done: eleven findings. 1, 3, 4, 5, 7, 8, 9 and 10 are defects
+or hardening in this slice's code, fixed in R3 to R10; 2, 3 and 11 come from the app not
+knowing when a search answered, fixed by the core flag in R1 and R2 (11 was to be filed;
+R2 fixes it instead); 6 needs a device and gets the guard in R6. None dropped, none filed.
+Emulator checks of the screens come after the fixes.
 
 ## Next step
 
-Wait for the review, then send its fixes and the core flag to the implementer together.
+The implementer builds R1 to R10, then reports. The orchestrator then reruns CI and
+checks the screens on the emulator.

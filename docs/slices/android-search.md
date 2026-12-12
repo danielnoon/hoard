@@ -336,5 +336,8 @@ Emulator checks of the screens come after the fixes.
 
 ## Next step
 
-The implementer builds R1 to R10, then reports. The orchestrator then reruns CI and
-checks the screens on the emulator.
+Implementer (2026-12-11): R1 to R10 built and committed, host-tested (core: `grid::` 47 tests;
+app: `ui.*` 245 tests, 0 failed). Not run on a device or emulator: the results bar no longer
+draws an expanded view while the shared state collapses (R6), so the collapse into the results
+screen may snap instead of animating, and the keyboard staying down after submit is the owner's
+to see. The orchestrator reruns CI and checks the screens on the emulator.

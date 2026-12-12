@@ -376,19 +376,19 @@ found and the date; and any fact the build finds that the design gets wrong.
   `gnome-suggestions` after `gnome-library` (owner, 2026-12-11; ROADMAP.md).
 - One entry and one scope switch are moved between header, row and search bar,
   instead of two entries kept in step: the same text, cursor and results carry over
-  with nothing to copy (orchestrator, for the owner's approval; gnome-screens.md,
+  with nothing to copy (owner's approval, 2026-12-11; gnome-screens.md,
   Search in a narrow window).
 - A search visit has its own grid, and the place's page stays until the search's
   grid answers, so the place behind it is kept as it was and nothing flashes
   (orchestrator, from the core's model; gnome.md, Navigation).
 - The suffix ("in Reference › Anatomy", "everywhere") shows only over 700 sp, as the
   narrow mockups have it; the end of the row is the direction alone ("Newest first"),
-  as the mockups have it (orchestrator, for the owner's approval; gnome-screens.md).
+  as the mockups have it (owner's approval, 2026-12-11; gnome-screens.md).
 
 ## State
 
-Planned 2026-12-11; waiting for the owner's approval.
+Approved by the owner, 2026-12-11, with the orchestrator's three calls under Decisions.
 
 ## Next step
 
-The owner approves the plan; then dispatch a Sonnet implementer with this file.
+Implement from step 1 (strings), in the plan's order.

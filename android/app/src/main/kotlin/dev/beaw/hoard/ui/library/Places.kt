@@ -1,0 +1,206 @@
+package dev.beaw.hoard.ui.library
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.ui.NavDisplay
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import dev.beaw.hoard.core.Place
+import dev.beaw.hoard.ui.BACK_MARGIN
+import dev.beaw.hoard.ui.BackMotion
+import dev.beaw.hoard.ui.PAGE_OFFSET
+import dev.beaw.hoard.ui.PlaceKey
+import dev.beaw.hoard.ui.grid.GridArea
+import dev.beaw.hoard.ui.grid.GridHolder
+import dev.beaw.hoard.ui.grid.GridPage
+import dev.beaw.hoard.ui.grid.GridView
+import dev.beaw.hoard.ui.grid.MissingThumbnails
+import dev.beaw.hoard.ui.grid.TileSize
+import dev.beaw.hoard.ui.grid.ViewOptions
+import dev.beaw.hoard.ui.grid.ViewOptionsButton
+import dev.beaw.hoard.ui.heldForBackGesture
+import dev.beaw.hoard.ui.pageTransition
+import dev.beaw.hoard.ui.rememberBackGestureDecorator
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
+
+/**
+ * The shown tab's back stack, drawn in the place's area with the frame's own page motion:
+ * Android's move between pages, and its back gesture, in this area only, so the navigation
+ * bar or rail stays still (docs/design/android-screens.md, "Back"). Each tab has its own
+ * display, so changing tab moves nothing. [onBack] is `TabStacks.back`; [page] draws a place.
+ */
+@Composable
+fun PlacesArea(
+    library: String,
+    stacks: TabStacks,
+    onBack: () -> Unit,
+    page: @Composable (Place) -> Unit,
+) {
+    // Another library or tab is a new display, not a page move.
+    key(library, stacks.tab) {
+        val keys: List<NavKey> = stacks.stack.map { PlaceKey(library, token(it)) }
+        val density = LocalDensity.current
+        val pagePx = with(density) { PAGE_OFFSET.roundToPx() }
+        val motion = remember { BackMotion() }
+        val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher
+        val shown = stacks.shown
+        val top by rememberUpdatedState(shown)
+        LaunchedEffect(dispatcher) {
+            dispatcher?.let { d -> motion.follow(d.transitionState) { top } }
+        }
+        val backGesture = rememberBackGestureDecorator<NavKey>(
+            motion,
+            offsetPx = with(density) { PAGE_OFFSET.toPx() },
+            marginPx = with(density) { BACK_MARGIN.toPx() },
+            dark = isSystemInDarkTheme(),
+        )
+        NavDisplay(
+            backStack = keys,
+            transitionSpec = { pageTransition(forward = true, pagePx) },
+            popTransitionSpec = { pageTransition(forward = false, pagePx) },
+            predictivePopTransitionSpec = { _ -> heldForBackGesture() },
+            onBack = onBack,
+            entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), backGesture),
+            entryProvider = entryProvider {
+                entry<PlaceKey> { k -> placeOfToken(k.place)?.let { page(it) } }
+            },
+        )
+    }
+}
+
+/**
+ * One place's page: its grid, or a connection's page in its place, under its bar. The bar
+ * (the search bar at a top level, [PlaceBar] inside a place) and the [banner] slide away as
+ * the grid scrolls down and return as it scrolls up, so each page has its own.
+ */
+@Composable
+fun PlacePage(
+    holder: GridHolder?,
+    pageFor: (GridView?) -> FramePage,
+    missing: MissingThumbnails,
+    bottomPadding: Dp,
+    nested: Boolean,
+    wide: Boolean,
+    tileSize: TileSize,
+    onTileSize: (TileSize) -> Unit,
+    hasViewOptions: Boolean,
+    searchBar: @Composable (viewOptions: (@Composable () -> Unit)?) -> Unit,
+    banner: @Composable () -> Unit,
+    connectionPage: @Composable (FramePage, Modifier) -> Unit,
+    onBack: () -> Unit,
+    onOpen: (Place) -> Unit,
+) {
+    val density = LocalDensity.current
+    val bar = remember { BarScroll() }
+    var topPx by remember { mutableIntStateOf(0) }
+    bar.max = topPx.toFloat()
+    val topDp = with(density) { topPx.toDp() }
+    val barBottom = { (topPx - bar.hidden).coerceAtLeast(0f).roundToInt() }
+    val gridView = holder?.view
+    // The view options: open or not is kept across a turn; the card is placed by the button's bounds.
+    var optionsOpen by rememberSaveable { mutableStateOf(false) }
+    var optionsAnchor by remember { mutableStateOf(IntRect.Zero) }
+    val scope = rememberCoroutineScope()
+    val optionsButton: (@Composable () -> Unit)? = if (hasViewOptions) {
+        { ViewOptionsButton({ optionsOpen = true }, { optionsAnchor = it }) }
+    } else {
+        null
+    }
+    // Each page has its own: one leaving during a move does not follow the one arriving.
+    val page = pageFor(gridView)
+    val showsGrid = page == FramePage.None || page == FramePage.Banner
+    val listPage = showsGrid && gridView?.page == GridPage.Grid
+    LaunchedEffect(listPage) { bar.reset() }
+    // At the very top the bar is shown in full, however the grid got there.
+    LaunchedEffect(holder) {
+        holder?.let { h -> snapshotFlow { !h.listState.canScrollBackward }.collect { if (it) bar.reset() } }
+    }
+    // Opaque, so during a page move or the back gesture the page beneath does not show through.
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        Box(Modifier.fillMaxSize().then(if (showsGrid) Modifier.nestedScroll(bar) else Modifier)) {
+            if (showsGrid) {
+                if (holder != null) {
+                    key(holder) {
+                        GridArea(
+                            holder = holder,
+                            missing = missing,
+                            tileSize = tileSize,
+                            topPadding = topDp,
+                            barBottom = barBottom,
+                            bottomPadding = bottomPadding,
+                            onToTop = bar::reset,
+                            onOpen = onOpen,
+                        )
+                    }
+                }
+            } else {
+                connectionPage(page, Modifier.padding(top = topDp, bottom = bottomPadding))
+            }
+        }
+        Column(
+            Modifier
+                .offset { IntOffset(0, -bar.hidden.roundToInt()) }
+                .onSizeChanged { topPx = it.height },
+        ) {
+            if (nested) {
+                val state = gridView?.state
+                Box(
+                    Modifier
+                        .background(MaterialTheme.colorScheme.surface)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
+                ) {
+                    PlaceBar(state?.name, state?.path?.lastOrNull()?.name, onBack, actions = { optionsButton?.invoke() })
+                }
+            } else {
+                Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) { searchBar(optionsButton) }
+            }
+            if (page == FramePage.Banner) banner()
+        }
+        val optionsState = gridView?.state
+        if (optionsOpen && hasViewOptions && holder != null && optionsState != null) {
+            ViewOptions(
+                wide = wide,
+                state = optionsState,
+                tileSize = tileSize,
+                anchor = optionsAnchor,
+                // The core reads the place again in the new order, and the grid goes to its top behind the sheet.
+                onOrder = { order -> scope.launch { holder.setOrder(order) } },
+                onTileSize = onTileSize,
+                onClose = { optionsOpen = false },
+            )
+        }
+    }
+}

@@ -4,6 +4,9 @@
 package dev.beaw.hoard.flows
 
 import dev.beaw.hoard.core.BatchSummary
+import dev.beaw.hoard.core.GridListener
+import dev.beaw.hoard.core.GridModel
+import dev.beaw.hoard.core.GridState
 import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.core.LibrariesListener
 import dev.beaw.hoard.core.LibrariesState
@@ -36,6 +39,17 @@ fun ShellModel.states(): Flow<ShellState> = callbackFlow {
         }
     })
     awaitClose { unwatch(id) }
+}.conflate()
+
+/** A grid's state: the current state first, then each change. */
+fun GridModel.states(): Flow<GridState> = callbackFlow {
+    val id = watch(object : GridListener {
+        override fun onChange(state: GridState) {
+            trySend(state)
+        }
+    })
+    // A late unwatch on a model that was closed meanwhile has nothing left to stop.
+    awaitClose { try { unwatch(id) } catch (_: IllegalStateException) {} }
 }.conflate()
 
 /**

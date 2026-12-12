@@ -1,0 +1,284 @@
+// A grid's state and commands over the core, with no Android types so host tests run it
+// (docs/design/android.md, "The app's structure"; docs/design/android-screens.md, "A grid's
+// states" and "Reloading and new items").
+package dev.beaw.hoard.ui.grid
+
+import dev.beaw.hoard.core.GridException
+import dev.beaw.hoard.core.GridFailure
+import dev.beaw.hoard.core.GridOrder
+import dev.beaw.hoard.core.GridState
+import dev.beaw.hoard.core.GridStatus
+import dev.beaw.hoard.core.GridModel
+import dev.beaw.hoard.core.HoardCore
+import dev.beaw.hoard.core.Place
+import dev.beaw.hoard.core.ShellCollectionKind
+import dev.beaw.hoard.core.TextUnits
+import dev.beaw.hoard.core.Tile
+import dev.beaw.hoard.flows.states
+import java.time.Instant
+import java.time.ZoneId
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.receiveAsFlow
+
+/** How long a count may take before a progress ring says so, in milliseconds. */
+const val COUNT_SLOW_MS = 1000L
+
+/** What a grid's area draws. */
+sealed interface GridPage {
+    /** Nothing, while the count is young. */
+    data object Blank : GridPage
+
+    /** A progress ring: the count is taking over a second. */
+    data object Ring : GridPage
+
+    /** The tiles, as empty wells until they load. */
+    data object Grid : GridPage
+    data object EmptyLibrary : GridPage
+    data object EmptyInbox : GridPage
+
+    /** A collection nothing has been put in; [name] is its own. */
+    data class EmptyCollection(val name: String) : GridPage
+
+    /** A smart collection whose search matches nothing. */
+    data object EmptySmartCollection : GridPage
+
+    /** A tag no item carries. */
+    data class EmptyTag(val name: String) : GridPage
+    data object NoCollections : GridPage
+    data object NoTags : GridPage
+    data class CouldntLoad(val reason: GridReason, val canRetry: Boolean) : GridPage
+}
+
+/** The sentence a failure is told in; the app has one in its catalog for each. */
+enum class GridReason { NoAnswer, Gone, NotAllowed, DeviceRevoked, SavedQueryWrong, Failed }
+
+fun reasonOf(failure: GridFailure): GridReason = when (failure) {
+    GridFailure.NoAnswer -> GridReason.NoAnswer
+    GridFailure.Gone -> GridReason.Gone
+    GridFailure.NotAllowed -> GridReason.NotAllowed
+    GridFailure.DeviceRevoked -> GridReason.DeviceRevoked
+    GridFailure.SavedQueryWrong -> GridReason.SavedQueryWrong
+    is GridFailure.Refused, is GridFailure.Failed -> GridReason.Failed
+}
+
+/**
+ * The page of a place that holds nothing. A collection or tag says its name, which is read
+ * with the rest of the place (the state is Empty only once it is); until it is, the page waits.
+ */
+private fun emptyPage(state: GridState, place: Place): GridPage = when (place) {
+    Place.Inbox -> GridPage.EmptyInbox
+    Place.Collections -> GridPage.NoCollections
+    Place.Tags -> GridPage.NoTags
+    is Place.Collection ->
+        if (state.collectionKind == ShellCollectionKind.SMART) GridPage.EmptySmartCollection
+        else state.name?.let { GridPage.EmptyCollection(it) } ?: GridPage.Blank
+    is Place.Tag -> state.name?.let { GridPage.EmptyTag(it) } ?: GridPage.Blank
+    Place.All, Place.Trash -> GridPage.EmptyLibrary
+}
+
+/** Whether both counts, of the folder tiles and of the items, are known: before that the place is not a grid. */
+fun countKnown(state: GridState): Boolean = state.itemCount != null && state.childrenCount != null
+
+/**
+ * What the grid of [place] draws for [state]. [countSlow] is whether the count has taken
+ * over a second; [shownSomething] whether the grid has been Ready or Empty since it was
+ * made, after which a failure leaves what was shown. The frame's connection pages win
+ * over all of these, as the frame decides.
+ */
+fun gridPage(state: GridState, place: Place, countSlow: Boolean, shownSomething: Boolean): GridPage {
+    return when (val status = state.status) {
+        is GridStatus.Ready -> GridPage.Grid
+        is GridStatus.Empty -> emptyPage(state, place)
+        is GridStatus.Loading ->
+            if (countKnown(state)) GridPage.Grid
+            else if (countSlow) GridPage.Ring else GridPage.Blank
+        is GridStatus.Failed -> when {
+            !shownSomething -> GridPage.CouldntLoad(reasonOf(status.reason), status.canRetry)
+            state.itemCount == 0uL && state.childrenCount == 0uL -> emptyPage(state, place)
+            else -> GridPage.Grid
+        }
+    }
+}
+
+/** What a grid draws, and whether it has shown anything yet. */
+data class GridView(
+    val state: GridState,
+    val page: GridPage,
+    val shownSomething: Boolean,
+    /** A reload the user asked for is under way; a quiet reload is not one. */
+    val pulling: Boolean = false,
+)
+
+/** A reload the user asked for failed. */
+data class RefreshFailed(val reason: GridReason)
+
+/** What to do about another device's change to the place. */
+enum class NewItems { None, ReloadQuietly, ShowPill }
+
+/**
+ * At the top the grid reloads quietly, scrolled down the "New items" pill shows, and
+ * without the flag or with a viewer open nothing happens.
+ */
+fun newItemsAction(mayHaveChanged: Boolean, atTop: Boolean, viewerOpen: Boolean = false): NewItems = when {
+    !mayHaveChanged || viewerOpen -> NewItems.None
+    atTop -> NewItems.ReloadQuietly
+    else -> NewItems.ShowPill
+}
+
+/**
+ * [newItemsAction] with a quiet reload once per flag: the states queued before a reload
+ * still carry the flag, so the next quiet reload waits for a state without it.
+ */
+class NewItemsRule {
+    private var reloaded = false
+
+    /** Forgets that a quiet reload was issued: the flag is already gone, so the next one reloads. */
+    fun reset() {
+        reloaded = false
+    }
+
+    fun next(mayHaveChanged: Boolean, atTop: Boolean, viewerOpen: Boolean = false): NewItems {
+        if (!mayHaveChanged) reloaded = false
+        val action = newItemsAction(mayHaveChanged, atTop, viewerOpen)
+        if (action != NewItems.ReloadQuietly) return action
+        if (reloaded) return NewItems.None
+        reloaded = true
+        return NewItems.ReloadQuietly
+    }
+}
+
+/** The device's offset from UTC now, in minutes. */
+fun utcOffsetMinutes(): Int = ZoneId.systemDefault().rules.getOffset(Instant.now()).totalSeconds / 60
+
+/**
+ * The grid of one [place] of the active library, over the core's `GridModel`. [slowAfter]
+ * returns once the count has taken long enough for a progress ring; a test gives its own.
+ */
+class GridLogic(
+    core: HoardCore,
+    val place: Place,
+    utcOffsetMinutes: Int = utcOffsetMinutes(),
+    private val slowAfter: suspend () -> Unit = { delay(COUNT_SLOW_MS) },
+) {
+    private val model: GridModel = core.grid(place, utcOffsetMinutes, TextUnits.UTF16)
+    private val reports = Channel<RefreshFailed>(Channel.UNLIMITED)
+
+    /** Whether a refresh the user asked for is running: its reads have not all answered. */
+    private val running = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** The reloads asked for so far, which tell a tile its earlier failure is over. */
+    @Volatile
+    var reloads = 0
+        private set
+
+    /** The reloads the user asked for that failed, each once. */
+    val failures: Flow<RefreshFailed> = reports.receiveAsFlow()
+
+    /** Whether the core says another device changed what the place shows, as of now. */
+    fun mayHaveChanged(): Boolean = model.state().mayHaveChanged
+
+    /**
+     * What to draw, from now on. Collect it once for the life of the logic: it remembers
+     * whether the grid has shown anything and whether a refresh is under way. The ring's
+     * second starts each time the state enters Loading with no count.
+     */
+    fun views(): Flow<GridView> = flow {
+        coroutineScope {
+            val events = Channel<Any>(Channel.UNLIMITED)
+            launch { model.states().collect { events.send(it) } }
+            var timer: Job? = null
+            var epoch = 0
+            var counting = false
+            var slow = false
+            var shown = false
+            var last: GridState? = null
+            for (event in events) {
+                if (event is GridState) {
+                    val now = event.status is GridStatus.Loading && !countKnown(event)
+                    if (now && !counting) {
+                        slow = false
+                        timer?.cancel()
+                        val mine = ++epoch
+                        timer = launch {
+                            slowAfter()
+                            events.send(Slow(mine))
+                        }
+                    } else if (!now) {
+                        timer?.cancel()
+                    }
+                    counting = now
+                    last = event
+                    shown = shown || event.status is GridStatus.Ready || event.status is GridStatus.Empty
+                    noteRefresh(event)
+                    emit(GridView(event, gridPage(event, place, slow, shown), shown, running.get()))
+                } else if (event is Slow && event.epoch == epoch && counting) {
+                    slow = true
+                    last?.let { emit(GridView(it, gridPage(it, place, slow, shown), shown, running.get())) }
+                }
+            }
+        }
+    }
+
+    private class Slow(val epoch: Int)
+
+    /** Ends the refresh the user asked for when its reads have answered, reporting a failure once. */
+    private fun noteRefresh(state: GridState) {
+        if (!state.refreshing && running.compareAndSet(true, false)) {
+            (state.status as? GridStatus.Failed)?.let { reports.trySend(RefreshFailed(reasonOf(it.reason))) }
+        }
+    }
+
+    @Volatile
+    private var closed = false
+
+    fun show(first: Int, count: Int) {
+        if (!closed) model.show(first.toULong(), count.toULong())
+    }
+
+    fun tiles(first: Int, count: Int): List<Tile> =
+        if (closed) emptyList() else model.tiles(first.toULong(), count.toULong())
+
+    /** Reads the place again; what is on screen stays until its new tile answers. */
+    fun reload() {
+        if (closed) return
+        reloads++
+        model.reload()
+    }
+
+    /**
+     * Orders the place, which the core keeps for it and reads again in. False when the place
+     * does not offer the order (or the grid is closed), and nothing changes.
+     */
+    fun setOrder(order: GridOrder): Boolean {
+        if (closed) return false
+        return try {
+            model.setOrder(order)
+            reloads++
+            true
+        } catch (e: GridException) {
+            false
+        }
+    }
+
+    /** A reload the user asked for, whose failure is reported once in [failures]. */
+    fun refresh() {
+        reload()
+        // Set under the core's lock by the reload, so it is seen even if the states are not.
+        running.set(!closed && model.state().refreshing)
+    }
+
+    /** Whether a refresh the user asked for is running. */
+    fun refreshRunning(): Boolean = running.get()
+
+    /** Stops the grid: its watchers go and the model with them. */
+    fun close() {
+        closed = true
+        model.close()
+    }
+}

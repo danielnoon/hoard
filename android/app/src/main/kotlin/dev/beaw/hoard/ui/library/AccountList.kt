@@ -111,7 +111,8 @@ private fun AccountContent(
 
 /**
  * The account list: a sheet from the bottom under 600 dp, from 600 dp a card under the
- * avatar, to be placed in a box with the avatar. Closed by back and a tap outside; a
+ * avatar, whose bounds in the window are [anchor]: it is drawn by the frame, once, not by
+ * each page's search bar. Closed by back and a tap outside; a
  * library's tap closes it and, unless it is the one shown, switches.
  *
  * A row's action calls [onLeave] at once and its caller keeps the list drawn with [leaving]:
@@ -131,6 +132,7 @@ fun AccountList(
     onSettings: () -> Unit,
     onAbout: () -> Unit,
     onClose: () -> Unit,
+    anchor: IntRect,
 ) {
     val gapPx = with(LocalDensity.current) { 4.dp.roundToPx() }
     val bottomInsetPx = WindowInsets.navigationBars.getBottom(LocalDensity.current)
@@ -143,7 +145,7 @@ fun AccountList(
     if (wide) {
         LaunchedEffect(leaving) { if (leaving) onGone() }
         Popup(
-            popupPositionProvider = remember(gapPx, bottomInsetPx) { BelowEnd(gapPx, bottomInsetPx) { available = it } },
+            popupPositionProvider = remember(gapPx, bottomInsetPx, anchor) { BelowEnd(anchor, gapPx, bottomInsetPx) { available = it } },
             onDismissRequest = onClose,
             properties = PopupProperties(focusable = true),
         ) {
@@ -178,6 +180,7 @@ fun AccountList(
 
 /** The card's place: its top a little under the anchor's bottom, its end at the anchor's end. */
 private class BelowEnd(
+    private val anchor: IntRect,
     private val gapPx: Int,
     private val bottomInsetPx: Int,
     private val onAvailable: (Int) -> Unit,
@@ -189,7 +192,7 @@ private class BelowEnd(
         popupContentSize: IntSize,
     ): IntOffset {
         val place = cardPlace(
-            anchorBounds.left, anchorBounds.right, anchorBounds.bottom, windowSize.width, windowSize.height,
+            anchor.left, anchor.right, anchor.bottom, windowSize.width, windowSize.height,
             popupContentSize.width, gapPx, bottomInsetPx, layoutDirection == LayoutDirection.Ltr,
         )
         onAvailable(place.maxHeight)

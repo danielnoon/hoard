@@ -249,21 +249,21 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   [Settings](design/android-screens.md#settings), with this device's name and Forget
   this library for each paired library, and
   [About Hoard](design/android-screens.md#about-hoard).
-- [ ] `android-grid` (medium; after `android-library-frame`): All and the Inbox are
+- [x] `android-grid` (medium; after `android-library-frame`): All and the Inbox are
   grids: [tiles](design/android-screens.md#tiles) with thumbnails and badges at the four
   sizes' columns, pulling down to reload, the New items pill, every
   [state](design/android-screens.md#a-grids-states) of All and the Inbox, and the place
   and position last shown restored.
-- [ ] `android-places` (medium; after `android-grid`):
+- [x] `android-places` (medium; after `android-grid`):
   [Collections and Tags](design/android-screens.md#collections-and-tags): their top
   levels of folder tiles, a place's top bar, folder tiles before the items, and each of
   the four places keeping its own back stack.
-- [ ] `android-grid-fixes` (medium; after `android-places`): folder tiles are the item
+- [x] `android-grid-fixes` (medium; after `android-places`): folder tiles are the item
   tiles' square ([decision 0059](decisions/0059-android-folder-tiles-are-the-item-tiles-square.md));
   a place's grid that failed is read again once the library is paired again; and
   scrolling a grid keeps up with the phone's display, measured on the owner's phone.
   Found by the owner on the phone, 2026-12-11.
-- [ ] `android-view-options` (medium; after `android-grid-fixes`):
+- [x] `android-view-options` (medium; after `android-grid-fixes`):
   [view options](design/android-screens.md#view-options) as a sheet or a card, with the
   sort, its direction and the tile size, and
   [the scroll handle](design/android-screens.md#the-scroll-handle) with its label.

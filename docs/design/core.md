@@ -299,8 +299,11 @@ before any request) and `HoardCore`:
   `trashed_order`, `may_have_changed`, `refreshing` (true from a `reload()`, whoever asked, until the
   reads it started have all answered or one has failed, and from no other cause; the
   app decides which reloads show an indicator),
-  `tiles_version`, `searchable`, `scoped_search` and
-  `search`. `GridStatus` is `Loading`,
+  `tiles_version`, `searchable`, `scoped_search`,
+  `search` and `showing_results` (the tiles are a search's results: from the first
+  answer installed for a search until it ends; false while a search's text has never
+  been good, when the tiles are still the place's; GNOME waits for it before showing a
+  search's grid, 2026-12-11). `GridStatus` is `Loading`,
   `Ready`, `Empty { kind }` (`Library` for All, `Place` for any other) or `Failed {
   reason, can_retry }`; the reason is `NoAnswer`, `Gone` (404), `NotAllowed` (403),
   `DeviceRevoked` (401), `SavedQueryWrong` (`invalid_query` from a smart collection),

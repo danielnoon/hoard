@@ -1205,6 +1205,7 @@ mod tests {
             own_order: false,
             trashed_order: false,
             may_have_changed: false,
+            refreshing: false,
             tiles_version: 0,
             searchable: true,
             scoped_search: false,

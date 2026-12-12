@@ -33,8 +33,8 @@ mod search;
 use data::{Data, Job, ListKind, PAGE, Reaction, Step, react, react_to_reset, same_items};
 pub use records::{
     ChildKind, EmptyKind, GridChild, GridError, GridFailure, GridItem, GridOrder, GridSearch,
-    GridState, GridStatus, ItemKind, PathStep, RecentSearch, SearchView, SortField, SortKind,
-    SortValue, Thumbnails, Tile,
+    GridState, GridStatus, ItemKind, PathStep, RecentSearch, SearchAnswer, SearchView, SortField,
+    SortKind, SortValue, Thumbnails, Tile,
 };
 use search::{MAX_QUERY, SearchJob, SearchOutcome, SearchRead};
 

@@ -602,6 +602,15 @@ Given back:
   for only; the quiet reloads (at the top, the pill's, Try again) show none.
 - The query's state: good; incomplete; wrong, with the span and the reason. The last
   good result stays loaded while the query is not good.
+- How far the search's text has been answered: not read (the text is not good, so
+  nothing was asked), being read (its first read is out), its results shown, refused (the
+  library found mistakes the core's own check did not; the mistakes are in the query's
+  state), or failed (the first read failed; the status says why). A failure of the
+  place's own reads while the search is out leaves it being read, and the results still
+  install when it answers. Apart from that, whether the tiles and counts are a search's
+  results (this text's or an earlier one's on the same grid) or the place's, which they
+  are until the first results install. An app tells a search that has answered from one
+  that has not by these, never by the reload flag.
 - Suggestions for a query text and cursor position: what to show, a second line (a
   tag's parent, how many items carry it), what it replaces, whether it matched an
   alias. Search keys are suggested too, and nothing where a value is typed. The same

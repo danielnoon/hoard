@@ -353,3 +353,72 @@ fn what_a_search_read_of_a_collection_is_kept_with_the_place() {
     assert_eq!(data.saved_query.as_deref(), Some("cats"));
     assert!(!data.has_children);
 }
+
+fn answer_of(data: &mut Data) -> (SearchAnswer, bool) {
+    data.derive();
+    let view = data.state.search.as_ref().unwrap();
+    (view.answer, view.results_shown)
+}
+
+#[test]
+fn the_answer_follows_a_search_from_its_text_to_its_results() {
+    let mut data = Data::new(Place::Inbox, None);
+    // A text that is not good is not read.
+    data.set_search(search("\"red"), TextUnits::Utf8).unwrap();
+    assert!(data.begin_search_read().is_none());
+    assert_eq!(answer_of(&mut data), (SearchAnswer::Unread, false));
+    // A good one is out, then shown.
+    data.set_search(search("red"), TextUnits::Utf8).unwrap();
+    let first = data.begin_search_read().unwrap();
+    assert_eq!(answer_of(&mut data), (SearchAnswer::Reading, false));
+    data.search_answered(first.seq, found(&first, 2));
+    assert_eq!(answer_of(&mut data), (SearchAnswer::Results, true));
+    // A new text: reading, with the earlier results still shown.
+    data.set_search(search("blue"), TextUnits::Utf8).unwrap();
+    assert_eq!(answer_of(&mut data), (SearchAnswer::Reading, true));
+    let second = data.begin_search_read().unwrap();
+    assert_eq!(answer_of(&mut data), (SearchAnswer::Reading, true));
+    // Breaking the text leaves the results of the last good one.
+    data.set_search(search("\"blue"), TextUnits::Utf8).unwrap();
+    assert!(data.begin_search_read().is_none());
+    assert_eq!(answer_of(&mut data), (SearchAnswer::Unread, true));
+    data.set_search(search("blue"), TextUnits::Utf8).unwrap();
+    let third = data.begin_search_read().unwrap();
+    data.search_answered(second.seq, found(&second, 1));
+    assert_eq!(answer_of(&mut data), (SearchAnswer::Reading, true));
+    data.search_answered(third.seq, found(&third, 1));
+    assert_eq!(answer_of(&mut data), (SearchAnswer::Results, true));
+    data.set_search(None, TextUnits::Utf8).unwrap();
+    assert!(data.state.search.is_none());
+}
+
+#[test]
+fn a_refusal_and_a_failure_are_answers_and_a_new_text_clears_them() {
+    let mut data = Data::new(Place::Inbox, None);
+    data.set_search(search("red"), TextUnits::Utf8).unwrap();
+    let job = data.begin_search_read().unwrap();
+    let wrong = QueryCheck {
+        state: QueryState::Wrong,
+        mistakes: vec![],
+    };
+    data.search_answered(job.seq, SearchOutcome::Check(wrong));
+    assert_eq!(answer_of(&mut data), (SearchAnswer::Refused, false));
+    data.set_search(search("blue"), TextUnits::Utf8).unwrap();
+    let job = data.begin_search_read().unwrap();
+    assert_eq!(answer_of(&mut data), (SearchAnswer::Reading, false));
+    data.search_answered(job.seq, SearchOutcome::Failed(GridFailure::NoAnswer));
+    assert_eq!(answer_of(&mut data), (SearchAnswer::Failed, false));
+    assert!(matches!(data.state.status, GridStatus::Failed { .. }));
+}
+
+#[test]
+fn a_failure_of_the_places_own_read_leaves_the_search_reading_and_it_still_installs() {
+    let mut data = Data::new(Place::Inbox, None);
+    data.set_search(search("red"), TextUnits::Utf8).unwrap();
+    let job = data.begin_search_read().unwrap();
+    data.failure = Some(GridFailure::NoAnswer);
+    assert_eq!(answer_of(&mut data), (SearchAnswer::Reading, false));
+    data.search_answered(job.seq, found(&job, 3));
+    assert_eq!(answer_of(&mut data), (SearchAnswer::Results, true));
+    assert_eq!(data.failure, None);
+}

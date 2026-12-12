@@ -11,7 +11,7 @@ use hoard_query::Span;
 
 use super::Answer;
 use super::data::{AfterInstall, Data, List, ListKind, Reaction, Step};
-use super::records::{GridError, GridFailure, GridOrder, GridSearch, SearchView};
+use super::records::{GridError, GridFailure, GridOrder, GridSearch, SearchAnswer, SearchView};
 use crate::query::{self, Mistake, MistakeKind, QueryCheck, QueryState, TextUnits};
 use crate::shell::{Place, ShellCollectionKind};
 
@@ -206,7 +206,11 @@ impl Data {
             everywhere: search.everywhere || !self.state.scoped_search,
             check: query::check(units, &search.text),
             text: search.text,
+            answer: SearchAnswer::Reading,
+            results_shown: self.reading.is_some(),
         });
+        self.search_refused = false;
+        self.good_seq = None;
         Ok(())
     }
 
@@ -219,6 +223,7 @@ impl Data {
         self.good_seq = None;
         self.installed_seq = None;
         self.search_out = false;
+        self.search_refused = false;
         self.after_install = AfterInstall::default();
         if self.failure_is_search {
             self.failure = None;
@@ -311,6 +316,7 @@ impl Data {
         self.search_seq += 1;
         self.good_seq = None;
         self.search_out = false;
+        self.search_refused = false;
         if self.failure_is_search {
             self.failure = None;
             self.failure_is_search = false;
@@ -361,6 +367,7 @@ impl Data {
             SearchOutcome::Check(check) => {
                 self.search_out = false;
                 self.good_seq = None;
+                self.search_refused = true;
                 if let Some(view) = self.state.search.as_mut() {
                     view.check = check;
                 }

@@ -537,23 +537,32 @@ Pictures: [search](mockups/android/search.png).
   many items carry the tag. A tap completes the word and adds a space.
 - **Nothing typed** (4): the heading "Recent" with a text button "Clear", then the last
   ten searches made in this library on this phone, newest first, each with `history`.
-  A tap runs one again, in the scope it had. With no recent searches the area is
-  empty.
+  A tap runs one again in the place and scope it was made in, whatever place search was
+  opened in: its results' chips are that place's, and back returns to where search was
+  opened (owner, 2026-12-11). With no recent searches the area is empty.
 - **A mistake** (8): the wrong span is underlined in the field in the error colour
   (the field's `outputTransformation` adds the span style), and its reason takes the
   place of the suggestions: `warning` and a short phrase in the error colour, such as
   "“2026-13” is not a date". The keyboard's Search key does nothing until it is fixed.
   An unfinished query is not marked, and Search on one does nothing either.
+- **A mistake only the library finds** (an unknown field, no such tag): Search keeps
+  typing open until the library answers. A mistake is then marked as above, until the
+  text changes; a good answer, or a failure to answer, shows the results (owner,
+  2026-12-11).
 
 ### Results
 
-- Submitting shows the results screen (5 to 7): the search bar, collapsed, holding the
+- Submitting shows the results screen (5 to 7) without a page move: the expanded search
+  collapses into the results screen's bar, with the results already under it. Back from
+  the results is the page move and back gesture of [Back](#back) (owner, 2026-12-11).
+  The screen holds the search bar, collapsed, holding the
   query, with `arrow_back` (says "Back") and `close` (says "Clear search"), which both
   return to where the search started; the scope chips when the search began in a
   scoped place; at the end of that row an `AssistChip` with `sort` and the order in
-  force
-  ("Newest first"), which opens [view options](#view-options); then "38 results" ("1
-  result"), and the flat grid.
+  force, which opens [view options](#view-options); then "38 results" ("1
+  result"), and the flat grid. The chip says the direction for Date added ("Newest
+  first", "Oldest first") and the field's name for any other order ("Title", "Random")
+  (owner, 2026-12-11).
 - The navigation bar is not shown on a phone, since the keyboard and the results need
   the room; the rail stays in a wide window.
 - Tapping the query opens typing again with the query in the field; back from there

@@ -1,0 +1,256 @@
+# Slice: android-search
+
+- Track: android-search, milestone M2
+- Design areas: [android-screens.md, "Search"](../design/android-screens.md#search),
+  [interaction.md, "Search"](../design/interaction.md#search) and "A grid",
+  [strings.md](../design/strings.md)
+- Issues taken: #88 (strings for a query's mistakes)
+- Model: medium. The hardest decision left to the implementer is how the results page
+  enters the places' `NavDisplay` with no page move while leaving with the usual one.
+  It follows the frame's existing patterns, and the core already does all the search
+  logic.
+
+## Goal
+
+On Android a search can be typed, in the whole library or in the place it was opened
+in, with suggestions, recent searches and mistakes underlined with their reason in
+words, and submitted to a results screen that behaves like any grid.
+
+## Acceptance checks
+
+- [ ] Tapping the search bar at a top level opens `ExpandedFullScreenSearchBar` under
+      600 dp wide or under 480 dp high, otherwise `ExpandedDockedSearchBar` (a panel
+      under the bar, as wide as the bar). The field has focus and the keyboard is up.
+      Back, Escape and the field's `arrow_back` close it. Seen on the emulator at a
+      phone size and at a wide size.
+- [ ] Inside a collection or tag, the place bar's `search` button puts the search bar in
+      the place bar's place, expanded in the same way. Closing search brings the place
+      bar back.
+- [ ] In the Inbox, a collection or a tag (`GridState.scopedSearch`), two `FilterChip`s
+      show under the field: "In <place>" (chosen at first) and "Everywhere". The
+      placeholder is "Search in <place>" while "In <place>" is chosen, else "Search". In
+      All and at the top level of Collections and Tags there are no chips.
+- [ ] With text typed, up to eight suggestions from `QueryEditor.suggest` complete the
+      word at the cursor: a tag with `sell`, its typed part in bold, a dimmed "in <parent>"
+      or "also called <alias>", and its item count at the end; a field with no icon. A
+      tap replaces the span the suggestion names and adds a space, with the cursor after
+      it. Unit tests cover applying a suggestion.
+- [ ] With nothing typed: "Recent" with a text button "Clear", then the library's recent
+      searches (at most ten, newest first) with `history`. A tap runs one in the place
+      and scope it was made in. "Clear" empties the list. With none, the area is empty.
+- [ ] A syntax mistake that is `Wrong` is underlined in the error colour as it is typed,
+      through the field's `outputTransformation`, and the first wrong mistake's reason
+      replaces the suggestions: `warning` and the sentence, in the error colour. An
+      `Incomplete` query is not marked. Search does nothing on either.
+- [ ] On Search with a good syntax check, typing stays open until the library answers.
+      A good answer (ready, empty or failed) closes typing into the results screen and
+      keeps the search in the recent list (`keepSearch` only then). A mistake the library
+      found is underlined with its reason, like a syntax mistake, until the text changes.
+- [ ] The results screen: the collapsed search bar holding the query, with `arrow_back`
+      ("Back") and `close` ("Clear search"), which both return to where the search
+      started; the scope chips when the search's place has them; at the end of that row
+      an `AssistChip` with `sort` and the order (below), which opens view options; then
+      "<n> results" ("1 result"); then the flat grid with tile size, the scroll handle,
+      pull to reload, New items and the grid's states.
+- [ ] The order chip says "Newest first" or "Oldest first" for Date added, and the field's
+      name for any other order ("Title", "Rating", "Random"). Unit tests cover the label.
+- [ ] Tapping the query on the results screen opens typing with the query in the field;
+      back from there returns to the results as they were. Submitting a new query
+      replaces the results. Changing the scope chip on the results screen reloads them.
+- [ ] Submitting moves no page: the expanded search collapses with the results already
+      under it. Back from the results (gesture, arrow, `close`, Escape) uses the frame's
+      page move and back gesture and returns to the place as it was: same grid, same
+      scroll position.
+- [ ] On a phone (under 600 dp) the navigation bar is hidden while the results screen is
+      shown; the rail stays in a wide window.
+- [ ] No matches: `search`, "No results", "Nothing in <place> matches this search" and a
+      tonal "Search everywhere" button that widens the search; for a search of the whole
+      library, "Nothing in the library matches this search" and no button.
+- [ ] Turning the device keeps the typing view (open, text, cursor, scope) and the results
+      screen (query, scope, order). After process death the results screen comes back
+      with its query and scope. Unit tests cover the encoding of a search on the stacks.
+- [ ] #88: the strings catalog has one sentence for every `MistakeKind`, with the words of
+      the marked text in it where the sentence names them, generated into Android's
+      `strings.xml`. Unit tests cover choosing the sentence and its words for each kind,
+      including the field reasons, whose span runs from the key to the value's end.
+- [ ] Every new test waits for a state or event on virtual time; none sleeps or polls a
+      fixed time. The app's unit tests and lint for the slice's code pass in CI.
+
+## Out of scope
+
+- Opening a result in the viewer: `android-viewer`.
+- Saving a search as a smart collection: M3.
+- Searching the Trash: the Trash is not a place on Android in M2.
+- The GNOME app's use of the mistake sentences: `gnome-search` adds its notes to the same
+  keys.
+- #161 (the core keeping a search the library then refuses): Android avoids it by keeping
+  a search only once the library has answered it good; the core's fix stays with #161.
+- A new `GridModel` for a search first starts reading its place before the search
+  replaces it. If that read costs anything visible, it is filed as an issue, not fixed
+  here.
+
+## Plan
+
+The core already has everything: `GridModel.setSearch`, `keepSearch`, `recentSearches`,
+`forgetSearches`, `GridState.searchable`, `scopedSearch`, `search: SearchView?`,
+`EmptyKind.NoMatches { scoped }`, and `HoardCore.queryEditor(TextUnits.UTF16)` with
+`check(text)` and `suggest(text, cursor, limit)`. No Rust changes are expected; if one is
+needed, return with the question.
+
+1. **Strings** (`strings/catalog.toml`, then the generator per `docs/design/strings.md`).
+   Notes say "Android search, …". Starting copy, sentence case, no full stop:
+   - `search_in` {place}: "Search in {place}"; `search_scope_in` {place}: "In {place}";
+     `search_everywhere_chip`: "Everywhere"; `search_recent`: "Recent";
+     `search_recent_clear`: "Clear"; `search_clear`: "Clear" (the field's `close`);
+     `search_clear_search`: "Clear search" (the results bar's `close`);
+     `search_tag_parent` {parent}: "in {parent}"; `search_tag_alias` {alias}:
+     "also called {alias}"; `search_results` plural {count}: "1 result" /
+     "{count} results"; `search_no_results`: "No results"; `search_no_results_in`
+     {place}: "Nothing in {place} matches this search"; `search_no_results_library`:
+     "Nothing in the library matches this search"; `search_everywhere`:
+     "Search everywhere" (label).
+   - The Inbox's name in "In Inbox" and "Search in Inbox" is the existing tab label's
+     text; a collection's or tag's is `GridState.name`.
+   - One key per `MistakeKind`, `query_<snake_case kind>`, using `{key}`, `{value}` or
+     `{text}` as listed:
+     - `query_unterminated_string`: "A quote is never closed"
+     - `query_missing_operand`: "Something is missing here"
+     - `query_missing_key`: "A field's name is missing before the colon"
+     - `query_missing_value`: "A value is missing after the colon"
+     - `query_unclosed_group`: "A bracket is opened and never closed"
+     - `query_unexpected_close_paren`: "A bracket closes that was never opened"
+     - `query_too_deep`: "Too many brackets inside each other"
+     - `query_unknown_key` {key}: "No field is called “{key}”"
+     - `query_no_such_tag` {text}: "No tag is called “{text}”"
+     - `query_no_such_collection` {value}: "No collection is called “{value}”"
+     - `query_smart_collection` {value}: "“{value}” is a smart collection, which in: cannot name"
+     - `query_no_such_user` {value}: "No user is called “{value}”"
+     - `query_no_such_choice` {key} {value}: "“{value}” is not one of the choices for {key}"
+     - `query_not_a_value` {key} {value}: "“{value}” is not a value {key} can take"
+     - `query_operator_not_allowed` {key}: "{key} cannot be compared with <, > or ="
+     - `query_list_not_allowed` {key}: "{key} takes one value, not a list or a range"
+     - `query_empty_not_allowed` {key}: "{key} needs a value inside the quotes"
+     - `query_too_long`: "This search is too long"
+     - `query_other`: "This part of the search cannot be read"
+     Use the catalog's existing apostrophe and quote characters (see #214; do not fix
+     the catalog's mix here).
+   - Icons: add `history` (Material Symbols, outlined) as a vector drawable like the
+     others in `res/drawable`.
+
+2. **Mistake words** (`ui/search/Mistakes.kt`, pure, host-tested in
+   `MistakesTest.kt`). `fun mistakeWords(text: String, mistake: Mistake): MistakeWords`
+   picks the catalog key and its arguments. The marked text is `text` over the span
+   (UTF-16 positions). For `UnknownKey`, `NoSuchCollection`, `SmartCollection`,
+   `NoSuchUser`, `NoSuchChoice`, `NotAValue`, `OperatorNotAllowed`, `ListNotAllowed` and
+   `EmptyNotAllowed` the server's span runs from the key to the end of the value
+   (`hoard-server/src/search/validate.rs`, `field`): `{key}` is the marked text before
+   its first colon, `{value}` what follows, without a leading `<`, `>`, `<=`, `>=` or
+   `=` and without one pair of surrounding quotes. `NoSuchTag`'s `{text}` is the marked
+   text without surrounding quotes. A span that is empty or has no colon where one is
+   expected falls back to `query_other`. `fun firstWrong(check: QueryCheck): Mistake?`
+   is the first mistake that is not unfinished, or null.
+
+3. **Query text helpers** (`ui/search/SearchText.kt`, pure, host-tested):
+   `applySuggestion(text, suggestion): Pair<String, Int>` replaces `suggestion.replaces`
+   with `replacement` plus a space (no second space when one already follows; a key's
+   replacement ends in its colon and gets no space), returning the text and the cursor;
+   `orderChipLabel(order: GridOrder?, sortable: List<SortField>): SortLabel` per the
+   acceptance check, reusing `sortName` and `directionsFor` from `ViewOptions.kt`;
+   `canSubmit(check: QueryCheck, text: String): Boolean` is a `Good` check on non-blank
+   text.
+
+4. **The typing logic** (`ui/search/SearchLogic.kt`, host-tested in
+   `SearchLogicTest.kt` with the doubles in `testing/Doubles.kt` and
+   `kotlinx-coroutines-test` on virtual time). A plain class, no Compose, holding:
+   text and cursor; the scope (`everywhere: Boolean`) and whether the place offers one;
+   the syntax check of the text (`QueryEditor.check`, at once on each change); the
+   suggestions, read with `QueryEditor.suggest(text, cursor, 8)` on each change of text
+   or cursor, the newer cancelling the older (`mapLatest`/`collectLatest`, no debounce);
+   the recent searches; and the library's mistakes from the last submit, cleared when the
+   text changes. Submitting asks `GridsViewModel` for a new search holder (step 5) and
+   waits for its first answered state: `search.check.state == Wrong` (show the
+   mistakes, stay), or a status of `Ready`, `Empty` or `Failed` with a good check (call
+   `keepSearch`, hand the holder to the results). Tests: suggestions follow the cursor
+   and an older answer never replaces a newer; a wrong syntax check blocks submit; a
+   library mistake keeps typing open and clears on the next edit; a good answer keeps
+   the search and hands the holder over; a failure still opens the results.
+
+5. **Search grids** (`ui/grid/GridsViewModel.kt`, `GridLogic.kt`). `GridLogic` gains
+   `setSearch(text: String, everywhere: Boolean)`, `keepSearch()`,
+   `recentSearches(): List<RecentSearch>` and `forgetSearches()`, each wrapping the
+   model and catching `GridException` as `setOrder` does. `GridsViewModel` keeps search
+   holders apart from place holders, keyed by a `SearchId` (an increasing number),
+   made by `searchHolder(library, place, text, everywhere): Pair<SearchId, GridHolder>`
+   (a new `GridLogic` for the place, then `setSearch`) and closed when their entry leaves
+   the stacks and no page draws them, as `retain`/`release` do for places; `startOver`
+   and `closeAll` treat them as they treat places (a search's holder made again after
+   `startOver` is set to its search again). A pending holder dropped from typing (back,
+   a new submit) is closed at once.
+
+6. **The stacks** (`ui/library/TabStacks.kt`, host-tested in `TabStacksTest.kt`). A
+   search is always on top of its tab, and at most one per tab: add
+   `searches: Map<PlaceTab, ShownSearch>` with
+   `data class ShownSearch(val id: Long, val place: Place, val text: String, val everywhere: Boolean)`.
+   `withSearch(s)` puts it on the shown tab (replacing one there); `back()` with a search
+   on the shown tab removes it first; `tap` on the shown tab with a search goes to the
+   tab's top and drops it; another tab keeps its search; `open` drops the tab's search
+   (cannot happen from flat results, but keeps the rule simple). `encode`/`decode` save
+   searches as extra entries `"s|<tab>|<place token>|<0/1>|<text>"`, split with a limit so
+   the text may hold any character; a malformed one is dropped, not the whole state.
+   After decode, a search's holder is remade (step 5) and set without waiting.
+
+7. **The results page** (`ui/search/Results.kt`, wired in `library/Places.kt` and
+   `library/LibraryFrame.kt`). `PlacesArea` adds a `SearchKey(library, id)` after the
+   tab's place keys when the tab has a search. Its entry carries `NavDisplay`
+   transition metadata so that pushing it runs no transition (it appears under the
+   collapsing search bar), while popping it runs `pageTransition(forward = false)` and
+   the back gesture decorator as a place does. The page draws, in place of
+   `PlacePage`'s bar: a collapsed `SearchBar` whose `InputField` is read-only and shows
+   the query, with `arrow_back` and `close`, a tap opening typing over it with the
+   query; the chip row (`FilterChip`s from the search's place, then a spacer, then the
+   order `AssistChip`, which opens the same view options sheet or card a place opens,
+   with tile size); the count; then `GridArea` with the search's holder. `GridPage` gains
+   `NoMatches(place name or null when everywhere)` from `EmptyKind.NoMatches`, drawn with
+   `StatusPage` and the tonal button. `NavigationSuiteScaffold`'s layout type is
+   `NavigationSuiteType.None` under 600 dp while the shown tab shows a search.
+
+8. **The typing view** (`ui/search/SearchTyping.kt`). `FrameSearchBar` stops being
+   inert: a `rememberSearchBarState()` the field expands, and the expanded content
+   chosen by width and height (`ExpandedFullScreenSearchBar` under 600 dp wide or under
+   480 dp high, else `ExpandedDockedSearchBar`, 720 dp at most). `PlaceBar` gains the
+   `search` action that swaps in the same search bar, expanded at once, and swaps back on
+   close. The field: `SearchBarDefaults.InputField` with a `TextFieldState`, the
+   keyboard's action Search, `arrow_back` ("Back") leading, `close` ("Clear") trailing
+   while non-empty, the placeholder per scope, and an `OutputTransformation` adding an
+   underline span in `colorScheme.error` over each wrong mistake's span. Under it: the
+   chips, then the mistake row, the suggestions (`ListItem`s, bold via an
+   `AnnotatedString` from `Suggestion.bold`), or the recent list. Text, cursor, scope and
+   being open are `rememberSaveable`. If `InputField` cannot take an
+   `OutputTransformation`, stop and return with the question.
+
+9. **Docs.** `docs/design/android-screens.md` already holds this slice's decisions;
+   under "Left to the slices that build it", rewrite the bullet on the mistake's
+   underline with what was found (date it), and add what was found about the results
+   page's no-move entry if it needed anything unusual.
+
+## Decisions made here
+
+Owner, 2026-12-11, written into `docs/design/android-screens.md`, "Search":
+
+- A mistake only the library finds: Search keeps typing open until the library answers;
+  a mistake is marked in the field, a good answer shows the results.
+- A recent search runs in the place and scope it was made in, whatever place search
+  was opened in; its results' chips are that place's, and back returns to where search
+  was opened.
+- Submitting moves no page: the expanded bar collapses into the results screen's bar;
+  back from the results is the usual page move and gesture.
+- The order chip says the direction for Date added ("Newest first"), and the field's
+  name for any other order.
+
+## State
+
+Planned 2026-12-11, awaiting the owner's approval.
+
+## Next step
+
+The owner approves the plan; then dispatch the implementer (Sonnet) from this file.

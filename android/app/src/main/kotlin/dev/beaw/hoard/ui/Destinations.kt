@@ -77,3 +77,10 @@ data class PairingProblem(
  */
 @Serializable
 data class PlaceKey(val library: String, val place: String) : NavKey
+
+/**
+ * The results screen of a search over a tab's place, in the same back stack: [id] is
+ * `ShownSearch.id` (`ui/library/TabStacks.kt`).
+ */
+@Serializable
+data class SearchKey(val library: String, val id: Long) : NavKey

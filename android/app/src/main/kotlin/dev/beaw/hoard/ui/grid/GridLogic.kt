@@ -53,6 +53,11 @@ sealed interface GridPage {
 
     /** A tag no item carries. */
     data class EmptyTag(val name: String) : GridPage
+    /**
+     * A search that matches nothing: [place] is the place it was limited to (null for a search
+     * of the whole library), with [name] for a collection or tag.
+     */
+    data class NoMatches(val place: Place?, val name: String?) : GridPage
     data object NoCollections : GridPage
     data object NoTags : GridPage
     data class CouldntLoad(val reason: GridReason, val canRetry: Boolean) : GridPage
@@ -71,10 +76,21 @@ fun reasonOf(failure: GridFailure): GridReason = when (failure) {
 }
 
 /**
- * The page of a place that holds nothing. A collection or tag says its name, which is read
- * with the rest of the place (the state is Empty only once it is); until it is, the page waits.
+ * The page of a place that holds nothing, or of a search that matches nothing. A collection or
+ * tag says its name, which is read with the rest of the place (the state is Empty only once
+ * it is); until it is, the page waits.
  */
-private fun emptyPage(state: GridState, place: Place): GridPage = when (place) {
+private fun emptyPage(state: GridState, place: Place): GridPage {
+    val search = state.search ?: return placeEmptyPage(state, place)
+    if (!state.scopedSearch || search.everywhere) return GridPage.NoMatches(null, null)
+    return when (place) {
+        Place.Inbox -> GridPage.NoMatches(Place.Inbox, null)
+        is Place.Collection, is Place.Tag -> state.name?.let { GridPage.NoMatches(place, it) } ?: GridPage.Blank
+        else -> GridPage.NoMatches(null, null)
+    }
+}
+
+private fun placeEmptyPage(state: GridState, place: Place): GridPage = when (place) {
     Place.Inbox -> GridPage.EmptyInbox
     Place.Collections -> GridPage.NoCollections
     Place.Tags -> GridPage.NoTags

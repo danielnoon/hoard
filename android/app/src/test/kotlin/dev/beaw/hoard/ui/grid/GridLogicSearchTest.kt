@@ -1,10 +1,14 @@
 package dev.beaw.hoard.ui.grid
 
+import dev.beaw.hoard.core.EmptyKind
+import dev.beaw.hoard.core.GridFailure
 import dev.beaw.hoard.core.GridState
 import dev.beaw.hoard.core.GridStatus
 import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.core.Place
+import dev.beaw.hoard.core.QueryCheck
 import dev.beaw.hoard.core.QueryState
+import dev.beaw.hoard.core.SearchView
 import dev.beaw.hoard.testing.CannedHttp
 import dev.beaw.hoard.testing.MemorySecrets
 import java.nio.file.Files
@@ -106,5 +110,45 @@ class GridLogicSearchTest {
     fun a_place_that_cannot_be_searched_says_so() {
         val logic = logic(Place.Trash)
         assertFalse(logic.setSearch("x", false))
+    }
+
+    private fun searched(place: Place, name: String?, scoped: Boolean, everywhere: Boolean, status: GridStatus) = GridState(
+        place, name, emptyList(), null, 0uL, 0uL, status, null, null, emptyList(),
+        false, false, false, false, 0uL, true, scoped,
+        SearchView("x", everywhere || !scoped, QueryCheck(QueryState.GOOD, emptyList())),
+    )
+
+    @Test
+    fun a_search_that_matches_nothing_says_where_it_looked() {
+        val none = GridStatus.Empty(EmptyKind.NoMatches(true))
+        assertEquals(
+            GridPage.NoMatches(Place.Collection(3), "Anatomy"),
+            gridPage(searched(Place.Collection(3), "Anatomy", true, false, none), Place.Collection(3), false, true),
+        )
+        assertEquals(
+            GridPage.NoMatches(Place.Tag(3), "sketch"),
+            gridPage(searched(Place.Tag(3), "sketch", true, false, none), Place.Tag(3), false, true),
+        )
+        assertEquals(
+            GridPage.NoMatches(Place.Inbox, null),
+            gridPage(searched(Place.Inbox, null, true, false, none), Place.Inbox, false, true),
+        )
+        // The name is read with the place: until it is, the page waits.
+        assertEquals(
+            GridPage.Blank,
+            gridPage(searched(Place.Tag(3), null, true, false, none), Place.Tag(3), false, true),
+        )
+    }
+
+    @Test
+    fun a_search_of_the_whole_library_that_matches_nothing_names_no_place() {
+        val none = GridStatus.Empty(EmptyKind.NoMatches(false))
+        val everywhere = GridPage.NoMatches(null, null)
+        assertEquals(everywhere, gridPage(searched(Place.Tag(3), "sketch", true, true, none), Place.Tag(3), false, true))
+        // A place with no scope is searched everywhere whatever it is.
+        assertEquals(everywhere, gridPage(searched(Place.All, null, false, false, none), Place.All, false, true))
+        // A refresh that fails over an empty result leaves the same page.
+        val failed = GridStatus.Failed(GridFailure.NoAnswer, true)
+        assertEquals(everywhere, gridPage(searched(Place.All, null, false, false, failed), Place.All, false, true))
     }
 }

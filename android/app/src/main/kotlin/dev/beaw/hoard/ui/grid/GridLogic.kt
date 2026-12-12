@@ -6,11 +6,14 @@ package dev.beaw.hoard.ui.grid
 import dev.beaw.hoard.core.GridException
 import dev.beaw.hoard.core.GridFailure
 import dev.beaw.hoard.core.GridOrder
+import dev.beaw.hoard.core.GridSearch
 import dev.beaw.hoard.core.GridState
 import dev.beaw.hoard.core.GridStatus
 import dev.beaw.hoard.core.GridModel
 import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.core.Place
+import dev.beaw.hoard.core.QueryState
+import dev.beaw.hoard.core.RecentSearch
 import dev.beaw.hoard.core.ShellCollectionKind
 import dev.beaw.hoard.core.TextUnits
 import dev.beaw.hoard.core.Tile
@@ -260,6 +263,54 @@ class GridLogic(
         return try {
             model.setOrder(order)
             reloads++
+            true
+        } catch (e: GridException) {
+            false
+        }
+    }
+
+    /** The core's states as they come: the current one first, then each change. */
+    fun states(): Flow<GridState> = model.states()
+
+    /**
+     * Shows the items [text] matches in the place, or in the whole library when [everywhere]
+     * and the place offers the scope; false when the place cannot be searched or the grid is
+     * closed. With [tracked] the search's first read also counts as a refresh, so
+     * `GridState.refreshing` stays true until the library has answered it: without it the
+     * state of the place, read at the same time, is indistinguishable from the search's. The
+     * read is then made twice, the first answer dropped.
+     */
+    fun setSearch(text: String, everywhere: Boolean, tracked: Boolean = false): Boolean {
+        if (closed) return false
+        return try {
+            model.setSearch(GridSearch(text, everywhere))
+            if (tracked && model.state().search?.check?.state == QueryState.GOOD) model.reload()
+            reloads++
+            true
+        } catch (e: GridException) {
+            false
+        }
+    }
+
+    /** Adds the search set to the library's recent searches, once its text is good; false when it could not be kept. */
+    fun keepSearch(): Boolean {
+        if (closed) return false
+        return try {
+            model.keepSearch()
+            true
+        } catch (e: GridException) {
+            false
+        }
+    }
+
+    /** The library's recent searches, newest first, at most ten. */
+    fun recentSearches(): List<RecentSearch> = if (closed) emptyList() else model.recentSearches()
+
+    /** Empties the library's recent searches; false when it could not. */
+    fun forgetSearches(): Boolean {
+        if (closed) return false
+        return try {
+            model.forgetSearches()
             true
         } catch (e: GridException) {
             false

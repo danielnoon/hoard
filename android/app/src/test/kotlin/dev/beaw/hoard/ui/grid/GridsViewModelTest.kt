@@ -5,15 +5,31 @@ import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.core.Place
 import dev.beaw.hoard.core.ShellConnection
 import dev.beaw.hoard.testing.CannedHttp
+import dev.beaw.hoard.testing.PAIRING_LINK
 import dev.beaw.hoard.testing.MemorySecrets
 import java.nio.file.Files
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The grids' registry: when it starts over, and what it keeps. */
 class GridsViewModelTest {
-    private val core = HoardCore(CannedHttp(), MemorySecrets(), Files.createTempDirectory("hoard-grids-test").toString(), null)
-    private val grids = GridsViewModel(core)
+    private val http = CannedHttp()
+    private val core = HoardCore(http, MemorySecrets(), Files.createTempDirectory("hoard-grids-test").toString(), null)
+    private val scope = CoroutineScope(Dispatchers.Default)
+    private val grids = GridsViewModel(core, scope)
     private val ended = ShellConnection.Ended(ConnectionEnd.DeviceRevoked)
 
     @Test
@@ -44,5 +60,85 @@ class GridsViewModelTest {
         grids.startOver()
         assertEquals(places, grids.kept)
         assertEquals(1, grids.generation)
+    }
+
+    @After
+    fun stop() {
+        scope.cancel()
+        grids.startOver()
+    }
+
+    private fun paired() {
+        runBlocking { core.pair(PAIRING_LINK, "Phone") }
+    }
+
+    /** Whether [holder] was closed: a closed grid takes no search. */
+    private fun closed(holder: GridHolder) = !holder.logic.setSearch("x", false)
+
+    @Test
+    fun a_new_search_has_its_own_increasing_id_and_stays_open_while_it_is_pending() {
+        paired()
+        val (first, one) = grids.searchHolder("lib", Place.All, "red", false)!!
+        val (second, two) = grids.searchHolder("lib", Place.All, "blue", true)!!
+        assertTrue(second > first)
+        // A stack that holds neither does not close what typing has begun.
+        grids.retain(emptySet(), emptySet())
+        assertFalse(closed(one))
+        assertFalse(closed(two))
+        grids.discard(first)
+        assertTrue(closed(one))
+        assertFalse(closed(two))
+    }
+
+    @Test
+    fun a_search_set_to_its_text_counts_the_librarys_answer() {
+        paired()
+        val (_, holder) = grids.searchHolder("lib", Place.All, "red", false)!!
+        val state = runBlocking { withTimeout(30.seconds) { holder.logic.states().first { it.search != null } } }
+        assertEquals("red", state.search!!.text)
+        assertEquals(holder.searchId, grids.searchHolderFor("lib", holder.searchId!!, Place.All, "red", false)!!.searchId)
+    }
+
+    @Test
+    fun an_accepted_search_closes_when_it_leaves_the_stacks_unless_a_page_draws_it() {
+        paired()
+        val (id, holder) = grids.searchHolder("lib", Place.All, "red", false)!!
+        grids.accept(id)
+        grids.retain(emptySet(), setOf(id))
+        assertFalse(closed(holder))
+        grids.attach(holder)
+        grids.retain(emptySet(), emptySet())
+        assertFalse(closed(holder))
+        grids.release(holder)
+        assertTrue(closed(holder))
+    }
+
+    @Test
+    fun a_search_is_made_again_for_its_id_with_the_same_search_after_starting_over() {
+        paired()
+        val (id, holder) = grids.searchHolder("lib", Place.All, "red", false)!!
+        grids.accept(id)
+        grids.retain(emptySet(), setOf(id))
+        assertSame(holder, grids.searchHolderFor("lib", id, Place.All, "red", false))
+        grids.startOver()
+        assertTrue(closed(holder))
+        val again = grids.searchHolderFor("lib", id, Place.All, "red", false)!!
+        assertNotSame(holder, again)
+        assertEquals("red", runBlocking { withTimeout(30.seconds) { again.logic.states().first { it.search != null } } }.search!!.text)
+    }
+
+    @Test
+    fun a_restored_id_is_not_given_again() {
+        paired()
+        val restored = grids.searchHolderFor("lib", 7, Place.All, "red", true)!!
+        assertEquals(7L, restored.searchId)
+        val (next, _) = grids.searchHolder("lib", Place.All, "blue", false)!!
+        assertTrue(next > 7)
+    }
+
+    @Test
+    fun a_place_that_cannot_be_searched_has_no_search_holder() {
+        paired()
+        assertNull(grids.searchHolder("lib", Place.Trash, "red", false))
     }
 }

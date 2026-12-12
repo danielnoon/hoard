@@ -8,6 +8,7 @@ import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.core.Place
 import dev.beaw.hoard.core.QueryCheck
 import dev.beaw.hoard.core.QueryState
+import dev.beaw.hoard.core.SearchAnswer
 import dev.beaw.hoard.core.SearchView
 import dev.beaw.hoard.testing.CannedHttp
 import dev.beaw.hoard.testing.MemorySecrets
@@ -54,26 +55,28 @@ class GridLogicSearchTest {
     }
 
     @Test
-    fun a_tracked_search_is_refreshing_until_the_library_answers_it() {
+    fun a_search_is_being_read_with_the_places_tiles_until_the_library_answers_it() {
         http.extra["/api/search"] = items(2)
         http.holdPath = "/api/search"
         val logic = logic()
-        assertTrue(logic.setSearch("sketch", everywhere = false, tracked = true))
+        assertTrue(logic.setSearch("sketch", everywhere = false))
         within { http.reached.await() }
-        // The place may answer first; the search has not, and says so.
-        val waiting = states(logic) { it.search != null }
-        assertTrue(waiting.refreshing)
+        // The place may answer first; the search has not, and the core says so.
+        val waiting = states(logic) { it.search != null && it.status == GridStatus.Ready }
+        assertEquals(SearchAnswer.READING, waiting.search!!.answer)
+        assertFalse(waiting.search!!.resultsShown)
         assertEquals("sketch", waiting.search!!.text)
         assertEquals(QueryState.GOOD, waiting.search!!.check.state)
         http.release.complete(Unit)
-        val answered = states(logic) { !it.refreshing && it.status == GridStatus.Ready && it.itemCount == 2uL }
-        assertEquals(2uL, answered.itemCount)
+        val answered = states(logic) { it.search?.answer == SearchAnswer.RESULTS }
+        assertTrue(answered.search!!.resultsShown)
+        assertEquals(2uL, states(logic) { it.itemCount == 2uL }.itemCount)
     }
 
     @Test
     fun a_search_with_a_mistake_in_its_syntax_is_checked_at_once_and_reads_nothing() {
         val logic = logic()
-        assertTrue(logic.setSearch("\"open", everywhere = true, tracked = true))
+        assertTrue(logic.setSearch("\"open", everywhere = true))
         val state = states(logic) { it.search != null }
         assertEquals(QueryState.INCOMPLETE, state.search!!.check.state)
         assertFalse(http.paths.any { it.startsWith("/api/search") })
@@ -83,8 +86,8 @@ class GridLogicSearchTest {
     fun a_good_search_is_kept_and_listed_with_its_place_and_scope_and_forgotten() {
         http.extra["/api/search"] = items(1)
         val logic = logic(Place.Inbox)
-        logic.setSearch("sketch", everywhere = false, tracked = true)
-        states(logic) { !it.refreshing && it.search != null && it.status == GridStatus.Ready }
+        logic.setSearch("sketch", everywhere = false)
+        states(logic) { it.search?.answer == SearchAnswer.RESULTS && it.status == GridStatus.Ready }
         assertTrue(logic.recentSearches().isEmpty())
         assertTrue(logic.keepSearch())
         val recent = logic.recentSearches()
@@ -115,8 +118,34 @@ class GridLogicSearchTest {
     private fun searched(place: Place, name: String?, scoped: Boolean, everywhere: Boolean, status: GridStatus) = GridState(
         place, name, emptyList(), null, 0uL, 0uL, status, null, null, emptyList(),
         false, false, false, false, 0uL, true, scoped,
-        SearchView("x", everywhere || !scoped, QueryCheck(QueryState.GOOD, emptyList())),
+        SearchView("x", everywhere || !scoped, QueryCheck(QueryState.GOOD, emptyList()), SearchAnswer.RESULTS, true),
     )
+
+    private fun unanswered(status: GridStatus, answer: SearchAnswer) = searched(Place.Inbox, null, true, false, status).let {
+        it.copy(search = it.search!!.copy(answer = answer, resultsShown = false))
+    }
+
+    @Test
+    fun a_search_whose_results_are_not_shown_draws_none_of_the_places() {
+        val items = GridStatus.Ready
+        // Being read: the loading page, whatever the place's own status is.
+        assertEquals(GridPage.Blank, gridPage(unanswered(items, SearchAnswer.READING), Place.Inbox, false, true))
+        assertEquals(GridPage.Ring, gridPage(unanswered(items, SearchAnswer.READING), Place.Inbox, true, true))
+        assertEquals(
+            GridPage.Blank,
+            gridPage(unanswered(GridStatus.Empty(EmptyKind.Place), SearchAnswer.READING), Place.Inbox, false, true),
+        )
+        // Its first read failed: the failure's page, from the status.
+        assertEquals(
+            GridPage.CouldntLoad(GridReason.NoAnswer, true),
+            gridPage(unanswered(GridStatus.Failed(GridFailure.NoAnswer, true), SearchAnswer.FAILED), Place.Inbox, false, true),
+        )
+        // Refused with nothing shown: nothing to draw, and nothing to retry.
+        assertEquals(
+            GridPage.CouldntLoad(GridReason.Failed, false),
+            gridPage(unanswered(GridStatus.Loading, SearchAnswer.REFUSED), Place.Inbox, false, false),
+        )
+    }
 
     @Test
     fun a_search_that_matches_nothing_says_where_it_looked() {

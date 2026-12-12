@@ -10,6 +10,7 @@ import dev.beaw.hoard.core.Place
 import dev.beaw.hoard.core.QueryCheck
 import dev.beaw.hoard.core.QueryState
 import dev.beaw.hoard.core.RecentSearch
+import dev.beaw.hoard.core.SearchAnswer
 import dev.beaw.hoard.core.SearchView
 import dev.beaw.hoard.core.Suggestion
 import dev.beaw.hoard.core.SuggestionKind
@@ -126,10 +127,11 @@ class SearchLogicTest {
         refreshing: Boolean = false,
         everywhere: Boolean = false,
         searching: Boolean = true,
+        answer: SearchAnswer = SearchAnswer.RESULTS,
     ) = GridState(
         Place.All, null, emptyList(), null, 0uL, 3uL, status, null, null, emptyList(),
         false, false, false, refreshing, 0uL, true, true,
-        if (searching) SearchView("x", everywhere, check) else null,
+        if (searching) SearchView("x", everywhere, check, answer, answer == SearchAnswer.RESULTS) else null,
     )
 
     private val ready = GridStatus.Ready
@@ -237,7 +239,7 @@ class SearchLogicTest {
         assertTrue(logic.typing.value.submitting)
         assertEquals(Triple(Place.All, "nosuch", false), source.begun.single())
         val mistake = Mistake(TextSpan(0u, 6u), MistakeKind.NO_SUCH_TAG, false)
-        source.pendings[0].push(gridState(GridStatus.Loading, QueryCheck(QueryState.WRONG, listOf(mistake)), refreshing = true))
+        source.pendings[0].push(gridState(GridStatus.Loading, QueryCheck(QueryState.WRONG, listOf(mistake)), answer = SearchAnswer.REFUSED))
         val typing = logic.until { !it.submitting }
         assertEquals(listOf(mistake), typing.libraryMistakes)
         assertEquals(mistake, typing.shownMistake)
@@ -257,11 +259,11 @@ class SearchLogicTest {
         logic.setEverywhere(true)
         logic.submit()
         val pending = source.pendings[0]
-        // The place answers first: the search has not (the state still refreshes).
-        pending.push(gridState(ready, refreshing = true))
+        // The place answers first: the search has not (the core says it is being read).
+        pending.push(gridState(ready, answer = SearchAnswer.READING))
         assertTrue(logic.answers.tryReceive().isFailure)
         assertTrue(logic.typing.value.submitting)
-        pending.push(gridState(ready, refreshing = false))
+        pending.push(gridState(ready))
         val answered = logic.answers.receive()
         assertEquals(Triple(Place.Collection(4), "sketch", true), Triple(answered.place, answered.text, answered.everywhere))
         assertEquals(pending.id, answered.pending.id)
@@ -332,16 +334,20 @@ class SearchLogicTest {
 
     @Test
     fun the_answer_is_told_from_the_state() {
-        assertNull(answerOf(gridState(ready, refreshing = true)))
-        assertNull(answerOf(gridState(GridStatus.Loading, refreshing = true)))
-        assertEquals(SearchAnswer.Results, answerOf(gridState(ready)))
-        assertEquals(SearchAnswer.Results, answerOf(gridState(GridStatus.Empty(EmptyKind.NoMatches(true)))))
-        assertEquals(SearchAnswer.Results, answerOf(gridState(GridStatus.Failed(GridFailure.Gone, false))))
+        assertNull(answerOf(gridState(ready, answer = SearchAnswer.READING)))
+        assertNull(answerOf(gridState(GridStatus.Loading, answer = SearchAnswer.READING)))
+        assertNull(answerOf(gridState(ready, answer = SearchAnswer.UNREAD)))
+        assertEquals(PendingAnswer.Results, answerOf(gridState(ready)))
+        assertEquals(PendingAnswer.Results, answerOf(gridState(GridStatus.Empty(EmptyKind.NoMatches(true)))))
+        assertEquals(
+            PendingAnswer.Results,
+            answerOf(gridState(GridStatus.Failed(GridFailure.Gone, false), answer = SearchAnswer.FAILED)),
+        )
         assertNull(answerOf(gridState(ready, searching = false)))
         val mistake = Mistake(TextSpan(0u, 1u), MistakeKind.UNKNOWN_KEY, false)
         assertEquals(
-            SearchAnswer.Mistakes(listOf(mistake)),
-            answerOf(gridState(GridStatus.Loading, QueryCheck(QueryState.WRONG, listOf(mistake)), refreshing = true)),
+            PendingAnswer.Mistakes(listOf(mistake)),
+            answerOf(gridState(GridStatus.Loading, QueryCheck(QueryState.WRONG, listOf(mistake)), answer = SearchAnswer.REFUSED)),
         )
     }
 }

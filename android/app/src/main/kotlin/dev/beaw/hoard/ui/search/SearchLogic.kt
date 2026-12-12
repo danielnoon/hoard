@@ -11,6 +11,7 @@ import dev.beaw.hoard.core.QueryEditingException
 import dev.beaw.hoard.core.QueryEditor
 import dev.beaw.hoard.core.QueryState
 import dev.beaw.hoard.core.RecentSearch
+import dev.beaw.hoard.core.SearchAnswer
 import dev.beaw.hoard.core.Suggestion
 import dev.beaw.hoard.core.TextSpan
 import kotlinx.coroutines.CancellationException
@@ -78,26 +79,24 @@ interface SearchSource {
 }
 
 /** What the library's first answer to a search was. */
-sealed interface SearchAnswer {
+sealed interface PendingAnswer {
     /** The library found mistakes in the text. */
-    data class Mistakes(val mistakes: List<Mistake>) : SearchAnswer
+    data class Mistakes(val mistakes: List<Mistake>) : PendingAnswer
 
-    /** The search was read: ready, empty or failed. */
-    data object Results : SearchAnswer
+    /** The search was read: its results are shown, or its first read failed. */
+    data object Results : PendingAnswer
 }
 
 /**
  * The library's first answer to the search a grid was set to, from its [state], or null while
- * it is out. The state of the place the grid is made over is read at the same time, so only
- * a state that no longer refreshes counts ([GridLogic.setSearch], tracked).
+ * it is out: the core says how far the text is answered ([SearchAnswer]).
  */
-fun answerOf(state: GridState): SearchAnswer? {
+fun answerOf(state: GridState): PendingAnswer? {
     val view = state.search ?: return null
-    if (view.check.state != QueryState.GOOD) return SearchAnswer.Mistakes(view.check.mistakes)
-    if (state.refreshing) return null
-    return when (state.status) {
-        is GridStatus.Ready, is GridStatus.Empty, is GridStatus.Failed -> SearchAnswer.Results
-        is GridStatus.Loading -> null
+    return when (view.answer) {
+        SearchAnswer.RESULTS, SearchAnswer.FAILED -> PendingAnswer.Results
+        SearchAnswer.REFUSED -> PendingAnswer.Mistakes(view.check.mistakes)
+        SearchAnswer.READING, SearchAnswer.UNREAD -> null
     }
 }
 
@@ -262,11 +261,11 @@ class SearchLogic(
                     search.discard()
                     state.update { it.copy(submitting = false) }
                 }
-                is SearchAnswer.Mistakes -> {
+                is PendingAnswer.Mistakes -> {
                     search.discard()
                     state.update { it.copy(submitting = false, libraryMistakes = answer.mistakes) }
                 }
-                SearchAnswer.Results -> {
+                PendingAnswer.Results -> {
                     search.keep()
                     state.update { it.copy(submitting = false) }
                     answers.send(Answered(search, place, text, everywhere))

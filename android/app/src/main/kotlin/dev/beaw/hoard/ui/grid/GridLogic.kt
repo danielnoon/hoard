@@ -12,7 +12,7 @@ import dev.beaw.hoard.core.GridStatus
 import dev.beaw.hoard.core.GridModel
 import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.core.Place
-import dev.beaw.hoard.core.QueryState
+import dev.beaw.hoard.core.SearchAnswer
 import dev.beaw.hoard.core.RecentSearch
 import dev.beaw.hoard.core.ShellCollectionKind
 import dev.beaw.hoard.core.TextUnits
@@ -111,6 +111,7 @@ fun countKnown(state: GridState): Boolean = state.itemCount != null && state.chi
  * over all of these, as the frame decides.
  */
 fun gridPage(state: GridState, place: Place, countSlow: Boolean, shownSomething: Boolean): GridPage {
+    searchPage(state, countSlow)?.let { return it }
     return when (val status = state.status) {
         is GridStatus.Ready -> GridPage.Grid
         is GridStatus.Empty -> emptyPage(state, place)
@@ -123,6 +124,27 @@ fun gridPage(state: GridState, place: Place, countSlow: Boolean, shownSomething:
             else -> GridPage.Grid
         }
     }
+}
+
+/**
+ * What a search's grid draws before its results are shown: the state's tiles and status are the
+ * place's until then. Null once they are, or where the grid is not of a search.
+ */
+private fun searchPage(state: GridState, countSlow: Boolean): GridPage? {
+    val search = state.search ?: return null
+    if (search.resultsShown) return null
+    val status = state.status
+    return when {
+        search.answer == SearchAnswer.READING -> if (countSlow) GridPage.Ring else GridPage.Blank
+        status is GridStatus.Failed -> GridPage.CouldntLoad(reasonOf(status.reason), status.canRetry)
+        else -> GridPage.CouldntLoad(GridReason.Failed, false)
+    }
+}
+
+/** Whether [state] waits for a search's results, so the grid has nothing of its own to draw yet. */
+private fun awaitsResults(state: GridState): Boolean {
+    val search = state.search ?: return false
+    return !search.resultsShown && search.answer == SearchAnswer.READING
 }
 
 /** What a grid draws, and whether it has shown anything yet. */
@@ -219,7 +241,7 @@ class GridLogic(
             var last: GridState? = null
             for (event in events) {
                 if (event is GridState) {
-                    val now = event.status is GridStatus.Loading && !countKnown(event)
+                    val now = awaitsResults(event) || (event.status is GridStatus.Loading && !countKnown(event))
                     if (now && !counting) {
                         slow = false
                         timer?.cancel()
@@ -233,7 +255,8 @@ class GridLogic(
                     }
                     counting = now
                     last = event
-                    shown = shown || event.status is GridStatus.Ready || event.status is GridStatus.Empty
+                    shown = shown || (event.search?.resultsShown != false &&
+                        (event.status is GridStatus.Ready || event.status is GridStatus.Empty))
                     noteRefresh(event)
                     emit(GridView(event, gridPage(event, place, slow, shown), shown, running.get()))
                 } else if (event is Slow && event.epoch == epoch && counting) {
@@ -291,16 +314,12 @@ class GridLogic(
     /**
      * Shows the items [text] matches in the place, or in the whole library when [everywhere]
      * and the place offers the scope; false when the place cannot be searched or the grid is
-     * closed. With [tracked] the search's first read also counts as a refresh, so
-     * `GridState.refreshing` stays true until the library has answered it: without it the
-     * state of the place, read at the same time, is indistinguishable from the search's. The
-     * read is then made twice, the first answer dropped.
+     * closed. How far the library has answered it is in the state's `search.answer`.
      */
-    fun setSearch(text: String, everywhere: Boolean, tracked: Boolean = false): Boolean {
+    fun setSearch(text: String, everywhere: Boolean): Boolean {
         if (closed) return false
         return try {
             model.setSearch(GridSearch(text, everywhere))
-            if (tracked && model.state().search?.check?.state == QueryState.GOOD) model.reload()
             reloads++
             true
         } catch (e: GridException) {

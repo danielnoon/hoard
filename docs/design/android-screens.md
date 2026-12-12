@@ -1027,13 +1027,15 @@ sees. A slice that finds the design cannot be built as written stops and says so
   the area keeps what each one drew until it is gone. Not seen on a device: the
   expanded bar's collapse over the new page, with the old page's bar gone from the
   composition, is as Material draws it for a state both bars share.
-- **Telling the library's answer to a search from the place's** (found 2026-12-11): a
-  grid is made over its place and set to the search at once, and both are read; the
-  state's status is the place's until the search's first page installs, and nothing in the
-  state says which it is. `GridLogic.setSearch` therefore asks for a reload when it is
-  tracked, which marks `refreshing` until the search answers, at the cost of the first
-  read being made twice (its answer is dropped). A flag in the core's state saying the
-  search has answered would make this unnecessary.
+- **Telling the library's answer to a search from the place's** (`android-search`): a grid is
+  made over its place and set to the search at once, so its tiles and status are the place's
+  until the search's first page installs. The state's `search.answer` says how far the text
+  is answered and `search.resultsShown` whether the tiles are a search's. Typing takes a
+  pending search's answer from `answer` (Results or Failed show the results screen,
+  Refused marks the mistakes) and the results screen draws the grid only while
+  `resultsShown`: before it the loading page, or for a failed first read the failure's page
+  (so a search grid remade after process death or a start over never shows the place's
+  items as results).
 - **Open in another app** needs a `FileProvider` for the cached file and a view intent
   that grants reading it; no app answering shows as `ActivityNotFoundException`.
 - **Folder tiles and items in one scroll** is settled for Android (`android-grid-fixes`,

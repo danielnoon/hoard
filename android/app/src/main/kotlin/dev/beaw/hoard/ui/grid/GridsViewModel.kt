@@ -192,13 +192,13 @@ class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.cor
 
     /**
      * A new search of [text] in [place] of [library], not yet shown: its id and its grid, set to
-     * the search and told to count the library's answer ([GridLogic.setSearch], tracked). It stays
+     * the search ([GridLogic.setSearch]); the grid's state says when the library has answered. It stays
      * open until [accept]ed or [discard]ed. Null if the core has no grid for the place or the place
      * cannot be searched.
      */
     fun searchHolder(library: String, place: Place, text: String, everywhere: Boolean): Pair<Long, GridHolder>? {
         val id = ++lastSearchId
-        val holder = makeSearch(library, id, place, text, everywhere, tracked = true) ?: return null
+        val holder = makeSearch(library, id, place, text, everywhere) ?: return null
         pending.add(id)
         return id to holder
     }
@@ -214,10 +214,10 @@ class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.cor
         }
         searches[id]?.let { return it }
         lastSearchId = maxOf(lastSearchId, id)
-        return makeSearch(library, id, place, text, everywhere, tracked = false)
+        return makeSearch(library, id, place, text, everywhere)
     }
 
-    private fun makeSearch(library: String, id: Long, place: Place, text: String, everywhere: Boolean, tracked: Boolean): GridHolder? {
+    private fun makeSearch(library: String, id: Long, place: Place, text: String, everywhere: Boolean): GridHolder? {
         if (library != this.library) {
             closeAll()
             this.library = library
@@ -227,7 +227,7 @@ class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.cor
         } catch (e: GridException) {
             return null
         }
-        if (!logic.setSearch(text, everywhere, tracked)) {
+        if (!logic.setSearch(text, everywhere)) {
             logic.close()
             return null
         }

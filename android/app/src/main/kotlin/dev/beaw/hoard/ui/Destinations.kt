@@ -70,3 +70,10 @@ data class PairingProblem(
     /** What the code said, once the look had succeeded: a retried pairing needs it. */
     val look: LookedCode? = null,
 ) : NavKey
+
+/**
+ * A place inside a tab's back stack in the library frame, carrying the library's id: [place]
+ * is `token(Place)` (`ui/library/TabStacks.kt`), since the core's place is not serializable.
+ */
+@Serializable
+data class PlaceKey(val library: String, val place: String) : NavKey

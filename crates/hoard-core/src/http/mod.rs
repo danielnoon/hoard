@@ -397,8 +397,15 @@ mod body_tests {
     async fn a_dropped_read_releases_and_reads_no_more() {
         let platform = Platform::new(vec![]);
         let mut body = Body::new(platform.clone());
-        let read = tokio::time::timeout(Duration::from_millis(10), body.next_chunk()).await;
-        assert!(read.is_err(), "the read should have waited");
+        // Polled once: the platform's read waits for ever, and the read is dropped
+        // while it waits.
+        let mut read = Box::pin(body.next_chunk());
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(
+            read.as_mut().poll(&mut context).is_pending(),
+            "the read should have waited"
+        );
+        drop(read);
         assert_eq!(platform.releases(), 1);
         assert_eq!(body.next_chunk().await, Err(HttpError::Cancelled));
         drop(body);

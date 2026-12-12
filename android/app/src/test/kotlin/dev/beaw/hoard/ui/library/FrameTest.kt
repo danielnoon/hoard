@@ -2,10 +2,16 @@ package dev.beaw.hoard.ui.library
 
 import dev.beaw.hoard.core.Abilities
 import dev.beaw.hoard.core.ConnectionEnd
+import dev.beaw.hoard.core.LastShown
 import dev.beaw.hoard.core.LibraryEntry
 import dev.beaw.hoard.core.LibraryRole
+import dev.beaw.hoard.core.Place
 import dev.beaw.hoard.core.ShellConnection
 import dev.beaw.hoard.core.ShellState
+import dev.beaw.hoard.core.GridState
+import dev.beaw.hoard.core.GridStatus
+import dev.beaw.hoard.ui.grid.GridPage
+import dev.beaw.hoard.ui.grid.GridView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -19,6 +25,21 @@ class FrameTest {
 
     private fun page(connection: ShellConnection, since: Boolean = false, local: Boolean = false) =
         framePage(connection, since, local, address)
+
+    @Test
+    fun grids_start_over_only_when_the_connection_leaves_ended_for_a_working_one() {
+        val all = listOf(
+            ShellConnection.NoLibrary, ShellConnection.Connecting, ShellConnection.Connected,
+            retrying, revoked, refused,
+        )
+        val starts = setOf(
+            revoked to ShellConnection.Connecting, revoked to ShellConnection.Connected,
+            refused to ShellConnection.Connecting, refused to ShellConnection.Connected,
+        )
+        for (previous in all) for (now in all) {
+            assertEquals("$previous to $now", (previous to now) in starts, connectionStartsOver(previous, now))
+        }
+    }
 
     @Test
     fun a_connection_that_is_not_failing_leaves_the_place_alone() {
@@ -55,6 +76,49 @@ class FrameTest {
                 assertEquals(FramePage.CouldntOpen, page(refused, since, local))
             }
         }
+    }
+
+    private fun view(shown: Boolean) = GridView(
+        GridState(
+            Place.All, null, emptyList(), null, 0uL, 0uL, GridStatus.Loading, null, null, emptyList(),
+            false, false, false, false, 0uL, true, false, null,
+        ),
+        GridPage.Blank,
+        shown,
+    )
+
+    @Test
+    fun the_grid_of_the_place_shown_decides_the_banner_for_every_place() {
+        // A grid that has shown something: the banner; one that has not, or none yet: Can't reach.
+        assertEquals(FramePage.Banner, pageForGrid(retrying, view(true), false, address))
+        assertEquals(FramePage.CantReach("100.101.12.7", 4673), pageForGrid(retrying, view(false), false, address))
+        assertEquals(FramePage.CantReach("100.101.12.7", 4673), pageForGrid(retrying, null, false, address))
+        // Two places at once, as during a page move: each has its own page.
+        assertEquals(FramePage.LocalNetwork(address), pageForGrid(retrying, view(false), true, address))
+        assertEquals(FramePage.Banner, pageForGrid(retrying, view(true), true, address))
+    }
+
+    @Test
+    fun the_app_opens_at_the_place_last_shown_and_its_position() {
+        fun shown(place: Place, position: ULong = 7uL) = startPlace(LastShown(place, position))
+        assertEquals(StartPlace(PlaceTab.All, Place.All, 0), startPlace(null))
+        assertEquals(StartPlace(PlaceTab.All, Place.All, 7), shown(Place.All))
+        assertEquals(StartPlace(PlaceTab.Inbox, Place.Inbox, 7), shown(Place.Inbox))
+        assertEquals(StartPlace(PlaceTab.Collections, Place.Collections, 7), shown(Place.Collections))
+        assertEquals(StartPlace(PlaceTab.Tags, Place.Tags, 7), shown(Place.Tags))
+        // A place inside a tab opens at its position; the Trash opens All at its top.
+        assertEquals(StartPlace(PlaceTab.Collections, Place.Collection(3), 7), shown(Place.Collection(3)))
+        assertEquals(StartPlace(PlaceTab.Tags, Place.Tag(3), 7), shown(Place.Tag(3)))
+        assertEquals(StartPlace(PlaceTab.All, Place.All, 0), shown(Place.Trash))
+        assertEquals(StartPlace(PlaceTab.All, Place.All, Int.MAX_VALUE), shown(Place.All, ULong.MAX_VALUE))
+    }
+
+    @Test
+    fun a_tab_shows_its_places_top_level() {
+        assertEquals(Place.All, placeOf(PlaceTab.All))
+        assertEquals(Place.Inbox, placeOf(PlaceTab.Inbox))
+        assertEquals(Place.Collections, placeOf(PlaceTab.Collections))
+        assertEquals(Place.Tags, placeOf(PlaceTab.Tags))
     }
 
     @Test
@@ -133,25 +197,6 @@ class FrameTest {
         } finally {
             java.util.Locale.setDefault(before)
         }
-    }
-
-    private fun shell(connection: ShellConnection, version: String? = null, inbox: ULong? = null, role: LibraryRole? = null) =
-        ShellState(
-            library = "a", name = "a", userName = "ann", serverVersion = version, role = role,
-            abilities = Abilities(add = false, makeCollection = false, seeTrash = false, administer = false),
-            inboxCount = inbox, collections = null, connection = connection,
-        )
-
-    @Test
-    fun a_library_has_answered_when_connected_was_seen_or_the_shell_holds_what_only_a_connection_reads() {
-        assertEquals(false, answeredSinceShown(false, shell(ShellConnection.Connecting)))
-        assertEquals(false, answeredSinceShown(false, shell(retrying)))
-        assertEquals(true, answeredSinceShown(false, shell(ShellConnection.Connected)))
-        assertEquals(true, answeredSinceShown(true, shell(retrying)))
-        // A short Connected the Flow skipped: what it read is still there.
-        assertEquals(true, answeredSinceShown(false, shell(retrying, version = "9")))
-        assertEquals(true, answeredSinceShown(false, shell(retrying, inbox = 0uL)))
-        assertEquals(true, answeredSinceShown(false, shell(retrying, role = LibraryRole.VIEWER)))
     }
 
     // 2.625 px per dp: a 2400x1080 window is 411 dp high, a 914 dp one 2400 px.

@@ -18,17 +18,55 @@ impl fmt::Display for Invalid {
 
 impl std::error::Error for Invalid {}
 
-/// A name as the namespace compares it: trimmed, then in uppercase and back to lowercase.
-/// Lowercase alone applies the final-sigma rule, so "ΟΔΟΣ" and "οδοσ" would be two names;
-/// through uppercase they are one, and "ß" and "ss" are one, as Unicode case folding has it.
-pub fn fold(name: &str) -> String {
-    name.trim().to_uppercase().to_lowercase()
+/// Whether `c` is an invisible character that names and values drop: the zero-width
+/// space, the word joiner, the byte order mark, and the bidirectional embeddings,
+/// overrides and isolates. The zero-width non-joiner and joiner are kept: some scripts
+/// need them.
+fn invisible(c: char) -> bool {
+    matches!(c,
+        '\u{200b}' | '\u{2060}' | '\u{feff}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
-/// A name as it is kept: trimmed, not empty, at most [`MAX_NAME_CHARS`] characters,
-/// without control characters.
+/// `text` in NFC, without its invisible characters: the form names are kept and compared in.
+pub(crate) fn clean(text: &str) -> String {
+    let composed = icu_normalizer::ComposingNormalizerBorrowed::new_nfc().normalize(text);
+    if composed.chars().any(invisible) {
+        // Removing one can leave marks next to a base that was not before.
+        let stripped: String = composed.chars().filter(|&c| !invisible(c)).collect();
+        icu_normalizer::ComposingNormalizerBorrowed::new_nfc()
+            .normalize(&stripped)
+            .into_owned()
+    } else {
+        composed.into_owned()
+    }
+}
+
+/// Whether `c` is a combining mark (Unicode general category M).
+pub(crate) fn is_mark(c: char) -> bool {
+    use icu_properties::CodePointMapData;
+    use icu_properties::props::{GeneralCategory, GeneralCategoryGroup};
+    GeneralCategoryGroup::Mark.contains(CodePointMapData::<GeneralCategory>::new().get(c))
+}
+
+/// A name as the namespace compares it: in NFC without invisible characters, trimmed,
+/// then in uppercase and back to lowercase. Lowercase alone applies the final-sigma rule,
+/// so "ΟΔΟΣ" and "οδοσ" would be two names; through uppercase they are one, and "ß" and
+/// "ss" are one, as Unicode case folding has it.
+pub fn fold(name: &str) -> String {
+    clean(name).trim().to_uppercase().to_lowercase()
+}
+
+/// A search's text value as it is compared: [`fold`] without the trim, so that
+/// `title:" cat"` keeps its space.
+pub fn fold_value(value: &str) -> String {
+    clean(value).to_uppercase().to_lowercase()
+}
+
+/// A name as it is kept: in NFC without invisible characters, trimmed, not empty, at
+/// most [`MAX_NAME_CHARS`] characters, without control characters.
 pub fn valid_name(text: &str) -> Result<String, Invalid> {
-    let name = text.trim();
+    let cleaned = clean(text);
+    let name = cleaned.trim();
     if name.is_empty() {
         return Err(Invalid("a name cannot be empty".into()));
     }
@@ -55,6 +93,28 @@ mod tests {
         assert_eq!(fold("Straße"), fold("STRASSE"));
         assert_eq!(fold("ÉLAN"), fold("élan"));
         assert_eq!(valid_name("  Cats ").unwrap(), "Cats");
+    }
+
+    #[test]
+    fn names_fold_by_normal_form_and_without_invisible_characters() {
+        assert_eq!(fold("Pok\u{e9}mon"), fold("Poke\u{301}mon"));
+        assert_eq!(fold("Cats\u{200b}"), fold("Cats"));
+        for c in [
+            '\u{2060}', '\u{feff}', '\u{202a}', '\u{202e}', '\u{2066}', '\u{2069}',
+        ] {
+            assert_eq!(fold(&format!("a{c}b")), "ab", "{c:?}");
+        }
+        assert_ne!(fold("a\u{200c}b"), fold("ab"));
+        assert_ne!(fold("a\u{200d}b"), fold("ab"));
+        assert_eq!(valid_name("Poke\u{301}mon").unwrap(), "Pok\u{e9}mon");
+        assert_eq!(valid_name("\u{200b}Cats\u{202e} ").unwrap(), "Cats");
+        assert!(valid_name("\u{200b} \u{feff}").is_err());
+    }
+
+    #[test]
+    fn a_value_folds_without_trimming() {
+        assert_eq!(fold_value(" Cat "), " cat ");
+        assert_eq!(fold_value(" Cat\u{200b}"), " cat");
     }
 
     #[test]

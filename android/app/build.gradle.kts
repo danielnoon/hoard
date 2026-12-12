@@ -41,6 +41,15 @@ android {
             // Installs beside the debug app rather than over it.
             applicationIdSuffix = ".httptesting"
         }
+        // The build to run on a phone and judge speed by: the release build, not
+        // debuggable and not minified, signed with the debug key so it installs over a
+        // debug build and keeps its data (docs/design/android.md, "Building the core in").
+        create("profile") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            isDebuggable = false
+            isMinifyEnabled = false
+        }
     }
     testBuildType = "httpTesting"
 
@@ -78,6 +87,9 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.7.0")
     implementation("androidx.camera:camera-compose:1.7.0")
     implementation("io.github.zxing-cpp:android:3.2.2")
+    // Thumbnails, through the app's one OkHttpClient (dev.beaw.hoard.ui.grid).
+    implementation("io.coil-kt.coil3:coil-compose:3.7.0")
+    implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
     // The open-source licences screen. The plugin lists the Gradle dependencies at build
     // time; the Rust crates come from aboutlibraries/, written by `cargo xtask licences`.
     implementation("com.mikepenz:aboutlibraries-core:15.3.0")

@@ -960,7 +960,7 @@
             }
           },
           "default": {
-            "description": "The request failed; `name_taken` when another user has the name, `not_sharing` when the network listener is closed",
+            "description": "The request failed; `name_taken` when another user has the name, `not_sharing` when the network listener is closed, or open with no address to report",
             "content": {
               "application/json": {
                 "schema": {
@@ -1499,7 +1499,7 @@
             }
           },
           "default": {
-            "description": "The request failed; `not_sharing` when the network listener is closed",
+            "description": "The request failed; `not_sharing` when the network listener is closed, or open with no address to report",
             "content": {
               "application/json": {
                 "schema": {
@@ -3355,7 +3355,7 @@
               "string",
               "null"
             ],
-            "description": "A smart collection's sort, as it was given; null for the default and for a regular\ncollection."
+            "description": "A smart collection's sort, in the library's spelling; null for the default and for a\nregular collection."
           }
         }
       },
@@ -4873,7 +4873,7 @@
       },
       "SmartQuery": {
         "type": "object",
-        "description": "A smart collection's stored query and sort. The query is checked against the library\nwhen it is given (`invalid_query` lists its mistakes); the sort is not checked.",
+        "description": "A smart collection's stored query and sort. The query is checked against the library\nwhen it is given (`invalid_query` lists its mistakes); the sort is checked when given\ntoo: it parses, names a field the library has, and is one a search offers (not\n`collection` or `trashed`), and it is stored in the library's spelling.",
         "required": [
           "query"
         ],
@@ -4887,7 +4887,7 @@
               "string",
               "null"
             ],
-            "description": "The sort, as given; the default when left out."
+            "description": "The sort, the default when left out; kept in the library's spelling."
           }
         },
         "additionalProperties": false

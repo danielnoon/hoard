@@ -292,11 +292,19 @@ fn configure(connection: &Connection, query_only: bool) -> Result<(), Error> {
     add_functions(connection)
 }
 
-/// Adds Hoard's SQL functions to a connection: `hoard_fold(text)`, which is
-/// [`crate::names::fold`], and null for null (a search's text contains compares the
-/// folded value with a folded needle); `hoard_sort_key(text)`, the blob a text sorts by
-/// ([`crate::items::order::sort_key`]), and null for null; and `hoard_shuffle(seed, id)`,
-/// a random sort's key for an item ([`crate::items::order::shuffle`]).
+/// Adds Hoard's SQL functions to a connection:
+/// - `hoard_fold(text)`, [`crate::names::fold`], and null for null;
+/// - `hoard_fold_value(text)`, [`crate::names::fold_value`], remembering its last text so
+///   that a search's terms on one column fold it once: a search's text contains
+///   compares the value so folded with a needle folded the same way;
+/// - `hoard_name(text)` and `hoard_key(text)`, what [`crate::names::valid_name`] and
+///   [`crate::fields::valid_key`] keep, or null where they refuse, for the migration
+///   that normalizes names;
+/// - `hoard_blank(text)`, 1 when the text trims to nothing;
+/// - `hoard_sort_key(text)`, the blob a text sorts by
+///   ([`crate::items::order::sort_key`]), and null for null;
+/// - `hoard_shuffle(seed, id)`, a random sort's key for an item
+///   ([`crate::items::order::shuffle`]).
 pub(crate) fn add_functions(connection: &Connection) -> Result<(), Error> {
     use crate::items::order::{shuffle, sort_key};
     use rusqlite::functions::FunctionFlags;
@@ -305,6 +313,38 @@ pub(crate) fn add_functions(connection: &Connection) -> Result<(), Error> {
         Ok(context
             .get::<Option<String>>(0)?
             .map(|text| crate::names::fold(&text)))
+    })?;
+    // A query with many terms on one column asks for the same text folded once per term,
+    // item after item; the last answer is kept, so each text is folded once however many
+    // terms name its column.
+    let last_folded = std::sync::Mutex::new((String::new(), String::new()));
+    connection.create_scalar_function("hoard_fold_value", 1, flags, move |context| {
+        let Some(text) = context.get::<Option<String>>(0)? else {
+            return Ok(None);
+        };
+        let mut last = last_folded
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if last.0 != text {
+            let folded = crate::names::fold_value(&text);
+            *last = (text, folded);
+        }
+        Ok(Some(last.1.clone()))
+    })?;
+    connection.create_scalar_function("hoard_name", 1, flags, |context| {
+        Ok(context
+            .get::<Option<String>>(0)?
+            .and_then(|text| crate::names::valid_name(&text).ok()))
+    })?;
+    connection.create_scalar_function("hoard_key", 1, flags, |context| {
+        Ok(context
+            .get::<Option<String>>(0)?
+            .and_then(|text| crate::fields::valid_key(&text).ok()))
+    })?;
+    connection.create_scalar_function("hoard_blank", 1, flags, |context| {
+        Ok(context
+            .get::<Option<String>>(0)?
+            .is_some_and(|text| text.trim().is_empty()))
     })?;
     connection.create_scalar_function("hoard_sort_key", 1, flags, |context| {
         Ok(context
@@ -407,6 +447,34 @@ mod tests {
 
     use super::*;
     use crate::scratch::Scratch;
+
+    /// `hoard_fold_value` answers each text its own fold, whatever the texts before it.
+    #[test]
+    fn fold_value_answers_each_text_its_own_fold_in_any_order() {
+        let connection = Connection::open_in_memory().unwrap();
+        add_functions(&connection).unwrap();
+        let mut statement = connection
+            .prepare("SELECT hoard_fold_value(?1), hoard_fold_value(?1), hoard_fold_value(?2)")
+            .unwrap();
+        for (first, second) in [
+            ("ÉCOLE", "Abc"),
+            ("Abc", "ÉCOLE"),
+            ("Abc", "Abc"),
+            ("", "X"),
+        ] {
+            let found: (Option<String>, Option<String>, Option<String>) = statement
+                .query_row([first, second], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                })
+                .unwrap();
+            let fold = |text: &str| Some(crate::names::fold_value(text));
+            assert_eq!(found, (fold(first), fold(first), fold(second)));
+        }
+        let null: Option<String> = connection
+            .query_row("SELECT hoard_fold_value(NULL)", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(null, None);
+    }
 
     const COUNTER: Migration = Migration {
         name: "0001-counter",
@@ -628,29 +696,39 @@ mod tests {
         let wal = scratch.path().join(format!("{FILE}-wal"));
         let database = open(&scratch);
         let (started, has_started) = tokio::sync::oneshot::channel();
-        let (finish, may_finish) = mpsc::channel::<()>();
+        let returned = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let write = tokio::spawn({
-            let database = database.clone();
+            let (database, returned) = (database.clone(), returned.clone());
+            let closing = database.clone();
             async move {
                 database
                     .write(move |tx| {
                         started.send(()).unwrap();
-                        may_finish.recv().unwrap();
-                        tx.execute("UPDATE counter SET n = 2", [])
+                        // Until the close has begun: it shuts the readers' pool first.
+                        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+                        while !closing.readers.available.is_closed() {
+                            assert!(std::time::Instant::now() < deadline, "closing began");
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
+                        let updated = tx.execute("UPDATE counter SET n = 2", []);
+                        returned.store(true, std::sync::atomic::Ordering::SeqCst);
+                        updated
                     })
                     .await
             }
         });
         has_started.await.unwrap();
+        // The write sets the flag as it returns; the close's own future reads it when
+        // closing is done, so a close that did not wait would find it unset.
         let close = tokio::spawn({
-            let database = database.clone();
-            async move { database.close().await }
+            let (database, returned) = (database.clone(), returned.clone());
+            async move {
+                database.close().await;
+                returned.load(std::sync::atomic::Ordering::SeqCst)
+            }
         });
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        assert!(!close.is_finished(), "closing did not wait for the write");
-        finish.send(()).unwrap();
         write.await.unwrap().unwrap();
-        close.await.unwrap();
+        assert!(close.await.unwrap(), "closing did not wait for the write");
         // A clone is still held, and every connection is closed all the same.
         assert!(!wal.exists());
         let error = database.read(count).await.unwrap_err();
@@ -811,11 +889,12 @@ mod tests {
         assert_eq!(read_count(&reopened).await, 3);
     }
 
-    /// Whether `notify` has been woken, without waiting longer than a moment.
-    async fn woken(notify: &Notify) -> bool {
-        tokio::time::timeout(Duration::from_millis(50), notify.notified())
-            .await
-            .is_ok()
+    /// Whether `notify` has been woken, which is asked at once: a write wakes before it
+    /// returns, so a wake that is coming has come by the time the test asks, and one
+    /// that is not there is not on its way.
+    async fn has_been_woken(notify: &Notify) -> bool {
+        use futures_util::FutureExt;
+        notify.notified().now_or_never().is_some()
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -841,17 +920,20 @@ mod tests {
             }
         });
         has_started.await.unwrap();
-        assert!(!woken(&parents).await, "woken before the commit");
+        assert!(!has_been_woken(&parents).await, "woken before the commit");
         finish.send(()).unwrap();
         write.await.unwrap().unwrap();
         // Woken even though nothing was waiting at the commit.
-        assert!(woken(&parents).await);
-        assert!(woken(&also_parents).await);
+        assert!(has_been_woken(&parents).await);
+        assert!(has_been_woken(&also_parents).await);
         assert!(
-            !woken(&children).await,
+            !has_been_woken(&children).await,
             "another table's subscriber was woken"
         );
-        assert!(!woken(&parents).await, "woken twice for one commit");
+        assert!(
+            !has_been_woken(&parents).await,
+            "woken twice for one commit"
+        );
     }
 
     #[tokio::test]
@@ -866,13 +948,13 @@ mod tests {
             })
             .await
             .unwrap_err();
-        assert!(!woken(&parents).await);
+        assert!(!has_been_woken(&parents).await);
         // Nor does the rolled-back insert reach the next write's commit.
         database
             .write(|tx| tx.execute("UPDATE counter SET n = 1", []))
             .await
             .unwrap();
-        assert!(!woken(&parents).await);
+        assert!(!has_been_woken(&parents).await);
     }
 
     #[tokio::test]
@@ -891,7 +973,7 @@ mod tests {
             })
             .await
             .unwrap();
-        assert!(!woken(&parents).await);
+        assert!(!has_been_woken(&parents).await);
     }
 
     #[tokio::test]

@@ -566,6 +566,349 @@ pub fn forget_failed(library: &str) -> String {
     format!("Couldn’t forget {library}")
 }
 
+/// GNOME and Android grid of All, a status page's title when the library holds nothing (GNOME: when the user's role cannot add)
+pub fn grid_nothing_here_yet() -> &'static str {
+    "Nothing Here Yet"
+}
+
+/// Android grid of All, under "Nothing Here Yet" when the library holds nothing
+pub fn grid_add_from_computer() -> &'static str {
+    "Add files to this library from a computer that runs Hoard"
+}
+
+/// GNOME and Android grid of the Inbox, a status page's title when the Inbox holds nothing
+pub fn grid_empty_inbox() -> &'static str {
+    "Nothing in the Inbox"
+}
+
+/// GNOME and Android grid of the Inbox, under "Nothing in the Inbox"
+pub fn grid_empty_inbox_body() -> &'static str {
+    "New items arrive here"
+}
+
+/// GNOME and Android grid, a status page's title when the place could not be read; its body is one of the reasons below
+pub fn grid_could_not_load() -> &'static str {
+    "Couldn't Load This Place"
+}
+
+/// Why a place could not be read: the library did not answer. One sentence, no full stop
+pub fn grid_no_answer() -> &'static str {
+    "The library did not answer"
+}
+
+/// Why a place could not be read: it is no longer in the library. One sentence, no full stop
+pub fn grid_gone() -> &'static str {
+    "This place is no longer in the library"
+}
+
+/// Why a place could not be read: the user's role may not see it. One sentence, no full stop
+pub fn grid_not_allowed() -> &'static str {
+    "This library does not let you see this place"
+}
+
+/// Why a place could not be read: the library no longer knows this device. One sentence, no full stop
+pub fn grid_device_revoked() -> &'static str {
+    "This device is no longer allowed in this library"
+}
+
+/// Why a place could not be read: a smart collection's saved search can no longer be read. One sentence, no full stop
+pub fn grid_saved_query_wrong() -> &'static str {
+    "This collection's search can no longer be read"
+}
+
+/// Why a place could not be read, for any reason without a sentence of its own. One sentence, no full stop
+pub fn grid_failed() -> &'static str {
+    "The library could not show this place"
+}
+
+/// GNOME and Android grid, the pill over the top of a scrolled grid when another device changed what it shows; a tap reloads the place
+pub fn new_items() -> &'static str {
+    "New Items"
+}
+
+/// Android snackbar when a reload the user asked for by pulling the grid down failed; the reason is a sentence with no full stop
+pub fn couldnt_refresh(reason: &str) -> String {
+    format!("Couldn’t refresh. {reason}.")
+}
+
+/// Android grid, what a screen reader says for a tile whose item has no title and no file name
+pub fn tile_untitled() -> &'static str {
+    "Untitled"
+}
+
+/// Android grid, what a screen reader says for a video's tile: its title, then its length such as 1:02
+pub fn tile_video(title: &str, length: &str) -> String {
+    format!("{title}, video, {length}")
+}
+
+/// Android grid, what a screen reader says for a sound's tile: its title, then its length such as 1:02
+pub fn tile_sound(title: &str, length: &str) -> String {
+    format!("{title}, sound, {length}")
+}
+
+/// Android grid, what a screen reader says for a video's tile when its length is not known
+pub fn tile_video_unknown_length(title: &str) -> String {
+    format!("{title}, video")
+}
+
+/// Android grid, what a screen reader says for a sound's tile when its length is not known
+pub fn tile_sound_unknown_length(title: &str) -> String {
+    format!("{title}, sound")
+}
+
+/// Android grid, what a screen reader says for an animated image's tile
+pub fn tile_animation(title: &str) -> String {
+    format!("{title}, animation")
+}
+
+/// Android grid, what a screen reader says for the tile of an item of several pages
+pub fn tile_pages(title: &str, count: u64) -> String {
+    if count == 1 {
+        format!("{title}, one page")
+    } else {
+        format!("{title}, {count} pages")
+    }
+}
+
+/// Android grid, the view options button in the search bar or a place's top bar, and the title of the sheet or card it opens
+pub fn view_options() -> &'static str {
+    "View Options"
+}
+
+/// Android view options, the heading of the list of sorts
+pub fn sort_by() -> &'static str {
+    "Sort By"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_title() -> &'static str {
+    "Title"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_description() -> &'static str {
+    "Description"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_artist() -> &'static str {
+    "Artist"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_source() -> &'static str {
+    "Source"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_rating() -> &'static str {
+    "Rating"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_date() -> &'static str {
+    "Date created"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_added() -> &'static str {
+    "Date added"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_added_by() -> &'static str {
+    "Added by"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_changed() -> &'static str {
+    "Date changed"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_changed_by() -> &'static str {
+    "Changed by"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_kind() -> &'static str {
+    "Kind"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_type() -> &'static str {
+    "File type"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_size() -> &'static str {
+    "Size"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_width() -> &'static str {
+    "Width"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_height() -> &'static str {
+    "Height"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_duration() -> &'static str {
+    "Length"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_pages() -> &'static str {
+    "Pages"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_random() -> &'static str {
+    "Random"
+}
+
+/// Android view options, a sort in the Sort by list
+pub fn sort_collection() -> &'static str {
+    "Collection order"
+}
+
+/// Android view options, a button of the direction pair for a date
+pub fn direction_newest_first() -> &'static str {
+    "Newest first"
+}
+
+/// Android view options, a button of the direction pair for a date
+pub fn direction_oldest_first() -> &'static str {
+    "Oldest first"
+}
+
+/// Android view options, a button of the direction pair for text
+pub fn direction_a_to_z() -> &'static str {
+    "A to Z"
+}
+
+/// Android view options, a button of the direction pair for text
+pub fn direction_z_to_a() -> &'static str {
+    "Z to A"
+}
+
+/// Android view options, a button of the direction pair for a number or rating
+pub fn direction_highest_first() -> &'static str {
+    "Highest first"
+}
+
+/// Android view options, a button of the direction pair for a number or rating
+pub fn direction_lowest_first() -> &'static str {
+    "Lowest first"
+}
+
+/// Android view options, a button of the direction pair for a size
+pub fn direction_largest_first() -> &'static str {
+    "Largest first"
+}
+
+/// Android view options, a button of the direction pair for a size
+pub fn direction_smallest_first() -> &'static str {
+    "Smallest first"
+}
+
+/// Android view options, a button of the direction pair for any other kind
+pub fn direction_ascending() -> &'static str {
+    "Ascending"
+}
+
+/// Android view options, a button of the direction pair for any other kind
+pub fn direction_descending() -> &'static str {
+    "Descending"
+}
+
+/// Android view options, the button that sets a new random order, in place of the direction buttons
+pub fn shuffle_again() -> &'static str {
+    "Shuffle Again"
+}
+
+/// Android view options, the heading of the tile size buttons
+pub fn tile_size() -> &'static str {
+    "Tile Size"
+}
+
+/// Android view options, a tile size button
+pub fn tile_size_small() -> &'static str {
+    "Small"
+}
+
+/// Android view options, a tile size button
+pub fn tile_size_medium() -> &'static str {
+    "Medium"
+}
+
+/// Android view options, a tile size button
+pub fn tile_size_large() -> &'static str {
+    "Large"
+}
+
+/// Android view options, a tile size button
+pub fn tile_size_extra_large() -> &'static str {
+    "Extra large"
+}
+
+/// Android folder tile, under a collection's or tag's name: how many items are in it and beneath it
+pub fn folder_items(count: u64) -> String {
+    if count == 1 {
+        "1 item".to_owned()
+    } else {
+        format!("{count} items")
+    }
+}
+
+/// Android grid of a collection, a status page's title when nothing has been put in it or in a smart collection's search result
+pub fn empty_collection() -> &'static str {
+    "Empty Collection"
+}
+
+/// Android grid of a regular collection, under "Empty collection"
+pub fn empty_collection_body(name: &str) -> String {
+    format!("Nothing has been put in {name}")
+}
+
+/// Android grid of a smart collection, under "Empty collection": its saved search matches nothing. One sentence, no full stop
+pub fn empty_smart_collection_body() -> &'static str {
+    "Nothing matches this collection’s search"
+}
+
+/// Android grid of a tag, a status page's title when no item carries it
+pub fn empty_tag() -> &'static str {
+    "No Items"
+}
+
+/// Android grid of a tag, under "No items"
+pub fn empty_tag_body(name: &str) -> String {
+    format!("Nothing is tagged {name} yet")
+}
+
+/// Android grid of the top level of Collections, a status page's title when the library has none
+pub fn no_collections() -> &'static str {
+    "No Collections"
+}
+
+/// Android grid of the top level of Collections, under "No collections"
+pub fn no_collections_body() -> &'static str {
+    "Collections made on a computer appear here"
+}
+
+/// Android grid of the top level of Tags, a status page's title when no item has a tag
+pub fn no_tags() -> &'static str {
+    "No Tags"
+}
+
+/// Android grid of the top level of Tags, under "No tags"
+pub fn no_tags_body() -> &'static str {
+    "Tags appear here once items have them"
+}
+
 /// Android account list's row that opens Settings, and Settings' top bar title
 pub fn settings() -> &'static str {
     "Settings"

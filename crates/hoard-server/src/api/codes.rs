@@ -92,7 +92,7 @@ fn made(row: codes::CodeRow, code: &Code, address: &str) -> Json<CodeMade> {
     request_body = InviteRequest,
     responses(
         (status = 200, description = "The invite", body = CodeMade),
-        (status = "default", description = "The request failed; `name_taken` when another user has the name, `not_sharing` when the network listener is closed", body = ApiError),
+        (status = "default", description = "The request failed; `name_taken` when another user has the name, `not_sharing` when the network listener is closed, or open with no address to report", body = ApiError),
     ),
 )]
 pub async fn invite(
@@ -120,7 +120,7 @@ pub async fn invite(
     security(("device" = ["own_account"])),
     responses(
         (status = 200, description = "The add-a-device code", body = CodeMade),
-        (status = "default", description = "The request failed; `not_sharing` when the network listener is closed", body = ApiError),
+        (status = "default", description = "The request failed; `not_sharing` when the network listener is closed, or open with no address to report", body = ApiError),
     ),
 )]
 pub async fn for_device(

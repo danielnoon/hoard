@@ -178,6 +178,13 @@ impl Server {
         self.listener.path()
     }
 
+    /// How many connections the socket has accepted so far; for tests that must know the
+    /// server has taken a connection they made. For tests.
+    #[doc(hidden)]
+    pub fn accepted(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.listener.accepted()
+    }
+
     /// Replaces the server's event hub; for tests that want another keep-alive.
     pub fn with_events(self, events: Events) -> Server {
         Server {
@@ -233,8 +240,9 @@ impl Server {
             library_name,
             library,
         } = self;
-        let jobs = jobs.start();
+        // Before the start, so that the hub misses none of the first jobs' events.
         let forwarding = events.forward_jobs(jobs.subscribe());
+        let jobs = jobs.start();
         let router = api::router(AppState {
             database: database.clone(),
             blobs,

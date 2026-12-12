@@ -227,7 +227,8 @@ before any request) and `HoardCore`:
   `on_device_added(device_name)`); `set_sharing(on)` and `new_code()` answer with the
   state, a refusal being in it, not an error. While at least one listener watches, one
   task holds the library's event stream, reads the switch again at each (re)connection
-  and `reset`, and while sharing is on keeps one add-a-device code: made at once,
+  and `reset` (a read begun before or during a change of the switch does not undo
+  it, and is taken again), and while sharing is on keeps one add-a-device code: made at once,
   renewed at its `expires_at` and when `code_used` names it, asked about again after a
   `reset` or reconnect. A `code_used` of any code this watch made, the one being
   replaced included, names the device to the listeners once. A code that cannot be made
@@ -295,7 +296,10 @@ before any request) and `HoardCore`:
   `collection_kind`, `children_count` and `item_count` (each `None` until known,
   `Some(0)` at once where the place has none), `status`, `order` (in force: the
   server's answer, else what was asked) and `default_order`, `sortable`, `own_order`,
-  `trashed_order`, `may_have_changed`, `tiles_version`, `searchable`, `scoped_search` and
+  `trashed_order`, `may_have_changed`, `refreshing` (true from a `reload()`, whoever asked, until the
+  reads it started have all answered or one has failed, and from no other cause; the
+  app decides which reloads show an indicator),
+  `tiles_version`, `searchable`, `scoped_search` and
   `search`. `GridStatus` is `Loading`,
   `Ready`, `Empty { kind }` (`Library` for All, `Place` for any other) or `Failed {
   reason, can_retry }`; the reason is `NoAnswer`, `Gone` (404), `NotAllowed` (403),
@@ -578,7 +582,7 @@ before any request) and `HoardCore`:
   `CollectionNode` with `id`, `name`, `parent` and `path` (the names above it); smart
   collections are left out, and their children not read (the server makes none there)
   (`CollectionTreeError`: `NoLibrary`, `NoAnswer`, `Failed`). Rust-only,
-  `set_upload_settings` and `set_add_delay`, for tests. A cancel while a row's upload is
+  `set_upload_settings`, for tests. A cancel while a row's upload is
   being made lets the call finish and then deletes the upload it made.
 
 - `query_editor(units)` is the `QueryEditor` (`hoard_core::query`). Every position in a
@@ -784,6 +788,16 @@ and cancellation on 2026-12-08
   and any other host is a name that does not resolve. It passes every case, and the
   core's own tests use it. It is a model, not a network: a script's waits elapse only
   while it is being read, and a script that runs out without finishing ends its body.
+- **`GatedClient`** and **`RequestGate`**, in the same module, are how the core's tests
+  force an order. `GatedClient` wraps any client, logs each request as `METHOD path`,
+  and holds the `send`s that match a rule (`hold(method, path_ends_with, At::Send |
+  At::Answer)`, before the request goes or after its answer has come back) and, with
+  `hold_opens`, the `open`s. Each rule returns a `RequestGate`: `reached(n)` waits for
+  the `n`th request to arrive, `release()` lets one go, `open()` lets every one go,
+  `passed(n)` waits for `n` to have gone; `release()` frees one of several held, not
+  necessarily the earliest. A wait that does not end in 10 s panics, on tokio's timer, so
+  the gate is not for `start_paused` tests. They
+  are not exported through the bindings.
 - **`OkHttpHttpClient`**, in the Android app, is Android's. How it meets the contract,
   and what OkHttp needed beyond its settings, is in
   [android.md](android.md#the-http-trait-in-kotlin).
@@ -811,8 +825,8 @@ shipped app never enables.
   logs each request it received and when the client closed or abandoned the
   connection. `ScriptedServer` listens on `127.0.0.1` inside the library;
   `MemoryHttpClient` plays the same scripts without the socket, so the cases serve
-  both. `Route`, `Step`, `RecordedRequest`, `ScriptedServer` and `MemoryHttpClient` are
-  public, for the core's own tests.
+  both. `Route`, `Step`, `RecordedRequest`, `ScriptedServer`, `MemoryHttpClient`,
+  `GatedClient` and `RequestGate` are public, for the core's own tests.
 - The cases cover [the contract](#the-contract) above, with these limits:
   - Nothing on loopback reliably provokes a connect that times out, or lets a case
     cancel while connecting or while the request is being written. Those are untested.
@@ -824,6 +838,25 @@ shipped app never enables.
     `unrequested_encoding_is_passed_through` runs for all.
   - Every case that cancels or releases keeps the body alive until the server has seen
     the connection close: dropping a Kotlin object tells it nothing.
+  - A read or call blocked at the moment of a release, cancel or drop is reliably
+    reached only with the Rust clients: their first poll takes the read to its wait.
+    OkHttp's first poll launches a coroutine, and the release, cancel or drop may come
+    before it blocks, so for OkHttp those cases may check the earlier state instead
+    (issue #203, for a hook that would show the read is blocked).
+- A case shows that **no further request came**, such as a retry, with a sentinel:
+  every case's server answers `/sentinel`, and once the requests it expects have
+  arrived the case sends a sentinel request through the same client and fails unless
+  exactly those came before it and it came last. That catches a client that retries
+  before it answers the call that failed, as a retry inside the call does; a request a
+  client sends after the call returned is not caught.
+- A case waits for what the server records (a request, a gate reached, a close), or
+  for what the client returns. Only the cases of a time limit measure time: the
+  exchange limit of `send`, the head and idle limits of `open`, how soon a cancelled or
+  released exchange's connection closes, and that `release` does not block. Where the
+  client's state cannot be seen from the server, such as whether a cancelled `send` had
+  read the head yet, the case's check holds whichever state it is in. A read it means
+  to interrupt is started and polled once before the release or drop, which leaves a
+  Rust client's read waiting and only launches OkHttp's (see the limits above).
 - Two functions are exported through the bindings:
 
   ```rust
@@ -846,8 +879,9 @@ shipped app never enables.
   test calls `runHttpContractCase(name, client)` with the OkHttp client for each name in
   `httpContractCases()`, failing on an `HttpContractFailure`
   ([android.md](android.md#the-contract-suite-from-kotlin)). Each call crosses the real
-  binding layer, so cancelling is exercised as it happens in the app: the Rust case
-  drops the call and UniFFI cancels the Kotlin coroutine. It runs on the host's JVM in
+  binding layer, so cancelling goes the way it goes in the app: the Rust case drops
+  the call and UniFFI cancels the Kotlin coroutine, though not always while the
+  coroutine is blocked in a read (see the limits above). It runs on the host's JVM in
   `cargo xtask check` and whenever CI's `android` job runs, and ran once on the owner's
   phone; every case passed in both,
   with the timing margins (two seconds for a connection to close, half a second for
@@ -903,6 +937,14 @@ impl Core {
   polls it, which is what "the core owns its runtime" rules out.
 - The core holds the runtime in an `Option` so that its `Drop` can take it and call
   `shutdown_background`: dropping a runtime on a thread that is inside one panics.
+- For the crate's own tests, a test-only `Core::paused()` runs on tokio's paused clock
+  (owner's choice, 2026-12-11, over letting `Core` run on the caller's runtime): a
+  current-thread runtime, started paused, driven on a thread of its own, so `run`,
+  `spawn` and `spawn_detached` work as on the real one. Once every task on it is idle
+  the clock jumps to the next timer, so a backoff takes no time, and
+  `core.run(tokio::time::sleep(d))` ends only after every timer due before `d` has
+  fired: the sentinel for "no further attempt". A test that waits on a real socket
+  stays on `Core::new()`, since the clock would jump past its client's timeouts.
 - The generated code launches a Kotlin implementation of an async trait method on
   `GlobalScope`. The implementation moves blocking reads to `Dispatchers.IO`.
 
@@ -931,6 +973,10 @@ on a broadcast channel of 256. A subscriber that falls behind receives
 then the updates still held; if the stream ended meanwhile, it receives `Reset`, then
 `Ended`, and then `None`. The
 developer client shows them: `hoard-dev events`.
+
+The stream's tests (`events/tests.rs`) run on a paused `Core::paused()`
+([the runtime](#async-functions-and-the-runtime)) against a scripted platform client,
+so the backoff takes no time; the one against a real socket runs on `Core::new()`.
 
 The grids of one library share one `EventStream` (`events::shared::Streams`, kept by
 library id and device id with the libraries' shared state and holding each stream

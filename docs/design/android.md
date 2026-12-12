@@ -27,6 +27,13 @@ file is the platform under them.
 
 ## Building the core in
 
+A third build type next to `debug` and `release`, `profile`, is `release` that is not
+debuggable and not minified, signed with the debug key, with the same application id, so it
+installs over a debug build and keeps its data. It is the build to run on a phone and judge
+speed by: a debug build is never used for judging speed (it ran All at 7.9% janky frames
+where `profile` ran it at 0.49%, 2026-12-11). `./gradlew assembleProfile` builds it. A
+minified release build and its keep rules are `android-release-build`.
+
 `cd android && ./gradlew assembleDebug` builds the APK, with the toolchain in
 [tooling.md](tooling.md#android-toolchain). Two Gradle tasks, written in
 `android/app/build.gradle.kts`, build the core into the app. No third-party Gradle plugin
@@ -158,7 +165,8 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
 - **Destinations** (`ui/Destinations.kt`): each screen's key is a `@Serializable`
   `NavKey`: the data objects `FirstPairing`, `PairAnother`, `Scanner`, `PairWithLink`, `Library`, `Settings`, `About`, `Licence` and `OpenSourceLicences`, and
   `ConfirmPairing(link, look, origin)` and `PairingProblem(problem, link, origin,
-  deviceName)`. `look` is a `@Serializable` copy of the core's `CodeLook`
+  deviceName)`; and `PlaceKey(library, place)`, a place on a tab's stack in the library frame
+  (`place` is `token(Place)`, a string, since the core's place is not serializable). `look` is a `@Serializable` copy of the core's `CodeLook`
   (`LookedCode`), so the confirmation needs no second look; `problem` is one row of
   [the pages' table](android-screens.md#when-pairing-does-not-work) (`Problem`);
   `deviceName` is set when the failure came while pairing, so Try again repeats the
@@ -187,11 +195,13 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `NavigationSuiteScaffold` (`material3-adaptive-navigation-suite`) whose `layoutType` the
   app sets, `NavigationBar` under 600 dp and `NavigationRail` from 600 dp, holding the four
   `PlaceTab`s (`All`, `Inbox`, `Collections`, `Tags`) with labels always shown and the
-  filled icon on the chosen one; the Inbox's `Badge` is `inboxBadge(count)`. The chosen
-  place is `rememberSaveable` keyed by the library, so a switch shows All. Inside, a
+  filled icon on the chosen one; the Inbox's `Badge` is `inboxBadge(count)`. The tabs'
+  back stacks are one `TabStacks` (`rememberSaveable` keyed by the library, saved as a list of
+  strings) that starts at the place last kept for it (`startPlace`, nested places included),
+  so a switch opens the library where it was left; the place and position shown are kept before a switch or Pair with another library, on a serial IO queue in `LibraryViewModel` (the write syncs a file). Inside, a
   Material `SearchBar` drawn inert (its field read-only, given a search-bar state that no
   bar draws, so a tap expands nothing and TalkBack does not read it as disabled) with the avatar (`AvatarButton`: `avatarLetter` of the user's name) as its
-  trailing icon, then the place, empty until the grid. The avatar opens `AccountList`, a
+  trailing icon, over the place (the grid, below). The avatar opens `AccountList`, a
   `ModalBottomSheet` under 600 dp, opened fully expanded, and a `Popup` card under the
   avatar from 600 dp, its end at the avatar's end and its height held to the room between
   the avatar and the navigation bar, scrolling when the list is longer (`cardPlace`); whether
@@ -201,19 +211,16 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `ForgetDialog` is the "Forget <library>?" dialog, for the frame and Settings; the account
   list ends with a divider, Settings and About Hoard.
   The logic has no Android types (`Frame.kt`, `FrameTest`). `framePage(connection,
-  connectedSinceShown, localWithoutPermission, address)` is the rule for what the
+  shownSomething, localWithoutPermission, address)` is the rule for what the
   connection shows: `NoLibrary`, `Connecting` and `Connected` leave the place alone; a
   `Retrying` is the banner (`FramePage.Banner`) once the library has answered since it was
   shown, else the local-network page when the address is local and the permission is not
   held, else Can't reach; `Ended(DeviceRevoked)` is No longer paired and any other
-  `Ended` Couldn't open. "Answered since shown" (`answeredSinceShown`) is true once
-  `Connected` was seen or the shell holds what only a connection reads (the server's
-  version, the Inbox's count, the role), since the Flow conflates and a short `Connected`
-  can be skipped; it stands for "a grid on screen" until `android-grid`, which replaces
-  it with whether the grid has anything shown. It is kept per library and starts over
-  when the shown one changes. `LibraryFrameLogic` (over
+  `Ended` Couldn't open. `shownSomething` is whether the grid of the place shown, whichever it is, has shown
+  anything (`GridView.shownSomething`: Ready or Empty at least once since the grid was
+  made). `LibraryFrameLogic` (over
   the core, and the same `LocalNetworkGate` as pairing) combines `ShellModel.states()` and
-  `HoardCore.libraries()` into `FrameState`, asks the gate only while it decides the page,
+  `HoardCore.libraries()` into `FrameState`, asks the gate while the connection is failing,
   logs a refusal that ended the connection once under the tag `Library`, and does
   `switch` and `retryNow` (`ShellModel.retry_now()`, which the Try again buttons call).
   Forgetting is `ForgetLogic` (`ui/library/Forgetting.kt`), which the frame and Settings
@@ -224,8 +231,130 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   back after a failure runs even when cancelled), its outcome (`ForgetReport`) kept for
   the screen showing to act on (`ForgetEffect`, by `forgetAction`: a snackbar, or the
   first pairing screen with a `Notice` when no library is left), consumed once acted on. `LibraryViewModel` wraps the frame's
-  logic per entry. `StatusPage` (`ui/StatusPage.kt`) is the
+  logic per entry. The place the frame opens at is `startPlace(shell.lastShown())` (any
+  place of the four tabs at its position; the Trash opens All), kept by
+  `keepLastShown(place, position)` (the core's position of the first tile in view,
+  `GridHolder.firstPosition`) when the place shown changes and at `ON_STOP`. `StatusPage` (`ui/StatusPage.kt`) is the
   page of a grid's states.
+- **The places** (`ui/library/TabStacks.kt`, `Places.kt`, `PlaceBar.kt`). `TabStacks` (no
+  Android types, `TabStacksTest`) is the shown tab and each tab's stack of `Place`s, each
+  starting at the tab's top: `open(place)` pushes (a place already on the stack cuts it back to that place), `back()` pops, else
+  at a top other than All shows All, else is null and the app is left, `tap(tab)` shows
+  another tab as it was, goes to the top from deeper, and at the top says to scroll
+  (`Tapped.scrollToTop`). `open` and `back` take the page they come from (`from`) and do
+  nothing when it is not the shown one, so a page that is leaving, still on screen and
+  touchable, cannot open or close a second level. `restore(place)` is the stacks of an app
+  opened at a nested place (`[top, place]`); `withPath(place, path)` puts the ancestors read
+  from `GridState.path` beneath it, once; `lost(place)` is for a kept place that answered
+  `Gone` or `NotAllowed` (All is shown, that tab back at its top, unless the user has gone
+  elsewhere meanwhile). The frame applies the last two to the place the app opened at, on its
+  first state that is Ready, Empty or such a failure. `PlacesArea` draws the shown tab's stack
+  in the area beside the navigation with a `NavDisplay` over a list of `PlaceKey`s, one display
+  for each library and tab (`key(library, tab)`, so changing either moves nothing), with `pageTransition`,
+  `heldForBackGesture`, the saveable-state decorator and a `BackMotion` of its own
+  following the dispatcher's back events, so the gesture shrinks this area only; its
+  `onBack` is `TabStacks.back`. A `BackHandler` shows All from the top of the Inbox,
+  Collections or Tags; at All's top nothing handles back and it leaves the app. Each
+  place's page (`PlacePage`) holds its own bar and banner, which slide by its own
+  `BarScroll` (at the very top the bar is shown in full): the search bar at a top level,
+  `PlaceBar` (a `TopAppBar`: back, the name, the parent's name beneath) in a collection or
+  tag; so the bar moves with its page. `GridsViewModel` holds a `GridHolder` for each
+  `Place` shown. A grid is closed only when its place is on no tab's stack (`retain`) and no
+  page draws it (`attach`/`release`, from each page's `DisposableEffect`), so a page that is
+  leaving always reads an open grid. The page for a connection is computed for each page
+  from its own grid (`pageForGrid`); whether it is the local network's (`LibraryFrameLogic.localWithoutPermission`)
+  is asked, off the main thread, only while retrying with the shown grid having shown nothing.
+  The place the app opened at (`start`, with whether it is settled) is saved across a turn
+  and process death, so only that place can be lost. The account list is drawn once by the
+  frame, placed by the avatar's bounds in the window, not by each page's search bar.
+- **The grid** (`ui/grid/`). Every place draws the core's `GridModel`
+  ([android-screens.md](android-screens.md#tiles)). `Tiles.kt` (no Android types,
+  `TilesTest`) holds `TileSize`, `gridColumns` (the table of the design, in a JVM test),
+  `thumbnailRequest` (the 256 px request for a tile up to 256 px, else the 512 px one),
+  `badgeOf`, `lengthText` and `MissingThumbnails`; `MostSizeCells` is the `GridCells` that
+  shares the width. `GridLogic` (`GridLogic.kt`, no Android types, `GridLogicTest` over the
+  real core with canned HTTP) makes the `GridModel` for a place, offers its states as a
+  Flow, `views()`, of `GridView` (the state, the `GridPage` to draw by `gridPage`, and
+  `shownSomething`), `show`, `tiles`, `reload` and `refresh` (a reload the user asked
+  for: running from the call, read from `GridState.refreshing` under the core's lock, until
+  a state without it, and a `Failed` status then comes once on `failures`; `GridView.pulling`
+  drives the pull indicator, which a quiet reload does not). Nothing is drawn for the
+  first second of a count with none, restarted each time the count starts over
+  (`COUNT_SLOW_MS`, a function the logic is given so a test needs no clock), then a
+  progress ring; a known count is the grid, its tiles empty wells until they load.
+  `NewItemsRule` is the rule for `may_have_changed`: a quiet reload at the top, once per
+  flag, the "New items" pill when scrolled down. `GridsViewModel`, on the `Library`
+  entry, holds a `GridHolder` for each place once shown (the logic, what it
+  draws, and the grid's `LazyGridState`, so a place left and returned to is where it was and
+  the frame can read where the shown one is); a library switched to closes them all.
+  Folder tiles and items are one `LazyVerticalGrid` in the item tiles' columns
+  (`MostSizeCells`, 3 dp gaps): one lazy item for each folder tile, then, when the folder
+  tiles do not fill their last row (`fillerAfter`), one filler item spanning the rest of
+  that row, which draws nothing, so the items begin on a new row, then the items. The core
+  counts the tiles in one space, children first;
+  `lazyToPosition`, `positionToLazy` and `positionsShown` (`Tiles.kt`, `FolderTilesTest`)
+  map between it and the lazy items (the filler maps to the first item's position), for
+  the tiles asked of the core, the position kept
+  (`GridHolder.firstPosition`) and the scroll to a position opened at (`settle`, applied
+  before the first frame; it also keeps the tile in view when a turn or the tile size
+  changes the columns, `columnChangeTarget`). A folder tile's icon, text and padding follow
+  its width (`folderStyle`: 100 dp or wider, or narrower). When the shown library's
+  connection leaves `Ended` for `Connecting` or `Connected` (`connectionStartsOver`, as when
+  it is paired again), `GridsViewModel.follow` (told by `LibraryFrame`, and remembering the
+  last connection itself, since pairing again is a screen over the frame) calls `startOver()`:
+  it closes every grid, keeps the library and the places retained, and raises `generation`,
+  which the pages key their grids on, so they make new ones at the positions the places were
+  at, so a place that failed because
+  the device was refused loads again without restarting the app. `gridPage` also takes the place and gives `EmptyCollection`,
+  `EmptySmartCollection`, `EmptyTag`, `NoCollections` and `NoTags`, waiting (Blank) for the
+  name of a collection or tag not yet read; a place is a grid once both counts are known (`countKnown`), else blank, then the ring.
+  `GridArea` (`Grid.kt`) is the grid, `PullToRefreshBox` over a `LazyVerticalGrid` of
+  `MostSizeCells` with 3 dp gaps, which asks the core for the tiles in view
+  (`snapshotFlow` over its layout) and again when `tiles_version` rises. A tile is the
+  well with Coil's `AsyncImage`, `ContentScale.Fit`, over a request made from the core's
+  `HttpRequest` (its URL and each header). A 404 is kept in `MissingThumbnails`, held by
+  `HoardApplication`, one for the process, so the thumbnail is never asked for again and
+  the tile shows its kind's icon; any other failure is `broken_image` until the grid's
+  next reload, which is a count (`GridHolder.reloads`) that ends it. The image loader is
+  `HoardApplication`'s `SingletonImageLoader.Factory`: Coil's `OkHttpNetworkFetcherFactory`
+  over the app's one `OkHttpClient`, with Coil's default memory and disk caches. The
+  frame lays the grid out under the status bar and, in the rail layout, the gesture bar:
+  only the horizontal insets are padded around it, its `contentPadding` puts the first
+  row under the search bar and banner (measured) and the last above the gesture bar, and
+  the search bar and banner, over it, slide up and down by `BarScroll`, a
+  `NestedScrollConnection` on the grid's area that follows what the grid consumed. The
+  pull indicator and the pill ride with the bar; the pill never goes above the status
+  bar's bottom, since the status bar takes the touches over it (seen on the emulator,
+  2026-12-11).
+- **View options and the scroll handle** (`ui/grid/`). `ViewOptions.kt` (no Android types,
+  `ViewOptionsTest`) holds the rules: `sortName` (a built-in key's name in the catalog, a
+  custom field's own name, a key this build does not know as it is), `sortOptions` (the
+  core's `GridState.sortable` in its order, "Collection order" first when `own_order`, then
+  Random), `directionsFor`/`firstDirection` (the two buttons worded for a field's kind, and
+  the direction a new field starts in), `orderOnChoosing` and `shuffled`, and for the
+  handle `handleGeometry`, `draggedFraction`, `scrollTarget` (a drag to a fraction scrolls to the
+  offset `fraction * (content - viewport)`, as a row and the pixels into it, so the handle
+  reads that fraction back), `rowsOf`/`lazyRow`/`firstIndexOfRow`/`contentHeight`
+  (the grid measured as every lazy item, folder tiles and the filler included),
+  `shownWhileActive` (the 1.5 s fade, a flow whose time a test gives) and `labelKind`,
+  `handleLabel` and `labelAt` (the label made from the `sort_value` of the item at the top of
+  the view, the month and year in the locale's best pattern for `yLLLL`). The order in force is `GridState.order`; `GridLogic.setOrder` calls the core's
+  `set_order`, which keeps the order for the place and reads it again, and
+  `GridHolder.setOrder` then scrolls the grid to its top. `ViewOptions` (`ViewOptionsSheet.kt`)
+  is one content in a `ModalBottomSheet` under 600 dp or a 360 dp `Popup` card from 600 dp (not shown until the button's bounds are known),
+  placed by the button's bounds as the account list is (`BelowEnd`); whether it is open is
+  `rememberSaveable` in `PlacePage`, which draws it for its own grid. The button
+  (`ViewOptionsButton`) is in the search bar of All and the Inbox and in `PlaceBar` inside a
+  collection or tag, not at the top of Collections and Tags. The tile size is the app's, in
+  a `TileSizeStore` (`HoardApplication.tileSizes`, `SharedPreferences` file `view`, key
+  `tile-size`; Medium until set): `LibraryFrame` reads its `StateFlow` and hands the size
+  to every page, whose grid takes its columns and tile width from it, so a change moves
+  every grid at once and `settle` keeps the tile at the top in view. `ScrollHandle`
+  draws the handle over the grid: a track 48 dp wide at the end edge, and the touch target
+  on the handle only (48 dp wide, its length), so the rest of the strip is the grid's; the
+  finger's place is read on the track, since the handle moves under it. A drag calls
+  `requestScrollToItem(index, offset)` from `scrollTarget`, over the grid's real rows (the
+  widest cell, the gap in pixels).
 - **Settings and About** (`ui/settings/`, `ui/about/`). `SettingsLogic` (no Android
   types, `SettingsTest`) makes one `SettingsGroup` for each paired library, the shown one
   first and the others in the list's order, with the "You are …" role (the shell's for the
@@ -391,10 +520,11 @@ How it meets [the contract](core.md#the-contract):
   a blocking read does not notice its coroutine was cancelled, and only cancelling the
   call ends it. This covers connecting, writing, the wait for the head and every body
   read, `send`'s included. `call.execute()` is used, not `enqueue`, so OkHttp's
-  dispatcher and its five-requests-per-host limit are not involved. Each waiting read
-  holds one of `Dispatchers.IO`'s threads (64 by default, shared with the rest of the
-  app) for as long as it waits; the slice that keeps event streams open (`core-events`)
-  decides whether reads get a budget of their own (`limitedParallelism`, issue #38).
+  dispatcher and its five-requests-per-host limit are not involved. The blocking work
+  runs on a budget of its own, `Dispatchers.IO.limitedParallelism(64)`, a view whose
+  threads do not count against `Dispatchers.IO`'s 64, so a waiting read, which holds a
+  thread for as long as it waits, cannot starve the image loader or the rest of the app,
+  nor they the core (owner, 2026-12-11, issue #38).
 - **Requests OkHttp refuses to form** are `Unexpected`: a header value outside visible
   ASCII and tab, which the desktop's client refuses too, and a body on a GET or HEAD,
   which reqwest would send.

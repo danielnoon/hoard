@@ -9,6 +9,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.beaw.hoard.core.ConnectionEnd
 import dev.beaw.hoard.core.HoardCore
+import dev.beaw.hoard.core.LastShown
+import dev.beaw.hoard.core.Place
+import dev.beaw.hoard.core.ShellException
 import dev.beaw.hoard.core.LibrariesState
 import dev.beaw.hoard.core.LibraryException
 import dev.beaw.hoard.core.ShellConnection
@@ -18,7 +21,11 @@ import dev.beaw.hoard.flows.states
 import dev.beaw.hoard.net.holdsLocalNetwork
 import dev.beaw.hoard.net.isLocal
 import dev.beaw.hoard.ui.pairing.LocalNetworkGate
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import dev.beaw.hoard.ui.grid.GridView
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -41,12 +48,18 @@ fun forgetOver(core: HoardCore) = ForgetLogic(core) { Log.w(TAG, it) }
 data class FrameState(
     val shell: ShellState,
     val libraries: LibrariesState,
-    val connectedSinceShown: Boolean,
-    val localWithoutPermission: Boolean,
+    /** Rises each time the local network is asked about again, so a page that needs it asks again. */
+    val recheck: Int = 0,
 ) {
     val entry get() = libraries.libraries.firstOrNull { it.id == shell.library }
     val address get() = entry?.address.orEmpty()
-    val page get() = framePage(shell.connection, connectedSinceShown, localWithoutPermission, address)
+
+    /**
+     * The page the connection leads to for the place whose grid is [grid] (null before it is
+     * made); [local] is whether [address] is local without the permission
+     * ([LibraryFrameLogic.localWithoutPermission]).
+     */
+    fun pageFor(grid: GridView?, local: Boolean) = pageForGrid(shell.connection, grid, local, address)
 }
 
 /**
@@ -62,41 +75,57 @@ class LibraryFrameLogic(
     private val recheck = MutableStateFlow(0)
 
     /** The state as it is now, for the first frame. */
-    fun initial() = FrameState(shell.state(), core.state(), connectedSinceShown = false, localWithoutPermission = false)
+    fun initial() = FrameState(shell.state(), core.state())
 
     /** The current state, then each change. */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun states(): Flow<FrameState> {
-        var shown: String? = null
-        var connectedSince = false
         var logged: Pair<String?, ConnectionEnd.Refused>? = null
-        return combine(shell.states(), core.libraries(), recheck) { s, l, _ -> s to l }
-            .mapLatest { (s, l) ->
-                if (s.library != shown) {
-                    shown = s.library
-                    connectedSince = false
-                }
-                connectedSince = answeredSinceShown(connectedSince, s)
+        return combine(shell.states(), core.libraries(), recheck) { s, l, r -> Triple(s, l, r) }
+            .mapLatest { (s, l, r) ->
                 val reason = (s.connection as? ShellConnection.Ended)?.reason as? ConnectionEnd.Refused
                 if (reason != null && s.library != null && logged != s.library to reason) {
                     logged = s.library to reason
                     log("the library ended the connection: status ${reason.status}, ${reason.detail}")
                 }
                 val address = l.libraries.firstOrNull { it.id == s.library }?.address.orEmpty()
-                // Asked only where it decides the page, and on the IO dispatcher.
-                val local = s.connection is ShellConnection.Retrying && !connectedSince && gate.mustAsk(address)
-                FrameState(s, l, connectedSince, local)
+                FrameState(s, l, r)
             }
     }
+
+    /**
+     * Whether the page for a connection that does not answer is the local network's: only
+     * while retrying with nothing shown ([gridShown] false), the one case the answer decides
+     * a page; the gate, which may resolve a host name, is asked then and not otherwise.
+     */
+    suspend fun localWithoutPermission(connection: ShellConnection, gridShown: Boolean, address: String): Boolean =
+        connection is ShellConnection.Retrying && !gridShown && gate.mustAsk(address)
 
     /** Asks again whether the local network is the trouble, after the permission was answered. */
     fun recheckLocalNetwork() = recheck.update { it + 1 }
 
-    fun switch(id: String) {
+    /**
+     * Shows another library, first keeping [keep], the place and position shown in the one
+     * leaving: what is kept is the active library's, so it is kept before the switch.
+     */
+    fun switch(id: String, keep: LastShown? = null) {
+        if (keep != null) keepLastShown(keep.place, keep.position.toInt())
         try {
             core.switch(id)
         } catch (e: LibraryException) {
             log("switching to a library failed: $e")
+        }
+    }
+
+    /** The place and position last kept for the shown library. */
+    fun lastShown(): LastShown? = shell.lastShown()
+
+    /** Keeps [place] and [position] for the shown library. */
+    fun keepLastShown(place: Place, position: Int) {
+        try {
+            shell.keepLastShown(place, position.toULong())
+        } catch (e: ShellException) {
+            log("keeping the place shown failed: $e")
         }
     }
 
@@ -106,6 +135,12 @@ class LibraryFrameLogic(
 
 /** The frame's [FrameState], kept across rotation and the commands that need a scope. */
 class LibraryViewModel(private val logic: LibraryFrameLogic) : ViewModel() {
+    /**
+     * Writing what the device keeps syncs a file, so it is off the main thread, in order:
+     * a switch queued after a keep happens after it. A scope that outlives the composition.
+     */
+    private val disk = Dispatchers.IO.limitedParallelism(1)
+
     var state by mutableStateOf(logic.initial())
         private set
 
@@ -113,9 +148,22 @@ class LibraryViewModel(private val logic: LibraryFrameLogic) : ViewModel() {
         logic.states().onEach { state = it }.launchIn(viewModelScope)
     }
 
-    fun switch(id: String) = logic.switch(id)
+    /** Keeps [keep], the place shown, then shows the library [id]. */
+    fun switch(id: String, keep: LastShown?) {
+        viewModelScope.launch(disk) { logic.switch(id, keep) }
+    }
 
     fun retryNow() = logic.retryNow()
+
+    /** [LibraryFrameLogic.localWithoutPermission], off the main thread. */
+    suspend fun localWithoutPermission(connection: ShellConnection, gridShown: Boolean, address: String): Boolean =
+        withContext(Dispatchers.IO) { logic.localWithoutPermission(connection, gridShown, address) }
+
+    fun lastShown() = logic.lastShown()
+
+    fun keepLastShown(place: Place, position: Int) {
+        viewModelScope.launch(disk) { logic.keepLastShown(place, position) }
+    }
 
     fun recheckLocalNetwork() = logic.recheckLocalNetwork()
 }

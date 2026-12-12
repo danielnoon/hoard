@@ -80,7 +80,7 @@ What this makes easy, what it makes hard, what must be watched.
 | [0036](0036-pairing-links-use-the-apps-own-scheme.md) | Pairing links use the app's own scheme, `hoard://pair` | Accepted |
 | [0037](0037-item-ids-are-uuidv7.md) | Item IDs are version-7 UUIDs, and the page-and-version structure is confirmed | Accepted |
 | [0038](0038-a-used-code-is-announced-on-the-event-stream.md) | A used pairing code is announced on the event stream, to its maker's streams only | Accepted |
-| [0039](0039-tag-names-fold-upper-then-lower.md) | Tag names are compared by Unicode case, folded upper then lower | Accepted |
+| [0039](0039-tag-names-fold-upper-then-lower.md) | Tag names are compared by Unicode case, folded upper then lower | Superseded by 0060 |
 | [0040](0040-deleting-a-collection-deletes-its-subtree.md) | Deleting a collection deletes every collection beneath it; its items stay | Accepted |
 | [0041](0041-a-custom-date-is-a-moment.md) | A custom date field holds a moment; built-in fields have their keys | Accepted |
 | [0042](0042-one-sort-form-beside-the-query.md) | One sort form, beside the query, replaces the grids' order names | Accepted |
@@ -100,3 +100,8 @@ What this makes easy, what it makes hard, what must be watched.
 | [0056](0056-no-test-waits-a-fixed-time.md) | No test waits a fixed time; it waits for the state or event it checks | Superseded by 0058 |
 | [0057](0057-an-item-appears-once-its-thumbnails-are-made.md) | An item appears in no list, search or count until its thumbnails are made | Accepted |
 | [0058](0058-the-no-fixed-waits-lint-is-a-track-of-its-own.md) | The no-fixed-waits lint is a track of its own, and bans `sleep_until` too | Accepted |
+| [0059](0059-android-folder-tiles-are-the-item-tiles-square.md) | Android's folder tiles are the item tiles' square, as on GNOME | Accepted |
+| [0060](0060-names-are-compared-in-nfc-without-invisible-characters.md) | Names are stored and compared in NFC, without invisible characters | Accepted |
+| [0061](0061-the-trash-bounds-every-sort-by-its-trashed-date.md) | The Trash's snapshot is its trashed date in every sort | Accepted |
+| [0062](0062-sensitive-is-a-viewing-preference.md) | Sensitive is a viewing preference, not a security boundary | Accepted |
+| [0063](0063-search-and-lists-have-a-budget-at-100k-items.md) | Search and lists have a budget at 100k items, not 1M | Accepted |

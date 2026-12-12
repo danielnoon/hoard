@@ -1217,6 +1217,8 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "icu_normalizer",
+ "icu_properties",
  "image",
  "jiff",
  "kamadak-exif",

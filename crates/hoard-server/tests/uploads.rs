@@ -425,10 +425,8 @@ async fn a_dropped_connection_keeps_what_arrived_and_the_upload_resumes() {
     patch.send(&source[..100_000]).await;
     client.reaches(&path, 100_000).await;
     patch.cut();
-    // What arrived is kept.
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert_eq!(client.offset(&path).await, 100_000);
-
+    // What arrived is kept: the next PATCH goes on from it, once the dropped one has let
+    // go of the upload, and the hash of the whole proves every byte.
     let rest = client.patch(&path, 100_000, &source[100_000..]).await;
     assert_eq!(rest.status, 204, "{rest:?}");
     assert_eq!(rest.header("upload-offset"), Some("300000"));

@@ -40,6 +40,9 @@ class CannedHttp : HttpClient {
     /** What `/api/server-info` answers with, to make the server newer or older. */
     @Volatile var apiVersion = 1
 
+    /** More answers by path, for a test to set: a grid's items, say. */
+    val extra = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     private val answers = mapOf(
         "/api/server-info" to
             """{"api_version":1,"server_version":"9","library_name":"lounge"}""",
@@ -52,8 +55,10 @@ class CannedHttp : HttpClient {
     )
 
     override suspend fun send(request: HttpRequest, timeout: Duration): HttpResponse {
-        val path = request.url.substringAfter("://").substringAfter('/').let { "/$it" }
-        paths.add(path)
+        val full = request.url.substringAfter("://").substringAfter('/').let { "/$it" }
+        paths.add(full)
+        // A request is answered by its path, whatever its query.
+        val path = full.substringBefore('?')
         if (path == holdPath) {
             reached.complete(Unit)
             release.await()
@@ -70,7 +75,7 @@ class CannedHttp : HttpClient {
                 """{"id":7,"user_id":1,"name":"$name","local":false,"shows_sensitive":false,"created_at":2,"last_seen_at":null}""",
             )
         }
-        val body = answers[path]?.replace("\"api_version\":1", "\"api_version\":$apiVersion")
+        val body = (extra[path] ?: answers[path])?.replace("\"api_version\":1", "\"api_version\":$apiVersion")
         return if (body == null) {
             reply(404, """{"code":"not_found","message":"no"}""")
         } else {

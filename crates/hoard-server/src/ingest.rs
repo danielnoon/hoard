@@ -602,7 +602,6 @@ mod tests {
             .unwrap()
         };
         let first = make(1);
-        std::thread::sleep(std::time::Duration::from_millis(2));
         let second = make(1);
         let blob = BlobId::of(&[1]);
         assert_eq!(

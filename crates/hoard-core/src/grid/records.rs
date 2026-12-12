@@ -347,6 +347,9 @@ pub struct GridState {
     pub trashed_order: bool,
     /// Something may have changed that the grid did not reload for; `reload()` clears it.
     pub may_have_changed: bool,
+    /// A reload asked for by `reload()` is under way: true from that call until the reads
+    /// it started have all answered, or one has failed. No other cause sets it.
+    pub refreshing: bool,
     /// Rises whenever a loaded tile changes.
     pub tiles_version: u64,
     /// Whether the place can be searched: not the Trash.

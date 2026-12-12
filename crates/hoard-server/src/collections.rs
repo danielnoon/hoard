@@ -117,10 +117,40 @@ pub fn smart_query(
 }
 
 /// Refuses a smart collection's sort that does not parse, names a key the library does
-/// not have, or is one a search does not offer (`collection`, `trashed`).
-fn check_sort(connection: &Connection, sort: &str) -> Result<(), Error> {
+/// not have, or is one a search does not offer (`collection`, `trashed`). The sort it
+/// answers is the one to store, in the library's spelling.
+fn check_sort(connection: &Connection, sort: &str) -> Result<String, Error> {
     let sort = sort.parse::<hoard_api::Sort>().map_err(Error::Invalid)?;
-    search::resolve_sort(connection, &sort)?.map_err(Error::Invalid)?;
+    let resolved = search::resolve_sort(connection, &sort)?.map_err(Error::Invalid)?;
+    Ok(resolved.sort.to_string())
+}
+
+/// Rewrites every smart collection's saved sort that names the field whose key folded
+/// to `old_folded` so that it names `new_key`. A sort that does not parse, or names
+/// another key, is left alone.
+pub fn rename_sort_key(tx: &Connection, old_folded: &str, new_key: &str) -> rusqlite::Result<()> {
+    let saved = tx
+        .prepare("SELECT id, sort FROM collections WHERE smart = 1 AND sort IS NOT NULL")?
+        .query_map([], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (id, text) in saved {
+        let Ok(hoard_api::Sort::Field { key, descending }) = text.parse::<hoard_api::Sort>() else {
+            continue;
+        };
+        if fold(&key) != old_folded {
+            continue;
+        }
+        let renamed = hoard_api::Sort::Field {
+            key: new_key.to_owned(),
+            descending,
+        };
+        tx.execute(
+            "UPDATE collections SET sort = ?2 WHERE id = ?1",
+            params![id, renamed.to_string()],
+        )?;
+    }
     Ok(())
 }
 
@@ -344,10 +374,11 @@ pub fn create(tx: &Transaction<'_>, new: &NewCollection, now: i64) -> Result<Col
     if let Some(parent) = new.parent {
         check_parent(tx, parent)?;
     }
+    let mut sort = None;
     if let Some(smart) = &new.smart {
         check_query(tx, &smart.query)?;
-        if let Some(sort) = &smart.sort {
-            check_sort(tx, sort)?;
+        if let Some(given) = &smart.sort {
+            sort = Some(check_sort(tx, given)?);
         }
     }
     refuse_taken(tx, new.parent, &fold(&name), None)?;
@@ -362,7 +393,7 @@ pub fn create(tx: &Transaction<'_>, new: &NewCollection, now: i64) -> Result<Col
             position,
             new.smart.is_some(),
             new.smart.as_ref().map(|smart| &smart.query),
-            new.smart.as_ref().and_then(|smart| smart.sort.as_ref()),
+            sort,
             now,
         ],
     )?;
@@ -385,6 +416,37 @@ fn item_count(connection: &Connection, id: CollectionId, actor: Actor) -> rusqli
         )?
         .query_row(params![id.0, actor.sees_sensitive], |row| row.get(0))?;
     Ok(u64::try_from(count).unwrap_or(0))
+}
+
+/// [`item_count`] of each of `ids` in one query: the subtrees of all of them are walked
+/// together, and the items counted per collection asked about.
+fn item_counts(
+    connection: &Connection,
+    ids: &[i64],
+    actor: Actor,
+) -> rusqlite::Result<std::collections::HashMap<i64, u64>> {
+    let list = serde_json::to_string(ids).expect("a list of integers is JSON");
+    let mut statement = connection.prepare_cached(
+        "WITH RECURSIVE sub(root, id) AS ( \
+             SELECT value, value FROM json_each(?1) \
+             UNION SELECT sub.root, collections.id FROM collections \
+             JOIN sub ON collections.parent_id = sub.id) \
+         SELECT sub.root, count(DISTINCT collection_items.item_id) FROM sub \
+         JOIN collection_items ON collection_items.collection_id = sub.id \
+         JOIN items ON items.id = collection_items.item_id \
+         WHERE items.trashed_at IS NULL AND items.processing = 0 \
+           AND (?2 OR NOT items.sensitive) \
+         GROUP BY sub.root",
+    )?;
+    let rows = statement.query_map(params![list, actor.sees_sensitive], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+    })?;
+    let mut counts: std::collections::HashMap<i64, u64> = ids.iter().map(|&id| (id, 0)).collect();
+    for row in rows {
+        let (id, count) = row?;
+        counts.insert(id, u64::try_from(count).unwrap_or(0));
+    }
+    Ok(counts)
 }
 
 fn kind(smart: bool) -> CollectionKind {
@@ -498,6 +560,12 @@ pub fn children(
             },
         )?
         .collect::<Result<Vec<_>, _>>()?;
+    let regular: Vec<i64> = rows
+        .iter()
+        .filter(|row| row.3.is_none())
+        .map(|row| row.0.0)
+        .collect();
+    let counts = item_counts(connection, &regular, actor)?;
     let mut collections = Vec::with_capacity(rows.len());
     for (id, name, smart, query) in rows {
         collections.push(CollectionSummary {
@@ -506,7 +574,7 @@ pub fn children(
             kind: kind(smart),
             item_count: match &query {
                 Some(query) => search::count(connection, query, actor)?,
-                None => Some(item_count(connection, id, actor)?),
+                None => Some(counts[&id.0]),
             },
         });
     }
@@ -539,9 +607,11 @@ pub fn change(
     if let Some(query) = &change.query {
         check_query(tx, query)?;
     }
-    if let Some(Some(sort)) = &change.sort {
-        check_sort(tx, sort)?;
-    }
+    let sort = match &change.sort {
+        Some(Some(sort)) => Some(Some(check_sort(tx, sort)?)),
+        Some(None) => Some(None),
+        None => None,
+    };
 
     let new_parent = change.parent.unwrap_or(parent);
     let moved = new_parent != parent;
@@ -622,7 +692,7 @@ pub fn change(
             params![id.0, query],
         )?;
     }
-    if let Some(sort) = &change.sort {
+    if let Some(sort) = &sort {
         tx.execute(
             "UPDATE collections SET sort = ?2 WHERE id = ?1",
             params![id.0, sort],
@@ -734,9 +804,8 @@ pub fn subtree(connection: &Connection, id: CollectionId) -> rusqlite::Result<Ve
 /// collection matches.
 pub fn holds_sql(item_column: &str, collection_parameter: &str) -> String {
     format!(
-        "EXISTS (SELECT 1 FROM collection_items \
-         WHERE collection_items.item_id = {item_column} \
-         AND collection_items.collection_id IN (WITH RECURSIVE sub(id) AS ( \
+        "{item_column} IN (SELECT collection_items.item_id FROM collection_items \
+         WHERE collection_items.collection_id IN (WITH RECURSIVE sub(id) AS ( \
              SELECT {collection_parameter} UNION SELECT collections.id FROM collections \
              JOIN sub ON collections.parent_id = sub.id) SELECT id FROM sub))"
     )
@@ -1126,6 +1195,22 @@ mod tests {
     }
 
     #[test]
+    fn a_name_is_kept_in_nfc_without_invisible_characters_and_compared_so() {
+        let mut db = new_database();
+        let a = collection(&mut db, "Poke\u{301}mon\u{200b}", None);
+        assert_eq!(find(&db, a, SEES).unwrap().unwrap().name, "Pok\u{e9}mon");
+        let again = make(
+            &mut db,
+            &NewCollection {
+                name: "Pok\u{e9}mon".into(),
+                parent: None,
+                smart: None,
+            },
+        );
+        assert!(matches!(again, Err(Error::NameTaken)));
+    }
+
+    #[test]
     fn renaming_to_another_case_changes_the_spelling_and_a_sibling_name_is_taken() {
         let mut db = new_database();
         let a = collection(&mut db, "Holidays", None);
@@ -1320,6 +1405,47 @@ mod tests {
         assert_eq!(children_of(&db, Some(a)), ["B", "B2"]);
     }
 
+    fn smart_sorted(db: &mut Connection, name: &str, sort: &str) -> CollectionId {
+        let id = smart(db, name, None);
+        db.execute(
+            "UPDATE collections SET sort = ?2 WHERE id = ?1",
+            params![id.0, sort],
+        )
+        .unwrap();
+        id
+    }
+
+    fn saved_sort(db: &Connection, id: CollectionId) -> Option<String> {
+        db.query_row(
+            "SELECT sort FROM collections WHERE id = ?1",
+            [id.0],
+            |row| row.get(0),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn renaming_a_sort_key_rewrites_only_the_sorts_that_name_it() {
+        let mut db = new_database();
+        let garbage = smart_sorted(&mut db, "G", "no sort at all");
+        let spaced = smart_sorted(&mut db, "S", " mood :DESC");
+        let plain = smart_sorted(&mut db, "P", "Mood:asc");
+        let built_in = smart_sorted(&mut db, "B", "title:asc");
+        let other = smart_sorted(&mut db, "O", "Other:desc");
+        let regular = collection(&mut db, "R", None);
+        rename_sort_key(&db, "mood", "Feeling").unwrap();
+        assert_eq!(saved_sort(&db, garbage).as_deref(), Some("no sort at all"));
+        assert_eq!(saved_sort(&db, spaced).as_deref(), Some("Feeling:desc"));
+        assert_eq!(saved_sort(&db, plain).as_deref(), Some("Feeling:asc"));
+        assert_eq!(saved_sort(&db, built_in).as_deref(), Some("title:asc"));
+        assert_eq!(saved_sort(&db, other).as_deref(), Some("Other:desc"));
+        assert_eq!(saved_sort(&db, regular), None);
+
+        // A rename that only changes case.
+        rename_sort_key(&db, "feeling", "FEELING").unwrap();
+        assert_eq!(saved_sort(&db, plain).as_deref(), Some("FEELING:asc"));
+    }
+
     #[test]
     fn a_query_and_sort_belong_to_smart_collections_only() {
         let mut db = new_database();
@@ -1353,7 +1479,7 @@ mod tests {
         let found = find(&db, smarty, SEES).unwrap().unwrap();
         assert_eq!(
             (found.query.as_deref(), found.sort.as_deref()),
-            (Some("title:dogs"), Some("Title:asc"))
+            (Some("title:dogs"), Some("title:asc"))
         );
         patch(
             &mut db,
@@ -1937,5 +2063,75 @@ mod tests {
         assert_eq!(holding(top), both);
         assert_eq!(holding(sub), [b]);
         assert_eq!(holding(sibling), [c]);
+    }
+
+    /// A scope's collection condition reads the collection's pairs by key and looks the
+    /// items up.
+    #[test]
+    fn a_collections_scope_reads_its_pairs_by_key() {
+        let db = new_database();
+        let sql = format!(
+            "EXPLAIN QUERY PLAN SELECT id FROM items WHERE {}",
+            holds_sql("items.id", "?1")
+        );
+        let plan: Vec<String> = db
+            .prepare(&sql)
+            .unwrap()
+            .query_map([1], |row| row.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(
+            plan.iter()
+                .any(|line| line.starts_with("SEARCH collection_items")),
+            "{plan:?}"
+        );
+        assert!(
+            !plan.iter().any(|line| line.starts_with("SCAN items")),
+            "{plan:?}"
+        );
+    }
+
+    /// The batch counts equal each collection's own `item_count`, for a caller who sees
+    /// sensitive items and one who does not, over trashed, processing and sensitive
+    /// items and a nested subtree.
+    #[test]
+    fn counts_of_a_batch_equal_the_counts_one_by_one() {
+        let mut db = new_database();
+        let top = collection(&mut db, "Top", None);
+        let middle = collection(&mut db, "Middle", Some(top));
+        let bottom = collection(&mut db, "Bottom", Some(middle));
+        let side = collection(&mut db, "Side", Some(top));
+        let empty = collection(&mut db, "Empty", None);
+        let items: Vec<ItemId> = (1..=7).map(|seed| item(&mut db, seed)).collect();
+        add(&mut db, top, &[items[0]]);
+        add(&mut db, middle, &[items[1], items[2], items[0]]);
+        add(&mut db, bottom, &[items[2], items[3], items[4]]);
+        add(&mut db, side, &[items[5], items[6], items[3]]);
+        for (position, column) in [
+            (2, "trashed_at = 9"),
+            (3, "sensitive = 1"),
+            (5, "processing = 1"),
+        ] {
+            db.execute(
+                &format!("UPDATE items SET {column} WHERE id = ?1"),
+                [items[position].as_bytes().as_slice()],
+            )
+            .unwrap();
+        }
+        let all = [top, middle, bottom, side, empty];
+        let ids: Vec<i64> = all.iter().map(|id| id.0).collect();
+        for actor in [SEES, BLIND] {
+            let batch = item_counts(&db, &ids, actor).unwrap();
+            for id in all {
+                assert_eq!(
+                    batch[&id.0],
+                    item_count(&db, id, actor).unwrap(),
+                    "{id:?} {actor:?}"
+                );
+            }
+        }
+        assert_eq!(item_count(&db, top, SEES).unwrap(), 5);
+        assert_eq!(item_count(&db, top, BLIND).unwrap(), 4);
     }
 }

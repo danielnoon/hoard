@@ -540,6 +540,306 @@ note = "Android snackbar when forgetting a library did not work"
 args = { library = "text" }
 text = "Couldn’t forget {library}"
 
+# The grids of All and the Inbox (Android; docs/design/android-screens.md, Tiles, Reloading
+# and new items and A grid's states). The keys shared with GNOME's grid have its texts.
+
+[grid_nothing_here_yet]
+note = "GNOME and Android grid of All, a status page's title when the library holds nothing (GNOME: when the user's role cannot add)"
+text = "Nothing here yet"
+label = true
+
+[grid_add_from_computer]
+note = "Android grid of All, under \"Nothing Here Yet\" when the library holds nothing"
+text = "Add files to this library from a computer that runs Hoard"
+
+[grid_empty_inbox]
+note = "GNOME and Android grid of the Inbox, a status page's title when the Inbox holds nothing"
+text = "Nothing in the Inbox"
+label = true
+
+[grid_empty_inbox_body]
+note = "GNOME and Android grid of the Inbox, under \"Nothing in the Inbox\""
+text = "New items arrive here"
+
+[grid_could_not_load]
+note = "GNOME and Android grid, a status page's title when the place could not be read; its body is one of the reasons below"
+text = "Couldn't load this place"
+label = true
+
+[grid_no_answer]
+note = "Why a place could not be read: the library did not answer. One sentence, no full stop"
+text = "The library did not answer"
+
+[grid_gone]
+note = "Why a place could not be read: it is no longer in the library. One sentence, no full stop"
+text = "This place is no longer in the library"
+
+[grid_not_allowed]
+note = "Why a place could not be read: the user's role may not see it. One sentence, no full stop"
+text = "This library does not let you see this place"
+
+[grid_device_revoked]
+note = "Why a place could not be read: the library no longer knows this device. One sentence, no full stop"
+text = "This device is no longer allowed in this library"
+
+[grid_saved_query_wrong]
+note = "Why a place could not be read: a smart collection's saved search can no longer be read. One sentence, no full stop"
+text = "This collection's search can no longer be read"
+
+[grid_failed]
+note = "Why a place could not be read, for any reason without a sentence of its own. One sentence, no full stop"
+text = "The library could not show this place"
+
+[new_items]
+note = "GNOME and Android grid, the pill over the top of a scrolled grid when another device changed what it shows; a tap reloads the place"
+text = "New items"
+label = true
+
+[couldnt_refresh]
+note = "Android snackbar when a reload the user asked for by pulling the grid down failed; the reason is a sentence with no full stop"
+args = { reason = "text" }
+text = "Couldn’t refresh. {reason}."
+
+[tile_untitled]
+note = "Android grid, what a screen reader says for a tile whose item has no title and no file name"
+text = "Untitled"
+
+[tile_video]
+note = "Android grid, what a screen reader says for a video's tile: its title, then its length such as 1:02"
+args = { title = "text", length = "text" }
+text = "{title}, video, {length}"
+
+[tile_sound]
+note = "Android grid, what a screen reader says for a sound's tile: its title, then its length such as 1:02"
+args = { title = "text", length = "text" }
+text = "{title}, sound, {length}"
+
+[tile_video_unknown_length]
+note = "Android grid, what a screen reader says for a video's tile when its length is not known"
+args = { title = "text" }
+text = "{title}, video"
+
+[tile_sound_unknown_length]
+note = "Android grid, what a screen reader says for a sound's tile when its length is not known"
+args = { title = "text" }
+text = "{title}, sound"
+
+[tile_animation]
+note = "Android grid, what a screen reader says for an animated image's tile"
+args = { title = "text" }
+text = "{title}, animation"
+
+[tile_pages]
+note = "Android grid, what a screen reader says for the tile of an item of several pages"
+args = { title = "text", count = "number" }
+one = "{title}, one page"
+other = "{title}, {count} pages"
+
+# View options (Android; docs/design/android-screens.md, View options).
+
+[view_options]
+note = "Android grid, the view options button in the search bar or a place's top bar, and the title of the sheet or card it opens"
+text = "View options"
+label = true
+
+[sort_by]
+note = "Android view options, the heading of the list of sorts"
+text = "Sort by"
+label = true
+
+[sort_title]
+note = "Android view options, a sort in the Sort by list"
+text = "Title"
+
+[sort_description]
+note = "Android view options, a sort in the Sort by list"
+text = "Description"
+
+[sort_artist]
+note = "Android view options, a sort in the Sort by list"
+text = "Artist"
+
+[sort_source]
+note = "Android view options, a sort in the Sort by list"
+text = "Source"
+
+[sort_rating]
+note = "Android view options, a sort in the Sort by list"
+text = "Rating"
+
+[sort_date]
+note = "Android view options, a sort in the Sort by list"
+text = "Date created"
+
+[sort_added]
+note = "Android view options, a sort in the Sort by list"
+text = "Date added"
+
+[sort_added_by]
+note = "Android view options, a sort in the Sort by list"
+text = "Added by"
+
+[sort_changed]
+note = "Android view options, a sort in the Sort by list"
+text = "Date changed"
+
+[sort_changed_by]
+note = "Android view options, a sort in the Sort by list"
+text = "Changed by"
+
+[sort_kind]
+note = "Android view options, a sort in the Sort by list"
+text = "Kind"
+
+[sort_type]
+note = "Android view options, a sort in the Sort by list"
+text = "File type"
+
+[sort_size]
+note = "Android view options, a sort in the Sort by list"
+text = "Size"
+
+[sort_width]
+note = "Android view options, a sort in the Sort by list"
+text = "Width"
+
+[sort_height]
+note = "Android view options, a sort in the Sort by list"
+text = "Height"
+
+[sort_duration]
+note = "Android view options, a sort in the Sort by list"
+text = "Length"
+
+[sort_pages]
+note = "Android view options, a sort in the Sort by list"
+text = "Pages"
+
+[sort_random]
+note = "Android view options, a sort in the Sort by list"
+text = "Random"
+
+[sort_collection]
+note = "Android view options, a sort in the Sort by list"
+text = "Collection order"
+
+[direction_newest_first]
+note = "Android view options, a button of the direction pair for a date"
+text = "Newest first"
+
+[direction_oldest_first]
+note = "Android view options, a button of the direction pair for a date"
+text = "Oldest first"
+
+[direction_a_to_z]
+note = "Android view options, a button of the direction pair for text"
+text = "A to Z"
+
+[direction_z_to_a]
+note = "Android view options, a button of the direction pair for text"
+text = "Z to A"
+
+[direction_highest_first]
+note = "Android view options, a button of the direction pair for a number or rating"
+text = "Highest first"
+
+[direction_lowest_first]
+note = "Android view options, a button of the direction pair for a number or rating"
+text = "Lowest first"
+
+[direction_largest_first]
+note = "Android view options, a button of the direction pair for a size"
+text = "Largest first"
+
+[direction_smallest_first]
+note = "Android view options, a button of the direction pair for a size"
+text = "Smallest first"
+
+[direction_ascending]
+note = "Android view options, a button of the direction pair for any other kind"
+text = "Ascending"
+
+[direction_descending]
+note = "Android view options, a button of the direction pair for any other kind"
+text = "Descending"
+
+[shuffle_again]
+note = "Android view options, the button that sets a new random order, in place of the direction buttons"
+text = "Shuffle again"
+label = true
+
+[tile_size]
+note = "Android view options, the heading of the tile size buttons"
+text = "Tile size"
+label = true
+
+[tile_size_small]
+note = "Android view options, a tile size button"
+text = "Small"
+
+[tile_size_medium]
+note = "Android view options, a tile size button"
+text = "Medium"
+
+[tile_size_large]
+note = "Android view options, a tile size button"
+text = "Large"
+
+[tile_size_extra_large]
+note = "Android view options, a tile size button"
+text = "Extra large"
+
+# Collections and Tags (Android; docs/design/android-screens.md, Collections and Tags and
+# A grid's states). GNOME's places may add keys of their own for its different bodies.
+
+[folder_items]
+note = "Android folder tile, under a collection's or tag's name: how many items are in it and beneath it"
+args = { count = "number" }
+one = "1 item"
+other = "{count} items"
+
+[empty_collection]
+note = "Android grid of a collection, a status page's title when nothing has been put in it or in a smart collection's search result"
+text = "Empty collection"
+label = true
+
+[empty_collection_body]
+note = "Android grid of a regular collection, under \"Empty collection\""
+args = { name = "text" }
+text = "Nothing has been put in {name}"
+
+[empty_smart_collection_body]
+note = "Android grid of a smart collection, under \"Empty collection\": its saved search matches nothing. One sentence, no full stop"
+text = "Nothing matches this collection’s search"
+
+[empty_tag]
+note = "Android grid of a tag, a status page's title when no item carries it"
+text = "No items"
+label = true
+
+[empty_tag_body]
+note = "Android grid of a tag, under \"No items\""
+args = { name = "text" }
+text = "Nothing is tagged {name} yet"
+
+[no_collections]
+note = "Android grid of the top level of Collections, a status page's title when the library has none"
+text = "No collections"
+label = true
+
+[no_collections_body]
+note = "Android grid of the top level of Collections, under \"No collections\""
+text = "Collections made on a computer appear here"
+
+[no_tags]
+note = "Android grid of the top level of Tags, a status page's title when no item has a tag"
+text = "No tags"
+label = true
+
+[no_tags_body]
+note = "Android grid of the top level of Tags, under \"No tags\""
+text = "Tags appear here once items have them"
+
 # Settings and About Hoard (Android; docs/design/android-screens.md, Settings and About Hoard).
 
 [settings]

@@ -239,6 +239,16 @@ async fn text_compares_digit_runs_as_numbers() {
 }
 
 #[tokio::test]
+async fn text_sorts_an_accented_letter_with_its_base_letter() {
+    let server = TestServer::start().await;
+    for title in ["Fay", "\u{c9}mile", "Eli", "Emile"] {
+        add(&server, title).await;
+    }
+    let body = range(&server, "/api/places/all/items?sort=title:asc").await;
+    assert_eq!(titles(&body), ["Eli", "Emile", "\u{c9}mile", "Fay"]);
+}
+
+#[tokio::test]
 async fn numbers_sort_both_ways_with_no_value_last() {
     let server = TestServer::start().await;
     let mut items = Vec::new();
@@ -780,6 +790,57 @@ async fn the_added_snapshot_holds_in_a_field_sort_and_in_random() {
         (json!(2), json!(20))
     );
     assert_eq!(titles(&blind), ["c", "b"]);
+}
+
+#[tokio::test]
+async fn the_trash_in_trashed_asc_answers_the_oldest_trashed_first() {
+    let server = TestServer::start().await;
+    server
+        .add_item(ItemSpec::titled("newer").added_at(1).trashed_at(300))
+        .await;
+    server
+        .add_item(ItemSpec::titled("older").added_at(2).trashed_at(100))
+        .await;
+    server
+        .add_item(ItemSpec::titled("middle").added_at(3).trashed_at(200))
+        .await;
+    let body = range(&server, "/api/places/trash/items?sort=trashed:asc").await;
+    assert_eq!(titles(&body), ["older", "middle", "newer"]);
+    let body = range(&server, "/api/places/trash/items?sort=trashed:desc").await;
+    assert_eq!(titles(&body), ["newer", "middle", "older"]);
+}
+
+#[tokio::test]
+async fn the_trashed_snapshot_holds_in_a_field_sort_in_the_trash() {
+    let server = TestServer::start().await;
+    server
+        .add_item(ItemSpec::titled("b").added_at(10).trashed_at(100))
+        .await;
+    server
+        .add_item(ItemSpec::titled("c").added_at(20).trashed_at(150))
+        .await;
+    let later = server.add_item(ItemSpec::titled("a").added_at(5)).await;
+    let first = range(&server, "/api/places/trash/items?sort=title:asc").await;
+    assert_eq!(
+        (first["until"].clone(), first["total"].clone()),
+        (json!(150), json!(2))
+    );
+    // Trashed after the first range, first in the sort, and added long before.
+    server.trash_item_at(later, 200).await;
+    let kept = range(&server, "/api/places/trash/items?sort=title:asc&until=150").await;
+    assert_eq!(
+        (titles(&kept), kept["total"].clone()),
+        (vec!["b".to_owned(), "c".to_owned()], json!(2))
+    );
+    // After a reload it is there, with a newer snapshot.
+    let reloaded = range(&server, "/api/places/trash/items?sort=title:asc").await;
+    assert_eq!(
+        (titles(&reloaded), reloaded["until"].clone()),
+        (
+            vec!["a".to_owned(), "b".to_owned(), "c".to_owned()],
+            json!(200)
+        )
+    );
 }
 
 #[tokio::test]

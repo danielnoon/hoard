@@ -111,6 +111,10 @@ Moving between pages is Android's own transition between activities, as AOSP dra
   Cancelled, both go back. Not drawn: the bounce after a fast fling, and the status bar's
   colour following the page.
 
+Going into a collection or tag and back out is the same move and the same gesture,
+drawn in the place's area only: the navigation bar or rail stays still (owner,
+2026-12-11).
+
 Opened and back mirror in right-to-left languages; the gesture, like Android's, does not.
 
 | From | Back goes to |
@@ -344,13 +348,18 @@ Pictures: [library](mockups/android/library.png),
 
 - **The top level** of each is a grid of folder tiles with no items (1, 3) and no view
   options: folder tiles have one order, by name.
-- **A folder tile** is a square on the tinted well with 12 dp corners: the icon
-  (`folder`, `filter_alt` for a smart collection, `sell` for a tag), the name on one
-  line, ending in an ellipsis when it does not fit, and "86 items" beneath, counting
-  what is in it and beneath it. Folder tiles are 160 dp at most with 8 dp between and
-  16 dp margins, whatever the tile size: columns = ⌈(W − 32 + 8) / (160 + 8)⌉ for a
-  grid `W` wide, which is three across on a 412 dp phone, two at 360 dp, five on that
-  phone on its side and six in a 1000 dp window.
+- **A folder tile** is the same square as an item tile ([Tiles](#tiles)), in the same
+  columns for the tile size, with the same 3 dp gaps and no side margins, at the top
+  levels as inside a place; the tile size option changes it as it changes items
+  ([decision 0059](../decisions/0059-android-folder-tiles-are-the-item-tiles-square.md),
+  as on GNOME). It holds, on the tinted well, the icon (`folder`, `filter_alt` for a
+  smart collection, `sell` for a tag), the name on one line, ending in an ellipsis when
+  it does not fit, and "86 items" beneath, counting what is in it and beneath it. The
+  tile has the item tiles' 4 dp corners. On a tile 100 dp or wider the icon is 32 dp, the
+  name `bodyLarge`, the count `bodySmall` and the padding 8 dp; on a narrower one (Small
+  at five columns) the icon is 24 dp, the name `labelLarge`, the count `labelSmall` and the
+  padding 4 dp, so nothing is clipped. The mockup draws folder tiles at an older, larger
+  size.
 - **Inside a place** (4 to 6) a `TopAppBar` replaces the search bar: back (says
   "Back"), the place's name with its parent's name beneath (nothing beneath at the
   first level), then `search` (says "Search in Anatomy") and `sort` (says "View
@@ -434,18 +443,25 @@ the view options button from 600 dp: a `Popup` holding a surface 360 dp wide wit
 A tap outside, back or Escape closes either. Neither closes at a choice.
 
 - **Sort by** (1): a radio list of the sorts the place offers, as the core lists
-  them: the built-in fields (Date added, Date created, Title, Rating, Size and the
-  rest), then the library's custom fields by name, then Random. A regular collection
+  them: the built-in fields in the data model's order (Title, Description, Artist and
+  the rest, to Pages; owner, 2026-12-11), then the library's custom fields by name,
+  then Random. A regular collection
   adds "Collection order" first and starts on it (4). The list scrolls inside the
   sheet or card when it is long.
-- **Direction** (2): a `ButtonGroup` of two `ToggleButton`s worded for the field:
+- **Direction** (2): a connected button group of two `ToggleButton`s worded for the field:
   "Newest first" and "Oldest first" for a date, "A to Z" and "Z to A" for text,
   "Highest first" and "Lowest first" for a rating or another number, "Largest first"
   and "Smallest first" for a size, and "Ascending" and "Descending" for any other
   kind. Collection order has none. Random has a tonal button in their place,
   `refresh` and "Shuffle again" (5).
-- **Tile size** (3): a `ButtonGroup` of four `ToggleButton`s: Small, Medium, Large,
-  Extra large.
+- **Tile size** (3): a connected button group of four `ToggleButton`s: Small, Medium,
+  Large, Extra large.
+- The groups are built as a `Row` of `ToggleButton`s with the connected leading, middle
+  and trailing shapes and `ButtonGroupDefaults.ConnectedSpaceBetween`, not as
+  `ButtonGroup`, which in Material 3 1.5.0 moves the items that do not fit into an
+  overflow menu. Every label fits on one line in the card and the sheet.
+- In a window too short for the card, the card moves up and the sort list keeps about
+  three rows and scrolls.
 - Choosing a sort or a direction reloads the grid from its top, behind the sheet.
   Choosing a tile size changes the grid at once and keeps the tile at the top of the
   view in view.
@@ -879,7 +895,10 @@ A screen with a top bar (back, "About Hoard"):
 - With no library paired: [the first pairing screen](#the-first-screen).
 - Otherwise the library last shown, at the place and scroll position it was left at
   ([interaction.md](interaction.md#viewer-and-details)). The viewer is not reopened:
-  an app closed from the viewer opens at the grid, at that item.
+  an app closed from the viewer opens at the grid, at that item. A place inside
+  Collections or Tags opens with its ancestors beneath it, so back goes up through
+  them; one that is gone, or that the user may no longer see, opens All (owner,
+  2026-12-11, as on the desktop).
 - While the library has not answered yet, the place is shown as it loads
   ([A grid's states](#a-grids-states)). A library that does not answer, or no longer accepts the phone,
   shows its page there.
@@ -987,8 +1006,12 @@ sees. A slice that finds the design cannot be built as written stops and says so
   `SearchBarDefaults.InputField` was not run.
 - **Open in another app** needs a `FileProvider` for the cached file and a view intent
   that grants reading it; no app answering shows as `ActivityNotFoundException`.
-- **Folder tiles and items in one scroll,** which `android-places` finds, as
-  `gnome-places` does on the desktop.
+- **Folder tiles and items in one scroll** is settled for Android (`android-grid-fixes`,
+  after `android-places`): one `LazyVerticalGrid` in the item tiles' columns, one lazy item
+  for each folder tile, then a filler item spanning the rest of the last row of folder
+  tiles when it is short, so the items begin on a new row, then the items. The core's
+  positions and the lazy indices are mapped by pure functions (`lazyToPosition`,
+  `positionToLazy`, `positionsShown`). `gnome-places` finds its own.
 - **The scroll handle** follows the sample in Now in Android. Its feel on a grid of
   100,000 items, and how far its label lags behind a fast drag, are to be measured on
   the owner's phone.

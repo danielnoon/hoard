@@ -296,9 +296,12 @@ impl Data {
     pub(super) fn reload(&mut self) -> Option<SearchJob> {
         if self.good_seq.is_some() && self.good_seq != self.installed_seq {
             self.state.may_have_changed = false;
-            return self.begin_search_read();
+            let job = self.begin_search_read();
+            self.state.refreshing = job.is_some();
+            return job;
         }
         self.begin_generation(true);
+        self.state.refreshing = true;
         None
     }
 

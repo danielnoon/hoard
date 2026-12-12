@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use hoard_api::{ItemId, Kind};
 use hoard_core::api::ApiClient;
+use hoard_core::http::testing::GatedClient;
 use hoard_core::http::{HttpClient, ReqwestHttpClient};
 use hoard_server::items::{self, NewItem, NewVersion};
 use hoard_server::{ServeOptions, Server};
@@ -75,8 +76,14 @@ impl Harness {
         self.task = Some(running.task);
     }
 
+    /// The port the listener has now: for a harness made with port 0, the one it got
+    /// when it opened.
+    pub fn live_port(&self) -> u16 {
+        self.state.sharing.port()
+    }
+
     pub fn base(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
+        format!("http://127.0.0.1:{}", self.live_port())
     }
 
     /// The owner's client, over the local socket.
@@ -205,11 +212,9 @@ async fn launch(library: &std::path::Path, local_only: bool, port: u16) -> Runni
     let socket = server.socket().to_owned();
     let state = server.state();
     let port = state.sharing.port();
-    // As `TestServer::sharing` does: a link's `at` then reaches the listener
-    // whatever routes the machine has.
-    state
-        .sharing
-        .fix_addresses(vec![format!("http://127.0.0.1:{port}")]);
+    // As `TestServer::sharing` does: a link's `at` then reaches the listener, on the
+    // port it gets when it opens, whatever routes the machine has.
+    state.sharing.fix_loopback();
     let (stop, stopped) = oneshot::channel();
     let task = tokio::spawn(server.run(async {
         let _ = stopped.await;
@@ -232,9 +237,15 @@ impl Drop for Harness {
 }
 
 /// The bundled client, as the desktop makes it, that counts the event streams open and
-/// keeps the requests it sent, each as `METHOD path`.
+/// keeps the requests it sent, each as `METHOD path`. It sits on a [`GatedClient`], whose
+/// holds a test may use.
 pub struct Counting {
-    inner: ReqwestHttpClient,
+    inner: Arc<GatedClient>,
+    /// Holds requests, and logs them.
+    pub gate: Arc<GatedClient>,
+    /// Each stream opened as `open` and each let go as `release`, in order, with the
+    /// markers a test pushes between them.
+    pub events: Arc<std::sync::Mutex<Vec<String>>>,
     pub open: Arc<std::sync::atomic::AtomicUsize>,
     pub requests: Arc<std::sync::Mutex<Vec<String>>>,
     /// The same requests, each with its query string.
@@ -243,8 +254,11 @@ pub struct Counting {
 
 impl Counting {
     pub fn new(socket: &std::path::Path) -> Counting {
+        let gate = GatedClient::new(Arc::new(ReqwestHttpClient::unix_socket(socket)));
         Counting {
-            inner: ReqwestHttpClient::unix_socket(socket),
+            inner: gate.clone(),
+            gate,
+            events: Arc::default(),
             open: Arc::default(),
             requests: Arc::default(),
             urls: Arc::default(),
@@ -289,7 +303,8 @@ impl HttpClient for Counting {
         timeouts: hoard_core::http::StreamTimeouts,
     ) -> Result<hoard_core::http::OpenResponse, hoard_core::http::HttpError> {
         let opened = self.inner.open(request, timeouts).await?;
-        Ok(counted(opened, &self.open))
+        self.events.lock().unwrap().push("open".into());
+        Ok(counted_into(opened, &self.open, &self.events))
     }
 }
 
@@ -298,12 +313,22 @@ pub fn counted(
     opened: hoard_core::http::OpenResponse,
     open: &Arc<std::sync::atomic::AtomicUsize>,
 ) -> hoard_core::http::OpenResponse {
+    counted_into(opened, open, &Arc::default())
+}
+
+/// `opened`, counted in `open` until its body is released, which is logged in `events`.
+fn counted_into(
+    opened: hoard_core::http::OpenResponse,
+    open: &Arc<std::sync::atomic::AtomicUsize>,
+    events: &Arc<std::sync::Mutex<Vec<String>>>,
+) -> hoard_core::http::OpenResponse {
     open.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     hoard_core::http::OpenResponse {
         head: opened.head,
         body: Arc::new(CountedBody {
             body: opened.body,
             open: open.clone(),
+            events: events.clone(),
             released: std::sync::atomic::AtomicBool::new(false),
         }),
     }
@@ -312,6 +337,7 @@ pub fn counted(
 struct CountedBody {
     body: Arc<dyn hoard_core::http::ResponseBody>,
     open: Arc<std::sync::atomic::AtomicUsize>,
+    events: Arc<std::sync::Mutex<Vec<String>>>,
     released: std::sync::atomic::AtomicBool,
 }
 
@@ -324,6 +350,7 @@ impl hoard_core::http::ResponseBody for CountedBody {
     fn release(&self) {
         use std::sync::atomic::Ordering;
         if !self.released.swap(true, Ordering::SeqCst) {
+            self.events.lock().unwrap().push("release".into());
             self.open.fetch_sub(1, Ordering::SeqCst);
         }
         self.body.release();

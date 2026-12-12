@@ -160,6 +160,7 @@ impl Data {
             own_order: false,
             trashed_order: place == Place::Trash,
             may_have_changed: false,
+            refreshing: false,
             tiles_version: 0,
             searchable: place != Place::Trash,
             scoped_search: matches!(
@@ -256,6 +257,7 @@ impl Data {
         self.failure = None;
         self.failure_is_search = false;
         self.state.may_have_changed = false;
+        self.state.refreshing = false;
     }
 
     /// The order the reads ask for: that of the search installed while the grid shows
@@ -466,6 +468,10 @@ impl Data {
         self.state.own_order = self.place().is_collection()
             && self.state.collection_kind == Some(ShellCollectionKind::Regular)
             && self.state.search.is_none();
+        if self.state.refreshing && (self.failure.is_some() || (self.settled() && !self.search_out))
+        {
+            self.state.refreshing = false;
+        }
         self.state.status = if let Some(reason) = &self.failure {
             GridStatus::Failed {
                 can_retry: reason.can_retry(),

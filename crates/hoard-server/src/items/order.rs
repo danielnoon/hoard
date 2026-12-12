@@ -14,7 +14,7 @@ use rusqlite::Connection;
 use rusqlite::types::Value;
 
 use crate::fields;
-use crate::names::fold;
+use crate::names::{fold, is_mark};
 use crate::search::compile::{bind, value_sql};
 use crate::search::validate::{Key, Of, built_in, custom};
 
@@ -235,17 +235,46 @@ impl Ordering {
     }
 }
 
-/// The key `text` sorts by, as bytes: folded by `names::fold`, so case is ignored, and
-/// each run of ASCII digits written so that runs compare by their value: a `0`, the
-/// number of digits after any leading zeros as four bytes, then those digits. A digit
-/// appears nowhere else, so a run compares only with a run, and a longer number is a
-/// greater one. `hoard_sort_key(text)` in SQL.
+/// The key `text` sorts by, as bytes: a letter by its base letter first, then the whole.
+/// The first part is the text folded by `names::fold`, so case is ignored, decomposed with
+/// its combining marks removed, and each run of ASCII digits written so that runs compare
+/// by their value: a `0`, the number of digits after any leading zeros as four bytes, then
+/// those digits. A digit appears nowhere else, so a run compares only with a run, and a
+/// longer number is a greater one. A zero byte, then the folded text itself, break the
+/// ties, so that "Emile" sorts before "Émile". Folded text that is all ASCII has no marks
+/// to remove, and no tie to break. `hoard_sort_key(text)` in SQL.
 pub fn sort_key(text: &str) -> Vec<u8> {
     let folded = fold(text);
     let mut key = Vec::with_capacity(folded.len() + 8);
-    let mut rest = folded.as_str();
+    if folded.is_ascii() {
+        push_base(&mut key, &folded);
+        return key;
+    }
+    let decomposed = icu_normalizer::DecomposingNormalizerBorrowed::new_nfd().normalize(&folded);
+    let base: String = decomposed.chars().filter(|&c| !is_mark(c)).collect();
+    push_base(&mut key, &base);
+    key.push(0);
+    escape(&mut key, &folded);
+    key
+}
+
+/// Appends `text`'s bytes with 0x00 as 0x01 0x01 and 0x01 as 0x01 0x02, so that the zero
+/// byte that separates the two parts of a key appears nowhere else in it.
+fn escape(key: &mut Vec<u8>, text: &str) {
+    for &byte in text.as_bytes() {
+        match byte {
+            0 => key.extend_from_slice(&[1, 1]),
+            1 => key.extend_from_slice(&[1, 2]),
+            byte => key.push(byte),
+        }
+    }
+}
+
+/// Appends `text` to `key` with each run of ASCII digits written by its value.
+fn push_base(key: &mut Vec<u8>, text: &str) {
+    let mut rest = text;
     while let Some(start) = rest.find(|c: char| c.is_ascii_digit()) {
-        key.extend_from_slice(&rest.as_bytes()[..start]);
+        escape(key, &rest[..start]);
         let run = &rest[start..];
         let end = run.find(|c: char| !c.is_ascii_digit()).unwrap_or(run.len());
         let digits = run[..end].trim_start_matches('0');
@@ -258,8 +287,7 @@ pub fn sort_key(text: &str) -> Vec<u8> {
         key.extend_from_slice(digits.as_bytes());
         rest = &run[end..];
     }
-    key.extend_from_slice(rest.as_bytes());
-    key
+    escape(key, rest);
 }
 
 /// A 64-bit number mixing `seed` and an item's ID, whose order is a shuffle that the same
@@ -289,6 +317,28 @@ mod tests {
         let mut texts: Vec<&str> = texts.to_vec();
         texts.sort_by_key(|text| sort_key(text));
         texts.into_iter().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn a_letter_sorts_by_its_base_letter_first() {
+        assert_eq!(
+            sorted(&["Fay", "\u{c9}mile", "Eli"]),
+            ["Eli", "\u{c9}mile", "Fay"]
+        );
+        assert_eq!(sorted(&["\u{c9}mile", "Emile"]), ["Emile", "\u{c9}mile"]);
+        // Decomposed and composed spellings are one text.
+        assert_eq!(sort_key("E\u{301}mile"), sort_key("\u{c9}mile"));
+        // Digit runs still compare by value beside accents.
+        assert_eq!(sorted(&["\u{e9}10", "\u{e9}9"]), ["\u{e9}9", "\u{e9}10"]);
+    }
+
+    #[test]
+    fn a_nul_in_text_cannot_order_against_the_separator() {
+        // "e\0x" has the base "e\0x"; "\u{e9}" the base "e", then the separator.
+        assert!(sort_key("\u{e9}") < sort_key("e\0x"));
+        assert_eq!(sorted(&["e\0x", "\u{e9}"]), ["\u{e9}", "e\0x"]);
+        assert!(sort_key("e\u{1}") != sort_key("e\0\u{1}"));
+        assert!(!sort_key("e\0x").contains(&0));
     }
 
     #[test]

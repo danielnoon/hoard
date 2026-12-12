@@ -100,4 +100,14 @@ class SearchTextTest {
         assertEquals(SortLabel.Catalog(R.string.sort_random), orderChipLabel(GridOrder.Random(5u), sortable))
         assertEquals(SortLabel.Catalog(R.string.sort_collection), orderChipLabel(GridOrder.Collection, sortable))
     }
+
+    @Test
+    fun a_mistake_is_underlined_over_its_span_and_where_something_is_missing_over_the_character_before() {
+        assertEquals(2 to 5, markedRange(span(2, 5), 8))
+        assertEquals(2 to 5, markedRange(span(2, 99), 5))
+        assertEquals(2 to 3, markedRange(span(3, 3), 5))
+        assertEquals(0 to 1, markedRange(span(0, 0), 5))
+        assertEquals(4 to 5, markedRange(span(9, 9), 5))
+        assertEquals(null, markedRange(span(0, 0), 0))
+    }
 }

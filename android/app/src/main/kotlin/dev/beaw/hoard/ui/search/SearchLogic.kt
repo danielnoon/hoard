@@ -146,9 +146,10 @@ class SearchLogic(
     /** The searches the library answered, each once, for the frame to show. */
     val answers = Channel<Answered>(Channel.UNLIMITED)
 
-    private data class Reading(val text: String, val cursor: Int)
+    /** What the suggestions are read for; nothing is read while typing is closed. */
+    private data class Reading(val text: String, val cursor: Int, val open: Boolean)
 
-    private val reading = MutableStateFlow(Reading("", 0))
+    private val reading = MutableStateFlow(Reading("", 0, false))
     private var submitting: Job? = null
     private var pending: PendingSearch? = null
 
@@ -160,29 +161,32 @@ class SearchLogic(
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun suggest() {
         reading.collectLatest { now ->
-            if (now.text.isBlank()) return@collectLatest
+            if (!now.open || now.text.isBlank()) return@collectLatest
             val found = editor.suggest(now.text, now.cursor, MOST_SUGGESTIONS)
             state.update { if (it.text == now.text && it.cursor == now.cursor) it.copy(suggestions = found) else it }
         }
     }
 
     /** Typing starts in [place] with [text] in the field: the recent searches are read again, a search out is dropped. */
-    fun open(place: Place, scoped: Boolean, everywhere: Boolean, text: String) {
+    fun open(place: Place, scoped: Boolean, everywhere: Boolean, text: String, cursor: Int = text.length) {
         drop()
         state.value = Typing(
             text = text,
-            cursor = text.length,
+            cursor = cursor.coerceIn(0, text.length),
             place = place,
             scoped = scoped,
             everywhere = everywhere && scoped,
             check = editor.check(text),
             recent = source.recent(),
         )
-        reading.value = Reading(text, text.length)
+        reading.value = Reading(text, state.value.cursor, true)
     }
 
     /** Typing ends: a search still out is dropped. */
-    fun close() = drop()
+    fun close() {
+        drop()
+        reading.update { it.copy(open = false) }
+    }
 
     /** The field now holds [text] with the cursor at [cursor]. */
     fun edit(text: String, cursor: Int) {
@@ -202,7 +206,7 @@ class SearchLogic(
         } else {
             state.update { it.copy(cursor = cursor, suggestions = emptyList()) }
         }
-        reading.value = Reading(text, cursor)
+        reading.update { it.copy(text = text, cursor = cursor) }
     }
 
     fun setEverywhere(everywhere: Boolean) {
@@ -235,7 +239,7 @@ class SearchLogic(
                 libraryMistakes = emptyList(),
             )
         }
-        reading.value = Reading(recent.text, recent.text.length)
+        reading.update { it.copy(text = recent.text, cursor = recent.text.length) }
         start(recent.place, recent.text, recent.everywhere)
     }
 

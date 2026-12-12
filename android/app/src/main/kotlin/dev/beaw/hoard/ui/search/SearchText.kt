@@ -9,6 +9,7 @@ import dev.beaw.hoard.core.QueryState
 import dev.beaw.hoard.core.SortField
 import dev.beaw.hoard.core.SortKind
 import dev.beaw.hoard.core.Suggestion
+import dev.beaw.hoard.core.TextSpan
 import dev.beaw.hoard.ui.grid.SortLabel
 import dev.beaw.hoard.ui.grid.directionsFor
 import dev.beaw.hoard.ui.grid.sortName
@@ -55,3 +56,18 @@ fun orderChipLabel(order: GridOrder?, sortable: List<SortField>): SortLabel = wh
 
 private fun newestOrOldest(descending: Boolean): SortLabel =
     SortLabel.Catalog(directionsFor(SortKind.DATE).first { it.descending == descending }.label)
+
+/**
+ * The run of a field of [length] characters to underline for a mistake at [span]: the span itself,
+ * within the text; where something missing was expected (an empty span) the character before it,
+ * or the first at the start. Null when there is nothing to underline.
+ */
+fun markedRange(span: TextSpan, length: Int): Pair<Int, Int>? {
+    if (length <= 0) return null
+    var start = span.start.toInt().coerceIn(0, length)
+    var end = span.end.toInt().coerceIn(start, length)
+    if (end == start) {
+        if (start > 0) start -= 1 else end = 1
+    }
+    return start to end
+}

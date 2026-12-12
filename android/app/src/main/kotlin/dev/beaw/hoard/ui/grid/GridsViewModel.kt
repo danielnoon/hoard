@@ -234,6 +234,17 @@ class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.cor
         return GridHolder(logic, searchResumeAt.remove(id) ?: 0, scope(), id).also { searches[id] = it }
     }
 
+    /** The library's recent searches, read through any grid that is open; none when none is. */
+    fun recentSearches(): List<dev.beaw.hoard.core.RecentSearch> =
+        anyOpen()?.recentSearches().orEmpty()
+
+    /** Empties the library's recent searches. */
+    fun forgetSearches() {
+        anyOpen()?.forgetSearches()
+    }
+
+    private fun anyOpen(): GridLogic? = (holders.values.firstOrNull() ?: searches.values.firstOrNull())?.logic
+
     /** The search [id] is shown: the stacks hold it from here on. */
     fun accept(id: Long) {
         pending.remove(id)
@@ -266,6 +277,8 @@ class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.cor
     fun retain(places: Set<Place>, searchIds: Set<Long> = emptySet()) {
         kept = places
         keptSearches = searchIds
+        // Ids restored from a saved state are not made again.
+        lastSearchId = maxOf(lastSearchId, searchIds.maxOrNull() ?: 0L)
         holders.values.toList().forEach(::closeIfUnused)
         searches.values.toList().forEach(::closeIfUnused)
     }

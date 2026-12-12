@@ -148,6 +148,7 @@ class SearchLogicTest {
 
     @Test
     fun suggestions_follow_the_cursor_and_an_older_answer_never_replaces_a_newer() = run { logic, editor, _ ->
+        logic.open(Place.All, scoped = false, everywhere = false, text = "")
         logic.edit("sk", 2)
         val first = editor.calls.receive()
         assertEquals("sk" to 2, first.text to first.cursor)
@@ -166,6 +167,7 @@ class SearchLogicTest {
 
     @Test
     fun suggestions_for_older_text_are_not_kept_when_the_text_changes() = run { logic, editor, _ ->
+        logic.open(Place.All, scoped = false, everywhere = false, text = "")
         logic.edit("sk", 2)
         editor.calls.receive().answer.complete(listOf(tag("sketch", 0)))
         logic.until { it.suggestions.isNotEmpty() }
@@ -173,6 +175,18 @@ class SearchLogicTest {
         assertTrue(logic.typing.value.suggestions.isEmpty())
         logic.edit("", 0)
         assertTrue(logic.typing.value.suggestions.isEmpty())
+    }
+
+    @Test
+    fun nothing_is_suggested_while_typing_is_closed_and_the_open_text_is_read_at_its_cursor() = run { logic, editor, _ ->
+        logic.edit("sk", 2)
+        logic.open(Place.All, scoped = false, everywhere = false, text = "sk", cursor = 1)
+        val call = editor.calls.receive()
+        assertEquals("sk" to 1, call.text to call.cursor)
+        logic.close()
+        logic.edit("ske", 3)
+        repeat(3) { yield() }
+        assertTrue(editor.calls.tryReceive().isFailure)
     }
 
     @Test

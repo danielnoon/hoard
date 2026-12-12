@@ -249,8 +249,8 @@ Owner, 2026-12-11, written into `docs/design/android-screens.md`, "Search":
 
 ## State
 
-Planned 2026-12-11, awaiting the owner's approval.
+Approved by the owner, 2026-12-11.
 
 ## Next step
 
-The owner approves the plan; then dispatch the implementer (Sonnet) from this file.
+The implementer (Sonnet) builds the plan from step 1.

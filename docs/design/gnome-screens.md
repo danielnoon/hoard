@@ -442,6 +442,7 @@ Pictures: [search](mockups/gnome/search.png),
   searching, Escape, and taking keys typed in the grid.
 - Ctrl+F, or a printable key typed while the grid has focus, puts the cursor in it; the
   key typed is entered. Ctrl+F with a search already shown selects its text.
+  A key typed with a search shown leaves its scope as it is; Ctrl+F and Shift+Ctrl+F set it.
 - The grid follows the text 150 ms after the last key
   ([search-typing](mockups/gnome/search-typing.png) (3)), and at once on Enter.
 - Escape, in order: closes the suggestions if they are open; otherwise ends the search,
@@ -1075,8 +1076,12 @@ A slice that finds the design cannot be built as written stops and says so.
   The documentation does not say; the code suggests it can. If it cannot, the viewer
   is a second child of a stack and the back gestures are bound by hand.
 - Whether Escape can be handled by the viewer first with `pop-on-escape` left on.
-- How the error underline renders on a `GtkEntry`, and whether `GtkSearchEntry` could
-  have carried it after all.
+- ~~How the error underline renders on a `GtkEntry`, and whether `GtkSearchEntry` could
+  have carried it after all.~~ Settled by `gnome-search`, 2026-12-11: `GtkEntry` has an
+  `attributes` property (a `PangoAttrList`), and the app sets one `AttrInt` underline
+  of `Pango.Underline.ERROR` over the wrong span (`search::underline_range`). It builds;
+  how it looks was not seen, only the owner's run settles that.
+  `GtkSearchEntry` was not tried.
 - Folders through the sandbox: whether a folder that was dropped or pasted, or chosen
   in the chooser, can be read through to its files from inside the Flatpak. Files and
   folders that arrive by drop or paste are readable only for the session, which fits
@@ -1097,8 +1102,11 @@ A slice that finds the design cannot be built as written stops and says so.
 - Not confirmed at a source, and written here as what the app does, whoever has to do
   it: arrow keys moving through the sidebar; a sidebar section's heading staying when
   the section is empty; Escape putting the overlaid sidebar away; the focus ring on a
-  tile; an `AdwToggleGroup` as part of a header bar's title; a custom entry in a
-  `GtkSearchBar`; pasting files or a picture from inside the sandbox; putting a
+  tile; ~~an `AdwToggleGroup` as part of a header bar's title; a custom entry in a
+  `GtkSearchBar`~~ (both built by `gnome-search`, 2026-12-11, as a `GtkBox` of the entry
+  and the group set as the header's `title-widget`, and an entry in a `GtkSearchBar` that
+  is not connected with `connect_entry`, so that the bar never takes Escape from the app;
+  the owner's run confirms how they look); pasting files or a picture from inside the sandbox; putting a
   picture and a file on the clipboard; and the app chooser behind Open in Another
   App, which is the OpenURI portal's.
 - Everything [Scrolling](#scrolling) lists as waiting for the real grid.

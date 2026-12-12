@@ -31,8 +31,16 @@ pub fn shortcuts() -> adw::ShortcutsDialog {
     ] {
         library.add(adw::ShortcutsItem::new(title, accelerator));
     }
+    let search = adw::ShortcutsSection::new(Some(strings::shortcuts_search()));
+    for (title, accelerator) in [
+        (strings::shortcut_search_here(), "<Control>f"),
+        (strings::shortcut_search_everywhere(), "<Shift><Control>f"),
+    ] {
+        search.add(adw::ShortcutsItem::new(title, accelerator));
+    }
     let dialog = adw::ShortcutsDialog::new();
     dialog.add(library);
+    dialog.add(search);
     dialog.add(general);
     dialog
 }

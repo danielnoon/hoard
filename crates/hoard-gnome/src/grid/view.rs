@@ -12,6 +12,7 @@ use gtk::glib;
 use hoard_core::grid::{
     EmptyKind, GridChild, GridError, GridFailure, GridModel, GridOrder, GridState, GridStatus, Tile,
 };
+use hoard_core::query::QueryState;
 use hoard_core::shell::{Place, ShellCollectionKind};
 
 use super::layout::{self, GAP, TileSize};
@@ -20,6 +21,7 @@ use super::place_row::PlaceRow;
 use super::thumbnails::Thumbnails;
 use super::tile;
 use crate::navigation::{count_text, path_parts};
+use crate::search::{self, Width};
 use crate::strings;
 use hoard_core::api::ThumbnailSize;
 
@@ -51,6 +53,13 @@ pub enum Page {
     },
     /// No item has a tag.
     NoTags,
+    /// A search matches nothing: the place's name for a collection or tag, whether it is
+    /// the Inbox, and whether the search was limited to the place.
+    NoMatches {
+        place: Option<String>,
+        inbox: bool,
+        scoped: bool,
+    },
     /// The place could not be read: the reason, and whether to offer Try Again.
     Failed {
         reason: &'static str,
@@ -118,10 +127,16 @@ pub fn page_for(
                 None => Page::Grid,
             },
         },
-        // No search is set on a grid yet (`gnome-search`).
         GridStatus::Empty {
-            kind: EmptyKind::NoMatches { .. },
-        } => Page::Grid,
+            kind: EmptyKind::NoMatches { scoped },
+        } => Page::NoMatches {
+            place: match kind {
+                PageKind::Collection { name, .. } | PageKind::Tag { name } => Some(name.clone()),
+                _ => None,
+            },
+            inbox: *kind == PageKind::Inbox,
+            scoped: *scoped,
+        },
         GridStatus::Failed { reason, can_retry } => Page::Failed {
             reason: reason_in_words(reason),
             can_retry: *can_retry,
@@ -276,6 +291,7 @@ const EMPTY_COLLECTION: &str = "empty-collection";
 const EMPTY_SMART_COLLECTION: &str = "empty-smart-collection";
 const NO_ITEMS: &str = "no-items";
 const NO_TAGS: &str = "no-tags";
+const NO_MATCHES: &str = "no-matches";
 const FAILED: &str = "failed";
 
 /// Where a page was left, in the core's positions (children, then items), to come back
@@ -292,6 +308,10 @@ pub struct PageEvents {
     pub open_child: Box<dyn Fn(GridChild)>,
     /// A state of the grid came, after the page has taken it.
     pub state: Box<dyn Fn(&GridState)>,
+    /// A printable key was typed in the grid: it starts or goes on a search.
+    pub typed: Box<dyn Fn(char)>,
+    /// Search Everywhere was pressed on the page of a search that matched nothing.
+    pub search_everywhere: Box<dyn Fn()>,
 }
 
 /// The text scale: the `gtk-xft-dpi` setting over 96 dpi in thousandths, as libadwaita
@@ -322,6 +342,8 @@ pub struct GridPage {
     try_again: gtk::Button,
     empty_collection: adw::StatusPage,
     no_items: adw::StatusPage,
+    no_matches: adw::StatusPage,
+    everywhere: gtk::Button,
     size: Cell<TileSize>,
     /// A tile's side as laid out.
     side: Rc<Cell<i32>>,
@@ -333,7 +355,7 @@ pub struct GridPage {
     state: RefCell<Option<GridState>>,
     changes: RefCell<Changes>,
     can_add: Cell<Option<bool>>,
-    narrow: Cell<bool>,
+    window: Cell<Width>,
     counting_long: Cell<bool>,
     counting: RefCell<Option<glib::SourceId>>,
     /// The first tile kept, until it is scrolled to: the core's position.
@@ -350,8 +372,8 @@ pub struct GridPage {
 
 impl GridPage {
     /// A grid over `grid`, which the page watches and which outlives it:
-    /// scrolled to `restore` once its count is known. `narrow` is whether the window is
-    /// under 700 sp. `width` is that of the page this one replaces, 0 when there is none:
+    /// scrolled to `restore` once its count is known. `window` is how wide the window is.
+    /// `width` is that of the page this one replaces, 0 when there is none:
     /// the grid is laid out from it at once, so that its first frame is drawn, and the
     /// real width corrects it.
     #[allow(
@@ -364,7 +386,7 @@ impl GridPage {
         can_add: Option<bool>,
         restore: Option<Kept>,
         size: TileSize,
-        narrow: bool,
+        window: Width,
         width: i32,
         events: PageEvents,
     ) -> Rc<GridPage> {
@@ -451,6 +473,17 @@ impl GridPage {
                 ),
                 Some(NO_TAGS),
             );
+            let everywhere = gtk::Button::builder()
+                .label(strings::search_everywhere_button())
+                .css_classes(["pill", "suggested-action"])
+                .halign(gtk::Align::Center)
+                .build();
+            let no_matches = adw::StatusPage::builder()
+                .icon_name("system-search-symbolic")
+                .title(strings::search_no_results())
+                .child(&everywhere)
+                .build();
+            stack.add_named(&no_matches, Some(NO_MATCHES));
             let try_again = gtk::Button::builder()
                 .label(strings::try_again())
                 .css_classes(["pill", "suggested-action"])
@@ -497,6 +530,8 @@ impl GridPage {
                 try_again,
                 empty_collection,
                 no_items,
+                no_matches,
+                everywhere,
                 size: Cell::new(size),
                 side: side.clone(),
                 columns: Cell::new(1),
@@ -505,7 +540,7 @@ impl GridPage {
                 state: RefCell::new(None),
                 changes: RefCell::new(Changes::default()),
                 can_add: Cell::new(can_add),
-                narrow: Cell::new(narrow),
+                window: Cell::new(window),
                 counting_long: Cell::new(false),
                 counting: RefCell::new(None),
                 scroll_to: Cell::new(restore.map(|kept| kept.first_shown)),
@@ -523,6 +558,14 @@ impl GridPage {
             move |_| {
                 if let Some(page) = page.upgrade() {
                     page.reload();
+                }
+            }
+        });
+        page.everywhere.connect_clicked({
+            let page = weak.clone();
+            move |_| {
+                if let Some(page) = page.upgrade() {
+                    (page.events.search_everywhere)();
                 }
             }
         });
@@ -582,7 +625,15 @@ impl GridPage {
                     gtk::gdk::Key::Up => -columns,
                     gtk::gdk::Key::Page_Down => page.page_step(),
                     gtk::gdk::Key::Page_Up => -page.page_step(),
-                    _ => return glib::Propagation::Proceed,
+                    _ => {
+                        return match search::typed_char(key, state) {
+                            Some(typed) => {
+                                (page.events.typed)(typed);
+                                glib::Propagation::Stop
+                            }
+                            None => glib::Propagation::Proceed,
+                        };
+                    }
                 };
                 if plain && page.step_over_fillers(step) {
                     glib::Propagation::Stop
@@ -709,11 +760,17 @@ impl GridPage {
         }
     }
 
-    /// Whether the window is under 700 sp, which shortens the count above the grid.
-    pub fn set_narrow(&self, narrow: bool) {
-        if self.narrow.replace(narrow) != narrow {
+    /// How wide the window is: under 700 sp the count above the grid is shorter.
+    pub fn set_width(&self, window: Width) {
+        if self.window.replace(window) != window {
             self.show_row();
         }
+    }
+
+    /// Puts `widget` at the start of the row above a search's grid, taking it from where
+    /// it was; none takes the one there away.
+    pub fn set_row_start(&self, widget: Option<&gtk::Widget>) {
+        self.row.set_start(widget);
     }
 
     /// The first tile shown, in the core's positions (the children and the items, with
@@ -824,6 +881,16 @@ impl GridPage {
             });
             *self.counting.borrow_mut() = Some(timer);
         }
+        // A search that is unfinished or wrong keeps the last result, dimmed.
+        if state
+            .search
+            .as_ref()
+            .is_some_and(|search| search.check.state != QueryState::Good)
+        {
+            self.view.add_css_class("dim-label");
+        } else {
+            self.view.remove_css_class("dim-label");
+        }
         *self.status.borrow_mut() = state.status.clone();
         let may_have_changed = state.may_have_changed;
         *self.state.borrow_mut() = Some(state.clone());
@@ -852,6 +919,13 @@ impl GridPage {
     fn show_row(&self) {
         let state = self.state.borrow();
         let Some(state) = &*state else { return };
+        if state.search.is_some() {
+            self.row.set_visible(true);
+            self.row
+                .set_line(Some(search::result_line(state, self.window.get())));
+            return;
+        }
+        self.row.set_line(None);
         let has_row = matches!(
             state.place,
             Place::Tags | Place::Tag { .. } | Place::Collection { .. }
@@ -865,7 +939,7 @@ impl GridPage {
                     state.place,
                     state.children_count,
                     state.item_count,
-                    self.narrow.get(),
+                    self.window.get() != Width::Wide,
                 ),
             );
         }
@@ -906,6 +980,20 @@ impl GridPage {
                 NO_ITEMS
             }
             Page::NoTags => NO_TAGS,
+            Page::NoMatches {
+                place,
+                inbox,
+                scoped,
+            } => {
+                let body = match (scoped, inbox, place) {
+                    (true, true, _) => strings::search_no_results_in_inbox().to_owned(),
+                    (true, false, Some(place)) => strings::search_no_results_in(&place),
+                    _ => strings::search_no_results_everywhere().to_owned(),
+                };
+                self.no_matches.set_description(Some(&body));
+                self.everywhere.set_visible(scoped);
+                NO_MATCHES
+            }
             Page::Failed { reason, can_retry } => {
                 self.failed.set_description(Some(reason));
                 self.try_again.set_visible(can_retry);
@@ -1181,11 +1269,37 @@ mod tests {
             );
             assert_eq!(page(&PageKind::Tags, can_add), Page::NoTags);
         }
-        // A search that matches nothing is not an empty place.
-        let none = GridStatus::Empty {
-            kind: EmptyKind::NoMatches { scoped: true },
+    }
+
+    #[test]
+    fn a_search_that_matches_nothing_has_its_page() {
+        let none = |scoped| GridStatus::Empty {
+            kind: EmptyKind::NoMatches { scoped },
         };
-        assert_eq!(page_for(&none, &tag(), None, false), Page::Grid);
+        assert_eq!(
+            page_for(&none(true), &collection(false), None, false),
+            Page::NoMatches {
+                place: Some("Hands".to_owned()),
+                inbox: false,
+                scoped: true,
+            }
+        );
+        assert_eq!(
+            page_for(&none(true), &PageKind::Inbox, None, false),
+            Page::NoMatches {
+                place: None,
+                inbox: true,
+                scoped: true,
+            }
+        );
+        assert_eq!(
+            page_for(&none(false), &PageKind::All, None, false),
+            Page::NoMatches {
+                place: None,
+                inbox: false,
+                scoped: false,
+            }
+        );
     }
 
     #[test]

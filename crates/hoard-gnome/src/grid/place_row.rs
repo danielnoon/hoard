@@ -12,6 +12,7 @@ use gtk::subclass::prelude::*;
 use gtk::{gio, glib, pango};
 
 use crate::navigation::{PathPart, fits, fold};
+use crate::search::ResultLine;
 use crate::strings;
 
 /// The row's height.
@@ -288,7 +289,18 @@ mod row_imp {
     #[derive(Default)]
     pub struct PlaceRow {
         pub path: RefCell<Option<PathBar>>,
+        /// The count, or in a search's line the order, at the row's end.
         pub count: gtk::Label,
+        /// A search's line: the icon, the count or reason, the suffix, "showing the last".
+        pub line: gtk::Box,
+        pub icon: gtk::Image,
+        pub main: gtk::Label,
+        pub suffix: gtk::Label,
+        pub last: gtk::Label,
+        /// Whether the line is shown in place of the path.
+        pub searching: Cell<bool>,
+        /// The widget at the row's start, before the path or the line.
+        pub start: RefCell<Option<gtk::Widget>>,
     }
 
     #[glib::object_subclass]
@@ -314,28 +326,52 @@ mod row_imp {
             self.count.add_css_class("dim-label");
             self.count.set_xalign(1.0);
             self.count.set_parent(&*obj);
+
+            self.line.set_orientation(gtk::Orientation::Horizontal);
+            self.line.set_spacing(6);
+            self.icon.set_icon_name(Some("dialog-warning-symbolic"));
+            self.icon.add_css_class("error");
+            self.icon.set_visible(false);
+            self.line.append(&self.icon);
+            for label in [&self.main, &self.suffix, &self.last] {
+                label.set_ellipsize(pango::EllipsizeMode::End);
+                label.set_single_line_mode(true);
+                label.set_valign(gtk::Align::Center);
+                self.line.append(label);
+            }
+            self.suffix.add_css_class("dim-label");
+            self.last.add_css_class("dim-label");
+            self.last.set_label(strings::search_showing_last());
+            self.line.set_margin_start(6);
+            self.line.set_margin_end(6);
+            self.line.set_parent(&*obj);
+            self.line.set_child_visible(false);
         }
 
         fn dispose(&self) {
             if let Some(path) = self.path.borrow_mut().take() {
                 path.unparent();
             }
+            if let Some(start) = self.start.borrow_mut().take() {
+                start.unparent();
+            }
+            self.line.unparent();
             self.count.unparent();
         }
     }
 
     impl WidgetImpl for PlaceRow {
         fn measure(&self, orientation: gtk::Orientation, _for_size: i32) -> (i32, i32, i32, i32) {
-            let path = self.path.borrow();
-            let Some(path) = &*path else {
+            if self.path.borrow().is_none() {
                 return (0, 0, -1, -1);
-            };
+            }
             match orientation {
                 gtk::Orientation::Horizontal => {
-                    let (least, natural, _, _) = path.measure(orientation, -1);
+                    let (least, natural, _, _) = self.lead().measure(orientation, -1);
+                    let start = self.start_width();
                     let count = self.count_width();
                     let spacing = if count > 0 { SPACING + count } else { 0 };
-                    (least, natural + spacing, -1, -1)
+                    (start + least, start + natural + spacing, -1, -1)
                 }
                 _ => (HEIGHT, HEIGHT, -1, -1),
             }
@@ -344,12 +380,16 @@ mod row_imp {
         fn size_allocate(&self, width: i32, height: i32, _baseline: i32) {
             let path = self.path.borrow();
             let Some(path) = &*path else { return };
-            let (_, natural, _, _) = path.measure(gtk::Orientation::Horizontal, -1);
+            let searching = self.searching.get();
+            path.set_child_visible(!searching);
+            self.line.set_child_visible(searching);
+            let lead = self.lead();
+            let (_, natural, _, _) = lead.measure(gtk::Orientation::Horizontal, -1);
+            let start = self.start_width();
             let count = self.count_width();
-            let show = count > 0 && fits(natural, count, SPACING, width);
+            let show = count > 0 && fits(start + natural, count, SPACING, width);
             self.count.set_child_visible(show);
             let rtl = self.obj().direction() == gtk::TextDirection::Rtl;
-            let path_width = natural.min(width);
             let at = |x: i32, wide: i32| {
                 Some(
                     gtk::gsk::Transform::new().translate(&gtk::graphene::Point::new(
@@ -358,7 +398,16 @@ mod row_imp {
                     )),
                 )
             };
-            path.allocate(path_width, height, -1, at(0, path_width));
+            if let Some(widget) = &*self.start.borrow()
+                && start > 0
+            {
+                widget.set_child_visible(true);
+                widget.allocate(start, height, -1, at(0, start));
+            } else if let Some(widget) = &*self.start.borrow() {
+                widget.set_child_visible(false);
+            }
+            let lead_width = natural.min((width - start).max(0));
+            lead.allocate(lead_width, height, -1, at(start, lead_width));
             if show {
                 self.count
                     .allocate(count, height, -1, at(width - count, count));
@@ -367,6 +416,28 @@ mod row_imp {
     }
 
     impl PlaceRow {
+        /// What fills the row after the start: the path, or a search's line.
+        fn lead(&self) -> gtk::Widget {
+            if self.searching.get() {
+                self.line.clone().upcast()
+            } else {
+                self.path
+                    .borrow()
+                    .clone()
+                    .map_or_else(|| self.line.clone().upcast(), |path| path.upcast())
+            }
+        }
+
+        /// The start widget's width plus the space after it, 0 with none shown.
+        fn start_width(&self) -> i32 {
+            match &*self.start.borrow() {
+                Some(widget) if widget.is_visible() => {
+                    widget.measure(gtk::Orientation::Horizontal, -1).1 + SPACING
+                }
+                _ => 0,
+            }
+        }
+
         /// The count's natural width, none with no count.
         fn count_width(&self) -> i32 {
             if self.count.label().is_empty() {
@@ -384,6 +455,20 @@ glib::wrapper! {
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
 }
 
+/// Takes `widget` out of its parent, whatever the parent is.
+pub fn detach(widget: &gtk::Widget) {
+    let Some(parent) = widget.parent() else {
+        return;
+    };
+    if let Some(container) = parent.downcast_ref::<gtk::Box>() {
+        container.remove(widget);
+    } else if let Some(row) = parent.downcast_ref::<PlaceRow>() {
+        row.set_start(None);
+    } else {
+        widget.unparent();
+    }
+}
+
 impl PlaceRow {
     pub fn new() -> PlaceRow {
         glib::Object::new()
@@ -396,6 +481,54 @@ impl PlaceRow {
             path.set(parts);
         }
         imp.count.set_label(count.as_deref().unwrap_or_default());
+        self.queue_resize();
+    }
+
+    /// Shows a search's line in place of the path and count, or with `None` the path and
+    /// count again.
+    pub fn set_line(&self, line: Option<ResultLine>) {
+        let imp = self.imp();
+        imp.searching.set(line.is_some());
+        let Some(line) = line else {
+            self.queue_resize();
+            return;
+        };
+        let (main, suffix, mistake, order) = match line {
+            ResultLine::Count {
+                count,
+                suffix,
+                order,
+            } => (count, suffix, false, order),
+            ResultLine::Mistake { reason, order } => (reason, None, true, order),
+            ResultLine::Blank { order } => (String::new(), None, false, order),
+        };
+        imp.icon.set_visible(mistake);
+        imp.last.set_visible(mistake);
+        imp.main.set_label(&main);
+        imp.main.set_visible(!main.is_empty());
+        imp.main
+            .set_css_classes(if mistake { &["error"] } else { &["heading"] });
+        imp.suffix.set_label(suffix.as_deref().unwrap_or_default());
+        imp.suffix.set_visible(suffix.is_some());
+        imp.count.set_label(order.unwrap_or_default());
+        self.queue_resize();
+    }
+
+    /// Puts `widget` at the row's start, taking it from where it was; none takes the one
+    /// there away.
+    pub fn set_start(&self, widget: Option<&gtk::Widget>) {
+        let imp = self.imp();
+        if widget == imp.start.borrow().as_ref() {
+            return;
+        }
+        if let Some(old) = imp.start.borrow_mut().take() {
+            old.unparent();
+        }
+        if let Some(widget) = widget {
+            detach(widget);
+            widget.set_parent(self);
+            *imp.start.borrow_mut() = Some(widget.clone());
+        }
         self.queue_resize();
     }
 

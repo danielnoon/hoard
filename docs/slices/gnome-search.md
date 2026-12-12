@@ -389,10 +389,13 @@ found and the date; and any fact the build finds that the design gets wrong.
 
 Approved by the owner, 2026-12-11, with the orchestrator's three calls under Decisions.
 
-Done: step 1 (strings, generated), step 2 (`src/search.rs`, tested), step 3
-(`order::order_line`, tested).
+Built: all eight steps. Local checks: `cargo test -p hoard-gnome` (201 passed), clippy
+`--all-targets -D warnings` clean, `cargo fmt`, `cargo xtask strings` no diff. Not run:
+the GUI (the owner's run). The search bar is not connected with `connect_entry`, so the
+app handles Escape itself. A search's waiting grid is promoted when its state is neither
+`Loading` nor `refreshing` (the core sets `refreshing` while a search's first read is out).
+A key typed in the grid with a search shown leaves the scope as it is.
 
 ## Next step
 
-Step 4 (`grid/view.rs`: `Page::NoMatches`, `PageEvents::typed` and `search_everywhere`,
-dim class, `set_search_row`, `set_row_start`, `set_width`), then 5 to 8.
+The orchestrator checks, reviews and closes the slice.

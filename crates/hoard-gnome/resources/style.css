@@ -1,0 +1,66 @@
+/* The app's own style, loaded by AdwApplication from the GResource's base path
+   (docs/design/gnome-screens.md, A grid). */
+
+/* The grid's margin less a tile's 6 px of space around it: 18 px, 12 px when narrow. */
+gridview.hoard-grid {
+  padding: 12px;
+  background: none;
+}
+
+gridview.hoard-grid.narrow {
+  padding: 6px;
+}
+
+/* Nothing is highlighted under the pointer and nothing is drawn as selected; the
+   keyboard's focus is a ring around the tile. */
+gridview.hoard-grid > child {
+  padding: 0;
+  margin: 0;
+  background: none;
+  border-radius: 12px;
+}
+
+gridview.hoard-grid > child:focus-visible {
+  outline: 3px solid alpha(@accent_color, 0.5);
+  outline-offset: -1px;
+}
+
+/* A tile: the thumbnail whole on a faint well with 9 px corners; 12 px between tiles. */
+.hoard-tile {
+  margin: 6px;
+}
+
+.hoard-tile-well {
+  background-color: alpha(currentColor, 0.06);
+  border-radius: 9px;
+}
+
+.hoard-tile-icon {
+  opacity: 0.55;
+}
+
+.hoard-tile-badge {
+  margin: 6px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background-color: alpha(black, 0.65);
+  color: white;
+  font-size: smaller;
+  font-feature-settings: "tnum";
+}
+
+/* An empty position that ends a row of folder tiles: nothing is drawn. */
+.hoard-tile-filler {
+  background: none;
+}
+
+/* The row above a collection's, tag's or Tags' grid, 44 px high; its inset is the grid's
+   margin less what its buttons have of their own. */
+.hoard-place-row {
+  padding: 0 14px 0 18px;
+  min-height: 44px;
+}
+
+.hoard-place-row.narrow {
+  padding: 0 8px 0 12px;
+}

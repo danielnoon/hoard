@@ -1,0 +1,1572 @@
+//! The page of one grid: the `GtkGridView` in its scrolled window, or the page of its
+//! state in its place (docs/design/gnome-screens.md, A grid and States).
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use adw::prelude::*;
+use futures_util::StreamExt;
+use gtk::glib;
+use hoard_core::grid::{
+    EmptyKind, GridChild, GridError, GridFailure, GridModel, GridOrder, GridState, GridStatus, Tile,
+};
+use hoard_core::query::QueryState;
+use hoard_core::shell::{Place, ShellCollectionKind};
+
+use super::layout::{self, GAP, TileSize};
+use super::model::{self, GridListModel, Slot};
+use super::place_row::PlaceRow;
+use super::thumbnails::Thumbnails;
+use super::tile;
+use crate::navigation::{count_text, path_parts};
+use crate::search::{self, ResultLine, Width};
+use crate::strings;
+use hoard_core::api::ThumbnailSize;
+
+/// How long counting may take before the spinner shows.
+const COUNTING_SHOWN_AFTER: Duration = Duration::from_secs(1);
+
+/// What a grid's page shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Page {
+    /// The grid: empty wells while its tiles load.
+    Grid,
+    /// The spinner, once counting has taken over a second.
+    Counting,
+    /// The empty library, for a role that can add.
+    EmptyLibrary,
+    /// The empty library, for a role that cannot.
+    NothingHereYet,
+    EmptyInbox,
+    /// An empty regular collection, with how to put items in it.
+    EmptyCollection {
+        name: String,
+    },
+    /// An empty regular collection, for a role that cannot add: no body.
+    EmptyCollectionReadOnly,
+    EmptySmartCollection,
+    /// A tag no item carries.
+    NoItems {
+        tag: String,
+    },
+    /// No item has a tag.
+    NoTags,
+    /// A search matches nothing: the place's name for a collection or tag, whether it is
+    /// the Inbox, and whether the search was limited to the place.
+    NoMatches {
+        place: Option<String>,
+        inbox: bool,
+        scoped: bool,
+    },
+    /// The place could not be read: the reason, and whether to offer Try Again.
+    Failed {
+        reason: &'static str,
+        can_retry: bool,
+    },
+}
+
+/// What a grid shows, for choosing the page of an empty place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PageKind {
+    All,
+    Inbox,
+    Tags,
+    Collection { smart: bool, name: String },
+    Tag { name: String },
+}
+
+impl PageKind {
+    /// What `state`'s place is. A name not yet read is empty.
+    pub fn of(state: &GridState) -> PageKind {
+        let name = || state.name.clone().unwrap_or_default();
+        match state.place {
+            Place::Inbox => PageKind::Inbox,
+            Place::Tags => PageKind::Tags,
+            Place::Collection { .. } => PageKind::Collection {
+                smart: state.collection_kind == Some(ShellCollectionKind::Smart),
+                name: name(),
+            },
+            Place::Tag { .. } => PageKind::Tag { name: name() },
+            Place::All | Place::Trash | Place::Collections => PageKind::All,
+        }
+    }
+}
+
+/// The page for a grid's `status` in a place of `kind`; `can_add` from the shell,
+/// unknown until the user's role is read; `counting_long` once counting has taken over a
+/// second.
+pub fn page_for(
+    status: &GridStatus,
+    kind: &PageKind,
+    can_add: Option<bool>,
+    counting_long: bool,
+) -> Page {
+    match status {
+        GridStatus::Loading if counting_long => Page::Counting,
+        GridStatus::Loading | GridStatus::Ready => Page::Grid,
+        GridStatus::Empty {
+            kind: EmptyKind::Library,
+        } => match can_add {
+            Some(true) => Page::EmptyLibrary,
+            Some(false) => Page::NothingHereYet,
+            // Which of the two waits for the role: the empty grid until then.
+            None => Page::Grid,
+        },
+        GridStatus::Empty {
+            kind: EmptyKind::Place,
+        } => match kind {
+            PageKind::All | PageKind::Inbox => Page::EmptyInbox,
+            PageKind::Tags => Page::NoTags,
+            PageKind::Tag { name } => Page::NoItems { tag: name.clone() },
+            PageKind::Collection { smart: true, .. } => Page::EmptySmartCollection,
+            PageKind::Collection { name, .. } => match can_add {
+                Some(true) => Page::EmptyCollection { name: name.clone() },
+                Some(false) => Page::EmptyCollectionReadOnly,
+                None => Page::Grid,
+            },
+        },
+        GridStatus::Empty {
+            kind: EmptyKind::NoMatches { scoped },
+        } => Page::NoMatches {
+            place: match kind {
+                PageKind::Collection { name, .. } | PageKind::Tag { name } => Some(name.clone()),
+                _ => None,
+            },
+            inbox: *kind == PageKind::Inbox,
+            scoped: *scoped,
+        },
+        GridStatus::Failed { reason, can_retry } => Page::Failed {
+            reason: reason_in_words(reason),
+            can_retry: *can_retry,
+        },
+    }
+}
+
+/// Why a place could not be read, in a sentence.
+fn reason_in_words(failure: &GridFailure) -> &'static str {
+    match failure {
+        GridFailure::NoAnswer => strings::grid_no_answer(),
+        GridFailure::Gone => strings::grid_gone(),
+        GridFailure::NotAllowed => strings::grid_not_allowed(),
+        GridFailure::DeviceRevoked => strings::grid_device_revoked(),
+        GridFailure::SavedQueryWrong => strings::grid_saved_query_wrong(),
+        // Their detail is not worded for people.
+        GridFailure::Refused { .. } | GridFailure::Failed { .. } => strings::grid_failed(),
+    }
+}
+
+/// The tiles on screen, `(first, count)`, of a grid of `count` tiles in `columns`, each
+/// row `row` high, scrolled to `top` with `page` of it seen. The view's padding is
+/// outside what it scrolls.
+pub fn shown_range(count: u64, columns: u64, row: f64, top: f64, page: f64) -> Option<(u64, u64)> {
+    if count == 0 || row <= 0.0 {
+        return None;
+    }
+    let columns = columns.max(1);
+    let top = top.max(0.0);
+    let first_row = (top / row).floor() as u64;
+    let last_row = ((top + page.max(0.0)) / row).floor() as u64;
+    let first = (first_row * columns).min(count - 1);
+    let end = ((last_row + 1) * columns).min(count);
+    Some((first, end - first))
+}
+
+/// A grid as laid out, for the restore of its kept position.
+#[derive(Clone, Copy, Debug)]
+pub struct Laid {
+    pub count: u64,
+    pub columns: u64,
+    /// A row's height.
+    pub row: f64,
+    /// The scrolled height, and the height seen, from the vertical adjustment.
+    pub upper: f64,
+    pub page: f64,
+    /// Whether the columns have been worked out from a real width.
+    pub laid_out: bool,
+}
+
+/// What the restore of a kept position does now.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Restore {
+    /// Wait for the count, the layout, or the view's height to match them.
+    Wait,
+    /// Nothing to scroll: drop the position.
+    Done,
+    /// Scroll to this value and drop the position.
+    To(f64),
+}
+
+/// The restore of `position` in a grid `laid` out so; `empty` once the grid is known to
+/// have nothing in it. A grid that failed, or is loading, keeps the position.
+pub fn restore(position: u64, laid: Laid, empty: bool) -> Restore {
+    if laid.count == 0 {
+        return if empty { Restore::Done } else { Restore::Wait };
+    }
+    if !laid.laid_out || laid.row <= 0.0 || laid.page <= 0.0 {
+        return Restore::Wait;
+    }
+    let columns = laid.columns.max(1);
+    let height = laid.count.div_ceil(columns) as f64 * laid.row;
+    // The whole grid is seen: there is nowhere to scroll, now or as it grows.
+    if height <= laid.page {
+        return Restore::Done;
+    }
+    // The view's height is not yet that of these columns.
+    if (laid.upper - height).abs() > laid.row {
+        return Restore::Wait;
+    }
+    let target = (position.min(laid.count - 1) / columns) as f64 * laid.row;
+    Restore::To(target.min(laid.upper - laid.page).max(0.0))
+}
+
+/// What a state that may say the place has changed asks of the page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Change {
+    /// Read the place again, quietly: the grid is at its top.
+    Reload,
+    /// Show the New Items pill: the grid is scrolled down.
+    Pill,
+    /// Hide the pill: the grid has been read again.
+    Clear,
+    Nothing,
+}
+
+/// What a grid does when a state says the place may have changed: at its top, reload,
+/// once, until a state comes that no longer says so (a reload clears the flag; the states
+/// queued before it still carry it); scrolled down, show the pill until then.
+#[derive(Debug, Default)]
+pub struct Changes {
+    reloading: bool,
+    pill: bool,
+}
+
+impl Changes {
+    /// A state came, with `may_have_changed`, while the grid is `at_top` or not.
+    pub fn take(&mut self, may_have_changed: bool, at_top: bool) -> Change {
+        if !may_have_changed {
+            self.reloading = false;
+            return if std::mem::take(&mut self.pill) {
+                Change::Clear
+            } else {
+                Change::Nothing
+            };
+        }
+        if self.reloading {
+            return Change::Nothing;
+        }
+        if at_top {
+            self.reloading = true;
+            return Change::Reload;
+        }
+        self.pill = true;
+        Change::Pill
+    }
+
+    /// The grid was scrolled to its top: whether, with the pill shown, to reload it
+    /// quietly.
+    pub fn reached_top(&mut self) -> bool {
+        if self.pill && !self.reloading {
+            self.reloading = true;
+            return true;
+        }
+        false
+    }
+
+    /// The pill was clicked: the grid is reloaded and the pill goes.
+    pub fn clicked(&mut self) {
+        self.pill = false;
+        self.reloading = true;
+    }
+}
+
+/// The stack's pages.
+const GRID: &str = "grid";
+const COUNTING: &str = "counting";
+const EMPTY_LIBRARY: &str = "empty-library";
+const NOTHING_HERE_YET: &str = "nothing-here-yet";
+const EMPTY_INBOX: &str = "empty-inbox";
+const EMPTY_COLLECTION: &str = "empty-collection";
+const EMPTY_SMART_COLLECTION: &str = "empty-smart-collection";
+const NO_ITEMS: &str = "no-items";
+const NO_TAGS: &str = "no-tags";
+const NO_MATCHES: &str = "no-matches";
+const FAILED: &str = "failed";
+
+/// Where a page was left, in the core's positions (children, then items), to come back
+/// to: the first tile shown, and the tile the keyboard's focus was on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Kept {
+    pub first_shown: u64,
+    pub focused: Option<u64>,
+}
+
+/// What a page tells the window.
+pub struct PageEvents {
+    /// A folder tile was opened.
+    pub open_child: Box<dyn Fn(GridChild)>,
+    /// A state of the grid came, after the page has taken it.
+    pub state: Box<dyn Fn(&GridState)>,
+    /// A printable key was typed in the grid: it starts or goes on a search.
+    pub typed: Box<dyn Fn(char)>,
+    /// Search Everywhere was pressed on the page of a search that matched nothing.
+    pub search_everywhere: Box<dyn Fn()>,
+}
+
+/// The text scale: the `gtk-xft-dpi` setting over 96 dpi in thousandths, as libadwaita
+/// reads it; 1 when unset.
+pub fn text_scale(settings: &gtk::Settings) -> f64 {
+    let dpi = settings.gtk_xft_dpi();
+    if dpi > 0 {
+        f64::from(dpi) / 98304.0
+    } else {
+        1.0
+    }
+}
+
+/// The grid of one place, for as long as it is shown.
+pub struct GridPage {
+    root: gtk::Box,
+    row: PlaceRow,
+    stack: gtk::Stack,
+    scrolled: gtk::ScrolledWindow,
+    view: gtk::GridView,
+    pill: gtk::Button,
+    list: GridListModel,
+    grid: Arc<GridModel>,
+    watch: u64,
+    loader: Rc<Thumbnails>,
+    events: PageEvents,
+    failed: adw::StatusPage,
+    try_again: gtk::Button,
+    empty_collection: adw::StatusPage,
+    no_items: adw::StatusPage,
+    no_matches: adw::StatusPage,
+    everywhere: gtk::Button,
+    size: Cell<TileSize>,
+    /// A tile's side as laid out.
+    side: Rc<Cell<i32>>,
+    columns: Cell<u32>,
+    /// The thumbnails' size the tiles were last filled for.
+    thumbnail: Cell<Option<ThumbnailSize>>,
+    status: RefCell<GridStatus>,
+    /// The last state taken.
+    state: RefCell<Option<GridState>>,
+    changes: RefCell<Changes>,
+    can_add: Cell<Option<bool>>,
+    window: Cell<Width>,
+    /// A search waiting to be shown is not good: this page's grid is dimmed.
+    dim_waiting: Cell<bool>,
+    /// A waiting search's mistake, shown in this page's row.
+    line_override: RefCell<Option<ResultLine>>,
+    counting_long: Cell<bool>,
+    counting: RefCell<Option<glib::SourceId>>,
+    /// The first tile kept, until it is scrolled to: the core's position.
+    scroll_to: Cell<Option<u64>>,
+    /// The tile to focus once the scroll is done: the core's position.
+    focus_to: Cell<Option<u64>>,
+    layout_queued: Cell<bool>,
+    /// Whether the columns have been worked out from a real width.
+    laid_out: Cell<bool>,
+    /// Until when a press on a tile is the second of a double-click that made this page.
+    guarded_until: Instant,
+    xft_dpi: RefCell<Option<glib::SignalHandlerId>>,
+}
+
+impl GridPage {
+    /// A grid over `grid`, which the page watches and which outlives it:
+    /// scrolled to `restore` once its count is known. `window` is how wide the window is.
+    /// `width` is that of the page this one replaces, 0 when there is none:
+    /// the grid is laid out from it at once, so that its first frame is drawn, and the
+    /// real width corrects it.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "each is one thing the caller has at hand, and a record of them would only be built to be taken apart"
+    )]
+    pub fn new(
+        grid: Arc<GridModel>,
+        loader: Rc<Thumbnails>,
+        can_add: Option<bool>,
+        restore: Option<Kept>,
+        size: TileSize,
+        window: Width,
+        width: i32,
+        events: PageEvents,
+    ) -> Rc<GridPage> {
+        let list = GridListModel::new(grid.clone());
+        let side = Rc::new(Cell::new(size.side()));
+        let (watch, mut states) = model::watch(&grid);
+        let guard = gtk::Settings::default()
+            .map_or(400, |settings| settings.gtk_double_click_time())
+            .max(0) as u64;
+        let page = Rc::new_cyclic(|weak: &std::rc::Weak<GridPage>| {
+            let open: Rc<dyn Fn(u64)> = Rc::new({
+                let page = weak.clone();
+                move |position| {
+                    if let Some(page) = page.upgrade() {
+                        page.open(position);
+                    }
+                }
+            });
+            let view = gtk::GridView::builder()
+                .model(&gtk::NoSelection::new(Some(list.clone())))
+                .factory(&tile::factory(loader.clone(), side.clone(), open))
+                .enable_rubberband(false)
+                .single_click_activate(false)
+                .min_columns(1)
+                .max_columns(1)
+                .css_classes(["hoard-grid"])
+                .build();
+            let scrolled = gtk::ScrolledWindow::builder()
+                .hscrollbar_policy(gtk::PolicyType::Never)
+                .vexpand(true)
+                // Not drawn until the columns are set from a real width: before that
+                // the first tile fills the view.
+                .opacity(0.0)
+                .child(&view)
+                .build();
+
+            let stack = gtk::Stack::new();
+            stack.add_named(&scrolled, Some(GRID));
+            let counting = adw::StatusPage::new();
+            counting.set_paintable(Some(&adw::SpinnerPaintable::new(Some(&counting))));
+            stack.add_named(&counting, Some(COUNTING));
+            stack.add_named(
+                &status_page(
+                    "image-symbolic",
+                    strings::grid_empty_library(),
+                    strings::grid_empty_library_body(),
+                ),
+                Some(EMPTY_LIBRARY),
+            );
+            stack.add_named(
+                &status_page(
+                    "image-symbolic",
+                    strings::grid_nothing_here_yet(),
+                    strings::grid_nothing_here_yet_body(),
+                ),
+                Some(NOTHING_HERE_YET),
+            );
+            stack.add_named(
+                &status_page(
+                    "inbox-symbolic",
+                    strings::grid_empty_inbox(),
+                    strings::grid_empty_inbox_body(),
+                ),
+                Some(EMPTY_INBOX),
+            );
+            let empty_collection =
+                status_page("collection-symbolic", strings::grid_empty_collection(), "");
+            stack.add_named(&empty_collection, Some(EMPTY_COLLECTION));
+            stack.add_named(
+                &status_page(
+                    "folder-loupe-symbolic",
+                    strings::grid_empty_collection(),
+                    strings::grid_empty_smart_collection_body(),
+                ),
+                Some(EMPTY_SMART_COLLECTION),
+            );
+            let no_items = status_page("tag-symbolic", strings::grid_no_items(), "");
+            stack.add_named(&no_items, Some(NO_ITEMS));
+            stack.add_named(
+                &status_page(
+                    "tag-symbolic",
+                    strings::grid_no_tags(),
+                    strings::grid_no_tags_body(),
+                ),
+                Some(NO_TAGS),
+            );
+            let everywhere = gtk::Button::builder()
+                .label(strings::search_everywhere_button())
+                .css_classes(["pill", "suggested-action"])
+                .halign(gtk::Align::Center)
+                .build();
+            let no_matches = adw::StatusPage::builder()
+                .icon_name("system-search-symbolic")
+                .title(strings::search_no_results())
+                .child(&everywhere)
+                .build();
+            stack.add_named(&no_matches, Some(NO_MATCHES));
+            let try_again = gtk::Button::builder()
+                .label(strings::try_again())
+                .css_classes(["pill", "suggested-action"])
+                .halign(gtk::Align::Center)
+                .build();
+            let failed = adw::StatusPage::builder()
+                .icon_name("dialog-warning-symbolic")
+                .title(strings::grid_could_not_load())
+                .child(&try_again)
+                .build();
+            stack.add_named(&failed, Some(FAILED));
+
+            // The pill over the top of the grid, for a place that may have changed.
+            let pill = gtk::Button::builder()
+                .label(strings::new_items())
+                .css_classes(["pill", "suggested-action"])
+                .halign(gtk::Align::Center)
+                .valign(gtk::Align::Start)
+                .margin_top(12)
+                .visible(false)
+                .build();
+            let overlay = gtk::Overlay::builder().vexpand(true).child(&stack).build();
+            overlay.add_overlay(&pill);
+
+            let row = PlaceRow::new();
+            row.set_visible(false);
+            let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            root.append(&row);
+            root.append(&overlay);
+
+            GridPage {
+                root,
+                row,
+                stack,
+                scrolled,
+                view,
+                pill,
+                list: list.clone(),
+                grid: grid.clone(),
+                watch,
+                loader: loader.clone(),
+                events,
+                failed,
+                try_again,
+                empty_collection,
+                no_items,
+                no_matches,
+                everywhere,
+                size: Cell::new(size),
+                side: side.clone(),
+                columns: Cell::new(1),
+                thumbnail: Cell::new(None),
+                status: RefCell::new(GridStatus::Loading),
+                state: RefCell::new(None),
+                changes: RefCell::new(Changes::default()),
+                can_add: Cell::new(can_add),
+                window: Cell::new(window),
+                dim_waiting: Cell::new(false),
+                line_override: RefCell::new(None),
+                counting_long: Cell::new(false),
+                counting: RefCell::new(None),
+                scroll_to: Cell::new(restore.map(|kept| kept.first_shown)),
+                focus_to: Cell::new(restore.and_then(|kept| kept.focused)),
+                layout_queued: Cell::new(false),
+                laid_out: Cell::new(false),
+                guarded_until: Instant::now() + Duration::from_millis(guard),
+                xft_dpi: RefCell::new(None),
+            }
+        });
+
+        let weak = Rc::downgrade(&page);
+        page.try_again.connect_clicked({
+            let page = weak.clone();
+            move |_| {
+                if let Some(page) = page.upgrade() {
+                    page.reload();
+                }
+            }
+        });
+        page.everywhere.connect_clicked({
+            let page = weak.clone();
+            move |_| {
+                if let Some(page) = page.upgrade() {
+                    (page.events.search_everywhere)();
+                }
+            }
+        });
+        page.pill.connect_clicked({
+            let page = weak.clone();
+            move |_| {
+                if let Some(page) = page.upgrade() {
+                    page.changes.borrow_mut().clicked();
+                    page.pill.set_visible(false);
+                    page.reload();
+                    page.scrolled.vadjustment().set_value(0.0);
+                }
+            }
+        });
+        page.view.connect_activate({
+            let page = weak.clone();
+            move |_, list| {
+                let Some(page) = page.upgrade() else { return };
+                if let Slot::Tile(core) = page.list.spaced().slot(list) {
+                    page.open(core);
+                }
+            }
+        });
+        // GTK stops at the fillers after the folder tiles when the arrows, Page Up and
+        // Page Down move onto one: they go over them.
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        keys.connect_key_pressed({
+            let page = weak.clone();
+            move |_, key, _, state| {
+                let plain = !state.intersects(
+                    gtk::gdk::ModifierType::CONTROL_MASK
+                        | gtk::gdk::ModifierType::ALT_MASK
+                        | gtk::gdk::ModifierType::SHIFT_MASK,
+                );
+                let Some(page) = page.upgrade() else {
+                    return glib::Propagation::Proceed;
+                };
+                let ltr = page.view.direction() != gtk::TextDirection::Rtl;
+                let columns = i64::from(page.columns.get());
+                let step = match key {
+                    gtk::gdk::Key::Right => {
+                        if ltr {
+                            1
+                        } else {
+                            -1
+                        }
+                    }
+                    gtk::gdk::Key::Left => {
+                        if ltr {
+                            -1
+                        } else {
+                            1
+                        }
+                    }
+                    gtk::gdk::Key::Down => columns,
+                    gtk::gdk::Key::Up => -columns,
+                    gtk::gdk::Key::Page_Down => page.page_step(),
+                    gtk::gdk::Key::Page_Up => -page.page_step(),
+                    _ => {
+                        return match search::typed_char(key, state) {
+                            Some(typed) => {
+                                (page.events.typed)(typed);
+                                glib::Propagation::Stop
+                            }
+                            None => glib::Propagation::Proceed,
+                        };
+                    }
+                };
+                if plain && page.step_over_fillers(step) {
+                    glib::Propagation::Stop
+                } else {
+                    glib::Propagation::Proceed
+                }
+            }
+        });
+        page.view.add_controller(keys);
+        // The columns follow the width; the shown tiles follow the scroll.
+        page.scrolled.hadjustment().connect_page_size_notify({
+            let page = weak.clone();
+            move |_| {
+                if let Some(page) = page.upgrade() {
+                    page.queue_layout();
+                }
+            }
+        });
+        page.scrolled.connect_map({
+            let page = weak.clone();
+            move |_| {
+                if let Some(page) = page.upgrade() {
+                    page.queue_layout();
+                }
+            }
+        });
+        // A change of scale may change the thumbnails' size.
+        page.view.connect_scale_factor_notify({
+            let page = weak.clone();
+            move |_| {
+                if let Some(page) = page.upgrade() {
+                    page.queue_layout();
+                }
+            }
+        });
+        // The text scale moves the margin's breakpoint.
+        if let Some(settings) = gtk::Settings::default() {
+            let handler = settings.connect_gtk_xft_dpi_notify({
+                let page = weak.clone();
+                move |_| {
+                    if let Some(page) = page.upgrade() {
+                        page.queue_layout();
+                    }
+                }
+            });
+            *page.xft_dpi.borrow_mut() = Some(handler);
+        }
+        let vertical = page.scrolled.vadjustment();
+        vertical.connect_value_changed({
+            let page = weak.clone();
+            move |adjustment| {
+                if let Some(page) = page.upgrade() {
+                    // Back at the top with the pill shown, the place is read again
+                    // quietly and the pill goes.
+                    if adjustment.value() <= 0.0
+                        && page.scroll_to.get().is_none()
+                        && page.changes.borrow_mut().reached_top()
+                    {
+                        page.pill.set_visible(false);
+                        page.reload();
+                    }
+                    page.show_shown();
+                }
+            }
+        });
+        vertical.connect_changed({
+            let page = weak.clone();
+            move |_| {
+                if let Some(page) = page.upgrade() {
+                    page.queue_scroll();
+                    page.show_shown();
+                }
+            }
+        });
+        glib::spawn_future_local(async move {
+            while let Some(state) = states.next().await {
+                let Some(page) = weak.upgrade() else { return };
+                page.take(state);
+            }
+        });
+        page.lay_out_at(width);
+        page.draw();
+        page
+    }
+
+    /// The width the page is laid out for; 0 before its first allocation.
+    pub fn width(&self) -> i32 {
+        self.scrolled.width()
+    }
+
+    pub fn widget(&self) -> &gtk::Box {
+        &self.root
+    }
+
+    /// The model the page shows, which outlives it for a visit to come back to.
+    pub fn model(&self) -> Arc<GridModel> {
+        self.grid.clone()
+    }
+
+    /// Puts the keyboard's focus in the grid.
+    pub fn focus(&self) {
+        self.view.grab_focus();
+    }
+
+    /// Reads the place again (F5, Ctrl+R, Try Again, and a change at the grid's top),
+    /// and the thumbnails that failed.
+    pub fn reload(&self) {
+        self.grid.reload();
+        self.retry_thumbnails();
+    }
+
+    /// Asks again for the thumbnails that failed, not those the library has none of (a
+    /// 404): on a reload, and when the library is back.
+    pub fn retry_thumbnails(&self) {
+        self.loader.new_generation();
+        self.list.refill();
+    }
+
+    /// Whether the user's role can add, once it is read: the empty library's page says
+    /// how to.
+    pub fn set_can_add(&self, can_add: Option<bool>) {
+        if self.can_add.replace(can_add) != can_add {
+            self.draw();
+        }
+    }
+
+    /// How wide the window is: under 700 sp the count above the grid is shorter.
+    pub fn set_width(&self, window: Width) {
+        if self.window.replace(window) != window {
+            self.show_row();
+        }
+    }
+
+    /// Dims the grid while the search shown, or one waiting to be shown, is not good: the
+    /// last result stays, dimmed.
+    fn show_dim(&self, state: &GridState) {
+        let unfinished = state
+            .search
+            .as_ref()
+            .is_some_and(|search| search.check.state != QueryState::Good);
+        if unfinished || self.dim_waiting.get() {
+            self.view.add_css_class("dim-label");
+        } else {
+            self.view.remove_css_class("dim-label");
+        }
+    }
+
+    /// What a search waiting to be shown asks of this page: its grid dimmed, and a
+    /// mistake in its row. None of either with `None`.
+    pub fn set_waiting(&self, dim: bool, line: Option<ResultLine>) {
+        self.dim_waiting.set(dim);
+        *self.line_override.borrow_mut() = line;
+        if let Some(state) = self.state.borrow().as_ref() {
+            self.show_dim(state);
+        }
+        self.show_row();
+    }
+
+    /// Whether the keyboard's focus is in the grid.
+    pub fn holds_focus(&self) -> bool {
+        self.view
+            .root()
+            .and_then(|root| gtk::prelude::RootExt::focus(&root))
+            .is_some_and(|focus| {
+                focus == *self.view.upcast_ref::<gtk::Widget>() || focus.is_ancestor(&self.view)
+            })
+    }
+
+    /// Shows the row again: the switch at its start may have appeared or gone.
+    pub fn refresh_row(&self) {
+        self.show_row();
+    }
+
+    /// Puts `widget` at the start of the row above a search's grid, taking it from where
+    /// it was; none takes the one there away.
+    pub fn set_row_start(&self, widget: Option<&gtk::Widget>) {
+        self.row.set_start(widget);
+    }
+
+    /// The first tile shown, in the core's positions (the children and the items, with
+    /// no filler): the position kept while it is not yet scrolled to.
+    pub fn first_shown(&self) -> u64 {
+        self.scroll_to.get().unwrap_or_else(|| {
+            self.shown_range()
+                .and_then(|(first, count)| {
+                    self.list.spaced().core_range(first as u32, count as u32)
+                })
+                .map_or(0, |(first, _)| first)
+        })
+    }
+
+    /// Lays the grid out at tile size `size`, keeping the tile at the top of the view in
+    /// view.
+    pub fn set_size(self: &Rc<Self>, size: TileSize) {
+        if self.size.get() == size {
+            return;
+        }
+        if self.scroll_to.get().is_none() {
+            self.scroll_to.set(Some(self.first_shown()));
+        }
+        self.size.set(size);
+        self.lay_out();
+    }
+
+    /// The last state taken.
+    pub fn state(&self) -> Option<GridState> {
+        self.state.borrow().clone()
+    }
+
+    /// Orders the grid and shows it from its top.
+    pub fn set_order(&self, order: GridOrder) -> Result<(), GridError> {
+        self.grid.set_order(order)?;
+        self.scroll_to.set(None);
+        self.focus_to.set(None);
+        // Before the scroll, whose arrival at the top would read the place again.
+        self.changes.borrow_mut().clicked();
+        self.pill.set_visible(false);
+        self.scrolled.vadjustment().set_value(0.0);
+        Ok(())
+    }
+
+    /// The tile the keyboard's focus is on, in the core's positions, if it is in the
+    /// grid.
+    pub fn focused(&self) -> Option<u64> {
+        let focus = gtk::prelude::RootExt::focus(&self.view.root()?)?;
+        if !focus.is_ancestor(&self.view) {
+            return None;
+        }
+        tile::position_of(&focus)
+    }
+
+    /// The positions a page moves by: the rows on screen, less the one that stays.
+    fn page_step(&self) -> i64 {
+        let columns = i64::from(self.columns.get());
+        let rows = (self.scrolled.vadjustment().page_size() / self.row_height()) as i64;
+        (rows - 1).max(1) * columns
+    }
+
+    /// Moves the focus by `step` list positions when that lands on a filler, which GTK
+    /// leaves the focus in front of; whether it did.
+    fn step_over_fillers(&self, step: i64) -> bool {
+        let spaced = self.list.spaced();
+        let Some(core) = self.focused() else {
+            return false;
+        };
+        let columns = self.columns.get();
+        let Some(target) = spaced.across_filler(spaced.to_list(core), step, columns) else {
+            return false;
+        };
+        self.view
+            .scroll_to(target, gtk::ListScrollFlags::FOCUS, None);
+        true
+    }
+
+    /// Opens the tile at `position` of the core's: a folder goes into its place; an item
+    /// does nothing yet (`gnome-viewer`). A press on a page just made, by the first
+    /// click of a double-click, is not one.
+    fn open(&self, position: u64) {
+        if Instant::now() < self.guarded_until {
+            return;
+        }
+        if let Some(Tile::Child { child }) = self.grid.tiles(position, 1).pop() {
+            (self.events.open_child)(child);
+        }
+    }
+
+    /// Takes a state of the grid. A new `tiles_version` refreshes the tiles' objects,
+    /// and only a tile whose item or thumbnail changed asks for its thumbnail again.
+    fn take(self: &Rc<Self>, state: GridState) {
+        self.list.update(&state);
+        let loading = state.status == GridStatus::Loading;
+        if !loading {
+            if let Some(timer) = self.counting.borrow_mut().take() {
+                timer.remove();
+            }
+            self.counting_long.set(false);
+        } else if self.counting.borrow().is_none() && !self.counting_long.get() {
+            let page = Rc::downgrade(self);
+            let timer = glib::timeout_add_local_once(COUNTING_SHOWN_AFTER, move || {
+                if let Some(page) = page.upgrade() {
+                    page.counting.borrow_mut().take();
+                    page.counting_long.set(true);
+                    page.draw();
+                }
+            });
+            *self.counting.borrow_mut() = Some(timer);
+        }
+        self.show_dim(&state);
+        *self.status.borrow_mut() = state.status.clone();
+        let may_have_changed = state.may_have_changed;
+        *self.state.borrow_mut() = Some(state.clone());
+        self.draw();
+        self.show_row();
+        // At its top a grid that may have changed reads again at once; scrolled down
+        // (or with a kept position still to scroll to) it shows the pill.
+        let at_top = self.scrolled.vadjustment().value() <= 0.0 && self.scroll_to.get().is_none();
+        let change = self.changes.borrow_mut().take(may_have_changed, at_top);
+        match change {
+            Change::Reload => {
+                self.pill.set_visible(false);
+                self.reload();
+            }
+            Change::Pill => self.pill.set_visible(true),
+            Change::Clear => self.pill.set_visible(false),
+            Change::Nothing => {}
+        }
+        self.queue_scroll();
+        self.show_shown();
+        (self.events.state)(&state);
+    }
+
+    /// Shows the row above the grid for the last state: the path and the count, once the
+    /// place is read.
+    fn show_row(&self) {
+        let state = self.state.borrow();
+        let Some(state) = &*state else { return };
+        if let Some(line) = &*self.line_override.borrow() {
+            self.row.set_visible(true);
+            self.row.set_line(Some(line.clone()));
+            return;
+        }
+        if state.search.is_some() {
+            self.row.set_visible(true);
+            self.row
+                .set_line(Some(search::result_line(state, self.window.get())));
+            return;
+        }
+        self.row.set_line(None);
+        let has_row = matches!(
+            state.place,
+            Place::Tags | Place::Tag { .. } | Place::Collection { .. }
+        );
+        let read = state.place == Place::Tags || state.name.is_some();
+        // A place with no row of its own still has one while it holds the scope switch.
+        self.row
+            .set_visible((has_row && read) || self.row.has_visible_start());
+        if has_row && read {
+            self.row.set(
+                path_parts(state.place, state.name.as_deref(), &state.path),
+                count_text(
+                    state.place,
+                    state.children_count,
+                    state.item_count,
+                    self.window.get() != Width::Wide,
+                ),
+            );
+        }
+    }
+
+    /// Shows the page of the grid's state.
+    fn draw(&self) {
+        let kind = self
+            .state
+            .borrow()
+            .as_ref()
+            .map_or(PageKind::All, PageKind::of);
+        let page = page_for(
+            &self.status.borrow(),
+            &kind,
+            self.can_add.get(),
+            self.counting_long.get(),
+        );
+        let name = match page {
+            Page::Grid => GRID,
+            Page::Counting => COUNTING,
+            Page::EmptyLibrary => EMPTY_LIBRARY,
+            Page::NothingHereYet => NOTHING_HERE_YET,
+            Page::EmptyInbox => EMPTY_INBOX,
+            Page::EmptyCollection { name } => {
+                self.empty_collection
+                    .set_description(Some(&strings::grid_empty_collection_body(&name)));
+                EMPTY_COLLECTION
+            }
+            Page::EmptyCollectionReadOnly => {
+                self.empty_collection.set_description(None);
+                EMPTY_COLLECTION
+            }
+            Page::EmptySmartCollection => EMPTY_SMART_COLLECTION,
+            Page::NoItems { tag } => {
+                self.no_items
+                    .set_description(Some(&strings::grid_no_items_body(&tag)));
+                NO_ITEMS
+            }
+            Page::NoTags => NO_TAGS,
+            Page::NoMatches {
+                place,
+                inbox,
+                scoped,
+            } => {
+                let body = match (scoped, inbox, place) {
+                    (true, true, _) => strings::search_no_results_in_inbox().to_owned(),
+                    (true, false, Some(place)) => strings::search_no_results_in(&place),
+                    _ => strings::search_no_results_everywhere().to_owned(),
+                };
+                self.no_matches.set_description(Some(&body));
+                self.everywhere.set_visible(scoped);
+                NO_MATCHES
+            }
+            Page::Failed { reason, can_retry } => {
+                self.failed.set_description(Some(reason));
+                self.try_again.set_visible(can_retry);
+                FAILED
+            }
+        };
+        self.stack.set_visible_child_name(name);
+    }
+
+    /// Lays the grid out again once the width has settled.
+    fn queue_layout(self: &Rc<Self>) {
+        if self.layout_queued.replace(true) {
+            return;
+        }
+        let page = Rc::downgrade(self);
+        glib::idle_add_local_once(move || {
+            if let Some(page) = page.upgrade() {
+                page.layout_queued.set(false);
+                page.lay_out();
+            }
+        });
+    }
+
+    /// The columns, margins and tile side for the present width.
+    fn lay_out(self: &Rc<Self>) {
+        self.lay_out_at(self.scrolled.width());
+    }
+
+    /// The same for `width`, none if it is not above 0.
+    fn lay_out_at(self: &Rc<Self>, width: i32) {
+        if width <= 0 {
+            return;
+        }
+        let scale = gtk::Settings::default().map_or(1.0, |settings| text_scale(&settings));
+        let margin = layout::margin(width, scale);
+        let inside = width - 2 * margin;
+        let columns = layout::columns(inside, self.size.get());
+        let narrow = margin < layout::margin(i32::MAX, scale);
+        if narrow {
+            self.view.add_css_class("narrow");
+        } else {
+            self.view.remove_css_class("narrow");
+        }
+        self.row.set_narrow(narrow);
+        let side = (inside + GAP) / columns.max(1) as i32 - GAP;
+        self.side.set(side);
+        // The fillers after the folder tiles follow the columns.
+        self.list.set_columns(columns);
+        if self.columns.replace(columns) != columns || self.view.max_columns() != columns {
+            self.view.set_max_columns(columns);
+        }
+        // The bound tiles change to the thumbnails of the new size.
+        let thumbnail = layout::thumbnail_for(side, self.view.scale_factor());
+        if self
+            .thumbnail
+            .replace(Some(thumbnail))
+            .is_some_and(|was| was != thumbnail)
+        {
+            self.list.refill();
+        }
+        self.laid_out.set(true);
+        self.scrolled.set_opacity(1.0);
+        self.queue_scroll();
+        self.show_shown();
+    }
+
+    /// A row's height: a tile and the space around it.
+    fn row_height(&self) -> f64 {
+        f64::from(self.side.get() + GAP)
+    }
+
+    /// The list's positions on screen, `(first, count)`, from the scroll position.
+    fn shown_range(&self) -> Option<(u64, u64)> {
+        let adjustment = self.scrolled.vadjustment();
+        shown_range(
+            u64::from(self.list.spaced().n_items()),
+            u64::from(self.columns.get()),
+            self.row_height(),
+            adjustment.value(),
+            adjustment.page_size(),
+        )
+    }
+
+    /// Tells the core which tiles are on screen, so that their pages are read first,
+    /// and the loader, so that their thumbnails are: the core's positions, with no
+    /// filler.
+    fn show_shown(&self) {
+        let shown = self
+            .shown_range()
+            .and_then(|(first, count)| self.list.spaced().core_range(first as u32, count as u32));
+        if let Some((first, count)) = shown {
+            self.list.show(first, count);
+        }
+        self.loader.show(shown);
+    }
+
+    /// Tries to scroll to the position kept, in an idle: the adjustment changes during
+    /// the view's allocation, which would set its value back.
+    fn queue_scroll(self: &Rc<Self>) {
+        if self.scroll_to.get().is_none() {
+            return;
+        }
+        let page = Rc::downgrade(self);
+        glib::idle_add_local_once(move || {
+            if let Some(page) = page.upgrade() {
+                page.try_scroll();
+            }
+        });
+    }
+
+    /// Scrolls to the position kept, once the count is known and the grid laid out for
+    /// it, then puts the focus back on the tile it was on.
+    fn try_scroll(&self) {
+        let Some(kept) = self.scroll_to.get() else {
+            return;
+        };
+        let spaced = self.list.spaced();
+        let adjustment = self.scrolled.vadjustment();
+        let laid = Laid {
+            count: u64::from(spaced.n_items()),
+            columns: u64::from(self.columns.get()),
+            row: self.row_height(),
+            upper: adjustment.upper(),
+            page: adjustment.page_size(),
+            laid_out: self.laid_out.get(),
+        };
+        let empty = matches!(*self.status.borrow(), GridStatus::Empty { .. });
+        let done = match restore(u64::from(spaced.to_list(kept)), laid, empty) {
+            Restore::Wait => false,
+            Restore::Done => true,
+            Restore::To(value) => {
+                adjustment.set_value(value);
+                true
+            }
+        };
+        if !done {
+            return;
+        }
+        self.scroll_to.set(None);
+        // A restore that ends at the top (the grid fits, or the kept place was the top)
+        // with the pill shown, which the places changing meanwhile put up: scrolling
+        // there changes no value, so it is the place's reading again that is owed here.
+        if adjustment.value() <= 0.0 && self.changes.borrow_mut().reached_top() {
+            self.pill.set_visible(false);
+            self.reload();
+        }
+        if let Some(core) = self.focus_to.take() {
+            let (view, list) = (self.view.clone(), spaced.to_list(core));
+            glib::idle_add_local_once(move || {
+                view.scroll_to(list, gtk::ListScrollFlags::FOCUS, None);
+            });
+        }
+    }
+}
+
+impl Drop for GridPage {
+    fn drop(&mut self) {
+        self.grid.unwatch(self.watch);
+        if let Some(timer) = self.counting.borrow_mut().take() {
+            timer.remove();
+        }
+        if let (Some(handler), Some(settings)) =
+            (self.xft_dpi.borrow_mut().take(), gtk::Settings::default())
+        {
+            settings.disconnect(handler);
+        }
+    }
+}
+
+/// A status page with an icon, a title and a body.
+fn status_page(icon: &str, title: &str, body: &str) -> adw::StatusPage {
+    adw::StatusPage::builder()
+        .icon_name(icon)
+        .title(title)
+        .description(body)
+        .build()
+}
+
+/// Where the device is, in minutes east of UTC.
+pub fn utc_offset_minutes() -> i32 {
+    glib::DateTime::now_local()
+        .map(|now| now.utc_offset().as_minutes() as i32)
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn failed(reason: GridFailure, can_retry: bool) -> GridStatus {
+        GridStatus::Failed { reason, can_retry }
+    }
+
+    fn collection(smart: bool) -> PageKind {
+        PageKind::Collection {
+            smart,
+            name: "Hands".to_owned(),
+        }
+    }
+
+    fn tag() -> PageKind {
+        PageKind::Tag {
+            name: "sketch".to_owned(),
+        }
+    }
+
+    #[test]
+    fn each_status_has_its_page() {
+        let empty = |kind| GridStatus::Empty { kind };
+        let yes = Some(true);
+        let all = PageKind::All;
+        assert_eq!(page_for(&GridStatus::Loading, &all, yes, false), Page::Grid);
+        assert_eq!(
+            page_for(&GridStatus::Loading, &all, yes, true),
+            Page::Counting
+        );
+        assert_eq!(page_for(&GridStatus::Ready, &all, yes, true), Page::Grid);
+        assert_eq!(
+            page_for(&empty(EmptyKind::Library), &all, yes, false),
+            Page::EmptyLibrary
+        );
+        assert_eq!(
+            page_for(&empty(EmptyKind::Library), &all, Some(false), false),
+            Page::NothingHereYet
+        );
+        assert_eq!(
+            page_for(&empty(EmptyKind::Place), &PageKind::Inbox, yes, false),
+            Page::EmptyInbox
+        );
+        assert_eq!(
+            page_for(&failed(GridFailure::NoAnswer, true), &all, yes, false),
+            Page::Failed {
+                reason: "The library did not answer",
+                can_retry: true
+            }
+        );
+        assert_eq!(
+            page_for(&failed(GridFailure::NotAllowed, false), &all, yes, false),
+            Page::Failed {
+                reason: "This library does not let you see this place",
+                can_retry: false
+            }
+        );
+    }
+
+    #[test]
+    fn each_empty_place_has_its_page() {
+        let nothing = GridStatus::Empty {
+            kind: EmptyKind::Place,
+        };
+        let page = |kind: &PageKind, can_add| page_for(&nothing, kind, can_add, false);
+        assert_eq!(
+            page(&collection(false), Some(true)),
+            Page::EmptyCollection {
+                name: "Hands".to_owned()
+            }
+        );
+        // A role that cannot add has the title alone.
+        assert_eq!(
+            page(&collection(false), Some(false)),
+            Page::EmptyCollectionReadOnly
+        );
+        // Which of the two waits for the role.
+        assert_eq!(page(&collection(false), None), Page::Grid);
+        // A smart collection fills itself: the same for every role.
+        for can_add in [Some(true), Some(false), None] {
+            assert_eq!(page(&collection(true), can_add), Page::EmptySmartCollection);
+            assert_eq!(
+                page(&tag(), can_add),
+                Page::NoItems {
+                    tag: "sketch".to_owned()
+                }
+            );
+            assert_eq!(page(&PageKind::Tags, can_add), Page::NoTags);
+        }
+    }
+
+    #[test]
+    fn a_search_that_matches_nothing_has_its_page() {
+        let none = |scoped| GridStatus::Empty {
+            kind: EmptyKind::NoMatches { scoped },
+        };
+        assert_eq!(
+            page_for(&none(true), &collection(false), None, false),
+            Page::NoMatches {
+                place: Some("Hands".to_owned()),
+                inbox: false,
+                scoped: true,
+            }
+        );
+        assert_eq!(
+            page_for(&none(true), &PageKind::Inbox, None, false),
+            Page::NoMatches {
+                place: None,
+                inbox: true,
+                scoped: true,
+            }
+        );
+        assert_eq!(
+            page_for(&none(false), &PageKind::All, None, false),
+            Page::NoMatches {
+                place: None,
+                inbox: false,
+                scoped: false,
+            }
+        );
+    }
+
+    #[test]
+    fn the_kind_of_a_page_follows_the_state() {
+        use hoard_core::shell::Place;
+        let mut state = GridState {
+            place: Place::Collection { id: 1 },
+            name: Some("Hands".to_owned()),
+            path: vec![],
+            collection_kind: Some(ShellCollectionKind::Smart),
+            children_count: None,
+            item_count: None,
+            status: GridStatus::Loading,
+            order: None,
+            default_order: None,
+            sortable: vec![],
+            own_order: false,
+            trashed_order: false,
+            may_have_changed: false,
+            refreshing: false,
+            tiles_version: 0,
+            searchable: true,
+            scoped_search: false,
+            search: None,
+            showing_results: false,
+        };
+        assert_eq!(PageKind::of(&state), collection(true));
+        state.collection_kind = Some(ShellCollectionKind::Regular);
+        assert_eq!(PageKind::of(&state), collection(false));
+        state.name = None;
+        assert_eq!(
+            PageKind::of(&state),
+            PageKind::Collection {
+                smart: false,
+                name: String::new()
+            }
+        );
+        state.place = Place::Tag { id: 2 };
+        state.name = Some("sketch".to_owned());
+        assert_eq!(PageKind::of(&state), tag());
+        state.place = Place::Tags;
+        assert_eq!(PageKind::of(&state), PageKind::Tags);
+        state.place = Place::Inbox;
+        assert_eq!(PageKind::of(&state), PageKind::Inbox);
+        state.place = Place::All;
+        assert_eq!(PageKind::of(&state), PageKind::All);
+    }
+
+    #[test]
+    fn the_empty_library_waits_for_the_role_to_say_which_page() {
+        let empty = GridStatus::Empty {
+            kind: EmptyKind::Library,
+        };
+        assert_eq!(page_for(&empty, &PageKind::All, None, false), Page::Grid);
+        // The Inbox's page is the same for every role.
+        let inbox = GridStatus::Empty {
+            kind: EmptyKind::Place,
+        };
+        assert_eq!(
+            page_for(&inbox, &PageKind::Inbox, None, false),
+            Page::EmptyInbox
+        );
+    }
+
+    #[test]
+    fn the_tiles_shown_follow_the_scroll() {
+        // 7 columns of 204 px rows, 600 px seen.
+        assert_eq!(shown_range(1000, 7, 204.0, 0.0, 600.0), Some((0, 21)));
+        // Scrolled half a row: the first row is still partly seen.
+        assert_eq!(shown_range(1000, 7, 204.0, 102.0, 600.0), Some((0, 28)));
+        assert_eq!(shown_range(1000, 7, 204.0, 2040.0, 600.0), Some((70, 21)));
+        // The last row, short.
+        assert_eq!(shown_range(10, 7, 204.0, 0.0, 600.0), Some((0, 10)));
+        // Overscrolled past the top.
+        assert_eq!(shown_range(10, 7, 204.0, -40.0, 600.0), Some((0, 10)));
+        assert_eq!(shown_range(0, 7, 204.0, 0.0, 600.0), None);
+        assert_eq!(shown_range(10, 7, 0.0, 0.0, 600.0), None);
+    }
+
+    fn laid(count: u64, upper: f64) -> Laid {
+        Laid {
+            count,
+            columns: 7,
+            row: 204.0,
+            upper,
+            page: 600.0,
+            laid_out: true,
+        }
+    }
+
+    #[test]
+    fn the_kept_position_is_scrolled_to_once_the_view_is_laid_out_for_the_count() {
+        // 1000 tiles in 7 columns: 143 rows.
+        let height = 143.0 * 204.0;
+        assert_eq!(
+            restore(130, laid(1000, height), false),
+            Restore::To(18.0 * 204.0)
+        );
+        // The view not yet as tall as the rows.
+        assert_eq!(restore(130, laid(1000, 600.0), false), Restore::Wait);
+        let unlaid = Laid {
+            laid_out: false,
+            ..laid(1000, height)
+        };
+        assert_eq!(restore(130, unlaid, false), Restore::Wait);
+        // Near the end: no further than the last page.
+        assert_eq!(
+            restore(999, laid(1000, height), false),
+            Restore::To(height - 600.0)
+        );
+        // Past the end, after items went.
+        assert_eq!(
+            restore(5000, laid(1000, height), false),
+            Restore::To(height - 600.0)
+        );
+    }
+
+    #[test]
+    fn a_grid_that_fits_in_the_view_drops_the_kept_position() {
+        // 2 rows in 600 px: the view is the page's height, never the rows'.
+        assert_eq!(restore(10, laid(14, 600.0), false), Restore::Done);
+    }
+
+    #[test]
+    fn the_kept_position_waits_for_the_count_unless_the_grid_is_empty() {
+        // Loading, or failed: Try Again restores it.
+        assert_eq!(restore(130, laid(0, 600.0), false), Restore::Wait);
+        assert_eq!(restore(130, laid(0, 600.0), true), Restore::Done);
+    }
+
+    #[test]
+    fn a_backlog_of_changes_reloads_once() {
+        let mut changes = Changes::default();
+        assert_eq!(changes.take(true, true), Change::Reload);
+        // States queued before the reload still say so.
+        assert_eq!(changes.take(true, true), Change::Nothing);
+        assert_eq!(changes.take(true, true), Change::Nothing);
+        // The reload's own state clears the flag; a later change reloads again.
+        assert_eq!(changes.take(false, true), Change::Nothing);
+        assert_eq!(changes.take(true, true), Change::Reload);
+    }
+
+    #[test]
+    fn a_change_shows_the_pill_while_the_grid_is_scrolled_down() {
+        let mut changes = Changes::default();
+        assert_eq!(changes.take(true, false), Change::Pill);
+        assert_eq!(changes.take(true, false), Change::Pill);
+        // A state without the flag: the grid was reloaded, and the pill goes, once.
+        assert_eq!(changes.take(false, false), Change::Clear);
+        assert_eq!(changes.take(false, false), Change::Nothing);
+        // Back at the top, the next state that says so reloads.
+        assert_eq!(changes.take(true, false), Change::Pill);
+        assert_eq!(changes.take(true, true), Change::Reload);
+    }
+
+    #[test]
+    fn reaching_the_top_with_the_pill_shown_reloads_quietly_once() {
+        let mut changes = Changes::default();
+        // No pill: nothing to reload for.
+        assert!(!changes.reached_top());
+        assert_eq!(changes.take(true, false), Change::Pill);
+        assert!(changes.reached_top());
+        // The states queued before the reload do not show the pill again, and the
+        // reload's own clears it.
+        assert_eq!(changes.take(true, false), Change::Nothing);
+        assert!(!changes.reached_top());
+        assert_eq!(changes.take(false, true), Change::Clear);
+        assert_eq!(changes.take(true, false), Change::Pill);
+    }
+
+    #[test]
+    fn a_restore_that_ends_at_the_top_reloads_a_pill_put_up_meanwhile() {
+        let mut changes = Changes::default();
+        // The kept position is still to scroll to, so the place says so with the pill.
+        assert_eq!(changes.take(true, false), Change::Pill);
+        assert_eq!(changes.take(true, false), Change::Pill);
+        // The restore ends at the top: reload once, the pill going with the reload's
+        // state, and nothing reloads twice.
+        assert!(changes.reached_top());
+        assert!(!changes.reached_top());
+        assert_eq!(changes.take(true, false), Change::Nothing);
+        assert_eq!(changes.take(false, true), Change::Clear);
+        // A restore that ends at the top with no pill reloads nothing.
+        assert!(!changes.reached_top());
+    }
+
+    #[test]
+    fn a_click_on_the_pill_reloads_and_hides_it() {
+        let mut changes = Changes::default();
+        assert_eq!(changes.take(true, false), Change::Pill);
+        changes.clicked();
+        // Scrolling to the top does not reload twice; queued states say nothing.
+        assert!(!changes.reached_top());
+        assert_eq!(changes.take(true, false), Change::Nothing);
+        assert_eq!(changes.take(false, true), Change::Nothing);
+    }
+
+    #[test]
+    fn each_failure_has_its_sentence() {
+        let detail = || "500 internal".to_owned();
+        assert_eq!(
+            reason_in_words(&GridFailure::Gone),
+            "This place is no longer in the library"
+        );
+        assert_eq!(
+            reason_in_words(&GridFailure::DeviceRevoked),
+            "This device is no longer allowed in this library"
+        );
+        assert_eq!(
+            reason_in_words(&GridFailure::SavedQueryWrong),
+            "This collection's search can no longer be read"
+        );
+        for failure in [
+            GridFailure::Refused {
+                status: 500,
+                detail: detail(),
+            },
+            GridFailure::Failed { detail: detail() },
+        ] {
+            assert_eq!(
+                reason_in_words(&failure),
+                "The library could not show this place"
+            );
+        }
+    }
+}

@@ -1,14 +1,33 @@
 //! The app's window: the sidebar beside the content, and in the content a page for each
 //! state of the bundled library (docs/design/gnome-screens.md, The window and Starting).
 
+use std::cell::{Cell, RefCell};
+use std::path::Path;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use adw::prelude::*;
-use gtk::{gio, glib};
-use hoard_core::shell::ShellState;
+use gtk::{gio, glib, pango};
+use hoard_core::grid::{GridChild, GridModel, GridSearch, GridState, GridStatus};
+use hoard_core::libraries::HoardCore;
+use hoard_core::query::QueryState;
+use hoard_core::query::TextUnits;
+use hoard_core::shell::{self, ShellState};
 
+use crate::grid::frames;
+use crate::grid::layout::TileSize;
+use crate::grid::order::{self, DirectionRow};
+use crate::grid::place_row::detach;
+use crate::grid::thumbnails::Thumbnails;
+use crate::grid::view::{GridPage, Kept, PageEvents, utc_offset_minutes};
+use crate::grid::view_options::ViewOptions;
+use crate::navigation::{
+    History, Location, Restored, child_location, follows_unprompted, parent, path_parts,
+    position_to_keep, restored_by, top_of, up_location,
+};
+use crate::search::{self, TextChange, Width};
 use crate::settings::WindowSize;
-use crate::sidebar::{Place, Sidebar};
+use crate::sidebar::{self, Place, Sidebar};
 use crate::strings;
 use crate::supervisor::{Failure, LibraryState};
 use hoard_api::serve::ServeFailure;
@@ -18,27 +37,1020 @@ const NOTHING: &str = "nothing";
 const STARTING: &str = "starting";
 const COULD_NOT_START: &str = "could-not-start";
 const STOPPED: &str = "stopped";
+const GRID: &str = "grid";
 
 /// The width under which the sidebar slides over the content.
 const NARROW: &str = "max-width: 700sp";
 
+/// The width under which the search is in a bar under the header.
+const NARROWEST: &str = "max-width: 500sp";
+
+/// The scope switch's toggles.
+const PLACE: &str = "place";
+const EVERYWHERE: &str = "everywhere";
+
+/// The entry's greatest width over 700 sp, in sp, and below it, as much as there is room.
+const ENTRY_MAX: i32 = 440;
+const ENTRY_ROOM: i32 = 4096;
+
 /// The window's smallest size, Files' minimum.
 const MIN_WIDTH: i32 = 360;
 const MIN_HEIGHT: i32 = 294;
+
+/// What the content shows for the library's state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shown {
+    Nothing,
+    Starting,
+    CouldNotStart,
+    Stopped,
+    Grid,
+}
+
+/// The banner over a grid while the library is not running.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Banner {
+    /// "The library stopped. Starting it again…"
+    Restarting,
+    /// "The library stopped", with Start Again.
+    Stopped,
+}
+
+/// What the content shows for the library's `state`, with or without a grid on screen,
+/// `was_ready` once the library has been ready in this run: a grid stays under a banner
+/// while the library restarts or once it has stopped; with no grid, the pages of
+/// Starting. None while quitting, which changes nothing.
+fn library_view(
+    state: &LibraryState,
+    grid_shown: bool,
+    was_ready: bool,
+) -> Option<(Shown, Option<Banner>)> {
+    Some(match (state, grid_shown) {
+        (LibraryState::Quitting, _) => return None,
+        (LibraryState::Ready, true) => (Shown::Grid, None),
+        // The first start makes the grid as the library answers, before it is Ready.
+        (LibraryState::Starting { .. }, true) if !was_ready => (Shown::Grid, None),
+        (LibraryState::Starting { .. }, true) => (Shown::Grid, Some(Banner::Restarting)),
+        (LibraryState::Stopped, true) => (Shown::Grid, Some(Banner::Stopped)),
+        (LibraryState::Ready | LibraryState::Starting { shown: false }, false) => {
+            (Shown::Nothing, None)
+        }
+        (LibraryState::Starting { shown: true }, false) => (Shown::Starting, None),
+        // A fresh start (Try Again, Start Again) that failed says why on its page.
+        (LibraryState::CouldNotStart(_), _) => (Shown::CouldNotStart, None),
+        (LibraryState::Stopped, false) => (Shown::Stopped, None),
+    })
+}
+
+/// Whether the library is back: Ready again, after it had been Ready and went away.
+fn came_back(was_ready: bool, before: &LibraryState, now: &LibraryState) -> bool {
+    was_ready && *before != LibraryState::Ready && *now == LibraryState::Ready
+}
+
+/// Whether the user's role can add, once the role is read.
+fn can_add(state: &ShellState) -> Option<bool> {
+    state.role.map(|_| state.abilities.add)
+}
+
+/// A place the content was at, to come back to: where it was, the grid's model that
+/// keeps what it had read, and where the view was.
+struct Visit {
+    location: Location,
+    grid: Arc<GridModel>,
+    kept: Kept,
+}
+
+/// The content beside the sidebar: the page of the library's state, or the grid of the
+/// place shown.
+struct Content {
+    stack: gtk::Stack,
+    grid_bin: adw::Bin,
+    banner: adw::Banner,
+    title: adw::WindowTitle,
+    could_not_start: adw::StatusPage,
+    library: RefCell<LibraryState>,
+    /// Whether the library has been Ready in this run.
+    was_ready: Cell<bool>,
+    /// The place shown, or the one to show once the core is made.
+    location: RefCell<Location>,
+    history: RefCell<History<Visit>>,
+    /// What grids are made with, once the core is made.
+    maker: RefCell<Option<(Arc<HoardCore>, Rc<Thumbnails>)>>,
+    grid: RefCell<Option<Rc<GridPage>>>,
+    /// Unknown until the user's role is read.
+    can_add: Cell<Option<bool>>,
+    /// How wide the window is.
+    width: Cell<Width>,
+    /// Whether the place shown is the one kept from the last run and the person has not
+    /// gone anywhere since: one that is gone or not allowed is then replaced by All.
+    restored: Cell<bool>,
+    sidebar: RefCell<Option<Rc<Sidebar>>>,
+    back: gio::SimpleAction,
+    forward: gio::SimpleAction,
+    up: gio::SimpleAction,
+    /// The tile size of every grid shown.
+    tile_size: Cell<TileSize>,
+    /// Called with each size chosen, to keep it.
+    on_tile_size: Box<dyn Fn(TileSize)>,
+    view_options: Rc<ViewOptions>,
+    /// The search entry and its scope switch: one widget each, moved between the
+    /// header, the row above the grid and the search bar as the width changes.
+    entry: gtk::Entry,
+    scope: adw::ToggleGroup,
+    /// The scope's first toggle: the name of the place the search started in.
+    scope_label: gtk::Label,
+    /// The header's title widget over 500 sp.
+    search_box: gtk::Box,
+    /// Holds the entry in the header, and limits its width over 700 sp.
+    clamp: adw::Clamp,
+    search_bar: gtk::SearchBar,
+    /// What the search bar holds.
+    bar_box: gtk::Box,
+    /// Whether the app is writing the entry, the switch or the bar itself, so that its
+    /// writes start nothing.
+    syncing: Cell<bool>,
+    /// The scope the first character of the next search is set with.
+    pending_everywhere: Cell<bool>,
+    /// The pause before the text is set on the shown grid.
+    delay: RefCell<Option<glib::SourceId>>,
+    /// The grid of a search just begun, until it answers.
+    waiting: RefCell<Option<Rc<GridPage>>>,
+    sort: gio::SimpleAction,
+    sort_direction: gio::SimpleAction,
+    shuffle_again: gio::SimpleAction,
+    size_action: gio::SimpleAction,
+    larger: gio::SimpleAction,
+    smaller: gio::SimpleAction,
+}
+
+impl Content {
+    /// The place the sidebar's `place` row is, at its top level.
+    fn row_location(place: &Place) -> Location {
+        Location {
+            place: sidebar::core_place(place),
+            name: match place {
+                Place::Collection { name, .. } => Some(name.clone()),
+                _ => None,
+            },
+            path: Vec::new(),
+            top: Some(place.top()),
+        }
+    }
+
+    /// The window title of a place: its name, once it has one.
+    fn title_of(location: &Location) -> String {
+        match location.place {
+            shell::Place::All => strings::place_all().to_owned(),
+            shell::Place::Inbox => strings::place_inbox().to_owned(),
+            shell::Place::Tags => strings::place_tags().to_owned(),
+            _ => location.name.clone().unwrap_or_default(),
+        }
+    }
+
+    /// A page over `model`, or none when there is no core. The page of a search just
+    /// begun is the one kept in `waiting`: its states promote it instead of being shown.
+    fn make_page(
+        self: &Rc<Self>,
+        model: Arc<GridModel>,
+        kept: Option<Kept>,
+        width: i32,
+    ) -> Option<Rc<GridPage>> {
+        let (_, loader) = self.maker.borrow().clone()?;
+        let weak = Rc::downgrade(self);
+        let events = PageEvents {
+            open_child: Box::new({
+                let weak = weak.clone();
+                move |child| {
+                    if let Some(content) = weak.upgrade() {
+                        content.open_child(&child);
+                    }
+                }
+            }),
+            state: Box::new({
+                let (weak, model) = (weak.clone(), model.clone());
+                move |state| {
+                    if let Some(content) = weak.upgrade() {
+                        let waiting = content
+                            .waiting
+                            .borrow()
+                            .as_ref()
+                            .is_some_and(|page| Arc::ptr_eq(&page.model(), &model));
+                        if waiting {
+                            content.waiting_changed(state);
+                        } else {
+                            content.state_changed(state);
+                        }
+                    }
+                }
+            }),
+            typed: Box::new({
+                let weak = weak.clone();
+                move |typed| {
+                    if let Some(content) = weak.upgrade() {
+                        content.typed(typed);
+                    }
+                }
+            }),
+            search_everywhere: Box::new(move || {
+                if let Some(content) = weak.upgrade() {
+                    content.scope.set_active_name(Some(EVERYWHERE));
+                }
+            }),
+        };
+        // `width` is the page replaced's, so that the new one is drawn laid out in its
+        // first frame.
+        Some(GridPage::new(
+            model,
+            loader,
+            self.can_add.get(),
+            kept,
+            self.tile_size.get(),
+            self.width.get(),
+            width,
+            events,
+        ))
+    }
+
+    /// Shows `location`: a grid over `model` (made if there is none) scrolled to `kept`;
+    /// `focus` puts the keyboard's focus in it. With no core yet, only remembers it.
+    fn show(
+        self: &Rc<Self>,
+        location: Location,
+        model: Option<Arc<GridModel>>,
+        kept: Option<Kept>,
+        focus: bool,
+    ) {
+        self.title.set_title(&Self::title_of(&location));
+        self.cancel_delay();
+        self.waiting.borrow_mut().take();
+        let width = self.grid.borrow().as_ref().map_or(0, |page| page.width());
+        self.grid.borrow_mut().take();
+        self.grid_bin.set_child(None::<&gtk::Widget>);
+        let place = location.place;
+        *self.location.borrow_mut() = location;
+        let made = self.maker.borrow().as_ref().map(|(core, _)| {
+            model.map_or_else(
+                || core.grid(place, utc_offset_minutes(), TextUnits::Chars),
+                Ok,
+            )
+        });
+        match made {
+            Some(Ok(model)) => {
+                if let Some(page) = self.make_page(model, kept, width) {
+                    self.grid_bin.set_child(Some(page.widget()));
+                    *self.grid.borrow_mut() = Some(page);
+                }
+            }
+            Some(Err(error)) => eprintln!("hoard-gnome: no grid of {place:?}: {error}"),
+            None => {}
+        }
+        self.update_actions();
+        self.refresh_view_options(false);
+        self.draw();
+        self.place_scope();
+        self.sync_search();
+        // Under 500 sp the bar closes with the search, unless the cursor is in the entry
+        // (the clear button keeps it open).
+        if self.width.get() == Width::Narrow && !self.search_shown() && !self.entry_focused() {
+            self.syncing.set(true);
+            self.search_bar.set_search_mode(false);
+            self.syncing.set(false);
+        }
+        // Once the grid is the stack's visible child, which it can then take focus in.
+        if focus && let Some(grid) = &*self.grid.borrow() {
+            grid.focus();
+        }
+    }
+
+    /// The place shown, as a visit to come back to; none with no grid.
+    fn leaving(&self) -> Option<Visit> {
+        let grid = self.grid.borrow();
+        let grid = grid.as_ref()?;
+        Some(Visit {
+            location: self.location.borrow().clone(),
+            grid: grid.model(),
+            kept: Kept {
+                first_shown: grid.first_shown(),
+                focused: grid.focused(),
+            },
+        })
+    }
+
+    /// Has the sidebar's row follow the top of `location`.
+    fn follow(&self, location: &Location) {
+        if let (Some(top), Some(sidebar)) = (location.top, &*self.sidebar.borrow()) {
+            sidebar.follow(top);
+        }
+    }
+
+    /// Goes to a new place, leaving the one shown to come back to.
+    fn go_to(self: &Rc<Self>, location: Location) {
+        self.restored.set(false);
+        if let Some(visit) = self.leaving() {
+            self.history.borrow_mut().visit(visit);
+        }
+        self.follow(&location);
+        self.show(location, None, None, true);
+    }
+
+    /// Opens a folder tile: the child's place, under the one shown.
+    fn open_child(self: &Rc<Self>, child: &GridChild) {
+        let location = child_location(&self.location.borrow(), child);
+        self.go_to(location);
+    }
+
+    /// Goes to the part of the path bar at `index`.
+    fn go_to_path(self: &Rc<Self>, index: usize) {
+        let location = self.location.borrow().clone();
+        let parts = path_parts(location.place, location.name.as_deref(), &location.path);
+        let Some(part) = parts.into_iter().nth(index) else {
+            return;
+        };
+        if part.place == location.place {
+            return;
+        }
+        let name = (part.place != shell::Place::Tags).then_some(part.name);
+        self.go_to(Location::new(part.place, name, part.path));
+    }
+
+    /// Goes to the parent place (Alt+Up).
+    fn up(self: &Rc<Self>) {
+        let target = up_location(&self.location.borrow());
+        if let Some(target) = target {
+            self.go_to(target);
+        }
+    }
+
+    /// Goes back to the place before (Alt+Left, the mouse's back button).
+    fn back(self: &Rc<Self>) {
+        let Some(current) = self.leaving() else {
+            return;
+        };
+        let visit = self.history.borrow_mut().back(current);
+        if let Ok(visit) = visit {
+            self.come_back(visit);
+        }
+    }
+
+    /// Goes forward again (Alt+Right, the mouse's forward button).
+    fn forward(self: &Rc<Self>) {
+        let Some(current) = self.leaving() else {
+            return;
+        };
+        let visit = self.history.borrow_mut().forward(current);
+        if let Ok(visit) = visit {
+            self.come_back(visit);
+        }
+    }
+
+    /// Shows a place visited, as it was left: its scroll, and the focus when the
+    /// keyboard was in the grid.
+    fn come_back(self: &Rc<Self>, visit: Visit) {
+        self.restored.set(false);
+        self.follow(&visit.location);
+        let focus = visit.kept.focused.is_some();
+        self.show(visit.location, Some(visit.grid), Some(visit.kept), focus);
+    }
+
+    /// Takes a row of the sidebar the person chose: its place, unless the content is at
+    /// it already, at its top level, which changes nothing.
+    fn choose(self: &Rc<Self>, place: &Place) {
+        let target = sidebar::core_place(place);
+        if self.location.borrow().place == target
+            && self.grid.borrow().is_some()
+            && !self.search_shown()
+        {
+            return;
+        }
+        let location = Self::row_location(place);
+        self.go_to(Location::new(target, location.name, Vec::new()));
+    }
+
+    /// The sidebar's chosen row changed under the person (a collection renamed or gone):
+    /// only a row that is another top moves the content, without a visit.
+    fn row_changed(self: &Rc<Self>, place: &Place) {
+        if !follows_unprompted(self.location.borrow().top, place.top()) {
+            return;
+        }
+        self.restored.set(false);
+        self.show(Self::row_location(place), None, None, false);
+    }
+
+    /// Takes a state of the grid shown: the name and path it reads, the title, the
+    /// sidebar's row.
+    fn state_changed(self: &Rc<Self>, state: &GridState) {
+        if state.place != self.location.borrow().place {
+            return;
+        }
+        if self.restored.get() {
+            match restored_by(&state.status) {
+                // The place kept from the last run is gone, or not for this person.
+                Restored::Replace => {
+                    self.restored.set(false);
+                    let all = Self::row_location(&Place::All);
+                    self.follow(&all);
+                    self.show(all, None, None, true);
+                    return;
+                }
+                Restored::Wait => {}
+                Restored::Done => self.restored.set(false),
+            }
+        }
+        let location = {
+            let mut location = self.location.borrow_mut();
+            if state.name.is_some() {
+                location.name = state.name.clone();
+                location.path = state.path.clone();
+                location.top = top_of(location.place, true, &location.path);
+            }
+            location.clone()
+        };
+        self.title.set_title(&Self::title_of(&location));
+        self.follow(&location);
+        self.update_actions();
+        self.refresh_view_options(false);
+        self.refresh_search_ui();
+    }
+
+    /// The state of the grid shown, none with no grid or before it has one.
+    fn grid_state(&self) -> Option<GridState> {
+        self.grid.borrow().as_ref().and_then(|page| page.state())
+    }
+
+    /// Shows the sort and direction the grid's state offers in the popover, and sets the
+    /// actions' states to follow it, which activates none. `force` sets them anew even to
+    /// the values they hold, which has a radio item that was clicked in vain go back.
+    fn refresh_view_options(&self, force: bool) {
+        let options = self.grid_state().as_ref().and_then(order::options);
+        self.view_options.show(options.as_ref());
+        for action in [&self.sort, &self.sort_direction, &self.shuffle_again] {
+            action.set_enabled(options.is_some());
+        }
+        let chosen = options
+            .as_ref()
+            .and_then(|options| options.chosen.clone())
+            .unwrap_or_default();
+        let direction = match options.as_ref().map(|options| &options.direction) {
+            Some(DirectionRow::Pair {
+                chosen_descending, ..
+            }) => {
+                if *chosen_descending {
+                    "desc"
+                } else {
+                    "asc"
+                }
+            }
+            _ => "",
+        };
+        for (action, value) in [
+            (&self.sort, chosen.as_str()),
+            (&self.sort_direction, direction),
+        ] {
+            if force {
+                action.set_state(&"".to_variant());
+            }
+            action.set_state(&value.to_variant());
+        }
+    }
+
+    /// Orders the grid shown by `order`, which is none when it is in force already. A
+    /// grid that cannot keep it is logged, and the popover goes back to the order in force.
+    fn set_order(&self, order: impl FnOnce(&GridState) -> Option<hoard_core::grid::GridOrder>) {
+        let grid = self.grid.borrow().clone();
+        let Some(page) = grid else {
+            return;
+        };
+        // The core's state, not the last one delivered: it holds what was just set.
+        let state = page.model().state();
+        let Some(order) = order(&state) else {
+            return;
+        };
+        if let Err(error) = page.set_order(order) {
+            eprintln!("hoard-gnome: could not set the order: {error}");
+            self.refresh_view_options(true);
+        }
+    }
+
+    /// Lays out the grids at `size`, in the popover and in what is kept.
+    fn set_tile_size(&self, size: TileSize) {
+        if self.tile_size.replace(size) == size {
+            return;
+        }
+        if let Some(page) = &*self.grid.borrow() {
+            page.set_size(size);
+        }
+        self.view_options.set_size(size);
+        self.size_action.set_state(&size.name().to_variant());
+        self.larger.set_enabled(size.larger().is_some());
+        self.smaller.set_enabled(size.smaller().is_some());
+        (self.on_tile_size)(size);
+    }
+
+    /// Enables back, forward and up when they can act.
+    fn update_actions(&self) {
+        let location = self.location.borrow();
+        let history = self.history.borrow();
+        self.back.set_enabled(history.can_back());
+        self.forward.set_enabled(history.can_forward());
+        self.up
+            .set_enabled(parent(location.place, location.name.is_some(), &location.path).is_some());
+    }
+
+    /// How wide the window is: moves the search entry and its switch to where that width
+    /// has them, and tells the grids.
+    fn set_width(&self, width: Width) {
+        if self.width.replace(width) == width {
+            return;
+        }
+        let focused = self.entry_focused();
+        let position = self.entry.position();
+        self.syncing.set(true);
+        self.arrange();
+        // Under 500 sp a search or the keyboard in the entry has the bar open.
+        let open = width == Width::Narrow && (focused || self.search_shown() || self.has_waiting());
+        self.search_bar.set_search_mode(open);
+        self.syncing.set(false);
+        self.entry.set_position(position);
+        if focused {
+            self.focus_entry();
+        }
+        if let Some(grid) = &*self.grid.borrow() {
+            grid.set_width(width);
+        }
+        if let Some(grid) = &*self.waiting.borrow() {
+            grid.set_width(width);
+        }
+        self.place_scope();
+        self.refresh_search_ui();
+    }
+
+    /// Puts the entry and the switch where the width has them: over 700 sp both in the
+    /// header; from 500 to 700 sp the entry in the header and the switch in the row above
+    /// the grid; under 500 sp both in the search bar.
+    fn arrange(&self) {
+        let entry: &gtk::Widget = self.entry.upcast_ref();
+        let scope: &gtk::Widget = self.scope.upcast_ref();
+        if entry.parent().as_ref() == Some(self.clamp.upcast_ref::<gtk::Widget>()) {
+            self.clamp.set_child(None::<&gtk::Widget>);
+        }
+        detach(entry);
+        detach(scope);
+        self.entry.set_hexpand(true);
+        self.entry.set_width_chars(10);
+        match self.width.get() {
+            Width::Wide => {
+                self.clamp.set_maximum_size(ENTRY_MAX);
+                self.clamp.set_child(Some(entry));
+                self.search_box.append(scope);
+            }
+            Width::Medium => {
+                self.clamp.set_maximum_size(ENTRY_ROOM);
+                self.clamp.set_child(Some(entry));
+                // In the row above the grid, once there is a grid.
+                self.search_box.append(scope);
+            }
+            Width::Narrow => {
+                self.bar_box.append(entry);
+                self.bar_box.append(scope);
+            }
+        }
+    }
+
+    /// Between 500 and 700 sp the switch is at the start of the shown grid's row.
+    fn place_scope(&self) {
+        if self.width.get() == Width::Medium
+            && let Some(grid) = &*self.grid.borrow()
+        {
+            grid.set_row_start(Some(self.scope.upcast_ref()));
+        }
+    }
+
+    /// The core's state of the grid shown, none with no grid.
+    fn shown_state(&self) -> Option<GridState> {
+        self.grid.borrow().as_ref().map(|page| page.model().state())
+    }
+
+    /// The state the search's widgets follow: that of the grid of a search just begun,
+    /// else of the one shown.
+    fn front_state(&self) -> Option<GridState> {
+        if let Some(page) = &*self.waiting.borrow() {
+            return Some(page.model().state());
+        }
+        self.shown_state()
+    }
+
+    fn has_waiting(&self) -> bool {
+        self.waiting.borrow().is_some()
+    }
+
+    /// Whether the grid shown has a search set.
+    fn search_shown(&self) -> bool {
+        self.shown_state()
+            .is_some_and(|state| state.search.is_some())
+    }
+
+    fn entry_focused(&self) -> bool {
+        self.entry
+            .root()
+            .and_then(|root| gtk::prelude::RootExt::focus(&root))
+            .is_some_and(|focus| {
+                &focus == self.entry.upcast_ref::<gtk::Widget>() || focus.is_ancestor(&self.entry)
+            })
+    }
+
+    /// Puts the keyboard's cursor in the entry, keeping what it holds unselected; in an
+    /// idle once if it cannot yet (a search bar still opening).
+    fn focus_entry(&self) {
+        if !self.entry.grab_focus_without_selecting() {
+            let entry = self.entry.clone();
+            glib::idle_add_local_once(move || {
+                entry.grab_focus_without_selecting();
+            });
+        }
+    }
+
+    fn cancel_delay(&self) {
+        if let Some(timer) = self.delay.borrow_mut().take() {
+            timer.remove();
+        }
+    }
+
+    /// Sets the text on the shown grid `DELAY` after the last key.
+    fn arm_delay(self: &Rc<Self>) {
+        self.cancel_delay();
+        let content = Rc::downgrade(self);
+        let timer = glib::timeout_add_local_once(search::DELAY, move || {
+            if let Some(content) = content.upgrade() {
+                content.delay.borrow_mut().take();
+                content.set_shown_search();
+            }
+        });
+        *self.delay.borrow_mut() = Some(timer);
+    }
+
+    fn scope_everywhere(&self) -> bool {
+        self.scope.active_name().as_deref() == Some(EVERYWHERE)
+    }
+
+    /// Sets the entry's text and the switch on the grid shown. A grid that cannot take
+    /// it is logged.
+    fn set_shown_search(&self) {
+        let Some(page) = self.grid.borrow().clone() else {
+            return;
+        };
+        let search = GridSearch {
+            text: self.entry.text().to_string(),
+            everywhere: self.scope_everywhere(),
+        };
+        if let Err(error) = page.model().set_search(Some(search)) {
+            eprintln!("hoard-gnome: could not set the search: {error}");
+        }
+        self.refresh_search_ui();
+    }
+
+    /// Takes a change of the entry's text.
+    fn text_changed(self: &Rc<Self>) {
+        let text = self.entry.text().to_string();
+        if text.is_empty() {
+            self.entry.set_secondary_icon_name(None);
+        } else {
+            self.entry
+                .set_secondary_icon_name(Some("edit-clear-symbolic"));
+            self.entry.set_icon_tooltip_text(
+                gtk::EntryIconPosition::Secondary,
+                Some(strings::search_clear()),
+            );
+        }
+        if self.syncing.get() {
+            return;
+        }
+        // The mark is of the text as it was.
+        self.entry.set_attributes(&pango::AttrList::new());
+        let waiting = self.waiting.borrow().clone();
+        if let Some(page) = waiting {
+            if text.is_empty() {
+                self.waiting.borrow_mut().take();
+            } else {
+                let search = GridSearch {
+                    text,
+                    everywhere: self.pending_everywhere.get(),
+                };
+                if let Err(error) = page.model().set_search(Some(search)) {
+                    eprintln!("hoard-gnome: could not set the search: {error}");
+                    self.waiting.borrow_mut().take();
+                }
+            }
+            self.refresh_search_ui();
+            return;
+        }
+        match search::text_change(self.search_shown(), &text) {
+            TextChange::Start => self.start_search(text),
+            TextChange::Update => self.arm_delay(),
+            TextChange::End => self.end_search(false),
+            TextChange::Nothing => {}
+        }
+    }
+
+    /// Begins a search of the place shown: a grid of its own, kept waiting while the
+    /// place's page stays on screen, until it answers.
+    fn start_search(self: &Rc<Self>, text: String) {
+        let Some((core, _)) = self.maker.borrow().clone() else {
+            return;
+        };
+        let place = self.location.borrow().place;
+        let model = match core.grid(place, utc_offset_minutes(), TextUnits::Chars) {
+            Ok(model) => model,
+            Err(error) => {
+                eprintln!("hoard-gnome: no grid of {place:?}: {error}");
+                return;
+            }
+        };
+        let search = GridSearch {
+            text,
+            everywhere: self.pending_everywhere.get(),
+        };
+        if let Err(error) = model.set_search(Some(search)) {
+            eprintln!("hoard-gnome: could not set the search: {error}");
+            return;
+        }
+        let width = self.grid.borrow().as_ref().map_or(0, |page| page.width());
+        let Some(page) = self.make_page(model, None, width) else {
+            return;
+        };
+        *self.waiting.borrow_mut() = Some(page);
+        self.refresh_search_ui();
+    }
+
+    /// Takes a state of the grid of a search just begun: once it has answered, it is the
+    /// grid shown, and the place left is a visit to come back to.
+    fn waiting_changed(self: &Rc<Self>, state: &GridState) {
+        // Until the search itself has answered, the place's page stays: what the waiting
+        // grid holds meanwhile is the place's own.
+        if !state.showing_results && !matches!(state.status, GridStatus::Failed { .. }) {
+            self.refresh_search_ui();
+            return;
+        }
+        let Some(page) = self.waiting.borrow_mut().take() else {
+            return;
+        };
+        let focused = self
+            .grid
+            .borrow()
+            .as_ref()
+            .is_some_and(|old| old.holds_focus());
+        self.restored.set(false);
+        if let Some(visit) = self.leaving() {
+            self.history.borrow_mut().visit(visit);
+        }
+        self.grid.borrow_mut().take();
+        self.grid_bin.set_child(Some(page.widget()));
+        *self.grid.borrow_mut() = Some(page);
+        self.update_actions();
+        self.refresh_view_options(false);
+        self.draw();
+        self.place_scope();
+        self.sync_search();
+        if focused && let Some(grid) = &*self.grid.borrow() {
+            grid.focus();
+        }
+    }
+
+    /// Has the entry and the switch say what the grid shown has set, writing none of it
+    /// as the person's.
+    fn sync_search(&self) {
+        let state = self.shown_state();
+        let (text, everywhere) = state
+            .as_ref()
+            .and_then(|state| state.search.as_ref())
+            .map_or((String::new(), false), |view| {
+                (view.text.clone(), view.everywhere)
+            });
+        self.syncing.set(true);
+        if self.entry.text() != text.as_str() {
+            self.entry.set_text(&text);
+        }
+        self.pending_everywhere.set(false);
+        self.scope
+            .set_active_name(Some(if everywhere { EVERYWHERE } else { PLACE }));
+        self.syncing.set(false);
+        self.refresh_search_ui();
+    }
+
+    /// Brings what the search's widgets show up to date: whether the entry takes text, the
+    /// switch and its place's name, and the underline.
+    fn refresh_search_ui(&self) {
+        let searchable = self.shown_state().is_some_and(|state| state.searchable);
+        self.entry.set_sensitive(searchable);
+        let front = self.front_state();
+        // A search waiting dims the place's page, and a mistake of it shows in its row.
+        if let Some(grid) = &*self.grid.borrow() {
+            let waiting = self
+                .waiting
+                .borrow()
+                .as_ref()
+                .map(|page| page.model().state());
+            let (dim, line) = match waiting {
+                Some(state) => {
+                    let dim = state
+                        .search
+                        .as_ref()
+                        .is_some_and(|view| view.check.state != QueryState::Good);
+                    let line = match search::result_line(&state, self.width.get()) {
+                        line @ search::ResultLine::Mistake { .. } => Some(line),
+                        _ => None,
+                    };
+                    (dim, line)
+                }
+                None => (false, None),
+            };
+            grid.set_waiting(dim, line);
+        }
+        let visible = front.as_ref().is_some_and(search::scope_shown);
+        self.scope.set_visible(visible);
+        if let Some(grid) = &*self.grid.borrow() {
+            grid.refresh_row();
+        }
+        self.scope_label
+            .set_label(&Self::title_of(&self.location.borrow()));
+        let view = front.as_ref().and_then(|state| state.search.as_ref());
+        if visible && let Some(view) = view {
+            self.syncing.set(true);
+            self.scope
+                .set_active_name(Some(if view.everywhere { EVERYWHERE } else { PLACE }));
+            self.syncing.set(false);
+        }
+        let marks = view.and_then(|view| {
+            if self.entry.text() != view.text.as_str() {
+                return None;
+            }
+            let mistake = search::shown_mistake(&view.check)?;
+            let (start, end) = search::underline_range(&view.text, mistake.span)?;
+            let mut underline = pango::AttrInt::new_underline(pango::Underline::Error);
+            underline.set_start_index(start);
+            underline.set_end_index(end);
+            let list = pango::AttrList::new();
+            list.insert(underline);
+            Some(list)
+        });
+        self.entry.set_attributes(&marks.unwrap_or_default());
+    }
+
+    /// Takes the switch moved: the grid shown, or the one waiting, searches the same text
+    /// in the other scope; with no search the scope is kept for the next one.
+    fn scope_changed(&self) {
+        if self.syncing.get() {
+            return;
+        }
+        let everywhere = self.scope_everywhere();
+        self.pending_everywhere.set(everywhere);
+        let search = GridSearch {
+            text: self.entry.text().to_string(),
+            everywhere,
+        };
+        let page = match &*self.waiting.borrow() {
+            Some(waiting) => Some(waiting.clone()),
+            None if self.search_shown() => {
+                self.cancel_delay();
+                self.grid.borrow().clone()
+            }
+            None => None,
+        };
+        if let Some(page) = page {
+            if let Err(error) = page.model().set_search(Some(search)) {
+                eprintln!("hoard-gnome: could not set the search: {error}");
+            }
+            self.refresh_search_ui();
+        }
+    }
+
+    /// Ctrl+F and Shift+Ctrl+F, and a key typed in the grid: the cursor goes to the entry,
+    /// opening the search bar under 500 sp. `everywhere` sets the scope when given;
+    /// `select` selects the text a search shown has.
+    fn open_search(&self, everywhere: Option<bool>, select: bool) {
+        if !self.entry.is_sensitive() {
+            return;
+        }
+        if self.width.get() == Width::Narrow {
+            self.search_bar.set_search_mode(true);
+        }
+        self.focus_entry();
+        if select {
+            self.entry.select_region(0, -1);
+        }
+        let Some(everywhere) = everywhere else {
+            return;
+        };
+        if self.search_shown() || self.has_waiting() {
+            if self.scope.is_visible() {
+                self.scope
+                    .set_active_name(Some(if everywhere { EVERYWHERE } else { PLACE }));
+            }
+        } else {
+            self.pending_everywhere.set(everywhere);
+        }
+    }
+
+    /// A printable key typed in the grid: it is entered at the end of the entry.
+    fn typed(&self, typed: char) {
+        if !self.entry.is_sensitive() {
+            return;
+        }
+        self.open_search(None, false);
+        let mut at = self.entry.text().chars().count() as i32;
+        self.entry.insert_text(&typed.to_string(), &mut at);
+        self.entry.set_position(-1);
+    }
+
+    /// Ends the search: the place as it was, the search left in forward. The grid takes
+    /// the keyboard's focus, and the search bar closes, or the cursor stays in the entry.
+    fn end_search(self: &Rc<Self>, focus_grid: bool) {
+        self.cancel_delay();
+        self.waiting.borrow_mut().take();
+        if self.search_shown() {
+            self.back();
+        }
+        self.syncing.set(true);
+        if !self.entry.text().is_empty() && focus_grid {
+            self.entry.set_text("");
+        }
+        if focus_grid {
+            self.search_bar.set_search_mode(false);
+        }
+        self.syncing.set(false);
+        self.sync_search();
+        if focus_grid {
+            if let Some(grid) = &*self.grid.borrow() {
+                grid.focus();
+            }
+        } else {
+            self.focus_entry();
+        }
+    }
+
+    /// Takes the library's state: a library back from a restart has the grid ask again
+    /// for the thumbnails that failed while it was away.
+    fn set_library(&self, state: &LibraryState) {
+        let before = self.library.replace(state.clone());
+        if came_back(self.was_ready.get(), &before, state)
+            && let Some(grid) = &*self.grid.borrow()
+        {
+            grid.retry_thumbnails();
+        }
+        if *state == LibraryState::Ready {
+            self.was_ready.set(true);
+        }
+        self.draw();
+    }
+
+    fn draw(&self) {
+        let Some((shown, banner)) = library_view(
+            &self.library.borrow(),
+            self.grid.borrow().is_some(),
+            self.was_ready.get(),
+        ) else {
+            return;
+        };
+        if let LibraryState::CouldNotStart(failure) = *self.library.borrow() {
+            self.could_not_start.set_description(Some(reason(failure)));
+        }
+        self.stack.set_visible_child_name(match shown {
+            Shown::Nothing => NOTHING,
+            Shown::Starting => STARTING,
+            Shown::CouldNotStart => COULD_NOT_START,
+            Shown::Stopped => STOPPED,
+            Shown::Grid => GRID,
+        });
+        match banner {
+            Some(Banner::Restarting) => {
+                self.banner.set_title(strings::grid_library_restarting());
+                self.banner.set_button_label(None);
+            }
+            Some(Banner::Stopped) => {
+                self.banner.set_title(strings::grid_library_stopped());
+                self.banner.set_button_label(Some(strings::start_again()));
+            }
+            None => {}
+        }
+        self.banner.set_revealed(banner.is_some());
+    }
+}
 
 /// The window and the parts of it that change.
 pub struct Window {
     window: adw::ApplicationWindow,
     sidebar: Rc<Sidebar>,
     toasts: adw::ToastOverlay,
-    stack: gtk::Stack,
-    could_not_start: adw::StatusPage,
+    content: Rc<Content>,
 }
 
 impl Window {
-    /// Builds the window. `try_again` is called by Try Again and Start Again,
+    /// Builds the window. `try_again` is called by Try Again and both Start Agains,
     /// `copy_details` by Copy Details, `on_close` when the window is asked to close, by
     /// its close button or Ctrl+W; the window stays until `on_close` hides it.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "each is one thing the caller has at hand, and a record of them would only be built to be taken apart"
+    )]
     pub fn new(
         application: &adw::Application,
         size: WindowSize,
@@ -46,6 +1058,8 @@ impl Window {
         try_again: impl Fn() + Clone + 'static,
         copy_details: impl Fn() + Clone + 'static,
         on_close: impl Fn() + 'static,
+        tile_size: TileSize,
+        on_tile_size: impl Fn(TileSize) + 'static,
     ) -> Window {
         let stack = gtk::Stack::new();
         stack.add_named(&adw::Bin::new(), Some(NOTHING));
@@ -67,35 +1081,175 @@ impl Window {
         let stopped = failure_page(
             strings::library_stopped(),
             strings::start_again(),
-            try_again,
+            try_again.clone(),
             copy_details,
         );
         stopped.set_description(Some(strings::library_stopped_description()));
         stack.add_named(&stopped, Some(STOPPED));
+        let grid_bin = adw::Bin::new();
+        stack.add_named(&grid_bin, Some(GRID));
+
+        let banner = adw::Banner::new("");
+        banner.connect_button_clicked({
+            let try_again = try_again.clone();
+            move |_| try_again()
+        });
 
         let title = adw::WindowTitle::new(&Place::All.title(), "");
+        let entry = gtk::Entry::builder()
+            .placeholder_text(strings::search())
+            .primary_icon_name("system-search-symbolic")
+            .valign(gtk::Align::Center)
+            .sensitive(false)
+            .build();
+        let scope_label = gtk::Label::builder()
+            .ellipsize(pango::EllipsizeMode::End)
+            .max_width_chars(16)
+            .build();
+        let scope = adw::ToggleGroup::builder()
+            .valign(gtk::Align::Center)
+            .halign(gtk::Align::Center)
+            .visible(false)
+            .build();
+        scope.add(
+            adw::Toggle::builder()
+                .name(PLACE)
+                .child(&scope_label)
+                .build(),
+        );
+        scope.add(
+            adw::Toggle::builder()
+                .name(EVERYWHERE)
+                .label(strings::search_everywhere())
+                .build(),
+        );
+        scope.set_active_name(Some(PLACE));
+        let search_box = gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .spacing(6)
+            .hexpand(true)
+            .halign(gtk::Align::Fill)
+            .build();
+        // At most 440 sp over 700 sp, centred; as wide as there is room below it.
+        let clamp = adw::Clamp::builder()
+            .unit(adw::LengthUnit::Sp)
+            .maximum_size(ENTRY_MAX)
+            .hexpand(true)
+            .build();
+        search_box.append(&clamp);
+        let bar_box = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(6)
+            .hexpand(true)
+            .build();
+        // The bar is not connected to the entry, which would have it take Escape: the
+        // app ends a search itself.
+        let search_bar = gtk::SearchBar::builder().child(&bar_box).build();
+        let search_button = gtk::ToggleButton::builder()
+            .icon_name("system-search-symbolic")
+            .tooltip_text(strings::search())
+            .visible(false)
+            .build();
+        search_button
+            .bind_property("active", &search_bar, "search-mode-enabled")
+            .bidirectional()
+            .sync_create()
+            .build();
         let sidebar_button = gtk::ToggleButton::builder()
             .icon_name("sidebar-show-symbolic")
             .tooltip_text(strings::show_sidebar())
             .visible(false)
             .build();
-        let content_header = adw::HeaderBar::builder().title_widget(&title).build();
+        let content_header = adw::HeaderBar::builder().title_widget(&search_box).build();
         content_header.pack_start(&sidebar_button);
-        let content = adw::ToolbarView::new();
-        content.add_top_bar(&content_header);
-        content.set_content(Some(&stack));
+        let view_options = Rc::new(ViewOptions::new());
+        content_header.pack_end(view_options.button());
+        content_header.pack_end(&search_button);
+        let content_view = adw::ToolbarView::new();
+        content_view.add_top_bar(&content_header);
+        content_view.add_top_bar(&search_bar);
+        content_view.add_top_bar(&banner);
+        content_view.set_content(Some(&stack));
 
-        let split = adw::OverlaySplitView::builder().content(&content).build();
+        let content = Rc::new(Content {
+            stack,
+            grid_bin,
+            banner,
+            title,
+            could_not_start,
+            library: RefCell::new(LibraryState::Starting { shown: false }),
+            was_ready: Cell::new(false),
+            location: RefCell::new(Content::row_location(&Place::All)),
+            history: RefCell::new(History::default()),
+            maker: RefCell::new(None),
+            grid: RefCell::new(None),
+            can_add: Cell::new(None),
+            width: Cell::new(Width::Wide),
+            restored: Cell::new(false),
+            sidebar: RefCell::new(None),
+            back: gio::SimpleAction::new("go-back", None),
+            forward: gio::SimpleAction::new("go-forward", None),
+            up: gio::SimpleAction::new("go-up", None),
+            tile_size: Cell::new(tile_size),
+            on_tile_size: Box::new(on_tile_size),
+            view_options: view_options.clone(),
+            entry: entry.clone(),
+            scope: scope.clone(),
+            scope_label,
+            search_box,
+            clamp,
+            search_bar: search_bar.clone(),
+            bar_box,
+            syncing: Cell::new(false),
+            pending_everywhere: Cell::new(false),
+            delay: RefCell::new(None),
+            waiting: RefCell::new(None),
+            sort: gio::SimpleAction::new_stateful(
+                "sort",
+                Some(glib::VariantTy::STRING),
+                &"".to_variant(),
+            ),
+            sort_direction: gio::SimpleAction::new_stateful(
+                "sort-direction",
+                Some(glib::VariantTy::STRING),
+                &"".to_variant(),
+            ),
+            shuffle_again: gio::SimpleAction::new("shuffle-again", None),
+            size_action: gio::SimpleAction::new_stateful(
+                "tile-size",
+                Some(glib::VariantTy::STRING),
+                &tile_size.name().to_variant(),
+            ),
+            larger: gio::SimpleAction::new("tile-larger", None),
+            smaller: gio::SimpleAction::new("tile-smaller", None),
+        });
+        content.arrange();
+        content.update_actions();
+        content.larger.set_enabled(tile_size.larger().is_some());
+        content.smaller.set_enabled(tile_size.smaller().is_some());
+        view_options.set_size(tile_size);
+        content.refresh_view_options(false);
+
+        let split = adw::OverlaySplitView::builder()
+            .content(&content_view)
+            .build();
         let sidebar = Sidebar::new(menu, {
-            let (title, split) = (title.clone(), split.clone());
+            let (content, split) = (Rc::downgrade(&content), split.clone());
             move |place, chosen| {
-                title.set_title(&place.title());
+                if let Some(content) = content.upgrade() {
+                    if chosen {
+                        content.choose(place);
+                    } else {
+                        content.row_changed(place);
+                    }
+                }
                 // Only a person's choice puts the overlaid sidebar away.
                 if chosen && split.is_collapsed() {
                     split.set_show_sidebar(false);
                 }
             }
         });
+        *content.sidebar.borrow_mut() = Some(sidebar.clone());
         split.set_sidebar(Some(sidebar.widget()));
         split
             .bind_property("show-sidebar", &sidebar_button, "active")
@@ -131,7 +1285,143 @@ impl Window {
         breakpoint.add_setter(&split, "collapsed", Some(&true.to_value()));
         breakpoint.add_setter(&split, "show-sidebar", Some(&false.to_value()));
         breakpoint.add_setter(&sidebar_button, "visible", Some(&true.to_value()));
+        // Under 500 sp the search is in a bar, opened from a button in the header, and the
+        // header's title is the place's name. One breakpoint applies at a time, the last
+        // that matches: it repeats what the first sets.
+        let narrowest = adw::Breakpoint::new(
+            adw::BreakpointCondition::parse(NARROWEST).expect("the breakpoint condition parses"),
+        );
+        narrowest.add_setter(&split, "collapsed", Some(&true.to_value()));
+        narrowest.add_setter(&split, "show-sidebar", Some(&false.to_value()));
+        narrowest.add_setter(&sidebar_button, "visible", Some(&true.to_value()));
+        narrowest.add_setter(
+            &content_header,
+            "title-widget",
+            Some(&content.title.to_value()),
+        );
+        narrowest.add_setter(&search_button, "visible", Some(&true.to_value()));
+        // The count above a grid is shorter under 700 sp, and the search moves with the
+        // width.
+        window.connect_current_breakpoint_notify({
+            let content = Rc::downgrade(&content);
+            let (medium, narrowest) = (breakpoint.clone(), narrowest.clone());
+            move |window| {
+                let Some(content) = content.upgrade() else {
+                    return;
+                };
+                let current = window.current_breakpoint();
+                content.set_width(if current.as_ref() == Some(&narrowest) {
+                    Width::Narrow
+                } else if current.as_ref() == Some(&medium) {
+                    Width::Medium
+                } else {
+                    Width::Wide
+                });
+            }
+        });
         window.add_breakpoint(breakpoint);
+        window.add_breakpoint(narrowest);
+
+        // Ctrl+F and Shift+Ctrl+F: the cursor goes to the search entry.
+        for (name, everywhere) in [("search", false), ("search-everywhere", true)] {
+            let action = gio::SimpleAction::new(name, None);
+            action.connect_activate({
+                let content = Rc::downgrade(&content);
+                move |_, _| {
+                    if let Some(content) = content.upgrade() {
+                        content.open_search(Some(everywhere), true);
+                    }
+                }
+            });
+            window.add_action(&action);
+        }
+        entry.connect_changed({
+            let content = Rc::downgrade(&content);
+            move |_| {
+                if let Some(content) = content.upgrade() {
+                    content.text_changed();
+                }
+            }
+        });
+        // Enter searches for the text as it stands and moves to the grid.
+        entry.connect_activate({
+            let content = Rc::downgrade(&content);
+            move |_| {
+                let Some(content) = content.upgrade() else {
+                    return;
+                };
+                if content.search_shown() && content.delay.borrow().is_some() {
+                    content.cancel_delay();
+                    content.set_shown_search();
+                }
+                if let Some(grid) = &*content.grid.borrow() {
+                    grid.focus();
+                }
+            }
+        });
+        // The clear button ends the search and leaves the cursor in the entry.
+        entry.connect_icon_release({
+            let content = Rc::downgrade(&content);
+            move |entry, position| {
+                if position != gtk::EntryIconPosition::Secondary {
+                    return;
+                }
+                let Some(content) = content.upgrade() else {
+                    return;
+                };
+                content.syncing.set(true);
+                entry.set_text("");
+                content.syncing.set(false);
+                content.end_search(false);
+            }
+        });
+        // Escape ends the search with the focus in the grid; Down moves there with it on.
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        keys.connect_key_pressed({
+            let content = Rc::downgrade(&content);
+            move |_, key, _, _| {
+                let Some(content) = content.upgrade() else {
+                    return glib::Propagation::Proceed;
+                };
+                match key {
+                    gtk::gdk::Key::Escape => content.end_search(true),
+                    gtk::gdk::Key::Down => {
+                        if let Some(grid) = &*content.grid.borrow() {
+                            grid.focus();
+                        }
+                    }
+                    _ => return glib::Propagation::Proceed,
+                }
+                glib::Propagation::Stop
+            }
+        });
+        entry.add_controller(keys);
+        scope.connect_active_name_notify({
+            let content = Rc::downgrade(&content);
+            move |_| {
+                if let Some(content) = content.upgrade() {
+                    content.scope_changed();
+                }
+            }
+        });
+        // Closing the bar, or its button, ends the search.
+        search_bar.connect_search_mode_enabled_notify({
+            let content = Rc::downgrade(&content);
+            move |bar| {
+                let Some(content) = content.upgrade() else {
+                    return;
+                };
+                if content.syncing.get() {
+                    return;
+                }
+                if bar.is_search_mode() {
+                    content.focus_entry();
+                } else {
+                    content.end_search(true);
+                }
+            }
+        });
 
         // F9 flips the sidebar, only while it is over the content.
         let toggle = gio::SimpleAction::new("toggle-sidebar", None);
@@ -162,6 +1452,169 @@ impl Window {
             }
         });
         window.add_action(&main_menu);
+
+        // F5 and Ctrl+R: the grid shown reads its place again.
+        let reload = gio::SimpleAction::new("reload", None);
+        reload.connect_activate({
+            let content = Rc::downgrade(&content);
+            move |_, _| {
+                if let Some(content) = content.upgrade()
+                    && let Some(grid) = &*content.grid.borrow()
+                {
+                    grid.reload();
+                }
+            }
+        });
+        window.add_action(&reload);
+
+        // Alt+Left, Alt+Right and Alt+Up, and the path bar: where the content goes.
+        for (action, go) in [
+            (&content.back, Content::back as fn(&Rc<Content>)),
+            (&content.forward, Content::forward),
+            (&content.up, Content::up),
+        ] {
+            action.connect_activate({
+                let content = Rc::downgrade(&content);
+                move |_, _| {
+                    if let Some(content) = content.upgrade() {
+                        go(&content);
+                    }
+                }
+            });
+            window.add_action(action);
+        }
+        let go_to_path = gio::SimpleAction::new("go-to-path", Some(glib::VariantTy::UINT32));
+        go_to_path.connect_activate({
+            let content = Rc::downgrade(&content);
+            move |_, index| {
+                if let (Some(content), Some(index)) = (
+                    content.upgrade(),
+                    index.and_then(|index| index.get::<u32>()),
+                ) {
+                    content.go_to_path(index as usize);
+                }
+            }
+        });
+        window.add_action(&go_to_path);
+
+        // View Options: the sort and its direction, Shuffle Again, and the tile size.
+        view_options.connect_size({
+            let content = Rc::downgrade(&content);
+            move |size| {
+                if let Some(content) = content.upgrade() {
+                    content.set_tile_size(size);
+                }
+            }
+        });
+        content.sort.connect_activate({
+            let content = Rc::downgrade(&content);
+            move |_, parameter| {
+                let target = parameter
+                    .and_then(|parameter| parameter.str())
+                    .and_then(order::parse_target);
+                if let (Some(content), Some(target)) = (content.upgrade(), target) {
+                    content.set_order(|state| {
+                        order::choose(state, &target, || {
+                            order::new_seed(order::seed_in_force(state), glib::random_int)
+                        })
+                    });
+                }
+            }
+        });
+        content.sort_direction.connect_activate({
+            let content = Rc::downgrade(&content);
+            move |_, parameter| {
+                let descending = match parameter.and_then(|parameter| parameter.str()) {
+                    Some("desc") => true,
+                    Some("asc") => false,
+                    _ => return,
+                };
+                if let Some(content) = content.upgrade() {
+                    content.set_order(|state| order::with_direction(state, descending));
+                }
+            }
+        });
+        content.shuffle_again.connect_activate({
+            let content = Rc::downgrade(&content);
+            move |_, _| {
+                if let Some(content) = content.upgrade() {
+                    content.set_order(|state| {
+                        Some(hoard_core::grid::GridOrder::Random {
+                            seed: order::new_seed(order::seed_in_force(state), glib::random_int),
+                        })
+                    });
+                }
+            }
+        });
+        content.size_action.connect_activate({
+            let content = Rc::downgrade(&content);
+            move |_, parameter| {
+                let size = parameter
+                    .and_then(|parameter| parameter.str())
+                    .and_then(TileSize::from_name);
+                if let (Some(content), Some(size)) = (content.upgrade(), size) {
+                    content.set_tile_size(size);
+                }
+            }
+        });
+        for (action, step) in [
+            (
+                &content.larger,
+                TileSize::larger as fn(TileSize) -> Option<TileSize>,
+            ),
+            (&content.smaller, TileSize::smaller),
+        ] {
+            action.connect_activate({
+                let content = Rc::downgrade(&content);
+                move |_, _| {
+                    if let Some(content) = content.upgrade()
+                        && let Some(size) = step(content.tile_size.get())
+                    {
+                        content.set_tile_size(size);
+                    }
+                }
+            });
+        }
+        let show_view_options = gio::SimpleAction::new("show-view-options", None);
+        show_view_options.connect_activate({
+            let view_options = view_options.clone();
+            move |_, _| view_options.popup()
+        });
+        for action in [
+            &content.sort,
+            &content.sort_direction,
+            &content.shuffle_again,
+            &content.size_action,
+            &content.larger,
+            &content.smaller,
+            &show_view_options,
+        ] {
+            window.add_action(action);
+        }
+        // The mouse's back and forward buttons, wherever in the content they are pressed.
+        let buttons = gtk::GestureClick::builder()
+            .button(0)
+            .propagation_phase(gtk::PropagationPhase::Capture)
+            .build();
+        buttons.connect_pressed({
+            let content = Rc::downgrade(&content);
+            move |gesture, _, _, _| {
+                let Some(content) = content.upgrade() else {
+                    return;
+                };
+                match gesture.current_button() {
+                    8 => content.back(),
+                    9 => content.forward(),
+                    _ => return,
+                }
+                gesture.set_state(gtk::EventSequenceState::Claimed);
+            }
+        });
+        split.add_controller(buttons);
+
+        if frames::wanted() {
+            frames::install(&window);
+        }
         window.connect_close_request(move |_| {
             on_close();
             glib::Propagation::Stop
@@ -170,13 +1623,70 @@ impl Window {
             window,
             sidebar,
             toasts,
-            stack,
-            could_not_start,
+            content,
         }
     }
 
+    /// Shows the window, with the keyboard's focus in the grid.
     pub fn present(&self) {
         self.window.present();
+        if let Some(grid) = &*self.content.grid.borrow() {
+            grid.focus();
+        }
+    }
+
+    /// The core is made: grids can be made, with thumbnails over `socket`. Shows the place
+    /// kept from the last run, scrolled to the position kept, unless the person chose a
+    /// place while the library started.
+    pub fn set_core(&self, core: &Arc<HoardCore>, socket: &Path) {
+        if self.content.maker.borrow().is_some() {
+            return;
+        }
+        let loader = match Thumbnails::new(socket) {
+            Ok(loader) => loader,
+            Err(error) => {
+                eprintln!("hoard-gnome: no runtime for the thumbnails: {error}");
+                return;
+            }
+        };
+        *self.content.maker.borrow_mut() = Some((core.clone(), loader));
+        if let Some(last) = core.shell().last_shown() {
+            let (place, row) = sidebar::restore(last.place);
+            if self.sidebar.restore(row) {
+                let location = Location::new(place, None, Vec::new());
+                self.content.restored.set(true);
+                let kept = Kept {
+                    first_shown: last.position,
+                    focused: None,
+                };
+                self.content.show(location, None, Some(kept), true);
+                return;
+            }
+        }
+        let location = self.content.location.borrow().clone();
+        self.content.show(location, None, None, true);
+    }
+
+    /// The place shown and the first tile shown in its grid (in the core's positions,
+    /// children then items), for the shell to keep; none before the core is made.
+    pub fn last_shown(&self) -> Option<(shell::Place, u64)> {
+        self.content.maker.borrow().as_ref()?;
+        let place = self.content.location.borrow().place;
+        let shown = self
+            .content
+            .grid
+            .borrow()
+            .as_ref()
+            .map_or(0, |grid| grid.first_shown());
+        // A search keeps the place it started in, not its own results' position.
+        let back = self
+            .content
+            .history
+            .borrow()
+            .newest_back()
+            .map(|visit| (visit.location.place, visit.kept.first_shown));
+        let position = position_to_keep(self.content.search_shown(), shown, back, place);
+        Some((place, position))
     }
 
     /// The window's size as it is kept: its size unmaximised, and whether it is
@@ -195,28 +1705,24 @@ impl Window {
         &self.window
     }
 
-    /// Shows what the shell's state gives in the sidebar.
+    /// Shows what the shell's state gives in the sidebar, and in the empty library's
+    /// page whether the user can add.
     pub fn shell_changed(&self, state: &ShellState) {
         self.sidebar.update(state);
+        let can_add = can_add(state);
+        self.content.can_add.set(can_add);
+        if let Some(grid) = &*self.content.grid.borrow() {
+            grid.set_can_add(can_add);
+        }
     }
 
     pub fn hide(&self) {
         self.window.set_visible(false);
     }
 
-    /// Shows the page for `state`.
+    /// Shows what the content shows for `state`.
     pub fn draw(&self, state: &LibraryState) {
-        let page = match state {
-            LibraryState::Starting { shown: false } | LibraryState::Ready => NOTHING,
-            LibraryState::Starting { shown: true } => STARTING,
-            LibraryState::CouldNotStart(failure) => {
-                self.could_not_start.set_description(Some(reason(*failure)));
-                COULD_NOT_START
-            }
-            LibraryState::Stopped => STOPPED,
-            LibraryState::Quitting => return,
-        };
-        self.stack.set_visible_child_name(page);
+        self.content.set_library(state);
     }
 
     /// Puts `details` on the clipboard and says so.
@@ -272,6 +1778,104 @@ fn failure_page(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hoard_core::libraries::LibraryRole;
+    use hoard_core::shell::{Abilities, ShellConnection};
+
+    #[test]
+    fn a_grid_stays_under_a_banner_while_the_library_is_not_running() {
+        let starting = LibraryState::Starting { shown: true };
+        let quick = LibraryState::Starting { shown: false };
+        let failed = LibraryState::CouldNotStart(Failure::Other);
+        let view = |state: &LibraryState, grid| library_view(state, grid, true);
+        assert_eq!(view(&LibraryState::Ready, true), Some((Shown::Grid, None)));
+        assert_eq!(
+            view(&quick, true),
+            Some((Shown::Grid, Some(Banner::Restarting)))
+        );
+        assert_eq!(
+            view(&starting, true),
+            Some((Shown::Grid, Some(Banner::Restarting)))
+        );
+        assert_eq!(
+            view(&LibraryState::Stopped, true),
+            Some((Shown::Grid, Some(Banner::Stopped)))
+        );
+        assert_eq!(view(&failed, true), Some((Shown::CouldNotStart, None)));
+        assert_eq!(view(&LibraryState::Quitting, true), None);
+    }
+
+    #[test]
+    fn with_no_grid_the_pages_of_starting_stay() {
+        let view = |state: &LibraryState| library_view(state, false, false);
+        assert_eq!(view(&LibraryState::Ready), Some((Shown::Nothing, None)));
+        assert_eq!(
+            view(&LibraryState::Starting { shown: false }),
+            Some((Shown::Nothing, None))
+        );
+        assert_eq!(
+            view(&LibraryState::Starting { shown: true }),
+            Some((Shown::Starting, None))
+        );
+        assert_eq!(
+            view(&LibraryState::CouldNotStart(Failure::Other)),
+            Some((Shown::CouldNotStart, None))
+        );
+        assert_eq!(view(&LibraryState::Stopped), Some((Shown::Stopped, None)));
+        assert_eq!(view(&LibraryState::Quitting), None);
+    }
+
+    #[test]
+    fn the_first_start_shows_its_grid_with_no_banner() {
+        for shown in [false, true] {
+            assert_eq!(
+                library_view(&LibraryState::Starting { shown }, true, false),
+                Some((Shown::Grid, None))
+            );
+        }
+        // A stopped library says so whether or not it was ever ready.
+        assert_eq!(
+            library_view(&LibraryState::Stopped, true, false),
+            Some((Shown::Grid, Some(Banner::Stopped)))
+        );
+    }
+
+    #[test]
+    fn the_library_is_back_when_ready_again_after_going_away() {
+        let ready = LibraryState::Ready;
+        let starting = LibraryState::Starting { shown: true };
+        assert!(came_back(true, &starting, &ready));
+        assert!(came_back(true, &LibraryState::Stopped, &ready));
+        // The first start is not a return.
+        assert!(!came_back(false, &starting, &ready));
+        assert!(!came_back(true, &ready, &ready));
+        assert!(!came_back(true, &ready, &starting));
+    }
+
+    #[test]
+    fn whether_the_user_can_add_is_unknown_until_the_role_is_read() {
+        let mut state = ShellState {
+            library: Some("l".to_owned()),
+            name: String::new(),
+            user_name: String::new(),
+            server_version: None,
+            role: None,
+            abilities: Abilities {
+                add: false,
+                make_collection: false,
+                see_trash: false,
+                administer: false,
+            },
+            inbox_count: None,
+            collections: None,
+            connection: ShellConnection::Connecting,
+        };
+        assert_eq!(can_add(&state), None);
+        state.role = Some(LibraryRole::Viewer);
+        assert_eq!(can_add(&state), Some(false));
+        state.role = Some(LibraryRole::Editor);
+        state.abilities.add = true;
+        assert_eq!(can_add(&state), Some(true));
+    }
 
     #[test]
     fn each_failure_has_its_sentence() {

@@ -76,7 +76,10 @@ Two breakpoints (`AdwBreakpoint` on the window), and nothing else moves.
 - A maximised window on a 3440 px monitor is the same layout with more columns
   ([wide](mockups/gnome/wide.png)). The grid fills the window. The entry stays 440 sp
   and centred.
-- The grid's margin is 18 sp, and 12 sp under 500 sp.
+- The grid's margin is 18 sp, and 12 sp under 500 sp. The grid reads its own width,
+  which is the window's under 700 sp, and compares it in sp: the 500 sp breakpoint
+  grows with the desktop's Large Text as the window's own do (issue #205, owner,
+  2026-12-11).
 - The viewer has the same two widths: [the viewer in a narrow window](#the-viewer-in-a-narrow-window).
 
 ### The sidebar
@@ -89,19 +92,23 @@ An `AdwSidebar` ([library](mockups/gnome/library.png)).
   (`inbox-symbolic`), Tags (`tag-symbolic`). The Inbox's count is a label in the row's
   suffix, shown while it is above zero: `AdwSidebar` has no count of its own.
 - **Second section, "Collections"** (2): the top-level collections in the library's
-  order, a regular one with `folder-symbolic` and a smart one with
-  `folder-saved-search-symbolic`. The heading's suffix (`AdwSidebarSection:suffix`) is a
+  order, a regular one with `collection-symbolic` and a smart one with
+  `folder-loupe-symbolic`. The heading's suffix (`AdwSidebarSection:suffix`) is a
   flat button, `list-add-symbolic`, tooltip "New Collection" (9), absent for a role that
   cannot make one. The section and its heading stay when there are no collections, so
   the plus is always reachable.
   `AdwSidebar` draws no heading for a section with no items (seen in `gnome-window`,
   2026-12-10), so today a library with no collections shows no "Collections";
   `gnome-new-collection` keeps the plus reachable another way (owner, 2026-12-10).
+- Choosing the place a search is in goes to that place's top level as a visit, leaving
+  the search in Back (owner, 2026-12-11).
 - The sidebar scrolls as a whole when the collections outgrow it. A name too long for
   its row is cut with an ellipsis and shown whole in a tooltip.
 - A row is chosen with a click, or with the arrow keys and Enter. The row of the
   top-level place stays selected while the content goes deeper, and during a search
-  started there. Choosing the row already selected goes to that place's top level.
+  started there. Choosing the row already selected goes to that place's top level;
+  at that top level it does nothing, and the grid, its scroll and its tiles stay
+  (owner, 2026-12-11).
 - When the collections change, the chosen collection stays chosen under its present
   name. When it is gone, or the collections are not known after the active library
   changes, All is chosen.
@@ -204,7 +211,8 @@ A `GtkGridView` in a `GtkScrolledWindow`, built as [gnome.md](gnome.md#grid) say
 - **Thumbnails:** a 256 px texture while the tile is at most 256 device pixels, a
   512 px one above that: extra large tiles, and every size but small on a display
   scaled to 200% ([gnome.md](gnome.md#grid), [tile-sizes](mockups/gnome/tile-sizes.png)
-  (2)).
+  (2)). A resize or a change of scale that crosses 256 device pixels has the tiles on
+  screen change to the other size.
 - **Badge**, bottom start, for what is not a still image
   ([library](mockups/gnome/library.png) (7)): `media-playback-start-symbolic` and the
   length for a video; `audio-x-generic-symbolic` and the length for a sound; a pages
@@ -212,7 +220,18 @@ A `GtkGridView` in a `GtkScrolledWindow`, built as [gnome.md](gnome.md#grid) say
   animated image (the mockups write "GIF" there).
 - **Folder tiles** ([collection](mockups/gnome/collection.png) (3)): the same square,
   with the collection's or tag's icon, its name on one line and "86 items" beneath.
-  They come first, and the items begin on a new row.
+  They come first, and the items begin on a new row: the grid's list holds empty
+  filler positions after the folder tiles to the end of their row, which draw
+  nothing, take no pointer and are not focusable, and change with the columns (owner,
+  2026-12-11).
+  Found with GTK 4.24.1 on 2026-12-11: `GtkGridView` has no sections, so the fillers
+  are list positions whose `GtkListItem` has `focusable`, `activatable` and
+  `selectable` off. The focus never lands on one, but it does not skip them either:
+  a key whose step lands on one leaves the focus where it is. The grid's own key
+  handler, in the capture phase, takes those steps over the fillers: Right and Left go
+  to the first item or the last folder; Down, Up, Page Down and Page Up go on by the
+  same step, to the tile below or above the fillers (to the last item or folder when
+  there is none). With no items there are no fillers.
 - **A tile whose thumbnail is loading** is the empty well. Every item a grid shows has
   its thumbnail made, or has none ([server.md](server.md#media)), so a thumbnail the
   library does not have (a 404) is never asked for again: the tile shows its kind's
@@ -232,9 +251,12 @@ top level of Tags. All and the Inbox have none.
   "Parent Places", that opens them as a menu; the place shown and its parent always
   stay ([path-and-order](mockups/gnome/path-and-order.png) (1)).
 - **Count**, at its end, dimmed (6): "3 collections, 214 items" in a collection,
-  "3 tags, 214 items" in a tag, "1,240 tags" at the top level of Tags. A part that is
+  "3 tags, 214 items" in a tag, "1240 tags" at the top level of Tags. Digits are not grouped for now (owner,
+  2026-12-11). A part that is
   zero is left out. Under 700 sp it gives the items alone, and it yields to the path
   when both do not fit.
+- The row stays above the place's state pages (an empty place, one that could not
+  load) once the place is read, so the path still leads out of it (owner, 2026-12-11).
 - During a search the row holds the result line instead
   ([Search](#the-line-above-the-results)).
 
@@ -251,7 +273,10 @@ top level of Tags. All and the Inbox have none.
 - Nothing is highlighted under the pointer, and M2 draws no selection. The grid view
   is given a selection model that selects nothing; M3 puts the model of
   [decision 0015](../decisions/0015-grid-own-selection-model.md) in its place.
-- A middle click and a double-click do nothing more than a click.
+- A middle click opens a folder tile as a click does (owner, 2026-12-11); a
+  double-click does nothing more than a click. Every new page ignores presses for the
+  desktop's double-click time (`gtk-double-click-time`), so a double-click goes one
+  level deeper, not two (owner, 2026-12-11).
 
 ### Keyboard
 
@@ -262,7 +287,7 @@ top level of Tags. All and the Inbox have none.
 | Open it with the details shown | Alt+Enter |
 | The tile's menu | Shift+F10 or the Menu key |
 | Copy the focused item | Ctrl+C |
-| Up to the parent place | Alt+Up |
+| Up to the parent place (none at a top-level collection, All, the Inbox or Tags) | Alt+Up |
 | Back, forward | Alt+Left, Alt+Right |
 | Search here; search everywhere | Ctrl+F, or typing; Shift+Ctrl+F |
 | Reload | F5 or Ctrl+R |
@@ -333,28 +358,48 @@ A `GtkPopover` from the header's button
 ([view-options](mockups/gnome/view-options.png)).
 
 - **Sort** (1): one radio item for each order the place offers, as the core lists them
-  ([interaction.md](interaction.md#a-grid)). A regular collection adds "Collection
-  Order" and starts on it.
+  ([interaction.md](interaction.md#a-grid)): the built-in fields in the data model's
+  order (Title, Description, Artist and the rest, to Pages), then the library's custom
+  fields, then Random, with nothing left out or reordered (owner, 2026-12-11, as on
+  Android; the mockup draws a shorter list). A regular collection adds "Collection
+  Order" first and starts on it. The list scrolls inside the popover, at most 360 px
+  high (owner and orchestrator, 2026-12-11).
 - **Direction** (2): two radio items worded for the field: "Newest First" and "Oldest
-  First" for a date, "A to Z" and "Z to A" for a title, "Highest First" and "Lowest
-  First" for a rating, "Largest First" and "Smallest First" for a size. Collection
-  Order has none. Random has one item in their place, "Shuffle Again"
+  First" for a date, "A to Z" and "Z to A" for text, "Highest First" and "Lowest
+  First" for a rating or another number, "Largest First" and "Smallest First" for a
+  size, and "Descending" and "Ascending" for any other kind, a duration included
+  (owner, 2026-12-11, as on Android; issue #221). A field chosen anew starts
+  descending for a date, a number or a size, and ascending for the rest (orchestrator,
+  2026-12-11). Collection Order has none. Random has one item in their place,
+  "Shuffle Again", which shuffles with a new seed
   ([path-and-order](mockups/gnome/path-and-order.png) (2, 3)).
+- At the top level of Tags, which has no items to order, and before a grid has its
+  order, the popover shows Tile Size alone (owner, 2026-12-11).
 - **Tile Size** (3): four linked toggle buttons (`AdwToggleGroup`), each holding
   `view-grid-symbolic` drawn at a growing size (10, 14, 18 and 22 px), with the
   tooltips "Small", "Medium", "Large", "Extra Large".
   Ctrl+Plus and Ctrl+Minus step through them from anywhere in the library.
+- Built in `gnome-view-options`: the direction's items are listed descending first, but
+  for text, which lists "A to Z" (ascending) first, as the words read. A change of tile
+  size keeps the row at the top of the view (the tile at its start); each step may move
+  it to the start of the row it is in, so steps one way and back can drift by a row.
+  Observed under Weston on 2026-12-11 at 1200 × 760 with the sidebar shown: Small 7
+  columns, Medium 5, Large 4, Extra Large 3. Tile size is also the window's: a grid
+  made by a folder tile, Back or Up takes it.
 - The order belongs to the place and is the core's to remember. Tile size belongs to
   the app on this computer and is in its settings.
 - Choosing an order reloads the grid from its top. The popover stays open until it is
-  dismissed.
+  dismissed. An order that cannot be set, because it could not be kept, is logged to
+  standard error and the radio stays on the order in force; there is no toast
+  (orchestrator, 2026-12-11).
 
 ### New items
 
 When another device changes what a grid shows and the grid is scrolled down, a pill
 appears over the top of the grid ([collection](mockups/gnome/collection.png) (5)): a
 suggested pill button in a `GtkOverlay`, labelled "New Items". A click
-reloads the place and goes to its top. It leaves when the grid is reloaded or the place
+reloads the place and goes to its top. Scrolling back to the top while it shows
+reloads the place quietly and the pill goes (owner, 2026-12-11). It leaves when the grid is reloaded or the place
 is left. The rules for when it appears are in
 [interaction.md](interaction.md#a-library-that-changes).
 
@@ -367,11 +412,12 @@ Pictures: [grid-states](mockups/gnome/grid-states.png). Each page is an
 |---|---|---|---|---|
 | Counting takes over a second (more: 1) | `AdwSpinner` | | | |
 | Loading (2, 3) | | Empty wells at the grid's full size | | |
-| Empty library (1) | `image-symbolic` | Add Your First Files | Drop files or folders here, paste them, or choose them | Add Files… |
+| Empty library (1) | `image-symbolic` | Add Your First Files | Drop files or folders here, paste them, or choose them | Add Files…, from `gnome-add` (owner, 2026-12-10) |
 | Empty library, for a role that cannot add (more: 8) | `image-symbolic` | Nothing Here Yet | Nothing has been added to this library | |
 | Empty Inbox (more: 4) | `inbox-symbolic` | Nothing in the Inbox | New items arrive here | |
-| Empty collection (5) | `folder-symbolic` | Empty Collection | Drop files here, or add them, to put them in Hands | |
-| Empty smart collection (more: 5) | `folder-saved-search-symbolic` | Empty Collection | Nothing matches this collection's search | |
+| Empty collection (5) | `collection-symbolic` | Empty Collection | Drop files here, or add them, to put them in Hands | |
+| Empty collection, for a role that cannot add | `collection-symbolic` | Empty Collection | None (owner, 2026-12-11) | |
+| Empty smart collection (more: 5) | `folder-loupe-symbolic` | Empty Collection | Nothing matches this collection's search | |
 | A tag nothing carries (more: 6) | `tag-symbolic` | No Items | Nothing is tagged sketch yet | |
 | No tags at all (more: 7) | `tag-symbolic` | No Tags | Tags appear here once items have them | |
 | Search, no matches (4) | `system-search-symbolic` | No Results | Nothing in Anatomy matches this search | Search Everywhere, when the search was scoped |
@@ -398,6 +444,7 @@ Pictures: [search](mockups/gnome/search.png),
   searching, Escape, and taking keys typed in the grid.
 - Ctrl+F, or a printable key typed while the grid has focus, puts the cursor in it; the
   key typed is entered. Ctrl+F with a search already shown selects its text.
+  A key typed with a search shown leaves its scope as it is; Ctrl+F and Shift+Ctrl+F set it.
 - The grid follows the text 150 ms after the last key
   ([search-typing](mockups/gnome/search-typing.png) (3)), and at once on Enter.
 - Escape, in order: closes the suggestions if they are open; otherwise ends the search,
@@ -417,6 +464,19 @@ the cursor in the entry and turns a search to the place; Shift+Ctrl+F does the s
 and turns it to everywhere, so that with nothing typed yet the switch appears already
 on "Everywhere" at the first character. Where it sits at each width
 is in [the table above](#what-changes-with-width).
+
+### As built
+
+Built by `gnome-search` and not yet seen on a screen; the owner's run confirms how each
+looks (2026-12-11):
+
+- The error underline is a `PangoAttrList` with one error underline, set on the entry's
+  `attributes` property over the wrong span (`GtkSearchEntry` was not tried).
+- The header's title widget is a box of an `AdwClamp` holding the entry (440 sp at most
+  over 700 sp, as wide as there is room below it) and the `AdwToggleGroup`.
+- The entry in a `GtkSearchBar` is not connected with `connect_entry`, so that the bar
+  never takes Escape from the app; the app opens and closes the bar itself.
+- A key typed in the grid with a search shown leaves its scope as it is.
 
 ### Suggestions
 
@@ -443,11 +503,12 @@ parent is the entry ([search-typing](mockups/gnome/search-typing.png) (2)).
 
 The row above the grid ([search](mockups/gnome/search.png) (4, 5)):
 
-- At its start, "38 results" in bold, then dimmed "in Reference › Anatomy" for a scoped
-  search or "everywhere" for one widened from a place. A search started in All, or at
-  the top level of Tags, says only the count. "1 result" for one.
-- At its end, dimmed, the order in force, in the view options' words but in sentence
-  capitalisation, as body text: "Newest first".
+- At its start, "38 results" in bold, then, over 700 sp, dimmed "in Reference ›
+  Anatomy" (a tag's path leaves out the Tags root: "in anatomy › sketch", owner, 2026-12-11) for a scoped search or "everywhere" for one widened from a place; under
+  700 sp the scope switch beside the line says it. A search started in All, or at the
+  top level of Tags, says only the count. "1 result" for one.
+- At its end, dimmed, the direction of the order in force, in the view options' words
+  but in sentence capitalisation, as body text: "Newest first", "A to Z", "Random".
 - While the first result of a new search is counted, the line keeps what it said.
 
 ### A mistake
@@ -459,8 +520,8 @@ The row above the grid ([search](mockups/gnome/search.png) (4, 5)):
   `dialog-warning-symbolic` and the reason in the error colour, then dimmed
   "· showing the last results". The reason is put into words from the typed reason the
   parser or the server gives ([interaction.md](interaction.md#what-this-asks-of-other-slices)):
-  a short phrase naming what is wrong, such as "Rating needs a number from 0 to 5" or
-  "No field is called “raiting”".
+  a short phrase naming what is wrong, such as "Invalid value" for a value its field
+  does not take (owner, 2026-12-11) or "No field is called “raiting”".
 - The grid keeps the last good result, dimmed, and still opens items (3).
 - An unfinished query is waited for: the grid dims and keeps the last result, and
   nothing is underlined or said.
@@ -474,9 +535,9 @@ The row above the grid ([search](mockups/gnome/search.png) (4, 5)):
   its end (1).
 - **Under 500 sp:** the header's search button, Ctrl+F or typing in the grid opens a
   `GtkSearchBar` under the header (2), holding the entry at the window's width (3)
-  and, under it, the scope switch (4). The header's entry and the bar's are two
-  widgets over one search: text, cursor and results carry over when the window crosses
-  500 sp while searching. The button stays pressed while the bar is open.
+  and, under it, the scope switch (4). The entry and the switch are one widget each,
+  moved between the header, the line above the grid and the bar as the window crosses
+  a breakpoint, so text, cursor and results carry over (2026-12-11). The button stays pressed while the bar is open.
   Escape, or the button, ends the search and closes the bar. Suggestions hang from the
   entry there too (5).
 
@@ -484,7 +545,11 @@ The row above the grid ([search](mockups/gnome/search.png) (4, 5)):
 
 A search is an entry in back and forward like a place: Alt+Left from a search returns
 to where it started, and Alt+Right brings the search back with its query, scope and
-scroll position.
+scroll position. The first character typed is the visit: the search has a grid of its
+own, so the place behind it is kept as it was, and the place's page stays on screen
+until the search's grid has answered. Typing on changes that one entry. Escape, the
+clear button and emptying the entry go back, which leaves the search in forward
+(owner, 2026-12-11).
 
 ## The viewer
 
@@ -971,7 +1036,7 @@ What a person sees of it:
 From the system's theme, adwaita-icon-theme 51: `open-menu`, `list-add`,
 `system-search`, `view-sort-descending`, `view-more`, `view-grid`, `sidebar-show`,
 `sidebar-show-right`, `go-previous`, `go-next`, `window-close`, `edit-clear`,
-`object-select`, `folder`, `folder-saved-search`, `user-trash`, `image-x-generic`,
+`object-select`, `folder`, `user-trash`, `image-x-generic`,
 `video-x-generic`, `audio-x-generic`, `image-missing`, `media-playback-start`,
 `media-playback-pause`, `media-playlist-repeat`, `audio-volume-high`, `-medium`, `-low`
 and `-muted`, `media-view-subtitles`, `view-fullscreen`, `view-restore`, `zoom-in`,
@@ -979,12 +1044,12 @@ and `-muted`, `media-view-subtitles`, `view-fullscreen`, `view-restore`, `zoom-i
 `-symbolic`.
 
 Bundled with the app, from GNOME's Icon Development Kit (CC0-1.0), because the theme
-has none: `tag-symbolic`, `inbox-symbolic`, `upload-symbolic`, `image-symbolic`. They are
-in the app's GResource ([gnome.md](gnome.md#resources)), each added by the slice that
-first draws it.
+has none: `tag-symbolic`, `inbox-symbolic`, `upload-symbolic`, `image-symbolic`, and
+`pages-symbolic`, the glyph on a tile's badge for an item of several pages (the kit's
+`view-paged`, chosen with `gnome-grid`). They are in the app's GResource
+([gnome.md](gnome.md#resources)), each added by the slice that first draws it.
 
-To be chosen from the kit, or drawn, by the slice that first needs it: the glyph on a
-tile's badge for an item of several pages; the progress ring of the narrow header's
+To be drawn by the slice that first needs it: the progress ring of the narrow header's
 upload button, which the app draws.
 
 The app's own icon is not designed here (issue #46).
@@ -998,7 +1063,7 @@ pattern of these:
 
 | Where | For instance |
 |---|---|
-| A query | Rating needs a number from 0 to 5; No field is called “raiting”; A bracket closes that was never opened |
+| A query | Invalid value; No field is called “raiting”; A bracket closes that was never opened |
 | Loading a place or an item | The library did not answer; The library is not running |
 | Adding a file | The file could not be read; The library has no room left; The upload was interrupted |
 | Starting the library | The folder it is kept in cannot be written to; Another copy of Hoard is using this library; It was last opened by a newer version of Hoard |
@@ -1026,11 +1091,6 @@ A slice that finds the design cannot be built as written stops and says so.
   The documentation does not say; the code suggests it can. If it cannot, the viewer
   is a second child of a stack and the back gestures are bound by hand.
 - Whether Escape can be handled by the viewer first with `pop-on-escape` left on.
-- How folder tiles and items share one scroll, which `gnome-places` finds: they are
-  fetched by position apart from the items and counted apart
-  ([search-and-viewing.md](search-and-viewing.md#browsing)).
-- How the error underline renders on a `GtkEntry`, and whether `GtkSearchEntry` could
-  have carried it after all.
 - Folders through the sandbox: whether a folder that was dropped or pasted, or chosen
   in the chooser, can be read through to its files from inside the Flatpak. Files and
   folders that arrive by drop or paste are readable only for the session, which fits
@@ -1051,8 +1111,7 @@ A slice that finds the design cannot be built as written stops and says so.
 - Not confirmed at a source, and written here as what the app does, whoever has to do
   it: arrow keys moving through the sidebar; a sidebar section's heading staying when
   the section is empty; Escape putting the overlaid sidebar away; the focus ring on a
-  tile; an `AdwToggleGroup` as part of a header bar's title; a custom entry in a
-  `GtkSearchBar`; pasting files or a picture from inside the sandbox; putting a
+  tile; pasting files or a picture from inside the sandbox; putting a
   picture and a file on the clipboard; and the app chooser behind Open in Another
   App, which is the OpenURI portal's.
 - Everything [Scrolling](#scrolling) lists as waiting for the real grid.

@@ -31,9 +31,9 @@
     <string name="library_stopped">The library stopped</string>
     <!-- GNOME window, under "The Library Stopped" -->
     <string name="library_stopped_description">Hoard\'s server closed unexpectedly</string>
-    <!-- GNOME window, the suggested button under "The Library Could Not Start"; Android's button on the pages for a pairing that did not work and could succeed later, and on the library's Can’t reach and local-network pages -->
+    <!-- GNOME window, the suggested button under "The Library Could Not Start" and under "Couldn't Load This Place"; Android's button on the pages for a pairing that did not work and could succeed later, and on the library's Can’t reach and local-network pages -->
     <string name="try_again">Try again</string>
-    <!-- GNOME window, the suggested button under "The Library Stopped" -->
+    <!-- GNOME window, the suggested button under "The Library Stopped", and the button of the banner over a grid saying the library stopped -->
     <string name="start_again">Start again</string>
     <!-- GNOME window, the button beside Try Again and Start Again that copies the versions and the server's last lines; Android About screen's row that copies the versions and the phone's model -->
     <string name="copy_details">Copy details</string>
@@ -181,7 +181,7 @@
     <string name="allow_camera">Allow camera</string>
     <!-- Android navigation bar and rail, the third of the four places -->
     <string name="place_collections">Collections</string>
-    <!-- Android search bar, the placeholder in the field -->
+    <!-- Android search bar and GNOME search entry, the placeholder in the field; GNOME also the tooltip of the header's search button -->
     <string name="search">Search</string>
     <!-- Android search bar, the accessibility description and tooltip of the avatar that opens the account list -->
     <string name="account_and_libraries">Account and libraries</string>
@@ -227,30 +227,8 @@
     <string name="forget_not_told">%1$s couldn’t be told. This device stays in its list until an admin removes it.</string>
     <!-- Android snackbar when forgetting a library did not work -->
     <string name="forget_failed">Couldn’t forget %1$s</string>
-    <!-- GNOME and Android grid of All, a status page's title when the library holds nothing (GNOME: when the user's role cannot add) -->
-    <string name="grid_nothing_here_yet">Nothing here yet</string>
     <!-- Android grid of All, under "Nothing Here Yet" when the library holds nothing -->
     <string name="grid_add_from_computer">Add files to this library from a computer that runs Hoard</string>
-    <!-- GNOME and Android grid of the Inbox, a status page's title when the Inbox holds nothing -->
-    <string name="grid_empty_inbox">Nothing in the Inbox</string>
-    <!-- GNOME and Android grid of the Inbox, under "Nothing in the Inbox" -->
-    <string name="grid_empty_inbox_body">New items arrive here</string>
-    <!-- GNOME and Android grid, a status page's title when the place could not be read; its body is one of the reasons below -->
-    <string name="grid_could_not_load">Couldn\'t load this place</string>
-    <!-- Why a place could not be read: the library did not answer. One sentence, no full stop -->
-    <string name="grid_no_answer">The library did not answer</string>
-    <!-- Why a place could not be read: it is no longer in the library. One sentence, no full stop -->
-    <string name="grid_gone">This place is no longer in the library</string>
-    <!-- Why a place could not be read: the user's role may not see it. One sentence, no full stop -->
-    <string name="grid_not_allowed">This library does not let you see this place</string>
-    <!-- Why a place could not be read: the library no longer knows this device. One sentence, no full stop -->
-    <string name="grid_device_revoked">This device is no longer allowed in this library</string>
-    <!-- Why a place could not be read: a smart collection's saved search can no longer be read. One sentence, no full stop -->
-    <string name="grid_saved_query_wrong">This collection\'s search can no longer be read</string>
-    <!-- Why a place could not be read, for any reason without a sentence of its own. One sentence, no full stop -->
-    <string name="grid_failed">The library could not show this place</string>
-    <!-- GNOME and Android grid, the pill over the top of a scrolled grid when another device changed what it shows; a tap reloads the place -->
-    <string name="new_items">New items</string>
     <!-- Android snackbar when a reload the user asked for by pulling the grid down failed; the reason is a sentence with no full stop -->
     <string name="couldnt_refresh">Couldn’t refresh. %1$s.</string>
     <!-- Android grid, what a screen reader says for a tile whose item has no title and no file name -->
@@ -270,80 +248,8 @@
         <item quantity="one">%1$s, one page</item>
         <item quantity="other">%1$s, %2$d pages</item>
     </plurals>
-    <!-- Android grid, the view options button in the search bar or a place's top bar, and the title of the sheet or card it opens -->
-    <string name="view_options">View options</string>
     <!-- Android view options, the heading of the list of sorts -->
     <string name="sort_by">Sort by</string>
-    <!-- Android view options, a sort in the Sort by list -->
-    <string name="sort_title">Title</string>
-    <!-- Android view options, a sort in the Sort by list -->
-    <string name="sort_description">Description</string>
-    <!-- Android view options, a sort in the Sort by list -->
-    <string name="sort_artist">Artist</string>
-    <!-- Android view options, a sort in the Sort by list -->
-    <string name="sort_source">Source</string>
-    <!-- Android view options, a sort in the Sort by list -->
-    <string name="sort_rating">Rating</string>
-    <!-- Android view options, a sort in the Sort by list -->
-    <string name="sort_date">Date created</string>
-    <!-- Android view options, a sort in the Sort by list -->
-    <string name="sort_added">Date added</string>
-    <!-- Android view options, a sort in the Sort by list -->
-    <string name="sort_added_by">Added by</string>
-    <!-- Android view options, a sort in the Sort by list -->
-    <string name="sort_changed">Date changed</string>
-    <!-- Android view options, a sort in the Sort by list -->
-    <string name="sort_changed_by">Changed by</string>
-    <!-- Android view options, a sort in the Sort by list -->
-    <string name="sort_kind">Kind</string>
-    <!-- Android view options, a sort in the Sort by list -->
-    <string name="sort_type">File type</string>
-    <!-- Android view options, a sort in the Sort by list -->
-    <string name="sort_size">Size</string>
-    <!-- Android view options, a sort in the Sort by list -->
-    <string name="sort_width">Width</string>
-    <!-- Android view options, a sort in the Sort by list -->
-    <string name="sort_height">Height</string>
-    <!-- Android view options, a sort in the Sort by list -->
-    <string name="sort_duration">Length</string>
-    <!-- Android view options, a sort in the Sort by list -->
-    <string name="sort_pages">Pages</string>
-    <!-- Android view options, a sort in the Sort by list -->
-    <string name="sort_random">Random</string>
-    <!-- Android view options, a sort in the Sort by list -->
-    <string name="sort_collection">Collection order</string>
-    <!-- Android view options, a button of the direction pair for a date -->
-    <string name="direction_newest_first">Newest first</string>
-    <!-- Android view options, a button of the direction pair for a date -->
-    <string name="direction_oldest_first">Oldest first</string>
-    <!-- Android view options, a button of the direction pair for text -->
-    <string name="direction_a_to_z">A to Z</string>
-    <!-- Android view options, a button of the direction pair for text -->
-    <string name="direction_z_to_a">Z to A</string>
-    <!-- Android view options, a button of the direction pair for a number or rating -->
-    <string name="direction_highest_first">Highest first</string>
-    <!-- Android view options, a button of the direction pair for a number or rating -->
-    <string name="direction_lowest_first">Lowest first</string>
-    <!-- Android view options, a button of the direction pair for a size -->
-    <string name="direction_largest_first">Largest first</string>
-    <!-- Android view options, a button of the direction pair for a size -->
-    <string name="direction_smallest_first">Smallest first</string>
-    <!-- Android view options, a button of the direction pair for any other kind -->
-    <string name="direction_ascending">Ascending</string>
-    <!-- Android view options, a button of the direction pair for any other kind -->
-    <string name="direction_descending">Descending</string>
-    <!-- Android view options, the button that sets a new random order, in place of the direction buttons -->
-    <string name="shuffle_again">Shuffle again</string>
-    <!-- Android view options, the heading of the tile size buttons -->
-    <string name="tile_size">Tile size</string>
-    <!-- Android view options, a tile size button -->
-    <string name="tile_size_small">Small</string>
-    <!-- Android view options, a tile size button -->
-    <string name="tile_size_medium">Medium</string>
-    <!-- Android view options, a tile size button -->
-    <string name="tile_size_large">Large</string>
-    <!-- Android view options, a tile size button -->
-    <string name="tile_size_extra_large">Extra large</string>
     <!-- Android folder tile, under a collection's or tag's name: how many items are in it and beneath it -->
     <plurals name="folder_items">
         <item quantity="one">1 item</item>
@@ -490,4 +396,252 @@
     <string name="sharing_on">On</string>
     <!-- Background Apps, the line shown under Hoard's name while the library is shared on the network -->
     <string name="background_shared">Shared on the network</string>
+    <!-- GNOME Keyboard Shortcuts dialog, the title of the section of keys that work in the library's grid -->
+    <string name="shortcuts_library">Library</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what F5 and Ctrl+R do: read the place shown again -->
+    <string name="shortcut_reload">Reload</string>
+    <!-- GNOME grid of All, a status page's title when the library holds nothing -->
+    <string name="grid_empty_library">Add your first files</string>
+    <!-- GNOME grid of All, under "Add Your First Files" -->
+    <string name="grid_empty_library_body">Drop files or folders here, paste them, or choose them</string>
+    <!-- GNOME and Android grid of All, a status page's title when the library holds nothing (GNOME: when the user's role cannot add) -->
+    <string name="grid_nothing_here_yet">Nothing here yet</string>
+    <!-- GNOME grid of All, under "Nothing Here Yet" -->
+    <string name="grid_nothing_here_yet_body">Nothing has been added to this library</string>
+    <!-- GNOME and Android grid of the Inbox, a status page's title when the Inbox holds nothing -->
+    <string name="grid_empty_inbox">Nothing in the Inbox</string>
+    <!-- GNOME and Android grid of the Inbox, under "Nothing in the Inbox" -->
+    <string name="grid_empty_inbox_body">New items arrive here</string>
+    <!-- GNOME and Android grid, a status page's title when the place could not be read; its body is one of the reasons below -->
+    <string name="grid_could_not_load">Couldn\'t load this place</string>
+    <!-- Why a place could not be read: the library did not answer. One sentence, no full stop -->
+    <string name="grid_no_answer">The library did not answer</string>
+    <!-- Why a place could not be read: it is no longer in the library. One sentence, no full stop -->
+    <string name="grid_gone">This place is no longer in the library</string>
+    <!-- Why a place could not be read: the user's role may not see it. One sentence, no full stop -->
+    <string name="grid_not_allowed">This library does not let you see this place</string>
+    <!-- Why a place could not be read: the library no longer knows this device. One sentence, no full stop -->
+    <string name="grid_device_revoked">This device is no longer allowed in this library</string>
+    <!-- Why a place could not be read: a smart collection's saved search can no longer be read. One sentence, no full stop -->
+    <string name="grid_saved_query_wrong">This collection\'s search can no longer be read</string>
+    <!-- Why a place could not be read, for any reason without a sentence of its own. One sentence, no full stop -->
+    <string name="grid_failed">The library could not show this place</string>
+    <!-- GNOME banner over a grid while the bundled library's server, which exited, is started again -->
+    <string name="grid_library_restarting">The library stopped. Starting it again…</string>
+    <!-- GNOME banner over a grid once the bundled library's server has exited four times in a row; its button is Start Again -->
+    <string name="grid_library_stopped">The library stopped</string>
+    <!-- GNOME the row above the grid in a collection or tag, the number of collections and tags inside it, before the items' count -->
+    <plurals name="count_collections">
+        <item quantity="one">1 collection</item>
+        <item quantity="other">%1$d collections</item>
+    </plurals>
+    <!-- GNOME the row above the grid in a tag, and at the top level of Tags: the number of tags inside the place -->
+    <plurals name="count_tags">
+        <item quantity="one">1 tag</item>
+        <item quantity="other">%1$d tags</item>
+    </plurals>
+    <!-- GNOME the row above the grid, and under a folder tile's name: the number of items in the place -->
+    <plurals name="count_items">
+        <item quantity="one">1 item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+    <!-- GNOME the row above the grid: the count of what is inside the place, then of its items, as in "3 collections, 214 items" -->
+    <string name="count_both">%1$s, %2$s</string>
+    <!-- GNOME the tooltip of the "…" button in the row above the grid, which holds the folded parts of the path -->
+    <string name="path_parent_places">Parent places</string>
+    <!-- GNOME and Android grid, the pill over the top of a scrolled grid when another device changed what it shows; a tap reloads the place -->
+    <string name="new_items">New items</string>
+    <!-- GNOME grid of a collection, a status page's title when it holds nothing -->
+    <string name="grid_empty_collection">Empty collection</string>
+    <!-- GNOME grid of an empty regular collection, under "Empty Collection", for a role that can add -->
+    <string name="grid_empty_collection_body">Drop files here, or add them, to put them in %1$s</string>
+    <!-- GNOME grid of an empty smart collection, under "Empty Collection" -->
+    <string name="grid_empty_smart_collection_body">Nothing matches this collection\'s search</string>
+    <!-- GNOME grid of a tag, a status page's title when no item carries it -->
+    <string name="grid_no_items">No items</string>
+    <!-- GNOME grid of a tag no item carries, under "No Items" -->
+    <string name="grid_no_items_body">Nothing is tagged %1$s yet</string>
+    <!-- GNOME grid of Tags, a status page's title when no item has a tag -->
+    <string name="grid_no_tags">No tags</string>
+    <!-- GNOME grid of Tags, under "No Tags" -->
+    <string name="grid_no_tags_body">Tags appear here once items have them</string>
+    <!-- GNOME and Android view options, the button in a place's header and the popover, sheet or card it opens -->
+    <string name="view_options">View options</string>
+    <!-- GNOME and Android view options, a sort in the list of sorts -->
+    <string name="sort_title">Title</string>
+    <!-- GNOME and Android view options, a sort in the list of sorts -->
+    <string name="sort_description">Description</string>
+    <!-- GNOME and Android view options, a sort in the list of sorts -->
+    <string name="sort_artist">Artist</string>
+    <!-- GNOME and Android view options, a sort in the list of sorts -->
+    <string name="sort_source">Source</string>
+    <!-- GNOME and Android view options, a sort in the list of sorts -->
+    <string name="sort_rating">Rating</string>
+    <!-- GNOME and Android view options, a sort in the list of sorts -->
+    <string name="sort_date">Date created</string>
+    <!-- GNOME and Android view options, a sort in the list of sorts -->
+    <string name="sort_added">Date added</string>
+    <!-- GNOME and Android view options, a sort in the list of sorts -->
+    <string name="sort_added_by">Added by</string>
+    <!-- GNOME and Android view options, a sort in the list of sorts -->
+    <string name="sort_changed">Date changed</string>
+    <!-- GNOME and Android view options, a sort in the list of sorts -->
+    <string name="sort_changed_by">Changed by</string>
+    <!-- GNOME and Android view options, a sort in the list of sorts -->
+    <string name="sort_kind">Kind</string>
+    <!-- GNOME and Android view options, a sort in the list of sorts -->
+    <string name="sort_type">File type</string>
+    <!-- GNOME and Android view options, a sort in the list of sorts -->
+    <string name="sort_size">Size</string>
+    <!-- GNOME and Android view options, a sort in the list of sorts -->
+    <string name="sort_width">Width</string>
+    <!-- GNOME and Android view options, a sort in the list of sorts -->
+    <string name="sort_height">Height</string>
+    <!-- GNOME and Android view options, a sort in the list of sorts -->
+    <string name="sort_duration">Length</string>
+    <!-- GNOME and Android view options, a sort in the list of sorts -->
+    <string name="sort_pages">Pages</string>
+    <!-- GNOME and Android view options, a sort in the list of sorts -->
+    <string name="sort_random">Random</string>
+    <!-- GNOME and Android view options, a sort in the list of sorts -->
+    <string name="sort_collection">Collection order</string>
+    <!-- GNOME and Android view options, a choice of the direction pair for a date -->
+    <string name="direction_newest_first">Newest first</string>
+    <!-- GNOME and Android view options, a choice of the direction pair for a date -->
+    <string name="direction_oldest_first">Oldest first</string>
+    <!-- GNOME and Android view options, a choice of the direction pair for text -->
+    <string name="direction_a_to_z">A to Z</string>
+    <!-- GNOME and Android view options, a choice of the direction pair for text -->
+    <string name="direction_z_to_a">Z to A</string>
+    <!-- GNOME and Android view options, a choice of the direction pair for a number or rating -->
+    <string name="direction_highest_first">Highest first</string>
+    <!-- GNOME and Android view options, a choice of the direction pair for a number or rating -->
+    <string name="direction_lowest_first">Lowest first</string>
+    <!-- GNOME and Android view options, a choice of the direction pair for a size -->
+    <string name="direction_largest_first">Largest first</string>
+    <!-- GNOME and Android view options, a choice of the direction pair for a size -->
+    <string name="direction_smallest_first">Smallest first</string>
+    <!-- GNOME and Android view options, a choice of the direction pair for any other kind -->
+    <string name="direction_ascending">Ascending</string>
+    <!-- GNOME and Android view options, a choice of the direction pair for any other kind -->
+    <string name="direction_descending">Descending</string>
+    <!-- GNOME and Android view options, the button that sets a new random order, in place of the direction choices -->
+    <string name="shuffle_again">Shuffle again</string>
+    <!-- GNOME and Android view options, the heading of the tile size choices -->
+    <string name="tile_size">Tile size</string>
+    <!-- GNOME and Android view options, a tile size choice -->
+    <string name="tile_size_small">Small</string>
+    <!-- GNOME and Android view options, a tile size choice -->
+    <string name="tile_size_medium">Medium</string>
+    <!-- GNOME and Android view options, a tile size choice -->
+    <string name="tile_size_large">Large</string>
+    <!-- GNOME and Android view options, a tile size choice -->
+    <string name="tile_size_extra_large">Extra large</string>
+    <!-- GNOME view options, the heading of the popover's list of sorts -->
+    <string name="view_options_sort">Sort</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Enter does: open the focused item or folder -->
+    <string name="shortcut_open">Open</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Alt+Left does: go back to the place shown before -->
+    <string name="shortcut_back">Back</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Alt+Right does: go forward again after going back -->
+    <string name="shortcut_forward">Forward</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Alt+Up does: go to the place that holds this one -->
+    <string name="shortcut_up">Up to the parent place</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+Plus does: make the tiles larger -->
+    <string name="shortcut_larger_tiles">Larger tiles</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+Minus does: make the tiles smaller -->
+    <string name="shortcut_smaller_tiles">Smaller tiles</string>
+    <!-- GNOME search entry, the tooltip of the clear icon at its end -->
+    <string name="search_clear">Clear</string>
+    <!-- GNOME search, the second toggle of the scope switch: look in the whole library -->
+    <string name="search_everywhere">Everywhere</string>
+    <!-- GNOME the row above a search's grid, at its start: how many items match -->
+    <plurals name="search_results">
+        <item quantity="one">%1$d result</item>
+        <item quantity="other">%1$d results</item>
+    </plurals>
+    <!-- GNOME the row above a search's grid, dimmed after the count, over 700 sp: the place the search looked in, as a path -->
+    <string name="search_in_place">in %1$s</string>
+    <!-- GNOME the row above a search's grid, dimmed after the count, over 700 sp: a search in the Inbox -->
+    <string name="search_in_inbox">in the Inbox</string>
+    <!-- GNOME the row above a search's grid, dimmed after the count, over 700 sp: a search widened from a place to the whole library -->
+    <string name="search_everywhere_suffix">everywhere</string>
+    <!-- GNOME the row above a search's grid, dimmed after a mistake's reason: the grid still shows the last good result -->
+    <string name="search_showing_last">· showing the last results</string>
+    <!-- GNOME grid of a search that matches nothing, the title -->
+    <string name="search_no_results">No results</string>
+    <!-- GNOME grid of a search in a collection or tag that matches nothing, under the title -->
+    <string name="search_no_results_in">Nothing in %1$s matches this search</string>
+    <!-- GNOME grid of a search in the Inbox that matches nothing, under the title -->
+    <string name="search_no_results_in_inbox">Nothing in the Inbox matches this search</string>
+    <!-- GNOME grid of a search of the whole library that matches nothing, under the title -->
+    <string name="search_no_results_everywhere">Nothing in the library matches this search</string>
+    <!-- GNOME grid of a scoped search that matches nothing, the button that widens it to the whole library -->
+    <string name="search_everywhere_button">Search everywhere</string>
+    <!-- GNOME Keyboard Shortcuts dialog, the title of the section of keys that search -->
+    <string name="shortcuts_search">Search</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+F does: search the place shown -->
+    <string name="shortcut_search_here">Search here</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Shift+Ctrl+F does: search the whole library -->
+    <string name="shortcut_search_everywhere">Search everywhere</string>
+    <!-- GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals -->
+    <string name="order_line_newest_first">Newest first</string>
+    <!-- GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals -->
+    <string name="order_line_oldest_first">Oldest first</string>
+    <!-- GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals -->
+    <string name="order_line_a_to_z">A to Z</string>
+    <!-- GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals -->
+    <string name="order_line_z_to_a">Z to A</string>
+    <!-- GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals -->
+    <string name="order_line_highest_first">Highest first</string>
+    <!-- GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals -->
+    <string name="order_line_lowest_first">Lowest first</string>
+    <!-- GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals -->
+    <string name="order_line_largest_first">Largest first</string>
+    <!-- GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals -->
+    <string name="order_line_smallest_first">Smallest first</string>
+    <!-- GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals -->
+    <string name="order_line_ascending">Ascending</string>
+    <!-- GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals -->
+    <string name="order_line_descending">Descending</string>
+    <!-- GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals -->
+    <string name="order_line_random">Random</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind UnterminatedString, with no full stop -->
+    <string name="mistake_unterminated_string">A quote is never closed</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind MissingOperand, with no full stop -->
+    <string name="mistake_missing_operand">Something to search for is missing</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind MissingKey, with no full stop -->
+    <string name="mistake_missing_key">A field name is missing before “:”</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind MissingValue, with no full stop -->
+    <string name="mistake_missing_value">A value is missing after “:”</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind UnclosedGroup, with no full stop -->
+    <string name="mistake_unclosed_group">A bracket is opened but never closed</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind UnexpectedCloseParen, with no full stop -->
+    <string name="mistake_unexpected_close_paren">A bracket closes that was never opened</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind TooDeep, with no full stop -->
+    <string name="mistake_too_deep">Too many brackets inside one another</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind UnknownKey, with no full stop ({text} is the wrong span as typed) -->
+    <string name="mistake_unknown_key">No field is called “%1$s”</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind NoSuchTag, with no full stop ({text} is the wrong span as typed) -->
+    <string name="mistake_no_such_tag">No tag is called “%1$s”</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind NoSuchCollection, with no full stop ({text} is the wrong span as typed) -->
+    <string name="mistake_no_such_collection">No collection is called “%1$s”</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind SmartCollection, with no full stop ({text} is the wrong span as typed) -->
+    <string name="mistake_smart_collection">“%1$s” is a smart collection, which a search cannot look in</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind NoSuchUser, with no full stop ({text} is the wrong span as typed) -->
+    <string name="mistake_no_such_user">No one is called “%1$s”</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind NoSuchChoice, with no full stop ({text} is the wrong span as typed) -->
+    <string name="mistake_no_such_choice">“%1$s” is not one of this field’s choices</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind NotAValue, with no full stop -->
+    <string name="mistake_not_a_value">Invalid value</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind OperatorNotAllowed, with no full stop -->
+    <string name="mistake_operator_not_allowed">This field cannot be compared that way</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind ListNotAllowed, with no full stop -->
+    <string name="mistake_list_not_allowed">This field takes only one value</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind EmptyNotAllowed, with no full stop -->
+    <string name="mistake_empty_not_allowed">This field needs a value</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind TooLong, with no full stop -->
+    <string name="mistake_too_long">The search is too long</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind Other, with no full stop -->
+    <string name="mistake_other">Something in the search is wrong</string>
 </resources>

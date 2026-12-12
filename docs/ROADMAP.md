@@ -58,6 +58,7 @@ its own session; how many run at once is the owner's call.
 | `gnome-background-and-sharing` | `gnome-background`, `gnome-share-dialog`, `gnome-share-dialog-fit` | `gnome-app` |
 | `gnome-library` | `gnome-grid`, `gnome-places`, `gnome-view-options`, `gnome-search` | `gnome-app`, `items-ready` |
 | `gnome-viewer` | `gnome-viewer`, `gnome-details`, `gnome-playback`, `gnome-item-actions` | `gnome-library` |
+| `gnome-suggestions` | `gnome-search-suggestions` | `gnome-library` |
 | `gnome-adding` | `gnome-add`, `gnome-add-progress`, `gnome-add-with-options`, `gnome-new-collection` | `gnome-viewer`, `gnome-background-and-sharing`, `items-ready` |
 | `items-ready` | `items-ready`, `upload-waits-ready` | nothing |
 | `android-pairing` | `android-foundation`, `android-pair-with-link`, `android-local-network`, `android-scanner` | nothing |
@@ -159,23 +160,27 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   of #169 (2026-12-10): Share With Other Devices as tall as its content, 520 wide, the
   QR code about 260 across on a white rounded square in a card that follows the light
   or dark style.
-- [ ] `gnome-grid` (large; after `gnome-window`): All and the Inbox are
+- [x] `gnome-grid` (large; after `gnome-window`): All and the Inbox are
   [grids](design/gnome-screens.md#a-grid): the list model over the core's grid, tiles
   with thumbnails and badges at the four sizes' columns, the visible tiles loaded first,
   the keyboard, reloading, every state of All and the Inbox, and the place and position
   last shown restored ([gnome.md](design/gnome.md#grid)). Takes issue #18.
-- [ ] `gnome-places` (medium; after `gnome-grid`): collections and tags are places:
+- [x] `gnome-places` (medium; after `gnome-grid`): collections and tags are places:
   folder tiles before the items, the Tags top level, the path bar and the count, back,
   forward and up, the sidebar's row following, and the New Items pill.
-- [ ] `gnome-view-options` (medium; after `gnome-grid`):
+- [x] `gnome-view-options` (medium; after `gnome-grid`):
   [view options](design/gnome-screens.md#view-options): the sort and its direction as
   the core lists them, Shuffle Again, and the tile size, kept on this computer.
 - [ ] `gnome-search` (medium; after `gnome-places`):
   [search](design/gnome-screens.md#search): the entry, typing in the grid, the scope
-  switch, suggestions, the line above the results, a mistake underlined with its reason
+  switch, the line above the results, a mistake underlined with its reason
   in words, the search bar of a narrow window, the 500 sp breakpoint (owner's choice,
   2026-12-10: the first slice with something to move there), and a search as an entry in
-  back and forward. Takes issue #88.
+  back and forward. Takes issue #88. Suggestions are `gnome-search-suggestions`
+  (owner, 2026-12-11).
+- [ ] `gnome-search-suggestions` (medium; after `gnome-search`):
+  [suggestions](design/gnome-screens.md#suggestions): the popover hung from the entry,
+  Up and Down, Tab completing, and Escape closing it first.
 - [ ] `gnome-viewer` (medium; after `gnome-grid`):
   [the viewer](design/gnome-screens.md#the-viewer) for pictures: the page over the
   library, always dark; the file replacing the enlarged thumbnail; zoom and pan;

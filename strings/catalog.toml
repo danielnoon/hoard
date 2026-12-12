@@ -75,12 +75,12 @@ note = "GNOME window, under \"The Library Stopped\""
 text = "Hoard's server closed unexpectedly"
 
 [try_again]
-note = "GNOME window, the suggested button under \"The Library Could Not Start\"; Android's button on the pages for a pairing that did not work and could succeed later, and on the library's Can’t reach and local-network pages"
+note = "GNOME window, the suggested button under \"The Library Could Not Start\" and under \"Couldn't Load This Place\"; Android's button on the pages for a pairing that did not work and could succeed later, and on the library's Can’t reach and local-network pages"
 text = "Try again"
 label = true
 
 [start_again]
-note = "GNOME window, the suggested button under \"The Library Stopped\""
+note = "GNOME window, the suggested button under \"The Library Stopped\", and the button of the banner over a grid saying the library stopped"
 text = "Start again"
 label = true
 
@@ -430,7 +430,7 @@ text = "Collections"
 label = true
 
 [search]
-note = "Android search bar, the placeholder in the field"
+note = "Android search bar and GNOME search entry, the placeholder in the field; GNOME also the tooltip of the header's search button"
 text = "Search"
 
 [account_and_libraries]
@@ -543,57 +543,9 @@ text = "Couldn’t forget {library}"
 # The grids of All and the Inbox (Android; docs/design/android-screens.md, Tiles, Reloading
 # and new items and A grid's states). The keys shared with GNOME's grid have its texts.
 
-[grid_nothing_here_yet]
-note = "GNOME and Android grid of All, a status page's title when the library holds nothing (GNOME: when the user's role cannot add)"
-text = "Nothing here yet"
-label = true
-
 [grid_add_from_computer]
 note = "Android grid of All, under \"Nothing Here Yet\" when the library holds nothing"
 text = "Add files to this library from a computer that runs Hoard"
-
-[grid_empty_inbox]
-note = "GNOME and Android grid of the Inbox, a status page's title when the Inbox holds nothing"
-text = "Nothing in the Inbox"
-label = true
-
-[grid_empty_inbox_body]
-note = "GNOME and Android grid of the Inbox, under \"Nothing in the Inbox\""
-text = "New items arrive here"
-
-[grid_could_not_load]
-note = "GNOME and Android grid, a status page's title when the place could not be read; its body is one of the reasons below"
-text = "Couldn't load this place"
-label = true
-
-[grid_no_answer]
-note = "Why a place could not be read: the library did not answer. One sentence, no full stop"
-text = "The library did not answer"
-
-[grid_gone]
-note = "Why a place could not be read: it is no longer in the library. One sentence, no full stop"
-text = "This place is no longer in the library"
-
-[grid_not_allowed]
-note = "Why a place could not be read: the user's role may not see it. One sentence, no full stop"
-text = "This library does not let you see this place"
-
-[grid_device_revoked]
-note = "Why a place could not be read: the library no longer knows this device. One sentence, no full stop"
-text = "This device is no longer allowed in this library"
-
-[grid_saved_query_wrong]
-note = "Why a place could not be read: a smart collection's saved search can no longer be read. One sentence, no full stop"
-text = "This collection's search can no longer be read"
-
-[grid_failed]
-note = "Why a place could not be read, for any reason without a sentence of its own. One sentence, no full stop"
-text = "The library could not show this place"
-
-[new_items]
-note = "GNOME and Android grid, the pill over the top of a scrolled grid when another device changed what it shows; a tap reloads the place"
-text = "New items"
-label = true
 
 [couldnt_refresh]
 note = "Android snackbar when a reload the user asked for by pulling the grid down failed; the reason is a sentence with no full stop"
@@ -637,157 +589,10 @@ other = "{title}, {count} pages"
 
 # View options (Android; docs/design/android-screens.md, View options).
 
-[view_options]
-note = "Android grid, the view options button in the search bar or a place's top bar, and the title of the sheet or card it opens"
-text = "View options"
-label = true
-
 [sort_by]
 note = "Android view options, the heading of the list of sorts"
 text = "Sort by"
 label = true
-
-[sort_title]
-note = "Android view options, a sort in the Sort by list"
-text = "Title"
-
-[sort_description]
-note = "Android view options, a sort in the Sort by list"
-text = "Description"
-
-[sort_artist]
-note = "Android view options, a sort in the Sort by list"
-text = "Artist"
-
-[sort_source]
-note = "Android view options, a sort in the Sort by list"
-text = "Source"
-
-[sort_rating]
-note = "Android view options, a sort in the Sort by list"
-text = "Rating"
-
-[sort_date]
-note = "Android view options, a sort in the Sort by list"
-text = "Date created"
-
-[sort_added]
-note = "Android view options, a sort in the Sort by list"
-text = "Date added"
-
-[sort_added_by]
-note = "Android view options, a sort in the Sort by list"
-text = "Added by"
-
-[sort_changed]
-note = "Android view options, a sort in the Sort by list"
-text = "Date changed"
-
-[sort_changed_by]
-note = "Android view options, a sort in the Sort by list"
-text = "Changed by"
-
-[sort_kind]
-note = "Android view options, a sort in the Sort by list"
-text = "Kind"
-
-[sort_type]
-note = "Android view options, a sort in the Sort by list"
-text = "File type"
-
-[sort_size]
-note = "Android view options, a sort in the Sort by list"
-text = "Size"
-
-[sort_width]
-note = "Android view options, a sort in the Sort by list"
-text = "Width"
-
-[sort_height]
-note = "Android view options, a sort in the Sort by list"
-text = "Height"
-
-[sort_duration]
-note = "Android view options, a sort in the Sort by list"
-text = "Length"
-
-[sort_pages]
-note = "Android view options, a sort in the Sort by list"
-text = "Pages"
-
-[sort_random]
-note = "Android view options, a sort in the Sort by list"
-text = "Random"
-
-[sort_collection]
-note = "Android view options, a sort in the Sort by list"
-text = "Collection order"
-
-[direction_newest_first]
-note = "Android view options, a button of the direction pair for a date"
-text = "Newest first"
-
-[direction_oldest_first]
-note = "Android view options, a button of the direction pair for a date"
-text = "Oldest first"
-
-[direction_a_to_z]
-note = "Android view options, a button of the direction pair for text"
-text = "A to Z"
-
-[direction_z_to_a]
-note = "Android view options, a button of the direction pair for text"
-text = "Z to A"
-
-[direction_highest_first]
-note = "Android view options, a button of the direction pair for a number or rating"
-text = "Highest first"
-
-[direction_lowest_first]
-note = "Android view options, a button of the direction pair for a number or rating"
-text = "Lowest first"
-
-[direction_largest_first]
-note = "Android view options, a button of the direction pair for a size"
-text = "Largest first"
-
-[direction_smallest_first]
-note = "Android view options, a button of the direction pair for a size"
-text = "Smallest first"
-
-[direction_ascending]
-note = "Android view options, a button of the direction pair for any other kind"
-text = "Ascending"
-
-[direction_descending]
-note = "Android view options, a button of the direction pair for any other kind"
-text = "Descending"
-
-[shuffle_again]
-note = "Android view options, the button that sets a new random order, in place of the direction buttons"
-text = "Shuffle again"
-label = true
-
-[tile_size]
-note = "Android view options, the heading of the tile size buttons"
-text = "Tile size"
-label = true
-
-[tile_size_small]
-note = "Android view options, a tile size button"
-text = "Small"
-
-[tile_size_medium]
-note = "Android view options, a tile size button"
-text = "Medium"
-
-[tile_size_large]
-note = "Android view options, a tile size button"
-text = "Large"
-
-[tile_size_extra_large]
-note = "Android view options, a tile size button"
-text = "Extra large"
 
 # Collections and Tags (Android; docs/design/android-screens.md, Collections and Tags and
 # A grid's states). GNOME's places may add keys of their own for its different bodies.
@@ -1114,3 +919,564 @@ text = "On"
 [background_shared]
 note = "Background Apps, the line shown under Hoard's name while the library is shared on the network"
 text = "Shared on the network"
+
+# A grid of All or the Inbox (GNOME; docs/design/gnome-screens.md, A grid and States).
+
+[shortcuts_library]
+note = "GNOME Keyboard Shortcuts dialog, the title of the section of keys that work in the library's grid"
+text = "Library"
+label = true
+
+[shortcut_reload]
+note = "GNOME Keyboard Shortcuts dialog, what F5 and Ctrl+R do: read the place shown again"
+text = "Reload"
+label = true
+
+[grid_empty_library]
+note = "GNOME grid of All, a status page's title when the library holds nothing"
+text = "Add your first files"
+label = true
+
+[grid_empty_library_body]
+note = "GNOME grid of All, under \"Add Your First Files\""
+text = "Drop files or folders here, paste them, or choose them"
+
+[grid_nothing_here_yet]
+note = "GNOME and Android grid of All, a status page's title when the library holds nothing (GNOME: when the user's role cannot add)"
+text = "Nothing here yet"
+label = true
+
+[grid_nothing_here_yet_body]
+note = "GNOME grid of All, under \"Nothing Here Yet\""
+text = "Nothing has been added to this library"
+
+[grid_empty_inbox]
+note = "GNOME and Android grid of the Inbox, a status page's title when the Inbox holds nothing"
+text = "Nothing in the Inbox"
+label = true
+
+[grid_empty_inbox_body]
+note = "GNOME and Android grid of the Inbox, under \"Nothing in the Inbox\""
+text = "New items arrive here"
+
+[grid_could_not_load]
+note = "GNOME and Android grid, a status page's title when the place could not be read; its body is one of the reasons below"
+text = "Couldn't load this place"
+label = true
+
+[grid_no_answer]
+note = "Why a place could not be read: the library did not answer. One sentence, no full stop"
+text = "The library did not answer"
+
+[grid_gone]
+note = "Why a place could not be read: it is no longer in the library. One sentence, no full stop"
+text = "This place is no longer in the library"
+
+[grid_not_allowed]
+note = "Why a place could not be read: the user's role may not see it. One sentence, no full stop"
+text = "This library does not let you see this place"
+
+[grid_device_revoked]
+note = "Why a place could not be read: the library no longer knows this device. One sentence, no full stop"
+text = "This device is no longer allowed in this library"
+
+[grid_saved_query_wrong]
+note = "Why a place could not be read: a smart collection's saved search can no longer be read. One sentence, no full stop"
+text = "This collection's search can no longer be read"
+
+[grid_failed]
+note = "Why a place could not be read, for any reason without a sentence of its own. One sentence, no full stop"
+text = "The library could not show this place"
+
+[grid_library_restarting]
+note = "GNOME banner over a grid while the bundled library's server, which exited, is started again"
+text = "The library stopped. Starting it again…"
+
+[grid_library_stopped]
+note = "GNOME banner over a grid once the bundled library's server has exited four times in a row; its button is Start Again"
+text = "The library stopped"
+
+# The places of a library: folder tiles, the row above the grid, history, and the pages of
+# an empty place (GNOME; docs/design/gnome-screens.md, A grid and States).
+
+[count_collections]
+note = "GNOME the row above the grid in a collection or tag, the number of collections and tags inside it, before the items' count"
+args = { count = "number" }
+one = "1 collection"
+other = "{count} collections"
+
+[count_tags]
+note = "GNOME the row above the grid in a tag, and at the top level of Tags: the number of tags inside the place"
+args = { count = "number" }
+one = "1 tag"
+other = "{count} tags"
+
+[count_items]
+note = "GNOME the row above the grid, and under a folder tile's name: the number of items in the place"
+args = { count = "number" }
+one = "1 item"
+other = "{count} items"
+
+[count_both]
+note = "GNOME the row above the grid: the count of what is inside the place, then of its items, as in \"3 collections, 214 items\""
+args = { children = "text", items = "text" }
+text = "{children}, {items}"
+
+[path_parent_places]
+note = "GNOME the tooltip of the \"…\" button in the row above the grid, which holds the folded parts of the path"
+text = "Parent places"
+label = true
+
+[new_items]
+note = "GNOME and Android grid, the pill over the top of a scrolled grid when another device changed what it shows; a tap reloads the place"
+text = "New items"
+label = true
+
+[grid_empty_collection]
+note = "GNOME grid of a collection, a status page's title when it holds nothing"
+text = "Empty collection"
+label = true
+
+[grid_empty_collection_body]
+note = "GNOME grid of an empty regular collection, under \"Empty Collection\", for a role that can add"
+args = { collection = "text" }
+text = "Drop files here, or add them, to put them in {collection}"
+
+[grid_empty_smart_collection_body]
+note = "GNOME grid of an empty smart collection, under \"Empty Collection\""
+text = "Nothing matches this collection's search"
+
+[grid_no_items]
+note = "GNOME grid of a tag, a status page's title when no item carries it"
+text = "No items"
+label = true
+
+[grid_no_items_body]
+note = "GNOME grid of a tag no item carries, under \"No Items\""
+args = { tag = "text" }
+text = "Nothing is tagged {tag} yet"
+
+[grid_no_tags]
+note = "GNOME grid of Tags, a status page's title when no item has a tag"
+text = "No tags"
+label = true
+
+[grid_no_tags_body]
+note = "GNOME grid of Tags, under \"No Tags\""
+text = "Tags appear here once items have them"
+
+# View options (docs/design/gnome-screens.md and android-screens.md, View options).
+
+[view_options]
+note = "GNOME and Android view options, the button in a place's header and the popover, sheet or card it opens"
+text = "View options"
+label = true
+
+[sort_title]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Title"
+label = true
+
+[sort_description]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Description"
+label = true
+
+[sort_artist]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Artist"
+label = true
+
+[sort_source]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Source"
+label = true
+
+[sort_rating]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Rating"
+label = true
+
+[sort_date]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Date created"
+label = true
+
+[sort_added]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Date added"
+label = true
+
+[sort_added_by]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Added by"
+label = true
+
+[sort_changed]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Date changed"
+label = true
+
+[sort_changed_by]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Changed by"
+label = true
+
+[sort_kind]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Kind"
+label = true
+
+[sort_type]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "File type"
+label = true
+
+[sort_size]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Size"
+label = true
+
+[sort_width]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Width"
+label = true
+
+[sort_height]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Height"
+label = true
+
+[sort_duration]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Length"
+label = true
+
+[sort_pages]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Pages"
+label = true
+
+[sort_random]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Random"
+label = true
+
+[sort_collection]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Collection order"
+label = true
+
+[direction_newest_first]
+note = "GNOME and Android view options, a choice of the direction pair for a date"
+text = "Newest first"
+label = true
+
+[direction_oldest_first]
+note = "GNOME and Android view options, a choice of the direction pair for a date"
+text = "Oldest first"
+label = true
+
+[direction_a_to_z]
+note = "GNOME and Android view options, a choice of the direction pair for text"
+text = "A to Z"
+label = true
+
+[direction_z_to_a]
+note = "GNOME and Android view options, a choice of the direction pair for text"
+text = "Z to A"
+label = true
+
+[direction_highest_first]
+note = "GNOME and Android view options, a choice of the direction pair for a number or rating"
+text = "Highest first"
+label = true
+
+[direction_lowest_first]
+note = "GNOME and Android view options, a choice of the direction pair for a number or rating"
+text = "Lowest first"
+label = true
+
+[direction_largest_first]
+note = "GNOME and Android view options, a choice of the direction pair for a size"
+text = "Largest first"
+label = true
+
+[direction_smallest_first]
+note = "GNOME and Android view options, a choice of the direction pair for a size"
+text = "Smallest first"
+label = true
+
+[direction_ascending]
+note = "GNOME and Android view options, a choice of the direction pair for any other kind"
+text = "Ascending"
+label = true
+
+[direction_descending]
+note = "GNOME and Android view options, a choice of the direction pair for any other kind"
+text = "Descending"
+label = true
+
+[shuffle_again]
+note = "GNOME and Android view options, the button that sets a new random order, in place of the direction choices"
+text = "Shuffle again"
+label = true
+
+[tile_size]
+note = "GNOME and Android view options, the heading of the tile size choices"
+text = "Tile size"
+label = true
+
+[tile_size_small]
+note = "GNOME and Android view options, a tile size choice"
+text = "Small"
+label = true
+
+[tile_size_medium]
+note = "GNOME and Android view options, a tile size choice"
+text = "Medium"
+label = true
+
+[tile_size_large]
+note = "GNOME and Android view options, a tile size choice"
+text = "Large"
+label = true
+
+[tile_size_extra_large]
+note = "GNOME and Android view options, a tile size choice"
+text = "Extra large"
+label = true
+
+[view_options_sort]
+note = "GNOME view options, the heading of the popover's list of sorts"
+text = "Sort"
+label = true
+
+[shortcut_open]
+note = "GNOME Keyboard Shortcuts dialog, what Enter does: open the focused item or folder"
+text = "Open"
+label = true
+
+[shortcut_back]
+note = "GNOME Keyboard Shortcuts dialog, what Alt+Left does: go back to the place shown before"
+text = "Back"
+label = true
+
+[shortcut_forward]
+note = "GNOME Keyboard Shortcuts dialog, what Alt+Right does: go forward again after going back"
+text = "Forward"
+label = true
+
+[shortcut_up]
+note = "GNOME Keyboard Shortcuts dialog, what Alt+Up does: go to the place that holds this one"
+text = "Up to the parent place"
+label = true
+
+[shortcut_larger_tiles]
+note = "GNOME Keyboard Shortcuts dialog, what Ctrl+Plus does: make the tiles larger"
+text = "Larger tiles"
+label = true
+
+[shortcut_smaller_tiles]
+note = "GNOME Keyboard Shortcuts dialog, what Ctrl+Minus does: make the tiles smaller"
+text = "Smaller tiles"
+label = true
+
+# Search (GNOME; docs/design/gnome-screens.md, Search). Android's search reuses the reasons.
+
+[search_clear]
+note = "GNOME search entry, the tooltip of the clear icon at its end"
+text = "Clear"
+label = true
+
+[search_everywhere]
+note = "GNOME search, the second toggle of the scope switch: look in the whole library"
+text = "Everywhere"
+label = true
+
+[search_results]
+note = "GNOME the row above a search's grid, at its start: how many items match"
+args = { count = "number" }
+one = "{count} result"
+other = "{count} results"
+
+[search_in_place]
+note = "GNOME the row above a search's grid, dimmed after the count, over 700 sp: the place the search looked in, as a path"
+args = { place = "text" }
+text = "in {place}"
+
+[search_in_inbox]
+note = "GNOME the row above a search's grid, dimmed after the count, over 700 sp: a search in the Inbox"
+text = "in the Inbox"
+
+[search_everywhere_suffix]
+note = "GNOME the row above a search's grid, dimmed after the count, over 700 sp: a search widened from a place to the whole library"
+text = "everywhere"
+
+[search_showing_last]
+note = "GNOME the row above a search's grid, dimmed after a mistake's reason: the grid still shows the last good result"
+text = "· showing the last results"
+
+[search_no_results]
+note = "GNOME grid of a search that matches nothing, the title"
+text = "No results"
+label = true
+
+[search_no_results_in]
+note = "GNOME grid of a search in a collection or tag that matches nothing, under the title"
+args = { place = "text" }
+text = "Nothing in {place} matches this search"
+
+[search_no_results_in_inbox]
+note = "GNOME grid of a search in the Inbox that matches nothing, under the title"
+text = "Nothing in the Inbox matches this search"
+
+[search_no_results_everywhere]
+note = "GNOME grid of a search of the whole library that matches nothing, under the title"
+text = "Nothing in the library matches this search"
+
+[search_everywhere_button]
+note = "GNOME grid of a scoped search that matches nothing, the button that widens it to the whole library"
+text = "Search everywhere"
+label = true
+
+[shortcuts_search]
+note = "GNOME Keyboard Shortcuts dialog, the title of the section of keys that search"
+text = "Search"
+label = true
+
+[shortcut_search_here]
+note = "GNOME Keyboard Shortcuts dialog, what Ctrl+F does: search the place shown"
+text = "Search here"
+label = true
+
+[shortcut_search_everywhere]
+note = "GNOME Keyboard Shortcuts dialog, what Shift+Ctrl+F does: search the whole library"
+text = "Search everywhere"
+label = true
+
+[order_line_newest_first]
+note = "GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals"
+text = "Newest first"
+
+[order_line_oldest_first]
+note = "GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals"
+text = "Oldest first"
+
+[order_line_a_to_z]
+note = "GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals"
+text = "A to Z"
+
+[order_line_z_to_a]
+note = "GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals"
+text = "Z to A"
+
+[order_line_highest_first]
+note = "GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals"
+text = "Highest first"
+
+[order_line_lowest_first]
+note = "GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals"
+text = "Lowest first"
+
+[order_line_largest_first]
+note = "GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals"
+text = "Largest first"
+
+[order_line_smallest_first]
+note = "GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals"
+text = "Smallest first"
+
+[order_line_ascending]
+note = "GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals"
+text = "Ascending"
+
+[order_line_descending]
+note = "GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals"
+text = "Descending"
+
+[order_line_random]
+note = "GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals"
+text = "Random"
+
+[mistake_unterminated_string]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind UnterminatedString, with no full stop"
+text = "A quote is never closed"
+
+[mistake_missing_operand]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind MissingOperand, with no full stop"
+text = "Something to search for is missing"
+
+[mistake_missing_key]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind MissingKey, with no full stop"
+text = "A field name is missing before “:”"
+
+[mistake_missing_value]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind MissingValue, with no full stop"
+text = "A value is missing after “:”"
+
+[mistake_unclosed_group]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind UnclosedGroup, with no full stop"
+text = "A bracket is opened but never closed"
+
+[mistake_unexpected_close_paren]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind UnexpectedCloseParen, with no full stop"
+text = "A bracket closes that was never opened"
+
+[mistake_too_deep]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind TooDeep, with no full stop"
+text = "Too many brackets inside one another"
+
+[mistake_unknown_key]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind UnknownKey, with no full stop ({text} is the wrong span as typed)"
+args = { text = "text" }
+text = "No field is called “{text}”"
+
+[mistake_no_such_tag]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind NoSuchTag, with no full stop ({text} is the wrong span as typed)"
+args = { text = "text" }
+text = "No tag is called “{text}”"
+
+[mistake_no_such_collection]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind NoSuchCollection, with no full stop ({text} is the wrong span as typed)"
+args = { text = "text" }
+text = "No collection is called “{text}”"
+
+[mistake_smart_collection]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind SmartCollection, with no full stop ({text} is the wrong span as typed)"
+args = { text = "text" }
+text = "“{text}” is a smart collection, which a search cannot look in"
+
+[mistake_no_such_user]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind NoSuchUser, with no full stop ({text} is the wrong span as typed)"
+args = { text = "text" }
+text = "No one is called “{text}”"
+
+[mistake_no_such_choice]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind NoSuchChoice, with no full stop ({text} is the wrong span as typed)"
+args = { text = "text" }
+text = "“{text}” is not one of this field’s choices"
+
+[mistake_not_a_value]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind NotAValue, with no full stop"
+text = "Invalid value"
+
+[mistake_operator_not_allowed]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind OperatorNotAllowed, with no full stop"
+text = "This field cannot be compared that way"
+
+[mistake_list_not_allowed]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind ListNotAllowed, with no full stop"
+text = "This field takes only one value"
+
+[mistake_empty_not_allowed]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind EmptyNotAllowed, with no full stop"
+text = "This field needs a value"
+
+[mistake_too_long]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind TooLong, with no full stop"
+text = "The search is too long"
+
+[mistake_other]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind Other, with no full stop"
+text = "Something in the search is wrong"

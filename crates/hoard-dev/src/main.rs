@@ -253,6 +253,12 @@ enum Command {
         #[arg(long)]
         time_zone: Option<String>,
     },
+    /// Adds N generated pictures, each different (512 × 384 BMPs), uploading and
+    /// committing them one at a time as `add` does; prints its progress to stderr every
+    /// 100. The first failure stops it.
+    Fill {
+        count: u32,
+    },
     /// A range of the top-level collections, or of one collection's children.
     Collections {
         #[arg(long)]
@@ -733,6 +739,10 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
             }
             Ok(Value::Null)
         }
+        Command::Fill { count } => {
+            fill(client, count).await?;
+            Ok(json!({"added": count}))
+        }
         Command::Collections {
             parent,
             offset,
@@ -932,6 +942,129 @@ async fn send_file(
     Ok(id)
 }
 
+/// Uploads and commits `count` generated pictures, one at a time, each through a
+/// temporary file.
+async fn fill(client: &ApiClient, count: u32) -> Result<(), Failure> {
+    let directory = std::env::temp_dir();
+    let uploader = Uploader::new(client.clone());
+    for index in 0..count {
+        let name = format!("fill-{index:06}.bmp");
+        let path = directory.join(format!("hoard-dev-{}-{name}", std::process::id()));
+        std::fs::write(&path, picture(index))
+            .map_err(|e| Failure::Usage(format!("{}: {e}", path.display())))?;
+        let sent = async {
+            let source = FileSource::open(&path)
+                .map_err(|e| Failure::Usage(format!("{}: {e}", path.display())))?;
+            let metadata = UploadMetadata {
+                filename: Some(name),
+                filetype: None,
+            };
+            let id = uploader.create(&source, &metadata).await?;
+            uploader.send(&id, &source, &|_| {}).await?;
+            Ok::<_, Failure>(id)
+        }
+        .await;
+        let _ = std::fs::remove_file(&path);
+        client
+            .commit(CommitRequest {
+                uploads: vec![sent?.to_string()],
+                tags: vec![],
+                collections: vec![],
+                time_zone: None,
+            })
+            .await?;
+        let done = index + 1;
+        if done % 100 == 0 || done == count {
+            eprintln!("{done}/{count}");
+        }
+    }
+    Ok(())
+}
+
+/// The width and height of a generated picture.
+const PICTURE: (usize, usize) = (512, 384);
+
+/// The digits 0 to 9, three pixels wide and five high, a row a nibble.
+const DIGITS: [[u8; 5]; 10] = [
+    [0b111, 0b101, 0b101, 0b101, 0b111],
+    [0b010, 0b110, 0b010, 0b010, 0b111],
+    [0b111, 0b001, 0b111, 0b100, 0b111],
+    [0b111, 0b001, 0b111, 0b001, 0b111],
+    [0b101, 0b101, 0b111, 0b001, 0b001],
+    [0b111, 0b100, 0b111, 0b001, 0b111],
+    [0b111, 0b100, 0b111, 0b101, 0b111],
+    [0b111, 0b001, 0b010, 0b010, 0b010],
+    [0b111, 0b101, 0b111, 0b101, 0b111],
+    [0b111, 0b101, 0b111, 0b001, 0b111],
+];
+
+/// Picture `index` as a 24-bit BMP, written by hand: a gradient whose colours come from
+/// the index, with the index drawn across it, so that no two are the same.
+fn picture(index: u32) -> Vec<u8> {
+    let (width, height) = PICTURE;
+    let row = width * 3;
+    let pixels = row * height;
+    let mut bmp = Vec::with_capacity(54 + pixels);
+    bmp.extend(b"BM");
+    bmp.extend(((54 + pixels) as u32).to_le_bytes());
+    bmp.extend([0; 4]);
+    bmp.extend(54u32.to_le_bytes());
+    bmp.extend(40u32.to_le_bytes());
+    bmp.extend((width as i32).to_le_bytes());
+    bmp.extend((height as i32).to_le_bytes());
+    bmp.extend(1u16.to_le_bytes());
+    bmp.extend(24u16.to_le_bytes());
+    bmp.extend(0u32.to_le_bytes());
+    bmp.extend((pixels as u32).to_le_bytes());
+    bmp.extend(2835u32.to_le_bytes());
+    bmp.extend(2835u32.to_le_bytes());
+    bmp.extend([0; 8]);
+
+    let digits: Vec<usize> = index
+        .to_string()
+        .bytes()
+        .map(|b| (b - b'0') as usize)
+        .collect();
+    // Each digit's pixel is a square this wide, with one pixel between digits.
+    let scale = (width / (digits.len() * 4 + 1)).min(24);
+    let (left, top) = (
+        (width - (digits.len() * 4 - 1) * scale) / 2,
+        (height - 5 * scale) / 2,
+    );
+    let ink = |x: usize, y: usize| {
+        if x < left || y < top || y >= top + 5 * scale {
+            return false;
+        }
+        let (column, line) = ((x - left) / scale, (y - top) / scale);
+        let (digit, within) = (column / 4, column % 4);
+        within < 3
+            && digits
+                .get(digit)
+                .is_some_and(|d| DIGITS[*d][line] >> (2 - within) & 1 == 1)
+    };
+    let hue = index.wrapping_mul(2_654_435_761);
+    let [r, g, b, _] = hue.to_le_bytes();
+    // Rows are stored from the bottom up.
+    for y in (0..height).rev() {
+        for x in 0..width {
+            let pixel = if ink(x, y) {
+                [255, 255, 255]
+            } else {
+                let shade = |base: u8, along: usize, of: usize| {
+                    (u32::from(base) / 2 + (along * 127 / of) as u32) as u8
+                };
+                [
+                    shade(b, x, width),
+                    shade(g, y, height),
+                    shade(r, x + y, width + height),
+                ]
+            };
+            bmp.extend(pixel);
+        }
+    }
+    bmp
+}
+
 /// What a download wrote.
 #[derive(Debug, PartialEq, Eq)]
 struct Downloaded {
@@ -1124,6 +1257,36 @@ mod tests {
     #[test]
     fn the_command_line_is_well_formed() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn a_generated_picture_is_a_512_by_384_bmp() {
+        let bmp = picture(7);
+        let u32_at = |at: usize| u32::from_le_bytes(bmp[at..at + 4].try_into().unwrap());
+        let u16_at = |at: usize| u16::from_le_bytes(bmp[at..at + 2].try_into().unwrap());
+        assert_eq!(&bmp[..2], b"BM");
+        assert_eq!(u32_at(2) as usize, bmp.len());
+        assert_eq!(bmp.len(), 54 + 512 * 3 * 384);
+        assert_eq!(u32_at(10), 54);
+        assert_eq!(u32_at(14), 40);
+        assert_eq!((u32_at(18), u32_at(22)), (512, 384));
+        assert_eq!((u16_at(26), u16_at(28)), (1, 24));
+        assert_eq!(u32_at(30), 0);
+    }
+
+    #[test]
+    fn no_two_generated_pictures_are_the_same() {
+        assert_ne!(picture(0), picture(1));
+        assert_ne!(picture(1), picture(10));
+        assert_ne!(picture(9_999), picture(10_000));
+    }
+
+    #[test]
+    fn fill_takes_a_count_and_the_socket() {
+        let cli = Cli::try_parse_from(["hoard-dev", "fill", "10000", "--socket", "/l/server.sock"])
+            .unwrap();
+        assert!(matches!(cli.command, Command::Fill { count: 10_000 }));
+        assert_eq!(cli.socket, Some(PathBuf::from("/l/server.sock")));
     }
 
     #[test]

@@ -46,7 +46,11 @@ platform, and leaves rendering and navigation to each toolkit.
   [--tag <name or id>]... [--collection <id>]... [--time-zone <name>]` prints it; the
   request's optional `time_zone` is the client's IANA zone, in which the server reads a
   photo's zoneless date. `hoard-dev add <file>... [--tag ...] [--collection <id>]...
-  [--time-zone <name>]` uploads each file and commits it as an item of its own;
+  [--time-zone <name>]` uploads each file and commits it as an item of its own, and
+  `hoard-dev fill <n>` does the same with `n` generated pictures, each different (a
+  512 × 384 BMP written by hand, its colours and the number drawn on it from its index),
+  printing `i/n` to stderr every 100, to fill a library for measuring a grid (issue
+  #18);
   `upload <file> [--resume <id>]`, `upload-options`, `upload-state <id>` and
   `upload-cancel <id>` are the tus calls and the uploader.
   `empty_trash` (`POST /api/trash/empty`) answers the `purge` job's ID, and `hoard-dev
@@ -57,7 +61,7 @@ platform, and leaves rendering and navigation to each toolkit.
   ([What stays out](#what-stays-out)). `hoard-dev file <item> <blob> [--thumbnail 256|512]
   [--range <a-b | a- | -n>] --output <path>` sends one itself, to look at what a server
   serves, and streams the body into the file, within a 30-second head limit and a
-  45-second idle limit. `hoard-dev add` stops at the first failure.
+  45-second idle limit. `hoard-dev add` and `fill` stop at the first failure.
   The calls of the organising endpoints (tags, collections, fields, an item's tags and
   fields, search) follow the same pattern: a tag's items and a collection's items are
   `tag_items` and `collection_items`, not places of `grid`, since a collection's items
@@ -295,8 +299,11 @@ before any request) and `HoardCore`:
   `trashed_order`, `may_have_changed`, `refreshing` (true from a `reload()`, whoever asked, until the
   reads it started have all answered or one has failed, and from no other cause; the
   app decides which reloads show an indicator),
-  `tiles_version`, `searchable`, `scoped_search` and
-  `search`. `GridStatus` is `Loading`,
+  `tiles_version`, `searchable`, `scoped_search`,
+  `search` and `showing_results` (the tiles are a search's results: from the first
+  answer installed for a search until it ends; false while a search's text has never
+  been good, when the tiles are still the place's; GNOME waits for it before showing a
+  search's grid, 2026-12-11). `GridStatus` is `Loading`,
   `Ready`, `Empty { kind }` (`Library` for All, `Place` for any other) or `Failed {
   reason, can_retry }`; the reason is `NoAnswer`, `Gone` (404), `NotAllowed` (403),
   `DeviceRevoked` (401), `SavedQueryWrong` (`invalid_query` from a smart collection),

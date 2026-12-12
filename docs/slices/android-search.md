@@ -249,8 +249,10 @@ Owner, 2026-12-11, written into `docs/design/android-screens.md`, "Search":
 
 ## State
 
-Approved by the owner, 2026-12-11.
+Approved by the owner, 2026-12-11. Implementer: steps 1 to 3 done (strings catalog and
+generated files, `history` icon, `ui/search/Mistakes.kt`, `ui/search/SearchText.kt`, both
+host-tested).
 
 ## Next step
 
-The implementer (Sonnet) builds the plan from step 1.
+The implementer builds step 5 (search grids), then 4 (typing logic), 6 (stacks), 7 to 9.

@@ -183,6 +183,75 @@
     <string name="place_collections">Collections</string>
     <!-- Android search bar, the placeholder in the field -->
     <string name="search">Search</string>
+    <!-- Android search, the placeholder of the field while the search is of the place it was opened in -->
+    <string name="search_in">Search in %1$s</string>
+    <!-- Android search, the chip that limits a search to the place it was opened in -->
+    <string name="search_scope_in">In %1$s</string>
+    <!-- Android search, the chip that widens a search to the whole library -->
+    <string name="search_everywhere_chip">Everywhere</string>
+    <!-- Android search, the heading of the list of recent searches -->
+    <string name="search_recent">Recent</string>
+    <!-- Android search, the button at the end of the Recent heading that forgets the recent searches -->
+    <string name="search_recent_clear">Clear</string>
+    <!-- Android search, the accessibility description and tooltip of the button that empties the field -->
+    <string name="search_clear">Clear</string>
+    <!-- Android search, the accessibility description and tooltip of the results screen bar's button that ends the search -->
+    <string name="search_clear_search">Clear search</string>
+    <!-- Android search, a tag suggestion's dimmed second part naming the tag it is under -->
+    <string name="search_tag_parent">in %1$s</string>
+    <!-- Android search, a tag suggestion's dimmed second part when another name of the tag matched -->
+    <string name="search_tag_alias">also called %1$s</string>
+    <!-- Android search, the count of results under the results screen's bar -->
+    <plurals name="search_results">
+        <item quantity="one">1 result</item>
+        <item quantity="other">%1$d results</item>
+    </plurals>
+    <!-- Android search, the title of the page for a search that matches nothing -->
+    <string name="search_no_results">No results</string>
+    <!-- Android search, the body of that page for a search limited to a place -->
+    <string name="search_no_results_in">Nothing in %1$s matches this search</string>
+    <!-- Android search, the body of that page for a search of the whole library -->
+    <string name="search_no_results_library">Nothing in the library matches this search</string>
+    <!-- Android search, the button on that page that widens the search to the whole library -->
+    <string name="search_everywhere">Search everywhere</string>
+    <!-- A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop -->
+    <string name="query_unterminated_string">A quote is never closed</string>
+    <!-- A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop -->
+    <string name="query_missing_operand">Something is missing here</string>
+    <!-- A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop -->
+    <string name="query_missing_key">A field\'s name is missing before the colon</string>
+    <!-- A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop -->
+    <string name="query_missing_value">A value is missing after the colon</string>
+    <!-- A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop -->
+    <string name="query_unclosed_group">A bracket is opened and never closed</string>
+    <!-- A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop -->
+    <string name="query_unexpected_close_paren">A bracket closes that was never opened</string>
+    <!-- A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop -->
+    <string name="query_too_deep">Too many brackets inside each other</string>
+    <!-- A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop -->
+    <string name="query_unknown_key">No field is called “%1$s”</string>
+    <!-- A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop -->
+    <string name="query_no_such_tag">No tag is called “%1$s”</string>
+    <!-- A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop -->
+    <string name="query_no_such_collection">No collection is called “%1$s”</string>
+    <!-- A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop -->
+    <string name="query_smart_collection">“%1$s” is a smart collection, which in: cannot name</string>
+    <!-- A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop -->
+    <string name="query_no_such_user">No user is called “%1$s”</string>
+    <!-- A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop -->
+    <string name="query_no_such_choice">“%2$s” is not one of the choices for %1$s</string>
+    <!-- A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop -->
+    <string name="query_not_a_value">“%2$s” is not a value %1$s can take</string>
+    <!-- A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop -->
+    <string name="query_operator_not_allowed">%1$s cannot be compared with &lt;, &gt; or =</string>
+    <!-- A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop -->
+    <string name="query_list_not_allowed">%1$s takes one value, not a list or a range</string>
+    <!-- A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop -->
+    <string name="query_empty_not_allowed">%1$s needs a value inside the quotes</string>
+    <!-- A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop -->
+    <string name="query_too_long">This search is too long</string>
+    <!-- A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop -->
+    <string name="query_other">This part of the search cannot be read</string>
     <!-- Android search bar, the accessibility description and tooltip of the avatar that opens the account list -->
     <string name="account_and_libraries">Account and libraries</string>
     <!-- Android navigation bar and rail, the Inbox's badge when it holds more than 999 items -->

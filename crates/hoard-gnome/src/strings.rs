@@ -456,6 +456,175 @@ pub fn search() -> &'static str {
     "Search"
 }
 
+/// Android search, the placeholder of the field while the search is of the place it was opened in
+pub fn search_in(place: &str) -> String {
+    format!("Search in {place}")
+}
+
+/// Android search, the chip that limits a search to the place it was opened in
+pub fn search_scope_in(place: &str) -> String {
+    format!("In {place}")
+}
+
+/// Android search, the chip that widens a search to the whole library
+pub fn search_everywhere_chip() -> &'static str {
+    "Everywhere"
+}
+
+/// Android search, the heading of the list of recent searches
+pub fn search_recent() -> &'static str {
+    "Recent"
+}
+
+/// Android search, the button at the end of the Recent heading that forgets the recent searches
+pub fn search_recent_clear() -> &'static str {
+    "Clear"
+}
+
+/// Android search, the accessibility description and tooltip of the button that empties the field
+pub fn search_clear() -> &'static str {
+    "Clear"
+}
+
+/// Android search, the accessibility description and tooltip of the results screen bar's button that ends the search
+pub fn search_clear_search() -> &'static str {
+    "Clear Search"
+}
+
+/// Android search, a tag suggestion's dimmed second part naming the tag it is under
+pub fn search_tag_parent(parent: &str) -> String {
+    format!("in {parent}")
+}
+
+/// Android search, a tag suggestion's dimmed second part when another name of the tag matched
+pub fn search_tag_alias(alias: &str) -> String {
+    format!("also called {alias}")
+}
+
+/// Android search, the count of results under the results screen's bar
+pub fn search_results(count: u64) -> String {
+    if count == 1 {
+        "1 result".to_owned()
+    } else {
+        format!("{count} results")
+    }
+}
+
+/// Android search, the title of the page for a search that matches nothing
+pub fn search_no_results() -> &'static str {
+    "No results"
+}
+
+/// Android search, the body of that page for a search limited to a place
+pub fn search_no_results_in(place: &str) -> String {
+    format!("Nothing in {place} matches this search")
+}
+
+/// Android search, the body of that page for a search of the whole library
+pub fn search_no_results_library() -> &'static str {
+    "Nothing in the library matches this search"
+}
+
+/// Android search, the button on that page that widens the search to the whole library
+pub fn search_everywhere() -> &'static str {
+    "Search Everywhere"
+}
+
+/// A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop
+pub fn query_unterminated_string() -> &'static str {
+    "A quote is never closed"
+}
+
+/// A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop
+pub fn query_missing_operand() -> &'static str {
+    "Something is missing here"
+}
+
+/// A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop
+pub fn query_missing_key() -> &'static str {
+    "A field's name is missing before the colon"
+}
+
+/// A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop
+pub fn query_missing_value() -> &'static str {
+    "A value is missing after the colon"
+}
+
+/// A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop
+pub fn query_unclosed_group() -> &'static str {
+    "A bracket is opened and never closed"
+}
+
+/// A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop
+pub fn query_unexpected_close_paren() -> &'static str {
+    "A bracket closes that was never opened"
+}
+
+/// A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop
+pub fn query_too_deep() -> &'static str {
+    "Too many brackets inside each other"
+}
+
+/// A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop
+pub fn query_unknown_key(key: &str) -> String {
+    format!("No field is called “{key}”")
+}
+
+/// A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop
+pub fn query_no_such_tag(text: &str) -> String {
+    format!("No tag is called “{text}”")
+}
+
+/// A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop
+pub fn query_no_such_collection(value: &str) -> String {
+    format!("No collection is called “{value}”")
+}
+
+/// A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop
+pub fn query_smart_collection(value: &str) -> String {
+    format!("“{value}” is a smart collection, which in: cannot name")
+}
+
+/// A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop
+pub fn query_no_such_user(value: &str) -> String {
+    format!("No user is called “{value}”")
+}
+
+/// A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop
+pub fn query_no_such_choice(key: &str, value: &str) -> String {
+    format!("“{value}” is not one of the choices for {key}")
+}
+
+/// A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop
+pub fn query_not_a_value(key: &str, value: &str) -> String {
+    format!("“{value}” is not a value {key} can take")
+}
+
+/// A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop
+pub fn query_operator_not_allowed(key: &str) -> String {
+    format!("{key} cannot be compared with <, > or =")
+}
+
+/// A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop
+pub fn query_list_not_allowed(key: &str) -> String {
+    format!("{key} takes one value, not a list or a range")
+}
+
+/// A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop
+pub fn query_empty_not_allowed(key: &str) -> String {
+    format!("{key} needs a value inside the quotes")
+}
+
+/// A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop
+pub fn query_too_long() -> &'static str {
+    "This search is too long"
+}
+
+/// A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop
+pub fn query_other() -> &'static str {
+    "This part of the search cannot be read"
+}
+
 /// Android search bar, the accessibility description and tooltip of the avatar that opens the account list
 pub fn account_and_libraries() -> &'static str {
     "Account and Libraries"

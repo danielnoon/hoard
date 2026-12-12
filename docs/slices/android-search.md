@@ -298,6 +298,36 @@ R10. **Leaks** (review 10): `SearchViewModel.onCleared` closes its `QueryEditor`
    `PlacesArea` forgets a `ShownSearch` once its page has left; an answered search whose
    answer is never taken is discarded when `SearchLogic` closes.
 
+## Emulator round (2026-12-11, e746dfa's debug build, API 37 emulator)
+
+Seen working: typing full screen with the keyboard up; suggestions as the mockup (bold,
+"in anatomy", "also called sketchbook", counts); a tap on one completes it with a space;
+Recent with Clear; a syntax mistake underlined in the error colour inside the field with
+its reason; a library-found mistake ("No field is called “xqzv”") marked the same way
+while typing stays open; the results screen (bar, chips, order chip, "10 results", grid);
+the scope chip reloading (35 results); the order chip saying "Title" after choosing it in
+the sheet; no matches for a whole-library search; back from the results to the place as it
+was; the navigation bar hidden on a phone and the rail in a wide window; turning the
+device on the results screen and while typing (text, scope and suggestions kept).
+
+To fix (E1 to E5), each checked again on the emulator by the orchestrator:
+
+E1. **Typing does not close after a good answer.** Full screen and docked alike: Search
+    pushes the results page (it is there underneath, right), but the expanded view stays
+    drawn over it with the field and the keyboard up, for good; only back reveals the
+    results. The expanded view must collapse into the results screen's bar and the
+    keyboard go down. (Seen on the first submit of a fresh start, and every time after.)
+E2. **The docked panel is narrower than the bar.** In a window 1800 × 2400 px (686 dp
+    wide), the expanded docked bar is about half the bar's width, and the collapsed bar's
+    view options and avatar show beside it. As the mockup's (10) and the design say, the
+    panel is as wide as the bar (the bar's own width, 720 dp at most) and covers it.
+E3. **Tapping the query on the results screen** opens typing with the cursor where the tap
+    fell; put it at the end of the query.
+E4. **"0 results" shows above the no-matches page.** The count line is left out while the
+    no-matches page is shown, as in the mockup's (9).
+E5. **The chosen scope chip has no check mark.** The mockup's (2) chosen chip has
+    `check` as its leading icon; give the chosen `FilterChip` that icon.
+
 ## Decisions made here
 
 Owner, 2026-12-11, written into `docs/design/android-screens.md`, "Search":
@@ -336,8 +366,5 @@ Emulator checks of the screens come after the fixes.
 
 ## Next step
 
-Implementer (2026-12-11): R1 to R10 built and committed, host-tested (core: `grid::` 47 tests;
-app: `ui.*` 245 tests, 0 failed). Not run on a device or emulator: the results bar no longer
-draws an expanded view while the shared state collapses (R6), so the collapse into the results
-screen may snap instead of animating, and the keyboard staying down after submit is the owner's
-to see. The orchestrator reruns CI and checks the screens on the emulator.
+The implementer fixes E1 to E5; then the orchestrator rechecks them on the emulator, reruns CI
+and closes the slice.

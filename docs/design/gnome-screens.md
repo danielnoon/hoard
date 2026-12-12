@@ -487,11 +487,12 @@ parent is the entry ([search-typing](mockups/gnome/search-typing.png) (2)).
 
 The row above the grid ([search](mockups/gnome/search.png) (4, 5)):
 
-- At its start, "38 results" in bold, then dimmed "in Reference › Anatomy" for a scoped
-  search or "everywhere" for one widened from a place. A search started in All, or at
-  the top level of Tags, says only the count. "1 result" for one.
-- At its end, dimmed, the order in force, in the view options' words but in sentence
-  capitalisation, as body text: "Newest first".
+- At its start, "38 results" in bold, then, over 700 sp, dimmed "in Reference ›
+  Anatomy" for a scoped search or "everywhere" for one widened from a place; under
+  700 sp the scope switch beside the line says it. A search started in All, or at the
+  top level of Tags, says only the count. "1 result" for one.
+- At its end, dimmed, the direction of the order in force, in the view options' words
+  but in sentence capitalisation, as body text: "Newest first", "A to Z", "Random".
 - While the first result of a new search is counted, the line keeps what it said.
 
 ### A mistake
@@ -503,8 +504,8 @@ The row above the grid ([search](mockups/gnome/search.png) (4, 5)):
   `dialog-warning-symbolic` and the reason in the error colour, then dimmed
   "· showing the last results". The reason is put into words from the typed reason the
   parser or the server gives ([interaction.md](interaction.md#what-this-asks-of-other-slices)):
-  a short phrase naming what is wrong, such as "Rating needs a number from 0 to 5" or
-  "No field is called “raiting”".
+  a short phrase naming what is wrong, such as "Invalid value" for a value its field
+  does not take (owner, 2026-12-11) or "No field is called “raiting”".
 - The grid keeps the last good result, dimmed, and still opens items (3).
 - An unfinished query is waited for: the grid dims and keeps the last result, and
   nothing is underlined or said.
@@ -518,9 +519,9 @@ The row above the grid ([search](mockups/gnome/search.png) (4, 5)):
   its end (1).
 - **Under 500 sp:** the header's search button, Ctrl+F or typing in the grid opens a
   `GtkSearchBar` under the header (2), holding the entry at the window's width (3)
-  and, under it, the scope switch (4). The header's entry and the bar's are two
-  widgets over one search: text, cursor and results carry over when the window crosses
-  500 sp while searching. The button stays pressed while the bar is open.
+  and, under it, the scope switch (4). The entry and the switch are one widget each,
+  moved between the header, the line above the grid and the bar as the window crosses
+  a breakpoint, so text, cursor and results carry over (2026-12-11). The button stays pressed while the bar is open.
   Escape, or the button, ends the search and closes the bar. Suggestions hang from the
   entry there too (5).
 
@@ -528,7 +529,11 @@ The row above the grid ([search](mockups/gnome/search.png) (4, 5)):
 
 A search is an entry in back and forward like a place: Alt+Left from a search returns
 to where it started, and Alt+Right brings the search back with its query, scope and
-scroll position.
+scroll position. The first character typed is the visit: the search has a grid of its
+own, so the place behind it is kept as it was, and the place's page stays on screen
+until the search's grid has answered. Typing on changes that one entry. Escape, the
+clear button and emptying the entry go back, which leaves the search in forward
+(owner, 2026-12-11).
 
 ## The viewer
 
@@ -1042,7 +1047,7 @@ pattern of these:
 
 | Where | For instance |
 |---|---|
-| A query | Rating needs a number from 0 to 5; No field is called “raiting”; A bracket closes that was never opened |
+| A query | Invalid value; No field is called “raiting”; A bracket closes that was never opened |
 | Loading a place or an item | The library did not answer; The library is not running |
 | Adding a file | The file could not be read; The library has no room left; The upload was interrupted |
 | Starting the library | The folder it is kept in cannot be written to; Another copy of Hoard is using this library; It was last opened by a newer version of Hoard |

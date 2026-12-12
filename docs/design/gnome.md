@@ -563,7 +563,9 @@ path, provisional until the grid's state gives them, and its `Top`), `top_of`, `
   tile (owner, 2026-12-11). Going somewhere new clears forward. A folder tile, a part
   of the path bar, Up and the sidebar are each a visit (`Content::go_to`); a place
   replaced without one is the kept place that is gone, and a top-level collection that
-  is gone. `win.go-back`, `win.go-forward` and `win.go-up` are enabled only when they
+  is gone. A search is a visit too, with the same `Location` as its place and a
+  `GridModel` of its own on which the search is set; Escape, clearing or emptying the
+  entry is Back (gnome-screens.md, History). `win.go-back`, `win.go-forward` and `win.go-up` are enabled only when they
   can act. The mouse's buttons 8 and 9 are a capture-phase `GtkGestureClick` on the
   library page's split view.
 - **Up** goes to a nested collection's or tag's parent, and from a top-level tag to

@@ -218,6 +218,10 @@ impl Client {
             if self.offset(path).await == offset {
                 return;
             }
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+            )]
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         panic!("the upload is at {}, not {offset}", self.offset(path).await);

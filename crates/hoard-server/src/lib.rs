@@ -327,6 +327,7 @@ impl Server {
             let mut stopped = stopped;
             async move {
                 let _ = stopped.wait_for(|stopping| *stopping).await;
+                #[allow(clippy::disallowed_methods, reason = "the server's shutdown deadline")]
                 tokio::time::sleep(deadline).await;
             }
         };

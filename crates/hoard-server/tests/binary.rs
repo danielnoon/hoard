@@ -71,6 +71,10 @@ fn wait_until_listening(running: &mut Running, socket: &Path) {
             Instant::now() < deadline,
             "the server did not listen in time"
         );
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+        )]
         std::thread::sleep(Duration::from_millis(20));
     }
 }
@@ -271,6 +275,10 @@ fn wait_until_sharing(running: &mut Running, port: u16) {
             Instant::now() < deadline,
             "port {port} did not open in time"
         );
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+        )]
         std::thread::sleep(Duration::from_millis(20));
     }
 }

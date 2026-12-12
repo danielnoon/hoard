@@ -809,6 +809,10 @@ async fn a_job_of_a_kind_no_one_registered_is_failed_while_every_kind_is_busy() 
             break;
         }
         assert!(Instant::now() < deadline, "still {row:?}");
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+        )]
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }

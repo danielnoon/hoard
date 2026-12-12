@@ -157,8 +157,8 @@ None yet.
 
 ## State
 
-Approved by the owner, 2026-12-11, as written.
+Built; all steps done and linted in hoard-query, hoard-core, hoard-server, hoard-gnome. Awaiting orchestrator review and CI.
 
 ## Next step
 
-An implementer starts at step 1.
+Orchestrator checks and pushes.

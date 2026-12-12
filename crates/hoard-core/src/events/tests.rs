@@ -366,6 +366,10 @@ async fn a_4xx_ends_the_stream_and_no_further_request_is_made() {
         // The sentinel for "no further request": on the paused core this sleep ends
         // only after every timer due before it has fired, so a retry the task had
         // scheduled would have opened by then.
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a sentinel on the paused core: the sleep ends only after every timer before it has run"
+        )]
         core.run(tokio::time::sleep(SETTINGS.longest_wait * 2))
             .await
             .unwrap();
@@ -562,6 +566,10 @@ async fn a_subscriber_that_fell_behind_still_learns_the_stream_ended() {
     while !matches!(events.connection(), Connection::Ended { .. })
         && tokio::time::Instant::now() < deadline
     {
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+        )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert!(
@@ -612,6 +620,10 @@ async fn dropping_the_stream_releases_the_body_and_ends_the_task() {
     while (platform.released.load(Ordering::SeqCst) == 0 || Arc::strong_count(&platform) > 1)
         && tokio::time::Instant::now() < deadline
     {
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+        )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert_eq!(platform.released.load(Ordering::SeqCst), 1);
@@ -765,6 +777,10 @@ async fn a_press_during_the_wait_ends_it_at_once() {
     let retry = Arc::new(Notify::new());
     let presser = retry.clone();
     let press = tokio::spawn(async move {
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a press five paused seconds in: the paused clock jumps to it, no real time passes"
+        )]
         tokio::time::sleep(Duration::from_secs(5)).await;
         presser.notify_waiters();
     });

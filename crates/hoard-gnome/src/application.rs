@@ -891,6 +891,10 @@ fn wait_and_make(
         if let Ok(Ok(_)) = runtime.block_on(async move { client.server_info().await }) {
             break;
         }
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "the app's poll for the server process to answer, on its own thread"
+        )]
         std::thread::sleep(ASK_EVERY);
     }
     drop(runtime);

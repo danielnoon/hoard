@@ -457,6 +457,10 @@ impl TestServer {
             if self.last_seen(device).await == Some(at) {
                 return;
             }
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+            )]
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
         panic!(

@@ -434,6 +434,10 @@ impl Desktop {
                 tokio::time::Instant::now() < deadline,
                 "no state with {what}; the last was {state:#?}"
             );
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+            )]
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }
@@ -479,6 +483,10 @@ async fn gone(owner: &ApiClient, id: &UploadId) -> bool {
         if owner.upload_state(id).await.is_err() {
             return true;
         }
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+        )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     false
@@ -526,6 +534,10 @@ async fn files_and_a_folder_are_rows_in_order_and_become_items_in_the_inbox() {
     let until = tokio::time::Instant::now() + SOON;
     while recorder.batches.lock().unwrap().is_empty() {
         assert!(tokio::time::Instant::now() < until);
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+        )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert_eq!(
@@ -851,6 +863,10 @@ async fn recorder_has(recorder: &Recorder, what: &str, ok: impl Fn(&UploadListSt
     let until = tokio::time::Instant::now() + SOON;
     while !recorder.states.lock().unwrap().last().is_some_and(&ok) {
         assert!(tokio::time::Instant::now() < until, "no state with {what}");
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+        )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
@@ -982,6 +998,10 @@ async fn until_batches(recorder: &Recorder, n: usize) {
     let until = tokio::time::Instant::now() + SOON;
     while recorder.batches.lock().unwrap().len() < n {
         assert!(tokio::time::Instant::now() < until, "no batch {n}");
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+        )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }

@@ -777,6 +777,10 @@ async fn idle_counts_only_while_reading(client: Arc<dyn HttpClient>) -> CaseResu
     // The bytes arrive while the core is not reading, for longer than the idle limit:
     // this sleep is the case's measure of the idle limit, which must not run while no
     // read waits.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the idle-limit case's measure: the test checks the connection against a time limit"
+    )]
     tokio::time::sleep(idle * 3).await;
     // A read of bytes already there returns well within the idle limit.
     let start = Instant::now();

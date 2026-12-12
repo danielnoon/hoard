@@ -47,6 +47,10 @@ impl Recorder {
                 "no state with {what}; the last was {:?}",
                 self.last()
             );
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "a poll: nothing announces the shell's state; the deadline above bounds it"
+            )]
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }
@@ -446,6 +450,7 @@ async fn switching_follows_the_library_and_closes_the_first_ones_stream() {
     assert_eq!(state.user_name, library.user_name);
     tokio::time::timeout(SOON, async {
         while desktop.open.load(Ordering::SeqCst) != 0 {
+            #[allow(clippy::disallowed_methods, reason = "a poll: nothing announces that the first library's stream closed; SOON bounds it")]
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
@@ -615,6 +620,10 @@ async fn a_server_that_stops_gives_retrying_and_when_it_returns_the_data_is_read
         .await;
     tokio::time::timeout(SOON, async {
         while count(&desktop.requests, "GET /API/ME") == reads {
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "a poll: nothing announces that the data was read again; SOON bounds it"
+            )]
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
@@ -651,6 +660,10 @@ async fn the_last_listener_to_unwatch_closes_the_stream() {
     desktop.shell.unwatch(second);
     tokio::time::timeout(SOON, async {
         while desktop.open.load(Ordering::SeqCst) != 0 {
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "a poll: nothing announces that the stream closed; SOON bounds it"
+            )]
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
@@ -664,6 +677,10 @@ async fn the_last_listener_to_unwatch_closes_the_stream() {
     // stream: wait for it to open.
     tokio::time::timeout(SOON, async {
         while desktop.open.load(Ordering::SeqCst) != 1 {
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "a poll: nothing announces that the stream opened again; SOON bounds it"
+            )]
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
@@ -769,6 +786,7 @@ async fn a_role_the_shell_reads_again_is_kept_in_the_entry_and_the_file() {
         .await;
     tokio::time::timeout(SOON, async {
         while editor.core.state().libraries[0].role != Some(LibraryRole::Editor) {
+            #[allow(clippy::disallowed_methods, reason = "a poll: nothing announces that the entry took the new role; SOON bounds it")]
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
@@ -776,6 +794,7 @@ async fn a_role_the_shell_reads_again_is_kept_in_the_entry_and_the_file() {
     .expect("the entry kept the old role");
     tokio::time::timeout(SOON, async {
         while libraries.last().map(|s| s.libraries[0].role) != Some(Some(LibraryRole::Editor)) {
+            #[allow(clippy::disallowed_methods, reason = "a poll: nothing announces that the libraries' listener was told the new role; SOON bounds it")]
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
@@ -824,6 +843,7 @@ async fn the_version_is_unread_after_a_switch_until_the_new_librarys_is_read() {
     let library = desktop.core.pair(link, "Phone".into()).await.unwrap();
     tokio::time::timeout(SOON, async {
         while desktop.shell.state().library.as_deref() != Some(library.id.as_str()) {
+            #[allow(clippy::disallowed_methods, reason = "a poll: nothing announces that the shell followed the library; SOON bounds it")]
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })

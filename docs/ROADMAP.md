@@ -326,7 +326,7 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
   has hooks a test waits on; the job tests drive the jobs' due times; items made in a
   row get distinct ids without a sleep, in the core's tests too;
   `one_core_is_made_at_a_time` holds its listener at a barrier.
-- [ ] `waits-lint` (medium; after `waits-server`): clippy's `disallowed-methods` bans
+- [x] `waits-lint` (medium; after `waits-server`): clippy's `disallowed-methods` bans
   `tokio::time::sleep`, `tokio::time::sleep_until` and `std::thread::sleep`, with each
   production sleep, each poll and each fake's sleep on a paused clock allowed by name
   ([tooling.md](design/tooling.md#tests-and-time),

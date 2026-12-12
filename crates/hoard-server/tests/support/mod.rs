@@ -457,6 +457,10 @@ impl TestServer {
             if self.last_seen(device).await == Some(at) {
                 return;
             }
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "a poll: nothing announces the boundary's last-seen write; 500 tries bound it"
+            )]
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
         panic!(

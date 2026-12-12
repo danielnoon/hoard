@@ -315,6 +315,10 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
 /// Waits `wait`, or until `retry_now` is called. Not tokio's `select!`, which the
 /// Android build leaves out.
 async fn wait_or_retry(mut retry: Pin<&mut Notified<'_>>, wait: Duration) {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the event stream's backoff before it retries"
+    )]
     let mut slept = pin!(tokio::time::sleep(wait));
     std::future::poll_fn(|cx| {
         if slept.as_mut().poll(cx).is_ready() || retry.as_mut().poll(cx).is_ready() {

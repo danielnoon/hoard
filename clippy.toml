@@ -1,0 +1,5 @@
+disallowed-methods = [
+    { path = "tokio::time::sleep", reason = "a test waits for the state it checks, not a time: docs/design/tooling.md#tests-and-time", allow-invalid = true },
+    { path = "tokio::time::sleep_until", reason = "a test waits for the state it checks, not a time: docs/design/tooling.md#tests-and-time", allow-invalid = true },
+    { path = "std::thread::sleep", reason = "a test waits for the state it checks, not a time: docs/design/tooling.md#tests-and-time" },
+]

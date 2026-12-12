@@ -111,6 +111,7 @@ async fn accept_loop(listener: TcpListener, state: Arc<ServerState>) {
             accepted = listener.accept() => {
                 let Ok((stream, _)) = accepted else {
                     // A persistent error such as too many open files would spin.
+                    #[allow(clippy::disallowed_methods, reason = "the test server's pause after a failed accept, so a persistent error does not spin")]
                     tokio::time::sleep(std::time::Duration::from_millis(10)).await;
                     continue;
                  };
@@ -192,6 +193,10 @@ async fn play(
             Step::Chunk(bytes) => conn.write(bytes).await,
             Step::Finish if chunked => conn.write(b"0\r\n\r\n").await,
             Step::Finish => Ok(()),
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "a scripted Step::Wait: the delay a time-limit case asks of the test server"
+            )]
             Step::Wait(duration) => {
                 if conn.until_closed(tokio::time::sleep(*duration)).await {
                     return Outcome::ClientClosed;

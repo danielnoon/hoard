@@ -56,6 +56,10 @@ impl Recorder {
                 "no state with {what}; the last was {:?}",
                 self.last()
             );
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "a poll: nothing announces the sharing state; the deadline above bounds it"
+            )]
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }
@@ -219,6 +223,10 @@ impl Desktop {
                 "{} streams open, not {n}",
                 self.open.load(Ordering::SeqCst)
             );
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "a poll: nothing announces how many streams are open; SOON bounds it"
+            )]
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }
@@ -747,6 +755,10 @@ async fn a_use_of_the_code_being_replaced_is_still_named() {
             "{:?}",
             recorder.calls()
         );
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces that the recorder was told of the added device; SOON bounds it"
+        )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     let calls = recorder.calls();

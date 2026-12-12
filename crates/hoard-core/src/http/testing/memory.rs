@@ -190,6 +190,10 @@ impl Player {
     /// Plays a step that only waits.
     async fn wait(&self, step: Step) {
         match step {
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "the fake's scripted Step::Wait, the delay a time-limit case asks of it"
+            )]
             Step::Wait(duration) => tokio::time::sleep(duration).await,
             Step::Gate(gate) => {
                 self.state.reach_gate(gate);

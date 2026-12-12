@@ -168,6 +168,7 @@ impl Data {
                 Place::Inbox | Place::Collection { .. } | Place::Tag { .. }
             ),
             search: None,
+            showing_results: false,
         };
         let mut data = Data {
             state,
@@ -459,6 +460,7 @@ impl Data {
     /// Brings the counts, status and offered orders of the state up to date with the
     /// rest.
     pub(super) fn derive(&mut self) {
+        self.state.showing_results = self.reading.is_some();
         self.state.children_count = self.child_tiles();
         self.state.item_count = if self.has_items {
             self.items.total

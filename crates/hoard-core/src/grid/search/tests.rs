@@ -353,3 +353,25 @@ fn what_a_search_read_of_a_collection_is_kept_with_the_place() {
     assert_eq!(data.saved_query.as_deref(), Some("cats"));
     assert!(!data.has_children);
 }
+
+#[test]
+fn the_tiles_are_a_searchs_results_from_its_first_answer_until_it_ends() {
+    let mut data = Data::new(Place::Inbox, None);
+    data.derive();
+    assert!(!data.state.showing_results);
+    data.set_search(search("red"), TextUnits::Utf8).unwrap();
+    let job = data.begin_search_read().unwrap();
+    data.derive();
+    assert!(!data.state.showing_results);
+    data.search_answered(job.seq, found(&job, 3));
+    data.derive();
+    assert!(data.state.showing_results);
+    data.set_search(None, TextUnits::Utf8).unwrap();
+    data.derive();
+    assert!(!data.state.showing_results);
+    // A text that is not good starts no read: the tiles are still the place's.
+    data.set_search(search("\"red"), TextUnits::Utf8).unwrap();
+    assert!(data.begin_search_read().is_none());
+    data.derive();
+    assert!(!data.state.showing_results);
+}

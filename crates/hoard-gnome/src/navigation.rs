@@ -323,12 +323,35 @@ impl<E> History<E> {
         }
     }
 
+    /// The place went back to next, none with no history.
+    pub fn newest_back(&self) -> Option<&E> {
+        self.back.last()
+    }
+
     pub fn can_back(&self) -> bool {
         !self.back.is_empty()
     }
 
     pub fn can_forward(&self) -> bool {
         !self.forward.is_empty()
+    }
+}
+
+/// The first tile to keep as the last shown, for the shell: the grid's own, but while it
+/// shows a search the position of the place the search started in (the newest back entry,
+/// when it is the same place), else the top.
+pub fn position_to_keep(
+    searching: bool,
+    shown: u64,
+    newest_back: Option<(Place, u64)>,
+    place: Place,
+) -> u64 {
+    if !searching {
+        return shown;
+    }
+    match newest_back {
+        Some((back, position)) if back == place => position,
+        _ => 0,
     }
 }
 
@@ -342,6 +365,15 @@ pub fn follows_unprompted(location_top: Option<Top>, row: Top) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_search_keeps_the_position_of_the_place_it_started_in() {
+        let here = Place::Inbox;
+        assert_eq!(position_to_keep(false, 7, Some((here, 3)), here), 7);
+        assert_eq!(position_to_keep(true, 7, Some((here, 3)), here), 3);
+        assert_eq!(position_to_keep(true, 7, Some((Place::All, 3)), here), 0);
+        assert_eq!(position_to_keep(true, 7, None, here), 0);
+    }
 
     fn child(id: i64, kind: ChildKind) -> GridChild {
         GridChild {

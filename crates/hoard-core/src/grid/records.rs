@@ -359,6 +359,10 @@ pub struct GridState {
     pub scoped_search: bool,
     /// The search last set; `None` while the grid shows its place.
     pub search: Option<SearchView>,
+    /// The tiles are a search's results: from the first answer installed for a search
+    /// until the search ends.
+    #[uniffi(default = false)]
+    pub showing_results: bool,
 }
 
 /// A search to run: the query text and where to run it.

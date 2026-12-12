@@ -532,6 +532,15 @@ impl PlaceRow {
         self.queue_resize();
     }
 
+    /// Whether a widget is at the start and visible.
+    pub fn has_visible_start(&self) -> bool {
+        self.imp()
+            .start
+            .borrow()
+            .as_ref()
+            .is_some_and(|widget| widget.is_visible())
+    }
+
     /// Whether the margins are the grid's narrow ones.
     pub fn set_narrow(&self, narrow: bool) {
         if narrow {

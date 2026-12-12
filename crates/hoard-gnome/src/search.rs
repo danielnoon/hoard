@@ -153,7 +153,13 @@ fn suffix(state: &GridState, everywhere: bool) -> Option<String> {
     }
     let name = state.name.as_deref()?;
     let parts = path_parts(state.place, Some(name), &state.path);
-    let path: Vec<_> = parts.iter().map(|part| part.name.as_str()).collect();
+    // A tag's path starts at the Tags root, which "in" leaves out.
+    let root = usize::from(matches!(state.place, Place::Tag { .. }));
+    let path: Vec<_> = parts
+        .iter()
+        .skip(root)
+        .map(|part| part.name.as_str())
+        .collect();
     Some(strings::search_in_place(&path.join(" › ")))
 }
 
@@ -362,6 +368,7 @@ mod tests {
                 everywhere,
                 check,
             }),
+            showing_results: false,
         }
     }
 
@@ -413,6 +420,21 @@ mod tests {
                 order: Some("Newest first"),
             }
         );
+    }
+
+    #[test]
+    fn a_tags_suffix_leaves_out_the_tags_root() {
+        let mut tag = state(Place::Tag { id: 5 }, Some(("a", false, check(vec![]))));
+        tag.name = Some("sketch".to_owned());
+        tag.path = vec![PathStep {
+            id: 4,
+            name: "anatomy".to_owned(),
+        }];
+        tag.item_count = Some(2);
+        let ResultLine::Count { suffix, .. } = result_line(&tag, Width::Wide) else {
+            panic!("a count");
+        };
+        assert_eq!(suffix.as_deref(), Some("in anatomy › sketch"));
     }
 
     #[test]

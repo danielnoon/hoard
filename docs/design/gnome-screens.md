@@ -100,6 +100,8 @@ An `AdwSidebar` ([library](mockups/gnome/library.png)).
   `AdwSidebar` draws no heading for a section with no items (seen in `gnome-window`,
   2026-12-10), so today a library with no collections shows no "Collections";
   `gnome-new-collection` keeps the plus reachable another way (owner, 2026-12-10).
+- Choosing the place a search is in goes to that place's top level as a visit, leaving
+  the search in Back (owner, 2026-12-11).
 - The sidebar scrolls as a whole when the collections outgrow it. A name too long for
   its row is cut with an ellipsis and shown whole in a tooltip.
 - A row is chosen with a click, or with the arrow keys and Enter. The row of the
@@ -463,6 +465,19 @@ and turns it to everywhere, so that with nothing typed yet the switch appears al
 on "Everywhere" at the first character. Where it sits at each width
 is in [the table above](#what-changes-with-width).
 
+### As built
+
+Built by `gnome-search` and not yet seen on a screen; the owner's run confirms how each
+looks (2026-12-11):
+
+- The error underline is a `PangoAttrList` with one error underline, set on the entry's
+  `attributes` property over the wrong span (`GtkSearchEntry` was not tried).
+- The header's title widget is a box of an `AdwClamp` holding the entry (440 sp at most
+  over 700 sp, as wide as there is room below it) and the `AdwToggleGroup`.
+- The entry in a `GtkSearchBar` is not connected with `connect_entry`, so that the bar
+  never takes Escape from the app; the app opens and closes the bar itself.
+- A key typed in the grid with a search shown leaves its scope as it is.
+
 ### Suggestions
 
 A `GtkPopover` that does not take focus (`autohide` off), without an arrow, whose
@@ -489,7 +504,7 @@ parent is the entry ([search-typing](mockups/gnome/search-typing.png) (2)).
 The row above the grid ([search](mockups/gnome/search.png) (4, 5)):
 
 - At its start, "38 results" in bold, then, over 700 sp, dimmed "in Reference ›
-  Anatomy" for a scoped search or "everywhere" for one widened from a place; under
+  Anatomy" (a tag's path leaves out the Tags root: "in anatomy › sketch", owner, 2026-12-11) for a scoped search or "everywhere" for one widened from a place; under
   700 sp the scope switch beside the line says it. A search started in All, or at the
   top level of Tags, says only the count. "1 result" for one.
 - At its end, dimmed, the direction of the order in force, in the view options' words
@@ -1076,12 +1091,6 @@ A slice that finds the design cannot be built as written stops and says so.
   The documentation does not say; the code suggests it can. If it cannot, the viewer
   is a second child of a stack and the back gestures are bound by hand.
 - Whether Escape can be handled by the viewer first with `pop-on-escape` left on.
-- ~~How the error underline renders on a `GtkEntry`, and whether `GtkSearchEntry` could
-  have carried it after all.~~ Settled by `gnome-search`, 2026-12-11: `GtkEntry` has an
-  `attributes` property (a `PangoAttrList`), and the app sets one `AttrInt` underline
-  of `Pango.Underline.ERROR` over the wrong span (`search::underline_range`). It builds;
-  how it looks was not seen, only the owner's run settles that.
-  `GtkSearchEntry` was not tried.
 - Folders through the sandbox: whether a folder that was dropped or pasted, or chosen
   in the chooser, can be read through to its files from inside the Flatpak. Files and
   folders that arrive by drop or paste are readable only for the session, which fits
@@ -1102,11 +1111,7 @@ A slice that finds the design cannot be built as written stops and says so.
 - Not confirmed at a source, and written here as what the app does, whoever has to do
   it: arrow keys moving through the sidebar; a sidebar section's heading staying when
   the section is empty; Escape putting the overlaid sidebar away; the focus ring on a
-  tile; ~~an `AdwToggleGroup` as part of a header bar's title; a custom entry in a
-  `GtkSearchBar`~~ (both built by `gnome-search`, 2026-12-11, as a `GtkBox` of the entry
-  and the group set as the header's `title-widget`, and an entry in a `GtkSearchBar` that
-  is not connected with `connect_entry`, so that the bar never takes Escape from the app;
-  the owner's run confirms how they look); pasting files or a picture from inside the sandbox; putting a
+  tile; pasting files or a picture from inside the sandbox; putting a
   picture and a file on the clipboard; and the app chooser behind Open in Another
   App, which is the OpenURI portal's.
 - Everything [Scrolling](#scrolling) lists as waiting for the real grid.

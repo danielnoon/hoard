@@ -21,7 +21,7 @@ use super::place_row::PlaceRow;
 use super::thumbnails::Thumbnails;
 use super::tile;
 use crate::navigation::{count_text, path_parts};
-use crate::search::{self, Width};
+use crate::search::{self, ResultLine, Width};
 use crate::strings;
 use hoard_core::api::ThumbnailSize;
 
@@ -356,6 +356,10 @@ pub struct GridPage {
     changes: RefCell<Changes>,
     can_add: Cell<Option<bool>>,
     window: Cell<Width>,
+    /// A search waiting to be shown is not good: this page's grid is dimmed.
+    dim_waiting: Cell<bool>,
+    /// A waiting search's mistake, shown in this page's row.
+    line_override: RefCell<Option<ResultLine>>,
     counting_long: Cell<bool>,
     counting: RefCell<Option<glib::SourceId>>,
     /// The first tile kept, until it is scrolled to: the core's position.
@@ -541,6 +545,8 @@ impl GridPage {
                 changes: RefCell::new(Changes::default()),
                 can_add: Cell::new(can_add),
                 window: Cell::new(window),
+                dim_waiting: Cell::new(false),
+                line_override: RefCell::new(None),
                 counting_long: Cell::new(false),
                 counting: RefCell::new(None),
                 scroll_to: Cell::new(restore.map(|kept| kept.first_shown)),
@@ -767,6 +773,46 @@ impl GridPage {
         }
     }
 
+    /// Dims the grid while the search shown, or one waiting to be shown, is not good: the
+    /// last result stays, dimmed.
+    fn show_dim(&self, state: &GridState) {
+        let unfinished = state
+            .search
+            .as_ref()
+            .is_some_and(|search| search.check.state != QueryState::Good);
+        if unfinished || self.dim_waiting.get() {
+            self.view.add_css_class("dim-label");
+        } else {
+            self.view.remove_css_class("dim-label");
+        }
+    }
+
+    /// What a search waiting to be shown asks of this page: its grid dimmed, and a
+    /// mistake in its row. None of either with `None`.
+    pub fn set_waiting(&self, dim: bool, line: Option<ResultLine>) {
+        self.dim_waiting.set(dim);
+        *self.line_override.borrow_mut() = line;
+        if let Some(state) = self.state.borrow().as_ref() {
+            self.show_dim(state);
+        }
+        self.show_row();
+    }
+
+    /// Whether the keyboard's focus is in the grid.
+    pub fn holds_focus(&self) -> bool {
+        self.view
+            .root()
+            .and_then(|root| gtk::prelude::RootExt::focus(&root))
+            .is_some_and(|focus| {
+                focus == *self.view.upcast_ref::<gtk::Widget>() || focus.is_ancestor(&self.view)
+            })
+    }
+
+    /// Shows the row again: the switch at its start may have appeared or gone.
+    pub fn refresh_row(&self) {
+        self.show_row();
+    }
+
     /// Puts `widget` at the start of the row above a search's grid, taking it from where
     /// it was; none takes the one there away.
     pub fn set_row_start(&self, widget: Option<&gtk::Widget>) {
@@ -881,16 +927,7 @@ impl GridPage {
             });
             *self.counting.borrow_mut() = Some(timer);
         }
-        // A search that is unfinished or wrong keeps the last result, dimmed.
-        if state
-            .search
-            .as_ref()
-            .is_some_and(|search| search.check.state != QueryState::Good)
-        {
-            self.view.add_css_class("dim-label");
-        } else {
-            self.view.remove_css_class("dim-label");
-        }
+        self.show_dim(&state);
         *self.status.borrow_mut() = state.status.clone();
         let may_have_changed = state.may_have_changed;
         *self.state.borrow_mut() = Some(state.clone());
@@ -919,6 +956,11 @@ impl GridPage {
     fn show_row(&self) {
         let state = self.state.borrow();
         let Some(state) = &*state else { return };
+        if let Some(line) = &*self.line_override.borrow() {
+            self.row.set_visible(true);
+            self.row.set_line(Some(line.clone()));
+            return;
+        }
         if state.search.is_some() {
             self.row.set_visible(true);
             self.row
@@ -931,7 +973,9 @@ impl GridPage {
             Place::Tags | Place::Tag { .. } | Place::Collection { .. }
         );
         let read = state.place == Place::Tags || state.name.is_some();
-        self.row.set_visible(has_row && read);
+        // A place with no row of its own still has one while it holds the scope switch.
+        self.row
+            .set_visible((has_row && read) || self.row.has_visible_start());
         if has_row && read {
             self.row.set(
                 path_parts(state.place, state.name.as_deref(), &state.path),
@@ -1324,6 +1368,7 @@ mod tests {
             searchable: true,
             scoped_search: false,
             search: None,
+            showing_results: false,
         };
         assert_eq!(PageKind::of(&state), collection(true));
         state.collection_kind = Some(ShellCollectionKind::Regular);

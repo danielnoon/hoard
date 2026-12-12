@@ -10,6 +10,7 @@ use adw::prelude::*;
 use gtk::{gio, glib, pango};
 use hoard_core::grid::{GridChild, GridModel, GridSearch, GridState, GridStatus};
 use hoard_core::libraries::HoardCore;
+use hoard_core::query::QueryState;
 use hoard_core::query::TextUnits;
 use hoard_core::shell::{self, ShellState};
 
@@ -22,7 +23,7 @@ use crate::grid::view::{GridPage, Kept, PageEvents, utc_offset_minutes};
 use crate::grid::view_options::ViewOptions;
 use crate::navigation::{
     History, Location, Restored, child_location, follows_unprompted, parent, path_parts,
-    restored_by, top_of, up_location,
+    position_to_keep, restored_by, top_of, up_location,
 };
 use crate::search::{self, TextChange, Width};
 use crate::settings::WindowSize;
@@ -48,8 +49,9 @@ const NARROWEST: &str = "max-width: 500sp";
 const PLACE: &str = "place";
 const EVERYWHERE: &str = "everywhere";
 
-/// The entry's width in characters over 700 sp, about 440 sp.
-const ENTRY_CHARS: i32 = 50;
+/// The entry's greatest width over 700 sp, in sp, and below it, as much as there is room.
+const ENTRY_MAX: i32 = 440;
+const ENTRY_ROOM: i32 = 4096;
 
 /// The window's smallest size, Files' minimum.
 const MIN_WIDTH: i32 = 360;
@@ -159,6 +161,8 @@ struct Content {
     scope_label: gtk::Label,
     /// The header's title widget over 500 sp.
     search_box: gtk::Box,
+    /// Holds the entry in the header, and limits its width over 700 sp.
+    clamp: adw::Clamp,
     search_bar: gtk::SearchBar,
     /// What the search bar holds.
     bar_box: gtk::Box,
@@ -209,6 +213,7 @@ impl Content {
         self: &Rc<Self>,
         model: Arc<GridModel>,
         kept: Option<Kept>,
+        width: i32,
     ) -> Option<Rc<GridPage>> {
         let (_, loader) = self.maker.borrow().clone()?;
         let weak = Rc::downgrade(self);
@@ -252,9 +257,8 @@ impl Content {
                 }
             }),
         };
-        // The page replaced gives its width, so that the new one is drawn laid out in
-        // its first frame.
-        let width = self.grid.borrow().as_ref().map_or(0, |page| page.width());
+        // `width` is the page replaced's, so that the new one is drawn laid out in its
+        // first frame.
         Some(GridPage::new(
             model,
             loader,
@@ -279,6 +283,7 @@ impl Content {
         self.title.set_title(&Self::title_of(&location));
         self.cancel_delay();
         self.waiting.borrow_mut().take();
+        let width = self.grid.borrow().as_ref().map_or(0, |page| page.width());
         self.grid.borrow_mut().take();
         self.grid_bin.set_child(None::<&gtk::Widget>);
         let place = location.place;
@@ -291,7 +296,7 @@ impl Content {
         });
         match made {
             Some(Ok(model)) => {
-                if let Some(page) = self.make_page(model, kept) {
+                if let Some(page) = self.make_page(model, kept, width) {
                     self.grid_bin.set_child(Some(page.widget()));
                     *self.grid.borrow_mut() = Some(page);
                 }
@@ -304,6 +309,13 @@ impl Content {
         self.draw();
         self.place_scope();
         self.sync_search();
+        // Under 500 sp the bar closes with the search, unless the cursor is in the entry
+        // (the clear button keeps it open).
+        if self.width.get() == Width::Narrow && !self.search_shown() && !self.entry_focused() {
+            self.syncing.set(true);
+            self.search_bar.set_search_mode(false);
+            self.syncing.set(false);
+        }
         // Once the grid is the stack's visible child, which it can then take focus in.
         if focus && let Some(grid) = &*self.grid.borrow() {
             grid.focus();
@@ -404,7 +416,10 @@ impl Content {
     /// it already, at its top level, which changes nothing.
     fn choose(self: &Rc<Self>, place: &Place) {
         let target = sidebar::core_place(place);
-        if self.location.borrow().place == target && self.grid.borrow().is_some() {
+        if self.location.borrow().place == target
+            && self.grid.borrow().is_some()
+            && !self.search_shown()
+        {
             return;
         }
         let location = Self::row_location(place);
@@ -573,26 +588,28 @@ impl Content {
     /// header; from 500 to 700 sp the entry in the header and the switch in the row above
     /// the grid; under 500 sp both in the search bar.
     fn arrange(&self) {
-        let (entry, scope) = (self.entry.upcast_ref(), self.scope.upcast_ref());
+        let entry: &gtk::Widget = self.entry.upcast_ref();
+        let scope: &gtk::Widget = self.scope.upcast_ref();
+        if entry.parent().as_ref() == Some(self.clamp.upcast_ref::<gtk::Widget>()) {
+            self.clamp.set_child(None::<&gtk::Widget>);
+        }
         detach(entry);
         detach(scope);
+        self.entry.set_hexpand(true);
+        self.entry.set_width_chars(10);
         match self.width.get() {
             Width::Wide => {
-                self.entry.set_hexpand(false);
-                self.entry.set_width_chars(ENTRY_CHARS);
-                self.search_box.append(entry);
+                self.clamp.set_maximum_size(ENTRY_MAX);
+                self.clamp.set_child(Some(entry));
                 self.search_box.append(scope);
             }
             Width::Medium => {
-                self.entry.set_hexpand(true);
-                self.entry.set_width_chars(10);
-                self.search_box.append(entry);
+                self.clamp.set_maximum_size(ENTRY_ROOM);
+                self.clamp.set_child(Some(entry));
                 // In the row above the grid, once there is a grid.
                 self.search_box.append(scope);
             }
             Width::Narrow => {
-                self.entry.set_hexpand(true);
-                self.entry.set_width_chars(10);
                 self.bar_box.append(entry);
                 self.bar_box.append(scope);
             }
@@ -756,7 +773,8 @@ impl Content {
             eprintln!("hoard-gnome: could not set the search: {error}");
             return;
         }
-        let Some(page) = self.make_page(model, None) else {
+        let width = self.grid.borrow().as_ref().map_or(0, |page| page.width());
+        let Some(page) = self.make_page(model, None, width) else {
             return;
         };
         *self.waiting.borrow_mut() = Some(page);
@@ -766,13 +784,20 @@ impl Content {
     /// Takes a state of the grid of a search just begun: once it has answered, it is the
     /// grid shown, and the place left is a visit to come back to.
     fn waiting_changed(self: &Rc<Self>, state: &GridState) {
-        if state.status == GridStatus::Loading || state.refreshing {
+        // Until the search itself has answered, the place's page stays: what the waiting
+        // grid holds meanwhile is the place's own.
+        if !state.showing_results && !matches!(state.status, GridStatus::Failed { .. }) {
             self.refresh_search_ui();
             return;
         }
         let Some(page) = self.waiting.borrow_mut().take() else {
             return;
         };
+        let focused = self
+            .grid
+            .borrow()
+            .as_ref()
+            .is_some_and(|old| old.holds_focus());
         self.restored.set(false);
         if let Some(visit) = self.leaving() {
             self.history.borrow_mut().visit(visit);
@@ -785,6 +810,9 @@ impl Content {
         self.draw();
         self.place_scope();
         self.sync_search();
+        if focused && let Some(grid) = &*self.grid.borrow() {
+            grid.focus();
+        }
     }
 
     /// Has the entry and the switch say what the grid shown has set, writing none of it
@@ -814,8 +842,34 @@ impl Content {
         let searchable = self.shown_state().is_some_and(|state| state.searchable);
         self.entry.set_sensitive(searchable);
         let front = self.front_state();
+        // A search waiting dims the place's page, and a mistake of it shows in its row.
+        if let Some(grid) = &*self.grid.borrow() {
+            let waiting = self
+                .waiting
+                .borrow()
+                .as_ref()
+                .map(|page| page.model().state());
+            let (dim, line) = match waiting {
+                Some(state) => {
+                    let dim = state
+                        .search
+                        .as_ref()
+                        .is_some_and(|view| view.check.state != QueryState::Good);
+                    let line = match search::result_line(&state, self.width.get()) {
+                        line @ search::ResultLine::Mistake { .. } => Some(line),
+                        _ => None,
+                    };
+                    (dim, line)
+                }
+                None => (false, None),
+            };
+            grid.set_waiting(dim, line);
+        }
         let visible = front.as_ref().is_some_and(search::scope_shown);
         self.scope.set_visible(visible);
+        if let Some(grid) = &*self.grid.borrow() {
+            grid.refresh_row();
+        }
         self.scope_label
             .set_label(&Self::title_of(&self.location.borrow()));
         let view = front.as_ref().and_then(|state| state.search.as_ref());
@@ -1073,8 +1127,16 @@ impl Window {
         let search_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
             .spacing(6)
-            .halign(gtk::Align::Center)
+            .hexpand(true)
+            .halign(gtk::Align::Fill)
             .build();
+        // At most 440 sp over 700 sp, centred; as wide as there is room below it.
+        let clamp = adw::Clamp::builder()
+            .unit(adw::LengthUnit::Sp)
+            .maximum_size(ENTRY_MAX)
+            .hexpand(true)
+            .build();
+        search_box.append(&clamp);
         let bar_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(6)
@@ -1135,6 +1197,7 @@ impl Window {
             scope: scope.clone(),
             scope_label,
             search_box,
+            clamp,
             search_bar: search_bar.clone(),
             bar_box,
             syncing: Cell::new(false),
@@ -1609,12 +1672,20 @@ impl Window {
     pub fn last_shown(&self) -> Option<(shell::Place, u64)> {
         self.content.maker.borrow().as_ref()?;
         let place = self.content.location.borrow().place;
-        let position = self
+        let shown = self
             .content
             .grid
             .borrow()
             .as_ref()
             .map_or(0, |grid| grid.first_shown());
+        // A search keeps the place it started in, not its own results' position.
+        let back = self
+            .content
+            .history
+            .borrow()
+            .newest_back()
+            .map(|visit| (visit.location.place, visit.kept.first_shown));
+        let position = position_to_keep(self.content.search_shown(), shown, back, place);
         Some((place, position))
     }
 

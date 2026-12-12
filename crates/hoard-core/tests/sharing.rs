@@ -58,7 +58,7 @@ impl Recorder {
             );
             #[allow(
                 clippy::disallowed_methods,
-                reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+                reason = "a poll: nothing announces the sharing state; the deadline above bounds it"
             )]
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -225,7 +225,7 @@ impl Desktop {
             );
             #[allow(
                 clippy::disallowed_methods,
-                reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+                reason = "a poll: nothing announces how many streams are open; SOON bounds it"
             )]
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -757,7 +757,7 @@ async fn a_use_of_the_code_being_replaced_is_still_named() {
         );
         #[allow(
             clippy::disallowed_methods,
-            reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+            reason = "a poll: nothing announces that the recorder was told of the added device; SOON bounds it"
         )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }

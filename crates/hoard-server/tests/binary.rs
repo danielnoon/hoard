@@ -73,7 +73,7 @@ fn wait_until_listening(running: &mut Running, socket: &Path) {
         );
         #[allow(
             clippy::disallowed_methods,
-            reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+            reason = "a poll: nothing announces that the server listens; the deadline above bounds it"
         )]
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -277,7 +277,7 @@ fn wait_until_sharing(running: &mut Running, port: u16) {
         );
         #[allow(
             clippy::disallowed_methods,
-            reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+            reason = "a poll: nothing announces that the port opened; the deadline above bounds it"
         )]
         std::thread::sleep(Duration::from_millis(20));
     }

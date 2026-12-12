@@ -459,7 +459,7 @@ impl TestServer {
             }
             #[allow(
                 clippy::disallowed_methods,
-                reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+                reason = "a poll: nothing announces the boundary's last-seen write; 500 tries bound it"
             )]
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }

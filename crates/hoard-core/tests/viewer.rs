@@ -97,7 +97,7 @@ async fn wait_for_stream(desktop: &Desktop) {
         );
         #[allow(
             clippy::disallowed_methods,
-            reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+            reason = "a poll: nothing announces that the stream opened; SOON bounds it"
         )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
@@ -117,7 +117,7 @@ async fn until(viewer: &ItemViewer, what: &str, ok: impl Fn(&ViewerState) -> boo
         );
         #[allow(
             clippy::disallowed_methods,
-            reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+            reason = "a poll: nothing announces the viewer's state; the deadline above bounds it"
         )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
@@ -133,7 +133,7 @@ async fn grid_ready(grid: &GridModel) {
         assert!(tokio::time::Instant::now() < deadline, "grid not ready");
         #[allow(
             clippy::disallowed_methods,
-            reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+            reason = "a poll: nothing announces that the grid is ready; SOON bounds it"
         )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
@@ -150,7 +150,7 @@ async fn loaded(grid: &GridModel, first: u64, count: u64) -> Vec<Tile> {
         assert!(tokio::time::Instant::now() < deadline, "tiles not loaded");
         #[allow(
             clippy::disallowed_methods,
-            reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+            reason = "a poll: nothing announces that the tiles loaded; SOON bounds it"
         )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }

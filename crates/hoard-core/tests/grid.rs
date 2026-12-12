@@ -114,7 +114,7 @@ async fn until(grid: &GridModel, what: &str, ok: impl Fn(&GridState) -> bool) ->
         );
         #[allow(
             clippy::disallowed_methods,
-            reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+            reason = "a poll: nothing announces the grid's state; the deadline above bounds it"
         )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
@@ -141,7 +141,7 @@ async fn loaded(grid: &GridModel, first: u64, count: u64) -> Vec<Tile> {
         );
         #[allow(
             clippy::disallowed_methods,
-            reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+            reason = "a poll: nothing announces that the tiles loaded; the deadline above bounds it"
         )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
@@ -495,7 +495,7 @@ async fn an_order_is_kept_for_its_place_and_only_offered_where_it_applies() {
         );
         #[allow(
             clippy::disallowed_methods,
-            reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+            reason = "a poll: nothing announces that the tiles came in order; the deadline above bounds it"
         )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
@@ -576,7 +576,7 @@ async fn an_order_is_kept_for_its_place_and_only_offered_where_it_applies() {
         assert!(tokio::time::Instant::now() < deadline);
         #[allow(
             clippy::disallowed_methods,
-            reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+            reason = "a poll: nothing announces that the second grid's tiles loaded; SOON bounds it"
         )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
@@ -682,7 +682,7 @@ async fn wait_for_stream(desktop: &Desktop) {
         );
         #[allow(
             clippy::disallowed_methods,
-            reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+            reason = "a poll: nothing announces that the stream opened; SOON bounds it"
         )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
@@ -741,7 +741,7 @@ async fn another_devices_change_to_an_item_on_screen_updates_its_tile_in_place()
         );
         #[allow(
             clippy::disallowed_methods,
-            reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+            reason = "a poll: nothing announces that the tile changed; SOON bounds it"
         )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
@@ -849,7 +849,7 @@ async fn two_grids_of_a_library_share_one_event_stream_closed_with_the_last() {
         );
         #[allow(
             clippy::disallowed_methods,
-            reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+            reason = "a poll: nothing announces that the stream closed; SOON bounds it"
         )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
@@ -963,7 +963,7 @@ async fn shows(grid: &GridModel, expected: &[ItemId]) -> GridState {
         );
         #[allow(
             clippy::disallowed_methods,
-            reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+            reason = "a poll: nothing announces that the grid shows the ids; the deadline above bounds it"
         )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }

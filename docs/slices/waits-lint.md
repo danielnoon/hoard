@@ -182,14 +182,4 @@ finish-slice, 2026-12-11:
 
 ## Next step
 
-Implementer, one round:
-1. Give each of the 43 poll allows a reason of its own that names what the poll looks
-   at and what bounds it: a deadline, `SOON`, `JOB_WAIT`, or a count of tries
-   ("a poll: nothing announces the stream's opening; the deadline above bounds it";
-   "a poll: nothing announces the device's last-seen write; 500 tries bound it").
-   Sites that share a helper body (`probe.rs`, `thumbnails.rs`, `purge.rs`) may share
-   wording.
-2. `crates/hoard-server/tests/ingest.rs:492`: bound the jobs poll by 20 s, as
-   `JOB_WAIT` does in `probe.rs`, `thumbnails.rs` and `purge.rs`.
-Then lint `hoard-core` and `hoard-server` (one at a time), run `cargo fmt --all`, and
-commit.
+Implementer's round done (specific poll reasons; `ingest.rs` jobs poll bounded by 20 s). Orchestrator rechecks and pushes.

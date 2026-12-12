@@ -568,7 +568,7 @@ async fn a_subscriber_that_fell_behind_still_learns_the_stream_ended() {
     {
         #[allow(
             clippy::disallowed_methods,
-            reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+            reason = "a poll: nothing announces that the subscriber's stream ended; a 5 s deadline bounds it"
         )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
@@ -622,7 +622,7 @@ async fn dropping_the_stream_releases_the_body_and_ends_the_task() {
     {
         #[allow(
             clippy::disallowed_methods,
-            reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+            reason = "a poll: nothing announces that the task let go of the platform; a 5 s deadline bounds it"
         )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }

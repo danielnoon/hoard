@@ -220,7 +220,7 @@ impl Client {
             }
             #[allow(
                 clippy::disallowed_methods,
-                reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+                reason = "a poll: nothing announces the upload's offset; 500 tries bound it"
             )]
             tokio::time::sleep(Duration::from_millis(10)).await;
         }

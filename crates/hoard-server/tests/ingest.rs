@@ -489,7 +489,7 @@ async fn bytes_held_only_by_an_item_the_caller_does_not_see_are_reported_hidden(
     let before = server.sql_integer(changed).await;
     // The probe of the new item has finished, so its notices are not mistaken for the
     // commit's.
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
     while server.sql_integer("SELECT count(*) FROM jobs").await > 0 {
         assert!(
             std::time::Instant::now() < deadline,
@@ -497,7 +497,7 @@ async fn bytes_held_only_by_an_item_the_caller_does_not_see_are_reported_hidden(
         );
         #[allow(
             clippy::disallowed_methods,
-            reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+            reason = "a poll: nothing announces that the probe's jobs finished; the 20 s deadline above bounds it"
         )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
@@ -805,7 +805,7 @@ async fn start_patch(server: &TestServer, paired: &Paired, id: &str, first: &[u8
         );
         #[allow(
             clippy::disallowed_methods,
-            reason = "a poll: nothing announces the state the test looks at; the deadline around it bounds the wait"
+            reason = "a poll: nothing announces that the server wrote the first bytes; the 5 s deadline above bounds it"
         )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }

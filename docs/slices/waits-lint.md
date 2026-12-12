@@ -170,10 +170,26 @@ finish-slice, 2026-12-11:
 - Step 2 (CI): run 48923093721 on cd1622a in progress.
 - Step 3 (scope): every changed file is named by the plan.
 - Step 4 (documentation): `tooling.md` compared; matches.
-- Step 5 (review): running on the large model.
+- Step 5 (review, Opus, 2026-12-11): two findings, both to fix now.
+  1. The 43 poll allows share one generic reason (as under step 1). Five are bounded by
+     a count of tries, not a deadline, so "the deadline around it" is wrong there:
+     `libraries.rs:89`, `upload_queue.rs:482`, `auth.rs:330`, `support/mod.rs:460`,
+     `uploads.rs:221`.
+  2. `ingest.rs:492`'s new deadline is 5 s, but it waits for a probe job, which every
+     other test bounds by `JOB_WAIT` (20 s); under load it could flake.
+  Everything else clean: no missed sleep, placement, `clippy.toml`, classification,
+  docs.
 
 ## Next step
 
-When the review returns, send its fixes and the poll reasons to the implementer in one
-round: each poll's reason names what it looks at (for example "a poll: nothing
-announces the stream's opening; the deadline above bounds it").
+Implementer, one round:
+1. Give each of the 43 poll allows a reason of its own that names what the poll looks
+   at and what bounds it: a deadline, `SOON`, `JOB_WAIT`, or a count of tries
+   ("a poll: nothing announces the stream's opening; the deadline above bounds it";
+   "a poll: nothing announces the device's last-seen write; 500 tries bound it").
+   Sites that share a helper body (`probe.rs`, `thumbnails.rs`, `purge.rs`) may share
+   wording.
+2. `crates/hoard-server/tests/ingest.rs:492`: bound the jobs poll by 20 s, as
+   `JOB_WAIT` does in `probe.rs`, `thumbnails.rs` and `purge.rs`.
+Then lint `hoard-core` and `hoard-server` (one at a time), run `cargo fmt --all`, and
+commit.

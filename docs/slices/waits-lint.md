@@ -142,7 +142,8 @@ No site is a fixed wait. Classes and the reason each allow states:
 5. **Lint each changed crate locally, one at a time:** `hoard-query` (step 1's check),
    `hoard-core`, `hoard-server`; `hoard-gnome` only if its GTK build is already warm in
    `target/`, otherwise CI shows it. Run the probe of the acceptance checks in
-   `hoard-core`. No workspace-wide run.
+   `hoard-core`. No workspace-wide run, and one cargo command at a time: the owner's
+   machine has crashed under parallel builds.
 
 6. **`docs/design/tooling.md`, "Tests and time"**: replace the "which slice
    `waits-lint` … adds once those slices have merged" paragraph and the sentence about
@@ -156,8 +157,8 @@ None yet.
 
 ## State
 
-Planned 2026-12-11. Not yet approved.
+Approved by the owner, 2026-12-11, as written.
 
 ## Next step
 
-The owner approves the plan; then an implementer starts at step 1.
+An implementer starts at step 1.

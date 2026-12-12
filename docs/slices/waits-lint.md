@@ -157,8 +157,23 @@ None yet.
 
 ## State
 
-Built; all steps done and linted in hoard-query, hoard-core, hoard-server, hoard-gnome. Awaiting orchestrator review and CI.
+Approved by the owner, 2026-12-11, as written. Built by the implementer in cd1622a.
+
+finish-slice, 2026-12-11:
+- Step 1 (acceptance checks): `clippy.toml` as planned, tokio entries with
+  `allow-invalid = true`. 60 sleeps, 60 allows, none at module or crate level.
+  `hoard-query` lints clean, and a `std::thread::sleep` probe in it fails with
+  `disallowed_methods` and the configured reason (orchestrator's run). `ingest.rs`'s two
+  polls have deadlines. `tooling.md` is in the present. **Open:** 43 polls share one
+  generic reason, which fails the check "a reason specific to that site" and step 3
+  ("for a poll, what it looks at").
+- Step 2 (CI): run 48923093721 on cd1622a in progress.
+- Step 3 (scope): every changed file is named by the plan.
+- Step 4 (documentation): `tooling.md` compared; matches.
+- Step 5 (review): running on the large model.
 
 ## Next step
 
-Orchestrator checks and pushes.
+When the review returns, send its fixes and the poll reasons to the implementer in one
+round: each poll's reason names what it looks at (for example "a poll: nothing
+announces the stream's opening; the deadline above bounds it").

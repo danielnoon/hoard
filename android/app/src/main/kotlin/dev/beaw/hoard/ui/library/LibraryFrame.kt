@@ -21,18 +21,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Badge
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.SearchBar
-import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
-import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
@@ -51,6 +47,9 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
@@ -75,9 +74,20 @@ import dev.beaw.hoard.core.GridStatus
 import dev.beaw.hoard.core.Place
 import dev.beaw.hoard.ui.grid.GridHolder
 import dev.beaw.hoard.ui.grid.GridsViewModel
+import dev.beaw.hoard.core.GridState
 import dev.beaw.hoard.ui.grid.MissingThumbnails
+import dev.beaw.hoard.ui.grid.OptionsControls
 import dev.beaw.hoard.ui.grid.TileSizeStore
 import dev.beaw.hoard.ui.grid.text
+import dev.beaw.hoard.ui.search.BarIcons
+import dev.beaw.hoard.ui.search.HoardSearchBar
+import dev.beaw.hoard.ui.search.ResultsHeader
+import dev.beaw.hoard.ui.search.SEARCH_BAR_MAX_WIDTH
+import dev.beaw.hoard.ui.search.SearchBars
+import dev.beaw.hoard.ui.search.SearchLogic
+import dev.beaw.hoard.ui.search.SearchViewModel
+import dev.beaw.hoard.ui.search.Typing
+import dev.beaw.hoard.ui.search.rememberSearchBars
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -112,6 +122,7 @@ private val PlaceTab.filledIcon get() = when (this) {
 fun LibraryFrame(
     model: LibraryViewModel,
     grids: GridsViewModel,
+    search: SearchViewModel,
     missing: MissingThumbnails,
     tileSizes: TileSizeStore,
     forgetter: Forgetter,
@@ -153,8 +164,29 @@ fun LibraryFrame(
     fun holderOf(place: Place): GridHolder? =
         libraryId?.let { grids.holder(it, place, if (place == start.place) start.position else 0) }
     // The grids of places on no tab's stack are closed.
-    LaunchedEffect(libraryId, stacks.places) { if (libraryId != null) grids.retain(stacks.places) }
+    LaunchedEffect(libraryId, stacks.places, stacks.searchIds) {
+        if (libraryId != null) grids.retain(stacks.places, stacks.searchIds)
+    }
     val shownHolder = if (libraryId != null) remember(libraryId, stacks.shown, generation) { holderOf(stacks.shown) } else null
+
+    // Search: the field and bar the whole frame shares, and what is being typed.
+    SideEffect { search.source.library = libraryId }
+    val bars = rememberSearchBars()
+    val typing by search.logic.typing.collectAsState()
+    val results = stacks.search
+    fun searchHolderOf(shown: ShownSearch): GridHolder? =
+        libraryId?.let { grids.searchHolderFor(it, shown.id, shown.place, shown.text, shown.everywhere) }
+    val resultsHolder = if (results != null) remember(libraryId, results.id, generation) { searchHolderOf(results) } else null
+    // Typing is for the results' place while results are shown, else for the place shown.
+    val typingPlace = results?.place ?: stacks.shown
+    val typingState: GridState? = (if (results != null) resultsHolder else shownHolder)?.view?.state
+    val scoped = typingState?.scopedSearch == true
+    val inbox = stringResource(R.string.place_inbox)
+    fun scopeNameOf(place: Place, of: GridState?): String? = when (place) {
+        Place.Inbox -> inbox
+        is Place.Collection, is Place.Tag -> of?.name
+        else -> null
+    }
 
     // The place the app opened at has its ancestors read from its first state, or is lost.
     val nestedStart = start.place is Place.Collection || start.place is Place.Tag
@@ -209,8 +241,45 @@ fun LibraryFrame(
     val library = state.shell.name.ifEmpty { state.entry?.name.orEmpty() }
     // Back at the top of the Inbox, Collections or Tags shows All; at All nothing is handled
     // and back leaves the app. Deeper, the places' display handles it.
-    BackHandler(enabled = stacks.stack.size == 1 && stacks.tab != PlaceTab.All) {
+    BackHandler(enabled = stacks.stack.size == 1 && stacks.tab != PlaceTab.All && stacks.search == null) {
         stacks.back()?.let { stacks = it }
+    }
+
+    // The place bar's search puts the search bar in its place: expanded at once, and the place
+    // bar returns when the bar has collapsed.
+    var placeSearch by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(placeSearch) {
+        if (placeSearch && !bars.opening) bars.expand()
+    }
+    LaunchedEffect(bars) {
+        snapshotFlow { bars.settledCollapsed }.collect { if (it) placeSearch = false }
+    }
+    // The field to the logic: each change of the text and cursor, which the checks and suggestions follow.
+    LaunchedEffect(bars) {
+        snapshotFlow { bars.field.text.toString() to bars.field.selection.end }
+            .collect { (text, cursor) -> search.logic.edit(text, cursor) }
+    }
+    // Typing opens in the place the results are of, or the place shown; closed, the field shows
+    // the results' query (or nothing) and the scope they were made in.
+    val settledResults = if (bars.opening) null else results
+    LaunchedEffect(bars.opening, typingPlace, scoped, settledResults) {
+        if (bars.opening) {
+            search.logic.open(
+                typingPlace, scoped, bars.everywhere, bars.field.text.toString(), bars.field.selection.end,
+            )
+        } else {
+            search.logic.close()
+            bars.field.setTextAndPlaceCursorAtEnd(results?.text.orEmpty())
+            bars.everywhere = results?.everywhere ?: false
+        }
+    }
+    // A search the library answered is shown over the place: no page moves, and the bar collapses.
+    LaunchedEffect(search) {
+        for (answered in search.logic.answers) {
+            grids.accept(answered.pending.id)
+            stacks = stacks.withSearch(ShownSearch(answered.pending.id, answered.place, answered.text, answered.everywhere))
+            bars.collapse()
+        }
     }
 
     NavigationSuiteScaffold(
@@ -237,18 +306,74 @@ fun LibraryFrame(
                 )
             }
         },
-        layoutType = if (wide) NavigationSuiteType.NavigationRail else NavigationSuiteType.NavigationBar,
+        // A phone shows no navigation bar over the results: the keyboard and they need the room.
+        layoutType = when {
+            wide -> NavigationSuiteType.NavigationRail
+            results != null -> NavigationSuiteType.None
+            else -> NavigationSuiteType.NavigationBar
+        },
     ) {
         // The grid draws under the status bar, and in the rail layout under the gesture bar;
         // only the sides are padded around it.
         val sides = if (wide) WindowInsetsSides.End else WindowInsetsSides.Horizontal
-        val gestureBar = if (wide) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
+        val gestureBar =
+            if (wide || results != null) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(sides))) {
             if (libraryId != null) {
                 PlacesArea(
                     library = libraryId,
                     stacks = stacks,
                     onBack = { stacks.back()?.let { stacks = it } },
+                    results = { shown ->
+                        val holder = remember(libraryId, shown.id, generation) { searchHolderOf(shown) }
+                        DisposableEffect(holder) {
+                            holder?.let(grids::attach)
+                            onDispose { holder?.let(grids::release) }
+                        }
+                        val widen = { everywhere: Boolean ->
+                            if (stacks.search?.id == shown.id) {
+                                stacks = stacks.withScope(everywhere)
+                                holder?.logic?.setSearch(shown.text, everywhere)
+                            }
+                            Unit
+                        }
+                        val leave = { stacks = stacks.leaveSearch(shown.id) }
+                        PlacePage(
+                            holder = holder,
+                            pageFor = { grid -> state.pageFor(grid, local) },
+                            missing = missing,
+                            bottomPadding = gestureBar,
+                            nested = false,
+                            wide = wide,
+                            tileSize = tileSize,
+                            onTileSize = tileSizes::set,
+                            hasViewOptions = true,
+                            searchBar = { _, controls ->
+                                val of = holder?.view?.state
+                                ResultsHeader(
+                                    bars = bars,
+                                    typing = typing,
+                                    logic = search.logic,
+                                    scopeName = scopeNameOf(shown.place, of),
+                                    everywhere = shown.everywhere,
+                                    state = of,
+                                    onLeave = leave,
+                                    onScope = widen,
+                                    controls = controls,
+                                )
+                            },
+                            banner = { Banner(library) },
+                            connectionPage = { connection, modifier ->
+                                ConnectionPage(
+                                    connection, modifier, model, asker, library, forgetter, onPairAgain,
+                                    onForget = { confirming = true },
+                                )
+                            },
+                            onBack = leave,
+                            onOpen = {},
+                            onSearchEverywhere = { widen(true) },
+                        )
+                    },
                 ) { place ->
                     val holder = remember(libraryId, place, generation) { holderOf(place) }
                     // Its grid stays open while this page draws it, however it left the stacks.
@@ -267,8 +392,12 @@ fun LibraryFrame(
                         onTileSize = tileSizes::set,
                         // Not at the top levels of Collections and Tags.
                         hasViewOptions = place != Place.Collections && place != Place.Tags,
-                        searchBar = { viewOptions ->
+                        searchBar = { viewOptions, _ ->
                             FrameSearchBar(
+                                bars = bars,
+                                typing = typing,
+                                logic = search.logic,
+                                scopeName = scopeNameOf(typingPlace, typingState),
                                 userName = state.shell.userName,
                                 wide = wide,
                                 viewOptions = viewOptions,
@@ -279,6 +408,10 @@ fun LibraryFrame(
                                 onAnchor = { anchor = it },
                             )
                         },
+                        onSearch = {
+                            placeSearch = true
+                        },
+                        searching = placeSearch && place == stacks.shown,
                         banner = { Banner(library) },
                         connectionPage = { connection, modifier ->
                             ConnectionPage(
@@ -423,50 +556,41 @@ private fun LocalNetworkPage(model: LibraryViewModel, asker: LocalNetworkAsker, 
 }
 
 /**
- * The search bar, drawn and inert until search is built, with the avatar in it. Fills the
- * width in 16 dp margins under 600 dp; from 600 dp, 720 dp at most and centred.
+ * The search bar, with the avatar in it, which opens typing when tapped. Fills the width in 16 dp
+ * margins under 600 dp; from 600 dp, 720 dp at most and centred.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FrameSearchBar(
+    bars: SearchBars,
+    typing: Typing,
+    logic: SearchLogic,
+    scopeName: String?,
     userName: String,
     wide: Boolean,
     viewOptions: (@Composable () -> Unit)?,
     onOpenList: () -> Unit,
     onAnchor: (IntRect) -> Unit,
 ) {
-    val searchState = rememberSearchBarState()
-    // The field's taps expand the state it is given: a state no bar draws, so nothing
-    // expands. The field is read-only, not disabled, so TalkBack does not read it as off.
-    val tapped = rememberSearchBarState()
-    val text = rememberTextFieldState()
-    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.TopCenter) {
-        SearchBar(
-            state = searchState,
-            modifier = Modifier.widthIn(max = if (wide) 720.dp else Dp.Unspecified).fillMaxWidth(),
-            inputField = {
-                SearchBarDefaults.InputField(
-                    textFieldState = text,
-                    searchBarState = tapped,
-                    onSearch = {},
-                    readOnly = true,
-                    placeholder = { Text(stringResource(R.string.search)) },
-                    leadingIcon = { Icon(painterResource(R.drawable.search), null) },
-                    trailingIcon = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            viewOptions?.invoke()
-                            Box(
-                                Modifier.size(48.dp).onGloballyPositioned {
-                                    val bounds = it.boundsInWindow()
-                                    onAnchor(IntRect(bounds.left.roundToInt(), bounds.top.roundToInt(), bounds.right.roundToInt(), bounds.bottom.roundToInt()))
-                                },
-                            ) {
-                                AvatarButton(userName, onOpenList)
-                            }
-                        }
+    val icons = BarIcons(
+        leading = { Icon(painterResource(R.drawable.search), null) },
+        trailing = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                viewOptions?.invoke()
+                Box(
+                    Modifier.size(48.dp).onGloballyPositioned {
+                        val bounds = it.boundsInWindow()
+                        onAnchor(IntRect(bounds.left.roundToInt(), bounds.top.roundToInt(), bounds.right.roundToInt(), bounds.bottom.roundToInt()))
                     },
-                )
-            },
+                ) {
+                    AvatarButton(userName, onOpenList)
+                }
+            }
+        },
+    )
+    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.TopCenter) {
+        HoardSearchBar(
+            bars, typing, logic, scopeName, icons,
+            Modifier.widthIn(max = if (wide) SEARCH_BAR_MAX_WIDTH else Dp.Unspecified).fillMaxWidth(),
         )
     }
 }

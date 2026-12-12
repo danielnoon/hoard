@@ -463,7 +463,10 @@ in All, or at the top level of Tags, looks everywhere and has no switch. Ctrl+F 
 the cursor in the entry and turns a search to the place; Shift+Ctrl+F does the same
 and turns it to everywhere, so that with nothing typed yet the switch appears already
 on "Everywhere" at the first character. Where it sits at each width
-is in [the table above](#what-changes-with-width).
+is in [the table above](#what-changes-with-width). Over 700 sp a place that has the switch keeps
+its room beside the entry while nothing is typed, and the switch fades in there, so the
+entry does not move as the search begins (owner, 2026-12-12, on trial: if the entry
+looks off centre, the switch slides in instead).
 
 ### As built
 

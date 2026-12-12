@@ -866,7 +866,19 @@ impl Content {
             grid.set_waiting(dim, line);
         }
         let visible = front.as_ref().is_some_and(search::scope_shown);
-        self.scope.set_visible(visible);
+        // Over 700 sp a place with a scope keeps the switch's room beside the entry, so
+        // that the entry does not move when the switch fades in (owner, 2026-12-12).
+        let reserved = self.width.get() == Width::Wide
+            && front
+                .as_ref()
+                .is_some_and(|state| state.scoped_search && state.searchable);
+        self.scope.set_visible(visible || reserved);
+        self.scope.set_sensitive(visible);
+        if visible {
+            self.scope.remove_css_class("hoard-scope-hidden");
+        } else {
+            self.scope.add_css_class("hoard-scope-hidden");
+        }
         if let Some(grid) = &*self.grid.borrow() {
             grid.refresh_row();
         }
@@ -1110,6 +1122,7 @@ impl Window {
             .valign(gtk::Align::Center)
             .halign(gtk::Align::Center)
             .visible(false)
+            .css_classes(["hoard-scope", "hoard-scope-hidden"])
             .build();
         scope.add(
             adw::Toggle::builder()

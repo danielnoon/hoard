@@ -6,24 +6,32 @@ package dev.beaw.hoard.ui.grid
 import dev.beaw.hoard.core.GridException
 import dev.beaw.hoard.core.GridFailure
 import dev.beaw.hoard.core.GridOrder
+import dev.beaw.hoard.core.GridSearch
 import dev.beaw.hoard.core.GridState
 import dev.beaw.hoard.core.GridStatus
 import dev.beaw.hoard.core.GridModel
 import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.core.Place
+import dev.beaw.hoard.core.SearchAnswer
+import dev.beaw.hoard.core.RecentSearch
 import dev.beaw.hoard.core.ShellCollectionKind
 import dev.beaw.hoard.core.TextUnits
 import dev.beaw.hoard.core.Tile
 import dev.beaw.hoard.flows.states
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.receiveAsFlow
 
 /** How long a count may take before a progress ring says so, in milliseconds. */
@@ -50,6 +58,11 @@ sealed interface GridPage {
 
     /** A tag no item carries. */
     data class EmptyTag(val name: String) : GridPage
+    /**
+     * A search that matches nothing: [place] is the place it was limited to (null for a search
+     * of the whole library), with [name] for a collection or tag.
+     */
+    data class NoMatches(val place: Place?, val name: String?) : GridPage
     data object NoCollections : GridPage
     data object NoTags : GridPage
     data class CouldntLoad(val reason: GridReason, val canRetry: Boolean) : GridPage
@@ -68,10 +81,21 @@ fun reasonOf(failure: GridFailure): GridReason = when (failure) {
 }
 
 /**
- * The page of a place that holds nothing. A collection or tag says its name, which is read
- * with the rest of the place (the state is Empty only once it is); until it is, the page waits.
+ * The page of a place that holds nothing, or of a search that matches nothing. A collection or
+ * tag says its name, which is read with the rest of the place (the state is Empty only once
+ * it is); until it is, the page waits.
  */
-private fun emptyPage(state: GridState, place: Place): GridPage = when (place) {
+private fun emptyPage(state: GridState, place: Place): GridPage {
+    val search = state.search ?: return placeEmptyPage(state, place)
+    if (!state.scopedSearch || search.everywhere) return GridPage.NoMatches(null, null)
+    return when (place) {
+        Place.Inbox -> GridPage.NoMatches(Place.Inbox, null)
+        is Place.Collection, is Place.Tag -> state.name?.let { GridPage.NoMatches(place, it) } ?: GridPage.Blank
+        else -> GridPage.NoMatches(null, null)
+    }
+}
+
+private fun placeEmptyPage(state: GridState, place: Place): GridPage = when (place) {
     Place.Inbox -> GridPage.EmptyInbox
     Place.Collections -> GridPage.NoCollections
     Place.Tags -> GridPage.NoTags
@@ -92,6 +116,7 @@ fun countKnown(state: GridState): Boolean = state.itemCount != null && state.chi
  * over all of these, as the frame decides.
  */
 fun gridPage(state: GridState, place: Place, countSlow: Boolean, shownSomething: Boolean): GridPage {
+    searchPage(state, countSlow)?.let { return it }
     return when (val status = state.status) {
         is GridStatus.Ready -> GridPage.Grid
         is GridStatus.Empty -> emptyPage(state, place)
@@ -104,6 +129,27 @@ fun gridPage(state: GridState, place: Place, countSlow: Boolean, shownSomething:
             else -> GridPage.Grid
         }
     }
+}
+
+/**
+ * What a search's grid draws before its results are shown: the state's tiles and status are the
+ * place's until then. Null once they are, or where the grid is not of a search.
+ */
+private fun searchPage(state: GridState, countSlow: Boolean): GridPage? {
+    val search = state.search ?: return null
+    if (search.resultsShown) return null
+    val status = state.status
+    return when {
+        search.answer == SearchAnswer.READING -> if (countSlow) GridPage.Ring else GridPage.Blank
+        status is GridStatus.Failed -> GridPage.CouldntLoad(reasonOf(status.reason), status.canRetry)
+        else -> GridPage.CouldntLoad(GridReason.Failed, false)
+    }
+}
+
+/** Whether [state] waits for a search's results, so the grid has nothing of its own to draw yet. */
+private fun awaitsResults(state: GridState): Boolean {
+    val search = state.search ?: return false
+    return !search.resultsShown && search.answer == SearchAnswer.READING
 }
 
 /** What a grid draws, and whether it has shown anything yet. */
@@ -200,7 +246,7 @@ class GridLogic(
             var last: GridState? = null
             for (event in events) {
                 if (event is GridState) {
-                    val now = event.status is GridStatus.Loading && !countKnown(event)
+                    val now = awaitsResults(event) || (event.status is GridStatus.Loading && !countKnown(event))
                     if (now && !counting) {
                         slow = false
                         timer?.cancel()
@@ -214,7 +260,8 @@ class GridLogic(
                     }
                     counting = now
                     last = event
-                    shown = shown || event.status is GridStatus.Ready || event.status is GridStatus.Empty
+                    shown = shown || (event.search?.resultsShown != false &&
+                        (event.status is GridStatus.Ready || event.status is GridStatus.Empty))
                     noteRefresh(event)
                     emit(GridView(event, gridPage(event, place, slow, shown), shown, running.get()))
                 } else if (event is Slow && event.epoch == epoch && counting) {
@@ -266,6 +313,71 @@ class GridLogic(
         }
     }
 
+    /** Completed when the grid is closed. */
+    private val closedSignal = CompletableDeferred<Unit>()
+
+    /**
+     * The core's states as they come: the current one first, then each change. The flow ends
+     * when the grid is closed, so that one waiting on it does not wait for ever.
+     */
+    fun states(): Flow<GridState> = merge(
+        model.states().map<GridState, Any> { it }.catch { if (!closed) throw it },
+        flow<Any> {
+            closedSignal.await()
+            emit(Closed)
+        },
+    ).transformWhile { event ->
+        if (event === Closed) {
+            false
+        } else {
+            emit(event as GridState)
+            true
+        }
+    }
+
+    private object Closed
+
+    /**
+     * Shows the items [text] matches in the place, or in the whole library when [everywhere]
+     * and the place offers the scope; false when the place cannot be searched or the grid is
+     * closed. How far the library has answered it is in the state's `search.answer`.
+     */
+    fun setSearch(text: String, everywhere: Boolean): Boolean {
+        if (closed) return false
+        return try {
+            model.setSearch(GridSearch(text, everywhere))
+            reloads++
+            true
+        } catch (e: GridException) {
+            false
+        }
+    }
+
+    /** Adds the search set to the library's recent searches, once its text is good; false when it could not be kept. */
+    fun keepSearch(): Boolean {
+        if (closed) return false
+        return try {
+            model.keepSearch()
+            true
+        } catch (e: GridException) {
+            false
+        }
+    }
+
+    /** The library's recent searches, newest first, at most ten. */
+    fun recentSearches(): List<RecentSearch> = if (closed) emptyList() else model.recentSearches()
+
+    /** Empties the library's recent searches; false when it could not. */
+    fun forgetSearches(): Boolean {
+        if (closed) return false
+        return try {
+            model.forgetSearches()
+            true
+        } catch (e: GridException) {
+            false
+        }
+    }
+
     /** A reload the user asked for, whose failure is reported once in [failures]. */
     fun refresh() {
         reload()
@@ -279,6 +391,7 @@ class GridLogic(
     /** Stops the grid: its watchers go and the model with them. */
     fun close() {
         closed = true
+        closedSignal.complete(Unit)
         model.close()
     }
 }

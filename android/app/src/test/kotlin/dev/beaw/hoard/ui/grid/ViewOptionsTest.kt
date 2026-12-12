@@ -450,13 +450,13 @@ class ViewOptionsTest {
         assertTrue(first.setOrder(GridOrder.Collection))
         assertTrue(first.setOrder(GridOrder.Field("title", false)))
         first.close()
-        // A grid of the same place made afterwards asks for the order that was kept.
-        http.paths.clear()
+        // A grid of the same place made afterwards starts in the order that was kept. Every read
+        // of the place's items is held, so neither an answer nor a late read of the closed grid
+        // (which once made this test flaky, #225) can change the order before it is looked at.
         http.holdPath = "/api/collections/7/items"
         val second = GridLogic(core, Place.Collection(7), 0) { CompletableDeferred<Unit>().await() }.also { logics.add(it) }
-        runBlocking { withTimeout(30.seconds) { http.reached.await() } }
-        assertTrue(http.paths.any { it.startsWith("/api/collections/7/items") && it.contains("sort=title") })
-        assertNotNull(second)
+        val kept = runBlocking { withTimeout(30.seconds) { second.views().first() } }.state.order
+        assertEquals(GridOrder.Field("title", false), kept)
         http.release.complete(Unit)
     }
 

@@ -23,7 +23,13 @@ import kotlinx.coroutines.flow.onEach
  * position is kept here, with the grid, so a tab left and returned to is where it was and
  * the frame can say where the shown one is.
  */
-class GridHolder(val logic: GridLogic, startPosition: Int, scope: kotlinx.coroutines.CoroutineScope) {
+class GridHolder(
+    val logic: GridLogic,
+    startPosition: Int,
+    scope: kotlinx.coroutines.CoroutineScope,
+    /** The search this grid shows, for a grid made by [GridsViewModel.searchHolder]; null for a place's own. */
+    val searchId: Long? = null,
+) {
     /** Where the grid is scrolled, in lazy items: see [firstPosition] for the core's position. */
     val listState = LazyGridState()
 
@@ -128,14 +134,32 @@ class GridHolder(val logic: GridLogic, startPosition: Int, scope: kotlinx.corout
 }
 
 /**
- * The grids of the shown library, one for each place on any tab's back stack once shown.
- * Another library shown closes them all and starts afresh; the entry leaving closes them
- * too, and [retain] closes those of places that have left every stack
- * (docs/design/android.md, "The app's structure").
+ * The grids of the shown library, one for each place on any tab's back stack once shown,
+ * and one for each search shown over a place. Another library shown closes them all and
+ * starts afresh; the entry leaving closes them too, and [retain] closes those of places
+ * and searches that have left every stack (docs/design/android.md, "The app's structure").
+ * [scope] is the one the grids' states are read in; the view model's own when none is given.
  */
-class GridsViewModel(private val core: HoardCore) : ViewModel() {
+class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.coroutines.CoroutineScope? = null) : ViewModel() {
     private var library: String? = null
     private val holders = HashMap<Place, GridHolder>()
+
+    /** The grids of the searches, by their ids; kept apart from the places' grids. */
+    private val searches = HashMap<Long, GridHolder>()
+
+    /** The searches typing has begun and has not yet shown or dropped: kept open until it has. */
+    private val pending = HashSet<Long>()
+
+    /** The core position each search was at when [startOver] closed its grid. */
+    private val searchResumeAt = HashMap<Long, Int>()
+
+    private var lastSearchId = 0L
+
+    /** The searches on some tab's stack, as last told to [retain]. */
+    internal var keptSearches: Set<Long> = emptySet()
+        private set
+
+    private fun scope() = scope ?: viewModelScope
 
     /** The library and connection [follow] last saw: kept here, so it outlives the frame. */
     private var seen: Pair<String, ShellConnection>? = null
@@ -163,7 +187,74 @@ class GridsViewModel(private val core: HoardCore) : ViewModel() {
         } catch (e: GridException) {
             return null
         }
-        return GridHolder(logic, resumeAt.remove(place) ?: startPosition, viewModelScope).also { holders[place] = it }
+        return GridHolder(logic, resumeAt.remove(place) ?: startPosition, scope()).also { holders[place] = it }
+    }
+
+    /**
+     * A new search of [text] in [place] of [library], not yet shown: its id and its grid, set to
+     * the search ([GridLogic.setSearch]); the grid's state says when the library has answered. It stays
+     * open until [accept]ed or [discard]ed. Null if the core has no grid for the place or the place
+     * cannot be searched.
+     */
+    fun searchHolder(library: String, place: Place, text: String, everywhere: Boolean): Pair<Long, GridHolder>? {
+        val id = ++lastSearchId
+        val holder = makeSearch(library, id, place, text, everywhere) ?: return null
+        pending.add(id)
+        return id to holder
+    }
+
+    /**
+     * The grid of the search [id], made if it is not there, as when a page draws a search
+     * restored from a saved state or after [startOver]: set to the search without waiting.
+     */
+    fun searchHolderFor(library: String, id: Long, place: Place, text: String, everywhere: Boolean): GridHolder? {
+        if (library != this.library) {
+            closeAll()
+            this.library = library
+        }
+        searches[id]?.let { return it }
+        lastSearchId = maxOf(lastSearchId, id)
+        return makeSearch(library, id, place, text, everywhere)
+    }
+
+    private fun makeSearch(library: String, id: Long, place: Place, text: String, everywhere: Boolean): GridHolder? {
+        if (library != this.library) {
+            closeAll()
+            this.library = library
+        }
+        val logic = try {
+            GridLogic(core, place)
+        } catch (e: GridException) {
+            return null
+        }
+        if (!logic.setSearch(text, everywhere)) {
+            logic.close()
+            return null
+        }
+        return GridHolder(logic, searchResumeAt.remove(id) ?: 0, scope(), id).also { searches[id] = it }
+    }
+
+    /** The library's recent searches, read through any grid that is open; none when none is. */
+    fun recentSearches(): List<dev.beaw.hoard.core.RecentSearch> =
+        anyOpen()?.recentSearches().orEmpty()
+
+    /** Empties the library's recent searches. */
+    fun forgetSearches() {
+        anyOpen()?.forgetSearches()
+    }
+
+    private fun anyOpen(): GridLogic? = (holders.values.firstOrNull() ?: searches.values.firstOrNull())?.logic
+
+    /**
+     * The search [id] is shown: the stacks hold it from here on. False when its grid was closed
+     * meanwhile (a start over, or another library), when it is not to be shown.
+     */
+    fun accept(id: Long): Boolean = pending.remove(id) && searches.containsKey(id)
+
+    /** The search [id] was dropped from typing (back, or a newer search): closed now unless a page draws it. */
+    fun discard(id: Long) {
+        pending.remove(id)
+        searches[id]?.let(::closeIfUnused)
     }
 
     /** A page has begun to draw [holder]; it stays open until [release]d. */
@@ -180,13 +271,28 @@ class GridsViewModel(private val core: HoardCore) : ViewModel() {
         closeIfUnused(holder)
     }
 
-    /** Closes the grids of places not in [places], and no page draws, now and as they are released. */
-    fun retain(places: Set<Place>) {
+    /**
+     * Closes the grids of places not in [places] and of searches not in [searchIds] (and not
+     * pending), when no page draws them, now and as they are released.
+     */
+    fun retain(places: Set<Place>, searchIds: Set<Long> = emptySet()) {
         kept = places
+        keptSearches = searchIds
+        // Ids restored from a saved state are not made again.
+        lastSearchId = maxOf(lastSearchId, searchIds.maxOrNull() ?: 0L)
         holders.values.toList().forEach(::closeIfUnused)
+        searches.values.toList().forEach(::closeIfUnused)
     }
 
     private fun closeIfUnused(holder: GridHolder) {
+        val id = holder.searchId
+        if (id != null) {
+            if (searches[id] === holder && id !in keptSearches && id !in pending && holder.attached == 0) {
+                searches.remove(id)
+                holder.close()
+            }
+            return
+        }
         val place = holder.logic.place
         if (holders[place] === holder && place !in kept && holder.attached == 0) {
             holders.remove(place)
@@ -215,6 +321,11 @@ class GridsViewModel(private val core: HoardCore) : ViewModel() {
         holders.forEach { (place, holder) -> resumeAt[place] = holder.firstPosition() }
         holders.values.forEach { it.close() }
         holders.clear()
+        // A search's grid is made again by its page, set to the search again.
+        searches.forEach { (id, holder) -> searchResumeAt[id] = holder.firstPosition() }
+        searches.values.forEach { it.close() }
+        searches.clear()
+        pending.clear()
         generation++
     }
 
@@ -223,6 +334,11 @@ class GridsViewModel(private val core: HoardCore) : ViewModel() {
         holders.clear()
         resumeAt.clear()
         kept = emptySet()
+        searches.values.forEach { it.close() }
+        searches.clear()
+        searchResumeAt.clear()
+        pending.clear()
+        keptSearches = emptySet()
     }
 
     override fun onCleared() = closeAll()

@@ -113,6 +113,8 @@ fun GridArea(
     onToTop: () -> Unit,
     onOpen: (Place) -> Unit,
     modifier: Modifier = Modifier,
+    /** Widens a search that matched nothing to the whole library; the page's button. */
+    onSearchEverywhere: () -> Unit = {},
 ) {
     val view = holder.view
     val listState = holder.listState
@@ -154,6 +156,21 @@ fun GridArea(
                 stringResource(R.string.empty_tag),
                 Modifier.padding(top = topPadding, bottom = bottomPadding),
                 body = stringResource(R.string.empty_tag_body, page.name),
+            )
+            is GridPage.NoMatches -> StatusPage(
+                R.drawable.search,
+                stringResource(R.string.search_no_results),
+                Modifier.padding(top = topPadding, bottom = bottomPadding),
+                body = when (page.place) {
+                    null -> stringResource(R.string.search_no_results_library)
+                    Place.Inbox -> stringResource(R.string.search_no_results_in, stringResource(R.string.place_inbox))
+                    else -> stringResource(R.string.search_no_results_in, page.name.orEmpty())
+                },
+                first = if (page.place != null) {
+                    StatusButton(stringResource(R.string.search_everywhere), tonal = true, onClick = onSearchEverywhere)
+                } else {
+                    null
+                },
             )
             GridPage.NoCollections -> StatusPage(
                 R.drawable.folder,

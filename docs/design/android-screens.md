@@ -537,23 +537,37 @@ Pictures: [search](mockups/android/search.png).
   many items carry the tag. A tap completes the word and adds a space.
 - **Nothing typed** (4): the heading "Recent" with a text button "Clear", then the last
   ten searches made in this library on this phone, newest first, each with `history`.
-  A tap runs one again, in the scope it had. With no recent searches the area is
-  empty.
+  A tap runs one again in the place and scope it was made in, whatever place search was
+  opened in: its results' chips are that place's, and back returns to where search was
+  opened (owner, 2026-12-11). With no recent searches the area is empty.
 - **A mistake** (8): the wrong span is underlined in the field in the error colour
   (the field's `outputTransformation` adds the span style), and its reason takes the
   place of the suggestions: `warning` and a short phrase in the error colour, such as
   "“2026-13” is not a date". The keyboard's Search key does nothing until it is fixed.
   An unfinished query is not marked, and Search on one does nothing either.
+- **A mistake only the library finds** (an unknown field, no such tag): Search keeps
+  typing open until the library answers. A mistake is then marked as above, until the
+  text changes; a good answer, or a failure to answer, shows the results (owner,
+  2026-12-11). A recent search the library refuses leaves typing in the place and scope it
+  was made in (its chips, placeholder and place name), so the text corrected runs there.
+  Choosing the other scope while a search is out runs it again in that scope; back, or
+  the field's own back, drops the search out and any answer that has not been shown, at
+  once. Turning the device keeps typing as it is: the search out, the mistakes and the
+  suggestions.
 
 ### Results
 
-- Submitting shows the results screen (5 to 7): the search bar, collapsed, holding the
+- Submitting shows the results screen (5 to 7) without a page move: the expanded search
+  collapses into the results screen's bar, with the results already under it. Back from
+  the results is the page move and back gesture of [Back](#back) (owner, 2026-12-11).
+  The screen holds the search bar, collapsed, holding the
   query, with `arrow_back` (says "Back") and `close` (says "Clear search"), which both
   return to where the search started; the scope chips when the search began in a
   scoped place; at the end of that row an `AssistChip` with `sort` and the order in
-  force
-  ("Newest first"), which opens [view options](#view-options); then "38 results" ("1
-  result"), and the flat grid.
+  force, which opens [view options](#view-options); then "38 results" ("1
+  result"), and the flat grid. The chip says the direction for Date added ("Newest
+  first", "Oldest first") and the field's name for any other order ("Title", "Random")
+  (owner, 2026-12-11).
 - The navigation bar is not shown on a phone, since the keyboard and the results need
   the room; the rail stays in a wide window.
 - Tapping the query opens typing again with the query in the field; back from there
@@ -1002,8 +1016,37 @@ sees. A slice that finds the design cannot be built as written stops and says so
   (`shouldShowRequestPermissionRationale`) whether another request would show
   anything, for both permissions.
 - **The mistake's underline** in the search field is a span added by an
-  `OutputTransformation`; the API is there, and that it draws inside
-  `SearchBarDefaults.InputField` was not run.
+  `OutputTransformation` (`SearchBarDefaults.InputField` takes one, and
+  `TextFieldBuffer.addStyle` adds the style), found in the library's API on 2026-12-11 by
+  `android-search`, and seen drawing inside the field on the emulator (API 37, 2026-12-11). An empty span
+  (something missing) underlines the character before it. The same field, one
+  `SearchBarState` and one `TextFieldState` for the whole frame, serves the top-level bar,
+  the place bar's replacement and the results screen's bar, each drawn as a `SearchBar`
+  over the same state with its own icons; the expanded view is drawn by each, and only the
+  bar on screen has one.
+- **One search bar state for the frame** (`android-search`, emulator, 2026-12-11):
+  `rememberSearchBarState(initial)` makes a new state whenever `initial` changes, so the
+  initial value is read once; otherwise the frame's bar is replaced when it expands and
+  whatever held the old one (the effect that collapses it after an answer) acts on a bar
+  nobody draws, and the expanded view never closes. The docked panel is held to the width
+  the collapsed bar measured, field and body included, for Material draws its content
+  narrower than the surface it is given.
+- **The results screen's entry without a page move** (found 2026-12-11, `android-search`): the
+  results are one more entry on the tab's `NavDisplay`, carrying a metadata flag that its
+  `transitionSpec` reads from the target scene's last entry to run no transition
+  (`EnterTransition.None togetherWith ExitTransition.None`); popping it uses the usual
+  `popTransitionSpec`. A results screen that is leaving has left the stacks already, so
+  the area keeps what each one drew until it is gone. On the emulator (2026-12-11) the
+  expanded bar collapses over the new page into its bar, and the keyboard goes down.
+- **Telling the library's answer to a search from the place's** (`android-search`): a grid is
+  made over its place and set to the search at once, so its tiles and status are the place's
+  until the search's first page installs. The state's `search.answer` says how far the text
+  is answered and `search.resultsShown` whether the tiles are a search's. Typing takes a
+  pending search's answer from `answer` (Results or Failed show the results screen,
+  Refused marks the mistakes) and the results screen draws the grid only while
+  `resultsShown`: before it the loading page, or for a failed first read the failure's page
+  (so a search grid remade after process death or a start over never shows the place's
+  items as results).
 - **Open in another app** needs a `FileProvider` for the cached file and a view intent
   that grants reading it; no app answering shows as `ActivityNotFoundException`.
 - **Folder tiles and items in one scroll** is settled for Android (`android-grid-fixes`,

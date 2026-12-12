@@ -396,6 +396,14 @@ app handles Escape itself. A search's waiting grid is promoted when its state is
 `Loading` nor `refreshing` (the core sets `refreshing` while a search's first read is out).
 A key typed in the grid with a search shown leaves the scope as it is.
 
+Orchestrator's check (2026-12-11): step 1 local checks re-run and pass (201 tests,
+clippy, fmt, strings unchanged; 19 arms in `reason_in_words`, no `_`); GUI checks go
+to "Not verified" and the owner's run. Step 3 scope: every changed file is the plan's.
+Step 2: CI running on 4a47bf4. Step 5: Opus review running. Noted for the fix round:
+`Content::show` reads the replaced page's width after taking it (always 0, since
+gnome-places); a tag's suffix reads "in Tags › sketch" (drop the Tags root); the
+struck-through "Left to the slices" items are rewritten as present facts.
+
 ## Next step
 
-The orchestrator checks, reviews and closes the slice.
+Sort the review's findings; send the fix round to the implementer.

@@ -256,6 +256,16 @@ behaviour and the keyboard are for the owner's eyes. `kotlinx-coroutines-test` w
 (a new dependency, not approved here); the tests run on `runBlocking`'s own event loop and wait
 for states and events.
 
+Orchestrator, finish-slice (2026-12-11): built through d164f65, pushed; CI run 48926116358
+on d164f65 running. Scope checked: every changed file serves a plan step (the small
+supporting changes the report lists are kept). Test waits: no timer is waited on in the
+search logic, so channel-signalled fakes meet "Tests and time" without virtual time; the
+plan's mention of `kotlinx-coroutines-test` is dropped, no dependency added. Open for the
+review round: the app tells the search's answer by forcing a reload (double first read,
+leaning on `refreshing`); the orchestrator wants a core flag instead (replan pending).
+Independent review (Opus) running. Emulator checks of the screens come after the review's
+fixes.
+
 ## Next step
 
-The orchestrator reviews the diff and the report, then closes the slice.
+Wait for the review, then send its fixes and the core flag to the implementer together.

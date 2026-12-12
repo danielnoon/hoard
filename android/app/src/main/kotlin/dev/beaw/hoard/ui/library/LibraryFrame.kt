@@ -89,6 +89,7 @@ import dev.beaw.hoard.ui.search.SearchViewModel
 import dev.beaw.hoard.ui.search.Typing
 import dev.beaw.hoard.ui.search.rememberSearchBars
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
 private val PlaceTab.label get() = when (this) {
@@ -187,6 +188,8 @@ fun LibraryFrame(
         is Place.Collection, is Place.Tag -> of?.name
         else -> null
     }
+    // While typing, a place the typing view took on (a recent search's) is named by its own grid's state.
+    val typingScopeName = if (typing.place == typingPlace) scopeNameOf(typingPlace, typingState) else scopeNameOf(typing.place, null) ?: typing.placeName
 
     // The place the app opened at has its ancestors read from its first state, or is lost.
     val nestedStart = start.place is Place.Collection || start.place is Place.Tag
@@ -246,7 +249,7 @@ fun LibraryFrame(
     }
     // Back closes typing before it moves anything: the search bar's own handling is the first to see
     // it, and this is the same where a page's own back would otherwise come first.
-    BackHandler(enabled = bars.opening) { scope.launch { bars.collapse() } }
+    BackHandler(enabled = bars.opening) { bars.leave(search.logic, scope) }
 
     // The place bar's search puts the search bar in its place: expanded at once, and the place
     // bar returns when the bar has collapsed.
@@ -282,8 +285,10 @@ fun LibraryFrame(
         for (answered in search.logic.answers) {
             // A grid closed meanwhile (the library changed, or the grids were started over) is not shown.
             if (!grids.accept(answered.pending.id)) continue
+            // The bar starts to collapse before the results are drawn, so their bar never sees it expanded.
+            val collapsing = launch(start = CoroutineStart.UNDISPATCHED) { bars.collapse() }
             stacks = stacks.withSearch(ShownSearch(answered.pending.id, answered.place, answered.text, answered.everywhere))
-            bars.collapse()
+            collapsing.join()
         }
     }
 
@@ -329,7 +334,7 @@ fun LibraryFrame(
                     library = libraryId,
                     stacks = stacks,
                     onBack = {
-                        if (bars.opening) scope.launch { bars.collapse() } else stacks.back()?.let { stacks = it }
+                        if (bars.opening) bars.leave(search.logic, scope) else stacks.back()?.let { stacks = it }
                     },
                     results = { shown ->
                         val holder = remember(libraryId, shown.id, generation) { searchHolderOf(shown) }
@@ -404,7 +409,7 @@ fun LibraryFrame(
                                 bars = bars,
                                 typing = typing,
                                 logic = search.logic,
-                                scopeName = scopeNameOf(typingPlace, typingState),
+                                scopeName = typingScopeName,
                                 userName = state.shell.userName,
                                 wide = wide,
                                 viewOptions = viewOptions,

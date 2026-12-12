@@ -46,6 +46,13 @@ private class HolderSearch(
 
 /** The typing logic, which outlives a turn of the device. */
 class SearchViewModel(core: HoardCore, grids: GridsViewModel) : ViewModel() {
+    private val editor = core.queryEditor(TextUnits.UTF16)
     val source = GridsSearchSource(grids)
-    val logic = SearchLogic(CoreQueryText(core.queryEditor(TextUnits.UTF16)), source, viewModelScope)
+    val logic = SearchLogic(CoreQueryText(editor), source, viewModelScope)
+
+    override fun onCleared() {
+        // What is out is dropped and the core's editor is let go.
+        logic.close()
+        editor.close()
+    }
 }

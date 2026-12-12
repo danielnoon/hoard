@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -115,6 +116,8 @@ data class Typing(
     /** What completes the word at [cursor] of [text]; none for older text or an older cursor. */
     val suggestions: List<Suggestion> = emptyList(),
     val recent: List<RecentSearch> = emptyList(),
+    /** The name of [place] when typing is for one that is not the frame's (a recent search's); null for the Inbox too. */
+    val placeName: String? = null,
     /** The mistakes the library found in [text] when it was submitted; gone when the text changes. */
     val libraryMistakes: List<Mistake> = emptyList(),
     /** A search is out and the library has not answered. */
@@ -146,11 +149,16 @@ class SearchLogic(
     val answers = Channel<Answered>(Channel.UNLIMITED)
 
     /** What the suggestions are read for; nothing is read while typing is closed. */
-    private data class Reading(val text: String, val cursor: Int, val open: Boolean)
+    private data class Reading(val text: String, val cursor: Int, val open: Boolean, val again: Int = 0)
 
     private val reading = MutableStateFlow(Reading("", 0, false))
     private var submitting: Job? = null
     private var pending: PendingSearch? = null
+
+    /** What the search out was made of. */
+    private class Submitted(val place: Place, val text: String, val everywhere: Boolean)
+
+    private var submittedAs: Submitted? = null
 
     init {
         scope.launch { suggest() }
@@ -168,6 +176,19 @@ class SearchLogic(
 
     /** Typing starts in [place] with [text] in the field: the recent searches are read again, a search out is dropped. */
     fun open(place: Place, scoped: Boolean, everywhere: Boolean, text: String, cursor: Int = text.length) {
+        val held = state.value
+        if (reading.value.open && held.place == place) {
+            // Opened again for the same place (the device turned): what is held stays.
+            if (text != held.text) {
+                edit(text, cursor)
+            } else if (cursor != held.cursor) {
+                state.update { it.copy(cursor = cursor, suggestions = emptyList()) }
+            }
+            state.update { it.copy(scoped = scoped, everywhere = it.everywhere && scoped) }
+            val now = state.value
+            reading.update { Reading(now.text, now.cursor, true, if (now.suggestions.isEmpty()) it.again + 1 else it.again) }
+            return
+        }
         drop()
         state.value = Typing(
             text = text,
@@ -181,9 +202,13 @@ class SearchLogic(
         reading.value = Reading(text, state.value.cursor, true)
     }
 
-    /** Typing ends: a search still out is dropped. */
+    /** Typing ends: a search still out is dropped, and so is an answer nobody took. */
     fun close() {
         drop()
+        while (true) {
+            val untaken = answers.tryReceive().getOrNull() ?: break
+            untaken.pending.discard()
+        }
         reading.update { it.copy(open = false) }
     }
 
@@ -210,6 +235,9 @@ class SearchLogic(
 
     fun setEverywhere(everywhere: Boolean) {
         state.update { it.copy(everywhere = everywhere) }
+        // A search out was made in the other scope: it is dropped and made again in this one.
+        val out = submittedAs ?: return
+        if (pending != null && out.everywhere != everywhere) start(out.place, out.text, everywhere)
     }
 
     /** Empties the library's recent searches. */
@@ -246,10 +274,12 @@ class SearchLogic(
         drop()
         val search = source.begin(place, text, everywhere) ?: return
         pending = search
+        submittedAs = Submitted(place, text, everywhere)
         state.update { it.copy(submitting = true) }
         submitting = scope.launch {
+            var seen: GridState? = null
             val answer = try {
-                search.states().mapNotNull(::answerOf).first()
+                search.states().onEach { seen = it }.mapNotNull(::answerOf).first()
             } catch (e: NoSuchElementException) {
                 // The grid was closed under the search: typing stays as it is.
                 null
@@ -263,7 +293,19 @@ class SearchLogic(
                 }
                 is PendingAnswer.Mistakes -> {
                     search.discard()
-                    state.update { it.copy(submitting = false, libraryMistakes = answer.mistakes) }
+                    // Typing is now for the place and scope the search was made in.
+                    val of = seen
+                    state.update {
+                        val scoped = of?.scopedSearch ?: it.scoped
+                        it.copy(
+                            submitting = false,
+                            libraryMistakes = answer.mistakes,
+                            place = place,
+                            scoped = scoped,
+                            everywhere = everywhere && scoped,
+                            placeName = of?.name,
+                        )
+                    }
                 }
                 PendingAnswer.Results -> {
                     search.keep()

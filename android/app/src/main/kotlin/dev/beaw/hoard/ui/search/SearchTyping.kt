@@ -75,6 +75,7 @@ import dev.beaw.hoard.core.TextSpan
 import dev.beaw.hoard.ui.MediumWidth
 import dev.beaw.hoard.ui.windowHeightDp
 import dev.beaw.hoard.ui.windowWidthDp
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /** The shortest window, in dp, in which search is a panel under the bar and not the whole screen. */
@@ -116,6 +117,15 @@ class SearchBars @OptIn(ExperimentalMaterial3Api::class) constructor(
 
     @OptIn(ExperimentalMaterial3Api::class)
     suspend fun collapse() = state.animateToCollapsed()
+
+    /**
+     * Typing is left by the user: [logic] drops what is out and ends typing in this call, so an
+     * answer that comes while the bar collapses is not shown; the bar then collapses.
+     */
+    fun leave(logic: SearchLogic, scope: CoroutineScope) {
+        logic.close()
+        scope.launch { collapse() }
+    }
 }
 
 /** The frame's search bar and field, kept across a turn: expanded stays expanded, the text and cursor stay. */
@@ -148,6 +158,11 @@ fun HoardSearchBar(
     scopeName: String?,
     icons: BarIcons,
     modifier: Modifier = Modifier,
+    /**
+     * Whether the expanded view is drawn while the bar collapses. The results screen's bar is
+     * composed as the bar collapses into it: it draws an expanded view only once it is tapped.
+     */
+    drawsCollapsing: Boolean = true,
 ) {
     val panel = windowWidthDp() >= MediumWidth && windowHeightDp().value >= PANEL_MIN_HEIGHT_DP
     SearchBar(
@@ -155,6 +170,8 @@ fun HoardSearchBar(
         inputField = { SearchInput(bars, typing, logic, scopeName, icons, expandedCopy = false) },
         modifier = modifier,
     )
+    val expanded = bars.opening || (drawsCollapsing && !bars.settledCollapsed)
+    if (!expanded) return
     if (panel) {
         ExpandedDockedSearchBar(
             state = bars.state,
@@ -199,7 +216,10 @@ private fun SearchInput(
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     if (expandedCopy) {
-        LaunchedEffect(Unit) {
+        // Only while the bar is expanded or opening: a bar composed as it collapses asks for nothing.
+        val opening = bars.opening
+        LaunchedEffect(opening) {
+            if (!opening) return@LaunchedEffect
             try {
                 focus.requestFocus()
             } catch (_: IllegalStateException) {
@@ -220,7 +240,7 @@ private fun SearchInput(
         modifier = if (expandedCopy) {
             Modifier.focusRequester(focus).onPreviewKeyEvent { event ->
                 if (event.key == Key.Escape && event.type == KeyEventType.KeyUp) {
-                    scope.launch { bars.collapse() }
+                    bars.leave(logic, scope)
                     true
                 } else {
                     false
@@ -234,7 +254,7 @@ private fun SearchInput(
         placeholder = { Text(placeholder) },
         leadingIcon = {
             if (expandedCopy) {
-                IconButton({ scope.launch { bars.collapse() } }) {
+                IconButton({ bars.leave(logic, scope) }) {
                     Icon(painterResource(R.drawable.arrow_back), stringResource(R.string.back))
                 }
             } else {

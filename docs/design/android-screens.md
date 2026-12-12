@@ -548,7 +548,12 @@ Pictures: [search](mockups/android/search.png).
 - **A mistake only the library finds** (an unknown field, no such tag): Search keeps
   typing open until the library answers. A mistake is then marked as above, until the
   text changes; a good answer, or a failure to answer, shows the results (owner,
-  2026-12-11).
+  2026-12-11). A recent search the library refuses leaves typing in the place and scope it
+  was made in (its chips, placeholder and place name), so the text corrected runs there.
+  Choosing the other scope while a search is out runs it again in that scope; back, or
+  the field's own back, drops the search out and any answer that has not been shown, at
+  once. Turning the device keeps typing as it is: the search out, the mistakes and the
+  suggestions.
 
 ### Results
 

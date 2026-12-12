@@ -130,9 +130,12 @@ class SearchLogicTest {
         everywhere: Boolean = false,
         searching: Boolean = true,
         answer: SearchAnswer = SearchAnswer.RESULTS,
+        place: Place = Place.All,
+        name: String? = null,
+        scoped: Boolean = true,
     ) = GridState(
-        Place.All, null, emptyList(), null, 0uL, 3uL, status, null, null, emptyList(),
-        false, false, false, refreshing, 0uL, true, true,
+        place, name, emptyList(), null, 0uL, 3uL, status, null, null, emptyList(),
+        false, false, false, refreshing, 0uL, true, scoped,
         if (searching) SearchView("x", everywhere, check, answer, answer == SearchAnswer.RESULTS) else null,
     )
 
@@ -353,5 +356,89 @@ class SearchLogicTest {
             PendingAnswer.Mistakes(listOf(mistake)),
             answerOf(gridState(GridStatus.Loading, QueryCheck(QueryState.WRONG, listOf(mistake)), answer = SearchAnswer.REFUSED)),
         )
+    }
+
+    @Test
+    fun reopening_for_the_same_place_keeps_the_pending_search_and_what_was_found() = run { logic, editor, source ->
+        logic.open(Place.All, scoped = false, everywhere = false, text = "")
+        logic.edit("sk", 2)
+        editor.calls.receive().answer.complete(listOf(tag("sketch", 0)))
+        logic.until { it.suggestions.isNotEmpty() }
+        logic.submit()
+        // The device turned: the frame opens typing again, with the field's text.
+        logic.open(Place.All, scoped = false, everywhere = false, text = "sk", cursor = 2)
+        assertTrue(logic.typing.value.submitting)
+        assertEquals(0, source.pendings[0].discarded)
+        assertEquals(1, source.begun.size)
+        assertEquals("sketch", logic.typing.value.suggestions.single().shown)
+        // The library's mistakes stay too.
+        val mistake = Mistake(TextSpan(0u, 2u), MistakeKind.NO_SUCH_TAG, false)
+        source.pendings[0].push(gridState(GridStatus.Loading, QueryCheck(QueryState.WRONG, listOf(mistake)), answer = SearchAnswer.REFUSED))
+        logic.until { !it.submitting }
+        logic.open(Place.All, scoped = false, everywhere = false, text = "sk", cursor = 2)
+        assertEquals(listOf(mistake), logic.typing.value.libraryMistakes)
+        // Another place starts typing afresh.
+        logic.open(Place.Inbox, scoped = true, everywhere = false, text = "sk", cursor = 2)
+        assertTrue(logic.typing.value.libraryMistakes.isEmpty())
+    }
+
+    @Test
+    fun reopening_reads_the_suggestions_again_when_they_were_dropped() = run { logic, editor, _ ->
+        logic.open(Place.All, scoped = false, everywhere = false, text = "")
+        logic.edit("sk", 2)
+        editor.calls.receive()
+        logic.open(Place.All, scoped = false, everywhere = false, text = "sk", cursor = 2)
+        val again = editor.calls.receive()
+        assertEquals("sk" to 2, again.text to again.cursor)
+    }
+
+    @Test
+    fun a_recent_search_the_library_refuses_leaves_typing_in_the_place_and_scope_it_was_made_in() = run { logic, _, source ->
+        logic.open(Place.All, scoped = false, everywhere = false, text = "")
+        logic.submitRecent(RecentSearch("sketch", Place.Collection(4), false))
+        val mistake = Mistake(TextSpan(0u, 6u), MistakeKind.NO_SUCH_TAG, false)
+        source.pendings[0].push(
+            gridState(
+                GridStatus.Loading, QueryCheck(QueryState.WRONG, listOf(mistake)),
+                answer = SearchAnswer.REFUSED, place = Place.Collection(4), name = "Anatomy",
+            ),
+        )
+        val typing = logic.until { !it.submitting }
+        assertEquals(Place.Collection(4), typing.place)
+        assertTrue(typing.scoped)
+        assertFalse(typing.everywhere)
+        assertEquals("Anatomy", typing.placeName)
+        // Typed again, it runs where the recent was made.
+        logic.edit("sketch ", 7)
+        logic.submit()
+        assertEquals(Triple(Place.Collection(4), "sketch ", false), source.begun[1])
+    }
+
+    @Test
+    fun a_scope_chosen_while_a_search_is_pending_runs_it_again_in_that_scope() = run { logic, _, source ->
+        logic.open(Place.Collection(4), scoped = true, everywhere = false, text = "")
+        logic.edit("a", 1)
+        logic.submit()
+        logic.setEverywhere(true)
+        assertEquals(1, source.pendings[0].discarded)
+        assertEquals(Triple(Place.Collection(4), "a", true), source.begun[1])
+        assertTrue(logic.typing.value.everywhere)
+        assertTrue(logic.typing.value.submitting)
+        // Nothing pending: the chip only changes the scope.
+        source.pendings[1].push(gridState(ready))
+        logic.answers.receive()
+        logic.open(Place.Collection(4), scoped = true, everywhere = false, text = "a")
+        logic.setEverywhere(false)
+        assertEquals(2, source.begun.size)
+    }
+
+    @Test
+    fun closing_discards_an_answer_nobody_took() = run { logic, _, source ->
+        logic.edit("a", 1)
+        logic.submit()
+        source.pendings[0].push(gridState(ready))
+        logic.close()
+        assertEquals(1, source.pendings[0].discarded)
+        assertTrue(logic.answers.tryReceive().isFailure)
     }
 }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -118,7 +119,11 @@ fun PlacesArea(
             entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), backGesture),
             entryProvider = entryProvider {
                 entry<PlaceKey> { k -> placeOfToken(k.place)?.let { page(it) } }
-                entry<SearchKey>(metadata = mapOf(NO_PAGE_MOVE to true)) { k -> searches[k.id]?.let { results(it) } }
+                entry<SearchKey>(metadata = mapOf(NO_PAGE_MOVE to true)) { k ->
+                    // Once the page has left and been disposed, what it drew is not kept.
+                    DisposableEffect(k.id) { onDispose { searches.remove(k.id) } }
+                    searches[k.id]?.let { results(it) }
+                }
             },
         )
     }

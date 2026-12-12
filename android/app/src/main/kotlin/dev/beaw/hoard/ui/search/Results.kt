@@ -65,7 +65,7 @@ fun ResultsHeader(
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = SEARCH_BAR_MAX_WIDTH).fillMaxWidth()) {
             Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
-                HoardSearchBar(bars, typing, logic, scopeName, icons, Modifier.fillMaxWidth())
+                HoardSearchBar(bars, typing, logic, scopeName, icons, Modifier.fillMaxWidth(), drawsCollapsing = false)
             }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp),

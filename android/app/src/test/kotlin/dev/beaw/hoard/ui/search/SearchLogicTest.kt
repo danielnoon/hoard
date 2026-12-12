@@ -73,15 +73,19 @@ class SearchLogicTest {
         }
     }
 
-    private class Pending(override val id: Long, private val ends: Boolean) : PendingSearch {
+    private class Pending(override val id: Long) : PendingSearch {
         var kept = 0
         var discarded = 0
         private val sent = Channel<GridState>(Channel.UNLIMITED)
         private val consumed = Channel<Unit>(Channel.UNLIMITED)
 
         override fun states(): Flow<GridState> {
-            if (ends) sent.close()
             return sent.receiveAsFlow().onEach { consumed.send(Unit) }
+        }
+
+        /** The grid is closed under the search: its states end, as the real grid's do. */
+        fun end() {
+            sent.close()
         }
 
         /** Gives the logic [state] and returns once it has taken it up: what it decided is then done. */
@@ -102,15 +106,13 @@ class SearchLogicTest {
     private class Source : SearchSource {
         val begun = mutableListOf<Triple<Place, String, Boolean>>()
 
-        /** The next grids begun end without an answer. */
-        var ending = false
         val pendings = mutableListOf<Pending>()
         var recents = emptyList<RecentSearch>()
         var forgotten = 0
 
         override fun begin(place: Place, text: String, everywhere: Boolean): PendingSearch {
             begun.add(Triple(place, text, everywhere))
-            return Pending(pendings.size + 1L, ending).also { pendings.add(it) }
+            return Pending(pendings.size + 1L).also { pendings.add(it) }
         }
 
         override fun recent() = recents
@@ -323,9 +325,11 @@ class SearchLogicTest {
     }
 
     @Test
-    fun a_grid_that_ends_before_it_answers_leaves_typing_open_and_dropped() = run(source = Source().apply { ending = true }) { logic, _, source ->
+    fun a_grid_that_ends_before_it_answers_leaves_typing_open_and_dropped() = run { logic, _, source ->
         logic.edit("a", 1)
         logic.submit()
+        source.pendings[0].push(gridState(ready, answer = SearchAnswer.READING))
+        source.pendings[0].end()
         logic.until { !it.submitting }
         assertEquals(1, source.pendings[0].discarded)
         assertEquals(0, source.pendings[0].kept)

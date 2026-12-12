@@ -277,9 +277,11 @@ fun LibraryFrame(
         }
     }
     // A search the library answered is shown over the place: no page moves, and the bar collapses.
-    LaunchedEffect(search) {
+    // Keyed on the library too: the stacks written are this library's, not the first composition's.
+    LaunchedEffect(search, libraryId) {
         for (answered in search.logic.answers) {
-            grids.accept(answered.pending.id)
+            // A grid closed meanwhile (the library changed, or the grids were started over) is not shown.
+            if (!grids.accept(answered.pending.id)) continue
             stacks = stacks.withSearch(ShownSearch(answered.pending.id, answered.place, answered.text, answered.everywhere))
             bars.collapse()
         }

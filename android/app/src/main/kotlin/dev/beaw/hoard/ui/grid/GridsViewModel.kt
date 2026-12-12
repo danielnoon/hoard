@@ -245,10 +245,11 @@ class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.cor
 
     private fun anyOpen(): GridLogic? = (holders.values.firstOrNull() ?: searches.values.firstOrNull())?.logic
 
-    /** The search [id] is shown: the stacks hold it from here on. */
-    fun accept(id: Long) {
-        pending.remove(id)
-    }
+    /**
+     * The search [id] is shown: the stacks hold it from here on. False when its grid was closed
+     * meanwhile (a start over, or another library), when it is not to be shown.
+     */
+    fun accept(id: Long): Boolean = pending.remove(id) && searches.containsKey(id)
 
     /** The search [id] was dropped from typing (back, or a newer search): closed now unless a page draws it. */
     fun discard(id: Long) {

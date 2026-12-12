@@ -20,13 +20,18 @@ import dev.beaw.hoard.core.Tile
 import dev.beaw.hoard.flows.states
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.receiveAsFlow
 
 /** How long a count may take before a progress ring says so, in milliseconds. */
@@ -308,8 +313,29 @@ class GridLogic(
         }
     }
 
-    /** The core's states as they come: the current one first, then each change. */
-    fun states(): Flow<GridState> = model.states()
+    /** Completed when the grid is closed. */
+    private val closedSignal = CompletableDeferred<Unit>()
+
+    /**
+     * The core's states as they come: the current one first, then each change. The flow ends
+     * when the grid is closed, so that one waiting on it does not wait for ever.
+     */
+    fun states(): Flow<GridState> = merge(
+        model.states().map<GridState, Any> { it }.catch { if (!closed) throw it },
+        flow<Any> {
+            closedSignal.await()
+            emit(Closed)
+        },
+    ).transformWhile { event ->
+        if (event === Closed) {
+            false
+        } else {
+            emit(event as GridState)
+            true
+        }
+    }
+
+    private object Closed
 
     /**
      * Shows the items [text] matches in the place, or in the whole library when [everywhere]
@@ -365,6 +391,7 @@ class GridLogic(
     /** Stops the grid: its watchers go and the model with them. */
     fun close() {
         closed = true
+        closedSignal.complete(Unit)
         model.close()
     }
 }

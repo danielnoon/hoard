@@ -141,4 +141,36 @@ class GridsViewModelTest {
         paired()
         assertNull(grids.searchHolder("lib", Place.Trash, "red", false))
     }
+
+    /** Whether the states of [holder] end, as they do when its grid is closed. */
+    private fun ends(holder: GridHolder): Boolean = runBlocking {
+        withTimeout(30.seconds) { holder.logic.states().collect { }; true }
+    }
+
+    @Test
+    fun a_pending_searchs_states_end_when_its_grid_is_discarded_or_started_over_or_closed_with_the_library() {
+        paired()
+        val (first, discarded) = grids.searchHolder("lib", Place.All, "red", false)!!
+        val (_, over) = grids.searchHolder("lib", Place.All, "blue", false)!!
+        grids.discard(first)
+        assertTrue(ends(discarded))
+        grids.startOver()
+        assertTrue(ends(over))
+        val (_, other) = grids.searchHolder("lib", Place.All, "green", false)!!
+        grids.holder("elsewhere", Place.All, 0)
+        assertTrue(ends(other))
+    }
+
+    @Test
+    fun a_search_answer_is_accepted_only_while_its_grid_is_open() {
+        paired()
+        val (kept, _) = grids.searchHolder("lib", Place.All, "red", false)!!
+        assertTrue(grids.accept(kept))
+        val (gone, _) = grids.searchHolder("lib", Place.All, "blue", false)!!
+        grids.startOver()
+        assertFalse(grids.accept(gone))
+        val (other, _) = grids.searchHolder("lib", Place.All, "green", false)!!
+        grids.holder("elsewhere", Place.All, 0)
+        assertFalse(grids.accept(other))
+    }
 }

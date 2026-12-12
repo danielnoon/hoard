@@ -61,6 +61,11 @@ fn clear(container: &gtk::Box) {
     }
 }
 
+/// Whether the direction's section has anything in it, and so its separator.
+fn has_direction(direction: &DirectionRow) -> bool {
+    *direction != DirectionRow::None
+}
+
 impl ViewOptions {
     pub fn new() -> ViewOptions {
         let sort_heading = heading(strings::view_options_sort());
@@ -172,9 +177,10 @@ impl ViewOptions {
         let offered = options.is_some();
         self.sort_heading.set_visible(offered);
         self.sort_list.set_visible(offered);
-        self.first_separator.set_visible(offered);
-        self.direction.set_visible(offered);
         self.second_separator.set_visible(offered);
+        let has_direction = options.is_some_and(|options| has_direction(&options.direction));
+        self.first_separator.set_visible(has_direction);
+        self.direction.set_visible(has_direction);
         let Some(options) = options else {
             return;
         };
@@ -247,5 +253,22 @@ impl ViewOptions {
 impl Default for ViewOptions {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_order_with_no_direction_has_no_section_for_it() {
+        assert!(!has_direction(&DirectionRow::None));
+        assert!(has_direction(&DirectionRow::ShuffleAgain));
+        assert!(has_direction(&DirectionRow::Pair {
+            descending: "a",
+            ascending: "b",
+            ascending_first: false,
+            chosen_descending: true,
+        }));
     }
 }

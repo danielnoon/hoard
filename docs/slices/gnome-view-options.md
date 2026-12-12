@@ -409,8 +409,4 @@ orchestrator's check.
 
 ## Next step
 
-**One separator when there is no direction** (`grid/view_options.rs`): when the
-direction section is empty (an order with no direction, such as Collection Order, or
-Random if it shows none), hide that section's separator too, so a single separator
-stands between the sort list (or Shuffle Again) and Tile Size. Unit-test the rule if the
-sections' visibility is pure; a Weston screenshot of the popover in a regular collection.
+The owner's one-separator fix is committed. The orchestrator closes the slice.

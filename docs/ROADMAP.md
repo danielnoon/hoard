@@ -166,7 +166,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
 - [x] `gnome-places` (medium; after `gnome-grid`): collections and tags are places:
   folder tiles before the items, the Tags top level, the path bar and the count, back,
   forward and up, the sidebar's row following, and the New Items pill.
-- [ ] `gnome-view-options` (medium; after `gnome-grid`):
+- [x] `gnome-view-options` (medium; after `gnome-grid`):
   [view options](design/gnome-screens.md#view-options): the sort and its direction as
   the core lists them, Shuffle Again, and the tile size, kept on this computer.
 - [ ] `gnome-search` (medium; after `gnome-places`):

@@ -430,7 +430,7 @@ text = "Collections"
 label = true
 
 [search]
-note = "Android search bar, the placeholder in the field"
+note = "Android search bar and GNOME search entry, the placeholder in the field; GNOME also the tooltip of the header's search button"
 text = "Search"
 
 [account_and_libraries]
@@ -1281,3 +1281,202 @@ label = true
 note = "GNOME Keyboard Shortcuts dialog, what Ctrl+Minus does: make the tiles smaller"
 text = "Smaller tiles"
 label = true
+
+# Search (GNOME; docs/design/gnome-screens.md, Search). Android's search reuses the reasons.
+
+[search_clear]
+note = "GNOME search entry, the tooltip of the clear icon at its end"
+text = "Clear"
+label = true
+
+[search_everywhere]
+note = "GNOME search, the second toggle of the scope switch: look in the whole library"
+text = "Everywhere"
+label = true
+
+[search_results]
+note = "GNOME the row above a search's grid, at its start: how many items match"
+args = { count = "number" }
+one = "{count} result"
+other = "{count} results"
+
+[search_in_place]
+note = "GNOME the row above a search's grid, dimmed after the count, over 700 sp: the place the search looked in, as a path"
+args = { place = "text" }
+text = "in {place}"
+
+[search_in_inbox]
+note = "GNOME the row above a search's grid, dimmed after the count, over 700 sp: a search in the Inbox"
+text = "in the Inbox"
+
+[search_everywhere_suffix]
+note = "GNOME the row above a search's grid, dimmed after the count, over 700 sp: a search widened from a place to the whole library"
+text = "everywhere"
+
+[search_showing_last]
+note = "GNOME the row above a search's grid, dimmed after a mistake's reason: the grid still shows the last good result"
+text = "· showing the last results"
+
+[search_no_results]
+note = "GNOME grid of a search that matches nothing, the title"
+text = "No results"
+label = true
+
+[search_no_results_in]
+note = "GNOME grid of a search in a collection or tag that matches nothing, under the title"
+args = { place = "text" }
+text = "Nothing in {place} matches this search"
+
+[search_no_results_in_inbox]
+note = "GNOME grid of a search in the Inbox that matches nothing, under the title"
+text = "Nothing in the Inbox matches this search"
+
+[search_no_results_everywhere]
+note = "GNOME grid of a search of the whole library that matches nothing, under the title"
+text = "Nothing in the library matches this search"
+
+[search_everywhere_button]
+note = "GNOME grid of a scoped search that matches nothing, the button that widens it to the whole library"
+text = "Search everywhere"
+label = true
+
+[shortcuts_search]
+note = "GNOME Keyboard Shortcuts dialog, the title of the section of keys that search"
+text = "Search"
+label = true
+
+[shortcut_search_here]
+note = "GNOME Keyboard Shortcuts dialog, what Ctrl+F does: search the place shown"
+text = "Search here"
+label = true
+
+[shortcut_search_everywhere]
+note = "GNOME Keyboard Shortcuts dialog, what Shift+Ctrl+F does: search the whole library"
+text = "Search everywhere"
+label = true
+
+[order_line_newest_first]
+note = "GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals"
+text = "Newest first"
+
+[order_line_oldest_first]
+note = "GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals"
+text = "Oldest first"
+
+[order_line_a_to_z]
+note = "GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals"
+text = "A to Z"
+
+[order_line_z_to_a]
+note = "GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals"
+text = "Z to A"
+
+[order_line_highest_first]
+note = "GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals"
+text = "Highest first"
+
+[order_line_lowest_first]
+note = "GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals"
+text = "Lowest first"
+
+[order_line_largest_first]
+note = "GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals"
+text = "Largest first"
+
+[order_line_smallest_first]
+note = "GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals"
+text = "Smallest first"
+
+[order_line_ascending]
+note = "GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals"
+text = "Ascending"
+
+[order_line_descending]
+note = "GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals"
+text = "Descending"
+
+[order_line_random]
+note = "GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals"
+text = "Random"
+
+[mistake_unterminated_string]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind UnterminatedString, with no full stop"
+text = "A quote is never closed"
+
+[mistake_missing_operand]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind MissingOperand, with no full stop"
+text = "Something to search for is missing"
+
+[mistake_missing_key]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind MissingKey, with no full stop"
+text = "A field name is missing before “:”"
+
+[mistake_missing_value]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind MissingValue, with no full stop"
+text = "A value is missing after “:”"
+
+[mistake_unclosed_group]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind UnclosedGroup, with no full stop"
+text = "A bracket is opened but never closed"
+
+[mistake_unexpected_close_paren]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind UnexpectedCloseParen, with no full stop"
+text = "A bracket closes that was never opened"
+
+[mistake_too_deep]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind TooDeep, with no full stop"
+text = "Too many brackets inside one another"
+
+[mistake_unknown_key]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind UnknownKey, with no full stop ({text} is the wrong span as typed)"
+args = { text = "text" }
+text = "No field is called “{text}”"
+
+[mistake_no_such_tag]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind NoSuchTag, with no full stop ({text} is the wrong span as typed)"
+args = { text = "text" }
+text = "No tag is called “{text}”"
+
+[mistake_no_such_collection]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind NoSuchCollection, with no full stop ({text} is the wrong span as typed)"
+args = { text = "text" }
+text = "No collection is called “{text}”"
+
+[mistake_smart_collection]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind SmartCollection, with no full stop ({text} is the wrong span as typed)"
+args = { text = "text" }
+text = "“{text}” is a smart collection, which a search cannot look in"
+
+[mistake_no_such_user]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind NoSuchUser, with no full stop ({text} is the wrong span as typed)"
+args = { text = "text" }
+text = "No one is called “{text}”"
+
+[mistake_no_such_choice]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind NoSuchChoice, with no full stop ({text} is the wrong span as typed)"
+args = { text = "text" }
+text = "“{text}” is not one of this field’s choices"
+
+[mistake_not_a_value]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind NotAValue, with no full stop"
+text = "Invalid value"
+
+[mistake_operator_not_allowed]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind OperatorNotAllowed, with no full stop"
+text = "This field cannot be compared that way"
+
+[mistake_list_not_allowed]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind ListNotAllowed, with no full stop"
+text = "This field takes only one value"
+
+[mistake_empty_not_allowed]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind EmptyNotAllowed, with no full stop"
+text = "This field needs a value"
+
+[mistake_too_long]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind TooLong, with no full stop"
+text = "The search is too long"
+
+[mistake_other]
+note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind Other, with no full stop"
+text = "Something in the search is wrong"

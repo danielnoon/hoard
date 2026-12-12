@@ -451,7 +451,7 @@ pub fn place_collections() -> &'static str {
     "Collections"
 }
 
-/// Android search bar, the placeholder in the field
+/// Android search bar and GNOME search entry, the placeholder in the field; GNOME also the tooltip of the header's search button
 pub fn search() -> &'static str {
     "Search"
 }
@@ -1353,4 +1353,233 @@ pub fn shortcut_larger_tiles() -> &'static str {
 /// GNOME Keyboard Shortcuts dialog, what Ctrl+Minus does: make the tiles smaller
 pub fn shortcut_smaller_tiles() -> &'static str {
     "Smaller Tiles"
+}
+
+/// GNOME search entry, the tooltip of the clear icon at its end
+pub fn search_clear() -> &'static str {
+    "Clear"
+}
+
+/// GNOME search, the second toggle of the scope switch: look in the whole library
+pub fn search_everywhere() -> &'static str {
+    "Everywhere"
+}
+
+/// GNOME the row above a search's grid, at its start: how many items match
+pub fn search_results(count: u64) -> String {
+    if count == 1 {
+        format!("{count} result")
+    } else {
+        format!("{count} results")
+    }
+}
+
+/// GNOME the row above a search's grid, dimmed after the count, over 700 sp: the place the search looked in, as a path
+pub fn search_in_place(place: &str) -> String {
+    format!("in {place}")
+}
+
+/// GNOME the row above a search's grid, dimmed after the count, over 700 sp: a search in the Inbox
+pub fn search_in_inbox() -> &'static str {
+    "in the Inbox"
+}
+
+/// GNOME the row above a search's grid, dimmed after the count, over 700 sp: a search widened from a place to the whole library
+pub fn search_everywhere_suffix() -> &'static str {
+    "everywhere"
+}
+
+/// GNOME the row above a search's grid, dimmed after a mistake's reason: the grid still shows the last good result
+pub fn search_showing_last() -> &'static str {
+    "· showing the last results"
+}
+
+/// GNOME grid of a search that matches nothing, the title
+pub fn search_no_results() -> &'static str {
+    "No Results"
+}
+
+/// GNOME grid of a search in a collection or tag that matches nothing, under the title
+pub fn search_no_results_in(place: &str) -> String {
+    format!("Nothing in {place} matches this search")
+}
+
+/// GNOME grid of a search in the Inbox that matches nothing, under the title
+pub fn search_no_results_in_inbox() -> &'static str {
+    "Nothing in the Inbox matches this search"
+}
+
+/// GNOME grid of a search of the whole library that matches nothing, under the title
+pub fn search_no_results_everywhere() -> &'static str {
+    "Nothing in the library matches this search"
+}
+
+/// GNOME grid of a scoped search that matches nothing, the button that widens it to the whole library
+pub fn search_everywhere_button() -> &'static str {
+    "Search Everywhere"
+}
+
+/// GNOME Keyboard Shortcuts dialog, the title of the section of keys that search
+pub fn shortcuts_search() -> &'static str {
+    "Search"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Ctrl+F does: search the place shown
+pub fn shortcut_search_here() -> &'static str {
+    "Search Here"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Shift+Ctrl+F does: search the whole library
+pub fn shortcut_search_everywhere() -> &'static str {
+    "Search Everywhere"
+}
+
+/// GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals
+pub fn order_line_newest_first() -> &'static str {
+    "Newest first"
+}
+
+/// GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals
+pub fn order_line_oldest_first() -> &'static str {
+    "Oldest first"
+}
+
+/// GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals
+pub fn order_line_a_to_z() -> &'static str {
+    "A to Z"
+}
+
+/// GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals
+pub fn order_line_z_to_a() -> &'static str {
+    "Z to A"
+}
+
+/// GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals
+pub fn order_line_highest_first() -> &'static str {
+    "Highest first"
+}
+
+/// GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals
+pub fn order_line_lowest_first() -> &'static str {
+    "Lowest first"
+}
+
+/// GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals
+pub fn order_line_largest_first() -> &'static str {
+    "Largest first"
+}
+
+/// GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals
+pub fn order_line_smallest_first() -> &'static str {
+    "Smallest first"
+}
+
+/// GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals
+pub fn order_line_ascending() -> &'static str {
+    "Ascending"
+}
+
+/// GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals
+pub fn order_line_descending() -> &'static str {
+    "Descending"
+}
+
+/// GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals
+pub fn order_line_random() -> &'static str {
+    "Random"
+}
+
+/// GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind UnterminatedString, with no full stop
+pub fn mistake_unterminated_string() -> &'static str {
+    "A quote is never closed"
+}
+
+/// GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind MissingOperand, with no full stop
+pub fn mistake_missing_operand() -> &'static str {
+    "Something to search for is missing"
+}
+
+/// GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind MissingKey, with no full stop
+pub fn mistake_missing_key() -> &'static str {
+    "A field name is missing before “:”"
+}
+
+/// GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind MissingValue, with no full stop
+pub fn mistake_missing_value() -> &'static str {
+    "A value is missing after “:”"
+}
+
+/// GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind UnclosedGroup, with no full stop
+pub fn mistake_unclosed_group() -> &'static str {
+    "A bracket is opened but never closed"
+}
+
+/// GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind UnexpectedCloseParen, with no full stop
+pub fn mistake_unexpected_close_paren() -> &'static str {
+    "A bracket closes that was never opened"
+}
+
+/// GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind TooDeep, with no full stop
+pub fn mistake_too_deep() -> &'static str {
+    "Too many brackets inside one another"
+}
+
+/// GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind UnknownKey, with no full stop ({text} is the wrong span as typed)
+pub fn mistake_unknown_key(text: &str) -> String {
+    format!("No field is called “{text}”")
+}
+
+/// GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind NoSuchTag, with no full stop ({text} is the wrong span as typed)
+pub fn mistake_no_such_tag(text: &str) -> String {
+    format!("No tag is called “{text}”")
+}
+
+/// GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind NoSuchCollection, with no full stop ({text} is the wrong span as typed)
+pub fn mistake_no_such_collection(text: &str) -> String {
+    format!("No collection is called “{text}”")
+}
+
+/// GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind SmartCollection, with no full stop ({text} is the wrong span as typed)
+pub fn mistake_smart_collection(text: &str) -> String {
+    format!("“{text}” is a smart collection, which a search cannot look in")
+}
+
+/// GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind NoSuchUser, with no full stop ({text} is the wrong span as typed)
+pub fn mistake_no_such_user(text: &str) -> String {
+    format!("No one is called “{text}”")
+}
+
+/// GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind NoSuchChoice, with no full stop ({text} is the wrong span as typed)
+pub fn mistake_no_such_choice(text: &str) -> String {
+    format!("“{text}” is not one of this field’s choices")
+}
+
+/// GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind NotAValue, with no full stop
+pub fn mistake_not_a_value() -> &'static str {
+    "Invalid value"
+}
+
+/// GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind OperatorNotAllowed, with no full stop
+pub fn mistake_operator_not_allowed() -> &'static str {
+    "This field cannot be compared that way"
+}
+
+/// GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind ListNotAllowed, with no full stop
+pub fn mistake_list_not_allowed() -> &'static str {
+    "This field takes only one value"
+}
+
+/// GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind EmptyNotAllowed, with no full stop
+pub fn mistake_empty_not_allowed() -> &'static str {
+    "This field needs a value"
+}
+
+/// GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind TooLong, with no full stop
+pub fn mistake_too_long() -> &'static str {
+    "The search is too long"
+}
+
+/// GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind Other, with no full stop
+pub fn mistake_other() -> &'static str {
+    "Something in the search is wrong"
 }

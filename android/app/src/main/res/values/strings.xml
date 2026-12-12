@@ -181,7 +181,7 @@
     <string name="allow_camera">Allow camera</string>
     <!-- Android navigation bar and rail, the third of the four places -->
     <string name="place_collections">Collections</string>
-    <!-- Android search bar, the placeholder in the field -->
+    <!-- Android search bar and GNOME search entry, the placeholder in the field; GNOME also the tooltip of the header's search button -->
     <string name="search">Search</string>
     <!-- Android search bar, the accessibility description and tooltip of the avatar that opens the account list -->
     <string name="account_and_libraries">Account and libraries</string>
@@ -551,4 +551,97 @@
     <string name="shortcut_larger_tiles">Larger tiles</string>
     <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+Minus does: make the tiles smaller -->
     <string name="shortcut_smaller_tiles">Smaller tiles</string>
+    <!-- GNOME search entry, the tooltip of the clear icon at its end -->
+    <string name="search_clear">Clear</string>
+    <!-- GNOME search, the second toggle of the scope switch: look in the whole library -->
+    <string name="search_everywhere">Everywhere</string>
+    <!-- GNOME the row above a search's grid, at its start: how many items match -->
+    <plurals name="search_results">
+        <item quantity="one">%1$d result</item>
+        <item quantity="other">%1$d results</item>
+    </plurals>
+    <!-- GNOME the row above a search's grid, dimmed after the count, over 700 sp: the place the search looked in, as a path -->
+    <string name="search_in_place">in %1$s</string>
+    <!-- GNOME the row above a search's grid, dimmed after the count, over 700 sp: a search in the Inbox -->
+    <string name="search_in_inbox">in the Inbox</string>
+    <!-- GNOME the row above a search's grid, dimmed after the count, over 700 sp: a search widened from a place to the whole library -->
+    <string name="search_everywhere_suffix">everywhere</string>
+    <!-- GNOME the row above a search's grid, dimmed after a mistake's reason: the grid still shows the last good result -->
+    <string name="search_showing_last">· showing the last results</string>
+    <!-- GNOME grid of a search that matches nothing, the title -->
+    <string name="search_no_results">No results</string>
+    <!-- GNOME grid of a search in a collection or tag that matches nothing, under the title -->
+    <string name="search_no_results_in">Nothing in %1$s matches this search</string>
+    <!-- GNOME grid of a search in the Inbox that matches nothing, under the title -->
+    <string name="search_no_results_in_inbox">Nothing in the Inbox matches this search</string>
+    <!-- GNOME grid of a search of the whole library that matches nothing, under the title -->
+    <string name="search_no_results_everywhere">Nothing in the library matches this search</string>
+    <!-- GNOME grid of a scoped search that matches nothing, the button that widens it to the whole library -->
+    <string name="search_everywhere_button">Search everywhere</string>
+    <!-- GNOME Keyboard Shortcuts dialog, the title of the section of keys that search -->
+    <string name="shortcuts_search">Search</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+F does: search the place shown -->
+    <string name="shortcut_search_here">Search here</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Shift+Ctrl+F does: search the whole library -->
+    <string name="shortcut_search_everywhere">Search everywhere</string>
+    <!-- GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals -->
+    <string name="order_line_newest_first">Newest first</string>
+    <!-- GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals -->
+    <string name="order_line_oldest_first">Oldest first</string>
+    <!-- GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals -->
+    <string name="order_line_a_to_z">A to Z</string>
+    <!-- GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals -->
+    <string name="order_line_z_to_a">Z to A</string>
+    <!-- GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals -->
+    <string name="order_line_highest_first">Highest first</string>
+    <!-- GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals -->
+    <string name="order_line_lowest_first">Lowest first</string>
+    <!-- GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals -->
+    <string name="order_line_largest_first">Largest first</string>
+    <!-- GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals -->
+    <string name="order_line_smallest_first">Smallest first</string>
+    <!-- GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals -->
+    <string name="order_line_ascending">Ascending</string>
+    <!-- GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals -->
+    <string name="order_line_descending">Descending</string>
+    <!-- GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals -->
+    <string name="order_line_random">Random</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind UnterminatedString, with no full stop -->
+    <string name="mistake_unterminated_string">A quote is never closed</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind MissingOperand, with no full stop -->
+    <string name="mistake_missing_operand">Something to search for is missing</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind MissingKey, with no full stop -->
+    <string name="mistake_missing_key">A field name is missing before “:”</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind MissingValue, with no full stop -->
+    <string name="mistake_missing_value">A value is missing after “:”</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind UnclosedGroup, with no full stop -->
+    <string name="mistake_unclosed_group">A bracket is opened but never closed</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind UnexpectedCloseParen, with no full stop -->
+    <string name="mistake_unexpected_close_paren">A bracket closes that was never opened</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind TooDeep, with no full stop -->
+    <string name="mistake_too_deep">Too many brackets inside one another</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind UnknownKey, with no full stop ({text} is the wrong span as typed) -->
+    <string name="mistake_unknown_key">No field is called “%1$s”</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind NoSuchTag, with no full stop ({text} is the wrong span as typed) -->
+    <string name="mistake_no_such_tag">No tag is called “%1$s”</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind NoSuchCollection, with no full stop ({text} is the wrong span as typed) -->
+    <string name="mistake_no_such_collection">No collection is called “%1$s”</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind SmartCollection, with no full stop ({text} is the wrong span as typed) -->
+    <string name="mistake_smart_collection">“%1$s” is a smart collection, which a search cannot look in</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind NoSuchUser, with no full stop ({text} is the wrong span as typed) -->
+    <string name="mistake_no_such_user">No one is called “%1$s”</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind NoSuchChoice, with no full stop ({text} is the wrong span as typed) -->
+    <string name="mistake_no_such_choice">“%1$s” is not one of this field’s choices</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind NotAValue, with no full stop -->
+    <string name="mistake_not_a_value">Invalid value</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind OperatorNotAllowed, with no full stop -->
+    <string name="mistake_operator_not_allowed">This field cannot be compared that way</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind ListNotAllowed, with no full stop -->
+    <string name="mistake_list_not_allowed">This field takes only one value</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind EmptyNotAllowed, with no full stop -->
+    <string name="mistake_empty_not_allowed">This field needs a value</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind TooLong, with no full stop -->
+    <string name="mistake_too_long">The search is too long</string>
+    <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind Other, with no full stop -->
+    <string name="mistake_other">Something in the search is wrong</string>
 </resources>

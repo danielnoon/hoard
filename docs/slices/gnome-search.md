@@ -389,6 +389,10 @@ found and the date; and any fact the build finds that the design gets wrong.
 
 Approved by the owner, 2026-12-11, with the orchestrator's three calls under Decisions.
 
+Done: step 1 (strings, generated), step 2 (`src/search.rs`, tested), step 3
+(`order::order_line`, tested).
+
 ## Next step
 
-Implement from step 1 (strings), in the plan's order.
+Step 4 (`grid/view.rs`: `Page::NoMatches`, `PageEvents::typed` and `search_everywhere`,
+dim class, `set_search_row`, `set_row_start`, `set_width`), then 5 to 8.

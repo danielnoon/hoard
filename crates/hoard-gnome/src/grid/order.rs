@@ -74,6 +74,32 @@ pub fn words(kind: SortKind) -> (&'static str, &'static str) {
     }
 }
 
+/// The direction in force in sentence case, for the end of a search's row: "Newest first"
+/// for the added date descending, "Random" for a random order; none with no order.
+pub fn order_line(state: &GridState) -> Option<&'static str> {
+    let (kind, descending) = match in_force(state)? {
+        GridOrder::Field { key, descending } => (
+            field_of(state, key).map_or(SortKind::Other, |field| field.kind),
+            *descending,
+        ),
+        GridOrder::Trashed { descending } => (SortKind::Date, *descending),
+        GridOrder::Random { .. } => return Some(strings::order_line_random()),
+        GridOrder::Collection => return None,
+    };
+    Some(match (kind, descending) {
+        (SortKind::Date, true) => strings::order_line_newest_first(),
+        (SortKind::Date, false) => strings::order_line_oldest_first(),
+        (SortKind::Text, true) => strings::order_line_z_to_a(),
+        (SortKind::Text, false) => strings::order_line_a_to_z(),
+        (SortKind::Number, true) => strings::order_line_highest_first(),
+        (SortKind::Number, false) => strings::order_line_lowest_first(),
+        (SortKind::Size, true) => strings::order_line_largest_first(),
+        (SortKind::Size, false) => strings::order_line_smallest_first(),
+        (_, true) => strings::order_line_descending(),
+        (_, false) => strings::order_line_ascending(),
+    })
+}
+
 /// The starting direction of a field chosen anew: descending for a date, a number and a
 /// size, ascending for the rest.
 pub fn first_descending(kind: SortKind) -> bool {
@@ -536,6 +562,18 @@ mod tests {
         assert_eq!(choose(&random, &Target::Random, || panic!("no draw")), None);
         let collection = super::tests::state(Place::All, Some(GridOrder::Collection));
         assert_eq!(choose(&collection, &Target::Collection, || 1), None);
+    }
+
+    #[test]
+    fn the_order_line_words_the_direction_in_force() {
+        let line = |order| order_line(&state(Place::All, order));
+        assert_eq!(line(Some(by("added", true))), Some("Newest first"));
+        assert_eq!(line(Some(by("title", false))), Some("A to Z"));
+        assert_eq!(line(Some(by("rating", true))), Some("Highest first"));
+        assert_eq!(line(Some(by("size", false))), Some("Smallest first"));
+        assert_eq!(line(Some(by("duration", true))), Some("Descending"));
+        assert_eq!(line(Some(GridOrder::Random { seed: 4 })), Some("Random"));
+        assert_eq!(line(None), None);
     }
 
     #[test]

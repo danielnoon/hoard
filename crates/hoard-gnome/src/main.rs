@@ -49,6 +49,9 @@ mod navigation;
 /// The window's sidebar.
 mod sidebar;
 
+/// Search, with no widgets.
+mod search;
+
 /// User-facing text, generated from `strings/catalog.toml` by `cargo xtask strings`.
 mod strings;
 

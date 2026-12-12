@@ -406,4 +406,53 @@ struck-through "Left to the slices" items are rewritten as present facts.
 
 ## Next step
 
-Sort the review's findings; send the fix round to the implementer.
+The review's fix round (Opus review, 2026-12-11; CI passed on 4a47bf4 before it). Fix
+each, with a test where the item says so, then update State. Not reviewed again.
+
+1. **Promotion waits for the search itself.** `refreshing` is never set by a search's
+   first read (only by `reload`), so the State line about it is wrong and a waiting
+   grid is promoted on the place's own reads: an Incomplete first character (`"`)
+   promotes a copy of the place labelled "N results". In `hoard-core`, add to
+   `GridState` (records.rs) `#[uniffi(default = false)] pub showing_results: bool`:
+   "The tiles are a search's results: from the first answer installed for a search
+   until the search ends." Set it in `Data::derive` from `self.reading.is_some()`.
+   Core test in `crates/hoard-core/src/grid/search/tests.rs`, in the pattern of the
+   tests there: false before the search's answer, true after, false after
+   `set_search(None)`, and false for a search set with Incomplete text. In
+   `window.rs` `waiting_changed`, promote only when `state.showing_results` or the
+   status is `Failed`; drop the `refreshing` test. While a page waits: the shown
+   (place) page's grid dims when the waiting state's check is not Good, and when it
+   is Wrong its row shows the waiting state's `ResultLine::Mistake` (a
+   `GridPage::set_line_override(Option<ResultLine>)`, cleared on promotion or drop).
+   Fix the State line.
+2. **The entry's width.** Over 700 sp the entry is at most 440 sp and centred; 500 to
+   700 sp it is as wide as there is room. Drop `set_width_chars(50)`; give the entry a
+   small `width-chars` (10), `hexpand`, inside an `adw::Clamp` with `maximum-size`
+   440 and `unit` `Sp`; the title box (clamp, then the switch over 700 sp) is `hexpand`
+   and `halign` Fill, not Center. The header must not be clipped at 701 sp with a
+   scoped search.
+3. **Last shown with a search.** `Window::last_shown` keeps the place's position, not
+   the search's: when the grid shown has a search, the position is the
+   `kept.first_shown` of history's newest back entry if its place is the same, else 0.
+   Unit-test the choice as a pure function if it fits in `navigation.rs`.
+4. **Focus on promotion.** If the focus was in the old page (or Enter or Down asked for
+   the grid while waiting), the promoted grid takes focus.
+5. **The scope switch at 500 to 700 sp in the Inbox.** A page's row shows whenever it
+   holds a visible start widget or a result line, also in places that have no row of
+   their own.
+6. **Narrow bar after going elsewhere.** Under 500 sp, `show` of a grid with no search
+   closes the search bar unless the entry has focus (the clear icon keeps it open).
+7. **The sidebar's row during a search** goes to the place's top level as a visit,
+   leaving the search in Back (owner, 2026-12-11): in `choose`, "already there"
+   needs the shown grid to have no search. Write it into gnome-screens.md's sidebar
+   bullet.
+8. **A tag's suffix** drops the Tags root: "in anatomy › sketch" (owner, 2026-12-11),
+   in `search::result_line`, with its test. Write it into gnome-screens.md.
+9. **`Content::show` reads the replaced page's width after taking it**, so it is
+   always 0 (since gnome-places): read the width before the old page is taken.
+10. **Design file:** gnome-screens.md's "Left to the slices" items this slice settled
+    are rewritten as present facts in the Search section (what was built, unseen
+    until the owner's run) and removed from that list, not struck through.
+
+Run `cargo test -p hoard-gnome`, `cargo test -p hoard-core --lib grid::search`, clippy
+on both crates, `cargo fmt --all --check`, `cargo xtask strings`.

@@ -367,6 +367,7 @@ mod tests {
         let core = Core::paused();
         let (slept, woke) = mpsc::channel();
         let task = core.spawn(async move {
+            #[allow(clippy::disallowed_methods, reason = "a test of the paused core: the sleep is what the test checks, an hour's sleep that a paused core runs at once")]
             tokio::time::sleep(Duration::from_secs(3600)).await;
             slept.send(()).unwrap();
         });
@@ -376,6 +377,7 @@ mod tests {
         drop(task);
         assert_eq!(
             core.block_on(async {
+                #[allow(clippy::disallowed_methods, reason = "a test of the paused core: the sleep is what the test checks, an hour's sleep that a paused core runs at once")]
                 tokio::time::sleep(Duration::from_secs(3600)).await;
                 7
             }),

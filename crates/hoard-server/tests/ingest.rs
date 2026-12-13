@@ -489,7 +489,16 @@ async fn bytes_held_only_by_an_item_the_caller_does_not_see_are_reported_hidden(
     let before = server.sql_integer(changed).await;
     // The probe of the new item has finished, so its notices are not mistaken for the
     // commit's.
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
     while server.sql_integer("SELECT count(*) FROM jobs").await > 0 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the probe's jobs did not finish"
+        );
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces that the probe's jobs finished; the 20 s deadline above bounds it"
+        )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 
@@ -784,10 +793,20 @@ async fn start_patch(server: &TestServer, paired: &Paired, id: &str, first: &[u8
     chunks.send(Bytes::copy_from_slice(first)).await.unwrap();
     // Until the server has written them: the PATCH is running.
     let file = server.upload_file(id);
-    for _ in 0..500 {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
         if std::fs::metadata(&file).unwrap().len() == first.len() as u64 {
             break;
         }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the server did not write the first {} bytes of the upload",
+            first.len()
+        );
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces that the server wrote the first bytes; the 5 s deadline above bounds it"
+        )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     Writing { chunks, reply }

@@ -708,6 +708,7 @@ mod tests {
                         let deadline = std::time::Instant::now() + Duration::from_secs(5);
                         while !closing.readers.available.is_closed() {
                             assert!(std::time::Instant::now() < deadline, "closing began");
+                            #[allow(clippy::disallowed_methods, reason = "a poll inside a write: nothing announces that the pool began closing; a deadline bounds it")]
                             std::thread::sleep(Duration::from_millis(1));
                         }
                         let updated = tx.execute("UPDATE counter SET n = 2", []);

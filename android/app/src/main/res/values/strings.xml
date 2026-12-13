@@ -752,6 +752,8 @@
     <string name="viewer_file_kind_and_size">%1$s, %2$s</string>
     <!-- GNOME viewer, the title of the details pane's header, and the tooltip of the header's button that opens and closes it -->
     <string name="details">Details</string>
+    <!-- GNOME viewer's details, the heading over the item's fields -->
+    <string name="details_fields">Fields</string>
     <!-- GNOME viewer's details, the name of the field for when the item's content was made -->
     <string name="details_created">Created</string>
     <!-- GNOME viewer's details, the name of the field for when and by whom the item was added -->

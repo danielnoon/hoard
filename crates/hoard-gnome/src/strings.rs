@@ -1854,6 +1854,11 @@ pub fn details() -> &'static str {
     "Details"
 }
 
+/// GNOME viewer's details, the heading over the item's fields
+pub fn details_fields() -> &'static str {
+    "Fields"
+}
+
 /// GNOME viewer's details, the name of the field for when the item's content was made
 pub fn details_created() -> &'static str {
     "Created"

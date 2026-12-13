@@ -31,7 +31,7 @@ use crate::settings::WindowSize;
 use crate::sidebar::{self, Place, Sidebar};
 use crate::strings;
 use crate::supervisor::{Failure, LibraryState};
-use crate::viewer::ViewerPage;
+use crate::viewer::{ViewerEvents, ViewerPage};
 use hoard_api::serve::ServeFailure;
 
 /// The stack's pages.
@@ -120,6 +120,9 @@ struct Visit {
     location: Location,
     grid: Arc<GridModel>,
     kept: Kept,
+    /// The tile of the item the viewer was on when the place was left through one of its
+    /// chips: coming back opens the viewer on it again.
+    viewing: Option<u64>,
 }
 
 /// Turns the window's own library actions on or off.
@@ -164,6 +167,10 @@ struct Content {
     tile_size: Cell<TileSize>,
     /// Called with each size chosen, to keep it.
     on_tile_size: Box<dyn Fn(TileSize)>,
+    /// Whether the viewer's details are open, which each viewer opens as.
+    viewer_details: Cell<bool>,
+    /// Called with each change of that, to keep it.
+    on_viewer_details: Box<dyn Fn(bool)>,
     view_options: Rc<ViewOptions>,
     /// The search entry and its scope switch: one widget each, moved between the
     /// header, the row above the grid and the search bar as the width changes.
@@ -240,9 +247,9 @@ impl Content {
             }),
             open_item: Box::new({
                 let (weak, model) = (weak.clone(), model.clone());
-                move |viewer| {
+                move |viewer, details| {
                     if let Some(content) = weak.upgrade() {
-                        content.open_item(viewer, model.clone());
+                        content.open_item(viewer, model.clone(), details);
                     }
                 }
             }),
@@ -353,6 +360,7 @@ impl Content {
                 first_shown: grid.first_shown(),
                 focused: grid.focused(),
             },
+            viewing: None,
         })
     }
 
@@ -365,12 +373,33 @@ impl Content {
 
     /// Goes to a new place, leaving the one shown to come back to.
     fn go_to(self: &Rc<Self>, location: Location) {
+        self.go_to_viewing(location, None);
+    }
+
+    /// Goes to a new place, leaving the one shown to come back to, the viewer on the
+    /// tile `viewing` open over it when it comes back.
+    fn go_to_viewing(self: &Rc<Self>, location: Location, viewing: Option<u64>) {
         self.restored.set(false);
-        if let Some(visit) = self.leaving() {
+        if let Some(mut visit) = self.leaving() {
+            visit.viewing = viewing;
             self.history.borrow_mut().visit(visit);
         }
         self.follow(&location);
         self.show(location, None, None, true);
+    }
+
+    /// A chip of the viewer's details was pressed: closes the viewer and goes to the
+    /// tag or collection, leaving the place shown with the viewer's item to come back
+    /// to.
+    fn follow_from_viewer(self: &Rc<Self>, location: Location) {
+        let Some(viewer) = self.viewer.borrow_mut().take() else {
+            return;
+        };
+        let tile = viewer.tile();
+        drop(viewer);
+        self.navigation.pop();
+        self.library_actions();
+        self.go_to_viewing(location, tile);
     }
 
     /// Opens a folder tile: the child's place, under the one shown.
@@ -381,17 +410,46 @@ impl Content {
 
     /// Opens an item: the viewer over the library, showing the grid's thumbnail of it at
     /// once. `model` is the grid the viewer follows.
-    fn open_item(self: &Rc<Self>, viewer: Arc<ItemViewer>, model: Arc<GridModel>) {
+    /// `details` opens it with the details shown, which is then how it is kept.
+    fn open_item(self: &Rc<Self>, viewer: Arc<ItemViewer>, model: Arc<GridModel>, details: bool) {
         if self.viewer.borrow().is_some() {
             return;
         }
         let Some((_, loader)) = self.maker.borrow().clone() else {
             return;
         };
-        let page = ViewerPage::new(viewer, model, loader);
+        if details {
+            self.set_viewer_details(true);
+        }
+        let events = ViewerEvents {
+            go_to: Box::new({
+                let weak = Rc::downgrade(self);
+                move |place, name, path| {
+                    if let Some(content) = weak.upgrade() {
+                        content.follow_from_viewer(Location::new(place, Some(name), path));
+                    }
+                }
+            }),
+            details_changed: Box::new({
+                let weak = Rc::downgrade(self);
+                move |open| {
+                    if let Some(content) = weak.upgrade() {
+                        content.set_viewer_details(open);
+                    }
+                }
+            }),
+        };
+        let page = ViewerPage::new(viewer, model, loader, self.viewer_details.get(), events);
         self.navigation.push(page.widget());
         *self.viewer.borrow_mut() = Some(page);
         self.library_actions();
+    }
+
+    /// Keeps whether the viewer's details are open.
+    fn set_viewer_details(&self, open: bool) {
+        if self.viewer_details.replace(open) != open {
+            (self.on_viewer_details)(open);
+        }
     }
 
     /// The viewer was popped: the grid is as it was, with the focus on the tile of the
@@ -468,7 +526,12 @@ impl Content {
         self.restored.set(false);
         self.follow(&visit.location);
         let focus = visit.kept.focused.is_some();
+        let model = visit.grid.clone();
         self.show(visit.location, Some(visit.grid), Some(visit.kept), focus);
+        // The viewer is open again over the item it was left on.
+        if let Some(tile) = visit.viewing {
+            self.open_item(model.open(tile), model, false);
+        }
     }
 
     /// Takes a row of the sidebar the person chose: its place, unless the content is at
@@ -1160,6 +1223,8 @@ impl Window {
         on_close: impl Fn() + 'static,
         tile_size: TileSize,
         on_tile_size: impl Fn(TileSize) + 'static,
+        viewer_details: bool,
+        on_viewer_details: impl Fn(bool) + 'static,
     ) -> Window {
         let stack = gtk::Stack::new();
         stack.add_named(&adw::Bin::new(), Some(NOTHING));
@@ -1300,6 +1365,8 @@ impl Window {
             up: gio::SimpleAction::new("go-up", None),
             tile_size: Cell::new(tile_size),
             on_tile_size: Box::new(on_tile_size),
+            viewer_details: Cell::new(viewer_details),
+            on_viewer_details: Box::new(on_viewer_details),
             view_options: view_options.clone(),
             entry: entry.clone(),
             scope: scope.clone(),

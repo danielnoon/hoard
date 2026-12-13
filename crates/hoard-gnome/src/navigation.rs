@@ -687,6 +687,44 @@ mod tests {
         assert!(history.can_back() && history.can_forward());
     }
 
+    /// What `window.rs`'s visit keeps, without the grid: the place and the tile the viewer
+    /// was on, if it was.
+    #[derive(Debug, PartialEq)]
+    struct Visit {
+        place: &'static str,
+        viewing: Option<u64>,
+    }
+
+    #[test]
+    fn a_visit_left_through_a_chip_gives_back_the_tile_of_the_viewer_and_a_plain_one_none() {
+        let mut history = History::default();
+        history.visit(Visit {
+            place: "all",
+            viewing: None,
+        });
+        history.visit(Visit {
+            place: "reference",
+            viewing: Some(41),
+        });
+        let current = Visit {
+            place: "sketch",
+            viewing: None,
+        };
+        let back = history.back(current).unwrap();
+        assert_eq!((back.place, back.viewing), ("reference", Some(41)));
+        // Back again from there, as a plain place: the one before it has no viewer.
+        let back = history
+            .back(Visit {
+                place: "reference",
+                viewing: None,
+            })
+            .unwrap();
+        assert_eq!((back.place, back.viewing), ("all", None));
+        // Forward leaves the plain visits as they were kept.
+        let forward = history.forward(back).unwrap();
+        assert_eq!(forward.viewing, None);
+    }
+
     #[test]
     fn going_somewhere_new_clears_forward() {
         let mut history = History::default();

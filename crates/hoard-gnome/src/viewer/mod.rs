@@ -15,14 +15,16 @@ use adw::prelude::*;
 use futures_channel::mpsc::{UnboundedSender, unbounded};
 use futures_util::StreamExt;
 use gtk::{gdk, gio, glib};
-use hoard_core::grid::GridModel;
+use hoard_core::grid::{GridModel, PathStep};
 use hoard_core::listener::ListenerError;
+use hoard_core::shell::Place;
 use hoard_core::viewer::{ItemViewer, ViewerItem, ViewerListener, ViewerState};
 
 use crate::grid::layout::kind_icon;
 use crate::grid::thumbnails::{Shown, Thumbnails, Token};
 use crate::strings;
 
+use self::details_pane::{DetailsPane, PaneEvents};
 use self::file::Answer;
 use self::picture::Picture;
 use self::shown::{FileState, Page};
@@ -32,6 +34,9 @@ pub mod chrome;
 
 /// What the details pane shows for a state, with no GTK.
 pub mod details;
+
+/// The details pane's widget.
+pub mod details_pane;
 
 /// The picture's file: fetched and decoded.
 pub mod file;
@@ -44,6 +49,22 @@ pub mod shown;
 
 /// A picture's zoom and pan, with no GTK.
 pub mod zoom;
+
+/// The width under which the details are a sheet over the media.
+const NARROW: &str = "max-width: 700sp";
+
+/// The layouts of the page's `AdwMultiLayoutView`.
+const WIDE_LAYOUT: &str = "wide";
+const NARROW_LAYOUT: &str = "narrow";
+
+/// What the page tells the window.
+pub struct ViewerEvents {
+    /// A tag or collection chip of the details was pressed: go to that place, whose
+    /// name and path (its ancestors, nearest last) these are.
+    pub go_to: Box<dyn Fn(Place, String, Vec<PathStep>)>,
+    /// The details were opened or closed.
+    pub details_changed: Box<dyn Fn(bool)>,
+}
 
 /// The wait for the media after which a spinner shows.
 const SPINNER_AFTER: Duration = Duration::from_secs(1);
@@ -86,6 +107,18 @@ struct Hold {
 /// The viewer's page, for as long as it is on the navigation view.
 pub struct ViewerPage {
     page: adw::NavigationPage,
+    /// What the page is the child of: its breakpoint chooses the layout.
+    root: adw::BreakpointBin,
+    split: adw::OverlaySplitView,
+    sheet: adw::BottomSheet,
+    pane: Rc<DetailsPane>,
+    details_button: gtk::ToggleButton,
+    /// Whether the details are open, as a pane or as a sheet.
+    details_open: Cell<bool>,
+    /// Whether the page is in its narrow layout, where the details are a sheet.
+    narrow: Cell<bool>,
+    details_changed: Box<dyn Fn(bool)>,
+    multi: adw::MultiLayoutView,
     viewer: Arc<ItemViewer>,
     back: gtk::Button,
     /// Keeps the grid's model, which the viewer follows, for as long as the viewer is.
@@ -143,11 +176,14 @@ pub struct ViewerPage {
 
 impl ViewerPage {
     /// A page over `viewer`, which follows `model`'s items; `thumbnails` is where the
-    /// grid's thumbnails are had from, and the file is fetched.
+    /// grid's thumbnails are had from, and the file is fetched. `details` is whether the
+    /// details are open.
     pub fn new(
         viewer: Arc<ItemViewer>,
         model: Arc<GridModel>,
         thumbnails: Rc<Thumbnails>,
+        details: bool,
+        events: ViewerEvents,
     ) -> Rc<ViewerPage> {
         let picture = Picture::new();
         picture.set_hexpand(true);
@@ -256,16 +292,69 @@ impl ViewerPage {
             .css_classes(["hoard-viewer-control"])
             .build();
         header.pack_start(&back);
+        let details_button = gtk::ToggleButton::builder()
+            .icon_name("sidebar-show-right-symbolic")
+            .tooltip_text(strings::details())
+            .focus_on_click(false)
+            .build();
+        header.pack_end(&details_button);
         let toolbar = adw::ToolbarView::builder()
             .extend_content_to_top_edge(true)
             .top_bar_style(adw::ToolbarStyle::Flat)
             .content(&overlay)
             .build();
         toolbar.add_top_bar(&header);
+
+        let pane = DetailsPane::new(PaneEvents {
+            go_to: events.go_to,
+            retry: Box::new({
+                let viewer = viewer.clone();
+                move || viewer.retry()
+            }),
+        });
+        let details_changed = events.details_changed;
+        // The media and the details are moved between two layouts: beside each other
+        // while the page is wide, the details a sheet over the media while it is narrow.
+        let split = adw::OverlaySplitView::builder()
+            .sidebar_position(gtk::PackType::End)
+            .collapsed(false)
+            .min_sidebar_width(320.0)
+            .max_sidebar_width(320.0)
+            .enable_show_gesture(false)
+            .enable_hide_gesture(false)
+            .content(&adw::LayoutSlot::new("media"))
+            .sidebar(&adw::LayoutSlot::new("details"))
+            .build();
+        let sheet = adw::BottomSheet::builder()
+            .modal(false)
+            .show_drag_handle(true)
+            .content(&adw::LayoutSlot::new("media"))
+            .sheet(&adw::LayoutSlot::new("details"))
+            .build();
+        let multi = adw::MultiLayoutView::new();
+        for (name, content) in [
+            (WIDE_LAYOUT, split.upcast_ref::<gtk::Widget>()),
+            (NARROW_LAYOUT, sheet.upcast_ref()),
+        ] {
+            let layout = adw::Layout::new(content);
+            layout.set_name(Some(name));
+            multi.add_layout(layout);
+        }
+        multi.set_child("media", &toolbar);
+        multi.set_child("details", pane.widget());
+        multi.set_layout_name(WIDE_LAYOUT);
+        let root = adw::BreakpointBin::builder()
+            .width_request(360)
+            .height_request(294)
+            .child(&multi)
+            .build();
+        root.add_breakpoint(adw::Breakpoint::new(
+            adw::BreakpointCondition::parse(NARROW).expect("the breakpoint condition parses"),
+        ));
         let page = adw::NavigationPage::builder()
             .tag("viewer")
             .title(strings::app_name())
-            .child(&toolbar)
+            .child(&root)
             .css_classes(["hoard-viewer"])
             .build();
 
@@ -273,6 +362,15 @@ impl ViewerPage {
         let watch = viewer.watch(Arc::new(States(send)));
         let this = Rc::new(ViewerPage {
             page,
+            root,
+            split,
+            sheet,
+            pane,
+            details_button,
+            details_open: Cell::new(details),
+            narrow: Cell::new(false),
+            details_changed,
+            multi,
             viewer,
             back,
             _model: model,
@@ -422,7 +520,7 @@ impl ViewerPage {
                 }
             }
         });
-        self.toolbar.add_controller(back);
+        self.root.add_controller(back);
 
         // Keys, before the widgets that have the focus see them.
         let keys = gtk::EventControllerKey::new();
@@ -434,7 +532,55 @@ impl ViewerPage {
                 None => glib::Propagation::Proceed,
             }
         });
-        self.toolbar.add_controller(keys);
+        self.root.add_controller(keys);
+
+        // The details: the header's button, the pane or the sheet closed by the person,
+        // and the page's width, which chooses between the pane and the sheet.
+        self.details_button.connect_toggled({
+            let weak = weak.clone();
+            move |button| {
+                if let Some(page) = weak.upgrade() {
+                    page.set_details(button.is_active());
+                }
+            }
+        });
+        self.split.connect_show_sidebar_notify({
+            let weak = weak.clone();
+            move |split| {
+                if let Some(page) = weak.upgrade()
+                    && !page.narrow.get()
+                {
+                    page.set_details(split.shows_sidebar());
+                }
+            }
+        });
+        self.sheet.connect_open_notify({
+            let weak = weak.clone();
+            move |sheet| {
+                if let Some(page) = weak.upgrade()
+                    && page.narrow.get()
+                {
+                    page.set_details(sheet.is_open());
+                }
+            }
+        });
+        self.sheet.connect_sheet_height_notify({
+            let weak = weak.clone();
+            move |_| {
+                if let Some(page) = weak.upgrade() {
+                    page.fit_media();
+                }
+            }
+        });
+        self.root.connect_current_breakpoint_notify({
+            let weak = weak.clone();
+            move |root| {
+                if let Some(page) = weak.upgrade() {
+                    page.set_narrow(root.current_breakpoint().is_some());
+                }
+            }
+        });
+        self.apply_details();
 
         // Any movement of the pointer brings the header and the controls back.
         let motion = gtk::EventControllerMotion::new();
@@ -561,14 +707,24 @@ impl ViewerPage {
         let alt = modifiers.contains(gdk::ModifierType::ALT_MASK);
         let plain = !ctrl && !alt && !modifiers.contains(gdk::ModifierType::SHIFT_MASK);
         let count = self.state.borrow().as_ref().and_then(|state| state.count);
+        // Keys that move through the items or zoom are the media's: with the focus in
+        // the details, they are for what is there (selecting text).
+        if !matches!(key, gdk::Key::Escape | gdk::Key::F9 | gdk::Key::F11)
+            && self.focus_in_details()
+        {
+            return glib::Propagation::Proceed;
+        }
         match key {
             gdk::Key::Escape if plain => {
                 if self.is_fullscreen() {
                     self.set_fullscreen(false);
+                } else if self.narrow.get() && self.details_open.get() {
+                    self.set_details(false);
                 } else {
                     self.pop();
                 }
             }
+            gdk::Key::F9 if plain => self.set_details(!self.details_open.get()),
             gdk::Key::F11 if plain => self.toggle_fullscreen(),
             gdk::Key::Page_Up | gdk::Key::Left if plain => self.viewer.previous(),
             gdk::Key::Page_Down | gdk::Key::Right if plain => self.viewer.next(),
@@ -596,6 +752,68 @@ impl ViewerPage {
             _ => return glib::Propagation::Proceed,
         }
         glib::Propagation::Stop
+    }
+
+    /// Whether the keyboard's focus is in the details.
+    fn focus_in_details(&self) -> bool {
+        self.window()
+            .and_then(|window| gtk::prelude::GtkWindowExt::focus(&window))
+            .is_some_and(|focus| focus.is_ancestor(self.pane.widget()))
+    }
+
+    /// Opens or closes the details, and tells the window.
+    fn set_details(&self, open: bool) {
+        if self.details_open.replace(open) == open {
+            return;
+        }
+        self.apply_details();
+        (self.details_changed)(open);
+    }
+
+    /// Has the pane, the sheet and the button show whether the details are open.
+    fn apply_details(&self) {
+        let open = self.details_open.get();
+        self.details_button.set_active(open);
+        self.split.set_show_sidebar(open);
+        self.sheet.set_open(open);
+        self.update_buttons();
+        self.fit_media();
+    }
+
+    /// The page became narrow or wide: the details move to the sheet or the pane.
+    fn set_narrow(&self, narrow: bool) {
+        if self.narrow.replace(narrow) == narrow {
+            return;
+        }
+        self.multi
+            .set_layout_name(if narrow { NARROW_LAYOUT } else { WIDE_LAYOUT });
+        // The sheet has its own header's place: none, the sheet shows the title large.
+        self.pane.header().set_visible(!narrow);
+        self.update_buttons();
+        self.fit_media();
+    }
+
+    /// Fits the media into what the sheet leaves above it: a bottom sheet does not
+    /// resize what it lies over, so the room is made by a margin as tall as the sheet.
+    fn fit_media(&self) {
+        let height = if self.narrow.get() {
+            self.sheet.sheet_height()
+        } else {
+            0
+        };
+        self.toolbar.set_margin_bottom(height);
+    }
+
+    /// The window controls: at the window's end, in the header of whichever of the media
+    /// and the pane is there, and none while fullscreen.
+    fn update_buttons(&self) {
+        let shown = !self.is_fullscreen();
+        let beside = !self.narrow.get() && self.details_open.get();
+        self.header.set_show_start_title_buttons(shown);
+        self.header.set_show_end_title_buttons(shown && !beside);
+        self.pane
+            .header()
+            .set_show_end_title_buttons(shown && beside);
     }
 
     /// Whether the picture is what is shown, which its zoom keys and buttons are for.
@@ -671,8 +889,7 @@ impl ViewerPage {
         } else {
             strings::viewer_fullscreen()
         }));
-        self.header.set_show_start_title_buttons(!on);
-        self.header.set_show_end_title_buttons(!on);
+        self.update_buttons();
     }
 
     /// The zoom changed: the level on its button, which steps are left, and whether the
@@ -818,6 +1035,7 @@ impl ViewerPage {
         let page = shown::page(&state, file, self.count_before.get());
         let item = state.item.as_ref();
 
+        self.pane.show(&state);
         let name = shown::title(item);
         self.title.set_title(&name);
         self.title

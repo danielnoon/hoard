@@ -101,6 +101,13 @@ pub fn field_value(value: &DetailsValue, zone: &glib::TimeZone) -> Value {
     }
 }
 
+/// Whether a link is one to open: a web address. Anything else, such as a file's, is
+/// only shown.
+pub fn opens(url: &str) -> bool {
+    let lower = url.trim_start().to_ascii_lowercase();
+    lower.starts_with("http://") || lower.starts_with("https://")
+}
+
 /// A number without a trailing ".0".
 pub fn number_text(value: f64) -> String {
     // `Display` for a float already leaves off the ".0" of a whole number.
@@ -252,6 +259,15 @@ mod tests {
             ),
             Value::Link("https://example.org/a".into())
         );
+    }
+
+    #[test]
+    fn only_a_web_address_is_opened() {
+        assert!(opens("https://example.org/a"));
+        assert!(opens("HTTP://example.org"));
+        assert!(!opens("file:///etc/passwd"));
+        assert!(!opens("example.org/a"));
+        assert!(!opens("javascript:alert(1)"));
     }
 
     #[test]

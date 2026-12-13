@@ -1735,6 +1735,11 @@ note = "GNOME viewer, the title of the details pane's header, and the tooltip of
 text = "Details"
 label = true
 
+[details_fields]
+note = "GNOME viewer's details, the heading over the item's fields"
+text = "Fields"
+label = true
+
 [details_created]
 note = "GNOME viewer's details, the name of the field for when the item's content was made"
 text = "Created"

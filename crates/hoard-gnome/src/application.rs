@@ -320,6 +320,17 @@ impl App {
                 }
             }
         };
+        let viewer_details = self.settings.borrow().viewer_details();
+        let on_viewer_details = {
+            let app = Rc::downgrade(self);
+            move |open| {
+                if let Some(app) = app.upgrade()
+                    && let Err(error) = app.settings.borrow_mut().set_viewer_details(open)
+                {
+                    eprintln!("hoard-gnome: could not keep the settings: {error}");
+                }
+            }
+        };
         let window = Window::new(
             &self.application,
             size,
@@ -329,6 +340,8 @@ impl App {
             on_close,
             tile_size,
             on_tile_size,
+            viewer_details,
+            on_viewer_details,
         );
         window.draw(self.supervisor.borrow().state());
         if let Some(core) = &*self.core.borrow() {

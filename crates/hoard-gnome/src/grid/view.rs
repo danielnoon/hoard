@@ -307,8 +307,9 @@ pub struct Kept {
 pub struct PageEvents {
     /// A folder tile was opened.
     pub open_child: Box<dyn Fn(GridChild)>,
-    /// An item tile was opened: the viewer of it, which follows this page's grid.
-    pub open_item: Box<dyn Fn(Arc<ItemViewer>)>,
+    /// An item tile was opened: the viewer of it, which follows this page's grid, and
+    /// whether the details are to be shown (Alt+Enter).
+    pub open_item: Box<dyn Fn(Arc<ItemViewer>, bool)>,
     /// A state of the grid came, after the page has taken it.
     pub state: Box<dyn Fn(&GridState)>,
     /// A printable key was typed in the grid: it starts or goes on a search.
@@ -613,6 +614,20 @@ impl GridPage {
                 let Some(page) = page.upgrade() else {
                     return glib::Propagation::Proceed;
                 };
+                // Alt+Enter opens the item under the focus with its details shown.
+                if matches!(
+                    key,
+                    gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter | gtk::gdk::Key::ISO_Enter
+                ) && state.contains(gtk::gdk::ModifierType::ALT_MASK)
+                    && !state.intersects(
+                        gtk::gdk::ModifierType::CONTROL_MASK | gtk::gdk::ModifierType::SHIFT_MASK,
+                    )
+                {
+                    if let Some(position) = page.focused() {
+                        page.open_with(position, true);
+                    }
+                    return glib::Propagation::Stop;
+                }
                 let ltr = page.view.direction() != gtk::TextDirection::Rtl;
                 let columns = i64::from(page.columns.get());
                 let step = match key {
@@ -901,12 +916,17 @@ impl GridPage {
     /// into the viewer. A press on a page just made, by the first click of a
     /// double-click, is not one.
     fn open(&self, position: u64) {
+        self.open_with(position, false);
+    }
+
+    /// Opens the tile at `position`; an item with its details shown when `details`.
+    fn open_with(&self, position: u64, details: bool) {
         if Instant::now() < self.guarded_until {
             return;
         }
         match self.grid.tiles(position, 1).pop() {
             Some(Tile::Child { child }) => (self.events.open_child)(child),
-            Some(Tile::Item { .. }) => (self.events.open_item)(self.grid.open(position)),
+            Some(Tile::Item { .. }) => (self.events.open_item)(self.grid.open(position), details),
             _ => {}
         }
     }

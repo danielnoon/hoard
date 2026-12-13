@@ -136,3 +136,15 @@ entry.hoard-search-entry.empty > image.right {
 .hoard-viewer-icon {
   opacity: 0.55;
 }
+
+/* A tag or collection in the details, a button that goes to it. */
+.hoard-chip {
+  border-radius: 999px;
+  padding: 3px 10px;
+  min-height: 0;
+  background-color: var(--card-bg-color);
+}
+
+.hoard-chip:hover {
+  background-color: alpha(currentColor, 0.15);
+}

@@ -217,7 +217,7 @@ pub fn server_disk_full(percent: u64) -> String {
     format!("The server's disk is {percent}% full")
 }
 
-/// Android, the content description and tooltip of a top bar's back arrow
+/// Android, the content description and tooltip of a top bar's back arrow; GNOME viewer, the tooltip of the header's back button
 pub fn back() -> &'static str {
     "Back"
 }

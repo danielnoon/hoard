@@ -89,7 +89,7 @@
     </plurals>
     <!-- Not shown yet. Warning when the server's disk is nearly full -->
     <string name="server_disk_full">The server\'s disk is %1$d%% full</string>
-    <!-- Android, the content description and tooltip of a top bar's back arrow -->
+    <!-- Android, the content description and tooltip of a top bar's back arrow; GNOME viewer, the tooltip of the header's back button -->
     <string name="back">Back</string>
     <!-- Android Pair with a link, the field's label -->
     <string name="pairing_link_label">Pairing link</string>

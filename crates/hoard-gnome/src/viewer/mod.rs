@@ -83,6 +83,7 @@ struct Hold {
 pub struct ViewerPage {
     page: adw::NavigationPage,
     viewer: Arc<ItemViewer>,
+    back: gtk::Button,
     /// Keeps the grid's model, which the viewer follows, for as long as the viewer is.
     _model: Arc<GridModel>,
     watch: u64,
@@ -227,7 +228,17 @@ impl ViewerPage {
         overlay.add_overlay(&zoom_box);
 
         let title = adw::WindowTitle::new("", "");
-        let header = adw::HeaderBar::builder().title_widget(&title).build();
+        // The navigation view's own back button hides while a zoomed picture withholds
+        // the back gesture (`can-pop`), so the page has a back button of its own.
+        let back = gtk::Button::builder()
+            .icon_name("go-previous-symbolic")
+            .tooltip_text(strings::back())
+            .build();
+        let header = adw::HeaderBar::builder()
+            .title_widget(&title)
+            .show_back_button(false)
+            .build();
+        header.pack_start(&back);
         let toolbar = adw::ToolbarView::builder()
             .extend_content_to_top_edge(true)
             .top_bar_style(adw::ToolbarStyle::Flat)
@@ -246,6 +257,7 @@ impl ViewerPage {
         let this = Rc::new(ViewerPage {
             page,
             viewer,
+            back,
             _model: model,
             watch,
             thumbnails,
@@ -331,6 +343,7 @@ impl ViewerPage {
         self.zoom_out.connect_clicked(on(|page| page.picture.zoom_out()));
         self.zoom_in.connect_clicked(on(|page| page.picture.zoom_in()));
         self.zoom_level.connect_clicked(on(|page| page.picture.fit()));
+        self.back.connect_clicked(on(|page| page.pop()));
         self.fullscreen.connect_clicked(on(|page| page.toggle_fullscreen()));
         self.status_button.connect_clicked(on(|page| page.act()));
         self.picture.connect_zoom_changed({

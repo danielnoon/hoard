@@ -20,6 +20,7 @@ const GROUP: &str = "window";
 const VIEW: &str = "view";
 const BACKGROUND: &str = "background";
 const SHARING: &str = "sharing";
+const VIEWER: &str = "viewer";
 
 /// The window's size and whether it was maximised.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,6 +68,8 @@ pub struct Settings {
     /// Whether the person left sharing on the network on.
     sharing: bool,
     tile_size: TileSize,
+    /// Whether the viewer's details are open.
+    viewer_details: bool,
 }
 
 impl Settings {
@@ -79,6 +82,7 @@ impl Settings {
             background: read_background(&keys),
             sharing: keys.boolean(SHARING, "on").unwrap_or(false),
             tile_size: read_tile_size(&keys),
+            viewer_details: keys.boolean(VIEWER, "details").unwrap_or(false),
             path,
             keys,
         }
@@ -132,6 +136,18 @@ impl Settings {
     pub fn set_tile_size(&mut self, size: TileSize) -> std::io::Result<()> {
         self.tile_size = size;
         self.keys.set_string(VIEW, "tile-size", size.name());
+        self.write()
+    }
+
+    /// Whether the viewer's details are left open; off in a new install.
+    pub fn viewer_details(&self) -> bool {
+        self.viewer_details
+    }
+
+    /// Keeps `on` and writes the file.
+    pub fn set_viewer_details(&mut self, on: bool) -> std::io::Result<()> {
+        self.viewer_details = on;
+        self.keys.set_boolean(VIEWER, "details", on);
         self.write()
     }
 
@@ -385,6 +401,28 @@ mod tests {
         let mut settings = read;
         settings.set_window(WindowSize::default()).unwrap();
         assert_eq!(Settings::load(path).tile_size(), TileSize::Small);
+    }
+
+    #[test]
+    fn the_viewers_details_default_to_closed_and_read_back_beside_the_other_groups() {
+        let dir = dir("viewer-details");
+        let path = dir.join("settings.ini");
+        assert!(!Settings::load(path.clone()).viewer_details());
+        std::fs::write(&path, "[viewer]\ndetails=maybe\n").unwrap();
+        assert!(!Settings::load(path.clone()).viewer_details());
+        let mut settings = Settings::load(path.clone());
+        settings.set_tile_size(TileSize::Small).unwrap();
+        settings.set_viewer_details(true).unwrap();
+        let read = Settings::load(path.clone());
+        assert!(read.viewer_details());
+        assert_eq!(read.tile_size(), TileSize::Small);
+        let mut settings = read;
+        settings.set_sharing(true).unwrap();
+        assert!(Settings::load(path.clone()).viewer_details());
+        settings.set_viewer_details(false).unwrap();
+        let read = Settings::load(path);
+        assert!(!read.viewer_details());
+        assert!(read.sharing());
     }
 
     #[test]

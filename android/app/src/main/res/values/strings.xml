@@ -750,4 +750,28 @@
     <string name="viewer_back_to_grid">Back to the grid</string>
     <!-- GNOME viewer, under the file name on the page of a file of no first-class kind: the name of its type, such as ZIP, then its size, such as 4.2 MB -->
     <string name="viewer_file_kind_and_size">%1$s, %2$s</string>
+    <!-- GNOME viewer, the title of the details pane's header, and the tooltip of the header's button that opens and closes it -->
+    <string name="details">Details</string>
+    <!-- GNOME viewer's details, the name of the field for when the item's content was made -->
+    <string name="details_created">Created</string>
+    <!-- GNOME viewer's details, the name of the field for when and by whom the item was added -->
+    <string name="details_added">Added</string>
+    <!-- GNOME viewer's details, the name of the field for when and by whom the item was last changed -->
+    <string name="details_changed">Changed</string>
+    <!-- GNOME viewer's details, the File section's row for how many versions the item's pages have -->
+    <string name="details_versions">Versions</string>
+    <!-- GNOME viewer's details, the File section's row for how many files go with the item as a whole -->
+    <string name="details_attachments">Attachments</string>
+    <!-- GNOME viewer's details, in the pane when the item could not be read, over Try Again -->
+    <string name="details_could_not_load">Couldn\'t load the details</string>
+    <!-- GNOME viewer's details, the value of a yes-or-no field that is yes -->
+    <string name="details_yes">Yes</string>
+    <!-- GNOME viewer's details, the value of a yes-or-no field that is no -->
+    <string name="details_no">No</string>
+    <!-- GNOME viewer's details, the spoken label of a rating drawn as five stars, such as 4 of 5 -->
+    <string name="details_rating_label">%1$d of 5</string>
+    <!-- GNOME viewer's details, two parts of one value: the kind and the type of a file (Image, PNG), the dimensions and the size (2480 × 3508, 2.4 MB), a date and who did it -->
+    <string name="details_pair">%1$s, %2$s</string>
+    <!-- GNOME viewer's details, a picture's width and height in pixels -->
+    <string name="details_dimensions">%1$d × %2$d</string>
 </resources>

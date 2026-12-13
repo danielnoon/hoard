@@ -1848,3 +1848,63 @@ pub fn viewer_back_to_grid() -> &'static str {
 pub fn viewer_file_kind_and_size(kind: &str, size: &str) -> String {
     format!("{kind}, {size}")
 }
+
+/// GNOME viewer, the title of the details pane's header, and the tooltip of the header's button that opens and closes it
+pub fn details() -> &'static str {
+    "Details"
+}
+
+/// GNOME viewer's details, the name of the field for when the item's content was made
+pub fn details_created() -> &'static str {
+    "Created"
+}
+
+/// GNOME viewer's details, the name of the field for when and by whom the item was added
+pub fn details_added() -> &'static str {
+    "Added"
+}
+
+/// GNOME viewer's details, the name of the field for when and by whom the item was last changed
+pub fn details_changed() -> &'static str {
+    "Changed"
+}
+
+/// GNOME viewer's details, the File section's row for how many versions the item's pages have
+pub fn details_versions() -> &'static str {
+    "Versions"
+}
+
+/// GNOME viewer's details, the File section's row for how many files go with the item as a whole
+pub fn details_attachments() -> &'static str {
+    "Attachments"
+}
+
+/// GNOME viewer's details, in the pane when the item could not be read, over Try Again
+pub fn details_could_not_load() -> &'static str {
+    "Couldn't load the details"
+}
+
+/// GNOME viewer's details, the value of a yes-or-no field that is yes
+pub fn details_yes() -> &'static str {
+    "Yes"
+}
+
+/// GNOME viewer's details, the value of a yes-or-no field that is no
+pub fn details_no() -> &'static str {
+    "No"
+}
+
+/// GNOME viewer's details, the spoken label of a rating drawn as five stars, such as 4 of 5
+pub fn details_rating_label(value: u64) -> String {
+    format!("{value} of 5")
+}
+
+/// GNOME viewer's details, two parts of one value: the kind and the type of a file (Image, PNG), the dimensions and the size (2480 × 3508, 2.4 MB), a date and who did it
+pub fn details_pair(first: &str, second: &str) -> String {
+    format!("{first}, {second}")
+}
+
+/// GNOME viewer's details, a picture's width and height in pixels
+pub fn details_dimensions(width: u64, height: u64) -> String {
+    format!("{width} × {height}")
+}

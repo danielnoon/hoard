@@ -30,6 +30,9 @@ use self::shown::{FileState, Page};
 /// When the header and the controls hide.
 pub mod chrome;
 
+/// What the details pane shows for a state, with no GTK.
+pub mod details;
+
 /// The picture's file: fetched and decoded.
 pub mod file;
 

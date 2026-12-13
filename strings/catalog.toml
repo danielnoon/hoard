@@ -1727,3 +1727,62 @@ label = true
 note = "GNOME viewer, under the file name on the page of a file of no first-class kind: the name of its type, such as ZIP, then its size, such as 4.2 MB"
 args = { kind = "text", size = "text" }
 text = "{kind}, {size}"
+
+# The viewer's details (GNOME; docs/design/gnome-screens.md, Details).
+
+[details]
+note = "GNOME viewer, the title of the details pane's header, and the tooltip of the header's button that opens and closes it"
+text = "Details"
+label = true
+
+[details_created]
+note = "GNOME viewer's details, the name of the field for when the item's content was made"
+text = "Created"
+label = true
+
+[details_added]
+note = "GNOME viewer's details, the name of the field for when and by whom the item was added"
+text = "Added"
+label = true
+
+[details_changed]
+note = "GNOME viewer's details, the name of the field for when and by whom the item was last changed"
+text = "Changed"
+label = true
+
+[details_versions]
+note = "GNOME viewer's details, the File section's row for how many versions the item's pages have"
+text = "Versions"
+label = true
+
+[details_attachments]
+note = "GNOME viewer's details, the File section's row for how many files go with the item as a whole"
+text = "Attachments"
+label = true
+
+[details_could_not_load]
+note = "GNOME viewer's details, in the pane when the item could not be read, over Try Again"
+text = "Couldn't load the details"
+
+[details_yes]
+note = "GNOME viewer's details, the value of a yes-or-no field that is yes"
+text = "Yes"
+
+[details_no]
+note = "GNOME viewer's details, the value of a yes-or-no field that is no"
+text = "No"
+
+[details_rating_label]
+note = "GNOME viewer's details, the spoken label of a rating drawn as five stars, such as 4 of 5"
+args = { value = "number" }
+text = "{value} of 5"
+
+[details_pair]
+note = "GNOME viewer's details, two parts of one value: the kind and the type of a file (Image, PNG), the dimensions and the size (2480 × 3508, 2.4 MB), a date and who did it"
+args = { first = "text", second = "text" }
+text = "{first}, {second}"
+
+[details_dimensions]
+note = "GNOME viewer's details, a picture's width and height in pixels"
+args = { width = "number", height = "number" }
+text = "{width} × {height}"

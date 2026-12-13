@@ -46,6 +46,7 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -54,6 +55,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -426,7 +428,8 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onClo
         }
     }
 
-    HoardTheme(dark = true) {
+    // Text on the black takes the dark scheme's colour, as on a surface.
+    HoardTheme(dark = true) { CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
         val slop = with(density) { DRAG_SLOP_DP.dp.toPx() }
         val flick = with(density) { FLICK_DP_PER_S.dp.toPx() }
         Box(
@@ -524,7 +527,7 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onClo
             }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing))
         }
-    }
+    } }
 }
 
 /** Offers [outcome]'s file to Android with its chooser; false when no app opens it. */
@@ -625,7 +628,7 @@ private fun CurrentPage(
             Enlarged(item)
             RingAfterASecond(waiting = true, key = item?.id)
         }
-        is ViewerPage.Picture -> Picture(item!!.id, item.thumbnail, page, view.attempt, onTap, onZoomed, onFailed)
+        is ViewerPage.Picture -> Picture(item!!.id, item.thumbnail, item.kind, page, view.attempt, onTap, onZoomed, onFailed)
         ViewerPage.Placeholder -> Box(Modifier.fillMaxSize().tapToToggle(onTap)) { Enlarged(item) }
         is ViewerPage.CannotDecode -> StatusPage(
             R.drawable.image,
@@ -672,6 +675,7 @@ private fun CurrentPage(
 private fun Picture(
     itemId: String,
     thumbnail: Thumbnails?,
+    kind: ItemKind,
     page: ViewerPage.Picture,
     attempt: Int,
     onTap: () -> Unit,
@@ -696,7 +700,7 @@ private fun Picture(
     LaunchedEffect(zoom) { snapshotFlow { zoomedIn(zoom.zoomFraction) }.collect(onZoomed) }
     Box(Modifier.fillMaxSize()) {
         // The thumbnail at once, enlarged, until the file is drawn.
-        if (!image.isImageDisplayed) EnlargedThumbnail(itemId, thumbnail)
+        if (!image.isImageDisplayed) EnlargedThumbnail(itemId, thumbnail, kind)
         ZoomableAsyncImage(
             model = request,
             contentDescription = null,
@@ -717,33 +721,40 @@ private fun NeighbourPage(holder: GridHolder?, tile: Long?, onTap: () -> Unit) {
         if (holder == null || tile == null || tile < 0) null else (holder.logic.tiles(tile.toInt(), 1).firstOrNull() as? Tile.Item)?.item
     }
     Box(Modifier.fillMaxSize().tapToToggle(onTap)) {
-        if (item != null) {
-            if (item.thumbnail != null) {
-                EnlargedThumbnail(item.id, item.thumbnail)
-            } else {
-                KindSquare(item.kind)
-            }
-        }
+        if (item != null) EnlargedThumbnail(item.id, item.thumbnail, item.kind)
     }
 }
 
 /** The current item before its file: its thumbnail enlarged, or its kind's square. */
 @Composable
 private fun BoxScope.Enlarged(item: ViewerItem?) {
-    if (item == null) return
-    if (item.thumbnail != null) EnlargedThumbnail(item.id, item.thumbnail) else KindSquare(item.kind)
+    if (item != null) EnlargedThumbnail(item.id, item.thumbnail, item.kind)
 }
 
-/** The 512-pixel thumbnail, fitted whole, from the tile's own in Coil's memory at once. */
+/**
+ * The 512-pixel thumbnail, fitted whole, from the tile's own in Coil's memory at once; the
+ * kind's square when the item has none or it does not come (a sound's thumbnail is a 404).
+ */
 @Composable
-private fun EnlargedThumbnail(itemId: String, thumbnails: Thumbnails?) {
-    val request = thumbnails?.large ?: return
+private fun BoxScope.EnlargedThumbnail(itemId: String, thumbnails: Thumbnails?, kind: ItemKind) {
+    val request = thumbnails?.large
+    var failed by remember(request?.url) { mutableStateOf(false) }
+    if (request == null || failed) {
+        KindSquare(kind)
+        return
+    }
     val context = LocalContext.current
     val spots = LocalTileSpots.current
     val model = remember(request.url) {
         requestOf(context, request).placeholderMemoryCacheKey(spots?.thumbnail(itemId)?.key).build()
     }
-    AsyncImage(model = model, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+    AsyncImage(
+        model = model,
+        contentDescription = null,
+        modifier = Modifier.fillMaxSize(),
+        contentScale = ContentScale.Fit,
+        onError = { failed = true },
+    )
 }
 
 /** A tinted square with the kind's icon, for an item with no thumbnail: a sound's `music_note`. */

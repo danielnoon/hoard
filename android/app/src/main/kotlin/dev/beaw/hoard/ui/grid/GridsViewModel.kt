@@ -41,6 +41,23 @@ class GridHolder(
     var attached = 0
         internal set
 
+    /**
+     * How many viewers are open over this grid. While any is, another device's change does
+     * not reload it quietly, since the viewer's positions are the grid's (docs/design/core.md,
+     * "Following the grid"); the last to close checks again.
+     */
+    var viewers = 0
+        private set
+
+    fun viewerOpened() {
+        viewers++
+    }
+
+    fun viewerClosed() {
+        viewers = (viewers - 1).coerceAtLeast(0)
+        checkNewItems()
+    }
+
     /** The core position to scroll to once the grid is drawn, for a place opened at one. */
     private var pendingPosition: Int? = startPosition.takeIf { it > 0 }
 
@@ -121,7 +138,7 @@ class GridHolder(
      */
     fun checkNewItems() {
         val flagged = view?.state?.mayHaveChanged ?: return
-        if (rule.next(flagged, atTop = !listState.canScrollBackward) == NewItems.ReloadQuietly) {
+        if (rule.next(flagged, atTop = !listState.canScrollBackward, viewerOpen = viewers > 0) == NewItems.ReloadQuietly) {
             reload()
             // The flag fell and rose again unseen, or the reload cleared it already: the next flag reloads.
             if (!logic.mayHaveChanged()) rule.reset()

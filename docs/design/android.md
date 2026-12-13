@@ -150,7 +150,8 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `OkHttpClient`, which the image loader and the player will share, and its one
   `HoardCore`, made when first asked for: `OkHttpHttpClient` over that client,
   `KeystoreSecretStore` in the no-backup directory, and `files/core` as the core's
-  store directory. A core that cannot be made fails as an uncaught exception.
+  store directory. A core that cannot be made fails as an uncaught exception. It also holds
+  `openElsewhere`, the viewer's Open in another app over the same HTTP client.
 - **Flows** (`dev.beaw.hoard.flows`): `HoardCore.libraries()`, `ShellModel.states()`
   and `UploadQueue.states()` wrap the core's listeners, each a `callbackFlow` that
   watches, `trySend`s, unwatches when closed and conflates
@@ -167,7 +168,10 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `ConfirmPairing(link, look, origin)` and `PairingProblem(problem, link, origin,
   deviceName)`; and `PlaceKey(library, place)`, a place on a tab's stack in the library frame
   (`place` is `token(Place)`, a string, since the core's place is not serializable). `look` is a `@Serializable` copy of the core's `CodeLook`
-  (`LookedCode`), so the confirmation needs no second look; `problem` is one row of
+  (`LookedCode`), so the confirmation needs no second look; `Viewer(library, grid, position)`,
+  the viewer over a grid (`grid` is a `GridRef`, `OfPlace(place)` or `OfSearch(id, place,
+  text, everywhere)`, enough to make the grid again after process death; `position` is the
+  item's among the grid's items when opened); `problem` is one row of
   [the pages' table](android-screens.md#when-pairing-does-not-work) (`Problem`);
   `deviceName` is set when the failure came while pairing, so Try again repeats the
   pairing, not the look, and `look` is what the code said then, so a retried pairing
@@ -283,8 +287,9 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   (`COUNT_SLOW_MS`, a function the logic is given so a test needs no clock), then a
   progress ring; a known count is the grid, its tiles empty wells until they load.
   `NewItemsRule` is the rule for `may_have_changed`: a quiet reload at the top, once per
-  flag, the "New items" pill when scrolled down. `GridsViewModel`, on the `Library`
-  entry, holds a `GridHolder` for each place once shown (the logic, what it
+  flag, the "New items" pill when scrolled down. `GridsViewModel`, the activity's (so the
+  viewer, an entry of its own, reaches the same grids; `HoardNavigation` closes them all when
+  `Library` leaves the back stack), holds a `GridHolder` for each place once shown (the logic, what it
   draws, and the grid's `LazyGridState`, so a place left and returned to is where it was and
   the frame can read where the shown one is); a library switched to closes them all.
   Folder tiles and items are one `LazyVerticalGrid` in the item tiles' columns
@@ -317,7 +322,11 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   the tile shows its kind's icon; any other failure is `broken_image` until the grid's
   next reload, which is a count (`GridHolder.reloads`) that ends it. The image loader is
   `HoardApplication`'s `SingletonImageLoader.Factory`: Coil's `OkHttpNetworkFetcherFactory`
-  over the app's one `OkHttpClient`, with Coil's default memory and disk caches. The
+  over the app's one `OkHttpClient`, with Coil's default memory and disk caches, and
+  Coil's `AnimatedImageDecoder` (Android's `ImageDecoder`), so an animated GIF or WebP
+  plays. An item tile opens the viewer (`GridArea`'s `onOpenItem`, a position among the
+  grid's items) and tells `LocalTileSpots` where it is in the window and which thumbnail it
+  loaded. The
   frame lays the grid out under the status bar and, in the rail layout, the gesture bar:
   only the horizontal insets are padded around it, its `contentPadding` puts the first
   row under the search bar and banner (measured) and the last above the gesture bar, and
@@ -355,6 +364,50 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   finger's place is read on the track, since the handle moves under it. A drag calls
   `requestScrollToItem(index, offset)` from `scrollTarget`, over the grid's real rows (the
   widest cell, the gap in pixels).
+- **The viewer** (`ui/viewer/`, [android-screens.md](android-screens.md#the-viewer)).
+  `PlacePage` and the results push `Viewer` over `Library` (only when `Library` is on top).
+  Its entry is drawn by `OverlaySceneStrategy` (`ViewerScene.kt`) as an `OverlayScene`, so
+  the library stays composed under it; it is marked `OVERLAY_ENTRY`, which
+  `rememberBackGestureDecorator` passes through, and its content key is
+  `overlayContentKey(key)`. Navigation 3 gives back only to the scene under an overlay, so the
+  viewer handles back itself (`NavigationBackHandler`), shrinking the media with the
+  gesture's progress. `ViewerViewModel` finds its grid's `GridHolder` in `GridsViewModel`,
+  `attach`es it while on the back stack and `release`s it in `onCleared` after closing its
+  `ItemViewer`; while it is open the grid does not reload quietly for another device's change
+  (`GridHolder.viewers`, `NewItemsRule`'s `viewerOpen`), since the viewer's positions are the
+  grid's, and the last viewer to close checks again; the position it is on, whether the bars are hidden and whether it has grown
+  from its tile are in its `SavedStateHandle`, so a turn or process death opens it at the
+  item last shown. `ViewerLogic` (no Android types, `ViewerLogicTest` over the real core)
+  opens the core's `ItemViewer` at the tile (`children + position`, or at 0 then `go` when
+  the grid has no state yet), offers `views()` (the state, the `ViewerPage` to draw by
+  `viewerPage`, the title, a retry count) until closed, and does `next`, `previous`, `go`,
+  `retry` and `imageFailed` (Coil's failure for the item: `Decode` is the "can't show" page,
+  `Fetch` is Couldn't load with Try again); `positionLine`, `pageCount` and `neighbourTile`
+  are its rules. `Gestures.kt` (no Android types, `GesturesTest`) holds the gesture rules:
+  `dragIntent` (the first 8 dp decide: sideways pages, down closes, up is left to the
+  details), `closes` (past a third of the height or a flick of 1,000 dp/s), `dragScale`,
+  `dragBackdrop`, `doubleTap` (full size, or twice the fit when full size is smaller) and
+  `prevNextShown`. `ViewerScreen` is in `HoardTheme(dark = true)`, black behind the media,
+  with light bar icons: a `HorizontalPager` (one page beyond each side) whose settled page
+  calls `go`; the current page is the item's (`ZoomableAsyncImage`, Telephoto, up to 4× full
+  size, with the tile's thumbnail from Coil's memory as its placeholder and a ring after a
+  second; Ctrl with the wheel zooms, and Telephoto takes no keys, since Left and Right
+  page), the pages beside it their tile's thumbnail. Zoomed in, the pager and the swipe down
+  are off, so a drag only pans. The swipe down is the viewer's own `pointerInput` in the
+  initial pass over the pager; a second finger before the 8 dp is Telephoto's pinch. The
+  media grows from its tile and shrinks back into it by hand, from the tile's bounds in
+  `LocalTileSpots` and the thumbnail's shape (no `SharedTransitionLayout`): the exit runs
+  from `onRemove` once popped, after `GridHolder.reveal` has scrolled the tile into view; a
+  fade when the tile or the shape is not known, or when zoomed in. A tap shows or hides the
+  title bar and Android's bars (`WindowInsetsControllerCompat`, shown again when the viewer
+  leaves). A moving mouse shows them and the previous and next buttons, hidden three
+  seconds after it stops; Left, Right and Escape page and close. Open in another app
+  (`OpenElsewhere.kt`, no Android types apart from its cache directory, `OpenElsewhereTest`)
+  streams the file through the core's `HttpClient` into `cache/open/<item>/<name>` (a
+  `.part` file renamed when whole, deleted when cancelled or failed; a whole one is reused)
+  under a dialog with a progress bar and Cancel, then offers it with `ACTION_VIEW` in
+  Android's chooser through the `FileProvider` `${applicationId}.files` (`res/xml/file_paths.xml`);
+  no app for it, or a failed fetch, is a snackbar.
 - **Settings and About** (`ui/settings/`, `ui/about/`). `SettingsLogic` (no Android
   types, `SettingsTest`) makes one `SettingsGroup` for each paired library, the shown one
   first and the others in the list's order, with the "You are …" role (the shell's for the

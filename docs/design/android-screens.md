@@ -596,8 +596,9 @@ parts:
 - the [details](#details), a sheet over the lower part under 840 dp wide and a pane at
   the end from 840 dp.
 
-Opening a tile grows its thumbnail into the page (a shared element between the grid
-and the viewer), and leaving shrinks the picture back into its tile, with the grid
+Opening a tile grows its thumbnail into the page (moved by hand from the tile, which
+stays drawn under the viewer; [Left to the slices](#left-to-the-slices-that-build-it)),
+and leaving shrinks the picture back into its tile, with the grid
 scrolled so that tile is in view. The thumbnail is shown at once, enlarged, and the
 file replaces it when it has loaded.
 
@@ -985,24 +986,32 @@ sees. A slice that finds the design cannot be built as written stops and says so
   leaves what is behind it usable; whether it can be closed completely, stop half way
   and fit the media above itself is to be found. If not, the sheet is custom, made
   with `AnchoredDraggable`.
-- **The tile growing into the viewer.** Shared elements are stable, but no official
-  sample takes a `LazyVerticalGrid` tile into a pager, and Navigation 3's notes for
-  1.3.0-alpha01 list faults with shared elements during a back gesture, mended in
-  alpha06 through Compose 1.14; whether 1.2 has them is to be seen. If it cannot be made clean, the viewer fades in and out, and swiping down
-  fades the viewer away as it shrinks.
-- **Swiping down to close.** Telephoto's `FlickToDismiss` does this around a pager's
-  page but is marked experimental in a library that is itself before 1.0. The slice
-  uses it or writes the gesture.
-- **Telephoto at a zoomed picture's edge inside a pager.** Its tests show the pager
-  scrolls when the picture cannot pan. That a drag at the edge of a zoomed picture
-  only pans, as this file says, is to be checked and enforced if needed. It does not
+- **The tile growing into the viewer** (`android-viewer`, emulator, 2026-12-13). Built
+  without shared elements: the viewer is drawn as an overlay over the library, which stays
+  composed under it, and the media is moved by hand from the tile's bounds in the window and
+  its thumbnail's shape to the fitted picture, and back into the tile once popped, after the
+  grid has scrolled the tile into view. Seen growing and shrinking cleanly on the emulator;
+  after a scroll the shrink waits for the grid's next layout (about 175 ms on the emulator).
+  When the tile or the shape is not known, or the picture is zoomed in, the viewer fades.
+  The server's thumbnail of a very wide or tall picture is cropped, so such a picture grows
+  as its thumbnail and then shows whole.
+- **Swiping down to close** (`android-viewer`, 2026-12-13). Telephoto's `FlickToDismiss`
+  was not used: it takes upward drags too, turns the media rather than shrinking it, and
+  judges the distance by the content's height. The viewer's own gesture follows this
+  file's rule (`Gestures.kt`), seen on the emulator.
+- **Telephoto at a zoomed picture's edge inside a pager** (`android-viewer`, emulator,
+  2026-12-13). Enforced: while the picture is zoomed in the pager does not scroll and the
+  swipe down is off, so a drag at the edge only pans, as seen on the emulator. It does not
   load GIF, SVG or AVIF in tiles, so a very large one of those is decoded at screen
   size.
 - **The player's controls.** Media3's Compose modules are `@UnstableApi`. The slice
   builds the controls from their state holders, or from the player's own listener if
   those change under it. How a decoder failure names the format is not confirmed.
-- **Hiding Android's bars** with `WindowInsetsControllerCompat`, and showing Hoard's
-  again when a swipe from the edge brings Android's back.
+- **Hiding Android's bars** (`android-viewer`, emulator, API 37, 2026-12-13).
+  `WindowInsetsControllerCompat` with its default behaviour hides them, and a swipe from
+  the edge brings them back to stay; the viewer reads `WindowInsets.areStatusBarsVisible`
+  and shows its own bars with them. Android shows its "Viewing full screen" hint the first
+  time.
 - **Turning the screen from a button** (`requestedOrientation`), and telling where
   Android will ignore it.
 - **A video's sound in the background.** The player keeps playing with no surface; that

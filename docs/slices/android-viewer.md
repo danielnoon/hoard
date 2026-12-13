@@ -310,7 +310,19 @@ Planned 2026-12-13. Implementer (Opus) dispatched.
   side (the dialog, the chooser, the `FileProvider`) written; the app compiles and the
   viewer, grid and flow tests pass. Not yet run on the emulator.
 
+- 2026-12-13: checked on the emulator (API 37) with a local server: opening from All and
+  from search results, the grow and the shrink (into a tile scrolled into view), paging
+  with neighbour thumbnails and Left/Right, double tap to full size and back, a zoomed drag
+  only pans, the swipe down (returns short of a third, closes past it), the back gesture's
+  shrink and its cancel, Escape, tap to hide the bars and the edge swipe bringing them back,
+  a GIF looping, the can't-show, other-kind, failed (server stopped, then Try again) and
+  gone (trashed while open, Next item) pages, a sound's `music_note` square, a video's
+  thumbnail, Open in another app (dialog, chooser, the other app reading the file, a cached
+  file offered at once), rotation and process death keeping the item and its zoom. Fixed
+  from it: text on the black had no content colour; a sound's 404 thumbnail left a blank
+  page; a quiet reload under the viewer made Next item skip an item (the grid now does not
+  reload quietly while a viewer is open). `flick` dropped from the dependencies.
+
 ## Next step
 
-Check on the emulator (opening, paging, zoom, swipe down, back, Open in another app), then
-10 (docs).
+Report to the orchestrator.

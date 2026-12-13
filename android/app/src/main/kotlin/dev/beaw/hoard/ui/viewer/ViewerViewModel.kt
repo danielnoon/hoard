@@ -54,6 +54,7 @@ class ViewerViewModel(
 
     val logic: ViewerLogic? = holder?.let { h ->
         grids.attach(h)
+        h.viewerOpened()
         ViewerLogic.open(h.logic, startPosition, h.view?.state?.childrenCount?.toLong())
     }
 
@@ -147,7 +148,10 @@ class ViewerViewModel(
 
     override fun onCleared() {
         logic?.close()
-        holder?.let(grids::release)
+        holder?.let {
+            it.viewerClosed()
+            grids.release(it)
+        }
     }
 
     private companion object {

@@ -161,7 +161,7 @@ struct Content {
     scope_label: gtk::Label,
     /// The header's title widget over 500 sp.
     search_box: gtk::Box,
-    /// Holds the switch beside the entry over 700 sp, and slides it in.
+    /// Holds the switch at the header's end over 700 sp, and fades it in.
     scope_reveal: gtk::Revealer,
     search_bar: gtk::SearchBar,
     /// What the search bar holds.
@@ -594,8 +594,8 @@ impl Content {
         detach(scope);
         self.entry.set_hexpand(true);
         self.entry.set_width_chars(10);
-        // Over 700 sp the entry and the switch are centred together, the entry as wide
-        // as its natural width allows up to 440 sp; below, the entry takes the room.
+        // Over 700 sp the entry is centred, as wide as its natural width of about 440 sp;
+        // below, it takes the room there is.
         let wide = self.width.get() == Width::Wide;
         self.entry
             .set_max_width_chars(if wide { ENTRY_CHARS } else { -1 });
@@ -716,16 +716,20 @@ impl Content {
     /// Takes a change of the entry's text.
     fn text_changed(self: &Rc<Self>) {
         let text = self.entry.text().to_string();
-        if text.is_empty() {
-            self.entry.set_secondary_icon_name(None);
+        // The clear icon keeps its room while the entry is empty, only hidden, so that
+        // the entry's width does not change with the first character.
+        let empty = text.is_empty();
+        if empty {
+            self.entry.add_css_class("empty");
         } else {
-            self.entry
-                .set_secondary_icon_name(Some("edit-clear-symbolic"));
-            self.entry.set_icon_tooltip_text(
-                gtk::EntryIconPosition::Secondary,
-                Some(strings::search_clear()),
-            );
+            self.entry.remove_css_class("empty");
         }
+        self.entry
+            .set_icon_activatable(gtk::EntryIconPosition::Secondary, !empty);
+        self.entry.set_icon_tooltip_text(
+            gtk::EntryIconPosition::Secondary,
+            (!empty).then(strings::search_clear),
+        );
         if self.syncing.get() {
             return;
         }
@@ -871,8 +875,8 @@ impl Content {
             grid.set_waiting(dim, line);
         }
         let visible = front.as_ref().is_some_and(search::scope_shown);
-        // Over 700 sp the switch slides in beside the entry, which glides over to make
-        // its room rather than jumping (owner, 2026-12-12).
+        // Over 700 sp the switch fades in at the header's end, and the entry stays where it
+        // is (owner, 2026-12-12).
         if self.width.get() == Width::Wide {
             self.scope.set_visible(true);
             self.scope_reveal.set_reveal_child(visible);
@@ -1112,6 +1116,9 @@ impl Window {
         let entry = gtk::Entry::builder()
             .placeholder_text(strings::search())
             .primary_icon_name("system-search-symbolic")
+            .secondary_icon_name("edit-clear-symbolic")
+            .secondary_icon_activatable(false)
+            .css_classes(["hoard-search-entry", "empty"])
             .valign(gtk::Align::Center)
             .sensitive(false)
             .build();
@@ -1143,12 +1150,13 @@ impl Window {
             .hexpand(true)
             .halign(gtk::Align::Fill)
             .build();
+        // Over 700 sp the switch fades in at the header's end, outside the title, so that
+        // the entry stays centred on the header (owner, 2026-12-12).
         let scope_reveal = gtk::Revealer::builder()
-            .transition_type(gtk::RevealerTransitionType::SlideLeft)
+            .transition_type(gtk::RevealerTransitionType::Crossfade)
             .transition_duration(200)
             .valign(gtk::Align::Center)
             .build();
-        search_box.append(&scope_reveal);
         let bar_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(6)
@@ -1174,8 +1182,10 @@ impl Window {
             .build();
         let content_header = adw::HeaderBar::builder().title_widget(&search_box).build();
         content_header.pack_start(&sidebar_button);
+        // View Options at the start balances the switch at the end.
         let view_options = Rc::new(ViewOptions::new());
-        content_header.pack_end(view_options.button());
+        content_header.pack_start(view_options.button());
+        content_header.pack_end(&scope_reveal);
         content_header.pack_end(&search_button);
         let content_view = adw::ToolbarView::new();
         content_view.add_top_bar(&content_header);
@@ -1375,7 +1385,7 @@ impl Window {
         entry.connect_icon_release({
             let content = Rc::downgrade(&content);
             move |entry, position| {
-                if position != gtk::EntryIconPosition::Secondary {
+                if position != gtk::EntryIconPosition::Secondary || entry.text().is_empty() {
                     return;
                 }
                 let Some(content) = content.upgrade() else {

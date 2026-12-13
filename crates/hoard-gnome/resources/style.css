@@ -64,3 +64,12 @@ gridview.hoard-grid > child:focus-visible {
 .hoard-place-row.narrow {
   padding: 0 8px 0 12px;
 }
+
+/* The search entry's clear icon keeps its room while the entry is empty, hidden. */
+entry.hoard-search-entry > image.right {
+  transition: opacity 150ms ease-out;
+}
+
+entry.hoard-search-entry.empty > image.right {
+  opacity: 0;
+}

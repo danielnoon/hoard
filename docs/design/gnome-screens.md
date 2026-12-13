@@ -584,12 +584,17 @@ The second page of the window's `AdwNavigationView`. Its tree, in a wide window:
 Only the media's side hides anything: the details pane and its header are always
 shown while open, fullscreen included.
 
-Built so far (`crates/hoard-gnome/src/viewer/`): the page is an `AdwNavigationPage`
-(tag `viewer`) pushed over the library page of the window's `AdwNavigationView`, whose
-content is the `AdwToolbarView` above, with no split view yet; the details pane and
-sheet arrive with `gnome-details`. A page can be pushed over a page that holds an `AdwOverlaySplitView`: it covers
-the sidebar too (seen under Weston, 2026-12-13). The rules that need no GTK are tested files of their own: `zoom.rs`, `chrome.rs`
-and `shown.rs`.
+Built (`crates/hoard-gnome/src/viewer/`): the page is an `AdwNavigationPage` (tag
+`viewer`) pushed over the library page of the window's `AdwNavigationView`. Its child is
+an `AdwBreakpointBin` (360 × 294 minimum) around an `AdwMultiLayoutView` with two layouts
+that share two slots, `media` (the `AdwToolbarView` above) and `details` (the pane):
+`wide`, the `AdwOverlaySplitView` described here, and `narrow`, an `AdwBottomSheet`
+([below](#the-viewer-in-a-narrow-window)). The bin's breakpoint (`max-width: 700sp`) was
+used rather than the window's, which cannot reach a page made later; its
+`current-breakpoint` chooses the layout. A page can be pushed over a page that holds an
+`AdwOverlaySplitView`: it covers the sidebar too (seen under Weston, 2026-12-13). The
+rules that need no GTK are tested files of their own: `zoom.rs`, `chrome.rs`, `shown.rs`
+and `details.rs`; `details_pane.rs` is the pane's widget.
 
 - **It is always dark**, on a light desktop too, the details with it (owner,
   2026-12-08). libadwaita has no dark style for one page, so the viewer page carries
@@ -601,8 +606,14 @@ and `shown.rs`.
   and its status pages are dark on a light desktop (seen under Weston with the
   desktop's style light, 2026-12-13). Popovers are children of their button in the CSS
   tree and inherit the variables, which `gnome-playback` and `gnome-item-actions` are to
-  confirm when they build the first one, as `gnome-details` is for the bottom sheet; a tooltip is a window of its own and may
-  follow the system's style.
+  confirm when they build the first one; a tooltip is a window of its own and may
+  follow the system's style. The details pane and the bottom sheet are dark on a light
+  desktop (seen under Weston with the desktop's style light, 2026-12-13), but they get
+  their colours from the class `hoard-details` on the pane itself (`#242424`), and the
+  page's sidebar variables as well: the split view's sidebar was light until the page set
+  them, and the sheet's body took the page's own colour until the pane set its own. The
+  pane's header takes the same colour and has no gradient; only the media's header has
+  one.
 - Opening shows the grid's thumbnail at once, enlarged, and the file replaces it
   ([viewer-states](mockups/gnome/viewer-states.png) (1)).
 
@@ -686,14 +697,18 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 | Back to the grid | The mouse's back button, and a sideways swipe on a touchpad or touch screen (the navigation view's own back gesture), as well as Escape, Alt+Left and the header's button |
 | Copy | Ctrl+C |
 
+- **F9** opens and closes the details, in either layout, with the focus anywhere on the
+  page. The keys that step or zoom are the media's: with the focus inside the details
+  they are left to what is there (selecting text); Escape, F9 and F11 work everywhere on
+  the page.
 - **Escape**, in order: closes an open menu; leaves fullscreen; closes the details when
   they are a sheet; otherwise goes back to the grid. The viewer handles Escape itself
   for that reason, in a key controller in the capture phase on the page, and it works
   with the navigation view's `pop-on-escape` left on: libadwaita 1.10 binds Escape on
   the navigation view as a class shortcut, which runs in the bubble phase after the
   page's capture handler has stopped the key (read from its source, 2026-12-13; only
-  the handler itself was driven under Weston). Only the menus and the sheet are not
-  built yet.
+  the handler itself was driven under Weston). The sheet's step is built and was driven
+  under Weston (2026-12-13); the menus are not built yet.
 - **The back gesture while zoomed** is withheld by the page's `can-pop`, which is off
   only while the picture is what is shown and it is zoomed in, and on again once it fits
   or another page is shown (`shown::can_pop`). libadwaita then also hides
@@ -714,7 +729,10 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 
 Beside the media, the end pane of the viewer's split view, 320 sp wide. F9, the
 header's button or Alt+Enter on a tile open and close it; it stays as it was left from
-item to item and from one session to the next.
+item to item and from one session to the next (the settings file's `viewer` / `details`,
+[gnome.md](gnome.md#settings)). Alt+Enter on a tile opens the viewer with it shown and
+keeps it so. While the pane is open beside the media the window controls are in the
+pane's header and not in the media's; fullscreen hides them in both and keeps the pane.
 
 Its header reads "Details". Under it, scrolling as one:
 
@@ -726,15 +744,29 @@ Its header reads "Details". Under it, scrolling as one:
 | Fields | An `AdwPreferencesGroup` of `AdwActionRow`s in the `property` style, one per field that has a value, the built-in ones included (Rating, Source, Created, Added as "2 Dec 2026, Daniel"); the value can be selected and copied. A web address is a link |
 | File | The same: Kind ("Image, PNG"), Size ("2480 × 3508, 2.4 MB"), Length for a video or sound. An item of several files adds a row for each kind it has: Pages, Versions, Attachments, with how many |
 
-- A chip is a button: it goes to that tag or collection as a place. Going back from
-  there returns to the item ([interaction.md](interaction.md#viewer-and-details)).
+- A chip is a flat button with a pill-shaped background (the class `hoard-chip`): it goes
+  to that tag or collection as a place. A tag's chip reads its name; a collection's reads
+  its path ("Reference › Anatomy"); the tooltip of each is the whole path. Going back
+  from there returns to the item ([interaction.md](interaction.md#viewer-and-details),
+  [gnome.md](gnome.md#navigation)).
+- A field's row is an `AdwActionRow` in the `property` style, its value the subtitle,
+  selectable, with no markup. A rating is five stars with the accessible label "4 of 5".
+  A web address (`http` or `https` only) is a row that opens with `GtkUriLauncher` and
+  carries the external-link icon; any other address is shown as text.
+- Every item has Added and Changed, so Fields is never empty for an item that is read:
+  "an item with nothing but its file" is one with no title, description, tags,
+  collections or custom fields, and it shows Fields with those two rows and File.
+- File rows: Kind, Size, Length (a video or a sound), then Pages, Versions and
+  Attachments only when there are more than one (any, for attachments).
 - A section with nothing in it is left out, heading and all. In M2 nothing here can be
   edited.
 - An item with no title, description, tags, collections or fields still has its File
   section.
 - The title comes with the item from the grid and shows at once. The rest is loaded
   when the item is shown; if that takes more than a second an `AdwSpinner` stands in
-  its place, and if it fails, "Couldn't load the details" with "Try Again".
+  its place, and if it fails, "Couldn't load the details" with "Try Again" (offered only
+  when the core says the read can be asked again; `ItemViewer::retry`). For an item that
+  is gone nothing shows beneath the header.
 
 ### The viewer in a narrow window
 
@@ -746,6 +778,16 @@ Its header reads "Details". Under it, scrolling as one:
   previous and next keep working and keep it open. The app fits the media into what is
   left above the sheet (2), since a bottom sheet does not resize what it lies over. The
   sheet is dragged down, or closed with F9, Escape or the header's button.
+- **How the media is fitted above the sheet** (seen under Weston at 600 px wide,
+  2026-12-13): the page gives the media's toolbar view a bottom margin as tall as the
+  sheet (`AdwBottomSheet`'s `sheet-height`, notified as it opens, closes and is
+  dragged), so the picture refits into the room above and its zoom box sits above the
+  sheet. A sheet has the natural height of the pane, which is the whole window, so the
+  pane's scrolled window is capped at 45% of the page's height (the page's size is
+  followed by a tick callback, since GTK has no signal for it); the pane scrolls past
+  that. The sheet is not modal: previous and next keep working and keep it open. The
+  pane's own header is hidden in the sheet, and the window controls are in the media's
+  header.
 - **Under 500 sp** the control bar spans the window and keeps play, the times, the
   seek bar, the playback menu and fullscreen (3). Volume and Subtitles become sections
   of the playback menu (4). The picture's zoom box keeps its four parts.
@@ -1175,7 +1217,6 @@ A slice that finds the design cannot be built as written stops and says so.
 - What GNOME Shell does when Hoard is asked to quit from Background Apps and asks its
   question instead of exiting; the Shell's side was read only as far as its spinner.
   If the Shell does not wait, quitting from there stops the uploads without asking.
-- With the bottom sheet not modal, how the media is fitted into the room above it.
 - An `AdwNavigationView` inside an `AdwDialog`, for Add With Options's second page.
 - Not confirmed at a source, and written here as what the app does, whoever has to do
   it: arrow keys moving through the sidebar; a sidebar section's heading staying when

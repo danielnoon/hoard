@@ -178,8 +178,10 @@ Read first: the mockups `viewer-details` and `viewer-narrow` in
 
 Approved by the owner, 2026-12-13.
 
-Nothing built yet.
+Built and seen under Weston (wide pane, sheet at 600 px, Escape order, chip then Back
+then the viewer on the same item, light style, fullscreen). Pure parts and settings are
+tested. Not yet pushed or run in CI.
 
 ## Next step
 
-Start at Plan step 1: write `viewer/details.rs`'s tests, then the module.
+The orchestrator checks, reviews, pushes and closes the slice.

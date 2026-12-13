@@ -89,6 +89,15 @@ entry.hoard-search-entry.empty > image.right {
   --headerbar-border-color: #ffffff;
   --headerbar-shade-color: rgba(0, 0, 0, 0.36);
   --headerbar-darker-shade-color: rgba(0, 0, 0, 0.9);
+  --sidebar-bg-color: #242424;
+  --sidebar-fg-color: #ffffff;
+  --sidebar-backdrop-color: #242424;
+  --sidebar-border-color: rgba(0, 0, 0, 0.36);
+  --sidebar-shade-color: rgba(0, 0, 0, 0.25);
+  --secondary-sidebar-bg-color: #242424;
+  --secondary-sidebar-fg-color: #ffffff;
+  --sheet-bg-color: #242424;
+  --sheet-fg-color: #ffffff;
   --card-bg-color: rgba(255, 255, 255, 0.08);
   --card-fg-color: #ffffff;
   --card-shade-color: rgba(0, 0, 0, 0.36);
@@ -104,7 +113,7 @@ entry.hoard-search-entry.empty > image.right {
 }
 
 /* The header lies over the media, on a gradient that fades out below it. */
-.hoard-viewer headerbar {
+.hoard-viewer headerbar.hoard-viewer-control {
   background: linear-gradient(to bottom, alpha(black, 0.7), alpha(black, 0));
   box-shadow: none;
   color: #ffffff;
@@ -147,4 +156,14 @@ entry.hoard-search-entry.empty > image.right {
 
 .hoard-chip:hover {
   background-color: alpha(currentColor, 0.15);
+}
+
+.hoard-details {
+  background-color: #242424;
+  color: #ffffff;
+}
+
+.hoard-details headerbar {
+  --headerbar-bg-color: #242424;
+  --headerbar-backdrop-color: #242424;
 }

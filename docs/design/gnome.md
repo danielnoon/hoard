@@ -252,6 +252,7 @@ library (`kept.json`, [core.md](core.md)) is the core's, not here.
 | `background` | `run-in-background` | Run in Background, on in a new install |
 | `background` | `start-at-login` | Start at Login, off in a new install. Turned off when it is switched on and the portal does not grant autostart, and when Run in Background is turned off; a later refusal leaves it as stored |
 | `view` | `tile-size` | The tile size of every grid: `small`, `medium`, `large` or `extra-large`; a missing or unknown value is `medium`. Written at each change, read at start |
+| `viewer` | `details` | Whether the viewer's details are open, as the pane or the sheet: off in a new install; written at each change (the header's button, F9, the sheet dragged down, Escape, Alt+Enter on a tile), read when the app starts |
 | `sharing` | `on` | Whether Share on the Network was left on: the app opens the listener when the library is ready. Off in a new install; set to the result of each flip of the switch, so a port in use stores off; a failed reopen at start leaves it as stored |
 
 Each group is read on its own: a missing or unparsable key gives its default whatever
@@ -579,6 +580,15 @@ path, provisional until the grid's state gives them, and its `Top`), `top_of`, `
   entry is Back (gnome-screens.md, History). `win.go-back`, `win.go-forward` and `win.go-up` are enabled only when they
   can act. The mouse's buttons 8 and 9 are a capture-phase `GtkGestureClick` on the
   library page's split view.
+- **The visit that returns to the item.** A tag or collection chip in the viewer's
+  details (`Content::follow_from_viewer`) takes the viewer's tile, pops the viewer
+  without revealing a tile, and goes to the chip's place as a visit whose leaving entry
+  has `Visit::viewing: Some(tile)`. Coming back to such a visit (`come_back`, by Back or
+  by Forward) shows the grid as it was left and then opens the viewer on the kept model
+  at that tile (`GridModel::open`), through the path a tile's opening takes; the details
+  are as the setting has them. Going back from that viewer pops it to the grid, and
+  forward history is left as it was. A plain visit has `viewing: None`. The pure part
+  tested is that `History` gives back what a visit kept.
 - **Up** goes to a nested collection's or tag's parent, and from a top-level tag to
   Tags. A top-level collection, All, the Inbox and Tags have none, and the action is
   unavailable there (owner, 2026-12-11).

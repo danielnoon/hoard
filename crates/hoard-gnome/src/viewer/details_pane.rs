@@ -43,6 +43,7 @@ struct Drawn {
 pub struct DetailsPane {
     root: adw::ToolbarView,
     header: adw::HeaderBar,
+    scrolled: gtk::ScrolledWindow,
     content: gtk::Box,
     events: PaneEvents,
     /// The last state shown, for when the spinner's wait ends.
@@ -57,6 +58,7 @@ impl DetailsPane {
         let header = adw::HeaderBar::builder()
             .title_widget(&adw::WindowTitle::new(strings::details(), ""))
             .show_start_title_buttons(false)
+            .show_back_button(false)
             .build();
         let content = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
@@ -69,13 +71,19 @@ impl DetailsPane {
         let scrolled = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
             .vexpand(true)
+            // A sheet is as tall as what is in it, up to what the window leaves.
+            .propagate_natural_height(true)
             .child(&content)
             .build();
-        let root = adw::ToolbarView::builder().content(&scrolled).build();
+        let root = adw::ToolbarView::builder()
+            .content(&scrolled)
+            .css_classes(["hoard-details"])
+            .build();
         root.add_top_bar(&header);
         Rc::new(DetailsPane {
             root,
             header,
+            scrolled,
             content,
             events,
             state: RefCell::new(None),
@@ -87,6 +95,12 @@ impl DetailsPane {
 
     pub fn widget(&self) -> &adw::ToolbarView {
         &self.root
+    }
+
+    /// The most height the pane asks for, which is what a sheet is: the pane scrolls past
+    /// it. `None` for the pane beside the media, which has all the height.
+    pub fn set_max_height(&self, height: Option<i32>) {
+        self.scrolled.set_max_content_height(height.unwrap_or(-1));
     }
 
     pub fn header(&self) -> &adw::HeaderBar {

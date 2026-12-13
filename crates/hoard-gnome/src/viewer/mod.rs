@@ -53,6 +53,9 @@ pub mod zoom;
 /// The width under which the details are a sheet over the media.
 const NARROW: &str = "max-width: 700sp";
 
+/// How much of the page's height the sheet may take.
+const SHEET_SHARE: f64 = 0.45;
+
 /// The layouts of the page's `AdwMultiLayoutView`.
 const WIDE_LAYOUT: &str = "wide";
 const NARROW_LAYOUT: &str = "narrow";
@@ -580,6 +583,21 @@ impl ViewerPage {
                 }
             }
         });
+        // The sheet is at most this much of the page's height, which the page's size
+        // sets: GTK has no signal for a size.
+        let last_height = Cell::new(0);
+        self.root.add_tick_callback({
+            let weak = weak.clone();
+            move |root, _| {
+                let Some(page) = weak.upgrade() else {
+                    return glib::ControlFlow::Break;
+                };
+                if last_height.replace(root.height()) != root.height() {
+                    page.size_sheet();
+                }
+                glib::ControlFlow::Continue
+            }
+        });
         self.apply_details();
 
         // Any movement of the pointer brings the header and the controls back.
@@ -789,8 +807,18 @@ impl ViewerPage {
             .set_layout_name(if narrow { NARROW_LAYOUT } else { WIDE_LAYOUT });
         // The sheet has its own header's place: none, the sheet shows the title large.
         self.pane.header().set_visible(!narrow);
+        self.size_sheet();
         self.update_buttons();
         self.fit_media();
+    }
+
+    /// Limits the sheet to its share of the page's height, so that the media keeps the rest.
+    fn size_sheet(&self) {
+        self.pane.set_max_height(
+            self.narrow
+                .get()
+                .then(|| (f64::from(self.root.height()) * SHEET_SHARE) as i32),
+        );
     }
 
     /// Fits the media into what the sheet leaves above it: a bottom sheet does not

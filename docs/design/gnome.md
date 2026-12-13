@@ -268,10 +268,16 @@ in the dev container, CI's image and the GNOME SDK.
 
 ## Images
 
-- Full-size and animated images are decoded by glycin, the sandboxed loader GNOME's own
-  image viewer uses.
-- Thumbnails in the grid come from the server already sized and take a cheaper direct
-  path into textures.
+- Full-size pictures in the viewer and thumbnails in the grid are both decoded with
+  `gdk::Texture::from_bytes`, off the main thread (owner's choice, 2026-12-13, with
+  `gnome-viewer`). Inside the GNOME 51 Flatpak, GTK decodes PNG, JPEG and TIFF itself
+  and hands the other formats to gdk-pixbuf, which decodes through glycin's sandboxed
+  loaders: AVIF, WebP and HEIC show. Measured on 2026-12-10 for a 256 × 192 AVIF in
+  the installed app: 167 ms for the first, which spawns the loader, 2.6 ms for each
+  after it. Under cargo in the dev container, only the formats the container's
+  gdk-pixbuf has loaders for show.
+- An animated image shows its first frame. Playing it needs the glycin crate itself,
+  which costs about 60 to 100 crates and two system libraries (issue #227).
 
 ## Video and audio
 

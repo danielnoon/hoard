@@ -13,6 +13,9 @@ mod supervisor;
 /// The rules of background running.
 mod background;
 
+/// A grid of a place.
+mod grid;
+
 /// Where the library, the store and the server program are.
 mod paths;
 
@@ -40,8 +43,14 @@ mod server_process;
 /// The app's own settings.
 mod settings;
 
+/// Places, history and the path bar's parts, with no GTK.
+mod navigation;
+
 /// The window's sidebar.
 mod sidebar;
+
+/// Search, with no widgets.
+mod search;
 
 /// User-facing text, generated from `strings/catalog.toml` by `cargo xtask strings`.
 mod strings;

@@ -1,13 +1,14 @@
 //! The window's sidebar: the places, and the library's top-level collections beside
 //! them (docs/design/gnome-screens.md, The sidebar).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::gio;
-use hoard_core::shell::{ShellCollectionKind, ShellState};
+use hoard_core::shell::{self, ShellCollectionKind, ShellState};
 
+use crate::navigation::Top;
 use crate::strings;
 
 /// A place the content can show.
@@ -27,6 +28,40 @@ impl Place {
             Place::Inbox => strings::place_inbox().to_owned(),
             Place::Tags => strings::place_tags().to_owned(),
             Place::Collection { name, .. } => name.clone(),
+        }
+    }
+
+    /// The row of the places that this one is.
+    pub fn top(&self) -> Top {
+        match self {
+            Place::All => Top::All,
+            Place::Inbox => Top::Inbox,
+            Place::Tags => Top::Tags,
+            Place::Collection { id, .. } => Top::Collection(*id),
+        }
+    }
+}
+
+/// The core's place for the sidebar's, as the shell keeps it.
+pub fn core_place(place: &Place) -> shell::Place {
+    match place {
+        Place::All => shell::Place::All,
+        Place::Inbox => shell::Place::Inbox,
+        Place::Tags => shell::Place::Tags,
+        Place::Collection { id, .. } => shell::Place::Collection { id: *id },
+    }
+}
+
+/// The place to show for one the shell kept, and the sidebar's row to choose for it now:
+/// a tag's is Tags; a collection's is left to `Sidebar::follow` once its path is read;
+/// the places the app never shows (the Trash, the collections' top level) give All.
+pub fn restore(place: shell::Place) -> (shell::Place, Option<Place>) {
+    match place {
+        shell::Place::Inbox => (place, Some(Place::Inbox)),
+        shell::Place::Tags | shell::Place::Tag { .. } => (place, Some(Place::Tags)),
+        shell::Place::Collection { .. } => (place, None),
+        shell::Place::All | shell::Place::Trash | shell::Place::Collections => {
+            (shell::Place::All, Some(Place::All))
         }
     }
 }
@@ -60,8 +95,10 @@ pub fn rows(state: &ShellState) -> Rows {
                 id: collection.id,
                 name: collection.name.clone(),
                 icon: match collection.kind {
-                    ShellCollectionKind::Smart => "folder-saved-search-symbolic",
-                    ShellCollectionKind::Regular | ShellCollectionKind::Other => "folder-symbolic",
+                    ShellCollectionKind::Smart => "folder-loupe-symbolic",
+                    ShellCollectionKind::Regular | ShellCollectionKind::Other => {
+                        "collection-symbolic"
+                    }
                 },
             })
             .collect(),
@@ -84,6 +121,34 @@ pub fn keep(chosen: &Place, rows: &Rows) -> Place {
     }
 }
 
+/// What the sidebar does to follow the content to a top.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Follow {
+    /// Select this row.
+    Select(Place),
+    /// A collection not shown because the collections are unread: wait for them.
+    Pending(i64),
+    /// A collection not among those read: the row stays, and no wait is left over.
+    Keep,
+}
+
+/// The row that follows `top`, over the collections `shown`, which are `read` or not.
+pub fn follow_row(top: Top, shown: &[CollectionRow], read: bool) -> Follow {
+    match top {
+        Top::All => Follow::Select(Place::All),
+        Top::Inbox => Follow::Select(Place::Inbox),
+        Top::Tags => Follow::Select(Place::Tags),
+        Top::Collection(id) => match shown.iter().find(|row| row.id == id) {
+            Some(row) => Follow::Select(Place::Collection {
+                id,
+                name: row.name.clone(),
+            }),
+            None if read => Follow::Keep,
+            None => Follow::Pending(id),
+        },
+    }
+}
+
 /// The sidebar's places before the collections, in order.
 const FIXED: [Place; 3] = [Place::All, Place::Inbox, Place::Tags];
 
@@ -99,6 +164,13 @@ pub struct Sidebar {
     /// The place of each item, by its index in the sidebar.
     places: RefCell<Vec<Place>>,
     chosen: RefCell<Place>,
+    /// Whether the collections have been read.
+    read: Cell<bool>,
+    /// A collection to choose once the collections are read.
+    pending: RefCell<Option<i64>>,
+    /// Whether the person has chosen a place: the place kept from the last run is then
+    /// not restored.
+    person_chose: Cell<bool>,
     /// The collections' rows as shown.
     shown: RefCell<Vec<CollectionRow>>,
     menu_button: gtk::MenuButton,
@@ -159,6 +231,9 @@ impl Sidebar {
             inbox_count,
             places: RefCell::new(FIXED.to_vec()),
             chosen: RefCell::new(Place::All),
+            read: Cell::new(false),
+            pending: RefCell::new(None),
+            person_chose: Cell::new(false),
             shown: RefCell::new(Vec::new()),
             menu_button,
             chosen_changed: Box::new(chosen_changed),
@@ -168,6 +243,8 @@ impl Sidebar {
             let Some(this) = weak.upgrade() else { return };
             let place = this.places.borrow().get(index as usize).cloned();
             if let Some(place) = place {
+                this.person_chose.set(true);
+                this.pending.borrow_mut().take();
                 *this.chosen.borrow_mut() = place.clone();
                 (this.chosen_changed)(&place, true);
             }
@@ -184,7 +261,45 @@ impl Sidebar {
         &self.view
     }
 
-    /// Shows what `state` gives, keeping the chosen place.
+    /// Chooses the row of the place kept from the last run, without telling, unless the
+    /// person has chosen one; none leaves the row to `follow`. Whether it was restored.
+    pub fn restore(&self, row: Option<Place>) -> bool {
+        if self.person_chose.get() {
+            return false;
+        }
+        self.pending.borrow_mut().take();
+        if let Some(place) = row {
+            self.select(&place);
+        }
+        true
+    }
+
+    /// Selects `place`'s row, without telling.
+    fn select(&self, place: &Place) {
+        if let Some(index) = self.places.borrow().iter().position(|p| p == place) {
+            self.sidebar.set_selected(index as u32);
+        }
+        *self.chosen.borrow_mut() = place.clone();
+    }
+
+    /// Selects the row of `top` without telling the content, which is already there: a
+    /// collection waits as pending until the collections are read.
+    pub fn follow(&self, top: Top) {
+        let follow = follow_row(top, &self.shown.borrow(), self.read.get());
+        match follow {
+            Follow::Select(place) => {
+                self.pending.borrow_mut().take();
+                self.select(&place);
+            }
+            Follow::Pending(id) => *self.pending.borrow_mut() = Some(id),
+            Follow::Keep => {
+                self.pending.borrow_mut().take();
+            }
+        }
+    }
+
+    /// Shows what `state` gives, keeping the chosen place, or choosing the collection
+    /// kept from the last run once the collections are read.
     pub fn update(&self, state: &ShellState) {
         let rows = rows(state);
         match rows.inbox_count {
@@ -195,8 +310,21 @@ impl Sidebar {
             None => self.inbox_count.set_visible(false),
         }
 
+        if state.collections.is_some() {
+            self.read.set(true);
+        }
         let before = self.chosen.borrow().clone();
-        let chosen = keep(&before, &rows);
+        let wanted = match *self.pending.borrow() {
+            Some(id) if state.collections.is_some() => Place::Collection {
+                id,
+                name: String::new(),
+            },
+            _ => before.clone(),
+        };
+        if state.collections.is_some() {
+            self.pending.borrow_mut().take();
+        }
+        let chosen = keep(&wanted, &rows);
         // Rebuilt only when the collections differ, so that a row keeps its focus and
         // tooltip while the Inbox's count changes.
         if *self.shown.borrow() != rows.collections {
@@ -280,6 +408,30 @@ mod tests {
     }
 
     #[test]
+    fn a_collection_unknown_once_the_collections_are_read_leaves_the_row() {
+        let shown = vec![CollectionRow {
+            id: 4,
+            name: "Hands".to_owned(),
+            icon: "collection-symbolic",
+        }];
+        assert_eq!(
+            follow_row(Top::Collection(4), &shown, true),
+            Follow::Select(named(4, "Hands"))
+        );
+        // Unread: wait for them.
+        assert_eq!(
+            follow_row(Top::Collection(9), &[], false),
+            Follow::Pending(9)
+        );
+        // Read, and not among them: nothing waits, so no row jumps later.
+        assert_eq!(follow_row(Top::Collection(9), &shown, true), Follow::Keep);
+        assert_eq!(
+            follow_row(Top::Tags, &shown, true),
+            Follow::Select(Place::Tags)
+        );
+    }
+
+    #[test]
     fn the_inbox_count_shows_only_above_zero() {
         assert_eq!(rows(&state(None, None)).inbox_count, None);
         assert_eq!(rows(&state(Some(0), None)).inbox_count, None);
@@ -304,9 +456,9 @@ mod tests {
         assert_eq!(
             seen,
             [
-                (7, "Trips", "folder-symbolic"),
-                (2, "Recent", "folder-saved-search-symbolic"),
-                (9, "Odd", "folder-symbolic"),
+                (7, "Trips", "collection-symbolic"),
+                (2, "Recent", "folder-loupe-symbolic"),
+                (9, "Odd", "collection-symbolic"),
             ]
         );
     }
@@ -350,6 +502,45 @@ mod tests {
         let unread = rows(&state(None, None));
         assert_eq!(keep(&named(7, "Trips"), &unread), Place::All);
         assert_eq!(keep(&Place::Inbox, &unread), Place::Inbox);
+    }
+
+    #[test]
+    fn the_core_keeps_the_sidebars_place_and_gives_it_back() {
+        for place in [Place::All, Place::Inbox, Place::Tags] {
+            let kept = core_place(&place);
+            assert_eq!(restore(kept), (kept, Some(place)));
+        }
+        assert_eq!(
+            core_place(&named(7, "Trips")),
+            shell::Place::Collection { id: 7 }
+        );
+    }
+
+    #[test]
+    fn a_collection_is_restored_itself_and_its_row_follows_once_read() {
+        let kept = shell::Place::Collection { id: 7 };
+        assert_eq!(restore(kept), (kept, None));
+    }
+
+    #[test]
+    fn a_tag_is_restored_itself_with_the_tags_row() {
+        let kept = shell::Place::Tag { id: 3 };
+        assert_eq!(restore(kept), (kept, Some(Place::Tags)));
+    }
+
+    #[test]
+    fn a_place_the_app_never_shows_gives_all() {
+        for place in [shell::Place::Trash, shell::Place::Collections] {
+            assert_eq!(restore(place), (shell::Place::All, Some(Place::All)));
+        }
+    }
+
+    #[test]
+    fn each_row_is_its_own_top() {
+        assert_eq!(Place::All.top(), Top::All);
+        assert_eq!(Place::Inbox.top(), Top::Inbox);
+        assert_eq!(Place::Tags.top(), Top::Tags);
+        assert_eq!(named(7, "Trips").top(), Top::Collection(7));
     }
 
     #[test]

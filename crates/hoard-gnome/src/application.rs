@@ -147,8 +147,8 @@ impl App {
     }
 
     /// Gives the application its `quit`, `preferences`, `shortcuts` and `about` actions
-    /// and the keys of the window's actions: Ctrl+Q, Ctrl+comma, Ctrl+?, F10, F9 and
-    /// Ctrl+W.
+    /// and the keys of the window's actions: Ctrl+Q, Ctrl+comma, Ctrl+?, F10, F9,
+    /// Ctrl+W, and F5 and Ctrl+R.
     pub fn install_actions(self: &Rc<Self>) {
         let app = Rc::downgrade(self);
         let quit = gio::ActionEntry::builder("quit")
@@ -203,14 +203,28 @@ impl App {
         // Off until the core is made and the shell says the user administers.
         self.set_share_enabled(false);
         for (action, keys) in [
-            ("app.quit", "<Control>q"),
-            ("app.preferences", "<Control>comma"),
-            ("app.shortcuts", "<Control>question"),
-            ("win.main-menu", "F10"),
-            ("win.toggle-sidebar", "F9"),
-            ("window.close", "<Control>w"),
+            ("app.quit", &["<Control>q"][..]),
+            ("app.preferences", &["<Control>comma"]),
+            ("app.shortcuts", &["<Control>question"]),
+            ("win.main-menu", &["F10"]),
+            ("win.toggle-sidebar", &["F9"]),
+            ("window.close", &["<Control>w"]),
+            ("win.reload", &["F5", "<Control>r"]),
+            ("win.search", &["<Control>f"]),
+            ("win.search-everywhere", &["<Shift><Control>f"]),
+            ("win.go-back", &["<Alt>Left"]),
+            ("win.go-forward", &["<Alt>Right"]),
+            ("win.go-up", &["<Alt>Up"]),
+            (
+                "win.tile-larger",
+                &["<Control>plus", "<Control>equal", "<Control>KP_Add"],
+            ),
+            (
+                "win.tile-smaller",
+                &["<Control>minus", "<Control>KP_Subtract"],
+            ),
         ] {
-            self.application.set_accels_for_action(action, &[keys]);
+            self.application.set_accels_for_action(action, keys);
         }
     }
 
@@ -295,6 +309,17 @@ impl App {
         menu.append(Some(strings::keyboard_shortcuts()), Some("app.shortcuts"));
         menu.append(Some(strings::about_hoard()), Some("app.about"));
         let size = self.settings.borrow().window();
+        let tile_size = self.settings.borrow().tile_size();
+        let on_tile_size = {
+            let app = Rc::downgrade(self);
+            move |size| {
+                if let Some(app) = app.upgrade()
+                    && let Err(error) = app.settings.borrow_mut().set_tile_size(size)
+                {
+                    eprintln!("hoard-gnome: could not keep the settings: {error}");
+                }
+            }
+        };
         let window = Window::new(
             &self.application,
             size,
@@ -302,8 +327,15 @@ impl App {
             try_again,
             copy_details,
             on_close,
+            tile_size,
+            on_tile_size,
         );
         window.draw(self.supervisor.borrow().state());
+        if let Some(core) = &*self.core.borrow() {
+            window.set_core(core, &self.paths.socket());
+            // The shell's states so far went to no window.
+            window.shell_changed(&core.shell().state());
+        }
         window.present();
         *self.window.borrow_mut() = Some(window);
     }
@@ -325,6 +357,7 @@ impl App {
             if let Err(error) = self.settings.borrow_mut().set_window(window.size()) {
                 eprintln!("hoard-gnome: could not keep the window's size: {error}");
             }
+            self.keep_last_shown(window);
             window.hide();
         }
         self.close_share();
@@ -493,10 +526,23 @@ impl App {
             if let Err(error) = self.settings.borrow_mut().set_window(window.size()) {
                 eprintln!("hoard-gnome: could not keep the window's size: {error}");
             }
+            self.keep_last_shown(window);
             window.hide();
         }
         self.close_share();
         self.handle(Event::Quit);
+    }
+
+    /// Has the shell keep the place and the first tile shown in `window`, for the next
+    /// run. A small write, made where the window's size is written.
+    fn keep_last_shown(&self, window: &Window) {
+        let (Some(core), Some((place, position))) = (&*self.core.borrow(), window.last_shown())
+        else {
+            return;
+        };
+        if let Err(error) = core.shell().keep_last_shown(place, position) {
+            eprintln!("hoard-gnome: could not keep the place shown: {error}");
+        }
     }
 
     /// Tells the supervisor `event` and does what it answers.
@@ -641,6 +687,9 @@ impl App {
                             let name = state.libraries.first().map_or("", |l| l.name.as_str());
                             eprintln!("hoard-gnome: the library \"{name}\" answered");
                             app.watch_shell(&core);
+                            if let Some(window) = &*app.window.borrow() {
+                                window.set_core(&core, &app.paths.socket());
+                            }
                             *kept = Some(core);
                             drop(kept);
                             app.update_share_enabled();

@@ -171,7 +171,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
 - [x] `gnome-view-options` (medium; after `gnome-grid`):
   [view options](design/gnome-screens.md#view-options): the sort and its direction as
   the core lists them, Shuffle Again, and the tile size, kept on this computer.
-- [ ] `gnome-search` (medium; after `gnome-places`):
+- [x] `gnome-search` (medium; after `gnome-places`):
   [search](design/gnome-screens.md#search): the entry, typing in the grid, the scope
   switch, the line above the results, a mistake underlined with its reason
   in words, the search bar of a narrow window, the 500 sp breakpoint (owner's choice,

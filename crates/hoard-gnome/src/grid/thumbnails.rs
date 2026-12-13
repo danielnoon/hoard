@@ -12,6 +12,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
+use std::future::Future;
 use std::hash::Hash;
 use std::path::Path;
 use std::rc::Rc;
@@ -20,8 +21,8 @@ use std::sync::Arc;
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use hoard_core::api::REQUEST_TIMEOUT;
-use hoard_core::http::{HttpClient, HttpRequest, ReqwestHttpClient};
-use hoard_core::runtime::Core;
+use hoard_core::http::{HttpClient, HttpError, HttpRequest, HttpResponse, ReqwestHttpClient};
+use hoard_core::runtime::{Core, TaskFailed};
 
 /// The most requests fetched or decoded at once.
 pub const IN_FLIGHT: usize = 6;
@@ -333,6 +334,19 @@ impl Thumbnails {
             return Some(Shown::Texture(texture.clone()));
         }
         state.failures.get(&request.url).map(Shown::Missing)
+    }
+
+    /// Sends `request` on the loader's runtime, over the library's socket, with the
+    /// core's timeout, at once; dropping the future cancels it. The viewer fetches its
+    /// file this way (`viewer/file.rs`).
+    pub fn fetch(
+        &self,
+        request: HttpRequest,
+    ) -> impl Future<Output = Result<Result<HttpResponse, HttpError>, TaskFailed>> + Send + 'static
+    {
+        let http = self.http.clone();
+        self.core
+            .run(async move { http.send(request, REQUEST_TIMEOUT).await })
     }
 
     /// The present generation of failures.

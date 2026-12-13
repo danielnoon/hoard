@@ -13,6 +13,7 @@ use hoard_core::libraries::HoardCore;
 use hoard_core::query::QueryState;
 use hoard_core::query::TextUnits;
 use hoard_core::shell::{self, ShellState};
+use hoard_core::viewer::ItemViewer;
 
 use crate::grid::frames;
 use crate::grid::layout::TileSize;
@@ -30,6 +31,7 @@ use crate::settings::WindowSize;
 use crate::sidebar::{self, Place, Sidebar};
 use crate::strings;
 use crate::supervisor::{Failure, LibraryState};
+use crate::viewer::ViewerPage;
 use hoard_api::serve::ServeFailure;
 
 /// The stack's pages.
@@ -137,6 +139,10 @@ struct Content {
     /// What grids are made with, once the core is made.
     maker: RefCell<Option<(Arc<HoardCore>, Rc<Thumbnails>)>>,
     grid: RefCell<Option<Rc<GridPage>>>,
+    /// The window's pages: the library, and the viewer over it.
+    navigation: adw::NavigationView,
+    /// The viewer, while it is on the navigation view.
+    viewer: RefCell<Option<Rc<ViewerPage>>>,
     /// Unknown until the user's role is read.
     can_add: Cell<Option<bool>>,
     /// How wide the window is.
@@ -223,6 +229,14 @@ impl Content {
                 move |child| {
                     if let Some(content) = weak.upgrade() {
                         content.open_child(&child);
+                    }
+                }
+            }),
+            open_item: Box::new({
+                let (weak, model) = (weak.clone(), model.clone());
+                move |viewer| {
+                    if let Some(content) = weak.upgrade() {
+                        content.open_item(viewer, model.clone());
                     }
                 }
             }),
@@ -359,6 +373,38 @@ impl Content {
         self.go_to(location);
     }
 
+    /// Opens an item: the viewer over the library, showing the grid's thumbnail of it at
+    /// once. `model` is the grid the viewer follows.
+    fn open_item(self: &Rc<Self>, viewer: Arc<ItemViewer>, model: Arc<GridModel>) {
+        if self.viewer.borrow().is_some() {
+            return;
+        }
+        let Some((_, loader)) = self.maker.borrow().clone() else {
+            return;
+        };
+        let page = ViewerPage::new(viewer, model, loader);
+        self.navigation.push(page.widget());
+        *self.viewer.borrow_mut() = Some(page);
+    }
+
+    /// The viewer was popped: the grid is as it was, with the focus on the tile of the
+    /// item last shown, scrolled into view.
+    fn viewer_closed(self: &Rc<Self>) {
+        let Some(viewer) = self.viewer.borrow_mut().take() else {
+            return;
+        };
+        let tile = viewer.tile();
+        drop(viewer);
+        if let (Some(tile), Some(grid)) = (tile, &*self.grid.borrow()) {
+            let grid = Rc::downgrade(grid);
+            glib::idle_add_local_once(move || {
+                if let Some(grid) = grid.upgrade() {
+                    grid.reveal(tile);
+                }
+            });
+        }
+    }
+
     /// Goes to the part of the path bar at `index`.
     fn go_to_path(self: &Rc<Self>, index: usize) {
         let location = self.location.borrow().clone();
@@ -383,6 +429,11 @@ impl Content {
 
     /// Goes back to the place before (Alt+Left, the mouse's back button).
     fn back(self: &Rc<Self>) {
+        // Over the viewer it goes back to the grid.
+        if self.viewer.borrow().is_some() {
+            self.navigation.pop();
+            return;
+        }
         let Some(current) = self.leaving() else {
             return;
         };
@@ -1209,6 +1260,8 @@ impl Window {
             history: RefCell::new(History::default()),
             maker: RefCell::new(None),
             grid: RefCell::new(None),
+            navigation: adw::NavigationView::new(),
+            viewer: RefCell::new(None),
             can_add: Cell::new(None),
             width: Cell::new(Width::Wide),
             restored: Cell::new(false),
@@ -1288,8 +1341,18 @@ impl Window {
             .title(strings::app_name())
             .child(&split)
             .build();
-        let navigation = adw::NavigationView::new();
+        let navigation = content.navigation.clone();
         navigation.add(&page);
+        navigation.connect_popped({
+            let content = Rc::downgrade(&content);
+            move |_, page| {
+                if let Some(content) = content.upgrade()
+                    && page.tag().as_deref() == Some("viewer")
+                {
+                    content.viewer_closed();
+                }
+            }
+        });
         let toasts = adw::ToastOverlay::new();
         toasts.set_child(Some(&navigation));
 

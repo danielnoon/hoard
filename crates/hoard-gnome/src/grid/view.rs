@@ -14,6 +14,7 @@ use hoard_core::grid::{
 };
 use hoard_core::query::QueryState;
 use hoard_core::shell::{Place, ShellCollectionKind};
+use hoard_core::viewer::ItemViewer;
 
 use super::layout::{self, GAP, TileSize};
 use super::model::{self, GridListModel, Slot};
@@ -306,6 +307,8 @@ pub struct Kept {
 pub struct PageEvents {
     /// A folder tile was opened.
     pub open_child: Box<dyn Fn(GridChild)>,
+    /// An item tile was opened: the viewer of it, which follows this page's grid.
+    pub open_item: Box<dyn Fn(Arc<ItemViewer>)>,
     /// A state of the grid came, after the page has taken it.
     pub state: Box<dyn Fn(&GridState)>,
     /// A printable key was typed in the grid: it starts or goes on a search.
@@ -895,15 +898,25 @@ impl GridPage {
     }
 
     /// Opens the tile at `position` of the core's: a folder goes into its place; an item
-    /// does nothing yet (`gnome-viewer`). A press on a page just made, by the first
-    /// click of a double-click, is not one.
+    /// into the viewer. A press on a page just made, by the first click of a
+    /// double-click, is not one.
     fn open(&self, position: u64) {
         if Instant::now() < self.guarded_until {
             return;
         }
-        if let Some(Tile::Child { child }) = self.grid.tiles(position, 1).pop() {
-            (self.events.open_child)(child);
+        match self.grid.tiles(position, 1).pop() {
+            Some(Tile::Child { child }) => (self.events.open_child)(child),
+            Some(Tile::Item { .. }) => (self.events.open_item)(self.grid.open(position)),
+            _ => {}
         }
+    }
+
+    /// Scrolls to the tile at `position` of the core's and puts the focus on it: coming
+    /// back from the viewer.
+    pub fn reveal(&self, position: u64) {
+        let list = self.list.spaced().to_list(position);
+        self.view
+            .scroll_to(list, gtk::ListScrollFlags::FOCUS, None);
     }
 
     /// Takes a state of the grid. A new `tiles_version` refreshes the tiles' objects,

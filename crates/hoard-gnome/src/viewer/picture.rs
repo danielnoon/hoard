@@ -1,0 +1,312 @@
+//! The widget that draws a picture at its zoom and pans it
+//! (docs/design/gnome-screens.md, The viewer).
+//!
+//! Until the file is decoded it draws the grid's thumbnail, fitted and not zoomable.
+//! Once it has the picture it draws that at [`Zoom`]'s scale and offset, which a
+//! pinch, Ctrl and the wheel, a double-click and a drag change.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use gtk::prelude::*;
+use gtk::subclass::prelude::*;
+use gtk::{gdk, glib, graphene, gsk};
+
+use super::zoom::Zoom;
+
+/// How far a notch of a mouse wheel pans a zoomed picture, in logical pixels.
+const WHEEL_PAN: f64 = 60.0;
+
+/// What one notch of the wheel with Ctrl multiplies the scale by.
+const WHEEL_ZOOM: f64 = 1.15;
+
+mod imp {
+    use super::*;
+
+    #[derive(Default)]
+    pub struct Picture {
+        /// The grid's thumbnail, drawn fitted while there is no picture.
+        pub thumbnail: RefCell<Option<gdk::Texture>>,
+        pub texture: RefCell<Option<gdk::Texture>>,
+        pub zoom: RefCell<Option<Zoom>>,
+        /// The pointer, for the zoom that has none of its own.
+        pub pointer: Cell<(f64, f64)>,
+        /// The zoom a pinch began with.
+        pub pinch_from: RefCell<Option<Zoom>>,
+        /// Where the drag was when last moved.
+        pub dragged: Cell<(f64, f64)>,
+        pub changed: RefCell<Option<Rc<dyn Fn()>>>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for Picture {
+        const NAME: &'static str = "HoardPicture";
+        type Type = super::Picture;
+        type ParentType = gtk::Widget;
+    }
+
+    impl ObjectImpl for Picture {
+        fn constructed(&self) {
+            self.parent_constructed();
+            self.obj().install_controllers();
+        }
+    }
+
+    impl WidgetImpl for Picture {
+        fn size_allocate(&self, width: i32, height: i32, baseline: i32) {
+            self.parent_size_allocate(width, height, baseline);
+            let before = self.zoom.borrow().clone();
+            if let Some(zoom) = &mut *self.zoom.borrow_mut() {
+                zoom.resize((f64::from(width), f64::from(height)));
+            }
+            if *self.zoom.borrow() != before {
+                self.obj().changed();
+            }
+        }
+
+        fn snapshot(&self, snapshot: &gtk::Snapshot) {
+            let widget = self.obj();
+            let (width, height) = (f64::from(widget.width()), f64::from(widget.height()));
+            let clip = graphene::Rect::new(0.0, 0.0, width as f32, height as f32);
+            if let (Some(texture), Some(zoom)) = (&*self.texture.borrow(), &*self.zoom.borrow()) {
+                let ((x, y), (w, h)) = zoom.placed();
+                let filter = if zoom.scale() < zoom.full_scale() {
+                    gsk::ScalingFilter::Trilinear
+                } else {
+                    gsk::ScalingFilter::Linear
+                };
+                snapshot.push_clip(&clip);
+                snapshot.append_scaled_texture(
+                    texture,
+                    filter,
+                    &graphene::Rect::new(x as f32, y as f32, w as f32, h as f32),
+                );
+                snapshot.pop();
+            } else if let Some(texture) = &*self.thumbnail.borrow() {
+                let (tw, th) = (f64::from(texture.width()), f64::from(texture.height()));
+                if tw <= 0.0 || th <= 0.0 {
+                    return;
+                }
+                let scale = (width / tw).min(height / th);
+                let (w, h) = (tw * scale, th * scale);
+                snapshot.append_scaled_texture(
+                    texture,
+                    gsk::ScalingFilter::Linear,
+                    &graphene::Rect::new(
+                        ((width - w) / 2.0) as f32,
+                        ((height - h) / 2.0) as f32,
+                        w as f32,
+                        h as f32,
+                    ),
+                );
+            }
+        }
+    }
+}
+
+glib::wrapper! {
+    /// A picture in the viewer.
+    pub struct Picture(ObjectSubclass<imp::Picture>) @extends gtk::Widget, @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+}
+
+impl Picture {
+    pub fn new() -> Picture {
+        glib::Object::builder().build()
+    }
+
+    /// Called whenever the zoom changes: the level, the pan, and the room.
+    pub fn connect_zoom_changed(&self, f: impl Fn() + 'static) {
+        *self.imp().changed.borrow_mut() = Some(Rc::new(f));
+    }
+
+    fn changed(&self) {
+        self.queue_draw();
+        let changed = self.imp().changed.borrow().clone();
+        if let Some(changed) = changed {
+            changed();
+        }
+    }
+
+    /// Shows `texture` fitted until the picture arrives; none shows nothing.
+    pub fn set_thumbnail(&self, texture: Option<gdk::Texture>) {
+        *self.imp().thumbnail.borrow_mut() = texture;
+        self.queue_draw();
+    }
+
+    /// Shows the picture, fitted.
+    pub fn set_picture(&self, texture: gdk::Texture) {
+        let imp = self.imp();
+        let room = (f64::from(self.width()), f64::from(self.height()));
+        let device = f64::from(self.scale_factor());
+        let size = (
+            texture.width().max(1) as u32,
+            texture.height().max(1) as u32,
+        );
+        *imp.zoom.borrow_mut() = Some(Zoom::new(size, room, device));
+        *imp.texture.borrow_mut() = Some(texture);
+        self.changed();
+    }
+
+    /// Shows nothing: the item is another one.
+    pub fn clear(&self) {
+        let imp = self.imp();
+        *imp.thumbnail.borrow_mut() = None;
+        *imp.texture.borrow_mut() = None;
+        *imp.zoom.borrow_mut() = None;
+        self.changed();
+    }
+
+    /// The zoom, while there is a picture.
+    pub fn zoom(&self) -> Option<Zoom> {
+        self.imp().zoom.borrow().clone()
+    }
+
+    /// Changes the zoom with `f`, about the pointer for those that need a point.
+    fn with_zoom(&self, f: impl FnOnce(&mut Zoom, (f64, f64))) {
+        let imp = self.imp();
+        let pointer = imp.pointer.get();
+        let changed = {
+            let mut zoom = imp.zoom.borrow_mut();
+            let Some(zoom) = &mut *zoom else { return };
+            let before = zoom.clone();
+            f(zoom, pointer);
+            *zoom != before
+        };
+        if changed {
+            self.changed();
+        }
+    }
+
+    pub fn zoom_in(&self) {
+        self.with_zoom(|zoom, _| zoom.zoom_in(None));
+    }
+
+    pub fn zoom_out(&self) {
+        self.with_zoom(|zoom, _| zoom.zoom_out(None));
+    }
+
+    pub fn fit(&self) {
+        self.with_zoom(|zoom, _| zoom.fit());
+    }
+
+    fn install_controllers(&self) {
+        self.set_overflow(gtk::Overflow::Hidden);
+
+        let motion = gtk::EventControllerMotion::new();
+        motion.connect_motion({
+            let picture = self.downgrade();
+            move |_, x, y| {
+                if let Some(picture) = picture.upgrade() {
+                    picture.imp().pointer.set((x, y));
+                }
+            }
+        });
+        self.add_controller(motion);
+
+        // Ctrl and the wheel zoom at the pointer; the wheel or a two-finger scroll
+        // alone pans a picture zoomed in.
+        let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
+        scroll.connect_scroll({
+            let picture = self.downgrade();
+            move |scroll, dx, dy| {
+                let Some(picture) = picture.upgrade() else {
+                    return glib::Propagation::Proceed;
+                };
+                if picture.zoom().is_none() {
+                    return glib::Propagation::Proceed;
+                }
+                if scroll
+                    .current_event_state()
+                    .contains(gdk::ModifierType::CONTROL_MASK)
+                {
+                    picture.with_zoom(|zoom, at| zoom.zoom_by(WHEEL_ZOOM.powf(-dy), at));
+                    return glib::Propagation::Stop;
+                }
+                if picture.zoom().is_some_and(|zoom| zoom.fits()) {
+                    return glib::Propagation::Proceed;
+                }
+                let step = if scroll.unit() == gdk::ScrollUnit::Wheel {
+                    WHEEL_PAN
+                } else {
+                    1.0
+                };
+                picture.with_zoom(|zoom, _| zoom.pan_by(-dx * step, -dy * step));
+                glib::Propagation::Stop
+            }
+        });
+        self.add_controller(scroll);
+
+        // A pinch zooms at its centre.
+        let pinch = gtk::GestureZoom::new();
+        pinch.connect_begin({
+            let picture = self.downgrade();
+            move |_, _| {
+                if let Some(picture) = picture.upgrade() {
+                    *picture.imp().pinch_from.borrow_mut() = picture.zoom();
+                }
+            }
+        });
+        pinch.connect_scale_changed({
+            let picture = self.downgrade();
+            move |pinch, scale| {
+                let Some(picture) = picture.upgrade() else {
+                    return;
+                };
+                let from = picture.imp().pinch_from.borrow().clone();
+                let (Some(from), Some(centre)) = (from, pinch.bounding_box_center()) else {
+                    return;
+                };
+                picture.with_zoom(|zoom, _| {
+                    *zoom = from;
+                    zoom.zoom_by(scale, centre);
+                });
+            }
+        });
+        self.add_controller(pinch);
+
+        // A drag pans a picture zoomed in.
+        let drag = gtk::GestureDrag::new();
+        drag.connect_drag_begin({
+            let picture = self.downgrade();
+            move |_, _, _| {
+                if let Some(picture) = picture.upgrade() {
+                    picture.imp().dragged.set((0.0, 0.0));
+                }
+            }
+        });
+        drag.connect_drag_update({
+            let picture = self.downgrade();
+            move |drag, x, y| {
+                let Some(picture) = picture.upgrade() else {
+                    return;
+                };
+                let (last_x, last_y) = picture.imp().dragged.replace((x, y));
+                if picture.zoom().is_some_and(|zoom| !zoom.fits()) {
+                    drag.set_state(gtk::EventSequenceState::Claimed);
+                    picture.with_zoom(|zoom, _| zoom.pan_by(x - last_x, y - last_y));
+                }
+            }
+        });
+        self.add_controller(drag);
+
+        // A double-click switches between fit and full size.
+        let click = gtk::GestureClick::new();
+        click.connect_pressed({
+            let picture = self.downgrade();
+            move |_, presses, x, y| {
+                if presses == 2
+                    && let Some(picture) = picture.upgrade()
+                {
+                    picture.with_zoom(|zoom, _| zoom.toggle_fit_full((x, y)));
+                }
+            }
+        });
+        self.add_controller(click);
+    }
+}
+
+impl Default for Picture {
+    fn default() -> Self {
+        Self::new()
+    }
+}

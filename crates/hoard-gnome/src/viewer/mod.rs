@@ -1,10 +1,917 @@
-//! The viewer (docs/design/gnome-screens.md, The viewer).
+//! The viewer: the second page of the window's navigation view
+//! (docs/design/gnome-screens.md, The viewer).
+//!
+//! A page over one `ItemViewer` of the core, which follows the grid's items by
+//! position. The page watches it: each state comes over an unbounded channel to the
+//! main loop (docs/design/gnome.md, Async). The rules it follows are in the modules
+//! without GTK: [`zoom`], [`chrome`] and [`shown`].
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use adw::prelude::*;
+use futures_channel::mpsc::{UnboundedSender, unbounded};
+use futures_util::StreamExt;
+use gtk::{gdk, gio, glib};
+use hoard_core::grid::GridModel;
+use hoard_core::listener::ListenerError;
+use hoard_core::viewer::{ItemViewer, ViewerItem, ViewerListener, ViewerState};
+
+use crate::grid::layout::kind_icon;
+use crate::grid::thumbnails::{Shown, Thumbnails, Token};
+use crate::strings;
+
+use self::file::Answer;
+use self::picture::Picture;
+use self::shown::{FileState, Page};
+
+/// When the header and the controls hide.
+pub mod chrome;
+
+/// The picture's file: fetched and decoded.
+pub mod file;
+
+/// The widget that draws the picture.
+pub mod picture;
+
+/// What the viewer shows for a state, with no GTK.
+pub mod shown;
 
 /// A picture's zoom and pan, with no GTK.
 pub mod zoom;
 
-/// When the header and the controls are shown, with no GTK.
-pub mod chrome;
+/// The wait for the media after which a spinner shows.
+const SPINNER_AFTER: Duration = Duration::from_secs(1);
 
-/// What the viewer shows for a state, with no GTK.
-pub mod shown;
+/// The stack's children.
+const PICTURE: &str = "picture";
+const ICON: &str = "icon";
+const STATUS: &str = "status";
+
+/// What the status page's button does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Action {
+    /// Reads the item again.
+    ReadAgain,
+    /// Fetches the file again.
+    FetchAgain,
+    Next,
+    Back,
+}
+
+/// Sends the viewer's states to the main loop.
+struct States(UnboundedSender<ViewerState>);
+
+impl ViewerListener for States {
+    fn on_change(&self, state: ViewerState) -> Result<(), ListenerError> {
+        // The receiver is gone only once the page is.
+        let _ = self.0.unbounded_send(state);
+        Ok(())
+    }
+}
+
+/// A control that holds the header and the controls shown while the pointer is over
+/// it or focus is in it.
+struct Hold {
+    motion: gtk::EventControllerMotion,
+    focus: gtk::EventControllerFocus,
+}
+
+/// The viewer's page, for as long as it is on the navigation view.
+pub struct ViewerPage {
+    page: adw::NavigationPage,
+    viewer: Arc<ItemViewer>,
+    /// Keeps the grid's model, which the viewer follows, for as long as the viewer is.
+    _model: Arc<GridModel>,
+    watch: u64,
+    thumbnails: Rc<Thumbnails>,
+    toolbar: adw::ToolbarView,
+    header: adw::HeaderBar,
+    title: adw::WindowTitle,
+    stack: gtk::Stack,
+    picture: Picture,
+    icon: gtk::Image,
+    status: adw::StatusPage,
+    status_button: gtk::Button,
+    action: Cell<Action>,
+    spinner: adw::Spinner,
+    previous: gtk::Button,
+    next: gtk::Button,
+    zoom_box: gtk::Box,
+    zoom_group: gtk::Box,
+    zoom_out: gtk::Button,
+    zoom_level: gtk::Button,
+    zoom_in: gtk::Button,
+    fullscreen: gtk::Button,
+    holds: RefCell<Vec<Hold>>,
+    /// The last state taken.
+    state: RefCell<Option<ViewerState>>,
+    /// The id of the item shown.
+    item: RefCell<Option<String>>,
+    /// The grid's thumbnail of the item, until the file replaces it.
+    thumbnail: RefCell<Option<gdk::Texture>>,
+    thumbnail_token: Cell<Option<Token>>,
+    file: Cell<FileState>,
+    /// The URL the file was asked for at.
+    fetched: RefCell<Option<String>>,
+    /// Counts the files asked for: an answer to an earlier one is dropped.
+    loads: Cell<u64>,
+    loading: RefCell<Option<glib::JoinHandle<()>>>,
+    /// The tile of the grid to go back to, once the grid has counted its children.
+    tile: Cell<Option<u64>>,
+    wait: RefCell<Option<glib::SourceId>>,
+    last_activity: Cell<Instant>,
+    last_pointer: Cell<(f64, f64)>,
+    hide: RefCell<Option<glib::SourceId>>,
+    window: RefCell<Option<(gtk::Window, glib::SignalHandlerId)>>,
+}
+
+impl ViewerPage {
+    /// A page over `viewer`, which follows `model`'s items; `thumbnails` is where the
+    /// grid's thumbnails are had from, and the file is fetched.
+    pub fn new(
+        viewer: Arc<ItemViewer>,
+        model: Arc<GridModel>,
+        thumbnails: Rc<Thumbnails>,
+    ) -> Rc<ViewerPage> {
+        let picture = Picture::new();
+        picture.set_hexpand(true);
+        picture.set_vexpand(true);
+        let icon = gtk::Image::builder()
+            .pixel_size(128)
+            .css_classes(["hoard-viewer-icon"])
+            .halign(gtk::Align::Center)
+            .valign(gtk::Align::Center)
+            .build();
+        let status_button = gtk::Button::builder()
+            .css_classes(["pill"])
+            .halign(gtk::Align::Center)
+            .build();
+        let status = adw::StatusPage::builder()
+            .child(&status_button)
+            .vexpand(true)
+            .build();
+        // The stack is where the keyboard's focus is, so that every key works whichever
+        // of its children is shown.
+        let stack = gtk::Stack::builder()
+            .focusable(true)
+            .css_classes(["hoard-viewer-media"])
+            .build();
+        stack.add_named(&picture, Some(PICTURE));
+        stack.add_named(&icon, Some(ICON));
+        stack.add_named(&status, Some(STATUS));
+
+        let spinner = adw::Spinner::builder()
+            .halign(gtk::Align::Center)
+            .valign(gtk::Align::Center)
+            .width_request(48)
+            .height_request(48)
+            .visible(false)
+            .can_target(false)
+            .build();
+        let round = |icon: &str, tooltip: &str, align: gtk::Align| {
+            gtk::Button::builder()
+                .icon_name(icon)
+                .tooltip_text(tooltip)
+                .css_classes(["osd", "circular", "hoard-viewer-control"])
+                .halign(align)
+                .valign(gtk::Align::Center)
+                .margin_start(12)
+                .margin_end(12)
+                .visible(false)
+                .build()
+        };
+        let previous = round(
+            "go-previous-symbolic",
+            strings::viewer_previous(),
+            gtk::Align::Start,
+        );
+        let next = round("go-next-symbolic", strings::viewer_next(), gtk::Align::End);
+
+        let flat = |icon: &str, tooltip: &str| {
+            gtk::Button::builder()
+                .icon_name(icon)
+                .tooltip_text(tooltip)
+                .css_classes(["flat"])
+                .build()
+        };
+        let zoom_out = flat("zoom-out-symbolic", strings::viewer_zoom_out());
+        let zoom_in = flat("zoom-in-symbolic", strings::viewer_zoom_in());
+        let zoom_level = gtk::Button::builder()
+            .tooltip_text(strings::viewer_best_fit())
+            .css_classes(["flat", "hoard-viewer-level"])
+            .build();
+        let fullscreen = flat("view-fullscreen-symbolic", strings::viewer_fullscreen());
+        let zoom_group = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        zoom_group.append(&zoom_out);
+        zoom_group.append(&zoom_level);
+        zoom_group.append(&zoom_in);
+        let zoom_box = gtk::Box::builder()
+            .css_classes(["osd", "hoard-viewer-zoom", "hoard-viewer-control"])
+            .halign(gtk::Align::End)
+            .valign(gtk::Align::End)
+            .margin_end(12)
+            .margin_bottom(12)
+            .visible(false)
+            .build();
+        zoom_box.append(&zoom_group);
+        zoom_box.append(&fullscreen);
+
+        let overlay = gtk::Overlay::new();
+        overlay.set_child(Some(&stack));
+        overlay.add_overlay(&spinner);
+        overlay.add_overlay(&previous);
+        overlay.add_overlay(&next);
+        overlay.add_overlay(&zoom_box);
+
+        let title = adw::WindowTitle::new("", "");
+        let header = adw::HeaderBar::builder().title_widget(&title).build();
+        let toolbar = adw::ToolbarView::builder()
+            .extend_content_to_top_edge(true)
+            .top_bar_style(adw::ToolbarStyle::Flat)
+            .content(&overlay)
+            .build();
+        toolbar.add_top_bar(&header);
+        let page = adw::NavigationPage::builder()
+            .tag("viewer")
+            .title(strings::app_name())
+            .child(&toolbar)
+            .css_classes(["hoard-viewer"])
+            .build();
+
+        let (send, mut states) = unbounded();
+        let watch = viewer.watch(Arc::new(States(send)));
+        let this = Rc::new(ViewerPage {
+            page,
+            viewer,
+            _model: model,
+            watch,
+            thumbnails,
+            toolbar,
+            header,
+            title,
+            stack,
+            picture,
+            icon,
+            status,
+            status_button,
+            action: Cell::new(Action::Back),
+            spinner,
+            previous,
+            next,
+            zoom_box,
+            zoom_group,
+            zoom_out,
+            zoom_level,
+            zoom_in,
+            fullscreen,
+            holds: RefCell::new(Vec::new()),
+            state: RefCell::new(None),
+            item: RefCell::new(None),
+            thumbnail: RefCell::new(None),
+            thumbnail_token: Cell::new(None),
+            file: Cell::new(FileState::Idle),
+            fetched: RefCell::new(None),
+            loads: Cell::new(0),
+            loading: RefCell::new(None),
+            tile: Cell::new(None),
+            wait: RefCell::new(None),
+            last_activity: Cell::new(Instant::now()),
+            last_pointer: Cell::new((-1.0, -1.0)),
+            hide: RefCell::new(None),
+            window: RefCell::new(None),
+        });
+        this.connect();
+        glib::spawn_future_local({
+            let weak = Rc::downgrade(&this);
+            async move {
+                while let Some(state) = states.next().await {
+                    let Some(page) = weak.upgrade() else { return };
+                    page.take(state);
+                }
+            }
+        });
+        this
+    }
+
+    pub fn widget(&self) -> &adw::NavigationPage {
+        &self.page
+    }
+
+    /// The grid's tile of the item last shown, once the grid's children are counted.
+    pub fn tile(&self) -> Option<u64> {
+        self.tile.get()
+    }
+
+    /// Goes back to the grid.
+    fn pop(&self) {
+        if let Some(navigation) = self
+            .page
+            .ancestor(adw::NavigationView::static_type())
+            .and_downcast::<adw::NavigationView>()
+        {
+            navigation.pop();
+        }
+    }
+
+    fn connect(self: &Rc<Self>) {
+        let weak = Rc::downgrade(self);
+        let on = |f: fn(&Rc<ViewerPage>)| {
+            let weak = weak.clone();
+            move |_: &gtk::Button| {
+                if let Some(page) = weak.upgrade() {
+                    f(&page);
+                }
+            }
+        };
+        self.previous.connect_clicked(on(|page| page.viewer.previous()));
+        self.next.connect_clicked(on(|page| page.viewer.next()));
+        self.zoom_out.connect_clicked(on(|page| page.picture.zoom_out()));
+        self.zoom_in.connect_clicked(on(|page| page.picture.zoom_in()));
+        self.zoom_level.connect_clicked(on(|page| page.picture.fit()));
+        self.fullscreen.connect_clicked(on(|page| page.toggle_fullscreen()));
+        self.status_button.connect_clicked(on(|page| page.act()));
+        self.picture.connect_zoom_changed({
+            let weak = weak.clone();
+            move || {
+                if let Some(page) = weak.upgrade() {
+                    page.zoom_changed();
+                }
+            }
+        });
+
+        // Keyboard focus is on the media when the page is shown.
+        self.page.connect_shown({
+            let weak = weak.clone();
+            move |_| {
+                if let Some(page) = weak.upgrade() {
+                    page.stack.grab_focus();
+                }
+            }
+        });
+        // A click on the media takes the focus.
+        let click = gtk::GestureClick::new();
+        click.set_propagation_phase(gtk::PropagationPhase::Capture);
+        click.connect_pressed({
+            let weak = weak.clone();
+            move |click, _, _, _| {
+                if let Some(page) = weak.upgrade() {
+                    page.activity();
+                    page.stack.grab_focus();
+                }
+                click.set_state(gtk::EventSequenceState::None);
+            }
+        });
+        self.toolbar.add_controller(click);
+
+        // The mouse's back button.
+        let back = gtk::GestureClick::builder()
+            .button(8)
+            .propagation_phase(gtk::PropagationPhase::Capture)
+            .build();
+        back.connect_pressed({
+            let weak = weak.clone();
+            move |gesture, _, _, _| {
+                if let Some(page) = weak.upgrade() {
+                    gesture.set_state(gtk::EventSequenceState::Claimed);
+                    page.pop();
+                }
+            }
+        });
+        self.toolbar.add_controller(back);
+
+        // Keys, before the widgets that have the focus see them.
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        keys.connect_key_pressed({
+            let weak = weak.clone();
+            move |_, key, _, modifiers| match weak.upgrade() {
+                Some(page) => page.key(key, modifiers),
+                None => glib::Propagation::Proceed,
+            }
+        });
+        self.toolbar.add_controller(keys);
+
+        // Any movement of the pointer brings the header and the controls back.
+        let motion = gtk::EventControllerMotion::new();
+        motion.set_propagation_phase(gtk::PropagationPhase::Capture);
+        motion.connect_motion({
+            let weak = weak.clone();
+            move |_, x, y| {
+                if let Some(page) = weak.upgrade()
+                    && page.last_pointer.replace((x, y)) != (x, y)
+                {
+                    page.activity();
+                }
+            }
+        });
+        self.toolbar.add_controller(motion);
+
+        let header = self.header.clone();
+        let (previous, next, zoom_box) = (
+            self.previous.clone(),
+            self.next.clone(),
+            self.zoom_box.clone(),
+        );
+        for widget in [
+            header.upcast::<gtk::Widget>(),
+            previous.upcast(),
+            next.upcast(),
+            zoom_box.upcast(),
+        ] {
+            self.hold(&widget);
+        }
+
+        // The window's fullscreen state, once the page is in a window.
+        self.page.connect_map({
+            let weak = weak.clone();
+            move |_| {
+                if let Some(page) = weak.upgrade() {
+                    page.watch_window();
+                }
+            }
+        });
+        self.refresh_chrome();
+    }
+
+    /// Has the header and the controls stay shown while the pointer is over `widget` or
+    /// focus is in it.
+    fn hold(self: &Rc<Self>, widget: &gtk::Widget) {
+        let weak = Rc::downgrade(self);
+        let motion = gtk::EventControllerMotion::new();
+        let focus = gtk::EventControllerFocus::new();
+        let refresh = move || {
+            if let Some(page) = weak.upgrade() {
+                page.activity();
+            }
+        };
+        motion.connect_enter({
+            let refresh = refresh.clone();
+            move |_, _, _| refresh()
+        });
+        motion.connect_leave({
+            let refresh = refresh.clone();
+            move |_| refresh()
+        });
+        focus.connect_contains_focus_notify(move |_| refresh());
+        widget.add_controller(motion.clone());
+        widget.add_controller(focus.clone());
+        self.holds.borrow_mut().push(Hold { motion, focus });
+    }
+
+    /// Whether the pointer is over a control, and whether focus is in one.
+    fn held(&self) -> (bool, bool) {
+        let holds = self.holds.borrow();
+        (
+            holds.iter().any(|hold| hold.motion.contains_pointer()),
+            holds.iter().any(|hold| hold.focus.contains_focus()),
+        )
+    }
+
+    /// The pointer moved, a key was pressed or a control was left or entered: shows
+    /// them, and hides them again after three seconds.
+    fn activity(self: &Rc<Self>) {
+        self.last_activity.set(Instant::now());
+        self.refresh_chrome();
+    }
+
+    /// Shows or hides the header and the controls as [`chrome`] says, and sets the
+    /// timer for the next time that changes.
+    fn refresh_chrome(self: &Rc<Self>) {
+        if let Some(timer) = self.hide.borrow_mut().take() {
+            timer.remove();
+        }
+        let idle = self.last_activity.get().elapsed();
+        let (over, focused) = self.held();
+        let shown = chrome::shown(idle, over, focused);
+        self.toolbar.set_reveal_top_bars(shown);
+        for control in [
+            self.previous.upcast_ref::<gtk::Widget>(),
+            self.next.upcast_ref(),
+            self.zoom_box.upcast_ref(),
+        ] {
+            if shown {
+                control.remove_css_class("hoard-viewer-hidden");
+            } else {
+                control.add_css_class("hoard-viewer-hidden");
+            }
+            control.set_can_target(shown);
+        }
+        if let Some(due) = chrome::recheck_in(idle, over, focused) {
+            let weak = Rc::downgrade(self);
+            let timer = glib::timeout_add_local_once(due + Duration::from_millis(20), move || {
+                if let Some(page) = weak.upgrade() {
+                    page.hide.borrow_mut().take();
+                    page.refresh_chrome();
+                }
+            });
+            *self.hide.borrow_mut() = Some(timer);
+        }
+    }
+
+    /// Takes a key; whether the viewer used it.
+    fn key(self: &Rc<Self>, key: gdk::Key, modifiers: gdk::ModifierType) -> glib::Propagation {
+        self.activity();
+        let ctrl = modifiers.contains(gdk::ModifierType::CONTROL_MASK);
+        let alt = modifiers.contains(gdk::ModifierType::ALT_MASK);
+        let plain = !ctrl && !alt && !modifiers.contains(gdk::ModifierType::SHIFT_MASK);
+        let count = self.state.borrow().as_ref().and_then(|state| state.count);
+        match key {
+            gdk::Key::Escape if plain => {
+                if self.is_fullscreen() {
+                    self.set_fullscreen(false);
+                } else {
+                    self.pop();
+                }
+            }
+            gdk::Key::F11 if plain => self.toggle_fullscreen(),
+            gdk::Key::Page_Up | gdk::Key::Left if plain => self.viewer.previous(),
+            gdk::Key::Page_Down | gdk::Key::Right if plain => self.viewer.next(),
+            gdk::Key::Home if plain => self.viewer.go(0),
+            gdk::Key::End if plain => {
+                if let Some(count) = count {
+                    self.viewer.go(count.saturating_sub(1));
+                }
+            }
+            gdk::Key::plus | gdk::Key::equal | gdk::Key::KP_Add if ctrl && !alt => {
+                self.picture.zoom_in();
+            }
+            gdk::Key::minus | gdk::Key::KP_Subtract if ctrl && !alt => self.picture.zoom_out(),
+            gdk::Key::_0 | gdk::Key::KP_0 if ctrl && !alt => self.picture.fit(),
+            _ => return glib::Propagation::Proceed,
+        }
+        glib::Propagation::Stop
+    }
+
+    fn act(self: &Rc<Self>) {
+        match self.action.get() {
+            Action::ReadAgain => self.viewer.retry(),
+            Action::FetchAgain => {
+                *self.fetched.borrow_mut() = None;
+                if let Some(state) = self.state.borrow().clone() {
+                    self.fetch_if_needed(&state);
+                    self.draw();
+                }
+            }
+            Action::Next => self.viewer.next(),
+            Action::Back => self.pop(),
+        }
+    }
+
+    fn window(&self) -> Option<gtk::Window> {
+        self.page.root().and_downcast::<gtk::Window>()
+    }
+
+    fn is_fullscreen(&self) -> bool {
+        self.window().is_some_and(|window| window.is_fullscreen())
+    }
+
+    fn set_fullscreen(&self, on: bool) {
+        if let Some(window) = self.window() {
+            window.set_fullscreened(on);
+        }
+    }
+
+    fn toggle_fullscreen(&self) {
+        self.set_fullscreen(!self.is_fullscreen());
+    }
+
+    /// Follows the window's fullscreen state: the button, and the header's window
+    /// controls, which are hidden while fullscreen.
+    fn watch_window(self: &Rc<Self>) {
+        let Some(window) = self.window() else { return };
+        if self.window.borrow().is_some() {
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        let handler = window.connect_fullscreened_notify(move |_| {
+            if let Some(page) = weak.upgrade() {
+                page.fullscreen_changed();
+            }
+        });
+        *self.window.borrow_mut() = Some((window, handler));
+        self.fullscreen_changed();
+    }
+
+    fn fullscreen_changed(&self) {
+        let on = self.is_fullscreen();
+        self.fullscreen.set_icon_name(if on {
+            "view-restore-symbolic"
+        } else {
+            "view-fullscreen-symbolic"
+        });
+        self.fullscreen.set_tooltip_text(Some(if on {
+            strings::viewer_leave_fullscreen()
+        } else {
+            strings::viewer_fullscreen()
+        }));
+        self.header.set_show_start_title_buttons(!on);
+        self.header.set_show_end_title_buttons(!on);
+    }
+
+    /// The zoom changed: the level on its button, which steps are left, and whether the
+    /// back gesture is withheld, which it is until the picture fits again.
+    fn zoom_changed(&self) {
+        let zoom = self.picture.zoom();
+        self.zoom_level.set_label(
+            &zoom
+                .as_ref()
+                .map(|zoom| strings::viewer_zoom_percent(u64::from(zoom.percent())))
+                .unwrap_or_default(),
+        );
+        self.zoom_level.set_sensitive(zoom.is_some());
+        self.zoom_in
+            .set_sensitive(zoom.as_ref().is_some_and(|zoom| zoom.can_zoom_in()));
+        self.zoom_out
+            .set_sensitive(zoom.as_ref().is_some_and(|zoom| zoom.can_zoom_out()));
+        self.page
+            .set_can_pop(zoom.as_ref().is_none_or(|zoom| zoom.fits()));
+    }
+
+    /// Takes a state of the core's viewer.
+    fn take(self: &Rc<Self>, state: ViewerState) {
+        let id = state.item.as_ref().map(|item| item.id.clone());
+        if *self.item.borrow() != id {
+            self.new_item(&state);
+        }
+        if state.tile.is_some() {
+            self.tile.set(state.tile);
+        }
+        self.fetch_if_needed(&state);
+        *self.state.borrow_mut() = Some(state);
+        self.draw();
+    }
+
+    /// Another item: it starts fitted, with the grid's thumbnail.
+    fn new_item(self: &Rc<Self>, state: &ViewerState) {
+        *self.item.borrow_mut() = state.item.as_ref().map(|item| item.id.clone());
+        self.loads.set(self.loads.get() + 1);
+        if let Some(loading) = self.loading.borrow_mut().take() {
+            loading.abort();
+        }
+        *self.fetched.borrow_mut() = None;
+        self.file.set(FileState::Idle);
+        if let Some(token) = self.thumbnail_token.take() {
+            self.thumbnails.cancel(token);
+        }
+        *self.thumbnail.borrow_mut() = None;
+        self.picture.clear();
+        self.zoom_changed();
+        if let Some(timer) = self.wait.borrow_mut().take() {
+            timer.remove();
+        }
+        self.spinner.set_visible(false);
+        if let Some(item) = &state.item {
+            self.show_thumbnail(item);
+        }
+    }
+
+    /// Shows the grid's thumbnail of `item` at once if it is held, the large one, else the
+    /// small one, and asks for the large one.
+    fn show_thumbnail(self: &Rc<Self>, item: &ViewerItem) {
+        let Some(thumbnails) = &item.thumbnail else {
+            return;
+        };
+        if let Some(Shown::Texture(texture)) = self.thumbnails.known(&thumbnails.large) {
+            self.set_thumbnail(texture);
+            return;
+        }
+        if let Some(Shown::Texture(texture)) = self.thumbnails.known(&thumbnails.small) {
+            self.set_thumbnail(texture);
+        }
+        let (weak, id) = (Rc::downgrade(self), item.id.clone());
+        let token = self
+            .thumbnails
+            .want(thumbnails.large.clone(), 0, move |shown, _| {
+                let Some(page) = weak.upgrade() else { return };
+                page.thumbnail_token.set(None);
+                if let Shown::Texture(texture) = shown
+                    && page.item.borrow().as_deref() == Some(id.as_str())
+                {
+                    page.set_thumbnail(texture);
+                    page.draw();
+                }
+            });
+        self.thumbnail_token.set(Some(token));
+    }
+
+    fn set_thumbnail(&self, texture: gdk::Texture) {
+        *self.thumbnail.borrow_mut() = Some(texture.clone());
+        self.picture.set_thumbnail(Some(texture));
+    }
+
+    /// Fetches the picture's file when the item is ready and it has not been asked for.
+    fn fetch_if_needed(self: &Rc<Self>, state: &ViewerState) {
+        let Some((_, file)) = shown::file_to_fetch(state) else {
+            return;
+        };
+        if self.fetched.borrow().as_deref() == Some(file.request.url.as_str()) {
+            return;
+        }
+        *self.fetched.borrow_mut() = Some(file.request.url.clone());
+        self.file.set(FileState::Fetching);
+        let load = self.loads.get() + 1;
+        self.loads.set(load);
+        if let Some(loading) = self.loading.borrow_mut().take() {
+            loading.abort();
+        }
+        // Dropping the fetch, with the task that waits for it, cancels the request.
+        let fetched = self.thumbnails.fetch(file.request.clone());
+        let weak = Rc::downgrade(self);
+        let handle = glib::spawn_future_local(async move {
+            let answer = file::load(fetched).await;
+            let Some(page) = weak.upgrade() else { return };
+            if page.loads.get() == load {
+                page.arrived(answer);
+            }
+        });
+        *self.loading.borrow_mut() = Some(handle);
+    }
+
+    fn arrived(self: &Rc<Self>, answer: Answer) {
+        match answer {
+            Answer::Decoded(texture) => {
+                self.file.set(FileState::Decoded);
+                self.picture.set_picture(texture);
+            }
+            Answer::CouldNotDecode => self.file.set(FileState::CouldNotDecode),
+            Answer::CouldNotFetch => self.file.set(FileState::CouldNotFetch),
+        }
+        self.draw();
+    }
+
+    /// Shows what the last state and the file's say.
+    fn draw(self: &Rc<Self>) {
+        let state = self.state.borrow().clone();
+        let Some(state) = state else { return };
+        let file = self.file.get();
+        let page = shown::page(&state, file);
+        let item = state.item.as_ref();
+
+        let name = shown::title(item);
+        self.title.set_title(&name);
+        self.title
+            .set_subtitle(&shown::position_line(&state).unwrap_or_default());
+        self.page.set_title(if name.is_empty() {
+            strings::app_name()
+        } else {
+            &name
+        });
+        self.previous.set_visible(state.has_previous);
+        self.next.set_visible(state.has_next);
+
+        let media = matches!(page, Page::Picture | Page::Poster);
+        self.zoom_box.set_visible(media);
+        self.zoom_group.set_visible(page == Page::Picture);
+        self.zoom_changed();
+
+        match page {
+            Page::Picture => self.stack.set_visible_child_name(PICTURE),
+            Page::Poster => {
+                if self.thumbnail.borrow().is_some() {
+                    self.stack.set_visible_child_name(PICTURE);
+                } else {
+                    let kind = item.map(|item| item.kind);
+                    self.icon.set_icon_name(Some(kind_icon(
+                        kind.unwrap_or(hoard_core::grid::ItemKind::Other),
+                        false,
+                    )));
+                    self.stack.set_visible_child_name(ICON);
+                }
+            }
+            Page::CantShowImage => {
+                self.show_status(
+                    "image-x-generic-symbolic",
+                    strings::viewer_cant_show_image(),
+                    Some(strings::viewer_cant_show_image_body().to_owned()),
+                    None,
+                );
+            }
+            Page::OtherKind => {
+                let file = item.and_then(|item| item.file.as_ref());
+                let kind = file
+                    .and_then(|file| file.type_name.as_deref())
+                    .unwrap_or(strings::viewer_kind_file());
+                let size = file.map_or(0, |file| file.size);
+                self.show_status(
+                    &type_icon(file.and_then(|file| file.media_type.as_deref())),
+                    &name,
+                    Some(strings::viewer_file_kind_and_size(
+                        kind,
+                        &glib::format_size(size),
+                    )),
+                    None,
+                );
+            }
+            Page::Failed {
+                reason,
+                can_retry,
+                fetch,
+            } => self.show_status(
+                "dialog-warning-symbolic",
+                strings::viewer_could_not_load(),
+                Some(reason.to_owned()),
+                can_retry.then_some((
+                    strings::try_again(),
+                    if fetch {
+                        Action::FetchAgain
+                    } else {
+                        Action::ReadAgain
+                    },
+                )),
+            ),
+            Page::Gone { next } => self.show_status(
+                "user-trash-symbolic",
+                strings::viewer_gone(),
+                Some(strings::viewer_gone_body().to_owned()),
+                Some(if next {
+                    (strings::viewer_next_item(), Action::Next)
+                } else {
+                    (strings::viewer_back_to_grid(), Action::Back)
+                }),
+            ),
+        }
+        self.wait_for(shown::waiting(&state, file));
+    }
+
+    fn show_status(
+        &self,
+        icon: &str,
+        title: &str,
+        description: Option<String>,
+        button: Option<(&str, Action)>,
+    ) {
+        self.status.set_icon_name(Some(icon));
+        self.status.set_title(title);
+        self.status.set_description(description.as_deref());
+        match button {
+            Some((label, action)) => {
+                self.status_button.set_label(label);
+                self.action.set(action);
+                self.status_button.set_visible(true);
+            }
+            None => self.status_button.set_visible(false),
+        }
+        self.stack.set_visible_child_name(STATUS);
+    }
+
+    /// A spinner over the media once it has been waited for for more than a second.
+    fn wait_for(self: &Rc<Self>, waiting: bool) {
+        if !waiting {
+            if let Some(timer) = self.wait.borrow_mut().take() {
+                timer.remove();
+            }
+            self.spinner.set_visible(false);
+        } else if self.wait.borrow().is_none() && !self.spinner.is_visible() {
+            let weak = Rc::downgrade(self);
+            let timer = glib::timeout_add_local_once(SPINNER_AFTER, move || {
+                if let Some(page) = weak.upgrade() {
+                    page.wait.borrow_mut().take();
+                    page.spinner.set_visible(true);
+                }
+            });
+            *self.wait.borrow_mut() = Some(timer);
+        }
+    }
+}
+
+impl Drop for ViewerPage {
+    fn drop(&mut self) {
+        self.viewer.unwatch(self.watch);
+        for timer in [self.hide.take(), self.wait.take()].into_iter().flatten() {
+            timer.remove();
+        }
+        if let Some(loading) = self.loading.take() {
+            loading.abort();
+        }
+        if let Some(token) = self.thumbnail_token.take() {
+            self.thumbnails.cancel(token);
+        }
+        if let Some((window, handler)) = self.window.take() {
+            window.disconnect(handler);
+            // Fullscreen is not kept: the library is not shown fullscreen.
+            window.set_fullscreened(false);
+        }
+    }
+}
+
+/// The symbolic icon for a media type: the first of the type's icons the theme has.
+fn type_icon(media_type: Option<&str>) -> String {
+    const FALLBACK: &str = "text-x-generic-symbolic";
+    let Some(content_type) = media_type.and_then(gio::content_type_from_mime_type) else {
+        return FALLBACK.to_owned();
+    };
+    let icon = gio::content_type_get_symbolic_icon(&content_type);
+    let (Some(themed), Some(display)) = (icon.downcast_ref::<gio::ThemedIcon>(), gdk::Display::default())
+    else {
+        return FALLBACK.to_owned();
+    };
+    let theme = gtk::IconTheme::for_display(&display);
+    themed
+        .names()
+        .iter()
+        .find(|name| theme.has_icon(name))
+        .map_or_else(|| FALLBACK.to_owned(), |name| name.to_string())
+}

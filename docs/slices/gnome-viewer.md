@@ -191,8 +191,10 @@ its own core runtime and decoding with `gio::spawn_blocking`.
 
 Approved by the owner, 2026-12-13.
 
-Nothing built yet.
+Built and tested: `viewer/zoom.rs`, `viewer/chrome.rs`, `viewer/shown.rs` (pure, unit
+tests pass), the viewer's strings in the catalog (regenerated). Not built: the file
+fetch (`file.rs`), the picture widget, the page, opening from the grid, CSS, documents.
 
 ## Next step
 
-Start at Plan step 1: write `viewer/zoom.rs`'s tests, then the module.
+Plan step 2: `viewer/file.rs`, then steps 3 to 8.

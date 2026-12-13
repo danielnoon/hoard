@@ -13,6 +13,9 @@ mod supervisor;
 /// The rules of background running.
 mod background;
 
+/// The viewer of an item.
+mod viewer;
+
 /// A grid of a place.
 mod grid;
 

@@ -1728,3 +1728,123 @@ pub fn mistake_too_long() -> &'static str {
 pub fn mistake_other() -> &'static str {
     "Something in the search is wrong"
 }
+
+/// GNOME viewer, the second line of the header under the title: where the item is among the grid's items, counted from 1, digits ungrouped
+pub fn viewer_position(position: u64, count: u64) -> String {
+    format!("{position} of {count}")
+}
+
+/// GNOME viewer, the header's title for an image with no title and no file name
+pub fn viewer_kind_image() -> &'static str {
+    "Image"
+}
+
+/// GNOME viewer, the header's title for a video with no title and no file name
+pub fn viewer_kind_video() -> &'static str {
+    "Video"
+}
+
+/// GNOME viewer, the header's title for a sound with no title and no file name
+pub fn viewer_kind_sound() -> &'static str {
+    "Sound"
+}
+
+/// GNOME viewer, the header's title for a file of another kind with no title and no file name; also the name of its type when none is known, on its page
+pub fn viewer_kind_file() -> &'static str {
+    "File"
+}
+
+/// GNOME viewer, the tooltip of the round button at the middle of the start edge
+pub fn viewer_previous() -> &'static str {
+    "Previous"
+}
+
+/// GNOME viewer, the tooltip of the round button at the middle of the end edge
+pub fn viewer_next() -> &'static str {
+    "Next"
+}
+
+/// GNOME viewer, the tooltip of the zoom box's first button
+pub fn viewer_zoom_out() -> &'static str {
+    "Zoom Out"
+}
+
+/// GNOME viewer, the tooltip of the zoom box's third button
+pub fn viewer_zoom_in() -> &'static str {
+    "Zoom In"
+}
+
+/// GNOME viewer, the tooltip of the zoom box's second button, which shows the zoom level and fits the picture to the window again
+pub fn viewer_best_fit() -> &'static str {
+    "Best Fit"
+}
+
+/// GNOME viewer, the zoom box's second button: the zoom level in percent of the picture's own pixels
+pub fn viewer_zoom_percent(percent: u64) -> String {
+    format!("{percent}%")
+}
+
+/// GNOME viewer, the tooltip of the zoom box's last button while the window is not fullscreen
+pub fn viewer_fullscreen() -> &'static str {
+    "Fullscreen"
+}
+
+/// GNOME viewer, the tooltip of the zoom box's last button while the window is fullscreen
+pub fn viewer_leave_fullscreen() -> &'static str {
+    "Leave Fullscreen"
+}
+
+/// GNOME viewer, a status page's title when the picture's bytes would not decode
+pub fn viewer_cant_show_image() -> &'static str {
+    "Can't Show This Image"
+}
+
+/// GNOME viewer, under "Can't Show This Image"
+pub fn viewer_cant_show_image_body() -> &'static str {
+    "This computer cannot decode its format"
+}
+
+/// GNOME viewer, a status page's title when the item could not be read or its file not be fetched; its body is one of the reasons below
+pub fn viewer_could_not_load() -> &'static str {
+    "Couldn't Load This Item"
+}
+
+/// Why an item could not be read: the user's role may not see it. One sentence, no full stop
+pub fn viewer_not_allowed() -> &'static str {
+    "This library does not let you see this item"
+}
+
+/// Why an item could not be read, for any reason without a sentence of its own. One sentence, no full stop
+pub fn viewer_failed() -> &'static str {
+    "The library could not show this item"
+}
+
+/// Why an item's file could not be fetched. One sentence, no full stop
+pub fn viewer_file_failed() -> &'static str {
+    "The file could not be loaded"
+}
+
+/// GNOME viewer, a status page's title when the item was deleted while it was open
+pub fn viewer_gone() -> &'static str {
+    "This Item Is Gone"
+}
+
+/// GNOME viewer, under "This Item Is Gone"
+pub fn viewer_gone_body() -> &'static str {
+    "It was deleted from the library"
+}
+
+/// GNOME viewer, the button under "This Item Is Gone" when the grid has another item after it
+pub fn viewer_next_item() -> &'static str {
+    "Next Item"
+}
+
+/// GNOME viewer, the button under "This Item Is Gone" when the grid has no other item after it
+pub fn viewer_back_to_grid() -> &'static str {
+    "Back to the Grid"
+}
+
+/// GNOME viewer, under the file name on the page of a file of no first-class kind: the name of its type, such as ZIP, then its size, such as 4.2 MB
+pub fn viewer_file_kind_and_size(kind: &str, size: &str) -> String {
+    format!("{kind}, {size}")
+}

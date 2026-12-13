@@ -22,51 +22,51 @@ Each test named here is new unless it says otherwise, and runs on tokio's paused
 wherever a time limit is involved (`docs/design/tooling.md`, "Tests and time"); no test
 sleeps a fixed time.
 
-- [ ] **Head timeout (#52).** On both listeners, a connection that has sent part of a
+- [x] **Head timeout (#52).** On both listeners, a connection that has sent part of a
   request head is closed by the server 30 s (`connections::HEADER_READ_TIMEOUT`) after
   the head began, and a keep-alive connection idle for 30 s after a response is closed
   too. Tests: `a_slow_request_head_is_closed_after_the_timeout` and
   `an_idle_keep_alive_connection_is_closed_after_the_timeout`, each over TCP and over
   the socket, measuring elapsed paused time against the limit.
-- [ ] **An event stream is not a slow client.** An open `GET /api/events` stream lives
+- [x] **An event stream is not a slow client.** An open `GET /api/events` stream lives
   past the head timeout: test `an_event_stream_outlives_the_head_timeout`.
-- [ ] **Cap (#52).** A listener with 256 (`connections::MAX_CONNECTIONS`) connections
+- [x] **Cap (#52).** A listener with 256 (`connections::MAX_CONNECTIONS`) connections
   open accepts no more until one ends; the next is then accepted and served. Test
   `the_cap_holds_the_next_connection_until_one_ends`, with the cap lowered through the
   `Limits` the test passes in.
-- [ ] **The socket's connections end at the deadline (#53).** A request on the local
+- [x] **The socket's connections end at the deadline (#53).** A request on the local
   socket still in progress at the drain deadline (a body that never finishes) has its
   connection ended by then: its client reads end-of-stream, and
   `Server::run_draining_for` has returned. The existing
   `a_stalled_request_does_not_hold_shutdown_past_the_deadline`
   (`tests/shutdown.rs`) asserts the connection ends too.
-- [ ] **The network listener's connections still end at the deadline.** The existing
+- [x] **The network listener's connections still end at the deadline.** The existing
   `the_deadline_ends_the_connections_of_a_closed_listener` and
   `a_close_whose_caller_is_dropped_still_closes` pass, rewritten to the new module
   where they need to be, with no fixed wait.
-- [ ] **A closing listener ends its streams (#66).** `PUT /api/sharing {"on": false}`
+- [x] **A closing listener ends its streams (#66).** `PUT /api/sharing {"on": false}`
   with a paired device's event stream open over TCP ends that stream at once: the
   stream's client reads its end, and the paused clock has advanced less than the drain
   deadline. Test `closing_sharing_ends_its_event_streams_at_once`.
-- [ ] **A stream whose client stopped reading does not hold a stop (#59).** A server
+- [x] **A stream whose client stopped reading does not hold a stop (#59).** A server
   with an event stream whose client reads nothing, after enough events to fill the
   connection's buffers, stops in less than the drain deadline. Test
   `a_stream_that_is_not_read_does_not_hold_the_stop`, on the socket and over TCP.
-- [ ] **Stopping is a calm answer (#54).** `PUT /api/sharing {"on": true}` while the
+- [x] **Stopping is a calm answer (#54).** `PUT /api/sharing {"on": true}` while the
   server is stopping answers 503 with code `stopping`, logged at info level, not
   error. Test on `Sharing` (`open` after `stop` gives `OpenError::Stopping`) and on the
   `From<OpenError> for ApiFailure` mapping.
-- [ ] **A bind failure names the port (#54).** Every `OpenError` but `Stopping`
+- [x] **A bind failure names the port (#54).** Every `OpenError` but `Stopping`
   displays the port, `Permission denied` included. Test on `OpenError`'s `Display`.
-- [ ] **Opening ID (#60).** A stream opened without `Last-Event-ID` begins with an
+- [x] **Opening ID (#60).** A stream opened without `Last-Event-ID` begins with an
   event that has an `id:` line and no data: the latest event's ID, or
   `<instance>-0` when there has been none. A reconnect sending that ID gets the events
   published after it and no `reset`. Tests over HTTP: `a_new_stream_opens_with_the_latest_id`
   and `resuming_from_the_opening_id_misses_nothing`; and in `hoard-core`'s parser
   tests, `an_event_with_only_an_id_sets_the_last_id`.
-- [ ] **Job events the forwarder misses (#60).** When the hub's job forwarder falls
+- [x] **Job events the forwarder misses (#60).** When the hub's job forwarder falls
   behind, every stream is sent a `reset`. Test on the hub with a job channel it lags.
-- [ ] **Tests over HTTP (#60).** A stream more than 1024 events behind gets `reset` and
+- [x] **Tests over HTTP (#60).** A stream more than 1024 events behind gets `reset` and
   then the events after it (`a_lagging_stream_gets_a_reset_then_goes_on`); a
   `Last-Event-ID` ahead of the server gets `reset` first (`an_id_ahead_of_the_server_gets_a_reset`);
   a job's events reach an open stream through a running server
@@ -75,7 +75,7 @@ sleeps a fixed time.
   and why rate-limiting failed tokens, a limit of one stream per device and wrapping
   events in `Arc` were left out (the owner's answers below). #53, #54, #59 and #66 are
   closed by the slice's commits.
-- [ ] `docs/design/server.md` describes the listeners, the events and the errors as
+- [x] `docs/design/server.md` describes the listeners, the events and the errors as
   built (the "not yet" sentences about #53, #59 and #66 gone);
   `docs/design/dependencies.md`'s HTTP row lists the hyper and hyper-util features the
   server now uses.
@@ -235,14 +235,13 @@ a test wait for the server's state instead of sleeping.
 
 Approved by the owner, 2026-12-13.
 
-Implemented, steps 1 to 8, in one commit: `connections.rs` serves both listeners;
-`OpenError::Stopping` and `Io { port, .. }`; the opening ID and the forwarder's reset;
-the tests the acceptance checks name pass locally, with `cargo clippy -p hoard-server
---all-targets` clean and the OpenAPI document regenerated; server.md and
-dependencies.md brought to the code. Not yet run: `cargo test -p hoard-server` whole,
-and CI.
+Implemented, steps 1 to 8 (commit "Serve both listeners' connections with limits and
+end them from outside"). Locally: `cargo test -p hoard-server`, `cargo test -p
+hoard-api`, `cargo test -p hoard-core` (its tests run a real server) and `cargo clippy
+-p hoard-server --all-targets` pass; `cargo xtask openapi` regenerated the document.
+Left to the orchestrator: the push and CI, the comments closing #52 and #60, review.
 
 ## Next step
 
-Run `cargo test -p hoard-server` whole, then hand back to the orchestrator for the
-push, CI, the issue comments and review.
+The orchestrator pushes, reads CI on the head commit, answers #52 and #60, and runs the
+slice's review.

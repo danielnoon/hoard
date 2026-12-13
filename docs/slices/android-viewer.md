@@ -286,8 +286,10 @@ core's listener wrapped once as a conflated Flow (`flows/Flows.kt`), keys in
 
 ## State
 
-Planned 2026-12-13; awaiting the owner's approval.
+Approved by the owner, 2026-12-13.
+
+Planned 2026-12-13. Implementer (Opus) dispatched.
 
 ## Next step
 
-The owner approves the plan; then dispatch the implementer (Opus) from this file.
+The implementer builds the plan from step 1.

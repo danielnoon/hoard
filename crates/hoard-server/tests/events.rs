@@ -6,6 +6,7 @@ mod support;
 use std::time::{Duration, Instant};
 
 use hoard_api::{ItemId, Place, Role};
+use hoard_server::connections::HEADER_READ_TIMEOUT;
 use hoard_server::events::{BUFFER, Events, ItemsChange};
 use hyper::Method;
 use serde_json::{Value, json};
@@ -346,6 +347,11 @@ async fn a_hidden_notice_is_decided_on_who_holds_the_stream_when_it_is_sent() {
 async fn a_quiet_stream_carries_a_keep_alive_comment() {
     let server = TestServer::with_events(Events::with_keep_alive(Duration::from_millis(100))).await;
     let mut stream = server.events(None).await;
+    let opening = stream.next_block().await.unwrap();
+    assert!(
+        opening.starts_with("id:"),
+        "not the opening ID: {opening:?}"
+    );
     // A test of the keep-alive limit: a comment every 100 ms, so two take at least 200 ms.
     let started = Instant::now();
     for _ in 0..2 {
@@ -458,4 +464,109 @@ async fn a_refused_use_tells_nobody() {
     assert_eq!(owner.data().await["type"], "code_used");
     assert_eq!(use_code(&server, &code, "Again").await.status, 410);
     owner.quiet(&server).await;
+}
+
+#[tokio::test]
+async fn a_new_stream_opens_with_the_latest_id() {
+    let server = TestServer::start().await;
+    let viewer = server.pair("Viewer", Role::Viewer).await;
+    let id = server.add_item(ItemSpec::default()).await;
+    let mut marker = server.events(None).await;
+    notice(&server, id, false);
+    let latest = marker.next().await.unwrap().id;
+    let opening = format!("id: {latest}");
+    let mut owner = server.events(None).await;
+    assert_eq!(owner.next_block().await.unwrap(), opening);
+    let mut device = server.device(&viewer).events(None).await;
+    assert_eq!(device.next_block().await.unwrap(), opening);
+    // A stream that resumes has its replay or its reset to go by instead.
+    let mut resumed = server.events(Some(&latest)).await;
+    resumed.quiet(&server).await;
+    assert_eq!(resumed.opening, None);
+}
+
+#[tokio::test]
+async fn resuming_from_the_opening_id_misses_nothing() {
+    let server = TestServer::start().await;
+    let id = server.add_item(ItemSpec::default()).await;
+    let mut first = server.events(None).await;
+    let block = first.next_block().await.unwrap();
+    let opening = block
+        .strip_prefix("id: ")
+        .expect("the opening ID")
+        .to_owned();
+    drop(first);
+    // Published while no stream is open; a reset would come before it.
+    notice(&server, id, false);
+    let mut resumed = server.events(Some(&opening)).await;
+    assert_eq!(resumed.data().await, the_notice(id));
+    resumed.quiet(&server).await;
+}
+
+#[tokio::test]
+async fn a_lagging_stream_gets_a_reset_then_goes_on() {
+    let server = TestServer::start().await;
+    let id = server.add_item(ItemSpec::default()).await;
+    let mut stream = server.events(None).await;
+    stream.quiet(&server).await;
+    // All at once, in this test's one thread: the stream's task cannot read any before
+    // the hub's buffer has overflowed for it.
+    for _ in 0..=BUFFER {
+        notice(&server, id, false);
+    }
+    let latest = server.hub().subscribe(None).latest_id().to_owned();
+    let reset = reset_then_live(&server, &mut stream, id).await;
+    assert_eq!(reset, latest, "the reset covers what it missed");
+}
+
+#[tokio::test]
+async fn an_id_ahead_of_the_server_gets_a_reset() {
+    let server = TestServer::start().await;
+    let id = server.add_item(ItemSpec::default()).await;
+    let mut marker = server.events(None).await;
+    notice(&server, id, false);
+    let seen = marker.next().await.unwrap().id;
+    let (instance, sequence) = seen.rsplit_once('-').unwrap();
+    let ahead = format!("{instance}-{}", sequence.parse::<u64>().unwrap() + 100);
+    let mut stream = server.events(Some(&ahead)).await;
+    let reset = reset_then_live(&server, &mut stream, id).await;
+    assert_eq!(reset, seen);
+}
+
+#[tokio::test]
+async fn a_jobs_events_reach_the_stream() {
+    let server = TestServer::start().await;
+    let mut stream = server.events(None).await;
+    let reply = server.request(Method::POST, "/api/trash/empty").await;
+    assert_eq!(reply.status, 202, "{reply:?}");
+    let job = reply.json()["job"].clone();
+    let mut states = Vec::new();
+    while states.last().is_none_or(|state| state != "succeeded") {
+        let event = stream.data().await;
+        if event["type"] == "job" && event["job"] == job {
+            assert_eq!(event["kind"], "purge", "{event}");
+            states.push(event["happened"]["state"].as_str().unwrap().to_owned());
+        }
+    }
+    assert_eq!(
+        states.first().map(String::as_str),
+        Some("started"),
+        "{states:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_event_stream_outlives_the_head_timeout() {
+    // A keep-alive every second carries the paused clock past the limit while the test
+    // reads the stream.
+    let server = TestServer::with_events(Events::with_keep_alive(Duration::from_secs(1))).await;
+    let mut stream = server.events(None).await;
+    let opened = tokio::time::Instant::now();
+    // A test of the time limit, on the paused clock.
+    while opened.elapsed() <= HEADER_READ_TIMEOUT + Duration::from_secs(2) {
+        stream.next_block().await.expect("the stream is open");
+    }
+    let id = server.add_item(ItemSpec::default()).await;
+    notice(&server, id, false);
+    assert_eq!(stream.data().await, the_notice(id));
 }

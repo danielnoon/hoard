@@ -138,8 +138,9 @@ impl Events {
         self.publish(ServerEvent::CodeUsed { code, used_by }, false, Some(maker));
     }
 
-    /// Forwards job events until the sender closes. Job events this falls behind on are
-    /// dropped and logged.
+    /// Forwards job events until the sender closes. When this falls behind, the job
+    /// events it missed are dropped and logged, and every stream is sent a reset in
+    /// their place.
     pub fn forward_jobs(&self, mut jobs: broadcast::Receiver<jobs::Event>) -> JoinHandle<()> {
         let events = self.clone();
         tokio::spawn(async move {
@@ -155,7 +156,8 @@ impl Events {
                         None,
                     ),
                     Err(RecvError::Lagged(missed)) => {
-                        tracing::warn!("{missed} job events were not passed on to event streams")
+                        tracing::warn!("{missed} job events were not passed on to event streams");
+                        events.publish(ServerEvent::Reset, false, None);
                     }
                     Err(RecvError::Closed) => break,
                 }
@@ -175,7 +177,9 @@ impl Events {
 
     /// A stream that saw `last` last: what it should get first, then live events. With
     /// no `last` it starts with live events; with one from another instance, older than
-    /// the ring holds, or that does not parse, it starts with [`ServerEvent::Reset`].
+    /// the ring holds, or that does not parse, it starts with [`ServerEvent::Reset`]. The
+    /// subscription also holds the latest event's ID as it subscribed
+    /// ([`Subscription::latest_id`]).
     pub fn subscribe(&self, last: Option<&str>) -> Subscription {
         let ring = self.ring();
         // Under the lock that publishing holds, so the replay ends where live events
@@ -190,9 +194,11 @@ impl Events {
                 VecDeque::from([self.reset(ring.latest)])
             }
         };
+        let latest = self.id(ring.latest);
         drop(ring);
         Subscription {
             events: self.clone(),
+            latest,
             pending,
             receiver,
             skip_through,
@@ -307,6 +313,8 @@ impl Default for Events {
 /// One stream's view of the hub.
 pub struct Subscription {
     events: Events,
+    /// The latest event's ID when it subscribed: `<instance>-0` before the first.
+    latest: String,
     /// Sent before anything live: a replay, or a reset.
     pending: VecDeque<Published>,
     receiver: broadcast::Receiver<Published>,
@@ -326,6 +334,12 @@ impl fmt::Debug for Subscription {
 }
 
 impl Subscription {
+    /// The ID of the latest event published before this subscribed, `<instance>-0` when
+    /// there was none: a stream resumed from it misses nothing this one gets.
+    pub fn latest_id(&self) -> &str {
+        &self.latest
+    }
+
     /// What the stream is to do next; `None` once the hub is stopped.
     ///
     /// Stopping comes first, then a change to accounts, so that it applies to the events
@@ -694,6 +708,60 @@ mod tests {
             .await
             .expect("the forwarder ends with its sender")
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_job_event_the_forwarder_misses_brings_a_reset() {
+        let events = Events::new();
+        let instance = events.inner.instance.clone();
+        let mut live = events.subscribe(None);
+        let (sender, receiver) = broadcast::channel(2);
+        let started = |id| jobs::Event {
+            id,
+            kind: "probe",
+            happened: jobs::Happened::Started { attempt: 1 },
+        };
+        // Four sent before the forwarder reads any, into room for two: it misses two.
+        for id in 1..=4 {
+            sender.send(started(id)).unwrap();
+        }
+        let _forwarder = events.forward_jobs(receiver);
+        assert_eq!(reset_of(live.next().await), format!("{instance}-1"));
+        for job in [3, 4] {
+            let Some(Next::Event(published)) = live.next().await else {
+                panic!("no event");
+            };
+            assert_eq!(
+                published.event,
+                ServerEvent::Job {
+                    job,
+                    kind: "probe".into(),
+                    happened: JobHappened::Started { attempt: 1 },
+                }
+            );
+        }
+        nothing_before_the_sentinel(&events, &mut live).await;
+    }
+
+    #[tokio::test]
+    async fn a_subscription_knows_the_latest_id_and_resuming_from_it_misses_nothing() {
+        let events = Events::new();
+        let instance = events.inner.instance.clone();
+        let empty = events.subscribe(None);
+        assert_eq!(empty.latest_id(), format!("{instance}-0"));
+        // Sequence 0 on an empty ring is served, with no reset.
+        let mut from_zero = events.subscribe(Some(empty.latest_id()));
+        events.items_changed(change(1));
+        let (one, item) = item_of(from_zero.next().await);
+        assert_eq!(one, format!("{instance}-1"));
+        assert_eq!(item, change(1).items[0]);
+
+        let opened = events.subscribe(None);
+        assert_eq!(opened.latest_id(), one);
+        events.items_changed(change(2));
+        let mut resumed = events.subscribe(Some(opened.latest_id()));
+        assert_eq!(item_of(resumed.next().await).1, change(2).items[0]);
+        nothing_before_the_sentinel(&events, &mut resumed).await;
     }
 
     #[test]

@@ -8,7 +8,7 @@ a slice adds to it: [building on the server](#building-on-the-server).
 
 | Command | Does |
 |---|---|
-| `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, opens its [blob store](#blob-store), recovers the [jobs](#jobs) a crash cut off and enqueues reconciling the blob store, opens its [uploads](#uploads), sweeping the expired, and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT. With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, ends every open [event stream](#events), gives the requests and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port in use (the message names the port), is an error on standard error and a non-zero exit. The exit status says why, for the app that supervises the server to put into words (`hoard_api::serve::ServeFailure`, `StartError::failure`): 3 when another server holds the library; 4 when the library's directory, or anything the server makes in it (the lock file, the database, the blob store, `derivatives/`, `uploads/`), cannot be created or written (permission denied, a read-only file system, or SQLite unable to open or write the database); 5 when its database was written by a newer Hoard; 1 for any other failure to start |
+| `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, opens its [blob store](#blob-store), recovers the [jobs](#jobs) a crash cut off and enqueues reconciling the blob store, opens its [uploads](#uploads), sweeping the expired, and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT. With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, ends every open [event stream](#events) and its connection, gives the requests and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, connections included, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port it cannot listen on, in use or refused (the message names the port), is an error on standard error and a non-zero exit. The exit status says why, for the app that supervises the server to put into words (`hoard_api::serve::ServeFailure`, `StartError::failure`): 3 when another server holds the library; 4 when the library's directory, or anything the server makes in it (the lock file, the database, the blob store, `derivatives/`, `uploads/`), cannot be created or written (permission denied, a read-only file system, or SQLite unable to open or write the database); 5 when its database was written by a newer Hoard; 1 for any other failure to start |
 | `hoard-server invite --library <dir> [--socket <path>] --name <name> --role <viewer\|editor\|admin>` | Asks the `serve` running on the library, over its local socket (`server.sock` in the library directory unless `--socket`), as the owner, to make an invite for a new user, and prints the link on standard output and when it can be used on standard error. With no server answering on the socket it says so and exits non-zero; with the network listener closed (`--local-only`), or open but with no address to report, it prints the API's message saying which; a name another user has, or any other refusal, is the API's message. It is a client of `POST /api/invites` (`hoard_server::invite`), not a second way into the database |
 | `hoard-server openapi` | Prints the API's [OpenAPI document](#openapi-document) |
 
@@ -1249,7 +1249,7 @@ Every response whose status is not a success has a JSON body of one shape,
 | `in_use` | 409 | A field's type cannot change, or a choice cannot be removed, while items have values for the field or use the choice |
 | `permanent` | 409 | The change would remove or demote the library's owner, or revoke the local device |
 | `stopping` | 503 | The network listener was asked to open while the server is stopping. Logged at info level, not as a failure (owner's choice, 2026-12-13, with `server-connections`) |
-| `port_in_use` | 409 | The network listener cannot open because another program has its port. Any other refusal to open it is `internal`, and logged |
+| `port_in_use` | 409 | The network listener cannot open because another program has its port. Any other refusal to open it but the server stopping (`stopping`) is `internal`, and logged with the port |
 | `not_sharing` | 409 | A pairing code was asked for while the network listener is closed, or open but with no address to report (no network route), so its link would have no address; the message says which |
 | `code_used` | 410 | The pairing code was used already; a used code cannot be withdrawn either |
 | `code_expired` | 410 | The pairing code is past its time |
@@ -1265,6 +1265,8 @@ Requests no route takes get this shape too. What does not, yet:
 
 - A request that is not valid HTTP: hyper answers 400 with an empty body before any
   route sees it.
+- A request head not sent in full within 30 seconds: the connection closes with no
+  response ([Listening](#listening)).
 - A handler that panics: the connection closes with no response. The first handler
   that can panic inside the server adds a layer that turns a panic into `internal`
   (tower-http's, when a slice adds tower-http).
@@ -1375,7 +1377,8 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   that drops before any event resumes from it (owner's choice, 2026-12-13, with
   `server-connections`).
 - **Falling behind.** A stream more than 1024 events behind (a client that does not read)
-  gets `reset` and goes on with the events after it.
+  gets `reset` and goes on with the events after it. So does every stream when the hub
+  falls behind on the jobs' events ([the hub](#events), below).
 - **A reset's ID** is the latest event's when it was sent, so it is also that event's ID,
   which the stream may have carried already: a client does not drop an event for an ID
   it has seen. The events up to it are what the client's refetch covers, so a stream
@@ -1404,11 +1407,13 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   carries an SSE comment line, so the client can tell a quiet stream from a dead one
   ([core.md](core.md#the-contract)).
 - **What ends a stream:** its device revoked or its user removed, the database failing
-  when the stream reads who holds it, and the server stopping: open streams end the
-  moment it is told to stop, so they do not hold the [drain](#command-line), and a stream
-  opened after that ends at once. A stream whose client has stopped reading learns this
-  only when hyper next polls it, which a full connection does not do, so such a stream
-  can hold a stop up to `DRAIN_DEADLINE`, as any stalled request does (issue #59).
+  when the stream reads who holds it, the listener it came through closing, and the
+  server stopping. A listener that closes or stops ends the connection of every stream
+  it carries at once, rather than wait for it ([Listening](#listening)), so a stream does
+  not hold the [drain](#command-line), even one whose client has stopped reading and
+  whose connection is full; a stream opened through a listener already stopping ends at
+  once. Streams served in process end the moment the server is told to stop, and one
+  opened after that ends at once.
 - **Publishing a change.** A handler that changes items writes with
   `state.write_and_publish(write, publish)`, which runs the write and then, once it has
   committed, `publish` with what the write returned, both in a task of their own, so a
@@ -1440,8 +1445,9 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   appends it to the ring and sends it on a tokio broadcast channel of 1024, so the ring,
   the order streams see and the IDs agree; a stream subscribes and copies the ring's
   events after its last under the same lock. `Server::run` forwards the jobs' events to
-  it, subscribed before the jobs start so that it misses none of the first; job events
-  the forwarder falls behind on are dropped and logged.
+  it, subscribed before the jobs start so that it misses none of the first. Job events
+  the forwarder falls behind on are dropped and logged, and in their place every stream
+  is sent a `reset`, numbered as any event.
 
 ### Uploads
 
@@ -1632,18 +1638,28 @@ makes it processing and calls it the same way, with no device.
   that knows it is TCP. Its `Sharing`, held in `AppState`, opens and closes it, one at
   a time; asking for the state it is in changes nothing. Closing returns once the
   listening socket is closed, so the port is free and a new connection is refused; the
-  connections it had finish in the background under the drain deadline, idle ones
-  closed at once, which is what lets a request that closes the listener get its answer
-  over it. Closing runs in a task of its own, so it completes even when the request
-  that asked for it is dropped. The listener keeps a second handle on each connection
-  it accepted until the connection ends, and at the deadline shuts down those still
-  open: axum serves each connection in a task of its own, which dropping its serve
-  future does not end. A handler still running then finishes, but its connection is
-  gone. The local socket's connections are not ended this way yet (issue #53). Opening
+  event streams it carried end at once, and its other connections finish in the
+  background under the drain deadline, idle ones closed at once, which is what lets a
+  request that closes the listener get its answer over it. Closing runs in a task of
+  its own, so it completes even when the request that asked for it is dropped. Opening
   it again binds the same port; port 0 binds any free port, and once bound that port is
-  the one reported and bound again (the tests use it). When the
-  server stops, both listeners stop accepting and the requests in progress on either
-  get the one deadline; the database is closed only after both are done or dropped.
+  the one reported and bound again (the tests use it).
+- **Both listeners serve their connections the same way**, through
+  `hoard_server::connections::serve`, in place of `axum::serve`, whose connections can
+  be given no timer and not be ended from outside. Each connection is hyper's HTTP/1
+  connection, kept alive, in a task of a `JoinSet` the listener owns; each request on it
+  carries the listener's `Peer` and a `ConnectionHandle`. A listener that stops (closed,
+  or the server stopping) drops its listening socket, asks each connection to finish
+  (hyper's graceful shutdown: an idle one closes at once, one mid-request after its
+  response), ends at once each connection whose handle says it carries an event stream,
+  and at the deadline aborts the tasks of those still open, which drops their sockets.
+  A Unix socket's connections end as a TCP one's do. The event stream's handler marks
+  its connection, and is told when the listener is stopping already: it then answers a
+  stream that ends at once. The handler stores its mark then reads the listener's
+  stopping flag; the stop stores the flag then reads each mark, so one side always sees
+  the other. When the server stops, both listeners stop accepting and the requests in
+  progress on either get the one deadline; the database is closed only after both are
+  done or dropped.
 - It binds every IPv4 interface, `0.0.0.0`, on port 4673 (owner's choice, 2026-12-09,
   issue #7, over the Tailscale address only and over the user's choice;
   [decision 0034](../decisions/0034-the-listener-binds-every-interface.md)). Choosing
@@ -1728,6 +1744,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::events` | The [event hub](#events), `Events`: publishing, the ring, subscriptions, the keep-alive interval. `api::events` serves it as `GET /api/events` |
 | `hoard_server::local_endpoint` | The local socket, the [seam](#listening) |
 | `hoard_server::network` | The network listener, its [seam](#listening): `Sharing`, which opens and closes it, `OpenError`, `DEFAULT_PORT`, and the addresses it reports |
+| `hoard_server::connections` | How both listeners serve their connections ([Listening](#listening)): `serve`, the head timeout, the cap (`Limits`), and `ConnectionHandle`, which the event stream marks its connection with |
 | `hoard_server::api` | The routes: one module per resource, each handler beside its OpenAPI annotation, all registered in `api::routes()`; `AppState`, what handlers share, holding the database, the blob store, the thumbnails, the uploads, the network listener's `Sharing`, the library's name and the event hub, with `write_and_publish` for a write whose change is announced; `ApiFailure`, the error a handler returns |
 | `hoard_server::api::media` | `GET /api/items/{id}/files/{blob}` and `.../thumbnails/{size}`: the range rules (`byte_range`) and the one response builder for 200 and 206 ([Media](#media)) |
 | `hoard_server::api::sharing` | `GET` and `PUT /api/sharing` |

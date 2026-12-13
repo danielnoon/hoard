@@ -6,6 +6,7 @@ pub mod api;
 pub mod auth;
 pub mod blobs;
 pub mod collections;
+pub mod connections;
 pub mod db;
 pub mod events;
 pub mod fields;
@@ -37,6 +38,7 @@ use std::time::Duration;
 
 use api::AppState;
 use blobs::BlobStore;
+use connections::Limits;
 use db::{Database, OpenError};
 use events::Events;
 use jobs::{Jobs, Runner};
@@ -252,23 +254,32 @@ impl Server {
             sharing: sharing.clone(),
             library_name,
         });
-        sharing.serve(router.clone(), deadline).await;
+        sharing
+            .serve(router.clone(), Limits::default(), deadline)
+            .await;
         let (stopping, stopped) = tokio::sync::watch::channel(false);
         let stopping = std::sync::Arc::new(stopping);
-        let serve = axum::serve(
-            listener,
-            router.into_make_service_with_connect_info::<auth::Peer>(),
-        )
-        .with_graceful_shutdown({
+        let told = {
             let stopping = stopping.clone();
             let events = events.clone();
             async move {
                 shutdown.await;
                 stopping.send_replace(true);
-                // Open event streams end now, so they do not hold the drain.
+                // Open event streams served in process end now too.
                 events.stop();
             }
-        });
+        };
+        let (open, _) = tokio::sync::watch::channel(0);
+        let serve = connections::serve(
+            listener,
+            router,
+            // Every connection to the socket is the library's owner's (docs/design/auth.md).
+            auth::Peer::Local,
+            Limits::default(),
+            told,
+            deadline,
+            open,
+        );
         // The jobs stop alongside the requests, with the same deadline.
         let jobs_stopped = tokio::spawn({
             let mut stopped = stopped.clone();
@@ -323,27 +334,9 @@ impl Server {
                 }
             }
         });
-        let gave_up = {
-            let mut stopped = stopped;
-            async move {
-                let _ = stopped.wait_for(|stopping| *stopping).await;
-                #[allow(clippy::disallowed_methods, reason = "the server's shutdown deadline")]
-                tokio::time::sleep(deadline).await;
-            }
-        };
-        let served = tokio::select! {
-            served = serve => served,
-            () = gave_up => {
-                tracing::warn!(
-                    "requests still in progress {}s after stopping were dropped",
-                    deadline.as_secs_f32()
-                );
-                Ok(())
-            }
-        };
-        // Also when serving failed without being told to stop.
-        stopping.send_replace(true);
-        events.stop();
+        // Returns once told to stop and every connection to the socket has ended, within
+        // the deadline.
+        serve.await;
         match jobs_stopped.await {
             Ok(Ok(())) => {}
             // They are queued again at the next start.
@@ -362,11 +355,10 @@ impl Server {
         if let Err(error) = network_stopped.await {
             std::panic::resume_unwind(error.into_panic());
         }
-        served?;
-        // `serve`, and with it the socket, is gone by here, and the network listener is
-        // closed. Requests dropped at the deadline, on either, may still hold the router,
-        // and the database with it, so it is closed for every handle before the lock
-        // goes.
+        // The socket, and every connection to it, is gone by here, and the network
+        // listener is closed with its connections. Work a request dropped at the deadline
+        // started, on either, may still hold the database, so it is closed for every
+        // handle before the lock goes.
         database.close().await;
         drop(library);
         Ok(())

@@ -235,8 +235,14 @@ a test wait for the server's state instead of sleeping.
 
 Approved by the owner, 2026-12-13.
 
-Implementation not started.
+Implemented, steps 1 to 8, in one commit: `connections.rs` serves both listeners;
+`OpenError::Stopping` and `Io { port, .. }`; the opening ID and the forwarder's reset;
+the tests the acceptance checks name pass locally, with `cargo clippy -p hoard-server
+--all-targets` clean and the OpenAPI document regenerated; server.md and
+dependencies.md brought to the code. Not yet run: `cargo test -p hoard-server` whole,
+and CI.
 
 ## Next step
 
-The implementer starts at step 1 of the plan.
+Run `cargo test -p hoard-server` whole, then hand back to the orchestrator for the
+push, CI, the issue comments and review.

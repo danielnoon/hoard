@@ -1658,6 +1658,8 @@ pub enum ErrorCode {
     InvalidQuery,
     /// A byte range lies outside the file.
     RangeNotSatisfiable,
+    /// The server is stopping, and does not start what the request asks for.
+    Stopping,
     /// A code this build does not know; a newer server sent it. Never sent by a server,
     /// and left out of the OpenAPI document.
     #[serde(other, skip_serializing)]
@@ -1813,6 +1815,7 @@ mod tests {
             ErrorCode::CodeUsed,
             ErrorCode::CodeExpired,
             ErrorCode::NotSharing,
+            ErrorCode::Stopping,
         ] {
             let text = serde_json::to_string(&code).unwrap();
             assert_eq!(serde_json::from_str::<ErrorCode>(&text).unwrap(), code);

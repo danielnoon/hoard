@@ -25,8 +25,8 @@ pub async fn state(State(state): State<AppState>) -> Json<Sharing> {
 }
 
 /// Opens or closes the network listener. Asking for the state it is in changes nothing.
-/// Closing it answers over a connection to it too; the connections it had finish, and
-/// new ones are refused.
+/// Closing it answers over a connection to it too; the event streams it carried end at
+/// once, its other connections finish, and new ones are refused.
 #[utoipa::path(
     put,
     path = "/sharing",
@@ -36,7 +36,7 @@ pub async fn state(State(state): State<AppState>) -> Json<Sharing> {
     request_body = SharingChange,
     responses(
         (status = 200, description = "The network listener as it is now", body = Sharing),
-        (status = "default", description = "The request failed; `port_in_use` when another program has the port", body = ApiError),
+        (status = "default", description = "The request failed; `port_in_use` when another program has the port, `stopping` when the server is stopping", body = ApiError),
     ),
 )]
 pub async fn change(

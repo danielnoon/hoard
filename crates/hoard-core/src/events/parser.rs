@@ -234,6 +234,18 @@ mod tests {
         assert_eq!(parse(b"id: 5\n\ndata: a\n\n").0, [event(Some("5"), "a")]);
     }
 
+    /// A server opens a stream without `Last-Event-ID` with an event that has only an
+    /// ID: the latest, from which a reconnect misses nothing.
+    #[test]
+    fn an_event_with_only_an_id_sets_the_last_id() {
+        let (events, last) = parse(b"id: a-7\n\n: keep-alive\n\n");
+        assert!(events.is_empty());
+        assert_eq!(last.as_deref(), Some("a-7"));
+        let (events, last) = parse(b"id: a-7\n\nid: a-8\ndata: x\n\n");
+        assert_eq!(events, [event(Some("a-8"), "x")]);
+        assert_eq!(last.as_deref(), Some("a-8"));
+    }
+
     #[test]
     fn an_empty_id_clears_the_last_id() {
         let (events, last) = parse(b"id: 1\ndata: a\n\nid:\ndata: b\n\n");

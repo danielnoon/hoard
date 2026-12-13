@@ -1,13 +1,15 @@
-//! Stopping: requests in progress get a bounded time to finish.
+//! Stopping: requests in progress get a bounded time to finish, and event streams none.
 
 mod support;
 
 use std::time::Duration;
 
+use hoard_api::{ItemId, Place, Role};
+use hoard_server::events::ItemsChange;
 use hoard_server::library::Library;
-use hoard_server::{ServeOptions, Server};
-use support::Scratch;
-use tokio::io::AsyncWriteExt;
+use hoard_server::{DRAIN_DEADLINE, ServeOptions, Server};
+use support::{Scratch, TestServer};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::UnixStream;
 use tokio::sync::oneshot;
 
@@ -61,7 +63,13 @@ async fn a_stalled_request_does_not_hold_shutdown_past_the_deadline() {
     // yet every connection was closed before the library's lock was released.
     assert!(!library.join("hoard.db-wal").exists());
     Library::open(&library).expect("the library was released");
-    drop(stream);
+    // Ended already, since the server has returned: a hang bound, not a wait.
+    let mut rest = Vec::new();
+    tokio::time::timeout(Duration::from_secs(5), stream.read_to_end(&mut rest))
+        .await
+        .expect("the server ended the connection")
+        .unwrap();
+    assert!(rest.is_empty(), "{:?}", String::from_utf8_lossy(&rest));
 }
 
 #[tokio::test]
@@ -151,4 +159,70 @@ async fn an_idle_network_connection_does_not_hold_shutdown() {
     std::net::TcpListener::bind((std::net::Ipv4Addr::UNSPECIFIED, port))
         .expect("the port is free again");
     Library::open(&library).expect("the library was released");
+}
+
+/// Opens the event stream over `stream` from `last` and never reads from it, as a client
+/// that has stopped reading. From `last`, it is sent what comes after whenever the
+/// server takes it.
+async fn unread_stream(
+    mut stream: impl AsyncRead + AsyncWrite + Unpin,
+    token: Option<&str>,
+    last: &str,
+) {
+    let authorization = token
+        .map(|token| format!("Authorization: Bearer {token}\r\n"))
+        .unwrap_or_default();
+    let request = format!(
+        "GET /api/events HTTP/1.1\r\nHost: localhost\r\nLast-Event-ID: {last}\r\n\
+         {authorization}\r\n"
+    );
+    stream.write_all(request.as_bytes()).await.unwrap();
+    // Held open, unread, until the test ends.
+    std::mem::forget(stream);
+}
+
+/// Publishes notices large enough to fill every buffer between the server and a client
+/// that does not read, and reads them all on `reader`, a stream that does: by then the
+/// server has had as long to write to the other.
+async fn flood(server: &TestServer, reader: &mut support::EventStream) {
+    // 64 notices of 10,000 items, about 390 kB each as JSON: 25 MB, past what the
+    // sockets and hyper hold.
+    let id = ItemId::new_v7(0, [7; 10]);
+    for _ in 0..64 {
+        server.hub().items_changed(ItemsChange {
+            items: vec![id; 10_000],
+            places: vec![Place::All],
+            device: None,
+            hidden: false,
+        });
+    }
+    for _ in 0..64 {
+        assert_eq!(
+            reader.data().await["items"].as_array().unwrap().len(),
+            10_000
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stream_that_is_not_read_does_not_hold_the_stop() {
+    for over_tcp in [false, true] {
+        let server = TestServer::sharing().await;
+        let sam = server.pair("Sam", Role::Viewer).await;
+        let last = server.hub().subscribe(None).latest_id().to_owned();
+        if over_tcp {
+            let stream = server.tcp(None).connect().await;
+            unread_stream(stream, Some(&sam.token), &last).await;
+        } else {
+            let stream = UnixStream::connect(server.socket()).await.unwrap();
+            unread_stream(stream, None, &last).await;
+        }
+        let mut reader = server.events(None).await;
+        flood(&server, &mut reader).await;
+        let stopping = tokio::time::Instant::now();
+        server.stop().await;
+        // A test against the drain deadline, on the paused clock.
+        let elapsed = stopping.elapsed();
+        assert!(elapsed < DRAIN_DEADLINE, "over TCP {over_tcp}: {elapsed:?}");
+    }
 }

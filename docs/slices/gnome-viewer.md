@@ -187,6 +187,11 @@ its own core runtime and decoding with `gio::spawn_blocking`.
   Open in Another App… button until `gnome-item-actions` (owner approved with the
   plan, 2026-12-13).
 
+- Best Fit fills the room with every picture, enlarging one smaller than the room;
+  the double-click switches between that fit and 100 % (owner, 2026-12-13, over the
+  first build's fit that never enlarged). Written into gnome-screens.md, The viewer,
+  by the implementer with the change.
+
 ## State
 
 Approved by the owner, 2026-12-13.
@@ -207,65 +212,12 @@ Orchestrator's check (finish-slice), 2026-12-13:
 
 ## Next step
 
-The implementer fixes these review findings, each in this slice's files, with a test
-where the rule can be pure, then reports:
-
-1. **The library's shortcuts while the viewer is open.** Alt+Up, Alt+Right, Ctrl+F,
-   Shift+Ctrl+F, F5/Ctrl+R, F9, Ctrl+Plus/Minus (tile size) and the view-options
-   actions still act on the hidden library page (`application.rs` accels,
-   `window.rs` actions). While the viewer page is shown, the library's actions are
-   disabled (or otherwise kept from acting) and enabled again on pop, so that the
-   grid under the viewer never changes place, size or search. F10 (main menu),
-   Ctrl+?, Ctrl+comma, Ctrl+W, Ctrl+Q keep working. Ctrl+Plus/Minus/0 go to the
-   viewer's zoom.
-2. **Next Item on a gone item.** `mod.rs:576`, `shown.rs:52`. Read the core
-   (`hoard-core/src/viewer/`, `grid/mod.rs` around the viewers' reaction) to find
-   whether the grid drops the gone item from its count while a viewer is open. Next
-   Item must go to the item that followed the gone one, and Back to the Grid shows
-   only when none follows: items A,B,C viewing B, trash B → Next Item shows and goes
-   to C; A,B,C,D → Next goes to C, not D. Unit-test the rule in `shown.rs` with the
-   shape the core really sends (Gone with `item: Some`). If the right answer needs a
-   change in `hoard-core`, commit what you have and return with that question.
-3. **Mouse clicks hold the controls up.** Every button in the header and over the
-   media gets `focus_on_click(false)`, so focus from a click does not count as
-   keyboard focus in `held()`; reaching a button by Tab still holds them.
-4. **The device scale.** `picture.rs:140` uses the whole-number `scale_factor()`; use
-   the surface's fractional scale (`native().surface().scale()`), followed when it
-   changes (another monitor), so that 100 % is one picture pixel per device pixel and
-   the 2,000 % cap follows. Add zoom tests with device 1.25 and 1.5.
-5. **Ctrl and a touchpad scroll zoom too fast.** `picture.rs:222`: make the scroll's
-   zoom factor a pure function of `dy` and the scroll unit (`Wheel` vs `Surface`,
-   the latter scaled down to a comparable step), with tests.
-6. **`can-pop` and zoom on pages that are not the picture.** `mod.rs:634-649`: when
-   the page shown is not the picture (a state page, the poster, the icon), the
-   picture is fitted or cleared, `can-pop` is on and Ctrl+Plus/Minus do nothing.
-   Make `can_pop` a pure rule of the page and the zoom, with tests.
-7. **Pinch while zoomed.** `picture.rs:277-289`: the drag must not claim a touch while
-   a pinch is in progress (group the gestures or check the touch count), so a
-   two-finger pinch zooms when the picture is already zoomed in.
-8. **The zoom point.** `picture.rs:195-203, 222`: Ctrl+wheel zooms about the scroll
-   event's own position (`current_event` / the controller's position), not the last
-   motion, which is (0,0) when the mouse has not moved.
-9. **The thumbnail at once.** `mod.rs:255-307`, `window.rs:386`: build the page from
-   `viewer.state()` synchronously before pushing, so the enlarged thumbnail is on the
-   page as the push animates.
-10. **Back and fullscreen.** `mod.rs:913`: leave fullscreen on pop only if the viewer
-    made the window fullscreen; a window fullscreen before the viewer opened stays so.
-11. **Hiding only over a picture.** The header and controls hide only while a picture
-    (or a video's poster) is shown; on a state page, the other-kind page and a sound
-    they stay (gnome-screens.md: a sound's do not hide; on a state page "the header,
-    previous and next stay").
-12. **Design files.** gnome-screens.md's Header table says "12 of 1,204": write
-    "12 of 1204". Check whether `reveal-top-bars` fades or slides the header and say
-    which. Say that the header and controls stay on the pages of item 11.
-13. **Hardening.** The viewer's large-thumbnail request is queued at position 0
-    (`mod.rs:705`); pass the tile's position. Zoom tests: shrinking the room while
-    zoomed clamps the pan; Zoom In from a fit equal to full size keeps the pan
-    centred; a double-click from a level that is neither fit nor full; `can_zoom_in`
-    at the limit with device 2. `shown.rs` tests: Failed with an item present; a video
-    while Loading does not show the picture's zoom box before its poster.
-
-Then: `cargo test -p hoard-gnome`, `cargo clippy -p hoard-gnome --all-targets`,
-`cargo fmt --all`; commit; report each item with what shows it fixed. Do not run Weston
-again unless a fix cannot be shown otherwise; if you do, use a 1400 × 1150 output so
-the whole window is in the screenshot, and stop it afterwards.
+Review findings 1–13 are fixed in cf411fe. One change remains, the owner's decision
+above: `zoom.rs`'s fit is `min(room_w / pic_w, room_h / pic_h)` in device pixels
+without the cap at the picture's own pixels, so a 120 × 80 picture is enlarged to fill
+the room; the level's floor is that fit (if fit is above 2,000 % the cap is the fit);
+Zoom Out stops at fit; the double-click switches between fit and 100 %, and between
+them in either direction when 100 % is below fit. Update the zoom tests that assumed
+the cap, and replace gnome-screens.md's paragraph "A picture's fit is the room, but
+never above the picture's own pixels…" with the new rule and the owner's date.
+Then test, clippy, fmt, commit, report.

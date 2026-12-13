@@ -161,7 +161,7 @@ struct Content {
     scope_label: gtk::Label,
     /// The header's title widget over 500 sp.
     search_box: gtk::Box,
-    /// Holds the switch at the header's end over 700 sp, and fades it in.
+    /// Holds the switch at the header's start over 700 sp, and fades it in.
     scope_reveal: gtk::Revealer,
     search_bar: gtk::SearchBar,
     /// What the search bar holds.
@@ -875,8 +875,8 @@ impl Content {
             grid.set_waiting(dim, line);
         }
         let visible = front.as_ref().is_some_and(search::scope_shown);
-        // Over 700 sp the switch fades in at the header's end, and the entry stays where it
-        // is (owner, 2026-12-12).
+        // Over 700 sp the switch fades in at the header's start, and the entry stays where
+        // it is (owner, 2026-12-12).
         if self.width.get() == Width::Wide {
             self.scope.set_visible(true);
             self.scope_reveal.set_reveal_child(visible);
@@ -1150,7 +1150,7 @@ impl Window {
             .hexpand(true)
             .halign(gtk::Align::Fill)
             .build();
-        // Over 700 sp the switch fades in at the header's end, outside the title, so that
+        // Over 700 sp the switch fades in at the header's start, outside the title, so that
         // the entry stays centred on the header (owner, 2026-12-12).
         let scope_reveal = gtk::Revealer::builder()
             .transition_type(gtk::RevealerTransitionType::Crossfade)
@@ -1182,10 +1182,10 @@ impl Window {
             .build();
         let content_header = adw::HeaderBar::builder().title_widget(&search_box).build();
         content_header.pack_start(&sidebar_button);
-        // View Options at the start balances the switch at the end.
+        // The switch at the start balances View Options at the end.
+        content_header.pack_start(&scope_reveal);
         let view_options = Rc::new(ViewOptions::new());
-        content_header.pack_start(view_options.button());
-        content_header.pack_end(&scope_reveal);
+        content_header.pack_end(view_options.button());
         content_header.pack_end(&search_button);
         let content_view = adw::ToolbarView::new();
         content_view.add_top_bar(&content_header);

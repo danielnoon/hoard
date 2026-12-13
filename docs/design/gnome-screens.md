@@ -64,7 +64,7 @@ Two breakpoints (`AdwBreakpoint` on the window), and nothing else moves.
 
 | Window | Sidebar | Search | Scope switch | Upload progress |
 |---|---|---|---|---|
-| Over 700 sp | Beside the content | Entry in the header, 440 sp wide at most, centred | At the header's end, before the window controls | Foot of the sidebar |
+| Over 700 sp | Beside the content | Entry in the header, 440 sp wide at most, centred | At the header's start, after the add button | Foot of the sidebar |
 | 500 to 700 sp | Hidden; a header button and F9 slide it over the grid ([narrow](mockups/gnome/narrow.png) (1, 2)) | Entry in the header, as wide as there is room | Start of the line above the grid ([search-narrow](mockups/gnome/search-narrow.png) (1)) | A button in the header ([add-progress-narrow](mockups/gnome/add-progress-narrow.png)) |
 | Under 500 sp | The same | A search button; the header shows the place's name ([narrow](mockups/gnome/narrow.png) (3, 4)); searching opens a bar under the header ([search-narrow](mockups/gnome/search-narrow.png) (2 to 4)) | In the search bar, under the entry | The same button |
 
@@ -125,11 +125,11 @@ In order ([library](mockups/gnome/library.png) (4 to 6)):
 |---|---|---|
 | Sidebar button, only under 700 sp | `GtkToggleButton` | `sidebar-show-symbolic`, "Show Sidebar" |
 | Add | `AdwSplitButton` | `list-add-symbolic`, "Add Files"; the arrow, "More Ways to Add" |
-| View options | `GtkMenuButton` | `view-sort-descending-symbolic`, "View Options"; at the start, to balance the scope switch at the end (owner, 2026-12-12) |
+| Scope switch, over 700 sp while a search in a place is shown | `AdwToggleGroup` ([Scope](#scope)), at the start to balance View Options at the end (owner, 2026-12-12) | |
 | Upload progress, only under 700 sp and while files are added | `GtkMenuButton` with a custom ring | "Adding Files" |
 | Search, as the header's title widget | Custom entry ([Search](#search)); under 500 sp an `AdwWindowTitle` with the place's name | |
-| Scope switch, over 700 sp while a search in a place is shown | `AdwToggleGroup` ([Scope](#scope)) | |
 | Search button, only under 500 sp | `GtkToggleButton` | `system-search-symbolic`, "Search" |
+| View options | `GtkMenuButton` | `view-sort-descending-symbolic`, "View Options" |
 | Window controls | The header bar's own | |
 
 There are no back and forward buttons. Alt+Left and Alt+Right, the mouse's back and
@@ -466,7 +466,7 @@ the cursor in the entry and turns a search to the place; Shift+Ctrl+F does the s
 and turns it to everywhere, so that with nothing typed yet the switch appears already
 on "Everywhere" at the first character. Where it sits at each width
 is in [the table above](#what-changes-with-width). Over 700 sp the switch is outside the
-title: it fades in at the header's end (a `GtkRevealer`, 200 ms) and the entry stays
+title: it fades in at the header's start (a `GtkRevealer`, 200 ms) and the entry stays
 centred on the header, moving only when the header has no room for both (owner,
 2026-12-12, after trying the switch's room kept beside the entry, which left the entry
 off centre, and the switch sliding in beside it, which moved the entry).

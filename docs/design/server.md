@@ -1248,6 +1248,7 @@ Every response whose status is not a success has a JSON body of one shape,
 | `invalid_query` | 400 | The query of a search or of a smart collection has mistakes, which the error's `mistakes` list in order of position, each with its byte span, reason and whether it is unfinished ([Search](#search)) |
 | `in_use` | 409 | A field's type cannot change, or a choice cannot be removed, while items have values for the field or use the choice |
 | `permanent` | 409 | The change would remove or demote the library's owner, or revoke the local device |
+| `stopping` | 503 | The network listener was asked to open while the server is stopping. Logged at info level, not as a failure (owner's choice, 2026-12-13, with `server-connections`) |
 | `port_in_use` | 409 | The network listener cannot open because another program has its port. Any other refusal to open it is `internal`, and logged |
 | `not_sharing` | 409 | A pairing code was asked for while the network listener is closed, or open but with no address to report (no network route), so its link would have no address; the message says which |
 | `code_used` | 410 | The pairing code was used already; a used code cannot be withdrawn either |
@@ -1369,7 +1370,10 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   `Last-Event-ID` and gets the events after it that it may see, then live ones, none
   missing or doubled. One from another start (a restart included), one older than the
   1024, one ahead of the server or one that does not parse gets `reset` first, then live
-  events. A stream with no `Last-Event-ID` starts with live events.
+  events. A stream with no `Last-Event-ID` opens with an event that has an `id:` line and no
+  data, the latest event's ID (`<instance>-0` before any), then live events, so a client
+  that drops before any event resumes from it (owner's choice, 2026-12-13, with
+  `server-connections`).
 - **Falling behind.** A stream more than 1024 events behind (a client that does not read)
   gets `reset` and goes on with the events after it.
 - **A reset's ID** is the latest event's when it was sent, so it is also that event's ID,
@@ -1657,6 +1661,17 @@ makes it processing and calls it the same way, with no device.
   paired where Tailscale runs sends its token over the encrypted overlay (owner's
   choice, 2026-12-09). A device paired at a local-network address sends its token in
   the clear on that network, which is accepted.
+- **Slow clients and the cap** (owner's choices, 2026-12-13, with `server-connections`).
+  Both listeners close a connection that takes more than 30 seconds to send a request
+  head (`connections::HEADER_READ_TIMEOUT`), which also closes a keep-alive connection
+  idle for 30 seconds; an event stream is a response in progress and is not held to it.
+  Each listener has at most 256 connections open (`connections::MAX_CONNECTIONS`); at
+  the cap it stops accepting until one ends, and the kernel queues the rest (over
+  accepting and closing at once, and over a cap per peer address). A body sent slowly
+  is bounded only by the cap: a body is read only after its token is checked, so only
+  a paired device gets that far. Failed tokens are not rate-limited, since a token is
+  256 random bits, and a device may hold more than one event stream; the cap bounds
+  both.
 - HTTPS, when wanted, is provided by something in front (Tailscale's serve feature, a
   reverse proxy).
 - Run standalone, the binary also offers commands to create an invite, export and import.

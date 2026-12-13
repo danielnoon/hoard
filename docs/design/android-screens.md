@@ -644,6 +644,9 @@ the media on a gradient, under the status bar:
     on the media closes the sheet, not the viewer.
   - A drag that starts on a video's seek bar seeks.
   - A swipe from the very edge of the screen is Android's back gesture, as everywhere.
+    On the viewer it is drawn as swiping the media down is: the media shrinks with the
+    gesture's progress; let go, it shrinks back into its tile in the grid; cancelled, it
+    returns. The page gesture of [Back](#back) is not used here (owner, 2026-12-13).
 - Moving to another item starts it fitted, stops what was playing and starts the new
   item if it is a video or a sound.
 - An animated image plays in a loop, with no controls, and is otherwise a picture.

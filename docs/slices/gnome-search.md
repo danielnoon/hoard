@@ -397,13 +397,16 @@ or its status is `Failed`. A key typed in the grid with a search shown leaves th
 as it is.
 
 Owner's run of the CI Flatpak of 26d0a6c (2026-12-12), in progress: the scope switch
-did not show at first, then did (not reproduced headless, where it shows at 1200 and
-620 px in the Inbox and a collection); it shoved the entry over at the switch's
-appearance, so over 700 sp its room is now kept in scoped places and it fades in
-(c495816, on trial; the fallback is a slide-in). Tagged items in the Inbox: expected
-(owner). The rest of the checklist is not yet reported.
+did not show at first, then did (not reproduced headless). It shoved the entry over when
+it appeared. Tried in turn: its room kept with a fade (c495816, unbalanced), a slide-in
+beside a centred entry (c467391, moved the entry), the switch at the header's end with
+View Options at the start (6d6ce56). Settled: over 700 sp the switch fades in at the
+header's start, outside the title, with View Options at the end, and the entry stays
+centred (8fa353b, CI green; owner, 2026-12-12). The clear icon keeps its room while the
+entry is empty. Tagged items in the Inbox: expected (owner). The rest of the checklist
+is not yet reported.
 
 ## Next step
 
-The owner tries c495816's CI Flatpak: the kept room for the switch, and the rest of the
-search checklist; then step 6, close out.
+The owner reports the rest of the search checklist on 8fa353b's Flatpak; then step 6,
+close out.

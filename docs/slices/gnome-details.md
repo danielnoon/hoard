@@ -176,8 +176,10 @@ Read first: the mockups `viewer-details` and `viewer-narrow` in
 
 ## State
 
-Planning.
+Approved by the owner, 2026-12-13.
+
+Nothing built yet.
 
 ## Next step
 
-Put the plan to the owner.
+Start at Plan step 1: write `viewer/details.rs`'s tests, then the module.

@@ -181,7 +181,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
 - [ ] `gnome-search-suggestions` (medium; after `gnome-search`):
   [suggestions](design/gnome-screens.md#suggestions): the popover hung from the entry,
   Up and Down, Tab completing, and Escape closing it first.
-- [ ] `gnome-viewer` (medium; after `gnome-grid`):
+- [x] `gnome-viewer` (medium; after `gnome-grid`):
   [the viewer](design/gnome-screens.md#the-viewer) for pictures: the page over the
   library, always dark; the file replacing the enlarged thumbnail; zoom and pan;
   previous and next; the header and controls that hide; fullscreen; its states.

@@ -1382,7 +1382,9 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
 - **A reset's ID** is the latest event's when it was sent, so it is also that event's ID,
   which the stream may have carried already: a client does not drop an event for an ID
   it has seen. The events up to it are what the client's refetch covers, so a stream
-  resumed from it misses nothing after.
+  resumed from it misses nothing after. The exception is the reset the hub publishes
+  when it falls behind on the jobs' events: that one is an event of its own, with the
+  next ID of the sequence, kept in the ring and replayed as any other.
 - **Order.** A notice is published after its write commits, so two changes committed one
   after the other may be announced in the other order. A client does not take the order
   of notices for the order of commits; what it fetches after a notice is as of then.
@@ -1412,8 +1414,8 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   it carries at once, rather than wait for it ([Listening](#listening)), so a stream does
   not hold the [drain](#command-line), even one whose client has stopped reading and
   whose connection is full; a stream opened through a listener already stopping ends at
-  once. Streams served in process end the moment the server is told to stop, and one
-  opened after that ends at once.
+  once, having sent nothing, not even the opening ID. Streams served in process end the
+  moment the server is told to stop, and one opened after that ends at once.
 - **Publishing a change.** A handler that changes items writes with
   `state.write_and_publish(write, publish)`, which runs the write and then, once it has
   committed, `publish` with what the write returned, both in a task of their own, so a
@@ -1657,9 +1659,12 @@ makes it processing and calls it the same way, with no device.
   its connection, and is told when the listener is stopping already: it then answers a
   stream that ends at once. The handler stores its mark then reads the listener's
   stopping flag; the stop stores the flag then reads each mark, so one side always sees
-  the other. When the server stops, both listeners stop accepting and the requests in
-  progress on either get the one deadline; the database is closed only after both are
-  done or dropped.
+  the other. The mark is the stream's, cleared when the stream ends, so a request the
+  connection carries after a stream that ended (its device revoked, say) is let finish
+  as any other. A stream asked for through a listener already stopping sends nothing,
+  not even its opening ID. When the server stops, both listeners stop accepting and the
+  requests in progress on either get the one deadline; the database is closed only
+  after both are done or dropped.
 - It binds every IPv4 interface, `0.0.0.0`, on port 4673 (owner's choice, 2026-12-09,
   issue #7, over the Tailscale address only and over the user's choice;
   [decision 0034](../decisions/0034-the-listener-binds-every-interface.md)). Choosing
@@ -1687,7 +1692,9 @@ makes it processing and calls it the same way, with no device.
   is bounded only by the cap: a body is read only after its token is checked, so only
   a paired device gets that far. Failed tokens are not rate-limited, since a token is
   256 random bits, and a device may hold more than one event stream; the cap bounds
-  both.
+  both. A listener closed and opened again is a new listener with a cap of its own: the
+  closed one's connections still finishing do not count against it, for at most the
+  drain deadline.
 - HTTPS, when wanted, is provided by something in front (Tailscale's serve feature, a
   reverse proxy).
 - Run standalone, the binary also offers commands to create an invite, export and import.

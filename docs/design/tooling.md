@@ -327,6 +327,10 @@ into a failure.
 | Two ids or times that differ | An id or clock source the test controls |
 | To look at a state nothing announces | A poll inside a deadline: look, sleep a few milliseconds, look again |
 
+A paused-clock test that does real socket I/O against the server holds only while the
+server's blocking work runs under `spawn_blocking`, which holds back the clock's
+auto-advance; work on a plain thread would let the clock jump while the test waits for it.
+
 The one exception is a test of a time limit itself (the HTTP timeouts, the shutdown
 deadline, a backoff), which measures elapsed time against that limit.
 

@@ -13,7 +13,7 @@ use hoard_api::{ApiError, ServerEvent};
 use super::AppState;
 use crate::accounts::devices;
 use crate::auth::Principal;
-use crate::connections::ConnectionHandle;
+use crate::connections::{ConnectionHandle, StreamMark};
 use crate::db::Database;
 use crate::events::{Next, Subscription};
 
@@ -56,7 +56,13 @@ pub async fn events(
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     // A listener already stopping gets a stream that ends at once; one that stops later
     // ends the connection. A request handed over in process has no connection.
-    let ended = connection.is_some_and(|Extension(connection)| !connection.carries_stream());
+    let (ended, mark) = match connection {
+        None => (false, None),
+        Some(Extension(connection)) => match connection.carries_stream() {
+            None => (true, None),
+            mark => (false, mark),
+        },
+    };
     // A header that is not text does not parse as an ID, so it is answered with a reset.
     let last = headers
         .get(LAST_EVENT_ID)
@@ -74,6 +80,7 @@ pub async fn events(
         // would be missed without a look at once.
         recheck: true,
         ended,
+        _mark: mark,
     };
     Sse::new(stream::iter(opening).chain(stream::unfold(held, next)))
         .keep_alive(KeepAlive::new().interval(state.events.keep_alive()))
@@ -89,6 +96,8 @@ struct Held {
     recheck: bool,
     /// Whether the stream is to end before it sends anything.
     ended: bool,
+    /// The connection's mark as carrying a stream, cleared when the stream ends.
+    _mark: Option<StreamMark>,
 }
 
 /// The next event this stream sends, or `None` when it ends.

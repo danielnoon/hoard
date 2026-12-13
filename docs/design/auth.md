@@ -169,7 +169,10 @@ Pairing codes are single-use, short-lived, and consumed atomically.
   They ask for a code's state (`waiting`, `used` or `expired`) for its expiry or after
   a `reset` or reconnect, when an event may have been missed; only the maker can, and
   can withdraw an unused code. Old code rows are not pruned yet (issue #57).
-- Rate limits on the two public endpoints are issue #52; a code is 128 random bits.
+- The two public endpoints are not rate-limited: a code is 128 random bits, so guessing
+  is not the risk, and each listener's cap on open connections bounds what a peer can
+  hold open (owner's choice, 2026-12-13, with `server-connections`;
+  [server.md](server.md#listening)).
 
 ## Local trust and bootstrap
 

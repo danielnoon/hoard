@@ -549,8 +549,32 @@ impl TestServer {
 
     /// Stops the server as a shutdown signal would, and waits for it to finish.
     pub async fn stop(mut self) {
-        self.stop.take().unwrap().send(()).unwrap();
+        self.tell_stop();
+        self.finished().await;
+    }
+
+    /// Tells the server to stop, as a shutdown signal would, without waiting.
+    pub fn tell_stop(&mut self) {
+        self.stop.take().expect("told once").send(()).unwrap();
+    }
+
+    /// Waits until the server told to stop has finished.
+    pub async fn finished(mut self) {
         self.task.take().unwrap().await.unwrap().unwrap();
+    }
+
+    /// Waits until the socket is gone, which the server removes as it stops accepting,
+    /// just before it asks its connections to finish.
+    pub async fn socket_closed(&self) {
+        let started = std::time::Instant::now();
+        while UnixStream::connect(&self.socket).await.is_ok() {
+            assert!(started.elapsed() < EVENT_WAIT, "the socket stayed open");
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "a poll: nothing announces that the socket closed; EVENT_WAIT bounds it"
+            )]
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
     }
 }
 

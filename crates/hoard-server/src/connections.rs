@@ -28,13 +28,16 @@ use crate::auth::Peer;
 /// How long a client may take to send a request head, counted from when the server
 /// starts reading it: from the connection's start, or from the end of the response
 /// before on a connection kept alive. A connection that takes longer is closed.
+#[doc(hidden)]
 pub const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How many connections a listener holds open at once. At the cap it accepts no more
 /// until one ends; those waiting stay in the operating system's queue.
+#[doc(hidden)]
 pub const MAX_CONNECTIONS: usize = 256;
 
 /// A listener's limits on its connections.
+#[doc(hidden)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// [`HEADER_READ_TIMEOUT`] unless a test lowers it.
@@ -52,7 +55,9 @@ impl Default for Limits {
     }
 }
 
-/// One connection, as each request on it carries it in its extensions.
+/// One connection, as each request on it carries it in its extensions. Public only
+/// because the event stream's handler names it.
+#[doc(hidden)]
 #[derive(Clone, Debug)]
 pub struct ConnectionHandle {
     streaming: Arc<AtomicBool>,
@@ -61,20 +66,34 @@ pub struct ConnectionHandle {
 }
 
 impl ConnectionHandle {
-    /// Marks the connection as carrying an event stream, which the listener ends at once
-    /// when it stops rather than waiting for it to finish. False when the listener is
-    /// stopping already: the stream is to end at once by itself.
+    /// Marks the connection as carrying an event stream until the returned mark is
+    /// dropped: the listener ends a marked connection at once when it stops, rather than
+    /// waiting for it to finish. `None` when the listener is stopping already: the
+    /// stream is to end at once by itself.
     ///
     /// The handler stores `streaming` then reads `stopping`; the stop stores `stopping`
     /// then reads each `streaming`. Both are sequentially consistent, so at least one
     /// side sees the other's store: the stop ends the connection, or the stream ends.
-    pub(crate) fn carries_stream(&self) -> bool {
+    pub(crate) fn carries_stream(&self) -> Option<StreamMark> {
         self.streaming.store(true, Ordering::SeqCst);
-        !self.stopping.load(Ordering::SeqCst)
+        let mark = StreamMark(self.streaming.clone());
+        (!self.stopping.load(Ordering::SeqCst)).then_some(mark)
     }
 
     fn is_streaming(&self) -> bool {
         self.streaming.load(Ordering::SeqCst)
+    }
+}
+
+/// A connection's mark as carrying an event stream, held by the stream. Dropped when the
+/// stream ends, so that a request the connection carries next is let finish when the
+/// listener stops, as any other is.
+#[derive(Debug)]
+pub(crate) struct StreamMark(Arc<AtomicBool>);
+
+impl Drop for StreamMark {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
     }
 }
 
@@ -260,9 +279,10 @@ impl Drop for Open {
 mod tests {
     use std::path::PathBuf;
 
+    use axum::Extension;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream, UnixStream};
-    use tokio::sync::oneshot;
+    use tokio::sync::{mpsc, oneshot};
     use tokio::task::JoinHandle;
     use tokio::time::Instant;
 
@@ -287,19 +307,41 @@ mod tests {
         Socket(PathBuf),
     }
 
-    /// A listener served by `serve` with a router that answers `GET /` with `hello`.
+    /// A listener served by `serve` with a router that answers `GET /` with `hello`,
+    /// `GET /stream` with one chunk on a connection it marks as carrying a stream, and
+    /// `POST /echo` with its body, telling `entered` when its handler starts.
     struct Served {
         address: Address,
         open: watch::Receiver<usize>,
-        stop: oneshot::Sender<()>,
+        entered: mpsc::UnboundedReceiver<()>,
+        stop: Option<oneshot::Sender<()>>,
         task: JoinHandle<()>,
         _scratch: Scratch,
+    }
+
+    /// What `GET /stream` answers: a stream of one chunk, holding the connection's mark
+    /// until it ends.
+    async fn one_chunk(Extension(connection): Extension<ConnectionHandle>) -> axum::body::Body {
+        let mark = connection.carries_stream();
+        let chunk = futures_util::stream::once(async move {
+            let _mark = mark;
+            Ok::<_, std::convert::Infallible>("streamed")
+        });
+        axum::body::Body::from_stream(chunk)
     }
 
     impl Served {
         async fn start(transport: Transport, limits: Limits) -> Served {
             let scratch = Scratch::new();
-            let router = Router::new().route("/", axum::routing::get(|| async { "hello" }));
+            let (entered_tx, entered) = mpsc::unbounded_channel();
+            let echo = move |body: axum::body::Body| async move {
+                entered_tx.send(()).unwrap();
+                axum::body::to_bytes(body, 1024).await.unwrap()
+            };
+            let router = Router::new()
+                .route("/", axum::routing::get(|| async { "hello" }))
+                .route("/stream", axum::routing::get(one_chunk))
+                .route("/echo", axum::routing::post(echo));
             let (stop, stopped) = oneshot::channel::<()>();
             let stopped = async {
                 let _ = stopped.await;
@@ -339,7 +381,8 @@ mod tests {
             Served {
                 address,
                 open,
-                stop,
+                entered,
+                stop: Some(stop),
                 task,
                 _scratch: scratch,
             }
@@ -366,13 +409,65 @@ mod tests {
             stream
         }
 
-        async fn stop(self) {
-            self.stop.send(()).unwrap();
+        async fn stop(mut self) {
+            self.tell_stop();
+            self.finished().await;
+        }
+
+        fn tell_stop(&mut self) {
+            self.stop.take().expect("told once").send(()).unwrap();
+        }
+
+        /// Until the listening socket is closed, which `serve` does just before it asks
+        /// its connections to finish and ends those carrying a stream.
+        async fn closed(&self) {
+            let started = Instant::now();
+            loop {
+                let refused = match &self.address {
+                    Address::Tcp(port) => TcpStream::connect(("127.0.0.1", *port)).await.is_err(),
+                    Address::Socket(path) => UnixStream::connect(path).await.is_err(),
+                };
+                if refused {
+                    return;
+                }
+                assert!(started.elapsed() < HANG, "the listener stayed open");
+                #[allow(
+                    clippy::disallowed_methods,
+                    reason = "a poll: nothing announces that the listener closed; HANG bounds it"
+                )]
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }
+
+        /// Until `serve` has returned.
+        async fn finished(self) {
             tokio::time::timeout(HANG, self.task)
                 .await
                 .expect("serving stopped")
                 .unwrap();
         }
+
+        /// Starts `POST /echo` on `stream` with part of its body, and waits for its
+        /// handler to start.
+        async fn half_an_echo(&mut self, stream: &mut Box<dyn Io>) {
+            stream
+                .write_all(b"POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\n\r\nhe")
+                .await
+                .unwrap();
+            tokio::time::timeout(HANG, self.entered.recv())
+                .await
+                .expect("the handler started")
+                .unwrap();
+        }
+    }
+
+    /// Sends the rest of [`Served::half_an_echo`]'s body, and asserts that the answer
+    /// comes, then the end of the connection.
+    async fn the_rest_is_answered(stream: &mut Box<dyn Io>) {
+        stream.write_all(b"llo").await.unwrap();
+        let sent = read_to_end(stream).await;
+        assert!(sent.starts_with("HTTP/1.1 200"), "{sent:?}");
+        assert!(sent.ends_with("hello"), "{sent:?}");
     }
 
     /// Reads until the server ends `stream`, and returns everything it sent.
@@ -394,10 +489,15 @@ mod tests {
 
     /// Reads until `stream` has carried a whole answer to `GET /`.
     async fn read_hello(stream: &mut Box<dyn Io>) -> String {
+        read_until(stream, b"hello").await
+    }
+
+    /// Reads until what `stream` has carried ends with `end`.
+    async fn read_until(stream: &mut Box<dyn Io>, end: &[u8]) -> String {
         let mut received = Vec::new();
         tokio::time::timeout(HANG, async {
             let mut buffer = [0; 256];
-            while !received.ends_with(b"hello") {
+            while !received.ends_with(end) {
                 let n = stream.read(&mut buffer).await.unwrap();
                 assert_ne!(n, 0, "the connection ended before the answer");
                 received.extend_from_slice(&buffer[..n]);
@@ -428,7 +528,8 @@ mod tests {
             // A test of the time limit itself, on the paused clock.
             let elapsed = started.elapsed();
             assert!(about_the_timeout(elapsed), "{transport:?}: {elapsed:?}");
-            assert!(!sent.contains("hello"), "{transport:?}: {sent:?}");
+            // Closed with no response at all.
+            assert!(sent.is_empty(), "{transport:?}: {sent:?}");
             served.stop().await;
         }
     }
@@ -459,19 +560,96 @@ mod tests {
             max_open: 2,
             ..Limits::default()
         };
-        let mut served = Served::start(Transport::Tcp, limits).await;
-        // Two connections that send nothing: the head timeout ends them.
-        let _first = served.connect().await;
-        let _second = served.connect().await;
-        let started = Instant::now();
-        let mut third = served.dial().await;
-        third.write_all(GET).await.unwrap();
-        let answer = read_hello(&mut third).await;
-        // A test of the cap against the time limit that frees a place under it: the third
-        // is answered only once the others have been closed.
-        let elapsed = started.elapsed();
-        assert!(about_the_timeout(elapsed), "{elapsed:?}");
-        assert!(answer.starts_with("HTTP/1.1 200"), "{answer:?}");
-        served.stop().await;
+        for transport in [Transport::Tcp, Transport::Socket] {
+            let mut served = Served::start(transport, limits).await;
+            // Two connections that send nothing: the head timeout ends them.
+            let _first = served.connect().await;
+            let _second = served.connect().await;
+            let started = Instant::now();
+            let mut third = served.dial().await;
+            third.write_all(GET).await.unwrap();
+            let answer = read_hello(&mut third).await;
+            // A test of the cap against the time limit that frees a place under it: the
+            // third is answered only once the others have been closed.
+            let elapsed = started.elapsed();
+            assert!(about_the_timeout(elapsed), "{transport:?}: {elapsed:?}");
+            assert!(
+                answer.starts_with("HTTP/1.1 200"),
+                "{transport:?}: {answer:?}"
+            );
+            served.stop().await;
+        }
+    }
+
+    #[test]
+    fn a_stream_marks_its_connection_until_it_ends() {
+        let handle = ConnectionHandle {
+            streaming: Arc::default(),
+            stopping: Arc::default(),
+        };
+        let mark = handle
+            .carries_stream()
+            .expect("the listener is not stopping");
+        assert!(handle.is_streaming());
+        drop(mark);
+        assert!(!handle.is_streaming());
+    }
+
+    #[test]
+    fn a_handle_of_a_stopping_listener_carries_no_stream() {
+        let handle = ConnectionHandle {
+            streaming: Arc::default(),
+            stopping: Arc::new(AtomicBool::new(true)),
+        };
+        assert!(handle.carries_stream().is_none());
+        assert!(!handle.is_streaming());
+    }
+
+    #[tokio::test]
+    async fn a_stop_at_the_cap_returns() {
+        let limits = Limits {
+            max_open: 1,
+            ..Limits::default()
+        };
+        for transport in [Transport::Tcp, Transport::Socket] {
+            let mut served = Served::start(transport, limits).await;
+            let _idle = served.connect().await;
+            // One more, waiting in the queue for a place.
+            let _waiting = served.dial().await;
+            served.stop().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stop_lets_a_request_in_progress_finish() {
+        for transport in [Transport::Tcp, Transport::Socket] {
+            let mut served = Served::start(transport, Limits::default()).await;
+            let mut stream = served.connect().await;
+            served.half_an_echo(&mut stream).await;
+            served.tell_stop();
+            served.closed().await;
+            the_rest_is_answered(&mut stream).await;
+            served.finished().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_connection_whose_stream_has_ended_finishes_its_next_request() {
+        for transport in [Transport::Tcp, Transport::Socket] {
+            let mut served = Served::start(transport, Limits::default()).await;
+            let mut stream = served.connect().await;
+            stream
+                .write_all(b"GET /stream HTTP/1.1\r\nHost: localhost\r\n\r\n")
+                .await
+                .unwrap();
+            // The chunk, then the end of the chunked body.
+            let streamed = read_until(&mut stream, b"0\r\n\r\n").await;
+            assert!(streamed.contains("streamed"), "{transport:?}: {streamed:?}");
+            served.half_an_echo(&mut stream).await;
+            served.tell_stop();
+            served.closed().await;
+            the_rest_is_answered(&mut stream).await;
+            served.finished().await;
+        }
     }
 }

@@ -241,7 +241,13 @@ hoard-api`, `cargo test -p hoard-core` (its tests run a real server) and `cargo 
 -p hoard-server --all-targets` pass; `cargo xtask openapi` regenerated the document.
 Left to the orchestrator: the push and CI, the comments closing #52 and #60, review.
 
+finish-slice (orchestrator, 2026-12-13): step 1, every acceptance check has its named
+test in the tree (CI's run is the evidence that they pass); step 3, every changed file
+is in the plan; step 4, server.md and dependencies.md read against the code and match.
+Pushed 6c0165c; CI running. Review on the extra-large model running. For "Not
+verified": a stream ended by a stop or a close is cut without its closing chunk, which
+only the GNOME and Android apps against a real server can show.
+
 ## Next step
 
-The orchestrator pushes, reads CI on the head commit, answers #52 and #60, and runs the
-slice's review.
+The orchestrator reads CI on 6c0165c and sorts the review's findings.

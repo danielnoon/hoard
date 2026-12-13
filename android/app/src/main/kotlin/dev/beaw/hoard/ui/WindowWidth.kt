@@ -47,3 +47,9 @@ fun SettingsColumn(modifier: Modifier = Modifier, content: @Composable () -> Uni
         Box(if (wide) Modifier.width(600.dp) else Modifier.fillMaxWidth()) { content() }
     }
 }
+
+/** The height of the app's window, which the search's panel is chosen by (docs/design/android-screens.md, "Typing"). */
+@Composable
+fun windowHeightDp(): Dp = with(LocalDensity.current) {
+    LocalWindowInfo.current.containerSize.height.toDp()
+}

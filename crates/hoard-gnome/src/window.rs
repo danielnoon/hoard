@@ -795,7 +795,11 @@ impl Content {
     fn waiting_changed(self: &Rc<Self>, state: &GridState) {
         // Until the search itself has answered, the place's page stays: what the waiting
         // grid holds meanwhile is the place's own.
-        if !state.showing_results && !matches!(state.status, GridStatus::Failed { .. }) {
+        let results_shown = state
+            .search
+            .as_ref()
+            .is_some_and(|search| search.results_shown);
+        if !results_shown && !matches!(state.status, GridStatus::Failed { .. }) {
             self.refresh_search_ui();
             return;
         }
@@ -1140,7 +1144,7 @@ impl Window {
         scope.add(
             adw::Toggle::builder()
                 .name(EVERYWHERE)
-                .label(strings::search_everywhere())
+                .label(strings::search_scope_everywhere())
                 .build(),
         );
         scope.set_active_name(Some(PLACE));

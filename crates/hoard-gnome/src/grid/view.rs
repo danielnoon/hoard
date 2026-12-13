@@ -1368,7 +1368,6 @@ mod tests {
             searchable: true,
             scoped_search: false,
             search: None,
-            showing_results: false,
         };
         assert_eq!(PageKind::of(&state), collection(true));
         state.collection_kind = Some(ShellCollectionKind::Regular);

@@ -359,10 +359,6 @@ pub struct GridState {
     pub scoped_search: bool,
     /// The search last set; `None` while the grid shows its place.
     pub search: Option<SearchView>,
-    /// The tiles are a search's results: from the first answer installed for a search
-    /// until the search ends.
-    #[uniffi(default = false)]
-    pub showing_results: bool,
 }
 
 /// A search to run: the query text and where to run it.
@@ -383,6 +379,26 @@ pub struct SearchView {
     /// The mistakes of `text`, the last text set. While it is not `Good` the tiles are
     /// those of the last good result.
     pub check: QueryCheck,
+    /// How far `text` has been answered.
+    pub answer: SearchAnswer,
+    /// Whether the tiles and counts are a search's results, this text's or an earlier
+    /// one's on the same grid, rather than the place's.
+    pub results_shown: bool,
+}
+
+/// How far the text of a search has been answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SearchAnswer {
+    /// The text is not good, so nothing is read: see `check`.
+    Unread,
+    /// Its first read is out.
+    Reading,
+    /// Its results are shown.
+    Results,
+    /// The library found mistakes in it: `check` holds them.
+    Refused,
+    /// Its first read failed: the status says why.
+    Failed,
 }
 
 /// A search a library kept, to offer again.

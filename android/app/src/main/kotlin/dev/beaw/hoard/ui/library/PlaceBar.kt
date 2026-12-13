@@ -29,6 +29,7 @@ fun PlaceBar(
     parent: String?,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onSearch: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     TopAppBar(
@@ -50,7 +51,14 @@ fun PlaceBar(
         navigationIcon = {
             IconButton(onBack) { Icon(painterResource(R.drawable.arrow_back), stringResource(R.string.back)) }
         },
-        actions = actions,
+        actions = {
+            if (onSearch != null) {
+                IconButton(onSearch) {
+                    Icon(painterResource(R.drawable.search), stringResource(R.string.search_in, name.orEmpty()))
+                }
+            }
+            actions()
+        },
         windowInsets = WindowInsets(0, 0, 0, 0),
     )
 }

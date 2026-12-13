@@ -223,7 +223,7 @@ pub fn text_change(shown: bool, text: &str) -> TextChange {
 mod tests {
     use super::*;
     use hoard_core::grid::{GridOrder, PathStep};
-    use hoard_core::grid::{GridStatus, SearchView};
+    use hoard_core::grid::{GridStatus, SearchAnswer, SearchView};
     use hoard_core::shell::ShellCollectionKind;
 
     fn span(start: u32, end: u32) -> TextSpan {
@@ -367,8 +367,9 @@ mod tests {
                 text: text.to_owned(),
                 everywhere,
                 check,
+                answer: SearchAnswer::Results,
+                results_shown: true,
             }),
-            showing_results: false,
         }
     }
 
@@ -477,6 +478,8 @@ mod tests {
             text: "raiting:3".to_owned(),
             everywhere: false,
             check: check(vec![mistake(0, 7, MistakeKind::UnknownKey, false)]),
+            answer: SearchAnswer::Unread,
+            results_shown: true,
         });
         assert_eq!(
             result_line(&wrong, Width::Wide),
@@ -494,6 +497,8 @@ mod tests {
             text: "rating:".to_owned(),
             everywhere: false,
             check: check(vec![mistake(7, 7, MistakeKind::MissingValue, true)]),
+            answer: SearchAnswer::Unread,
+            results_shown: true,
         });
         assert!(matches!(
             result_line(&incomplete, Width::Wide),

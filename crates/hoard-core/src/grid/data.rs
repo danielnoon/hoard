@@ -6,9 +6,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use hoard_api::{ItemId, Place as ApiPlace, Sort};
 
 use super::records::{
-    EmptyKind, GridFailure, GridOrder, GridState, GridStatus, Tile, sortable as sortable_fields,
+    EmptyKind, GridFailure, GridOrder, GridState, GridStatus, SearchAnswer, Tile,
+    sortable as sortable_fields,
 };
 use super::search::SearchRead;
+use crate::query::QueryState;
 use crate::shell::{Place, ShellCollectionKind};
 
 /// The positions one request covers.
@@ -131,6 +133,8 @@ pub(super) struct Data {
     pub installed_seq: Option<u64>,
     /// A search's first read is out.
     pub search_out: bool,
+    /// The library refused the search's text with mistakes of its own.
+    pub search_refused: bool,
     /// What notices that came while it was out ask of the generation it installs.
     pub after_install: AfterInstall,
 }
@@ -168,7 +172,6 @@ impl Data {
                 Place::Inbox | Place::Collection { .. } | Place::Tag { .. }
             ),
             search: None,
-            showing_results: false,
         };
         let mut data = Data {
             state,
@@ -204,6 +207,7 @@ impl Data {
             good_seq: None,
             installed_seq: None,
             search_out: false,
+            search_refused: false,
             after_install: AfterInstall::default(),
         };
         data.derive();
@@ -460,7 +464,6 @@ impl Data {
     /// Brings the counts, status and offered orders of the state up to date with the
     /// rest.
     pub(super) fn derive(&mut self) {
-        self.state.showing_results = self.reading.is_some();
         self.state.children_count = self.child_tiles();
         self.state.item_count = if self.has_items {
             self.items.total
@@ -474,6 +477,7 @@ impl Data {
         {
             self.state.refreshing = false;
         }
+        self.derive_search();
         self.state.status = if let Some(reason) = &self.failure {
             GridStatus::Failed {
                 can_retry: reason.can_retry(),
@@ -503,6 +507,33 @@ impl Data {
         } else {
             GridStatus::Loading
         };
+    }
+
+    /// Brings the search's answer and whether its results are shown up to date.
+    fn derive_search(&mut self) {
+        let shown = self.reading.is_some();
+        let answer = if self.failure_is_search {
+            SearchAnswer::Failed
+        } else if self.search_out {
+            SearchAnswer::Reading
+        } else if self.search_refused {
+            SearchAnswer::Refused
+        } else if self
+            .state
+            .search
+            .as_ref()
+            .is_some_and(|view| view.check.state != QueryState::Good)
+        {
+            SearchAnswer::Unread
+        } else if self.installed_seq.is_some() && self.installed_seq == self.good_seq {
+            SearchAnswer::Results
+        } else {
+            SearchAnswer::Reading
+        };
+        if let Some(view) = self.state.search.as_mut() {
+            view.answer = answer;
+            view.results_shown = shown;
+        }
     }
 
     /// Keeps `tiles` as the page `page` of `kind`, fresh. Returns whether a tile changed.

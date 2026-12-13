@@ -792,8 +792,12 @@ of that per unit of its own, a pinch about its centre, and a drag with two finge
 the pinch's, not a pan. The window is left fullscreen when the viewer goes only if
 the viewer made it so.
 
-A picture's fit is the room, but never above the picture's own pixels (a 120 × 80 picture
-is shown at 100 %, not enlarged); the grid's thumbnail is enlarged to the room until the
+Best Fit fills the room with the whole picture, a small one enlarged (owner,
+2026-12-13): a 120 × 80 picture in a large window is shown at several hundred percent.
+Zoom Out stops at fit, and if fit is above 2,000 % that limit is the fit. A
+double-click switches between fit and 100 % in either direction, 100 % being below fit
+for a picture that fills the room at more than its own pixels; a picture shown below
+fit is centred and does not pan. The grid's thumbnail is enlarged to the room until the
 file arrives.
 
 ## Adding

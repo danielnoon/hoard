@@ -71,11 +71,10 @@ impl Zoom {
         }
     }
 
-    /// The scale that shows the whole picture in the room: no larger than its own
-    /// pixels, which a small picture is shown at.
+    /// The scale that fills the room with the whole picture, a small one enlarged
+    /// (owner, 2026-12-13).
     pub fn fit_scale(&self) -> f64 {
-        let fitting = (self.room.0 / self.picture.0).min(self.room.1 / self.picture.1);
-        fitting.min(self.full_scale())
+        (self.room.0 / self.picture.0).min(self.room.1 / self.picture.1)
     }
 
     /// The scale that shows the picture's pixels one for one.
@@ -155,13 +154,15 @@ impl Zoom {
         self.pan = (0.0, 0.0);
     }
 
-    /// Shows the picture's pixels one for one about `about`.
+    /// Shows the picture's pixels one for one about `about`, which for a picture that
+    /// fills the room at more than that is smaller than fit.
     pub fn set_full_size(&mut self, about: (f64, f64)) {
-        self.set_scale(self.full_scale(), about);
+        let full = self.full_scale();
+        self.set_scale_from(full, about, full.min(self.fit_scale()));
     }
 
     /// A double-click: from fit to full size about the pointer, from anything else to
-    /// fit. A picture whose full size is its fit stays as it is.
+    /// fit.
     pub fn toggle_fit_full(&mut self, about: (f64, f64)) {
         if self.fits() {
             self.set_full_size(about);
@@ -186,9 +187,15 @@ impl Zoom {
     /// Takes `wanted` as the scale, between fit and the most, keeping the room's point
     /// `about` over the same point of the picture.
     fn set_scale(&mut self, wanted: f64, about: (f64, f64)) {
+        let fit = self.fit_scale();
+        self.set_scale_from(wanted, about, fit);
+    }
+
+    /// As `set_scale`, with `floor` the least it may be: below fit only for full size.
+    fn set_scale_from(&mut self, wanted: f64, about: (f64, f64), floor: f64) {
         let (old, fit) = (self.scale(), self.fit_scale());
-        let new = wanted.clamp(fit, self.max_scale());
-        if new <= fit * (1.0 + 1e-9) {
+        let new = wanted.clamp(floor, self.max_scale());
+        if (new - fit).abs() <= fit * 1e-9 {
             self.fit();
             return;
         }
@@ -245,10 +252,38 @@ mod tests {
     }
 
     #[test]
-    fn a_small_picture_is_fitted_at_its_own_pixels() {
+    fn a_small_picture_is_enlarged_to_fill_the_room() {
         let zoom = Zoom::new((100, 50), (800.0, 600.0), 1.0);
-        assert!(close(zoom.fit_scale(), 1.0));
+        assert!(close(zoom.fit_scale(), 8.0));
+        assert_eq!(zoom.percent(), 800);
+        assert!(zoom.fits());
+    }
+
+    #[test]
+    fn a_fit_above_the_limit_is_the_limit() {
+        let mut zoom = Zoom::new((10, 10), (800.0, 600.0), 1.0);
+        assert_eq!(zoom.percent(), 6000);
+        assert!(!zoom.can_zoom_in());
+        zoom.zoom_in(None);
+        assert!(zoom.fits());
+        assert_eq!(zoom.percent(), 6000);
+    }
+
+    #[test]
+    fn a_double_click_on_a_small_picture_goes_down_to_full_size_and_back_to_fit() {
+        let mut zoom = Zoom::new((100, 50), (800.0, 600.0), 1.0);
+        zoom.toggle_fit_full((400.0, 300.0));
         assert_eq!(zoom.percent(), 100);
+        assert!(!zoom.fits());
+        // Smaller than the room, so centred and not panned.
+        let ((x, y), (w, h)) = zoom.placed();
+        assert!(close(x, (800.0 - w) / 2.0) && close(y, (600.0 - h) / 2.0));
+        zoom.pan_by(50.0, 50.0);
+        let ((x2, _), _) = zoom.placed();
+        assert!(close(x, x2));
+        zoom.toggle_fit_full((400.0, 300.0));
+        assert!(zoom.fits());
+        assert_eq!(zoom.percent(), 800);
     }
 
     #[test]
@@ -329,13 +364,6 @@ mod tests {
         zoom.toggle_fit_full((400.0, 300.0));
         assert_eq!(zoom.percent(), 100);
         assert!(!zoom.fits());
-        zoom.toggle_fit_full((400.0, 300.0));
-        assert!(zoom.fits());
-    }
-
-    #[test]
-    fn a_double_click_on_a_picture_that_fits_at_full_size_changes_nothing() {
-        let mut zoom = Zoom::new((100, 50), (800.0, 600.0), 1.0);
         zoom.toggle_fit_full((400.0, 300.0));
         assert!(zoom.fits());
     }
@@ -482,13 +510,14 @@ mod tests {
     }
 
     #[test]
-    fn zoom_in_from_a_fit_equal_to_full_size_keeps_the_pan_centred() {
-        let mut zoom = Zoom::new((100, 50), (800.0, 600.0), 1.0);
+    fn zoom_in_from_a_fit_that_fills_one_axis_keeps_the_other_centred() {
+        // Fit is 8: 800 × 200 in 800 × 600.
+        let mut zoom = Zoom::new((100, 25), (800.0, 600.0), 1.0);
         zoom.zoom_in(None);
-        // 125 × 62.5 in 800 × 600 does not fill either axis.
-        let ((x, y), (w, h)) = zoom.placed();
-        assert!(close(x, (800.0 - w) / 2.0) && close(y, (600.0 - h) / 2.0));
         assert!(!zoom.fits());
+        let ((x, y), (w, h)) = zoom.placed();
+        assert!(close(w, 1000.0) && close(x, -100.0));
+        assert!(close(y, (600.0 - h) / 2.0));
     }
 
     #[test]

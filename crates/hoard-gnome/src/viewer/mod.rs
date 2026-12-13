@@ -57,7 +57,8 @@ enum Action {
     ReadAgain,
     /// Fetches the file again.
     FetchAgain,
-    Next,
+    /// Goes to the item at this position.
+    Go(u64),
     Back,
 }
 
@@ -120,6 +121,14 @@ pub struct ViewerPage {
     /// Counts the files asked for: an answer to an earlier one is dropped.
     loads: Cell<u64>,
     loading: RefCell<Option<glib::JoinHandle<()>>>,
+    /// The count of the grid's items the last state of an item that was there had.
+    count_before: Cell<Option<u64>>,
+    /// The page the last state is shown as, and whether the header and the controls hide
+    /// over it.
+    shown: Cell<Option<Page>>,
+    hides: Cell<bool>,
+    /// Whether the viewer made the window fullscreen, which it then leaves when it goes.
+    made_fullscreen: Cell<bool>,
     /// The tile of the grid to go back to, once the grid has counted its children.
     tile: Cell<Option<u64>>,
     wait: RefCell<Option<glib::SourceId>>,
@@ -177,6 +186,7 @@ impl ViewerPage {
                 .icon_name(icon)
                 .tooltip_text(tooltip)
                 .css_classes(["osd", "circular", "hoard-viewer-control"])
+                .focus_on_click(false)
                 .halign(align)
                 .valign(gtk::Align::Center)
                 .margin_start(12)
@@ -196,6 +206,7 @@ impl ViewerPage {
                 .icon_name(icon)
                 .tooltip_text(tooltip)
                 .css_classes(["flat"])
+                .focus_on_click(false)
                 .build()
         };
         let zoom_out = flat("zoom-out-symbolic", strings::viewer_zoom_out());
@@ -203,6 +214,7 @@ impl ViewerPage {
         let zoom_level = gtk::Button::builder()
             .tooltip_text(strings::viewer_best_fit())
             .css_classes(["flat", "hoard-viewer-level"])
+            .focus_on_click(false)
             .build();
         let fullscreen = flat("view-fullscreen-symbolic", strings::viewer_fullscreen());
         let zoom_group = gtk::Box::new(gtk::Orientation::Horizontal, 0);
@@ -233,10 +245,12 @@ impl ViewerPage {
         let back = gtk::Button::builder()
             .icon_name("go-previous-symbolic")
             .tooltip_text(strings::back())
+            .focus_on_click(false)
             .build();
         let header = adw::HeaderBar::builder()
             .title_widget(&title)
             .show_back_button(false)
+            .css_classes(["hoard-viewer-control"])
             .build();
         header.pack_start(&back);
         let toolbar = adw::ToolbarView::builder()
@@ -288,6 +302,10 @@ impl ViewerPage {
             fetched: RefCell::new(None),
             loads: Cell::new(0),
             loading: RefCell::new(None),
+            count_before: Cell::new(None),
+            shown: Cell::new(None),
+            hides: Cell::new(true),
+            made_fullscreen: Cell::new(false),
             tile: Cell::new(None),
             wait: RefCell::new(None),
             last_activity: Cell::new(Instant::now()),
@@ -296,6 +314,9 @@ impl ViewerPage {
             window: RefCell::new(None),
         });
         this.connect();
+        // What the viewer has already (the item from the grid, with its thumbnail) is
+        // on the page before it is pushed.
+        this.take(this.viewer.state());
         glib::spawn_future_local({
             let weak = Rc::downgrade(&this);
             async move {
@@ -503,9 +524,9 @@ impl ViewerPage {
         }
         let idle = self.last_activity.get().elapsed();
         let (over, focused) = self.held();
-        let shown = chrome::shown(idle, over, focused);
-        self.toolbar.set_reveal_top_bars(shown);
+        let shown = !self.hides.get() || chrome::shown(idle, over, focused);
         for control in [
+            self.header.upcast_ref::<gtk::Widget>(),
             self.previous.upcast_ref::<gtk::Widget>(),
             self.next.upcast_ref(),
             self.zoom_box.upcast_ref(),
@@ -517,7 +538,8 @@ impl ViewerPage {
             }
             control.set_can_target(shown);
         }
-        if let Some(due) = chrome::recheck_in(idle, over, focused) {
+        let due = chrome::recheck_in(idle, over, focused).filter(|_| self.hides.get());
+        if let Some(due) = due {
             let weak = Rc::downgrade(self);
             let timer = glib::timeout_add_local_once(due + Duration::from_millis(20), move || {
                 if let Some(page) = weak.upgrade() {
@@ -554,13 +576,28 @@ impl ViewerPage {
                 }
             }
             gdk::Key::plus | gdk::Key::equal | gdk::Key::KP_Add if ctrl && !alt => {
-                self.picture.zoom_in();
+                if self.zoom_buttons() {
+                    self.picture.zoom_in();
+                }
             }
-            gdk::Key::minus | gdk::Key::KP_Subtract if ctrl && !alt => self.picture.zoom_out(),
-            gdk::Key::_0 | gdk::Key::KP_0 if ctrl && !alt => self.picture.fit(),
+            gdk::Key::minus | gdk::Key::KP_Subtract if ctrl && !alt => {
+                if self.zoom_buttons() {
+                    self.picture.zoom_out();
+                }
+            }
+            gdk::Key::_0 | gdk::Key::KP_0 if ctrl && !alt => {
+                if self.zoom_buttons() {
+                    self.picture.fit();
+                }
+            }
             _ => return glib::Propagation::Proceed,
         }
         glib::Propagation::Stop
+    }
+
+    /// Whether the picture is what is shown, which its zoom keys and buttons are for.
+    fn zoom_buttons(&self) -> bool {
+        self.shown.get().is_some_and(shown::zoom_buttons)
     }
 
     fn act(self: &Rc<Self>) {
@@ -573,7 +610,7 @@ impl ViewerPage {
                     self.draw();
                 }
             }
-            Action::Next => self.viewer.next(),
+            Action::Go(position) => self.viewer.go(position),
             Action::Back => self.pop(),
         }
     }
@@ -588,6 +625,9 @@ impl ViewerPage {
 
     fn set_fullscreen(&self, on: bool) {
         if let Some(window) = self.window() {
+            if on && !window.is_fullscreen() {
+                self.made_fullscreen.set(true);
+            }
             window.set_fullscreened(on);
         }
     }
@@ -615,6 +655,9 @@ impl ViewerPage {
 
     fn fullscreen_changed(&self) {
         let on = self.is_fullscreen();
+        if !on {
+            self.made_fullscreen.set(false);
+        }
         self.fullscreen.set_icon_name(if on {
             "view-restore-symbolic"
         } else {
@@ -644,8 +687,9 @@ impl ViewerPage {
             .set_sensitive(zoom.as_ref().is_some_and(|zoom| zoom.can_zoom_in()));
         self.zoom_out
             .set_sensitive(zoom.as_ref().is_some_and(|zoom| zoom.can_zoom_out()));
+        let page = self.shown.get().unwrap_or(Page::Picture);
         self.page
-            .set_can_pop(zoom.as_ref().is_none_or(|zoom| zoom.fits()));
+            .set_can_pop(shown::can_pop(page, zoom.as_ref().map(|zoom| zoom.fits())));
     }
 
     /// Takes a state of the core's viewer.
@@ -656,6 +700,9 @@ impl ViewerPage {
         }
         if state.tile.is_some() {
             self.tile.set(state.tile);
+        }
+        if state.status != hoard_core::viewer::ViewerStatus::Gone && state.count.is_some() {
+            self.count_before.set(state.count);
         }
         self.fetch_if_needed(&state);
         *self.state.borrow_mut() = Some(state);
@@ -682,13 +729,13 @@ impl ViewerPage {
         }
         self.spinner.set_visible(false);
         if let Some(item) = &state.item {
-            self.show_thumbnail(item);
+            self.show_thumbnail(item, state.tile.unwrap_or(0));
         }
     }
 
     /// Shows the grid's thumbnail of `item` at once if it is held, the large one, else the
     /// small one, and asks for the large one.
-    fn show_thumbnail(self: &Rc<Self>, item: &ViewerItem) {
+    fn show_thumbnail(self: &Rc<Self>, item: &ViewerItem, position: u64) {
         let Some(thumbnails) = &item.thumbnail else {
             return;
         };
@@ -702,7 +749,7 @@ impl ViewerPage {
         let (weak, id) = (Rc::downgrade(self), item.id.clone());
         let token = self
             .thumbnails
-            .want(thumbnails.large.clone(), 0, move |shown, _| {
+            .want(thumbnails.large.clone(), position, move |shown, _| {
                 let Some(page) = weak.upgrade() else { return };
                 page.thumbnail_token.set(None);
                 if let Shown::Texture(texture) = shown
@@ -765,7 +812,7 @@ impl ViewerPage {
         let state = self.state.borrow().clone();
         let Some(state) = state else { return };
         let file = self.file.get();
-        let page = shown::page(&state, file);
+        let page = shown::page(&state, file, self.count_before.get());
         let item = state.item.as_ref();
 
         let name = shown::title(item);
@@ -780,10 +827,14 @@ impl ViewerPage {
         self.previous.set_visible(state.has_previous);
         self.next.set_visible(state.has_next);
 
+        self.shown.set(Some(page));
         let media = matches!(page, Page::Picture | Page::Poster);
         self.zoom_box.set_visible(media);
-        self.zoom_group.set_visible(page == Page::Picture);
+        self.zoom_group.set_visible(shown::zoom_buttons(page));
         self.zoom_changed();
+        self.hides
+            .set(shown::hides_chrome(page, item.map(|item| item.kind)));
+        self.refresh_chrome();
 
         match page {
             Page::Picture => self.stack.set_visible_child_name(PICTURE),
@@ -844,8 +895,8 @@ impl ViewerPage {
                 "user-trash-symbolic",
                 strings::viewer_gone(),
                 Some(strings::viewer_gone_body().to_owned()),
-                Some(if next {
-                    (strings::viewer_next_item(), Action::Next)
+                Some(if let Some(position) = next {
+                    (strings::viewer_next_item(), Action::Go(position))
                 } else {
                     (strings::viewer_back_to_grid(), Action::Back)
                 }),
@@ -909,8 +960,11 @@ impl Drop for ViewerPage {
         }
         if let Some((window, handler)) = self.window.take() {
             window.disconnect(handler);
-            // Fullscreen is not kept: the library is not shown fullscreen.
-            window.set_fullscreened(false);
+            // Fullscreen is not kept, if it was the viewer that made it: a window that
+            // was fullscreen before the viewer opened stays so.
+            if self.made_fullscreen.get() {
+                window.set_fullscreened(false);
+            }
         }
     }
 }

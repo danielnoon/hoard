@@ -37,8 +37,9 @@ pub enum Page {
         /// Whether Try Again fetches the file again, rather than reads the item again.
         fetch: bool,
     },
-    /// Deleted while open; `next` is whether the grid has an item after it.
-    Gone { next: bool },
+    /// Deleted while open; `next` is the position of the item that followed it, if one
+    /// did.
+    Gone { next: Option<u64> },
 }
 
 /// Whether `kind` is shown as a picture.
@@ -46,18 +47,35 @@ pub fn is_picture(kind: ItemKind) -> bool {
     matches!(kind, ItemKind::Image | ItemKind::Animation)
 }
 
-/// The page for a state of the core's viewer and of the picture's file.
-pub fn page(state: &ViewerState, file: FileState) -> Page {
+/// The position of the item that followed one that is gone, for Next Item. The core
+/// keeps the gone item at its position; the grid may or may not have dropped it from
+/// its count yet. `count_before` is the count the viewer last saw while the item was
+/// there: a smaller count now means the grid dropped it, so what followed it is at its
+/// position; otherwise it is at the next one.
+pub fn gone_next(state: &ViewerState, count_before: Option<u64>) -> Option<u64> {
+    let (position, count) = (state.position?, state.count?);
+    if count_before.is_some_and(|before| count < before) {
+        return (position < count).then_some(position);
+    }
+    state.has_next.then_some(position + 1)
+}
+
+/// The page for a state of the core's viewer and of the picture's file; `count_before`
+/// is [`gone_next`]'s.
+pub fn page(state: &ViewerState, file: FileState, count_before: Option<u64>) -> Page {
     match &state.status {
         ViewerStatus::Gone => Page::Gone {
-            next: state.has_next,
+            next: gone_next(state, count_before),
         },
         ViewerStatus::Failed { reason, can_retry } => Page::Failed {
             reason: reason_in_words(reason),
             can_retry: *can_retry,
             fetch: false,
         },
-        ViewerStatus::Loading => Page::Picture,
+        ViewerStatus::Loading => match state.item.as_ref().map(|item| item.kind) {
+            Some(ItemKind::Video | ItemKind::Audio) => Page::Poster,
+            _ => Page::Picture,
+        },
         ViewerStatus::Ready => match state.item.as_ref().map(|item| item.kind) {
             Some(ItemKind::Other) => Page::OtherKind,
             Some(ItemKind::Video | ItemKind::Audio) => Page::Poster,
@@ -89,7 +107,7 @@ pub fn file_to_fetch(state: &ViewerState) -> Option<(&ViewerItem, &ViewerFile)> 
 /// Whether the media is being waited for, which shows a spinner once it has taken more
 /// than a second.
 pub fn waiting(state: &ViewerState, file: FileState) -> bool {
-    match page(state, file) {
+    match page(state, file, None) {
         Page::Picture => {
             state.status == ViewerStatus::Loading
                 || file == FileState::Fetching
@@ -97,6 +115,28 @@ pub fn waiting(state: &ViewerState, file: FileState) -> bool {
         }
         _ => false,
     }
+}
+
+/// Whether the back gesture is withheld: only while the picture is shown and zoomed in
+/// (`fits` is the zoom's, `None` while there is no picture).
+pub fn can_pop(page: Page, fits: Option<bool>) -> bool {
+    page != Page::Picture || fits.unwrap_or(true)
+}
+
+/// Whether the header and the controls hide after three seconds: over a picture, and
+/// over a video's poster, which has no playback to keep them for yet; not on a state
+/// page or the other-kind page, nor over a sound.
+pub fn hides_chrome(page: Page, kind: Option<ItemKind>) -> bool {
+    match page {
+        Page::Picture => true,
+        Page::Poster => kind == Some(ItemKind::Video),
+        _ => false,
+    }
+}
+
+/// Whether the zoom's three buttons are shown.
+pub fn zoom_buttons(page: Page) -> bool {
+    page == Page::Picture
 }
 
 /// The header's title: the item's title or file name, else its kind's word.
@@ -223,10 +263,10 @@ mod tests {
     #[test]
     fn a_picture_waits_for_its_file_and_then_shows_it() {
         let state = ready(ItemKind::Image);
-        assert_eq!(page(&state, FileState::Fetching), Page::Picture);
+        assert_eq!(page(&state, FileState::Fetching, None), Page::Picture);
         assert!(waiting(&state, FileState::Fetching));
         assert!(waiting(&state, FileState::Idle));
-        assert_eq!(page(&state, FileState::Decoded), Page::Picture);
+        assert_eq!(page(&state, FileState::Decoded, None), Page::Picture);
         assert!(!waiting(&state, FileState::Decoded));
     }
 
@@ -236,14 +276,14 @@ mod tests {
             Some(item(ItemKind::Image, None, None)),
             ViewerStatus::Loading,
         );
-        assert_eq!(page(&state, FileState::Idle), Page::Picture);
+        assert_eq!(page(&state, FileState::Idle, None), Page::Picture);
         assert!(waiting(&state, FileState::Idle));
     }
 
     #[test]
     fn bytes_that_would_not_decode_are_cant_show() {
         assert_eq!(
-            page(&ready(ItemKind::Image), FileState::CouldNotDecode),
+            page(&ready(ItemKind::Image), FileState::CouldNotDecode, None),
             Page::CantShowImage
         );
     }
@@ -251,7 +291,7 @@ mod tests {
     #[test]
     fn a_failed_fetch_offers_to_fetch_again() {
         assert_eq!(
-            page(&ready(ItemKind::Animation), FileState::CouldNotFetch),
+            page(&ready(ItemKind::Animation), FileState::CouldNotFetch, None),
             Page::Failed {
                 reason: "The file could not be loaded",
                 can_retry: true,
@@ -270,7 +310,7 @@ mod tests {
             },
         );
         assert_eq!(
-            page(&failed, FileState::Idle),
+            page(&failed, FileState::Idle, None),
             Page::Failed {
                 reason: "The library did not answer",
                 can_retry: true,
@@ -282,23 +322,133 @@ mod tests {
     #[test]
     fn a_gone_item_offers_the_next_or_the_grid() {
         let mut gone = state(None, ViewerStatus::Gone);
-        assert_eq!(page(&gone, FileState::Idle), Page::Gone { next: true });
+        assert_eq!(
+            page(&gone, FileState::Idle, None),
+            Page::Gone { next: Some(12) }
+        );
         gone.has_next = false;
-        assert_eq!(page(&gone, FileState::Idle), Page::Gone { next: false });
+        assert_eq!(
+            page(&gone, FileState::Idle, None),
+            Page::Gone { next: None }
+        );
     }
 
     #[test]
     fn other_kinds_and_media_have_pages_of_their_own_and_nothing_to_fetch() {
         assert_eq!(
-            page(&ready(ItemKind::Other), FileState::Idle),
+            page(&ready(ItemKind::Other), FileState::Idle, None),
             Page::OtherKind
         );
-        assert_eq!(page(&ready(ItemKind::Video), FileState::Idle), Page::Poster);
-        assert_eq!(page(&ready(ItemKind::Audio), FileState::Idle), Page::Poster);
+        assert_eq!(
+            page(&ready(ItemKind::Video), FileState::Idle, None),
+            Page::Poster
+        );
+        assert_eq!(
+            page(&ready(ItemKind::Audio), FileState::Idle, None),
+            Page::Poster
+        );
         assert!(file_to_fetch(&ready(ItemKind::Video)).is_none());
         assert!(file_to_fetch(&ready(ItemKind::Other)).is_none());
         assert!(file_to_fetch(&ready(ItemKind::Image)).is_some());
         assert!(file_to_fetch(&state(None, ViewerStatus::Loading)).is_none());
         assert!(!waiting(&ready(ItemKind::Video), FileState::Idle));
+    }
+
+    /// A gone item as the core sends it: the item still there, the status Gone.
+    fn gone(position: u64, count: u64) -> ViewerState {
+        let mut gone = state(Some(item(ItemKind::Image, None, None)), ViewerStatus::Gone);
+        gone.position = Some(position);
+        gone.count = Some(count);
+        gone.has_previous = position > 0;
+        gone.has_next = position + 1 < count;
+        gone
+    }
+
+    #[test]
+    fn next_item_goes_to_what_followed_a_gone_item_while_the_grid_still_counts_it() {
+        // A, B, C, D viewing B (position 1), trashed: the grid still has four.
+        assert_eq!(gone_next(&gone(1, 4), Some(4)), Some(2));
+        assert_eq!(gone_next(&gone(1, 4), None), Some(2));
+    }
+
+    #[test]
+    fn next_item_goes_to_its_own_position_once_the_grid_dropped_the_gone_item() {
+        // The grid now has A, C, D: C is at position 1, and "next" would skip it.
+        assert_eq!(gone_next(&gone(1, 3), Some(4)), Some(1));
+        // A, B, C viewing B, trashed: A, C.
+        assert_eq!(gone_next(&gone(1, 2), Some(3)), Some(1));
+    }
+
+    #[test]
+    fn back_to_the_grid_shows_only_when_nothing_followed() {
+        // A, B, C viewing C: the grid still counts it, or has dropped it.
+        assert_eq!(gone_next(&gone(2, 3), Some(3)), None);
+        assert_eq!(gone_next(&gone(2, 2), Some(3)), None);
+        assert_eq!(
+            page(&gone(2, 2), FileState::Idle, Some(3)),
+            Page::Gone { next: None }
+        );
+        assert_eq!(
+            page(&gone(1, 2), FileState::Idle, Some(3)),
+            Page::Gone { next: Some(1) }
+        );
+    }
+
+    #[test]
+    fn a_failed_read_with_an_item_present_shows_the_failure() {
+        let failed = state(
+            Some(item(ItemKind::Image, None, None)),
+            ViewerStatus::Failed {
+                reason: GridFailure::NotAllowed,
+                can_retry: false,
+            },
+        );
+        assert_eq!(
+            page(&failed, FileState::Fetching, None),
+            Page::Failed {
+                reason: "This library does not let you see this item",
+                can_retry: false,
+                fetch: false
+            }
+        );
+    }
+
+    #[test]
+    fn a_video_being_read_shows_its_poster_and_not_the_pictures_zoom() {
+        let loading = state(
+            Some(item(ItemKind::Video, None, None)),
+            ViewerStatus::Loading,
+        );
+        let page = page(&loading, FileState::Idle, None);
+        assert_eq!(page, Page::Poster);
+        assert!(!zoom_buttons(page));
+        assert!(zoom_buttons(Page::Picture));
+    }
+
+    #[test]
+    fn the_back_gesture_is_withheld_only_while_the_picture_is_shown_zoomed_in() {
+        assert!(!can_pop(Page::Picture, Some(false)));
+        assert!(can_pop(Page::Picture, Some(true)));
+        assert!(can_pop(Page::Picture, None));
+        // A zoom that outlives its page, such as a failed read over a zoomed picture.
+        assert!(can_pop(Page::CantShowImage, Some(false)));
+        assert!(can_pop(Page::Poster, Some(false)));
+        assert!(can_pop(Page::Gone { next: None }, Some(false)));
+    }
+
+    #[test]
+    fn the_header_and_controls_hide_over_a_picture_or_a_videos_poster_only() {
+        assert!(hides_chrome(Page::Picture, Some(ItemKind::Image)));
+        assert!(hides_chrome(Page::Poster, Some(ItemKind::Video)));
+        assert!(!hides_chrome(Page::Poster, Some(ItemKind::Audio)));
+        assert!(!hides_chrome(Page::OtherKind, Some(ItemKind::Other)));
+        assert!(!hides_chrome(Page::CantShowImage, Some(ItemKind::Image)));
+        assert!(!hides_chrome(Page::Gone { next: None }, None));
+        let failed = Page::Failed {
+            reason: "",
+            can_retry: true,
+            fetch: false,
+        };
+        assert!(!hides_chrome(failed, None));
     }
 }

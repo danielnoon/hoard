@@ -12,6 +12,25 @@ pub const MAX_PERCENT: f64 = 2000.0;
 /// What Zoom In and Zoom Out multiply the scale by.
 pub const STEP: f64 = 1.25;
 
+/// What one notch of a mouse wheel with Ctrl multiplies the scale by.
+const WHEEL_ZOOM: f64 = 1.15;
+
+/// How many units of a smooth (touchpad) scroll make as much of a zoom as one notch of
+/// a wheel: such a scroll sends many small steps.
+const SURFACE_UNITS_PER_NOTCH: f64 = 10.0;
+
+/// What a scroll of `dy` multiplies the scale by (Ctrl held): a notch of a wheel is
+/// `dy` 1, a smooth scroll has `dy` in many small units. Scrolling up (negative) zooms
+/// in.
+pub fn scroll_factor(dy: f64, wheel: bool) -> f64 {
+    let notches = if wheel {
+        dy
+    } else {
+        dy / SURFACE_UNITS_PER_NOTCH
+    };
+    WHEEL_ZOOM.powf(-notches)
+}
+
 /// A picture in a room.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Zoom {
@@ -36,6 +55,19 @@ impl Zoom {
             device: device.max(0.1),
             level: None,
             pan: (0.0, 0.0),
+        }
+    }
+
+    /// The screen's scale changed (another monitor): the level is kept, between the new
+    /// limits.
+    pub fn set_device(&mut self, device: f64) {
+        let device = device.max(0.1);
+        if (device - self.device).abs() < 1e-9 {
+            return;
+        }
+        self.device = device;
+        if let Some(level) = self.level {
+            self.set_scale(level, self.centre());
         }
     }
 
@@ -391,5 +423,90 @@ mod tests {
         assert!(zoom.fits());
         let ((x, y), _) = zoom.placed();
         assert!(close(x, 0.0) && close(y, 0.0));
+    }
+
+    #[test]
+    fn a_fractional_device_scale_shows_pictures_pixel_for_pixel_at_100_percent() {
+        for device in [1.25, 1.5] {
+            let mut zoom = Zoom::new((4000, 3000), (800.0, 600.0), device);
+            zoom.set_full_size((400.0, 300.0));
+            assert_eq!(zoom.percent(), 100);
+            assert!(close(zoom.scale(), 1.0 / device));
+            // 0.2 logical pixels per pixel is 0.2 × device of the screen's.
+            let fitted = Zoom::new((4000, 3000), (800.0, 600.0), device);
+            assert_eq!(fitted.percent(), (20.0 * device).round() as u32);
+        }
+    }
+
+    #[test]
+    fn the_cap_follows_a_fractional_device_scale() {
+        for device in [1.25, 1.5] {
+            let mut zoom = Zoom::new((4000, 3000), (800.0, 600.0), device);
+            zoom.zoom_by(10_000.0, (400.0, 300.0));
+            assert_eq!(zoom.percent(), 2000);
+            assert!(close(zoom.scale(), 20.0 / device));
+        }
+    }
+
+    #[test]
+    fn a_changed_device_scale_keeps_the_level_between_the_new_limits() {
+        let mut zoom = Zoom::new((4000, 3000), (800.0, 600.0), 1.0);
+        zoom.zoom_by(10_000.0, (400.0, 300.0));
+        zoom.set_device(2.0);
+        assert_eq!(zoom.percent(), 2000);
+        assert!(close(zoom.scale(), 10.0));
+        let mut fitted = Zoom::new((4000, 3000), (800.0, 600.0), 1.0);
+        fitted.set_device(1.5);
+        assert!(fitted.fits());
+        assert_eq!(fitted.percent(), 30);
+    }
+
+    #[test]
+    fn a_wheel_notch_zooms_a_step_and_a_touchpad_a_tenth_of_it() {
+        assert!(close(scroll_factor(-1.0, true), 1.15));
+        assert!(close(scroll_factor(1.0, true), 1.0 / 1.15));
+        assert!(close(scroll_factor(-1.0, false), 1.15f64.powf(0.1)));
+        assert!(close(scroll_factor(-10.0, false), 1.15));
+        assert!(close(scroll_factor(0.0, false), 1.0));
+    }
+
+    #[test]
+    fn shrinking_the_room_while_zoomed_clamps_the_pan() {
+        let mut zoom = big();
+        zoom.set_full_size((400.0, 300.0));
+        zoom.pan_by(-1600.0, -1200.0);
+        zoom.resize((400.0, 300.0));
+        let ((x, y), (w, h)) = zoom.placed();
+        assert!(x <= 1e-9 && y <= 1e-9);
+        assert!(x + w >= 400.0 - 1e-9 && y + h >= 300.0 - 1e-9);
+    }
+
+    #[test]
+    fn zoom_in_from_a_fit_equal_to_full_size_keeps_the_pan_centred() {
+        let mut zoom = Zoom::new((100, 50), (800.0, 600.0), 1.0);
+        zoom.zoom_in(None);
+        // 125 × 62.5 in 800 × 600 does not fill either axis.
+        let ((x, y), (w, h)) = zoom.placed();
+        assert!(close(x, (800.0 - w) / 2.0) && close(y, (600.0 - h) / 2.0));
+        assert!(!zoom.fits());
+    }
+
+    #[test]
+    fn a_double_click_from_a_level_that_is_neither_fit_nor_full_fits() {
+        let mut zoom = big();
+        zoom.zoom_in(None);
+        zoom.zoom_in(None);
+        assert_ne!(zoom.percent(), 100);
+        zoom.toggle_fit_full((10.0, 10.0));
+        assert!(zoom.fits());
+    }
+
+    #[test]
+    fn zoom_in_stops_at_the_limit_with_device_2() {
+        let mut zoom = Zoom::new((4000, 3000), (800.0, 600.0), 2.0);
+        assert!(zoom.can_zoom_in());
+        zoom.zoom_by(10_000.0, (400.0, 300.0));
+        assert!(!zoom.can_zoom_in());
+        assert_eq!(zoom.percent(), 2000);
     }
 }

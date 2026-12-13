@@ -614,7 +614,7 @@ An `AdwHeaderBar` over the top of the media
 | Part | Widget | Icon, tooltip |
 |---|---|---|
 | Back | A button of the page's own (the header bar's `show-back-button` is off), because the navigation view's hides itself while the page's `can-pop` is off | `go-previous-symbolic`, "Back" |
-| Title | `AdwWindowTitle` | The item's title, or its file name; under it "12 of 1,204". An item opened by itself (Show on an upload) has no second line |
+| Title | `AdwWindowTitle` | The item's title, or its file name; under it "12 of 1204" (digits ungrouped, as the grid's count is). An item opened by itself (Show on an upload) has no second line |
 | Details | `GtkToggleButton` | `sidebar-show-right-symbolic`, "Details" |
 | Item menu | `GtkMenuButton` | `view-more-symbolic`, "Item Menu" |
 | Window controls | The header bar's own; in the details pane's header while that is open beside the media | |
@@ -645,9 +645,15 @@ An `AdwHeaderBar` over the top of the media
 
 - **Hiding:** the header and the controls over the media fade out after three seconds
   without the pointer moving, and any pointer movement or key brings them back. While
-  a video plays, the pointer hides with them. The header fades through the toolbar
-  view's `reveal-top-bars`, the controls through an opacity class; the rule is
-  `chrome.rs` and its timer a GLib timeout. They stay while the pointer is over one
+  a video plays, the pointer hides with them. The header and the controls
+  fade through an opacity class and stop taking the pointer while faded. (The toolbar
+  view's `reveal-top-bars` slides the bar away instead of fading it, which is why it is
+  not used: read from libadwaita 1.10's source, 2026-12-13.) The rule is `chrome.rs`
+  and its timer a GLib timeout. They hide only over a picture and over a video's
+  poster; on a state page, the other-kind page and a sound they stay shown, as they do
+  over any page while the pointer or the focus is on a control. Clicking a button does
+  not give it the keyboard focus that holds them (`focus-on-click` is off); reaching
+  one by Tab does. They stay while the pointer is over one
   of them, while a menu is open and while keyboard focus is on one of them. A video's
   stay while it is paused; a picture has no such state, so its always hide after the
   three seconds.
@@ -689,7 +695,8 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
   the handler itself was driven under Weston). Only the menus and the sheet are not
   built yet.
 - **The back gesture while zoomed** is withheld by the page's `can-pop`, which is off
-  while the picture is zoomed in and on again once it fits. libadwaita then also hides
+  only while the picture is what is shown and it is zoomed in, and on again once it fits
+  or another page is shown (`shown::can_pop`). libadwaita then also hides
   its own back button, ignores Alt+Left on the navigation view and claims the swipe;
   the page's own back button, Escape, the mouse's back button and the window's
   Alt+Left still go back, because they pop the navigation view themselves.
@@ -765,6 +772,25 @@ Couldn't Load This Item, the spinner after a second, and This Item Is Gone with 
 Item are covered by the unit tests of `shown.rs` and not seen. Until `gnome-playback` a
 video or a sound shows its thumbnail fitted, or its kind's icon, with previous and next
 and no controls; the zoom box has only Fullscreen then.
+
+Next Item goes to the item that followed the gone one. The core keeps the gone item at
+its position, and the grid under it reloads and may drop it from its count, so the
+page remembers the count it last saw with the item there: a smaller count means what
+followed is now at the same position, otherwise at the next one (`shown::gone_next`);
+none follows when that position is past the end, and Back to the Grid shows then.
+
+While the viewer is open the library's actions are off (Alt+Up, Alt+Right, Ctrl+F,
+Shift+Ctrl+F, F5 and Ctrl+R, F9, the view options and the tile size), so that the grid
+under it never changes place, size, order or search; Alt+Left goes back to the grid;
+F10, Ctrl+?, Ctrl+comma, Ctrl+W and Ctrl+Q keep working; Ctrl+Plus, Ctrl+Minus and
+Ctrl+0 are the picture's zoom. They come back when the viewer is popped.
+
+A picture's zoom is in the surface's own scale, fractional ones included, so that 100 %
+is one picture pixel per device pixel and the 2,000 % limit follows; Ctrl with a wheel
+zooms a step per notch about the scroll's position, a touchpad's smooth scroll a tenth
+of that per unit of its own, a pinch about its centre, and a drag with two fingers is
+the pinch's, not a pan. The window is left fullscreen when the viewer goes only if
+the viewer made it so.
 
 A picture's fit is the room, but never above the picture's own pixels (a 120 × 80 picture
 is shown at 100 %, not enlarged); the grid's thumbnail is enlarged to the room until the

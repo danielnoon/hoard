@@ -122,6 +122,9 @@ struct Visit {
     kept: Kept,
 }
 
+/// Turns the window's own library actions on or off.
+type LibraryActions = Box<dyn Fn(bool)>;
+
 /// The content beside the sidebar: the page of the library's state, or the grid of the
 /// place shown.
 struct Content {
@@ -143,6 +146,9 @@ struct Content {
     navigation: adw::NavigationView,
     /// The viewer, while it is on the navigation view.
     viewer: RefCell<Option<Rc<ViewerPage>>>,
+    /// Turns the window's own library actions (reload, search, the sidebar, the view
+    /// options' button) off while the viewer is open, and on again.
+    window_actions: RefCell<Option<LibraryActions>>,
     /// Unknown until the user's role is read.
     can_add: Cell<Option<bool>>,
     /// How wide the window is.
@@ -385,6 +391,7 @@ impl Content {
         let page = ViewerPage::new(viewer, model, loader);
         self.navigation.push(page.widget());
         *self.viewer.borrow_mut() = Some(page);
+        self.library_actions();
     }
 
     /// The viewer was popped: the grid is as it was, with the focus on the tile of the
@@ -395,6 +402,7 @@ impl Content {
         };
         let tile = viewer.tile();
         drop(viewer);
+        self.library_actions();
         if let (Some(tile), Some(grid)) = (tile, &*self.grid.borrow()) {
             let grid = Rc::downgrade(grid);
             glib::idle_add_local_once(move || {
@@ -535,7 +543,7 @@ impl Content {
         let options = self.grid_state().as_ref().and_then(order::options);
         self.view_options.show(options.as_ref());
         for action in [&self.sort, &self.sort_direction, &self.shuffle_again] {
-            action.set_enabled(options.is_some());
+            action.set_enabled(options.is_some() && self.viewer.borrow().is_none());
         }
         let chosen = options
             .as_ref()
@@ -601,10 +609,30 @@ impl Content {
     fn update_actions(&self) {
         let location = self.location.borrow();
         let history = self.history.borrow();
-        self.back.set_enabled(history.can_back());
-        self.forward.set_enabled(history.can_forward());
-        self.up
-            .set_enabled(parent(location.place, location.name.is_some(), &location.path).is_some());
+        // Over the viewer, Back (Alt+Left) goes back to the grid, and the rest of the
+        // library's history and places are not reachable.
+        let library = self.viewer.borrow().is_none();
+        self.back.set_enabled(!library || history.can_back());
+        self.forward.set_enabled(library && history.can_forward());
+        self.up.set_enabled(
+            library && parent(location.place, location.name.is_some(), &location.path).is_some(),
+        );
+    }
+
+    /// The library's actions are off while the viewer is open, so that the grid under it
+    /// never changes place, size, order or search, and back on once it is popped.
+    fn library_actions(&self) {
+        let library = self.viewer.borrow().is_none();
+        self.update_actions();
+        self.refresh_view_options(false);
+        self.larger
+            .set_enabled(library && self.tile_size.get().larger().is_some());
+        self.smaller
+            .set_enabled(library && self.tile_size.get().smaller().is_some());
+        self.size_action.set_enabled(library);
+        if let Some(set) = &*self.window_actions.borrow() {
+            set(library);
+        }
     }
 
     /// How wide the window is: moves the search entry and its switch to where that width
@@ -1262,6 +1290,7 @@ impl Window {
             grid: RefCell::new(None),
             navigation: adw::NavigationView::new(),
             viewer: RefCell::new(None),
+            window_actions: RefCell::new(None),
             can_add: Cell::new(None),
             width: Cell::new(Width::Wide),
             restored: Cell::new(false),
@@ -1521,7 +1550,13 @@ impl Window {
         });
         split.connect_collapsed_notify({
             let toggle = toggle.clone();
-            move |split| toggle.set_enabled(split.is_collapsed())
+            let content = Rc::downgrade(&content);
+            move |split| {
+                let library = content
+                    .upgrade()
+                    .is_none_or(|content| content.viewer.borrow().is_none());
+                toggle.set_enabled(library && split.is_collapsed());
+            }
         });
         window.add_action(&toggle);
 
@@ -1701,6 +1736,30 @@ impl Window {
         });
         split.add_controller(buttons);
 
+        // What the library's windows actions do while the viewer is open: nothing.
+        {
+            let actions: Vec<gio::SimpleAction> = [
+                "search",
+                "search-everywhere",
+                "reload",
+                "go-to-path",
+                "show-view-options",
+            ]
+            .into_iter()
+            .filter_map(|name| {
+                window
+                    .lookup_action(name)
+                    .and_downcast::<gio::SimpleAction>()
+            })
+            .collect();
+            let (toggle, split) = (toggle.clone(), split.clone());
+            *content.window_actions.borrow_mut() = Some(Box::new(move |on| {
+                toggle.set_enabled(on && split.is_collapsed());
+                for action in &actions {
+                    action.set_enabled(on);
+                }
+            }));
+        }
         if frames::wanted() {
             frames::install(&window);
         }

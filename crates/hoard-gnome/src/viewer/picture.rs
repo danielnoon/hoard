@@ -12,13 +12,10 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, glib, graphene, gsk};
 
-use super::zoom::Zoom;
+use super::zoom::{Zoom, scroll_factor};
 
 /// How far a notch of a mouse wheel pans a zoomed picture, in logical pixels.
 const WHEEL_PAN: f64 = 60.0;
-
-/// What one notch of the wheel with Ctrl multiplies the scale by.
-const WHEEL_ZOOM: f64 = 1.15;
 
 mod imp {
     use super::*;
@@ -29,8 +26,11 @@ mod imp {
         pub thumbnail: RefCell<Option<gdk::Texture>>,
         pub texture: RefCell<Option<gdk::Texture>>,
         pub zoom: RefCell<Option<Zoom>>,
-        /// The pointer, for the zoom that has none of its own.
-        pub pointer: Cell<(f64, f64)>,
+        /// The pointer's last position over the picture, for zooms that have none of
+        /// their own.
+        pub pointer: Cell<Option<(f64, f64)>>,
+        pub pinch: RefCell<Option<gtk::GestureZoom>>,
+        pub scale_handler: RefCell<Option<(gdk::Surface, glib::SignalHandlerId)>>,
         /// The zoom a pinch began with.
         pub pinch_from: RefCell<Option<Zoom>>,
         /// Where the drag was when last moved.
@@ -53,10 +53,33 @@ mod imp {
     }
 
     impl WidgetImpl for Picture {
+        fn realize(&self) {
+            self.parent_realize();
+            let picture = self.obj();
+            if let Some(surface) = picture.native().and_then(|native| native.surface()) {
+                let weak = picture.downgrade();
+                let handler = surface.connect_scale_notify(move |_| {
+                    if let Some(picture) = weak.upgrade() {
+                        picture.device_changed();
+                    }
+                });
+                *self.scale_handler.borrow_mut() = Some((surface, handler));
+            }
+        }
+
+        fn unrealize(&self) {
+            if let Some((surface, handler)) = self.scale_handler.take() {
+                surface.disconnect(handler);
+            }
+            self.parent_unrealize();
+        }
+
         fn size_allocate(&self, width: i32, height: i32, baseline: i32) {
             self.parent_size_allocate(width, height, baseline);
             let before = self.zoom.borrow().clone();
+            let device = self.obj().device_scale();
             if let Some(zoom) = &mut *self.zoom.borrow_mut() {
+                zoom.set_device(device);
                 zoom.resize((f64::from(width), f64::from(height)));
             }
             if *self.zoom.borrow() != before {
@@ -114,6 +137,19 @@ impl Picture {
         glib::Object::builder().build()
     }
 
+    /// The screen's scale at the surface, which may be fractional; the widget's whole
+    /// number until there is a surface.
+    fn device_scale(&self) -> f64 {
+        self.native()
+            .and_then(|native| native.surface())
+            .map_or_else(|| f64::from(self.scale_factor()), |surface| surface.scale())
+    }
+
+    /// The surface's scale changed: another monitor.
+    fn device_changed(&self) {
+        self.with_zoom(|zoom, _| zoom.set_device(self.device_scale()));
+    }
+
     /// Called whenever the zoom changes: the level, the pan, and the room.
     pub fn connect_zoom_changed(&self, f: impl Fn() + 'static) {
         *self.imp().changed.borrow_mut() = Some(Rc::new(f));
@@ -137,7 +173,7 @@ impl Picture {
     pub fn set_picture(&self, texture: gdk::Texture) {
         let imp = self.imp();
         let room = (f64::from(self.width()), f64::from(self.height()));
-        let device = f64::from(self.scale_factor());
+        let device = self.device_scale();
         let size = (
             texture.width().max(1) as u32,
             texture.height().max(1) as u32,
@@ -164,7 +200,10 @@ impl Picture {
     /// Changes the zoom with `f`, about the pointer for those that need a point.
     fn with_zoom(&self, f: impl FnOnce(&mut Zoom, (f64, f64))) {
         let imp = self.imp();
-        let pointer = imp.pointer.get();
+        let pointer = imp.pointer.get().unwrap_or((
+            f64::from(self.width()) / 2.0,
+            f64::from(self.height()) / 2.0,
+        ));
         let changed = {
             let mut zoom = imp.zoom.borrow_mut();
             let Some(zoom) = &mut *zoom else { return };
@@ -189,6 +228,18 @@ impl Picture {
         self.with_zoom(|zoom, _| zoom.fit());
     }
 
+    /// Where `controller`'s current event was, in this widget's coordinates.
+    fn event_position(&self, controller: &impl IsA<gtk::EventController>) -> Option<(f64, f64)> {
+        let (x, y) = controller.current_event()?.position()?;
+        let native = self.native()?;
+        let (offset_x, offset_y) = native.surface_transform();
+        let point = native.compute_point(
+            self,
+            &graphene::Point::new((x - offset_x) as f32, (y - offset_y) as f32),
+        )?;
+        Some((f64::from(point.x()), f64::from(point.y())))
+    }
+
     fn install_controllers(&self) {
         self.set_overflow(gtk::Overflow::Hidden);
 
@@ -197,7 +248,7 @@ impl Picture {
             let picture = self.downgrade();
             move |_, x, y| {
                 if let Some(picture) = picture.upgrade() {
-                    picture.imp().pointer.set((x, y));
+                    picture.imp().pointer.set(Some((x, y)));
                 }
             }
         });
@@ -219,7 +270,13 @@ impl Picture {
                     .current_event_state()
                     .contains(gdk::ModifierType::CONTROL_MASK)
                 {
-                    picture.with_zoom(|zoom, at| zoom.zoom_by(WHEEL_ZOOM.powf(-dy), at));
+                    let wheel = scroll.unit() == gdk::ScrollUnit::Wheel;
+                    // About where the scroll happened; the pointer's last motion, or
+                    // the centre, when the event does not say.
+                    let at = picture.event_position(scroll);
+                    picture.with_zoom(|zoom, pointer| {
+                        zoom.zoom_by(scroll_factor(dy, wheel), at.unwrap_or(pointer));
+                    });
                     return glib::Propagation::Stop;
                 }
                 if picture.zoom().is_some_and(|zoom| zoom.fits()) {
@@ -262,6 +319,7 @@ impl Picture {
                 });
             }
         });
+        *self.imp().pinch.borrow_mut() = Some(pinch.clone());
         self.add_controller(pinch);
 
         // A drag pans a picture zoomed in.
@@ -281,7 +339,14 @@ impl Picture {
                     return;
                 };
                 let (last_x, last_y) = picture.imp().dragged.replace((x, y));
-                if picture.zoom().is_some_and(|zoom| !zoom.fits()) {
+                // Two fingers are a pinch, not a drag.
+                let pinching = picture
+                    .imp()
+                    .pinch
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|pinch| pinch.sequences().len() > 1);
+                if !pinching && picture.zoom().is_some_and(|zoom| !zoom.fits()) {
                     drag.set_state(gtk::EventSequenceState::Claimed);
                     picture.with_zoom(|zoom, _| zoom.pan_by(x - last_x, y - last_y));
                 }

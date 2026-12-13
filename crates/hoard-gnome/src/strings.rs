@@ -1859,6 +1859,11 @@ pub fn details_fields() -> &'static str {
     "Fields"
 }
 
+/// GNOME viewer's details, the heading over the file's kind, size and length
+pub fn details_file() -> &'static str {
+    "File"
+}
+
 /// GNOME viewer's details, the name of the field for when the item's content was made
 pub fn details_created() -> &'static str {
     "Created"

@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use adw::prelude::*;
 use gtk::{gio, glib, pango};
-use hoard_core::grid::{GridChild, GridModel, GridSearch, GridState, GridStatus};
+use hoard_core::grid::{GridChild, GridModel, GridSearch, GridState, GridStatus, Tile};
 use hoard_core::libraries::HoardCore;
 use hoard_core::query::QueryState;
 use hoard_core::query::TextUnits;
@@ -23,8 +23,8 @@ use crate::grid::thumbnails::Thumbnails;
 use crate::grid::view::{GridPage, Kept, PageEvents, utc_offset_minutes};
 use crate::grid::view_options::ViewOptions;
 use crate::navigation::{
-    History, Location, Restored, child_location, follows_unprompted, parent, path_parts,
-    position_to_keep, restored_by, top_of, up_location,
+    self, History, Location, Reopen, Restored, child_location, follows_unprompted, parent,
+    path_parts, position_to_keep, restored_by, top_of, up_location,
 };
 use crate::search::{self, TextChange, Width};
 use crate::settings::WindowSize;
@@ -116,14 +116,7 @@ fn can_add(state: &ShellState) -> Option<bool> {
 
 /// A place the content was at, to come back to: where it was, the grid's model that
 /// keeps what it had read, and where the view was.
-struct Visit {
-    location: Location,
-    grid: Arc<GridModel>,
-    kept: Kept,
-    /// The tile of the item the viewer was on when the place was left through one of its
-    /// chips: coming back opens the viewer on it again.
-    viewing: Option<u64>,
-}
+type Visit = navigation::Visit<Arc<GridModel>, Kept>;
 
 /// Turns the window's own library actions on or off.
 type LibraryActions = Box<dyn Fn(bool)>;
@@ -249,7 +242,7 @@ impl Content {
                 let (weak, model) = (weak.clone(), model.clone());
                 move |viewer, details| {
                     if let Some(content) = weak.upgrade() {
-                        content.open_item(viewer, model.clone(), details);
+                        content.open_item(viewer, Some(model.clone()), details);
                     }
                 }
             }),
@@ -378,11 +371,10 @@ impl Content {
 
     /// Goes to a new place, leaving the one shown to come back to, the viewer on the
     /// tile `viewing` open over it when it comes back.
-    fn go_to_viewing(self: &Rc<Self>, location: Location, viewing: Option<u64>) {
+    fn go_to_viewing(self: &Rc<Self>, location: Location, viewing: Option<(u64, String)>) {
         self.restored.set(false);
-        if let Some(mut visit) = self.leaving() {
-            visit.viewing = viewing;
-            self.history.borrow_mut().visit(visit);
+        if let Some(visit) = self.leaving() {
+            navigation::record_visit(&mut self.history.borrow_mut(), visit, viewing);
         }
         self.follow(&location);
         self.show(location, None, None, true);
@@ -395,11 +387,11 @@ impl Content {
         let Some(viewer) = self.viewer.borrow_mut().take() else {
             return;
         };
-        let tile = viewer.tile();
+        let viewing = viewer.tile().zip(viewer.item_id());
         drop(viewer);
         self.navigation.pop();
         self.library_actions();
-        self.go_to_viewing(location, tile);
+        self.go_to_viewing(location, viewing);
     }
 
     /// Opens a folder tile: the child's place, under the one shown.
@@ -411,7 +403,12 @@ impl Content {
     /// Opens an item: the viewer over the library, showing the grid's thumbnail of it at
     /// once. `model` is the grid the viewer follows.
     /// `details` opens it with the details shown, which is then how it is kept.
-    fn open_item(self: &Rc<Self>, viewer: Arc<ItemViewer>, model: Arc<GridModel>, details: bool) {
+    fn open_item(
+        self: &Rc<Self>,
+        viewer: Arc<ItemViewer>,
+        model: Option<Arc<GridModel>>,
+        details: bool,
+    ) {
         if self.viewer.borrow().is_some() {
             return;
         }
@@ -525,12 +522,38 @@ impl Content {
     fn come_back(self: &Rc<Self>, visit: Visit) {
         self.restored.set(false);
         self.follow(&visit.location);
-        let focus = visit.kept.focused.is_some();
         let model = visit.grid.clone();
-        self.show(visit.location, Some(visit.grid), Some(visit.kept), focus);
-        // The viewer is open again over the item it was left on.
-        if let Some(tile) = visit.viewing {
-            self.open_item(model.open(tile), model, false);
+        let mut kept = visit.kept;
+        // The viewer is to open again over the item it was left on, which may have moved
+        // while the person was elsewhere.
+        let reopen = visit.viewing.as_ref().map(|(tile, id)| {
+            let reopen = navigation::reopen_at(*tile, id, |at| match model.tiles(at, 1).pop() {
+                Some(Tile::Item { item }) => Some(item.id),
+                _ => None,
+            });
+            if let Reopen::At(tile) = reopen {
+                // The grid behind it is scrolled to the item.
+                kept.first_shown = tile;
+            }
+            (reopen, id.clone())
+        });
+        let focus = kept.focused.is_some() && reopen.is_none();
+        self.show(visit.location, Some(visit.grid), Some(kept), focus);
+        match reopen {
+            Some((Reopen::At(tile), _)) => self.open_item(model.open(tile), Some(model), false),
+            Some((Reopen::ById, id)) => {
+                let by_id = self
+                    .maker
+                    .borrow()
+                    .as_ref()
+                    .map(|(core, _)| core.viewer(id));
+                match by_id {
+                    Some(Ok(viewer)) => self.open_item(viewer, None, false),
+                    Some(Err(error)) => eprintln!("hoard-gnome: no viewer of the item: {error}"),
+                    None => {}
+                }
+            }
+            None => {}
         }
     }
 

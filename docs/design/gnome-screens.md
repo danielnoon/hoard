@@ -753,15 +753,12 @@ Its header reads "Details". Under it, scrolling as one:
   selectable, with no markup. A rating is five stars with the accessible label "4 of 5".
   A web address (`http` or `https` only) is a row that opens with `GtkUriLauncher` and
   carries the external-link icon; any other address is shown as text.
-- Every item has Added and Changed, so Fields is never empty for an item that is read:
-  "an item with nothing but its file" is one with no title, description, tags,
-  collections or custom fields, and it shows Fields with those two rows and File.
 - File rows: Kind, Size, Length (a video or a sound), then Pages, Versions and
   Attachments only when there are more than one (any, for attachments).
 - A section with nothing in it is left out, heading and all. In M2 nothing here can be
   edited.
-- An item with no title, description, tags, collections or fields still has its File
-  section.
+- An item with no title, description, tags, collections or custom fields shows Fields,
+  with Added and Changed, which every item has, and File.
 - The title comes with the item from the grid and shows at once. The rest is loaded
   when the item is shown; if that takes more than a second an `AdwSpinner` stands in
   its place, and if it fails, "Couldn't load the details" with "Try Again" (offered only
@@ -784,7 +781,8 @@ Its header reads "Details". Under it, scrolling as one:
   dragged), so the picture refits into the room above and its zoom box sits above the
   sheet. A sheet has the natural height of the pane, which is the whole window, so the
   pane's scrolled window is capped at 45% of the page's height (the page's size is
-  followed by a tick callback, since GTK has no signal for it); the pane scrolls past
+  followed by the `resize` signal of an invisible `GtkDrawingArea` over the page, which
+  has the size; a widget has no signal of its own for it); the pane scrolls past
   that. The sheet is not modal: previous and next keep working and keep it open. The
   pane's own header is hidden in the sheet, and the window controls are in the media's
   header.

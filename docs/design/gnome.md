@@ -583,10 +583,13 @@ path, provisional until the grid's state gives them, and its `Top`), `top_of`, `
 - **The visit that returns to the item.** A tag or collection chip in the viewer's
   details (`Content::follow_from_viewer`) takes the viewer's tile, pops the viewer
   without revealing a tile, and goes to the chip's place as a visit whose leaving entry
-  has `Visit::viewing: Some(tile)`. Coming back to such a visit (`come_back`, by Back or
-  by Forward) shows the grid as it was left and then opens the viewer on the kept model
-  at that tile (`GridModel::open`), through the path a tile's opening takes; the details
-  are as the setting has them. Going back from that viewer pops it to the grid, and
+  has `Visit::viewing: Some((tile, id))`. Coming back to such a visit (`come_back`, by
+  Back; the entry for Forward is made without one) shows the grid as it was left, its
+  first shown tile the item's, and then opens the viewer on the kept model, through the
+  path a tile's opening takes; the details are as the setting has them. The grid may
+  have changed meanwhile, so the viewer opens at the tile if it still holds the item, else
+  at the nearest tile within 100 that does, else on the item by itself, with no previous
+  or next (`navigation::reopen_at`, tested). Going back from that viewer pops it to the grid, and
   forward history is left as it was. A plain visit has `viewing: None`. The pure part
   tested is that `History` gives back what a visit kept.
 - **Up** goes to a nested collection's or tag's parent, and from a top-level tag to

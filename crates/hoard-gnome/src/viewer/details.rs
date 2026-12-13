@@ -101,15 +101,24 @@ pub fn field_value(value: &DetailsValue, zone: &glib::TimeZone) -> Value {
     }
 }
 
-/// Whether a link is one to open: a web address. Anything else, such as a file's, is
-/// only shown.
-pub fn opens(url: &str) -> bool {
-    let lower = url.trim_start().to_ascii_lowercase();
-    lower.starts_with("http://") || lower.starts_with("https://")
+/// What a link opens: the address with the space around it left off, when it is a web
+/// address. Anything else, such as a file's, is only shown.
+pub fn link_target(url: &str) -> Option<&str> {
+    let url = url.trim();
+    let lower = url.to_ascii_lowercase();
+    (lower.starts_with("http://") || lower.starts_with("https://")).then_some(url)
 }
 
 /// A number without a trailing ".0".
 pub fn number_text(value: f64) -> String {
+    if value == 0.0 {
+        // Not "-0".
+        return "0".to_owned();
+    }
+    let size = value.abs();
+    if !(1e-6..1e15).contains(&size) {
+        return format!("{value:e}");
+    }
     // `Display` for a float already leaves off the ".0" of a whole number.
     value.to_string()
 }
@@ -223,6 +232,8 @@ mod tests {
         }
     }
 
+    // The dates' month is `%b`, which follows the locale. These tests never call
+    // `setlocale`, so the process stays in the "C" locale and it reads "Mar".
     // 14 Mar 2026, 23:30 UTC.
     const MARCH_14: i64 = 1_773_531_000_000;
 
@@ -235,6 +246,8 @@ mod tests {
         assert_eq!(named("date"), "Created");
         assert_eq!(named("added"), "Added");
         assert_eq!(named("changed"), "Changed");
+        // A key the app does not know, with no name: the key itself.
+        assert_eq!(named("mood"), "mood");
         assert_eq!(field_name(&field("mood", Some("Mood"), text("x"))), "Mood");
     }
 
@@ -262,12 +275,18 @@ mod tests {
     }
 
     #[test]
-    fn only_a_web_address_is_opened() {
-        assert!(opens("https://example.org/a"));
-        assert!(opens("HTTP://example.org"));
-        assert!(!opens("file:///etc/passwd"));
-        assert!(!opens("example.org/a"));
-        assert!(!opens("javascript:alert(1)"));
+    fn only_a_web_address_is_opened_and_without_the_space_around_it() {
+        assert_eq!(
+            link_target("https://example.org/a"),
+            Some("https://example.org/a")
+        );
+        assert_eq!(
+            link_target("  HTTP://example.org \n"),
+            Some("HTTP://example.org")
+        );
+        assert_eq!(link_target("file:///etc/passwd"), None);
+        assert_eq!(link_target("example.org/a"), None);
+        assert_eq!(link_target(" javascript:alert(1)"), None);
     }
 
     #[test]
@@ -276,6 +295,17 @@ mod tests {
         assert_eq!(number_text(-3.0), "-3");
         assert_eq!(number_text(4.5), "4.5");
         assert_eq!(number_text(0.25), "0.25");
+        assert_eq!(number_text(0.0), "0");
+        assert_eq!(number_text(-0.0), "0");
+    }
+
+    #[test]
+    fn a_number_too_large_or_too_small_for_digits_is_written_with_an_exponent() {
+        assert_eq!(number_text(1e15), "1e15");
+        assert_eq!(number_text(-2.5e20), "-2.5e20");
+        assert_eq!(number_text(999_999_999_999_999.0), "999999999999999");
+        assert_eq!(number_text(1e-7), "1e-7");
+        assert_eq!(number_text(0.000_001), "0.000001");
     }
 
     #[test]
@@ -461,6 +491,18 @@ mod tests {
         let ready = state(ViewerStatus::Ready, true);
         assert_eq!(pane_state(&ready, false), PaneState::Ready);
         assert_eq!(pane_state(&ready, true), PaneState::Ready);
+    }
+
+    #[test]
+    fn details_that_are_there_win_over_a_failure_and_a_ready_state_without_them_waits() {
+        let failed = ViewerStatus::Failed {
+            reason: GridFailure::NoAnswer,
+            can_retry: true,
+        };
+        assert_eq!(pane_state(&state(failed, true), false), PaneState::Ready);
+        let none = state(ViewerStatus::Ready, false);
+        assert_eq!(pane_state(&none, false), PaneState::Title);
+        assert_eq!(pane_state(&none, true), PaneState::Spinner);
     }
 
     #[test]

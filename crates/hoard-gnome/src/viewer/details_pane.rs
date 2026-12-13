@@ -45,6 +45,8 @@ pub struct DetailsPane {
     header: adw::HeaderBar,
     scrolled: gtk::ScrolledWindow,
     content: gtk::Box,
+    /// What takes the focus when the widget that had it is removed.
+    focus_target: gtk::Widget,
     events: PaneEvents,
     /// The last state shown, for when the spinner's wait ends.
     state: RefCell<Option<ViewerState>>,
@@ -54,7 +56,7 @@ pub struct DetailsPane {
 }
 
 impl DetailsPane {
-    pub fn new(events: PaneEvents) -> Rc<DetailsPane> {
+    pub fn new(events: PaneEvents, focus_target: gtk::Widget) -> Rc<DetailsPane> {
         let header = adw::HeaderBar::builder()
             .title_widget(&adw::WindowTitle::new(strings::details(), ""))
             .show_start_title_buttons(false)
@@ -85,6 +87,7 @@ impl DetailsPane {
             header,
             scrolled,
             content,
+            focus_target,
             events,
             state: RefCell::new(None),
             waited: Cell::new(false),
@@ -110,12 +113,19 @@ impl DetailsPane {
     /// Shows `state`: nothing is built again unless what the pane shows has changed.
     pub fn show(self: &Rc<Self>, state: &ViewerState) {
         let id = state.item.as_ref().map(|item| item.id.clone());
-        let new_item = self
-            .drawn
-            .borrow()
-            .as_ref()
-            .is_none_or(|drawn| drawn.item != id);
-        if new_item {
+        let (new_item, was_waiting) = {
+            let drawn = self.drawn.borrow();
+            (
+                drawn.as_ref().is_none_or(|drawn| drawn.item != id),
+                drawn.as_ref().is_some_and(|drawn| {
+                    matches!(drawn.state, PaneState::Title | PaneState::Spinner)
+                }),
+            )
+        };
+        // The wait for a second starts again for a new item, and when the pane goes back
+        // to loading from something else (Try Again).
+        let loading_again = !was_waiting && details::pane_state(state, false) == PaneState::Title;
+        if new_item || loading_again {
             self.waited.set(false);
             if let Some(timer) = self.wait.borrow_mut().take() {
                 timer.remove();
@@ -157,7 +167,19 @@ impl DetailsPane {
         if self.drawn.borrow().as_ref() == Some(&drawn) {
             return;
         }
+        // A rebuild removes what had the focus: it goes back to the media.
+        let had_focus = self
+            .root
+            .root()
+            .and_then(|root| root.focus())
+            .is_some_and(|focus| focus.is_ancestor(&self.content));
         self.draw(&drawn);
+        if had_focus {
+            self.focus_target.grab_focus();
+        }
+        if new_item {
+            self.scrolled.vadjustment().set_value(0.0);
+        }
         *self.drawn.borrow_mut() = Some(drawn);
     }
 
@@ -264,7 +286,7 @@ impl DetailsPane {
         for (name, value) in details::file_rows(&details.files) {
             group.add(&property_row(&name, &value));
         }
-        self.section(strings::viewer_kind_file(), &group);
+        self.section(strings::details_file(), &group);
     }
 
     fn section(&self, heading: &str, body: &impl IsA<gtk::Widget>) {
@@ -320,13 +342,13 @@ impl DetailsPane {
             }
             Value::Link(url) => {
                 let row = property_row(name, &url);
-                if details::opens(&url) {
+                if let Some(target) = details::link_target(&url).map(str::to_owned) {
                     row.set_subtitle_selectable(false);
                     row.set_activatable(true);
                     row.add_suffix(&gtk::Image::from_icon_name("adw-external-link-symbolic"));
                     row.connect_activated(move |row| {
                         let window = row.root().and_downcast::<gtk::Window>();
-                        gtk::UriLauncher::new(&url).launch(
+                        gtk::UriLauncher::new(&target).launch(
                             window.as_ref(),
                             gio::Cancellable::NONE,
                             |result| {

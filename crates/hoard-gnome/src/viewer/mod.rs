@@ -112,6 +112,8 @@ pub struct ViewerPage {
     page: adw::NavigationPage,
     /// What the page is the child of: its breakpoint chooses the layout.
     root: adw::BreakpointBin,
+    /// Reports the page's size.
+    ruler: gtk::DrawingArea,
     split: adw::OverlaySplitView,
     sheet: adw::BottomSheet,
     pane: Rc<DetailsPane>,
@@ -125,7 +127,7 @@ pub struct ViewerPage {
     viewer: Arc<ItemViewer>,
     back: gtk::Button,
     /// Keeps the grid's model, which the viewer follows, for as long as the viewer is.
-    _model: Arc<GridModel>,
+    _model: Option<Arc<GridModel>>,
     watch: u64,
     thumbnails: Rc<Thumbnails>,
     toolbar: adw::ToolbarView,
@@ -183,7 +185,7 @@ impl ViewerPage {
     /// details are open.
     pub fn new(
         viewer: Arc<ItemViewer>,
-        model: Arc<GridModel>,
+        model: Option<Arc<GridModel>>,
         thumbnails: Rc<Thumbnails>,
         details: bool,
         events: ViewerEvents,
@@ -308,13 +310,16 @@ impl ViewerPage {
             .build();
         toolbar.add_top_bar(&header);
 
-        let pane = DetailsPane::new(PaneEvents {
-            go_to: events.go_to,
-            retry: Box::new({
-                let viewer = viewer.clone();
-                move || viewer.retry()
-            }),
-        });
+        let pane = DetailsPane::new(
+            PaneEvents {
+                go_to: events.go_to,
+                retry: Box::new({
+                    let viewer = viewer.clone();
+                    move || viewer.retry()
+                }),
+            },
+            stack.clone().upcast(),
+        );
         let details_changed = events.details_changed;
         // The media and the details are moved between two layouts: beside each other
         // while the page is wide, the details a sheet over the media while it is narrow.
@@ -346,10 +351,19 @@ impl ViewerPage {
         multi.set_child("media", &toolbar);
         multi.set_child("details", pane.widget());
         multi.set_layout_name(WIDE_LAYOUT);
+        // Draws nothing and takes no events: its `resize` is how the page's size is
+        // followed, which the sheet's share of the height needs.
+        let ruler = gtk::DrawingArea::builder()
+            .can_target(false)
+            .can_focus(false)
+            .build();
+        let overlay = gtk::Overlay::new();
+        overlay.set_child(Some(&multi));
+        overlay.add_overlay(&ruler);
         let root = adw::BreakpointBin::builder()
             .width_request(360)
             .height_request(294)
-            .child(&multi)
+            .child(&overlay)
             .build();
         root.add_breakpoint(adw::Breakpoint::new(
             adw::BreakpointCondition::parse(NARROW).expect("the breakpoint condition parses"),
@@ -366,6 +380,7 @@ impl ViewerPage {
         let this = Rc::new(ViewerPage {
             page,
             root,
+            ruler,
             split,
             sheet,
             pane,
@@ -435,6 +450,11 @@ impl ViewerPage {
 
     pub fn widget(&self) -> &adw::NavigationPage {
         &self.page
+    }
+
+    /// The id of the item shown.
+    pub fn item_id(&self) -> Option<String> {
+        self.item.borrow().clone()
     }
 
     /// The grid's tile of the item last shown, once the grid's children are counted.
@@ -583,19 +603,13 @@ impl ViewerPage {
                 }
             }
         });
-        // The sheet is at most this much of the page's height, which the page's size
-        // sets: GTK has no signal for a size.
-        let last_height = Cell::new(0);
-        self.root.add_tick_callback({
+        // The sheet is at most a share of the page's height, which follows its size.
+        self.ruler.connect_resize({
             let weak = weak.clone();
-            move |root, _| {
-                let Some(page) = weak.upgrade() else {
-                    return glib::ControlFlow::Break;
-                };
-                if last_height.replace(root.height()) != root.height() {
+            move |_, _, _| {
+                if let Some(page) = weak.upgrade() {
                     page.size_sheet();
                 }
-                glib::ControlFlow::Continue
             }
         });
         self.apply_details();
@@ -817,7 +831,7 @@ impl ViewerPage {
         self.pane.set_max_height(
             self.narrow
                 .get()
-                .then(|| (f64::from(self.root.height()) * SHEET_SHARE) as i32),
+                .then(|| (f64::from(self.ruler.height()) * SHEET_SHARE) as i32),
         );
     }
 

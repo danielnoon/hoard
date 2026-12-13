@@ -1740,6 +1740,11 @@ note = "GNOME viewer's details, the heading over the item's fields"
 text = "Fields"
 label = true
 
+[details_file]
+note = "GNOME viewer's details, the heading over the file's kind, size and length"
+text = "File"
+label = true
+
 [details_created]
 note = "GNOME viewer's details, the name of the field for when the item's content was made"
 text = "Created"

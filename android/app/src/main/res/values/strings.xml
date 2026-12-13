@@ -754,6 +754,8 @@
     <string name="details">Details</string>
     <!-- GNOME viewer's details, the heading over the item's fields -->
     <string name="details_fields">Fields</string>
+    <!-- GNOME viewer's details, the heading over the file's kind, size and length -->
+    <string name="details_file">File</string>
     <!-- GNOME viewer's details, the name of the field for when the item's content was made -->
     <string name="details_created">Created</string>
     <!-- GNOME viewer's details, the name of the field for when and by whom the item was added -->

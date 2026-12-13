@@ -39,6 +39,10 @@ async fn settled(server: &TestServer) {
             if server.sql_integer("SELECT count(*) FROM jobs").await == 0 {
                 return;
             }
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "a poll: nothing announces that the jobs finished; JOB_WAIT bounds it"
+            )]
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     };

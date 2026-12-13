@@ -340,6 +340,7 @@ impl Scheduler {
     /// which go back to the queue with the attempt refunded, as do jobs claimed as the
     /// stop came.
     async fn drain(mut self, deadline: Instant) -> Result<(), db::Error> {
+        #[allow(clippy::disallowed_methods, reason = "the drain deadline")]
         let timeout = tokio::time::sleep_until(deadline.into());
         tokio::pin!(timeout);
         loop {

@@ -37,6 +37,10 @@ impl Clock {
         match self {
             Clock::System => {
                 let wait = u64::try_from(at.saturating_sub(now_ms())).unwrap_or(0);
+                #[allow(
+                    clippy::disallowed_methods,
+                    reason = "the system clock waiting for a job's due time"
+                )]
                 tokio::time::sleep(Duration::from_millis(wait)).await;
             }
             #[cfg(test)]

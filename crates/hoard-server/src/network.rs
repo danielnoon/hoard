@@ -319,6 +319,10 @@ fn serve(listener: TcpListener, router: Router, deadline: Duration) -> Serving {
         .with_graceful_shutdown(told(stopping.clone()));
         let gave_up = async {
             told(stopping).await;
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "the shutdown deadline of a listener"
+            )]
             tokio::time::sleep(deadline).await;
         };
         tokio::select! {
@@ -739,6 +743,10 @@ mod tests {
                 started.elapsed() < Duration::from_secs(2),
                 "the state stayed on"
             );
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "a poll: nothing announces that sharing turned off; a 2 s deadline bounds it"
+            )]
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         TcpStream::connect((Ipv4Addr::LOCALHOST, port))

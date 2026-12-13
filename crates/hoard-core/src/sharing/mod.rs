@@ -312,6 +312,7 @@ async fn watching(inner: Arc<Inner>, stream: EventStream, mut stop: watch::Recei
         let woke = {
             let mut stopped = pin!(stop.changed());
             let mut poked = pin!(inner.poke.notified());
+            #[allow(clippy::disallowed_methods, reason = "the pairing code's expiry")]
             let mut expires = pin!(tokio::time::sleep(
                 expiry.map_or(Duration::ZERO, |(_, left)| left)
             ));

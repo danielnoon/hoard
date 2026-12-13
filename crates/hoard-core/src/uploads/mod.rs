@@ -257,6 +257,10 @@ impl Retries {
                 if self.failures >= self.settings.tries {
                     return Err(UploadError::GaveUp(error));
                 }
+                #[allow(
+                    clippy::disallowed_methods,
+                    reason = "an upload's backoff before it retries"
+                )]
                 tokio::time::sleep(self.jitter.apply(self.wait)).await;
                 self.wait = (self.wait * 2).min(self.settings.longest_wait);
                 Ok(())

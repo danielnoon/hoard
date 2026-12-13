@@ -327,6 +327,10 @@ async fn a_forbidden_request_still_marks_its_device_seen() {
         if server.last_seen(vic.device.id).await.is_some() {
             return;
         }
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces the device's last-seen write; 500 tries bound it"
+        )]
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
     panic!("the device was never marked seen");

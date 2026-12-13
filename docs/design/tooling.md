@@ -330,17 +330,17 @@ into a failure.
 The one exception is a test of a time limit itself (the HTTP timeouts, the shutdown
 deadline, a backoff), which measures elapsed time against that limit.
 
-Review holds the rule: an implementer writes tests to it, and a slice's reviewer reports
-a fixed wait as a defect. Track `backlog-flaky` is removing the waits written before the
-rule, in its `waits-` slices ([roadmap](../ROADMAP.md#backlog)).
+Review and the lint hold the rule. An implementer writes tests to it, and a slice's
+reviewer reports a fixed wait as a defect.
 
-**The lint**, which slice `waits-lint` (track `backlog-waits-lint`) adds once those
-slices have merged: a `clippy.toml` whose `disallowed-methods` names
-`tokio::time::sleep`, `tokio::time::sleep_until` and `std::thread::sleep`, so the
-`clippy` step fails on any of them, in test targets too. Each production sleep and each
-poll's sleep then carries `#[allow(clippy::disallowed_methods, reason = "…")]`, and so
-does a fake that sleeps on the paused clock. The lint cannot see an absence wait written
-as a short `timeout()`, and does not read Kotlin; those stay with review.
+**The lint**: a `clippy.toml` at the repository root names `tokio::time::sleep`,
+`tokio::time::sleep_until` and `std::thread::sleep` under `disallowed-methods`, so the
+`clippy` step fails on any of them, in test targets too. Each production sleep, each
+poll's sleep and each fake's sleep carries `#[allow(clippy::disallowed_methods, reason =
+"...")]` on the narrowest item that silences it (the statement, the `let`, or the match
+arm; never a function, module or crate), with a reason that says what the sleep is for. A
+new sleep carries its own. The lint cannot see an absence wait written as a short
+`timeout()`, and does not read Kotlin; those stay with review.
 
 ## CI
 

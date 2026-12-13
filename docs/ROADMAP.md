@@ -267,7 +267,7 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   [view options](design/android-screens.md#view-options) as a sheet or a card, with the
   sort, its direction and the tile size, and
   [the scroll handle](design/android-screens.md#the-scroll-handle) with its label.
-- [ ] `android-search` (medium; after `android-view-options`; its own track since
+- [x] `android-search` (medium; after `android-view-options`; its own track since
   [decision 0059](decisions/0059-android-folder-tiles-are-the-item-tiles-square.md)):
   [search](design/android-screens.md#search): typing full screen or in a panel, scope
   chips, suggestions, recent searches, a mistake underlined with its reason in words,

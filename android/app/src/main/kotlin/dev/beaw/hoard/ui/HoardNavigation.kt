@@ -60,6 +60,7 @@ import dev.beaw.hoard.ui.library.LibraryFrame
 import dev.beaw.hoard.ui.grid.GridsViewModel
 import dev.beaw.hoard.ui.library.LibraryViewModel
 import dev.beaw.hoard.ui.library.frameOver
+import dev.beaw.hoard.ui.search.SearchViewModel
 import dev.beaw.hoard.ui.pairing.ConfirmPairingScreen
 import dev.beaw.hoard.ui.pairing.ConfirmPairingViewModel
 import dev.beaw.hoard.ui.pairing.FirstPairingScreen
@@ -278,9 +279,11 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
                         LibraryViewModel(frameOver(core, context.applicationContext))
                     }
                     val grids = viewModel { GridsViewModel(core) }
+                    val search = viewModel { SearchViewModel(core, grids) }
                     LibraryFrame(
                         model = model,
                         grids = grids,
+                        search = search,
                         missing = (context.applicationContext as HoardApplication).missingThumbnails,
                         tileSizes = (context.applicationContext as HoardApplication).tileSizes,
                         forgetter = forgetter,

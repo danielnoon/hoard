@@ -162,4 +162,95 @@ class TabStacksTest {
         assertNull(TabStacks.decode(listOf("All", "all", "inbox", "collections,tag:1", "tags")))
         assertTrue(TabStacks.decode(listOf("Tags", "all", "inbox", "collections", "tags,tag:1")) != null)
     }
+
+    // --- A search over a tab ---
+
+    private fun found(id: Long, place: Place = Place.Inbox, text: String = "sketch", everywhere: Boolean = false) =
+        ShownSearch(id, place, text, everywhere)
+
+    @Test
+    fun a_search_lies_over_the_shown_tab_one_at_a_time() {
+        val s = TabStacks.fresh().tap(PlaceTab.Inbox).stacks.withSearch(found(1))
+        assertEquals(found(1), s.search)
+        // The place beneath is as it was.
+        assertEquals(Place.Inbox, s.shown)
+        assertEquals(setOf(1L), s.searchIds)
+        // A newer search replaces it.
+        val replaced = s.withSearch(found(2, text = "red"))
+        assertEquals(found(2, text = "red"), replaced.search)
+        assertEquals(setOf(2L), replaced.searchIds)
+        // Its scope changes in place.
+        assertEquals(found(2, text = "red", everywhere = true), replaced.withScope(true).search)
+        assertNull(TabStacks.fresh().withScope(true).search)
+    }
+
+    @Test
+    fun back_removes_the_search_first_and_returns_to_the_place_as_it_was() {
+        val deep = threeDeep()
+        val s = deep.withSearch(found(1, c3))
+        assertEquals(deep, s.back())
+        // From the results page that is leaving, nothing more happens.
+        assertEquals(deep, s.back()!!.leaveSearch(1))
+        assertEquals(s, s.leaveSearch(2))
+        assertEquals(deep, s.leaveSearch(1))
+        // With no search, back is as it was.
+        assertEquals(c2, deep.back()!!.shown)
+        // At the top of a tab other than All the search goes before the tab does.
+        val top = TabStacks.fresh().tap(PlaceTab.Tags).stacks.withSearch(found(1))
+        assertEquals(PlaceTab.Tags, top.back()!!.tab)
+        assertNull(top.back()!!.search)
+    }
+
+    @Test
+    fun a_tap_on_the_shown_tab_drops_its_search_and_goes_to_the_top() {
+        val s = threeDeep().withSearch(found(1, c3))
+        val tapped = s.tap(PlaceTab.Collections)
+        assertNull(tapped.stacks.search)
+        assertEquals(Place.Collections, tapped.stacks.shown)
+        assertEquals(false, tapped.scrollToTop)
+        // At the top already, the search goes and nothing scrolls.
+        val top = TabStacks.fresh().withSearch(found(1, Place.All))
+        assertNull(top.tap(PlaceTab.All).stacks.search)
+        assertEquals(false, top.tap(PlaceTab.All).scrollToTop)
+    }
+
+    @Test
+    fun another_tab_keeps_its_search_and_opening_a_place_drops_the_tabs_own() {
+        val s = TabStacks.fresh().tap(PlaceTab.Inbox).stacks.withSearch(found(1)).tap(PlaceTab.Tags).stacks
+        assertNull(s.search)
+        assertEquals(found(1), s.tap(PlaceTab.Inbox).stacks.search)
+        val opened = TabStacks.fresh().tap(PlaceTab.Tags).stacks.withSearch(found(3)).open(Place.Tag(2))
+        assertNull(opened.search)
+    }
+
+    @Test
+    fun a_search_survives_being_saved_with_any_text() {
+        val s = threeDeep()
+            .withSearch(found(5, c2, "a|b:\"c d\"\n\u00e9", true))
+            .tap(PlaceTab.Tags).stacks.withSearch(found(6, Place.Tag(9), "", false))
+        assertEquals(s, TabStacks.decode(s.encode()))
+        assertEquals(setOf(5L, 6L), TabStacks.decode(s.encode())!!.searchIds)
+    }
+
+    @Test
+    fun a_malformed_saved_search_is_dropped_and_the_rest_kept() {
+        val base = TabStacks.fresh().encode()
+        val good = "s|Inbox|inbox|1|4|x"
+        val bad = listOf(
+            "s|Nowhere|inbox|1|4|x",
+            "s|Inbox|nowhere|1|4|x",
+            "s|Inbox|inbox|2|4|x",
+            "s|Inbox|inbox|1|four|x",
+            "s|Inbox|inbox|1|4",
+            "s|Inbox",
+        )
+        for (entry in bad) {
+            val decoded = TabStacks.decode(base + entry + good)!!
+            assertEquals(entry, found(4, Place.Inbox, "x", true), decoded.copy(tab = PlaceTab.Inbox).search)
+            assertEquals(entry, setOf(4L), decoded.searchIds)
+        }
+        // Only one for a tab: the first.
+        val twice = TabStacks.decode(base + good + "s|Inbox|inbox|0|9|y")!!
+        assertEquals(setOf(4L), twice.searchIds)
+    }
 }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,7 +24,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 /** A button of a [StatusPage]. */
-class StatusButton(val label: String, val enabled: Boolean = true, val onClick: () -> Unit)
+class StatusButton(val label: String, val enabled: Boolean = true, val tonal: Boolean = false, val onClick: () -> Unit)
 
 /**
  * A page in place of a screen's content, centred: an icon 48 dp, a title in the headline
@@ -52,7 +53,13 @@ fun StatusPage(
             Text(body, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
         }
         if (first != null || second != null) Spacer(Modifier.height(24.dp))
-        if (first != null) Button(onClick = first.onClick, enabled = first.enabled) { Text(first.label) }
+        if (first != null) {
+            if (first.tonal) {
+                FilledTonalButton(onClick = first.onClick, enabled = first.enabled) { Text(first.label) }
+            } else {
+                Button(onClick = first.onClick, enabled = first.enabled) { Text(first.label) }
+            }
+        }
         if (second != null) TextButton(onClick = second.onClick, enabled = second.enabled) { Text(second.label) }
     }
 }

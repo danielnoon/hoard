@@ -10,10 +10,38 @@ import dev.beaw.hoard.core.Place
 data class Tapped(val stacks: TabStacks, val scrollToTop: Boolean)
 
 /**
- * Each of the four places' own back stack, and the tab shown. Every stack starts at its
- * tab's top place ([placeOf]) and holds the places opened inside it, nearest last.
+ * A search shown over a tab's place: the results screen. [id] names its grid
+ * ([dev.beaw.hoard.ui.grid.GridsViewModel.searchHolder]); [place] is where it was made, which
+ * may not be the place it was opened in (a recent search runs where it was made).
  */
-data class TabStacks(val tab: PlaceTab, val stacks: Map<PlaceTab, List<Place>>) {
+data class ShownSearch(val id: Long, val place: Place, val text: String, val everywhere: Boolean)
+
+/**
+ * Each of the four places' own back stack, and the tab shown. Every stack starts at its
+ * tab's top place ([placeOf]) and holds the places opened inside it, nearest last. A tab
+ * may also have one search over its top place, which back removes first.
+ */
+data class TabStacks(
+    val tab: PlaceTab,
+    val stacks: Map<PlaceTab, List<Place>>,
+    val searches: Map<PlaceTab, ShownSearch> = emptyMap(),
+) {
+    /** The search over the shown tab's place, if any. */
+    val search: ShownSearch? get() = searches[tab]
+
+    /** The ids of the searches over any tab: the grids to keep. */
+    val searchIds: Set<Long> get() = searches.values.map { it.id }.toSet()
+
+    /** The results [shown] over the shown tab's place, replacing one there. */
+    fun withSearch(shown: ShownSearch): TabStacks = copy(searches = searches + (tab to shown))
+
+    /** The shown tab's search made [everywhere] or in its place, as the chips change it. */
+    fun withScope(everywhere: Boolean): TabStacks =
+        search?.let { withSearch(it.copy(everywhere = everywhere)) } ?: this
+
+    /** The results screen [id], which is leaving, closed; nothing when it is not the shown tab's search. */
+    fun leaveSearch(id: Long): TabStacks = if (search?.id == id) copy(searches = searches - tab) else this
+
     /** The shown tab's stack. */
     val stack: List<Place> get() = stacks.getValue(tab)
 
@@ -32,15 +60,17 @@ data class TabStacks(val tab: PlaceTab, val stacks: Map<PlaceTab, List<Place>>) 
         if (from != null && from != shown) return this
         // A place already on the stack is returned to, not stacked a second time.
         val at = stack.indexOf(place)
-        return if (at >= 0) withStack(tab, stack.take(at + 1)) else withStack(tab, stack + place)
+        val opened = if (at >= 0) withStack(tab, stack.take(at + 1)) else withStack(tab, stack + place)
+        return opened.copy(searches = searches - tab)
     }
 
     /**
-     * Back: up one level; at a top level other than All, All; at All's top, null, and the
-     * app is left. [from] as for [open].
+     * Back: the search over the place, if there is one; else up one level; at a top level
+     * other than All, All; at All's top, null, and the app is left. [from] as for [open].
      */
     fun back(from: Place? = null): TabStacks? = when {
         from != null && from != shown -> this
+        search != null -> copy(searches = searches - tab)
         stack.size > 1 -> withStack(tab, stack.dropLast(1))
         tab != PlaceTab.All -> copy(tab = PlaceTab.All)
         else -> null
@@ -48,12 +78,13 @@ data class TabStacks(val tab: PlaceTab, val stacks: Map<PlaceTab, List<Place>>) 
 
     /**
      * A tap on [target] in the navigation: another tab shows with its stack as it was; the
-     * shown tab deeper than its top goes to its top; at its top it asks for a scroll to the
-     * top, which is an outcome and not state.
+     * shown tab deeper than its top, or with a search over it, goes to its top and drops the
+     * search; at its top it asks for a scroll to the top, which is an outcome and not state.
      */
     fun tap(target: PlaceTab): Tapped = when {
         target != tab -> Tapped(copy(tab = target), false)
-        stack.size > 1 -> Tapped(withStack(tab, stack.take(1)), false)
+        stack.size > 1 || search != null ->
+            Tapped(withStack(tab, stack.take(1)).copy(searches = searches - tab), false)
         else -> Tapped(this, true)
     }
 
@@ -80,9 +111,13 @@ data class TabStacks(val tab: PlaceTab, val stacks: Map<PlaceTab, List<Place>>) 
 
     private fun withStack(of: PlaceTab, list: List<Place>) = copy(stacks = stacks + (of to list))
 
-    /** The stacks as a list of strings, for `rememberSaveable`: the tab, then one string for each tab's stack. */
+    /**
+     * The stacks as a list of strings, for `rememberSaveable`: the tab, then one string for each
+     * tab's stack, then one for each search, `s|<tab>|<place token>|<0 or 1 for everywhere>|<id>|<text>`.
+     */
     fun encode(): List<String> =
-        listOf(tab.name) + PlaceTab.entries.map { t -> stacks.getValue(t).joinToString(",") { token(it) } }
+        listOf(tab.name) + PlaceTab.entries.map { t -> stacks.getValue(t).joinToString(",") { token(it) } } +
+            searches.map { (t, s) -> "s|${t.name}|${token(s.place)}|${if (s.everywhere) 1 else 0}|${s.id}|${s.text}" }
 
     companion object {
         /** Every tab at its top, All shown. */
@@ -101,14 +136,36 @@ data class TabStacks(val tab: PlaceTab, val stacks: Map<PlaceTab, List<Place>>) 
         /** What [encode] made, or null for anything else. */
         fun decode(list: List<String>): TabStacks? {
             val tab = PlaceTab.entries.firstOrNull { it.name == list.firstOrNull() } ?: return null
-            if (list.size != PlaceTab.entries.size + 1) return null
+            if (list.size < PlaceTab.entries.size + 1) return null
             val stacks = HashMap<PlaceTab, List<Place>>()
             for ((i, t) in PlaceTab.entries.withIndex()) {
                 val places = list[i + 1].split(",").map { placeOfToken(it) ?: return null }
                 if (places.first() != placeOf(t) || places.any { tabOf(it) != t }) return null
                 stacks[t] = places
             }
-            return TabStacks(tab, stacks)
+            val searches = LinkedHashMap<PlaceTab, ShownSearch>()
+            for (entry in list.drop(PlaceTab.entries.size + 1)) {
+                // Anything but a search is not ours; a search that cannot be read is let go.
+                if (!entry.startsWith("s|")) return null
+                val (own, found) = searchOf(entry) ?: continue
+                searches.putIfAbsent(own, found)
+            }
+            return TabStacks(tab, stacks, searches)
+        }
+
+        /** The tab and search an encoded entry holds, or null. */
+        private fun searchOf(entry: String): Pair<PlaceTab, ShownSearch>? {
+            val parts = entry.split("|", limit = 6)
+            if (parts.size != 6) return null
+            val own = PlaceTab.entries.firstOrNull { it.name == parts[1] } ?: return null
+            val place = placeOfToken(parts[2]) ?: return null
+            val everywhere = when (parts[3]) {
+                "0" -> false
+                "1" -> true
+                else -> return null
+            }
+            val id = parts[4].toLongOrNull() ?: return null
+            return own to ShownSearch(id, place, parts[5], everywhere)
         }
     }
 }

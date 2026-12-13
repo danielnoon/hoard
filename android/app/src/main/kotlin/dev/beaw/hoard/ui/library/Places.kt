@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -35,6 +36,9 @@ import androidx.compose.ui.unit.IntRect
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.togetherWith
 import androidx.navigation3.ui.NavDisplay
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import dev.beaw.hoard.core.Place
@@ -42,11 +46,13 @@ import dev.beaw.hoard.ui.BACK_MARGIN
 import dev.beaw.hoard.ui.BackMotion
 import dev.beaw.hoard.ui.PAGE_OFFSET
 import dev.beaw.hoard.ui.PlaceKey
+import dev.beaw.hoard.ui.SearchKey
 import dev.beaw.hoard.ui.grid.GridArea
 import dev.beaw.hoard.ui.grid.GridHolder
 import dev.beaw.hoard.ui.grid.GridPage
 import dev.beaw.hoard.ui.grid.GridView
 import dev.beaw.hoard.ui.grid.MissingThumbnails
+import dev.beaw.hoard.ui.grid.OptionsControls
 import dev.beaw.hoard.ui.grid.TileSize
 import dev.beaw.hoard.ui.grid.ViewOptions
 import dev.beaw.hoard.ui.grid.ViewOptionsButton
@@ -56,28 +62,39 @@ import dev.beaw.hoard.ui.rememberBackGestureDecorator
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
+/** The metadata of the results screen's entry: it is pushed with no page move, under the search bar that collapses. */
+private const val NO_PAGE_MOVE = "hoard.noPageMove"
+
 /**
  * The shown tab's back stack, drawn in the place's area with the frame's own page motion:
  * Android's move between pages, and its back gesture, in this area only, so the navigation
  * bar or rail stays still (docs/design/android-screens.md, "Back"). Each tab has its own
- * display, so changing tab moves nothing. [onBack] is `TabStacks.back`; [page] draws a place.
+ * display, so changing tab moves nothing. [onBack] is `TabStacks.back`; [page] draws a place,
+ * and [results] a search over the tab's top place, which is pushed with no page move (the
+ * expanded search collapses with the results already under it) and popped with the usual one.
  */
 @Composable
 fun PlacesArea(
     library: String,
     stacks: TabStacks,
     onBack: () -> Unit,
+    results: @Composable (ShownSearch) -> Unit,
     page: @Composable (Place) -> Unit,
 ) {
     // Another library or tab is a new display, not a page move.
     key(library, stacks.tab) {
-        val keys: List<NavKey> = stacks.stack.map { PlaceKey(library, token(it)) }
+        val shownSearch = stacks.search
+        val keys: List<NavKey> = stacks.stack.map { PlaceKey(library, token(it)) } +
+            listOfNotNull(shownSearch?.let { SearchKey(library, it.id) })
+        // A results page that is leaving has already left the stacks: what it draws is kept here.
+        val searches = remember { HashMap<Long, ShownSearch>() }
+        shownSearch?.let { searches[it.id] = it }
         val density = LocalDensity.current
         val pagePx = with(density) { PAGE_OFFSET.roundToPx() }
         val motion = remember { BackMotion() }
         val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher
-        val shown = stacks.shown
-        val top by rememberUpdatedState(shown)
+        // The page on top: a place, or the results' id.
+        val top by rememberUpdatedState<Any>(shownSearch?.id ?: stacks.shown)
         LaunchedEffect(dispatcher) {
             dispatcher?.let { d -> motion.follow(d.transitionState) { top } }
         }
@@ -89,13 +106,24 @@ fun PlacesArea(
         )
         NavDisplay(
             backStack = keys,
-            transitionSpec = { pageTransition(forward = true, pagePx) },
+            transitionSpec = {
+                if (targetState.entries.lastOrNull()?.metadata?.containsKey(NO_PAGE_MOVE) == true) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else {
+                    pageTransition(forward = true, pagePx)
+                }
+            },
             popTransitionSpec = { pageTransition(forward = false, pagePx) },
             predictivePopTransitionSpec = { _ -> heldForBackGesture() },
             onBack = onBack,
             entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), backGesture),
             entryProvider = entryProvider {
                 entry<PlaceKey> { k -> placeOfToken(k.place)?.let { page(it) } }
+                entry<SearchKey>(metadata = mapOf(NO_PAGE_MOVE to true)) { k ->
+                    // Once the page has left and been disposed, what it drew is not kept.
+                    DisposableEffect(k.id) { onDispose { searches.remove(k.id) } }
+                    searches[k.id]?.let { results(it) }
+                }
             },
         )
     }
@@ -117,11 +145,17 @@ fun PlacePage(
     tileSize: TileSize,
     onTileSize: (TileSize) -> Unit,
     hasViewOptions: Boolean,
-    searchBar: @Composable (viewOptions: (@Composable () -> Unit)?) -> Unit,
+    searchBar: @Composable (viewOptions: (@Composable () -> Unit)?, controls: OptionsControls?) -> Unit,
     banner: @Composable () -> Unit,
     connectionPage: @Composable (FramePage, Modifier) -> Unit,
     onBack: () -> Unit,
     onOpen: (Place) -> Unit,
+    /** Inside a place: the place bar's `search`, which puts the search bar in its place. */
+    onSearch: (() -> Unit)? = null,
+    /** The search bar is in the place bar's place: it is expanded or collapsing. */
+    searching: Boolean = false,
+    /** What "Search everywhere" does on the page of a search that matched nothing. */
+    onSearchEverywhere: () -> Unit = {},
 ) {
     val density = LocalDensity.current
     val bar = remember { BarScroll() }
@@ -134,11 +168,8 @@ fun PlacePage(
     var optionsOpen by rememberSaveable { mutableStateOf(false) }
     var optionsAnchor by remember { mutableStateOf(IntRect.Zero) }
     val scope = rememberCoroutineScope()
-    val optionsButton: (@Composable () -> Unit)? = if (hasViewOptions) {
-        { ViewOptionsButton({ optionsOpen = true }, { optionsAnchor = it }) }
-    } else {
-        null
-    }
+    val controls = if (hasViewOptions) OptionsControls({ optionsOpen = true }, { optionsAnchor = it }) else null
+    val optionsButton: (@Composable () -> Unit)? = controls?.let { c -> { ViewOptionsButton(c.open, c.anchor) } }
     // Each page has its own: one leaving during a move does not follow the one arriving.
     val page = pageFor(gridView)
     val showsGrid = page == FramePage.None || page == FramePage.Banner
@@ -163,6 +194,7 @@ fun PlacePage(
                             bottomPadding = bottomPadding,
                             onToTop = bar::reset,
                             onOpen = onOpen,
+                            onSearchEverywhere = onSearchEverywhere,
                         )
                     }
                 }
@@ -175,17 +207,25 @@ fun PlacePage(
                 .offset { IntOffset(0, -bar.hidden.roundToInt()) }
                 .onSizeChanged { topPx = it.height },
         ) {
-            if (nested) {
+            if (nested && !searching) {
                 val state = gridView?.state
                 Box(
                     Modifier
                         .background(MaterialTheme.colorScheme.surface)
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
                 ) {
-                    PlaceBar(state?.name, state?.path?.lastOrNull()?.name, onBack, actions = { optionsButton?.invoke() })
+                    PlaceBar(
+                        state?.name,
+                        state?.path?.lastOrNull()?.name,
+                        onBack,
+                        onSearch = onSearch.takeIf { state?.searchable == true },
+                        actions = { optionsButton?.invoke() },
+                    )
                 }
             } else {
-                Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) { searchBar(optionsButton) }
+                Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) {
+                    searchBar(optionsButton, controls)
+                }
             }
             if (page == FramePage.Banner) banner()
         }

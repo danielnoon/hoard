@@ -285,16 +285,19 @@ fun ViewOptions(
     }
 }
 
+/** What opens the view options and tells where the card is placed: the button's, or a chip's. */
+class OptionsControls(val open: () -> Unit, val anchor: (IntRect) -> Unit)
+
+/** Tells [onAnchor] the bounds of this part in the window, which the card is placed by. */
+fun Modifier.reportAnchor(onAnchor: (IntRect) -> Unit): Modifier = onGloballyPositioned {
+    val bounds = it.boundsInWindow()
+    onAnchor(IntRect(bounds.left.roundToInt(), bounds.top.roundToInt(), bounds.right.roundToInt(), bounds.bottom.roundToInt()))
+}
+
 /** The view options button, `sort`: [onAnchor] is told its bounds in the window, which the card is placed by. */
 @Composable
 fun ViewOptionsButton(onClick: () -> Unit, onAnchor: (IntRect) -> Unit) {
-    IconButton(
-        onClick,
-        Modifier.onGloballyPositioned {
-            val bounds = it.boundsInWindow()
-            onAnchor(IntRect(bounds.left.roundToInt(), bounds.top.roundToInt(), bounds.right.roundToInt(), bounds.bottom.roundToInt()))
-        },
-    ) {
+    IconButton(onClick, Modifier.reportAnchor(onAnchor)) {
         Icon(painterResource(R.drawable.sort), stringResource(R.string.view_options))
     }
 }

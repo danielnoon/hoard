@@ -433,6 +433,160 @@ label = true
 note = "Android search bar, the placeholder in the field"
 text = "Search"
 
+[search_in]
+note = "Android search, the placeholder of the field while the search is of the place it was opened in"
+args = { place = "text" }
+text = "Search in {place}"
+
+[search_scope_in]
+note = "Android search, the chip that limits a search to the place it was opened in"
+args = { place = "text" }
+text = "In {place}"
+
+[search_everywhere_chip]
+note = "Android search, the chip that widens a search to the whole library"
+text = "Everywhere"
+
+[search_recent]
+note = "Android search, the heading of the list of recent searches"
+text = "Recent"
+label = true
+
+[search_recent_clear]
+note = "Android search, the button at the end of the Recent heading that forgets the recent searches"
+text = "Clear"
+label = true
+
+[search_clear]
+note = "Android search, the accessibility description and tooltip of the button that empties the field"
+text = "Clear"
+label = true
+
+[search_clear_search]
+note = "Android search, the accessibility description and tooltip of the results screen bar's button that ends the search"
+text = "Clear search"
+label = true
+
+[search_tag_parent]
+note = "Android search, a tag suggestion's dimmed second part naming the tag it is under"
+args = { parent = "text" }
+text = "in {parent}"
+
+[search_tag_alias]
+note = "Android search, a tag suggestion's dimmed second part when another name of the tag matched"
+args = { alias = "text" }
+text = "also called {alias}"
+
+[search_results]
+note = "Android search, the count of results under the results screen's bar"
+args = { count = "number" }
+one = "1 result"
+other = "{count} results"
+
+[search_no_results]
+note = "Android search, the title of the page for a search that matches nothing"
+text = "No results"
+
+[search_no_results_in]
+note = "Android search, the body of that page for a search limited to a place"
+args = { place = "text" }
+text = "Nothing in {place} matches this search"
+
+[search_no_results_library]
+note = "Android search, the body of that page for a search of the whole library"
+text = "Nothing in the library matches this search"
+
+[search_everywhere]
+note = "Android search, the button on that page that widens the search to the whole library"
+text = "Search everywhere"
+label = true
+
+[query_unterminated_string]
+note = "A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop"
+text = "A quote is never closed"
+
+[query_missing_operand]
+note = "A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop"
+text = "Something is missing here"
+
+[query_missing_key]
+note = "A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop"
+text = "A field's name is missing before the colon"
+
+[query_missing_value]
+note = "A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop"
+text = "A value is missing after the colon"
+
+[query_unclosed_group]
+note = "A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop"
+text = "A bracket is opened and never closed"
+
+[query_unexpected_close_paren]
+note = "A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop"
+text = "A bracket closes that was never opened"
+
+[query_too_deep]
+note = "A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop"
+text = "Too many brackets inside each other"
+
+[query_unknown_key]
+note = "A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop"
+args = { key = "text" }
+text = "No field is called “{key}”"
+
+[query_no_such_tag]
+note = "A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop"
+args = { text = "text" }
+text = "No tag is called “{text}”"
+
+[query_no_such_collection]
+note = "A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop"
+args = { value = "text" }
+text = "No collection is called “{value}”"
+
+[query_smart_collection]
+note = "A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop"
+args = { value = "text" }
+text = "“{value}” is a smart collection, which in: cannot name"
+
+[query_no_such_user]
+note = "A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop"
+args = { value = "text" }
+text = "No user is called “{value}”"
+
+[query_no_such_choice]
+note = "A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop"
+args = { key = "text", value = "text" }
+text = "“{value}” is not one of the choices for {key}"
+
+[query_not_a_value]
+note = "A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop"
+args = { key = "text", value = "text" }
+text = "“{value}” is not a value {key} can take"
+
+[query_operator_not_allowed]
+note = "A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop"
+args = { key = "text" }
+text = "{key} cannot be compared with <, > or ="
+
+[query_list_not_allowed]
+note = "A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop"
+args = { key = "text" }
+text = "{key} takes one value, not a list or a range"
+
+[query_empty_not_allowed]
+note = "A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop"
+args = { key = "text" }
+text = "{key} needs a value inside the quotes"
+
+[query_too_long]
+note = "A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop"
+text = "This search is too long"
+
+[query_other]
+note = "A query's mistake in words, beside the field that marks it (Android search; the same keys serve any app). One sentence, no full stop"
+text = "This part of the search cannot be read"
+
 [account_and_libraries]
 note = "Android search bar, the accessibility description and tooltip of the avatar that opens the account list"
 text = "Account and libraries"

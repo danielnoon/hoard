@@ -189,8 +189,10 @@ its own core runtime and decoding with `gio::spawn_blocking`.
 
 ## State
 
-Planning.
+Approved by the owner, 2026-12-13.
+
+Nothing built yet.
 
 ## Next step
 
-Put the plan to the owner.
+Start at Plan step 1: write `viewer/zoom.rs`'s tests, then the module.

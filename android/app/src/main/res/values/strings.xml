@@ -702,4 +702,42 @@
     <string name="mistake_too_long">The search is too long</string>
     <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind Other, with no full stop -->
     <string name="mistake_other">Something in the search is wrong</string>
+    <!-- Android viewer's title bar, the line under the title: the item's place among the grid's items, each number already grouped by the locale -->
+    <string name="viewer_position">%1$s of %2$s</string>
+    <!-- Android viewer's title bar, the content description and tooltip of the menu button -->
+    <string name="viewer_more">More</string>
+    <!-- Android viewer's title bar menu and its state pages' button; GNOME viewer's menu: fetches the item's file and offers it to another app -->
+    <string name="open_in_another_app">Open in another app</string>
+    <!-- Android dialog while the item's file is fetched for another app, its title; the file's name and a progress bar are under it -->
+    <string name="open_fetching">Fetching the file</string>
+    <!-- Android snackbar when no app on the device opens the kind of file fetched for Open in another app -->
+    <string name="open_no_app">No app on this device can open this file</string>
+    <!-- Android snackbar when the file for Open in another app could not be fetched; the reason is a sentence with no full stop -->
+    <string name="open_fetch_failed">Couldn’t fetch the file. %1$s.</string>
+    <!-- Why a file could not be fetched for another app: the device's storage is full. One sentence, no full stop -->
+    <string name="reason_no_room">The device has no room left</string>
+    <!-- Why a file could not be fetched for another app: the library answered, but not with the file. One sentence, no full stop -->
+    <string name="reason_file_refused">The library did not send the file</string>
+    <!-- Android viewer, a state page's title for a picture this device cannot decode -->
+    <string name="viewer_cant_show_image">Can’t show this image</string>
+    <!-- Android viewer, the body under a can't-show title, when the format's name is known ({format} is its name, such as AVIF) -->
+    <string name="viewer_no_decoder_named">It uses %1$s, which this device has no decoder for</string>
+    <!-- Android viewer, the body under a can't-show title, when the format's name is not known -->
+    <string name="viewer_no_decoder">This device has no decoder for it</string>
+    <!-- Android viewer, the body of the page for a file of no kind Hoard shows: its kind's name ({kind}, such as PDF) and its size ({size}, such as 2.4 MB) -->
+    <string name="viewer_kind_and_size">%1$s, %2$s</string>
+    <!-- Android viewer, a state page's title when the item or its file could not be read; its body is one of the reasons -->
+    <string name="viewer_load_failed">Couldn’t load this item</string>
+    <!-- Android viewer, a state page's title when the item shown was deleted while it was open -->
+    <string name="viewer_gone">This item is gone</string>
+    <!-- Android viewer, the body under This item is gone -->
+    <string name="viewer_gone_body">It was deleted from the library</string>
+    <!-- Android viewer, the button on the page of a deleted item that moves to the next item -->
+    <string name="viewer_next_item">Next item</string>
+    <!-- Android viewer, the button on the page of a deleted item when there is no next item: closes the viewer -->
+    <string name="viewer_back_to_grid">Back to the grid</string>
+    <!-- Android viewer, the content description and tooltip of the round button at the start edge shown with a mouse -->
+    <string name="viewer_previous">Previous</string>
+    <!-- Android viewer, the content description and tooltip of the round button at the end edge shown with a mouse -->
+    <string name="viewer_next">Next</string>
 </resources>

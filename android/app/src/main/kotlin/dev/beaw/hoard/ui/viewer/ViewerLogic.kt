@@ -1,0 +1,220 @@
+// The viewer's state and commands over the core's ItemViewer, with no Android types so host
+// tests run it (docs/design/android.md, "The app's structure"; docs/design/android-screens.md,
+// "The viewer" and "The viewer's states").
+package dev.beaw.hoard.ui.viewer
+
+import dev.beaw.hoard.core.ItemKind
+import dev.beaw.hoard.core.ItemViewer
+import dev.beaw.hoard.core.ViewerFile
+import dev.beaw.hoard.core.ViewerItem
+import dev.beaw.hoard.core.ViewerState
+import dev.beaw.hoard.core.ViewerStatus
+import dev.beaw.hoard.flows.states
+import dev.beaw.hoard.ui.grid.GridLogic
+import dev.beaw.hoard.ui.grid.GridReason
+import dev.beaw.hoard.ui.grid.reasonOf
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.transformWhile
+
+/** How long the thumbnail may stand for the file before a progress ring says it is coming, in milliseconds. */
+const val RING_AFTER_MS = 1000L
+
+/** Whether a wait of [waitedMs] for the file shows the ring over the thumbnail: more than a second. */
+fun ringShown(waitedMs: Long): Boolean = waitedMs > RING_AFTER_MS
+
+/** What Coil reported when it could not show a picture's file. */
+enum class ImageFailure {
+    /** The file came, and Android has no decoder for it. */
+    Decode,
+
+    /** The file did not come. */
+    Fetch,
+}
+
+/** What the viewer draws for the current item, where the media would be. */
+sealed interface ViewerPage {
+    /** The thumbnail enlarged, until the file is known; a ring over it after a second. */
+    data object Waiting : ViewerPage
+
+    /** A picture, drawn from [file]; [animated] for an animated image, which loops. */
+    data class Picture(val file: ViewerFile, val animated: Boolean) : ViewerPage
+
+    /** A video or a sound: its thumbnail enlarged, or the sound's square, until playback is built. */
+    data object Placeholder : ViewerPage
+
+    /** A picture Android cannot decode; [typeName] is its format's name when known. */
+    data class CannotDecode(val typeName: String?) : ViewerPage
+
+    /** A file of no kind Hoard shows. */
+    data class OtherKind(val fileName: String?, val typeName: String?, val size: Long) : ViewerPage
+
+    /** The item or its file could not be read. */
+    data class Failed(val reason: GridReason, val canRetry: Boolean) : ViewerPage
+
+    /** The item was deleted while it was open; [hasNext] says whether there is an item after it. */
+    data class Gone(val hasNext: Boolean) : ViewerPage
+}
+
+/** The title bar's title: the item's title, else its file's name, else nothing. */
+fun viewerTitle(item: ViewerItem?): String = item?.title ?: item?.file?.fileName.orEmpty()
+
+/**
+ * The title bar's second line, "12 of 1,204": [number] formats a number in the locale and
+ * [line] puts the two together. Null for one item, and while the count is not known.
+ */
+fun positionLine(state: ViewerState, number: (Long) -> String, line: (String, String) -> String): String? {
+    val position = state.position ?: return null
+    val count = state.count ?: return null
+    if (count <= 1uL) return null
+    return line(number(position.toLong() + 1), number(count.toLong()))
+}
+
+/**
+ * The page for [state]. [imageFailed] is what Coil reported for the current item's file: a
+ * decode failure is the page that names the format, a fetch failure the failed page with
+ * Try again.
+ */
+fun viewerPage(state: ViewerState, imageFailed: ImageFailure?): ViewerPage {
+    when (val status = state.status) {
+        is ViewerStatus.Gone -> return ViewerPage.Gone(state.hasNext)
+        is ViewerStatus.Failed -> return ViewerPage.Failed(reasonOf(status.reason), status.canRetry)
+        else -> Unit
+    }
+    val item = state.item ?: return ViewerPage.Waiting
+    return when (item.kind) {
+        ItemKind.VIDEO, ItemKind.AUDIO -> ViewerPage.Placeholder
+        ItemKind.OTHER -> item.file?.let { ViewerPage.OtherKind(it.fileName, it.typeName, it.size.toLong()) }
+            ?: ViewerPage.Waiting
+        ItemKind.IMAGE, ItemKind.ANIMATION -> {
+            val file = item.file ?: return ViewerPage.Waiting
+            when (imageFailed) {
+                ImageFailure.Decode -> ViewerPage.CannotDecode(file.typeName)
+                ImageFailure.Fetch -> ViewerPage.Failed(GridReason.NoAnswer, true)
+                null -> ViewerPage.Picture(file, item.kind == ItemKind.ANIMATION)
+            }
+        }
+    }
+}
+
+/**
+ * How many pages the pager has: the grid's item count, else as far as is known, the current
+ * item and one after it when there is one.
+ */
+fun pageCount(state: ViewerState): Int {
+    state.count?.let { return it.coerceAtMost(Int.MAX_VALUE.toULong()).toInt() }
+    val position = state.position?.toLong() ?: 0L
+    return (position + 1 + if (state.hasNext) 1 else 0).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+}
+
+/**
+ * The grid's tile, in its one space, for [page] when it is not the current one: shown enlarged
+ * while it is dragged in. Null while the tile of the current item is not known.
+ */
+fun neighbourTile(state: ViewerState, page: Int): Long? {
+    val tile = state.tile ?: return null
+    val position = state.position ?: return null
+    return tile.toLong() - position.toLong() + page
+}
+
+/** What the viewer draws. */
+data class ViewerView(
+    val state: ViewerState,
+    val page: ViewerPage,
+    val title: String,
+    /** How many times Try again was asked: a picture is asked for again at each. */
+    val attempt: Int,
+)
+
+/** The viewer over a grid, at one of its items, over the core's `ItemViewer`. */
+class ViewerLogic private constructor(private val viewer: ItemViewer) {
+    companion object {
+        /**
+         * Opens the viewer over [grid] at [position] among its items. With [children], the grid's
+         * folder tiles counted, it opens at that item's tile, its thumbnail at once; without (a
+         * viewer restored before its grid has been read), at the first item and then at
+         * [position]. Null once the grid is closed.
+         */
+        fun open(grid: GridLogic, position: Long, children: Long?): ViewerLogic? {
+            val viewer = if (children != null) {
+                grid.open(children + position)
+            } else {
+                grid.open(0)?.also { if (position > 0) it.go(position.toULong()) }
+            }
+            return viewer?.let(::ViewerLogic)
+        }
+    }
+
+    @Volatile
+    private var closed = false
+    private val closedSignal = CompletableDeferred<Unit>()
+
+    /** The current item's id, with what Coil reported for its file. */
+    private val failure = MutableStateFlow<Pair<String, ImageFailure>?>(null)
+    private val attempts = MutableStateFlow(0)
+
+    /** The core's state now; null once closed. */
+    fun state(): ViewerState? = if (closed) null else viewer.state()
+
+    /** What to draw, from now on; it ends when the viewer is closed. */
+    fun views(): Flow<ViewerView> = merge<Any>(
+        combine(viewer.states().catch { if (!closed) throw it }, failure, attempts) { state, failed, attempt ->
+            val mine = failed?.takeIf { it.first == state.item?.id }?.second
+            ViewerView(state, viewerPage(state, mine), viewerTitle(state.item), attempt)
+        },
+        flow {
+            closedSignal.await()
+            emit(Closed)
+        },
+    ).transformWhile { event ->
+        if (event === Closed || closed) {
+            false
+        } else {
+            emit(event as ViewerView)
+            true
+        }
+    }
+
+    private object Closed
+
+    fun next() {
+        if (!closed) viewer.next()
+    }
+
+    fun previous() {
+        if (!closed) viewer.previous()
+    }
+
+    /** Moves to the item at [position] among the grid's items: the pager's settled page. */
+    fun go(position: Long) {
+        if (closed || position < 0) return
+        if (viewer.state().position?.toLong() == position) return
+        viewer.go(position.toULong())
+    }
+
+    /** Coil could not show the file of the item [itemId]. */
+    fun imageFailed(itemId: String, failed: ImageFailure) {
+        failure.value = itemId to failed
+    }
+
+    /** Try again: the core reads what failed again, and the picture is asked for again. */
+    fun retry() {
+        if (closed) return
+        failure.value = null
+        attempts.value++
+        viewer.retry()
+    }
+
+    /** Drops the viewer: nothing it started reads any more. The grid stays open. */
+    fun close() {
+        if (closed) return
+        closed = true
+        closedSignal.complete(Unit)
+        viewer.close()
+    }
+}

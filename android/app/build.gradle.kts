@@ -90,6 +90,12 @@ dependencies {
     // Thumbnails, through the app's one OkHttpClient (dev.beaw.hoard.ui.grid).
     implementation("io.coil-kt.coil3:coil-compose:3.7.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
+    // An animated GIF or WebP loops in the viewer, through Android's ImageDecoder.
+    implementation("io.coil-kt.coil3:coil-gif:3.7.0")
+    // The viewer: zoom, pan and tiled loading over Coil, and the swipe down to close.
+    // Telephoto declares Coil 3.2.0; Gradle raises it to the 3.7.0 above.
+    implementation("me.saket.telephoto:zoomable-image-coil3:0.19.0")
+    implementation("me.saket.telephoto:flick:0.19.0")
     // The open-source licences screen. The plugin lists the Gradle dependencies at build
     // time; the Rust crates come from aboutlibraries/, written by `cargo xtask licences`.
     implementation("com.mikepenz:aboutlibraries-core:15.3.0")

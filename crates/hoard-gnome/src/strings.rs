@@ -1728,3 +1728,98 @@ pub fn mistake_too_long() -> &'static str {
 pub fn mistake_other() -> &'static str {
     "Something in the search is wrong"
 }
+
+/// Android viewer's title bar, the line under the title: the item's place among the grid's items, each number already grouped by the locale
+pub fn viewer_position(position: &str, count: &str) -> String {
+    format!("{position} of {count}")
+}
+
+/// Android viewer's title bar, the content description and tooltip of the menu button
+pub fn viewer_more() -> &'static str {
+    "More"
+}
+
+/// Android viewer's title bar menu and its state pages' button; GNOME viewer's menu: fetches the item's file and offers it to another app
+pub fn open_in_another_app() -> &'static str {
+    "Open in Another App…"
+}
+
+/// Android dialog while the item's file is fetched for another app, its title; the file's name and a progress bar are under it
+pub fn open_fetching() -> &'static str {
+    "Fetching the File"
+}
+
+/// Android snackbar when no app on the device opens the kind of file fetched for Open in another app
+pub fn open_no_app() -> &'static str {
+    "No app on this device can open this file"
+}
+
+/// Android snackbar when the file for Open in another app could not be fetched; the reason is a sentence with no full stop
+pub fn open_fetch_failed(reason: &str) -> String {
+    format!("Couldn’t fetch the file. {reason}.")
+}
+
+/// Why a file could not be fetched for another app: the device's storage is full. One sentence, no full stop
+pub fn reason_no_room() -> &'static str {
+    "The device has no room left"
+}
+
+/// Why a file could not be fetched for another app: the library answered, but not with the file. One sentence, no full stop
+pub fn reason_file_refused() -> &'static str {
+    "The library did not send the file"
+}
+
+/// Android viewer, a state page's title for a picture this device cannot decode
+pub fn viewer_cant_show_image() -> &'static str {
+    "Can’t Show This Image"
+}
+
+/// Android viewer, the body under a can't-show title, when the format's name is known ({format} is its name, such as AVIF)
+pub fn viewer_no_decoder_named(format: &str) -> String {
+    format!("It uses {format}, which this device has no decoder for")
+}
+
+/// Android viewer, the body under a can't-show title, when the format's name is not known
+pub fn viewer_no_decoder() -> &'static str {
+    "This device has no decoder for it"
+}
+
+/// Android viewer, the body of the page for a file of no kind Hoard shows: its kind's name ({kind}, such as PDF) and its size ({size}, such as 2.4 MB)
+pub fn viewer_kind_and_size(kind: &str, size: &str) -> String {
+    format!("{kind}, {size}")
+}
+
+/// Android viewer, a state page's title when the item or its file could not be read; its body is one of the reasons
+pub fn viewer_load_failed() -> &'static str {
+    "Couldn’t Load This Item"
+}
+
+/// Android viewer, a state page's title when the item shown was deleted while it was open
+pub fn viewer_gone() -> &'static str {
+    "This Item Is Gone"
+}
+
+/// Android viewer, the body under This item is gone
+pub fn viewer_gone_body() -> &'static str {
+    "It was deleted from the library"
+}
+
+/// Android viewer, the button on the page of a deleted item that moves to the next item
+pub fn viewer_next_item() -> &'static str {
+    "Next Item"
+}
+
+/// Android viewer, the button on the page of a deleted item when there is no next item: closes the viewer
+pub fn viewer_back_to_grid() -> &'static str {
+    "Back to the Grid"
+}
+
+/// Android viewer, the content description and tooltip of the round button at the start edge shown with a mouse
+pub fn viewer_previous() -> &'static str {
+    "Previous"
+}
+
+/// Android viewer, the content description and tooltip of the round button at the end edge shown with a mouse
+pub fn viewer_next() -> &'static str {
+    "Next"
+}

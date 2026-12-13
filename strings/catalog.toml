@@ -1614,3 +1614,94 @@ text = "The search is too long"
 [mistake_other]
 note = "GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind Other, with no full stop"
 text = "Something in the search is wrong"
+
+[viewer_position]
+note = "Android viewer's title bar, the line under the title: the item's place among the grid's items, each number already grouped by the locale"
+args = { position = "text", count = "text" }
+text = "{position} of {count}"
+
+[viewer_more]
+note = "Android viewer's title bar, the content description and tooltip of the menu button"
+text = "More"
+label = true
+
+[open_in_another_app]
+note = "Android viewer's title bar menu and its state pages' button; GNOME viewer's menu: fetches the item's file and offers it to another app"
+text = "Open in another app"
+label = true
+dialog = true
+
+[open_fetching]
+note = "Android dialog while the item's file is fetched for another app, its title; the file's name and a progress bar are under it"
+text = "Fetching the file"
+label = true
+
+[open_no_app]
+note = "Android snackbar when no app on the device opens the kind of file fetched for Open in another app"
+text = "No app on this device can open this file"
+
+[open_fetch_failed]
+note = "Android snackbar when the file for Open in another app could not be fetched; the reason is a sentence with no full stop"
+args = { reason = "text" }
+text = "Couldn’t fetch the file. {reason}."
+
+[reason_no_room]
+note = "Why a file could not be fetched for another app: the device's storage is full. One sentence, no full stop"
+text = "The device has no room left"
+
+[reason_file_refused]
+note = "Why a file could not be fetched for another app: the library answered, but not with the file. One sentence, no full stop"
+text = "The library did not send the file"
+
+[viewer_cant_show_image]
+note = "Android viewer, a state page's title for a picture this device cannot decode"
+text = "Can’t show this image"
+label = true
+
+[viewer_no_decoder_named]
+note = "Android viewer, the body under a can't-show title, when the format's name is known ({format} is its name, such as AVIF)"
+args = { format = "text" }
+text = "It uses {format}, which this device has no decoder for"
+
+[viewer_no_decoder]
+note = "Android viewer, the body under a can't-show title, when the format's name is not known"
+text = "This device has no decoder for it"
+
+[viewer_kind_and_size]
+note = "Android viewer, the body of the page for a file of no kind Hoard shows: its kind's name ({kind}, such as PDF) and its size ({size}, such as 2.4 MB)"
+args = { kind = "text", size = "text" }
+text = "{kind}, {size}"
+
+[viewer_load_failed]
+note = "Android viewer, a state page's title when the item or its file could not be read; its body is one of the reasons"
+text = "Couldn’t load this item"
+label = true
+
+[viewer_gone]
+note = "Android viewer, a state page's title when the item shown was deleted while it was open"
+text = "This item is gone"
+label = true
+
+[viewer_gone_body]
+note = "Android viewer, the body under This item is gone"
+text = "It was deleted from the library"
+
+[viewer_next_item]
+note = "Android viewer, the button on the page of a deleted item that moves to the next item"
+text = "Next item"
+label = true
+
+[viewer_back_to_grid]
+note = "Android viewer, the button on the page of a deleted item when there is no next item: closes the viewer"
+text = "Back to the grid"
+label = true
+
+[viewer_previous]
+note = "Android viewer, the content description and tooltip of the round button at the start edge shown with a mouse"
+text = "Previous"
+label = true
+
+[viewer_next]
+note = "Android viewer, the content description and tooltip of the round button at the end edge shown with a mouse"
+text = "Next"
+label = true

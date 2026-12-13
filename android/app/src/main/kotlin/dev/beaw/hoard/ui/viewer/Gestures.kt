@@ -1,0 +1,100 @@
+// The viewer's gesture rules, with no Android types so host tests run them
+// (docs/design/android-screens.md, "Touch" and "The viewer with a mouse").
+package dev.beaw.hoard.ui.viewer
+
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.max
+
+/** How far a finger moves before a drag means anything, in dp: the first 8 dp decide. */
+const val DRAG_SLOP_DP = 8f
+
+/** How fast a downward fling closes the viewer whatever its distance, in dp a second. */
+const val FLICK_DP_PER_S = 1000f
+
+/** The zoom limit, as a multiple of the picture's full size. */
+const val MAX_ZOOM = 4f
+
+/** How long the bars and the previous and next buttons stay after the pointer stops, in milliseconds. */
+const val POINTER_IDLE_MS = 3000L
+
+/** What a drag on the media means, decided by where it went in its first [DRAG_SLOP_DP]. */
+enum class DragIntent {
+    /** Not yet past the slop. */
+    None,
+
+    /** Sideways: the pager's. */
+    Page,
+
+    /** Downwards: closes the viewer. */
+    Close,
+
+    /** Upwards: the details', once they are built; nothing until then. */
+    Up,
+}
+
+/**
+ * What a drag that has moved [dx] and [dy] pixels (down is positive) means, once it is past
+ * [slopPx]. A drag as far sideways as down is the pager's. Decided once: the gesture keeps its
+ * meaning until the finger lifts.
+ */
+fun dragIntent(dx: Float, dy: Float, slopPx: Float): DragIntent = when {
+    hypot(dx, dy) < slopPx -> DragIntent.None
+    abs(dx) >= abs(dy) -> DragIntent.Page
+    dy > 0 -> DragIntent.Close
+    else -> DragIntent.Up
+}
+
+/**
+ * Whether letting go of the media dragged [offsetY] pixels down, moving at [velocityY] pixels a
+ * second, closes the viewer: a downward flick of [flickVelocity] or faster, or past a third of
+ * the [windowHeight] unless flung back up. Otherwise it returns.
+ */
+fun closes(offsetY: Float, windowHeight: Float, velocityY: Float, flickVelocity: Float): Boolean = when {
+    velocityY >= flickVelocity -> true
+    velocityY <= -flickVelocity -> false
+    else -> offsetY > windowHeight / 3f
+}
+
+/** How far the media has shrunk with a drag [offsetY] down a window [windowHeight] high: to 60 % at its height. */
+fun dragScale(offsetY: Float, windowHeight: Float): Float {
+    if (windowHeight <= 0f) return 1f
+    return 1f - 0.4f * (offsetY / windowHeight).coerceIn(0f, 1f)
+}
+
+/** How opaque the black behind the media is, with the media dragged [offsetY] down a window [windowHeight] high. */
+fun dragBackdrop(offsetY: Float, windowHeight: Float): Float {
+    if (windowHeight <= 0f) return 1f
+    return 1f - (offsetY / (windowHeight / 2f)).coerceIn(0f, 1f)
+}
+
+/** What a double tap or a double click does. */
+sealed interface DoubleTap {
+    /** Back to fitting the window. */
+    data object Fit : DoubleTap
+
+    /** To [scale] times the picture's full size, at the point tapped. */
+    data class Zoom(val scale: Float) : DoubleTap
+}
+
+/**
+ * A double tap: from zoomed in, back to the fit; from the fit ([fitScale] times the picture's
+ * full size), to full size ([fullScale]), or to twice the fit when full size is smaller than that.
+ */
+fun doubleTap(zoomed: Boolean, fitScale: Float, fullScale: Float = 1f): DoubleTap =
+    if (zoomed) DoubleTap.Fit else DoubleTap.Zoom(max(fullScale, 2f * fitScale))
+
+/** Whether a picture at [zoomFraction] (0 at the fit, 1 at the limit; null before it is laid out) is zoomed in. */
+fun zoomedIn(zoomFraction: Float?): Boolean = (zoomFraction ?: 0f) > 0.005f
+
+/** Which of the previous and next buttons a pointer shows. */
+data class PrevNext(val previous: Boolean, val next: Boolean)
+
+/**
+ * The previous and next buttons: shown with the bars while a pointer moves over the viewer,
+ * each absent where there is nowhere to go.
+ */
+fun prevNextShown(hasPrevious: Boolean, hasNext: Boolean, barsShown: Boolean, pointerMoving: Boolean): PrevNext {
+    val shown = barsShown && pointerMoving
+    return PrevNext(shown && hasPrevious, shown && hasNext)
+}

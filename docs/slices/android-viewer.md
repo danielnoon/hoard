@@ -290,6 +290,23 @@ Approved by the owner, 2026-12-13.
 
 Planned 2026-12-13. Implementer (Opus) dispatched.
 
+- 2026-12-13: steps 1 (dependencies; Coil resolves to 3.7.0), 3 (`ViewerLogic.kt`,
+  `ItemViewer.states()`, `GridLogic.open`), 4 (`Gestures.kt`), 6's logic
+  (`OpenElsewhere.kt`, over the core's `HttpClient` trait, which streams), 7 (strings) and
+  8 (icons) built; `ViewerLogicTest`, `GesturesTest`, `OpenElsewhereTest` pass locally.
+- Found: `FlickToDismiss` takes upward drags too and neither shrinks nor leaves `Up` to the
+  details, so the swipe down is written by hand over `Gestures.kt`'s rules.
+- Chosen: the viewer is an entry drawn as an `OverlayScene` over `Library` (a scene
+  strategy of its own), so the grid stays composed under it: the tile's live bounds give
+  the grow and shrink by hand (no `SharedTransitionLayout`), the grid shows behind a swipe
+  down, and `onRemove` runs the shrink into the tile after the pop. The viewer handles back
+  itself (`NavigationBackHandler`), since Navigation 3 enables back only for the scene
+  under an overlay.
+- `viewer_position` is a plain string of two text arguments, not a plural: a catalog
+  plural's count is `%d`, which Android does not group ("1204"), and English needs no
+  plural for "12 of 1,204".
+
 ## Next step
 
-The implementer builds the plan from step 1.
+Step 2 (the `Viewer` key, `GridsViewModel` on the activity, opening from a tile), then 5
+(`ViewerScreen.kt` and the overlay scene), 6's Compose side and `FileProvider`, 9, 10.

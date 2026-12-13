@@ -191,10 +191,12 @@ its own core runtime and decoding with `gio::spawn_blocking`.
 
 Approved by the owner, 2026-12-13.
 
-Built and tested: `viewer/zoom.rs`, `viewer/chrome.rs`, `viewer/shown.rs` (pure, unit
-tests pass), the viewer's strings in the catalog (regenerated). Not built: the file
-fetch (`file.rs`), the picture widget, the page, opening from the grid, CSS, documents.
+Built: every plan step. Seen under Weston (light desktop) with temporary debug actions
+(removed): the viewer over the library, dark, the thumbnail and picture, zoom steps,
+hiding, fullscreen, Escape order, back with the focus put back, Can't Show, other kind,
+sound icon, Gone. Documents updated. Not seen: Couldn't Load, the spinner, the Next Item
+variant, pan and double-click gestures, real key events.
 
 ## Next step
 
-Plan step 2: `viewer/file.rs`, then steps 3 to 8.
+The orchestrator: push, check CI, review.

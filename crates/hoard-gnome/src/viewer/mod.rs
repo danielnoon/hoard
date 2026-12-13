@@ -338,13 +338,18 @@ impl ViewerPage {
                 }
             }
         };
-        self.previous.connect_clicked(on(|page| page.viewer.previous()));
+        self.previous
+            .connect_clicked(on(|page| page.viewer.previous()));
         self.next.connect_clicked(on(|page| page.viewer.next()));
-        self.zoom_out.connect_clicked(on(|page| page.picture.zoom_out()));
-        self.zoom_in.connect_clicked(on(|page| page.picture.zoom_in()));
-        self.zoom_level.connect_clicked(on(|page| page.picture.fit()));
+        self.zoom_out
+            .connect_clicked(on(|page| page.picture.zoom_out()));
+        self.zoom_in
+            .connect_clicked(on(|page| page.picture.zoom_in()));
+        self.zoom_level
+            .connect_clicked(on(|page| page.picture.fit()));
         self.back.connect_clicked(on(|page| page.pop()));
-        self.fullscreen.connect_clicked(on(|page| page.toggle_fullscreen()));
+        self.fullscreen
+            .connect_clicked(on(|page| page.toggle_fullscreen()));
         self.status_button.connect_clicked(on(|page| page.act()));
         self.picture.connect_zoom_changed({
             let weak = weak.clone();
@@ -917,8 +922,10 @@ fn type_icon(media_type: Option<&str>) -> String {
         return FALLBACK.to_owned();
     };
     let icon = gio::content_type_get_symbolic_icon(&content_type);
-    let (Some(themed), Some(display)) = (icon.downcast_ref::<gio::ThemedIcon>(), gdk::Display::default())
-    else {
+    let (Some(themed), Some(display)) = (
+        icon.downcast_ref::<gio::ThemedIcon>(),
+        gdk::Display::default(),
+    ) else {
         return FALLBACK.to_owned();
     };
     let theme = gtk::IconTheme::for_display(&display);

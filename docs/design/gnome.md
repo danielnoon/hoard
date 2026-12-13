@@ -276,6 +276,10 @@ in the dev container, CI's image and the GNOME SDK.
   the installed app: 167 ms for the first, which spawns the loader, 2.6 ms for each
   after it. Under cargo in the dev container, only the formats the container's
   gdk-pixbuf has loaders for show.
+- The viewer fetches the file with the loader's own HTTP client and runtime
+  (`Thumbnails::fetch`: over the library's socket, the core's 30 s timeout, cancelled by
+  dropping the task), and decodes it on `gio::spawn_blocking` (`viewer/file.rs`). An
+  answer for an item no longer shown is dropped by a counter.
 - An animated image shows its first frame. Playing it needs the glycin crate itself,
   which costs about 60 to 100 crates and two system libraries (issue #227).
 
@@ -329,7 +333,8 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
   no fillers. A click of the primary or the middle button (the tile's
   `GtkGestureClick`, on release, one press) and the view's `activate`
   (Enter) both call `GridPage::open`, which opens a folder through the window and
-  ignores an item (`gnome-viewer`); a page ignores both for `gtk-double-click-time`
+  an item as the viewer (`GridModel::open`, handed to the window by `PageEvents::open_item`,
+  which pushes `viewer::ViewerPage`); a page ignores both for `gtk-double-click-time`
   after it was made, so a double-click on a folder goes one level deeper, not two.
 - **No blank frame between grids.** A page made to replace another is given that page's
   width (`GridPage::new`'s `width`, from `GridPage::width`) and lays itself out from it

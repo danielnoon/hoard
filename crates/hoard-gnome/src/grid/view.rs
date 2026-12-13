@@ -915,8 +915,7 @@ impl GridPage {
     /// back from the viewer.
     pub fn reveal(&self, position: u64) {
         let list = self.list.spaced().to_list(position);
-        self.view
-            .scroll_to(list, gtk::ListScrollFlags::FOCUS, None);
+        self.view.scroll_to(list, gtk::ListScrollFlags::FOCUS, None);
     }
 
     /// Takes a state of the grid. A new `tiles_version` refreshes the tiles' objects,

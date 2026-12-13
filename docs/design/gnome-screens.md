@@ -584,10 +584,25 @@ The second page of the window's `AdwNavigationView`. Its tree, in a wide window:
 Only the media's side hides anything: the details pane and its header are always
 shown while open, fullscreen included.
 
+Built so far (`crates/hoard-gnome/src/viewer/`): the page is an `AdwNavigationPage`
+(tag `viewer`) pushed over the library page of the window's `AdwNavigationView`, whose
+content is the `AdwToolbarView` above, with no split view yet; the details pane and
+sheet arrive with `gnome-details`. A page can be pushed over a page that holds an `AdwOverlaySplitView`: it covers
+the sidebar too (seen under Weston, 2026-12-13). The rules that need no GTK are tested files of their own: `zoom.rs`, `chrome.rs`
+and `shown.rs`.
+
 - **It is always dark**, on a light desktop too, the details with it (owner,
   2026-12-08). libadwaita has no dark style for one page, so the viewer page carries
   the app's own dark colours in CSS, and the controls over the media use the `osd`
-  style. The library keeps the desktop's style.
+  style. The library keeps the desktop's style. The page's class `hoard-viewer` sets
+  libadwaita's colour variables (`--window-bg-color`, `--headerbar-bg-color`,
+  `--popover-bg-color` and the rest) to the dark palette in `resources/style.css`;
+  everything under the page resolves its colours from them, so the page, its header
+  and its status pages are dark on a light desktop (seen under Weston with the
+  desktop's style light, 2026-12-13). Popovers are children of their button in the CSS
+  tree and inherit the variables, which `gnome-playback` and `gnome-item-actions` are to
+  confirm when they build the first one, as `gnome-details` is for the bottom sheet; a tooltip is a window of its own and may
+  follow the system's style.
 - Opening shows the grid's thumbnail at once, enlarged, and the file replaces it
   ([viewer-states](mockups/gnome/viewer-states.png) (1)).
 
@@ -598,7 +613,7 @@ An `AdwHeaderBar` over the top of the media
 
 | Part | Widget | Icon, tooltip |
 |---|---|---|
-| Back | The navigation view's own back button | `go-previous-symbolic`, "Back" |
+| Back | A button of the page's own (the header bar's `show-back-button` is off), because the navigation view's hides itself while the page's `can-pop` is off | `go-previous-symbolic`, "Back" |
 | Title | `AdwWindowTitle` | The item's title, or its file name; under it "12 of 1,204". An item opened by itself (Show on an upload) has no second line |
 | Details | `GtkToggleButton` | `sidebar-show-right-symbolic`, "Details" |
 | Item menu | `GtkMenuButton` | `view-more-symbolic`, "Item Menu" |
@@ -630,7 +645,9 @@ An `AdwHeaderBar` over the top of the media
 
 - **Hiding:** the header and the controls over the media fade out after three seconds
   without the pointer moving, and any pointer movement or key brings them back. While
-  a video plays, the pointer hides with them. They stay while the pointer is over one
+  a video plays, the pointer hides with them. The header fades through the toolbar
+  view's `reveal-top-bars`, the controls through an opacity class; the rule is
+  `chrome.rs` and its timer a GLib timeout. They stay while the pointer is over one
   of them, while a menu is open and while keyboard focus is on one of them. A video's
   stay while it is paused; a picture has no such state, so its always hide after the
   three seconds.
@@ -665,7 +682,17 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 
 - **Escape**, in order: closes an open menu; leaves fullscreen; closes the details when
   they are a sheet; otherwise goes back to the grid. The viewer handles Escape itself
-  for that reason.
+  for that reason, in a key controller in the capture phase on the page, and it works
+  with the navigation view's `pop-on-escape` left on: libadwaita 1.10 binds Escape on
+  the navigation view as a class shortcut, which runs in the bubble phase after the
+  page's capture handler has stopped the key (read from its source, 2026-12-13; only
+  the handler itself was driven under Weston). Only the menus and the sheet are not
+  built yet.
+- **The back gesture while zoomed** is withheld by the page's `can-pop`, which is off
+  while the picture is zoomed in and on again once it fits. libadwaita then also hides
+  its own back button, ignores Alt+Left on the navigation view and claims the swipe;
+  the page's own back button, Escape, the mouse's back button and the window's
+  Alt+Left still go back, because they pop the navigation view themselves.
 - A picture never zooms out past fitting the window, and stops at 2,000%. Moving to
   another item starts it fitted.
 - A sideways swipe does not step through items in M2: it is the navigation view's own
@@ -727,6 +754,21 @@ media would be; the header, previous and next stay.
 | A file of no first-class kind ([viewer-more](mockups/gnome/viewer-more.png) (1)) | The system's icon for its type | The file's name | Its kind and size | Open in Another App… |
 | Failed to load (3) | `dialog-warning-symbolic` | Couldn't Load This Item | The reason in a sentence | Try Again |
 | Deleted elsewhere while open ([viewer-more](mockups/gnome/viewer-more.png) (2)) | `user-trash-symbolic` | This Item Is Gone | It was deleted from the library | Next Item, or Back to the Grid when there is none |
+
+The media is a `GtkStack` that holds the keyboard's focus itself (so that every key
+works whichever child is shown): the picture widget, the kind's icon for a video or a
+sound with no thumbnail, and the status page. Seen under Weston: Can't Show This Image
+(a file the server calls an image whose bytes do not decode), a file of no first-class
+kind (the type's symbolic icon from the media type, the file name, "ZIP, 2.1 kB"), and
+This Item Is Gone with Back to the Grid (an item trashed with `hoard-dev` while open).
+Couldn't Load This Item, the spinner after a second, and This Item Is Gone with Next
+Item are covered by the unit tests of `shown.rs` and not seen. Until `gnome-playback` a
+video or a sound shows its thumbnail fitted, or its kind's icon, with previous and next
+and no controls; the zoom box has only Fullscreen then.
+
+A picture's fit is the room, but never above the picture's own pixels (a 120 × 80 picture
+is shown at 100 %, not enlarged); the grid's thumbnail is enlarged to the room until the
+file arrives.
 
 ## Adding
 
@@ -1095,10 +1137,6 @@ Beyond [interaction.md](interaction.md#what-each-screen-needs-from-the-core):
 Each is a fact to find with the real widget, not a decision about what a person sees.
 A slice that finds the design cannot be built as written stops and says so.
 
-- Whether an `AdwNavigationView` page can be pushed over a page holding a split view.
-  The documentation does not say; the code suggests it can. If it cannot, the viewer
-  is a second child of a stack and the back gestures are bound by hand.
-- Whether Escape can be handled by the viewer first with `pop-on-escape` left on.
 - Folders through the sandbox: whether a folder that was dropped or pasted, or chosen
   in the chooser, can be read through to its files from inside the Flatpak. Files and
   folders that arrive by drop or paste are readable only for the session, which fits
@@ -1107,14 +1145,7 @@ A slice that finds the design cannot be built as written stops and says so.
 - What GNOME Shell does when Hoard is asked to quit from Background Apps and asks its
   question instead of exiting; the Shell's side was read only as far as its spinner.
   If the Shell does not wait, quitting from there stops the uploads without asking.
-- Whether the viewer page can be dark by the app's own CSS, with its popovers,
-  tooltips and bottom sheet, while the rest of the app follows the system. libadwaita
-  has no dark style for a part of a window and documents no such pattern. If it cannot
-  be done cleanly, the header and the controls over the media are dark (the `osd`
-  style) and the viewer's menus and details follow the system's style.
 - With the bottom sheet not modal, how the media is fitted into the room above it.
-- Whether the navigation view's back gesture can be withheld while a picture is zoomed
-  in, so that panning sideways does not go back.
 - An `AdwNavigationView` inside an `AdwDialog`, for Add With Options's second page.
 - Not confirmed at a source, and written here as what the app does, whoever has to do
   it: arrow keys moving through the sidebar; a sidebar section's heading staying when

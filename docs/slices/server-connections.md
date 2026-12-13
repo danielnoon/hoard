@@ -250,4 +250,45 @@ only the GNOME and Android apps against a real server can show.
 
 ## Next step
 
-The orchestrator reads CI on 6c0165c and sorts the review's findings.
+The implementer fixes the review's findings below (review on the extra-large model,
+2026-12-13), each with a test where it is code, runs the tests of what changed, and
+reports. Departures already accepted by the orchestrator, no change needed: no
+`Server::run_with_limits` (the limit tests drive `connections::serve` directly); the
+`connections` module and its items `pub` for the integration tests (mark
+`ConnectionHandle`, `Limits` and the constants `#[doc(hidden)]` where they are public
+only for tests).
+
+1. **Defect: the streaming mark is never cleared.** A stream that ends server-side
+   (device revoked, user removed, a failed read) leaves its keep-alive connection marked,
+   so an ordinary request later on that connection is cut by the sweep instead of
+   drained. Clear the mark when the stream's body is dropped (a guard held by the
+   stream's state). Test: a connection whose stream ended, then a request in progress on
+   it at the stop, gets its response.
+2. **auth.md:172** says rate limits on the two public endpoints are #52, which this
+   slice closes: state that they are not rate-limited, since a code is 128 random bits
+   and the cap bounds what a peer holds open (owner's choice, 2026-12-13, with
+   `server-connections`).
+3. **server.md, "A reset's ID"** contradicts the forwarder's reset, which is numbered as
+   an event of its own: add the exception.
+4. **`a_stream_that_is_not_read_does_not_hold_the_stop` can pass without the sweep over
+   TCP** where the kernel's buffer maxima are large. Make the TCP variant's flood
+   provably larger than the buffers: set the client socket's receive buffer small
+   (`tokio::net::TcpSocket::set_recv_buffer_size`) and size the flood above
+   `/proc/sys/net/ipv4/tcp_wmem`'s maximum plus the client's buffer, read in the test.
+5. **Missing tests:** the `carries_stream() == false` branch (a stream asked for through
+   a listener already stopping answers and ends at once, with no opening ID), and a unit
+   test of `ConnectionHandle` with `stopping` set beforehand; a stop on the socket drains
+   an ordinary request in progress (it gets its response, then the connection closes); a
+   stop while the listener is at its cap returns.
+6. **`a_slow_request_head_is_closed_after_the_timeout`** asserts the server sent nothing
+   at all (`sent.is_empty()`), as server.md's Errors says "with no response".
+7. **The cap test** runs over the socket as well as TCP, as the timeout tests do.
+8. **`a_stalled_request_does_not_hold_shutdown_past_the_deadline`**, which this slice
+   changed, moves to the paused clock and measures elapsed paused time against its
+   deadline.
+9. **tooling.md, "Tests and time"**: one sentence that a paused-clock test doing real
+   socket I/O holds only while the server's blocking work runs under `spawn_blocking`
+   (which holds the clock's auto-advance back), not on a plain thread.
+10. **server.md**: a closed listener's draining connections do not count against the
+    cap of the listener opened again after it, for at most the drain deadline; a stream
+    asked for through a listener already stopping sends nothing, not the opening ID.

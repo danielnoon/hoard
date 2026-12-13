@@ -45,7 +45,7 @@ Back from there returns to the item.
   - File.
 
   A section with nothing in it is left out, heading and all. An item with nothing but
-  its file shows only File. The title, from the grid's item, shows at once. Screenshot
+  its file shows only Fields (Added, Changed) and File. The title, from the grid's item, shows at once. Screenshot
   of an item with tags, collections, custom fields and a source.
 - [ ] Field names: a custom field's `name`. The built-in keys use the catalog's words,
       reusing the sort strings' keys where the words match: `artist` Artist, `source`
@@ -182,6 +182,67 @@ Built and seen under Weston (wide pane, sheet at 600 px, Escape order, chip then
 then the viewer on the same item, light style, fullscreen). Pure parts and settings are
 tested. Not yet pushed or run in CI.
 
+Orchestrator's check (finish-slice), 2026-12-13:
+- Step 2: CI passed on 9884716 (run 49168365795, every job).
+- Step 3: every changed file is accounted for by the plan.
+- Step 5: Opus review done; findings below, fixed in this round, not reviewed again.
+- The acceptance line "An item with nothing but its file shows only File" was the
+  plan's mistake: the design already lists Added among the built-in fields shown, and
+  the core always gives Added and Changed, so Fields always has those rows. It reads
+  now: such an item shows Fields (Added, Changed) and File only.
+
 ## Next step
 
-The orchestrator checks, reviews, pushes and closes the slice.
+The implementer fixes these, each in this slice's files, with a test where the rule can
+be pure, then reports:
+
+1. **The way back can reopen on the wrong item.** `window.rs` `follow_from_viewer` /
+   `come_back` keep only the tile. Keep the item's id beside it (`viewing:
+   Option<(u64, String)>`). On the way back, if the kept model's tile no longer holds
+   that id (`GridModel::tiles(tile, 1)`), look for the id among the tiles within 100
+   on either side; if it is found, open there; if not, open the one-item viewer by id
+   (`HoardCore::viewer(id)`, with no previous or next). Put the choice of tile in a
+   pure function with tests (same tile, moved by one, gone).
+2. **The tick callback runs every frame.** `viewer/mod.rs:588-600`. Remove it. Follow
+   the height another way: the window's `default-height`, `maximized` and
+   `fullscreened` notifications, or a size-allocate override on a small wrapper
+   widget, and only while the narrow layout is shown. Correct gnome-screens.md's "since
+   GTK has no signal for it".
+3. **Details bullets.** gnome-screens.md, Details: merge the two overlapping bullets
+   ("An item with no title… still has its File section" and the new "Every item has
+   Added and Changed…") into one: an item with no title, description, tags,
+   collections or custom fields shows Fields with Added and Changed, and File.
+4. **The grid behind the reopened viewer.** After a chip and Back, the grid behind the
+   viewer is scrolled to the item's tile (reveal it, or restore the visit's kept
+   scroll with the tile as its first shown) before or as the viewer is pushed.
+5. **gnome.md, Navigation** says the viewer reopens "by Back or by Forward". Only Back
+   can; correct it.
+6. **The spinner after Try Again.** `details_pane.rs:118-123`: the one-second wait
+   starts again whenever the pane goes back to Loading, not only on a new item.
+7. **A link with leading or trailing whitespace.** `details.rs:106-109` and
+   `details_pane.rs:329`: trim once, and use the trimmed value both to decide and to
+   launch.
+8. **`number_text` edge values.** `-0.0` reads "0"; a value at or above 1e15, or
+   below 1e-6 but not zero, is written with an exponent (`{:e}`); the tests cover
+   these. (NaN and infinity cannot come through JSON.)
+9. **The Previous button lost its round background.** In the screenshots
+   `shots-details/wide3.png` and `narrow3.png`, the Previous button over the media
+   shows only its chevron while Next keeps its `osd` circle (in `gnome-viewer`'s
+   `shots/v1.png` both had one). Find which change did it (probably the CSS scoping
+   or the class moves) and restore it.
+10. **Hardening and tests.**
+    - Make stamping `viewing` on the leaving visit a pure helper with a test that
+      `go_to_viewing` sets it and a plain `back()` leaves it `None`.
+    - Reset the pane's vertical scroll when the item changes.
+    - When a pane rebuild removes the widget that had focus, put the focus back on
+      the media.
+    - Add `pane_state` tests: `Failed` with details present gives Ready; `Ready`
+      with details `None` gives Title or Spinner.
+    - Add a `field_name` test for an unknown key with no name.
+    - Pin the locale (or say why it is not needed) for the date tests' `%b`.
+    - Add a `field_value` test that a rating above 5 is clamped.
+    - Give the section heading "File" its own catalog key, not `viewer_kind_file`.
+
+Then `cargo test -p hoard-gnome`, `cargo clippy -p hoard-gnome --all-targets`, `cargo
+fmt --all`, `cargo xtask strings`; commit; report each item with what shows it fixed.
+Run Weston only for item 9 and, if cheap, item 4; stop it afterwards.

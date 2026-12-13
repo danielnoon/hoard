@@ -73,6 +73,25 @@ class GridHolder(
         }
     }
 
+    /**
+     * Scrolls the grid so the item at [position] among its items is in view, when it is not,
+     * before the next frame: where the viewer returns to. False when the grid has not been
+     * drawn yet.
+     */
+    fun reveal(position: Long): Boolean {
+        val across = columns
+        if (across == 0) return false
+        val children = (view?.state?.childrenCount ?: 0uL).coerceAtMost(Int.MAX_VALUE.toULong()).toInt()
+        val tile = (children + position).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+        val index = positionToLazy(tile, children, across)
+        val info = listState.layoutInfo
+        val shown = info.visibleItemsInfo.firstOrNull { it.index == index }
+        val whole = shown != null && shown.offset.y >= 0 &&
+            shown.offset.y + shown.size.height <= info.viewportEndOffset - info.afterContentPadding
+        if (!whole) listState.requestScrollToItem(index)
+        return true
+    }
+
     /** What the grid draws; null until its first state. */
     var view by mutableStateOf<GridView?>(null)
         private set
@@ -136,8 +155,10 @@ class GridHolder(
 /**
  * The grids of the shown library, one for each place on any tab's back stack once shown,
  * and one for each search shown over a place. Another library shown closes them all and
- * starts afresh; the entry leaving closes them too, and [retain] closes those of places
- * and searches that have left every stack (docs/design/android.md, "The app's structure").
+ * starts afresh; `Library` leaving the back stack closes them too ([closeAll]), and [retain]
+ * closes those of places and searches that have left every stack. It is the activity's, so the
+ * viewer, an entry of its own over `Library`, reaches the same grids (docs/design/android.md,
+ * "The app's structure").
  * [scope] is the one the grids' states are read in; the view model's own when none is given.
  */
 class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.coroutines.CoroutineScope? = null) : ViewModel() {
@@ -329,7 +350,8 @@ class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.cor
         generation++
     }
 
-    private fun closeAll() {
+    /** Closes every grid and forgets the library: `Library` has left the back stack. */
+    internal fun closeAll() {
         holders.values.forEach { it.close() }
         holders.clear()
         resumeAt.clear()

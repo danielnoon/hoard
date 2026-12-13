@@ -305,8 +305,12 @@ Planned 2026-12-13. Implementer (Opus) dispatched.
 - `viewer_position` is a plain string of two text arguments, not a plural: a catalog
   plural's count is `%d`, which Android does not group ("1204"), and English needs no
   plural for "12 of 1,204".
+- 2026-12-13: steps 2 (the `Viewer` key, `GridsViewModel` on the activity, opening from an
+  item tile), 5 (`ViewerScreen.kt`, `ViewerViewModel.kt`, `ViewerScene.kt`) and 6's Compose
+  side (the dialog, the chooser, the `FileProvider`) written; the app compiles and the
+  viewer, grid and flow tests pass. Not yet run on the emulator.
 
 ## Next step
 
-Step 2 (the `Viewer` key, `GridsViewModel` on the activity, opening from a tile), then 5
-(`ViewerScreen.kt` and the overlay scene), 6's Compose side and `FileProvider`, 9, 10.
+Check on the emulator (opening, paging, zoom, swipe down, back, Open in another app), then
+10 (docs).

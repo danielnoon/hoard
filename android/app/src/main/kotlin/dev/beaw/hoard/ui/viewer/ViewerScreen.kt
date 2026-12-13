@@ -1,0 +1,858 @@
+package dev.beaw.hoard.ui.viewer
+
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.ImageDecoder
+import android.text.format.Formatter
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.areStatusBarsVisible
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
+import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.NavigationEventTransitionState
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
+import coil3.compose.AsyncImage
+import coil3.gif.MovieDrawable
+import coil3.gif.repeatCount
+import coil3.network.NetworkHeaders
+import coil3.network.httpHeaders
+import coil3.request.ImageRequest
+import dev.beaw.hoard.R
+import dev.beaw.hoard.core.HttpRequest
+import dev.beaw.hoard.core.ItemKind
+import dev.beaw.hoard.core.Thumbnails
+import dev.beaw.hoard.core.Tile
+import dev.beaw.hoard.core.ViewerFile
+import dev.beaw.hoard.core.ViewerItem
+import dev.beaw.hoard.ui.EmphasizedEasing
+import dev.beaw.hoard.ui.StatusButton
+import dev.beaw.hoard.ui.StatusPage
+import dev.beaw.hoard.ui.grid.GridHolder
+import dev.beaw.hoard.ui.grid.text
+import dev.beaw.hoard.ui.theme.HoardTheme
+import java.text.NumberFormat
+import kotlin.math.abs
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import me.saket.telephoto.zoomable.DoubleClickToZoomListener
+import me.saket.telephoto.zoomable.HardwareShortcutDetector
+import me.saket.telephoto.zoomable.HardwareShortcutDetector.ShortcutEvent
+import me.saket.telephoto.zoomable.HardwareShortcutsSpec
+import me.saket.telephoto.zoomable.ZoomSpec
+import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
+import me.saket.telephoto.zoomable.rememberZoomableImageState
+import me.saket.telephoto.zoomable.rememberZoomableState
+
+/** How long the media grows from its tile and shrinks back into it, in milliseconds. */
+private const val MOVE_MILLIS = 350
+
+/** A uniform scale, then a translation, with the origin at the top start. */
+private data class Xform(val scale: Float, val tx: Float, val ty: Float) {
+    companion object {
+        val Identity = Xform(1f, 0f, 0f)
+    }
+}
+
+private fun lerp(a: Xform, b: Xform, t: Float) = Xform(lerp(a.scale, b.scale, t), lerp(a.tx, b.tx, t), lerp(a.ty, b.ty, t))
+
+/** A picture of [aspect] (width over height) fitted whole into [box], centred. */
+private fun fitted(aspect: Float, box: Rect): Rect {
+    if (box.width / box.height > aspect) {
+        val w = box.height * aspect
+        return Rect(box.left + (box.width - w) / 2f, box.top, box.left + (box.width + w) / 2f, box.bottom)
+    }
+    val h = box.width / aspect
+    return Rect(box.left, box.top + (box.height - h) / 2f, box.right, box.top + (box.height + h) / 2f)
+}
+
+/** The transform that takes a picture of [aspect] fitted in the page [w] × [h] onto the same picture fitted in [tile]. */
+private fun toTile(aspect: Float, w: Float, h: Float, tile: Rect): Xform {
+    val page = fitted(aspect, Rect(0f, 0f, w, h))
+    val small = fitted(aspect, tile)
+    val s = small.width / page.width
+    return Xform(s, small.left - s * page.left, small.top - s * page.top)
+}
+
+/** Coil's request for the core's [request], with its headers. */
+private fun requestOf(context: Context, request: HttpRequest): ImageRequest.Builder {
+    val headers = NetworkHeaders.Builder().apply { request.headers.forEach { add(it.name, it.value) } }.build()
+    return ImageRequest.Builder(context).data(request.url).httpHeaders(headers)
+}
+
+/** What Coil's failure means for the page: Android had no decoder, or the file did not come. */
+private fun failureOf(t: Throwable): ImageFailure = when (t) {
+    is ImageDecoder.DecodeException -> ImageFailure.Decode
+    is coil3.network.HttpException, is java.io.IOException -> ImageFailure.Fetch
+    else -> ImageFailure.Decode
+}
+
+/** Ctrl with the wheel zooms at the pointer; no key is Telephoto's, since Left and Right page. */
+private object CtrlWheelZoom : HardwareShortcutDetector {
+    override fun detectKey(event: androidx.compose.ui.input.key.KeyEvent): ShortcutEvent? = null
+
+    override fun detectScroll(event: PointerEvent): ShortcutEvent? {
+        if (!event.keyboardModifiers.isCtrlPressed) return null
+        val y = event.changes.fold(0f) { sum, change -> sum + change.scrollDelta.y }
+        if (y == 0f) return null
+        val at = event.changes.firstOrNull()?.position ?: Offset.Unspecified
+        return ShortcutEvent.Zoom(
+            direction = if (y < 0f) ShortcutEvent.ZoomDirection.In else ShortcutEvent.ZoomDirection.Out,
+            zoomFactor = ShortcutEvent.DefaultZoomFactor / 2f * abs(y),
+            centroid = at,
+        )
+    }
+}
+
+/** A double tap or click per [doubleTap]: full size (or twice the fit) at the point, or back to the fit. */
+private val DoubleTapZoom = DoubleClickToZoomListener { state, centroid ->
+    val metadata = state.contentTransformation.scaleMetadata
+    when (val tap = doubleTap(metadata.userZoom > 1.005f, metadata.initialScale.scaleX)) {
+        DoubleTap.Fit -> state.resetZoom()
+        is DoubleTap.Zoom -> state.zoomTo(tap.scale, centroid)
+    }
+}
+
+private tailrec fun Context.activity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.activity()
+    else -> null
+}
+
+/**
+ * The viewer (docs/design/android-screens.md, "The viewer"): over the whole window, always dark,
+ * black behind the media, a pager over the grid's items with the title bar over it. It grows
+ * from its tile when first shown and, once popped, [exits] runs its shrink into the tile of the
+ * item last shown. [onClose] pops it.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+@Composable
+fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onClose: () -> Unit) {
+    val view = model.view
+    val holder = model.holder
+    val spots = LocalTileSpots.current
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+
+    var leaving by remember { mutableStateOf(false) }
+    val close = {
+        if (!leaving) {
+            leaving = true
+            onClose()
+        }
+    }
+
+    // Android's bars: light icons over the black, hidden with the title bar, and shown again
+    // when the viewer leaves.
+    val window = context.activity()?.window
+    val androidView = LocalView.current
+    val controller = remember(window) { window?.let { WindowCompat.getInsetsController(it, androidView) } }
+    DisposableEffect(controller) {
+        val wasStatus = controller?.isAppearanceLightStatusBars
+        val wasNavigation = controller?.isAppearanceLightNavigationBars
+        controller?.isAppearanceLightStatusBars = false
+        controller?.isAppearanceLightNavigationBars = false
+        onDispose {
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+            if (wasStatus != null) controller.isAppearanceLightStatusBars = wasStatus
+            if (wasNavigation != null) controller.isAppearanceLightNavigationBars = wasNavigation
+        }
+    }
+    val barsShown = !model.barsHidden && !leaving
+    LaunchedEffect(controller, barsShown, leaving) {
+        if (barsShown || leaving) {
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller?.hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+    // A swipe in from an edge brings Android's bars back: the viewer's come with them.
+    val systemBarsVisible = WindowInsets.areStatusBarsVisible
+    var seenVisible by remember { mutableStateOf(systemBarsVisible) }
+    LaunchedEffect(systemBarsVisible) {
+        if (systemBarsVisible && !seenVisible && model.barsHidden) model.hideBars(false)
+        seenVisible = systemBarsVisible
+    }
+    val toggleBars = { model.hideBars(!model.barsHidden) }
+
+    // A pointer moving shows the bars and the previous and next buttons; they hide three
+    // seconds after it stops.
+    var pointerMoved by remember { mutableLongStateOf(0L) }
+    var pointerMoving by remember { mutableStateOf(false) }
+    LaunchedEffect(pointerMoved) {
+        if (pointerMoved == 0L) return@LaunchedEffect
+        pointerMoving = true
+        delay(POINTER_IDLE_MS)
+        pointerMoving = false
+        model.hideBars(true)
+    }
+
+    // The back gesture shrinks the media with its progress; cancelled, it returns.
+    val back = remember { Animatable(0f) }
+    val backState = rememberNavigationEventState(NavigationEventInfo.None)
+    NavigationBackHandler(backState, isBackEnabled = !leaving, onBackCompleted = { close() })
+    LaunchedEffect(backState) {
+        snapshotFlow { backState.transitionState }.collect { state ->
+            if (state is NavigationEventTransitionState.InProgress) {
+                back.snapTo(state.latestEvent.progress)
+            } else if (!leaving) {
+                back.animateTo(0f, tween(200))
+            }
+        }
+    }
+
+    // Where the media is: dragged down, grown from its tile, shrunk into it.
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    val drag = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+    val growAtStart = !model.grown
+    val grow = remember { Animatable(if (growAtStart) 0f else 1f) }
+    var growFrom by remember { mutableStateOf<Xform?>(null) }
+    var growResolved by remember { mutableStateOf(!growAtStart) }
+    // Set when the shrink starts, after the pop: until then the media stays where the finger left it.
+    var exiting by remember { mutableStateOf(false) }
+    val shrink = remember { Animatable(0f) }
+    var shrinkFrom by remember { mutableStateOf(Xform.Identity) }
+    var shrinkTo by remember { mutableStateOf<Xform?>(null) }
+    var zoomed by remember { mutableStateOf(false) }
+
+    /** The transform onto the tile of [item], when the tile and the picture's shape are known. */
+    fun tileXform(item: ViewerItem?): Xform? {
+        val id = item?.id ?: return null
+        val spot = spots?.spot(id) ?: return null
+        val loaded = spots.thumbnail(id)
+        val aspect = loaded?.takeIf { it.width > 0 && it.height > 0 }?.let { it.width.toFloat() / it.height }
+            ?: item.file?.let { f -> f.width?.let { w -> f.height?.takeIf { it > 0u }?.let { h -> w.toFloat() / h.toFloat() } } }
+            ?: return null
+        val w = size.width.toFloat()
+        val h = size.height.toFloat()
+        if (w <= 0f || h <= 0f) return null
+        return toTile(aspect, w, h, spot.bounds.translate(-origin))
+    }
+
+    /** The media's transform with nothing animating: the drag and the back gesture. */
+    fun live(): Xform {
+        val w = size.width.toFloat()
+        val h = size.height.toFloat()
+        val d = drag.value
+        val s = dragScale(d.y, h) * (1f - 0.2f * back.value)
+        return Xform(s, w / 2f * (1f - s) + d.x, h / 2f * (1f - s) + d.y)
+    }
+
+    /** The media's transform and opacity now. */
+    fun media(): Pair<Xform, Float> {
+        if (exiting) {
+            val to = shrinkTo
+            return if (to != null) lerp(shrinkFrom, to, shrink.value) to 1f else shrinkFrom to 1f - shrink.value
+        }
+        val now = live()
+        if (grow.value >= 1f) return now to 1f
+        val from = growFrom ?: return now to if (growResolved) grow.value else 0f
+        return lerp(from, now, grow.value) to 1f
+    }
+
+    fun backdrop(): Float {
+        val h = size.height.toFloat()
+        val dragged = dragBackdrop(drag.value.y, h) * (1f - back.value)
+        return if (exiting) dragged * (1f - shrink.value) else dragged * grow.value
+    }
+
+    // The grow from the tile, once, when the viewer is first shown.
+    LaunchedEffect(Unit) {
+        if (!growAtStart) return@LaunchedEffect
+        model.grown = true
+        snapshotFlow { size }.first { it != IntSize.Zero }
+        growFrom = tileXform(model.view?.state?.item)
+        growResolved = true
+        grow.animateTo(1f, tween(MOVE_MILLIS, easing = EmphasizedEasing))
+    }
+
+    // Once popped: the grid is scrolled so the item's tile is in view, and the media shrinks into it.
+    val exit: suspend () -> Unit = remember {
+        suspend {
+            leaving = true
+            shrinkFrom = media().first
+            exiting = true
+            val state = model.view?.state
+            state?.position?.let { holder?.reveal(it.toLong()) }
+            // The grid lays the tile out where it now is.
+            withFrameNanos { }
+            withFrameNanos { }
+            shrinkTo = if (zoomed) null else tileXform(state?.item)
+            shrink.animateTo(1f, tween(MOVE_MILLIS, easing = EmphasizedEasing))
+        }
+    }
+    DisposableEffect(exitKey) {
+        exits.register(exitKey, exit)
+        onDispose { exits.unregister(exitKey, exit) }
+    }
+
+    // The pager over the grid's items: its settled page is the viewer's item.
+    val state = view?.state
+    // Until the core knows where the item is, the pager keeps room for the page it starts on.
+    val pages by rememberUpdatedState(
+        maxOf(state?.let(::pageCount) ?: 0, if (state?.position == null) model.startPosition.toInt() + 1 else 0),
+    )
+    val pager = rememberPagerState(initialPage = model.startPosition.toInt()) { pages }
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.settledPage }.collect { model.go(it.toLong()) }
+    }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val step = { by: Int ->
+        val target = pager.currentPage + by
+        if (target in 0 until pages) scope.launch { pager.animateScrollToPage(target) }
+    }
+    val previous = { step(-1); Unit }
+    val next = { step(1); Unit }
+
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+
+    // Open in another app: the dialog while fetching, then Android's chooser.
+    LaunchedEffect(model) {
+        for (outcome in model.outcomes) {
+            when (outcome) {
+                is OpenOutcome.Offer -> if (!offer(context, outcome)) {
+                    snackbar.showSnackbar(context.getString(R.string.open_no_app))
+                }
+                is OpenOutcome.Failed -> snackbar.showSnackbar(
+                    context.getString(R.string.open_fetch_failed, context.getString(outcome.reason.text())),
+                )
+            }
+        }
+    }
+
+    HoardTheme(dark = true) {
+        val slop = with(density) { DRAG_SLOP_DP.dp.toPx() }
+        val flick = with(density) { FLICK_DP_PER_S.dp.toPx() }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .onGloballyPositioned {
+                    size = it.size
+                    origin = it.positionInWindow()
+                }
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown || leaving) return@onPreviewKeyEvent false
+                    when (event.key) {
+                        Key.DirectionLeft -> { if (rtl) next() else previous(); true }
+                        Key.DirectionRight -> { if (rtl) previous() else next(); true }
+                        Key.Escape -> { close(); true }
+                        else -> false
+                    }
+                }
+                .focusRequester(focus)
+                .focusable()
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.type == PointerEventType.Move && event.changes.any { it.type == PointerType.Mouse }) {
+                                if (model.barsHidden) model.hideBars(false)
+                                pointerMoved = System.nanoTime()
+                            }
+                        }
+                    }
+                },
+        ) {
+            // Black behind the media, fading as it is dragged down or shrinks away.
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = backdrop() }.background(Color.Black))
+            HorizontalPager(
+                state = pager,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .swipeToClose(
+                        enabled = { !zoomed && !leaving },
+                        slopPx = slop,
+                        onDrag = { delta -> scope.launch { drag.snapTo(drag.value + delta) } },
+                        onRelease = { velocityY ->
+                            if (closes(drag.value.y, size.height.toFloat(), velocityY, flick)) {
+                                close()
+                            } else {
+                                scope.launch { drag.animateTo(Offset.Zero, tween(200)) }
+                            }
+                        },
+                    )
+                    .graphicsLayer {
+                        val (x, a) = media()
+                        transformOrigin = TransformOrigin(0f, 0f)
+                        scaleX = x.scale
+                        scaleY = x.scale
+                        translationX = x.tx
+                        translationY = x.ty
+                        alpha = a
+                        clip = true
+                    },
+                beyondViewportPageCount = 1,
+                userScrollEnabled = !zoomed && !leaving,
+                key = { it },
+            ) { page ->
+                val current = state != null && page.toLong() == state.position?.toLong()
+                if (current && view != null) {
+                    CurrentPage(
+                        view = view,
+                        onTap = toggleBars,
+                        onZoomed = { zoomed = it },
+                        onFailed = model::imageFailed,
+                        onRetry = model::retry,
+                        onOpenElsewhere = model::openElsewhere,
+                        onNext = next,
+                        onClose = close,
+                    )
+                } else if (state != null) {
+                    NeighbourPage(holder, neighbourTile(state, page), onTap = toggleBars)
+                }
+            }
+            // The title bar, on a gradient under the status bar.
+            AnimatedVisibility(barsShown, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
+                TitleBar(view, onBack = close, onOpenElsewhere = model::openElsewhere)
+            }
+            val buttons = prevNextShown(state?.hasPrevious == true, state?.hasNext == true, barsShown, pointerMoving)
+            if (buttons.previous) {
+                RoundButton(R.drawable.chevron_left, R.string.viewer_previous, Modifier.align(Alignment.CenterStart), previous)
+            }
+            if (buttons.next) {
+                RoundButton(R.drawable.chevron_right, R.string.viewer_next, Modifier.align(Alignment.CenterEnd), next)
+            }
+            model.fetching?.let { fetching ->
+                val done by model.fetched.collectAsState()
+                FetchDialog(fetching, done, onCancel = model::cancelFetch)
+            }
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing))
+        }
+    }
+}
+
+/** Offers [outcome]'s file to Android with its chooser; false when no app opens it. */
+private fun offer(context: Context, outcome: OpenOutcome.Offer): Boolean {
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", outcome.file)
+    val type = outcome.mediaType ?: context.contentResolver.getType(uri) ?: "application/octet-stream"
+    val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    if (context.packageManager.queryIntentActivities(view, PackageManager.MATCH_DEFAULT_ONLY).isEmpty()) return false
+    return try {
+        context.startActivity(Intent.createChooser(view, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        true
+    } catch (e: ActivityNotFoundException) {
+        false
+    }
+}
+
+/** The catalog's sentence for a failed fetch. */
+private fun FetchFailure.text(): Int = when (this) {
+    FetchFailure.NoRoom -> R.string.reason_no_room
+    FetchFailure.NoAnswer -> R.string.grid_no_answer
+    FetchFailure.Refused -> R.string.reason_file_refused
+}
+
+/**
+ * A drag that starts downwards follows the finger, and its release closes or returns; one that
+ * starts sideways is left to the pager, and the first [slopPx] decide. A mouse drag past the
+ * slop is taken and does nothing, so it does not page. A second finger before then is a pinch,
+ * Telephoto's.
+ */
+private fun Modifier.swipeToClose(
+    enabled: () -> Boolean,
+    slopPx: Float,
+    onDrag: (Offset) -> Unit,
+    onRelease: (velocityY: Float) -> Unit,
+): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        if (!enabled()) return@awaitEachGesture
+        val mouse = down.type == PointerType.Mouse
+        var intent = DragIntent.None
+        var total = Offset.Zero
+        val velocity = VelocityTracker()
+        velocity.addPointerInputChange(down)
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.firstOrNull { it.id == down.id }
+            if (change == null || !change.pressed) {
+                if (intent == DragIntent.Close && !mouse) onRelease(velocity.calculateVelocity().y)
+                return@awaitEachGesture
+            }
+            if (intent == DragIntent.None && event.changes.count { it.pressed } > 1) return@awaitEachGesture
+            val delta = change.positionChange()
+            if (intent == DragIntent.None) {
+                total += delta
+                intent = dragIntent(total.x, total.y, slopPx)
+                if (intent == DragIntent.Close && !mouse) {
+                    change.consume()
+                    velocity.addPointerInputChange(change)
+                    onDrag(total)
+                    continue
+                }
+            }
+            when {
+                mouse && intent != DragIntent.None -> change.consume()
+                intent == DragIntent.Close -> {
+                    change.consume()
+                    velocity.addPointerInputChange(change)
+                    onDrag(delta)
+                }
+                intent == DragIntent.Page || intent == DragIntent.Up -> return@awaitEachGesture
+            }
+        }
+    }
+}
+
+/** Taps anywhere on a page that is not a picture's show or hide the bars. */
+private fun Modifier.tapToToggle(onTap: () -> Unit): Modifier =
+    pointerInput(onTap) { detectTapGestures(onTap = { onTap() }) }
+
+/** The current item's page, per [ViewerView.page]. */
+@Composable
+private fun CurrentPage(
+    view: ViewerView,
+    onTap: () -> Unit,
+    onZoomed: (Boolean) -> Unit,
+    onFailed: (String, ImageFailure) -> Unit,
+    onRetry: () -> Unit,
+    onOpenElsewhere: () -> Unit,
+    onNext: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val item = view.state.item
+    val pagePadding = Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 64.dp)
+    // Only a picture zooms.
+    if (view.page !is ViewerPage.Picture) LaunchedEffect(Unit) { onZoomed(false) }
+    when (val page = view.page) {
+        ViewerPage.Waiting -> Box(Modifier.fillMaxSize().tapToToggle(onTap)) {
+            Enlarged(item)
+            RingAfterASecond(waiting = true, key = item?.id)
+        }
+        is ViewerPage.Picture -> Picture(item!!.id, item.thumbnail, page, view.attempt, onTap, onZoomed, onFailed)
+        ViewerPage.Placeholder -> Box(Modifier.fillMaxSize().tapToToggle(onTap)) { Enlarged(item) }
+        is ViewerPage.CannotDecode -> StatusPage(
+            R.drawable.image,
+            stringResource(R.string.viewer_cant_show_image),
+            pagePadding.tapToToggle(onTap),
+            body = page.typeName?.let { stringResource(R.string.viewer_no_decoder_named, it) }
+                ?: stringResource(R.string.viewer_no_decoder),
+            first = StatusButton(stringResource(R.string.open_in_another_app), tonal = true, onClick = onOpenElsewhere),
+        )
+        is ViewerPage.OtherKind -> {
+            val context = LocalContext.current
+            val size = Formatter.formatShortFileSize(context, page.size)
+            StatusPage(
+                R.drawable.draft,
+                page.fileName ?: view.title,
+                pagePadding.tapToToggle(onTap),
+                body = page.typeName?.let { stringResource(R.string.viewer_kind_and_size, it, size) } ?: size,
+                first = StatusButton(stringResource(R.string.open_in_another_app), tonal = true, onClick = onOpenElsewhere),
+            )
+        }
+        is ViewerPage.Failed -> StatusPage(
+            R.drawable.warning,
+            stringResource(R.string.viewer_load_failed),
+            pagePadding.tapToToggle(onTap),
+            body = stringResource(page.reason.text()),
+            first = if (page.canRetry) StatusButton(stringResource(R.string.try_again), tonal = true, onClick = onRetry) else null,
+        )
+        is ViewerPage.Gone -> StatusPage(
+            R.drawable.delete,
+            stringResource(R.string.viewer_gone),
+            pagePadding.tapToToggle(onTap),
+            body = stringResource(R.string.viewer_gone_body),
+            first = if (page.hasNext) {
+                StatusButton(stringResource(R.string.viewer_next_item), tonal = true, onClick = onNext)
+            } else {
+                StatusButton(stringResource(R.string.viewer_back_to_grid), tonal = true, onClick = onClose)
+            },
+        )
+    }
+}
+
+/** A picture, zoomable, over its tile's thumbnail until the file has loaded. */
+@Composable
+private fun Picture(
+    itemId: String,
+    thumbnail: Thumbnails?,
+    page: ViewerPage.Picture,
+    attempt: Int,
+    onTap: () -> Unit,
+    onZoomed: (Boolean) -> Unit,
+    onFailed: (String, ImageFailure) -> Unit,
+) {
+    val context = LocalContext.current
+    val spots = LocalTileSpots.current
+    val failed by rememberUpdatedState(onFailed)
+    val request = remember(page.file.request.url, attempt) {
+        requestOf(context, page.file.request)
+            .placeholderMemoryCacheKey(spots?.thumbnail(itemId)?.key)
+            .apply { if (page.animated) repeatCount(MovieDrawable.REPEAT_INFINITE) }
+            .listener(onError = { _, result -> failed(itemId, failureOf(result.throwable)) })
+            .build()
+    }
+    val zoom = rememberZoomableState(
+        zoomSpec = ZoomSpec(maxZoomFactor = MAX_ZOOM),
+        hardwareShortcutsSpec = HardwareShortcutsSpec(shortcutDetector = CtrlWheelZoom),
+    )
+    val image = rememberZoomableImageState(zoom)
+    LaunchedEffect(zoom) { snapshotFlow { zoomedIn(zoom.zoomFraction) }.collect(onZoomed) }
+    Box(Modifier.fillMaxSize()) {
+        // The thumbnail at once, enlarged, until the file is drawn.
+        if (!image.isImageDisplayed) EnlargedThumbnail(itemId, thumbnail)
+        ZoomableAsyncImage(
+            model = request,
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(),
+            state = image,
+            onClick = { onTap() },
+            onDoubleClick = DoubleTapZoom,
+        )
+        RingAfterASecond(waiting = !image.isImageDisplayed, key = page.file.request.url to attempt)
+    }
+}
+
+/** A page next to the current one: its tile's thumbnail, enlarged. */
+@Composable
+private fun NeighbourPage(holder: GridHolder?, tile: Long?, onTap: () -> Unit) {
+    val version = holder?.view?.state?.tilesVersion
+    val item = remember(holder, tile, version) {
+        if (holder == null || tile == null || tile < 0) null else (holder.logic.tiles(tile.toInt(), 1).firstOrNull() as? Tile.Item)?.item
+    }
+    Box(Modifier.fillMaxSize().tapToToggle(onTap)) {
+        if (item != null) {
+            if (item.thumbnail != null) {
+                EnlargedThumbnail(item.id, item.thumbnail)
+            } else {
+                KindSquare(item.kind)
+            }
+        }
+    }
+}
+
+/** The current item before its file: its thumbnail enlarged, or its kind's square. */
+@Composable
+private fun BoxScope.Enlarged(item: ViewerItem?) {
+    if (item == null) return
+    if (item.thumbnail != null) EnlargedThumbnail(item.id, item.thumbnail) else KindSquare(item.kind)
+}
+
+/** The 512-pixel thumbnail, fitted whole, from the tile's own in Coil's memory at once. */
+@Composable
+private fun EnlargedThumbnail(itemId: String, thumbnails: Thumbnails?) {
+    val request = thumbnails?.large ?: return
+    val context = LocalContext.current
+    val spots = LocalTileSpots.current
+    val model = remember(request.url) {
+        requestOf(context, request).placeholderMemoryCacheKey(spots?.thumbnail(itemId)?.key).build()
+    }
+    AsyncImage(model = model, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+}
+
+/** A tinted square with the kind's icon, for an item with no thumbnail: a sound's `music_note`. */
+@Composable
+private fun BoxScope.KindSquare(kind: ItemKind) {
+    @DrawableRes val icon = when (kind) {
+        ItemKind.AUDIO -> R.drawable.music_note
+        ItemKind.VIDEO -> R.drawable.videocam
+        ItemKind.OTHER -> R.drawable.draft
+        ItemKind.IMAGE, ItemKind.ANIMATION -> R.drawable.image
+    }
+    Box(
+        Modifier
+            .align(Alignment.Center)
+            .fillMaxWidth(0.6f)
+            .aspectRatio(1f)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(painterResource(icon), null, Modifier.size(96.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** A progress ring in the middle once [waiting] has lasted more than a second ([ringShown]). */
+@Composable
+private fun BoxScope.RingAfterASecond(waiting: Boolean, key: Any?) {
+    var ring by remember(key) { mutableStateOf(false) }
+    LaunchedEffect(key, waiting) {
+        ring = false
+        if (!waiting) return@LaunchedEffect
+        val start = System.nanoTime()
+        while (!ringShown((System.nanoTime() - start) / 1_000_000)) delay(RING_AFTER_MS + 1)
+        ring = true
+    }
+    if (ring && waiting) CircularProgressIndicator(Modifier.align(Alignment.Center))
+}
+
+/** The title bar: Back, the title and "12 of 1,204", and More with Open in another app. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TitleBar(view: ViewerView?, onBack: () -> Unit, onOpenElsewhere: () -> Unit) {
+    val locale = LocalConfiguration.current.locales[0]
+    val numbers = remember(locale) { NumberFormat.getInstance(locale) }
+    val resources = LocalResources.current
+    val line = view?.state?.let { s ->
+        positionLine(s, { numbers.format(it) }) { a, b -> resources.getString(R.string.viewer_position, a, b) }
+    }
+    var menu by remember { mutableStateOf(false) }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.6f), Color.Transparent))),
+    ) {
+        TopAppBar(
+            title = {
+                Column {
+                    Text(view?.title.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (line != null) {
+                        Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    }
+                }
+            },
+            navigationIcon = {
+                IconButton(onBack) { Icon(painterResource(R.drawable.arrow_back), stringResource(R.string.back)) }
+            },
+            actions = {
+                Box {
+                    IconButton({ menu = true }) { Icon(painterResource(R.drawable.more_vert), stringResource(R.string.viewer_more)) }
+                    DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.open_in_another_app)) },
+                            enabled = view?.state?.item?.file != null,
+                            onClick = {
+                                menu = false
+                                onOpenElsewhere()
+                            },
+                        )
+                    }
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+        )
+    }
+}
+
+/** A round 48 dp button at the middle of an edge, shown with a mouse. */
+@Composable
+private fun RoundButton(@DrawableRes icon: Int, says: Int, modifier: Modifier, onClick: () -> Unit) {
+    FilledTonalIconButton(onClick, modifier.padding(horizontal = 16.dp).size(48.dp)) {
+        Icon(painterResource(icon), stringResource(says))
+    }
+}
+
+/** The dialog while a file is fetched for another app: a progress bar, its name and Cancel. */
+@Composable
+private fun FetchDialog(fetching: Fetching, done: Long, onCancel: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text(stringResource(R.string.open_fetching)) },
+        text = {
+            Column {
+                Text(fetching.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                LinearProgressIndicator(
+                    progress = { if (fetching.total > 0) (done.toFloat() / fetching.total).coerceIn(0f, 1f) else 0f },
+                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+                )
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onCancel) { Text(stringResource(R.string.cancel)) } },
+    )
+}

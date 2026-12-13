@@ -156,6 +156,8 @@ fun PlacePage(
     searching: Boolean = false,
     /** What "Search everywhere" does on the page of a search that matched nothing. */
     onSearchEverywhere: () -> Unit = {},
+    /** Opens the viewer at the item at this position among the grid's items. */
+    onOpenItem: (Long) -> Unit = {},
 ) {
     val density = LocalDensity.current
     val bar = remember { BarScroll() }
@@ -195,6 +197,7 @@ fun PlacePage(
                             onToTop = bar::reset,
                             onOpen = onOpen,
                             onSearchEverywhere = onSearchEverywhere,
+                            onOpenItem = onOpenItem,
                         )
                     }
                 }

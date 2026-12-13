@@ -81,6 +81,17 @@ import dev.beaw.hoard.ui.pairing.PairingProblemScreen
 import dev.beaw.hoard.ui.pairing.PairingProblemViewModel
 import dev.beaw.hoard.ui.pairing.Problem
 import dev.beaw.hoard.ui.pairing.pairingOver
+import dev.beaw.hoard.ui.viewer.LocalTileSpots
+import dev.beaw.hoard.ui.viewer.OVERLAY_ENTRY
+import dev.beaw.hoard.ui.viewer.OverlaySceneStrategy
+import dev.beaw.hoard.ui.viewer.overlayContentKey
+import dev.beaw.hoard.ui.viewer.TileSpots
+import dev.beaw.hoard.ui.viewer.ViewerExits
+import dev.beaw.hoard.ui.viewer.ViewerScreen
+import dev.beaw.hoard.ui.viewer.ViewerViewModel
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.lifecycle.createSavedStateHandle
+import androidx.navigation3.scene.SinglePaneSceneStrategy
 
 /**
  * The screens and the back stack. The app opens on the first pairing screen while no
@@ -96,6 +107,13 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
     val ask = asker::ask
     val start = remember { if (core.state().libraries.isEmpty()) FirstPairing else Library }
     val backStack = rememberNavBackStack(start)
+    // The grids are the activity's, so the viewer reaches those of the library under it.
+    val grids: GridsViewModel = viewModel { GridsViewModel(core) }
+    val inLibrary = Library in backStack
+    LaunchedEffect(inLibrary) { if (!inLibrary) grids.closeAll() }
+    val spots = remember { TileSpots() }
+    val exits = remember { ViewerExits() }
+    val opener = (context.applicationContext as HoardApplication).openElsewhere
     val hasCamera = remember {
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
     }
@@ -137,8 +155,10 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
         dark = isSystemInDarkTheme(),
     )
     Box(Modifier.fillMaxSize()) {
+      CompositionLocalProvider(LocalTileSpots provides spots) {
         NavDisplay(
             backStack = backStack,
+            sceneStrategies = listOf(OverlaySceneStrategy(exits), SinglePaneSceneStrategy()),
             transitionSpec = { pageTransition(forward = true, pagePx) },
             popTransitionSpec = { pageTransition(forward = false, pagePx) },
             predictivePopTransitionSpec = { _ -> heldForBackGesture() },
@@ -278,7 +298,6 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
                     val model = viewModel {
                         LibraryViewModel(frameOver(core, context.applicationContext))
                     }
-                    val grids = viewModel { GridsViewModel(core) }
                     val search = viewModel { SearchViewModel(core, grids) }
                     LibraryFrame(
                         model = model,
@@ -295,7 +314,15 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
                             if (hasCamera) backStack.openScanner() else if (backStack.lastOrNull() !is PairWithLink) backStack.add(PairWithLink)
                         },
                         onNoLibrary = leaveForPairing,
+                        onOpenViewer = { library, grid, position ->
+                            if (backStack.lastOrNull() == Library) backStack.add(Viewer(library, grid, position))
+                        },
                     )
+                }
+                // Over the library, which stays drawn under it (ui/viewer/ViewerScene.kt).
+                entry<Viewer>(clazzContentKey = ::overlayContentKey, metadata = mapOf(OVERLAY_ENTRY to true)) { key ->
+                    val model = viewModel { ViewerViewModel(grids, key, createSavedStateHandle(), opener) }
+                    ViewerScreen(model, exits, exitKey = overlayContentKey(key), onClose = { pop(key) })
                 }
                 entry<Settings> {
                     val model = viewModel { SettingsViewModel(settingsOver(core)) }
@@ -314,6 +341,7 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
                 entry<OpenSourceLicences> { OpenSourceLicencesScreen(onBack = { pop(OpenSourceLicences) }) }
             },
         )
+      }
         SnackbarHost(
             snackbar,
             Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing),

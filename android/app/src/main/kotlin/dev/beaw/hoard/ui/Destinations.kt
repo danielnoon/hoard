@@ -84,3 +84,23 @@ data class PlaceKey(val library: String, val place: String) : NavKey
  */
 @Serializable
 data class SearchKey(val library: String, val id: Long) : NavKey
+
+/** Which grid a viewer is over, enough to make it again after process death. */
+@Serializable
+sealed interface GridRef {
+    /** A place's own grid: [place] is `token(Place)` (`ui/library/TabStacks.kt`). */
+    @Serializable
+    data class OfPlace(val place: String) : GridRef
+
+    /** The grid of a search shown over a place, as `ShownSearch` holds it. */
+    @Serializable
+    data class OfSearch(val id: Long, val place: String, val text: String, val everywhere: Boolean) : GridRef
+}
+
+/**
+ * The viewer, over [grid] of [library], opened at [position] among the grid's items. Drawn
+ * over `Library`, which stays under it (`ui/viewer/ViewerScene.kt`); the item it moves to is
+ * kept in its entry's saved state, so a restore opens at the item last shown.
+ */
+@Serializable
+data class Viewer(val library: String, val grid: GridRef, val position: Long) : NavKey

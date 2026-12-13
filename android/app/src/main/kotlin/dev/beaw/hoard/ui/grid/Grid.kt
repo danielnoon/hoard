@@ -38,6 +38,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -51,6 +52,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -76,6 +81,8 @@ import dev.beaw.hoard.core.HttpRequest
 import dev.beaw.hoard.core.Tile
 import dev.beaw.hoard.ui.StatusButton
 import dev.beaw.hoard.ui.StatusPage
+import dev.beaw.hoard.ui.viewer.LoadedThumbnail
+import dev.beaw.hoard.ui.viewer.LocalTileSpots
 import kotlinx.coroutines.launch
 
 /** The catalog's sentence for a reason a place could not be read. */
@@ -115,6 +122,8 @@ fun GridArea(
     modifier: Modifier = Modifier,
     /** Widens a search that matched nothing to the whole library; the page's button. */
     onSearchEverywhere: () -> Unit = {},
+    /** Opens the viewer at the item at this position among the grid's items. */
+    onOpenItem: (Long) -> Unit = {},
 ) {
     val view = holder.view
     val listState = holder.listState
@@ -191,7 +200,7 @@ fun GridArea(
                 body = stringResource(page.reason.text()),
                 first = if (page.canRetry) StatusButton(stringResource(R.string.try_again)) { holder.reload() } else null,
             )
-            GridPage.Grid -> TileGrid(holder, view!!, missing, tileSize, topPadding, barBottom, bottomPadding, onOpen)
+            GridPage.Grid -> TileGrid(holder, view!!, missing, tileSize, topPadding, barBottom, bottomPadding, onOpen, onOpenItem)
         }
         if (newItemsAction(mayHaveChanged, atTop) == NewItems.ShowPill) {
             val density = LocalDensity.current
@@ -232,6 +241,7 @@ private fun TileGrid(
     barBottom: () -> Int,
     bottomPadding: Dp,
     onOpen: (Place) -> Unit,
+    onOpenItem: (Long) -> Unit,
 ) {
     val state = view.state
     val children = (state.childrenCount ?: 0uL).coerceAtMost(Int.MAX_VALUE.toULong()).toInt()
@@ -290,7 +300,9 @@ private fun TileGrid(
                     item(span = { GridItemSpan(maxLineSpan - children % maxLineSpan) }) { Spacer(Modifier.height(0.dp)) }
                 }
                 items(itemCount) { index ->
-                    TileView(window.at(children + index), tilePx, missing, holder.thumbnailFailures, holder.reloads)
+                    TileView(window.at(children + index), tilePx, missing, holder.thumbnailFailures, holder.reloads) {
+                        onOpenItem(index.toLong())
+                    }
                 }
             }
             ScrollHandle(
@@ -350,18 +362,34 @@ private fun FolderTile(child: GridChild?, tilePx: Int, onOpen: (Place) -> Unit) 
     }
 }
 
-/** A tile: the well, with its item's thumbnail and badge once loaded. */
+/**
+ * A tile: the well, with its item's thumbnail and badge once loaded. A tap opens the item in
+ * the viewer, which grows from where the tile tells [LocalTileSpots] it is.
+ */
 @Composable
-private fun TileView(tile: Tile, tilePx: Int, missing: MissingThumbnails, failures: ThumbnailFailures, reloads: Int) {
+private fun TileView(tile: Tile, tilePx: Int, missing: MissingThumbnails, failures: ThumbnailFailures, reloads: Int, onOpen: () -> Unit) {
     val item = (tile as? Tile.Item)?.item
     val speech = if (item != null) tileDescription(item) else null
+    val spots = LocalTileSpots.current
+    val owner = remember { Any() }
+    if (item != null && spots != null) {
+        DisposableEffect(item.id) { onDispose { spots.remove(item.id, owner) } }
+    }
     Box(
         Modifier
             .fillMaxWidth()
             .aspectRatio(1f)
+            .then(
+                if (item != null && spots != null) {
+                    Modifier.onGloballyPositioned { spots.place(item.id, owner, Rect(it.positionInWindow(), it.size.toSize())) }
+                } else {
+                    Modifier
+                },
+            )
             .clip(RoundedCornerShape(4.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .then(if (speech != null) Modifier.semantics(mergeDescendants = true) { contentDescription = speech } else Modifier),
+            .then(if (speech != null) Modifier.semantics(mergeDescendants = true) { contentDescription = speech } else Modifier)
+            .then(if (item != null) Modifier.clickable(onClick = onOpen) else Modifier),
     ) {
         if (item != null) {
             Thumbnail(item, tilePx, missing, failures, reloads)
@@ -394,6 +422,7 @@ private fun tileDescription(item: GridItem): String {
  */
 @Composable
 private fun BoxScope.Thumbnail(item: GridItem, tilePx: Int, missing: MissingThumbnails, failures: ThumbnailFailures, reloads: Int) {
+    val spots = LocalTileSpots.current
     val request = remember(item.thumbnail, tilePx) { item.thumbnail?.let { thumbnailRequest(it, tilePx) } }
     var notFound by remember(request?.url) { mutableStateOf(false) }
     // The failure is kept with the grid, so a tile scrolled off and back does not ask again.
@@ -409,6 +438,10 @@ private fun BoxScope.Thumbnail(item: GridItem, tilePx: Int, missing: MissingThum
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit,
+                onSuccess = { success ->
+                    val image = success.result.image
+                    spots?.loaded(item.id, LoadedThumbnail(success.result.memoryCacheKey, image.width, image.height))
+                },
                 onError = { error ->
                     if ((error.result.throwable as? HttpException)?.response?.code == 404) {
                         missing.markMissing(request.url)
@@ -424,7 +457,7 @@ private fun BoxScope.Thumbnail(item: GridItem, tilePx: Int, missing: MissingThum
 }
 
 /** Coil's request for the core's: its URL, and each of its headers. */
-private fun imageRequest(context: android.content.Context, request: HttpRequest): ImageRequest {
+fun imageRequest(context: android.content.Context, request: HttpRequest): ImageRequest {
     val headers = NetworkHeaders.Builder().apply { request.headers.forEach { add(it.name, it.value) } }.build()
     return ImageRequest.Builder(context).data(request.url).httpHeaders(headers).build()
 }

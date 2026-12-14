@@ -8,8 +8,8 @@ a slice adds to it: [building on the server](#building-on-the-server).
 
 | Command | Does |
 |---|---|
-| `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, opens its [blob store](#blob-store), recovers the [jobs](#jobs) a crash cut off and enqueues reconciling the blob store, opens its [uploads](#uploads), sweeping the expired, and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT. With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, ends every open [event stream](#events), gives the requests and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port in use (the message names the port), is an error on standard error and a non-zero exit. The exit status says why, for the app that supervises the server to put into words (`hoard_api::serve::ServeFailure`, `StartError::failure`): 3 when another server holds the library; 4 when the library's directory, or anything the server makes in it (the lock file, the database, the blob store, `derivatives/`, `uploads/`), cannot be created or written (permission denied, a read-only file system, or SQLite unable to open or write the database); 5 when its database was written by a newer Hoard; 1 for any other failure to start |
-| `hoard-server invite --library <dir> [--socket <path>] --name <name> --role <viewer\|editor\|admin>` | Asks the `serve` running on the library, over its local socket (`server.sock` in the library directory unless `--socket`), as the owner, to make an invite for a new user, and prints the link on standard output and when it can be used on standard error. With no server answering on the socket it says so and exits non-zero; with the network listener closed (`--local-only`), or open but with no address to report, it prints the API's message saying which; a name another user has, or any other refusal, is the API's message. It is a client of `POST /api/invites` (`hoard_server::invite`), not a second way into the database |
+| `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, opens its [blob store](#blob-store), recovers the [jobs](#jobs) a crash cut off and enqueues reconciling the blob store, opens its [uploads](#uploads), sweeping the expired and pruning old [pairing codes](auth.md#pairing), and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT. With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, ends every open [event stream](#events), gives the requests, in-flight commits and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port in use (the message names the port), is an error on standard error and a non-zero exit. The exit status says why, for the app that supervises the server to put into words (`hoard_api::serve::ServeFailure`, `StartError::failure`): 3 when another server holds the library; 4 when the library's directory, or anything the server makes in it (the lock file, the database, the blob store, `derivatives/`, `uploads/`), cannot be created or written (permission denied, a read-only file system, or SQLite unable to open or write the database); 5 when its database was written by a newer Hoard; 1 for any other failure to start |
+| `hoard-server invite --library <dir> [--socket <path>] --name <name> --role <viewer\|editor\|admin>` | Asks the `serve` running on the library, over its local socket (`server.sock` in the library directory unless `--socket`), as the owner, to make an invite for a new user, and prints the link on standard output and when it can be used on standard error. With no server answering on the socket (`NotFound` or `ConnectionRefused`) it says so and exits non-zero; any other socket error (such as permission denied or a path too long) or a server that does not answer within ten seconds (`invite::TIMEOUT`) prints that error; with the network listener closed (`--local-only`), or open but with no address to report, it prints the API's message saying which; a name another user has, or any other refusal, is the API's message. It is a client of `POST /api/invites` (`hoard_server::invite`), not a second way into the database |
 | `hoard-server openapi` | Prints the API's [OpenAPI document](#openapi-document) |
 
 The log goes to standard error, one line per event, which the app that supervises the
@@ -303,7 +303,7 @@ import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
   the ready ones run short, the batch is filled with processing ones, read from their
   own partial index), which cascades to their pages,
   versions, attachments, tags, collection memberships and field values, then deletes
-  each `blobs` row they referred to that no version or attachment of any remaining item
+  each `blobs` row they referred to that no version, attachment or [upload](#uploads)
   refers to; remove those blobs' files and both thumbnails; drop the guard; publish
   `items_changed` with the batch's ready items, places `trash` and the asking device, the
   sensitive ones in a notice of their own with `hidden`; no notice names a processing
@@ -319,10 +319,10 @@ import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
 - **`reconcile`** (`hoard_server::reconcile::Reconcile`, `trash-purge`): payload `null`;
   concurrency 1, the other settings the defaults. For each of the store's 256 folders in
   turn, under the store's `Removal`: list the folder's blobs (`BlobStore::list`) and
-  thumbnails (`Thumbnails::list`), read in one read the `blobs` rows of that folder (a
-  range of the key, `id >= 'b3:xx' AND id < 'b3:xxg'`), remove each stored file and each
-  thumbnail no row names, and log an error naming each row whose file is missing, which
-  does not fail the job; then `progress(folder + 1, 256)`, and give up between folders
+  thumbnails (`Thumbnails::list`), read in one read the `blobs` rows and any adopted
+  `uploads.blob_id` of that folder (a range of the key, `id >= 'b3:xx' AND id < 'b3:xxg'`),
+  remove each stored file and each thumbnail no row names, and log an error naming each
+  `blobs` row whose file is missing, which does not fail the job; then `progress(folder + 1, 256)`, and give up between folders
   when the server is stopping. Each folder runs in a task of its own, as each of
   `purge`'s batches does, so that a job dropped at the stop deadline holds the gate until
   the removals of the folder it began have finished. It does not hash files against their names (verifying
@@ -1461,32 +1461,40 @@ As built (`tus-uploads`), in `hoard_server::uploads` (the store) and `api::uploa
 (the protocol), in [auth.md](auth.md#the-api)'s rows:
 
 - An upload is a row in `uploads` (a 32-character lowercase hex ID, its user, its
-  length, the `Upload-Metadata` header exactly as received, its times) and a file of
-  the same name in `uploads/`. It belongs to the user who made it; another user's is
-  `not_found`, as is an ID that is not 32 lowercase hex characters. Every operation
-  but `OPTIONS` needs `edit_items`; `OPTIONS /api/uploads` needs no credential.
-- **The offset is the file's length**, written and synced (`sync_data`) at the end of
-  each PATCH, so a crash cannot make the row and the file disagree. It is not a column.
+  length, the `Upload-Metadata` header exactly as received, its times, and a nullable
+  `blob_id` added by migration `0015-uploads-blob` once a commit has adopted its file) and
+  a file of the same name in `uploads/` until adoption. It belongs to the user who made
+  it; another user's is `not_found`, as is an ID that is not 32 lowercase hex characters.
+  Every operation but `OPTIONS` needs `edit_items`; `OPTIONS /api/uploads` needs no
+  credential.
+- **The offset is the file's length** (or `length` once `blob_id` is set and the file has
+  moved into the blob store), written and synced (`sync_data`) at the end of each PATCH,
+  so a crash cannot make the row and the file disagree. It is not a column. Creating a
+  new upload fsyncs `uploads/`.
 - **A PATCH** is read as a stream and written chunk by chunk on tokio's blocking
   threads, with no size limit on the route. A body that stops part-way, as when the
   connection drops, keeps what arrived. A body past `Upload-Length` keeps what fits and
   is answered 400 `invalid_request`. The request's work runs in a task of its own, so a
   dropped connection cannot cut the write, the sync or the expiry update short.
-- **One PATCH at a time per upload.** A newer PATCH tells the one running to stop, waits
-  for it to end, reads the offset afresh and compares it with its `Upload-Offset`: 409
-  `offset_mismatch` if they differ, otherwise it appends. The stopped PATCH answers 204
-  with the offset it reached. DELETE takes the same claim, stopping a running PATCH
-  first; that PATCH then answers 404, not 204, for an upload that is gone.
+- **One PATCH at a time per upload.** Claims queue in arrival order per upload. A newer
+  PATCH tells every earlier active or waiting PATCH to stop, waits for them to finish in
+  order, reads the row and offset afresh and compares it with its `Upload-Offset`: 409
+  `offset_mismatch` if they differ, otherwise it appends. An older waiting PATCH can never
+  stop a newer one. The stopped PATCH answers 204 with the offset it reached. DELETE takes
+  the same claim, stopping earlier PATCHes first; a PATCH stopped by a DELETE answers 404,
+  not 204, for an upload that is gone.
 - **Expiry.** A new upload expires 24 hours on; each PATCH that brings bytes moves it
   to 24 hours after them. `Upload-Expires` is in the HTTP date format. HEAD and PATCH
   on an expired upload answer 410, unless a PATCH is writing it: an upload with a
   running PATCH is live, and the sweep skips it. The sweep deletes the rows past their time, their
-  files, and any file in `uploads/` that no row names (an upload whose row was never
-  written, or whose user was removed). It runs as one database write, so an upload
-  being made is never taken for one without a row. `Server::open` runs it once and
-  `Server::run` every hour until it stops.
-- **Creation** reads the free space with `rustix::fs::statvfs` on `uploads/`
-  (`f_bavail * f_frsize`) and refuses a larger length with 413. It refuses a missing
+  files, any unreferenced `blobs` row held only by a deleted adopted upload, and any file
+  in `uploads/` that no row names (an upload whose row was never written, or whose user
+  was removed). It runs as one database write, so an upload being made is never taken for
+  one without a row. `Server::open` runs it once and `Server::run` every hour until it
+  stops, pruning old [pairing codes](auth.md#pairing) alongside it.
+- **Creation** checks that `Upload-Length` fits in `i64` (refusing larger with 413 naming
+  the maximum length), then reads the free space with `rustix::fs::statvfs` on `uploads/`
+  (`f_bavail * f_frsize`) and refuses a larger length with 413 naming the free space. It refuses a missing
   or non-numeric `Upload-Length`, `Upload-Defer-Length`, and an `Upload-Metadata` that
   is not comma-separated `key base64value` pairs with unique, non-empty, visible-ASCII
   keys (a key may have no value, or an empty one after its space) with 400. The response is 201 with `Location:
@@ -1554,17 +1562,22 @@ The steps, in this order:
    `create_tags_and_collections` (`forbidden`), every collection exists and is regular
    (`invalid_request`). A refusal in steps 1 and 2 takes no claim, so it leaves every
    upload as it was, one being written by a PATCH included.
-3. From here the work runs in a task of its own, so that a request dropped meanwhile
-   (its client gone, or the drain's deadline passed) still finishes, or forgets what it
-   moved, as an upload's PATCH does. **Claim** every upload (`Uploads::claim`), in the
-   order of their IDs, so that two commits naming the same uploads cannot each wait for
-   the other, and hold the claims to the end. Read the rows and offsets again, now that
-   nothing is writing them, and refuse as in step 2.
+3. From here the work runs in a tracked task of its own, so that a request dropped
+   meanwhile still finishes, and `Server::run` waits for in-flight commits within
+   `DRAIN_DEADLINE` before closing the database (owner's choice, 2026-12-14, issue #218).
+   **Claim** every upload (`Uploads::claim`), in the order of their IDs, so that two
+   commits naming the same uploads cannot each wait for the other, and hold the claims to
+   the end. Read the rows and offsets again, now that nothing is writing them, and refuse
+   as in step 2.
 4. **Pin** the blob store (`BlobStore::pin`), so that no blob is removed until the write
-   in step 5 has returned, then **adopt** each upload's file into the blob store
-   (`BlobStore::adopt`), in order. From here the files are gone from `uploads/`. If an adopt fails, the rows of the uploads
-   adopted before it are deleted, and the failing upload's too when its file is no longer
-   in `uploads/` (the move can fail after the rename); `internal` is answered.
+   in step 5 has returned, then for each upload in order: if its row already carries
+   `blob_id` from an earlier failed commit, reuse that stored blob (checking its file is
+   still in the store); otherwise **adopt** its file into the blob store
+   (`BlobStore::adopt`) and immediately record `blob_id` on the upload row (`rows::set_blob`)
+   while the pin is held (owner's choice, 2026-12-14, issue #96). If an adopt fails before
+   `blob_id` is recorded (or `set_blob` fails), delete only that upload's row when its
+   file is no longer in `uploads/` (`forget`); uploads whose `blob_id` was already
+   recorded stay recoverable, and `internal` is answered.
 5. **One write** (`ingest::commit`, through `write_and_publish`): look for a match when
    there is one page; `hidden` ends it; a match is restored if trashed and given the tags
    and collections; otherwise `items::create`, the tags and collections, and
@@ -1572,10 +1585,12 @@ The steps, in this order:
    transaction. The match is looked for inside the write, and writes are one at a time,
    so two commits of the same bytes at once make one item: the second finds the first's.
    The pin is dropped when the write has returned, with the claims.
-6. If the write fails, the rows are deleted in a write of their own (their files are
-   gone) and the write's error is answered. The bytes remain in the blob store, harmless
-   leftover for the `reconcile` job; the client uploads again. The file is stored
-   before the row that names it commits ([above](#what-the-code-around-the-store-must-hold-to)).
+6. If the write fails, the upload rows stay intact with their recorded `blob_id` and the
+   write's error is answered, so the client can retry `POST /api/items` without
+   re-uploading the bytes (owner's choice, 2026-12-14, issue #96). `reconcile` and
+   `purge` keep blobs named by live `uploads.blob_id` rows until those uploads are
+   committed, deleted, or swept as expired. The file is stored before the row that names
+   it commits ([above](#what-the-code-around-the-store-must-hold-to)).
 
 `added` makes the item [processing](#items): it is in no list until its `probe` and
 `thumbnails` jobs have ended, and the one that ends second announces it

@@ -168,7 +168,10 @@ Pairing codes are single-use, short-lived, and consumed atomically.
   [decision 0038](../decisions/0038-a-used-code-is-announced-on-the-event-stream.md)).
   They ask for a code's state (`waiting`, `used` or `expired`) for its expiry or after
   a `reset` or reconnect, when an event may have been missed; only the maker can, and
-  can withdraw an unused code. Old code rows are not pruned yet (issue #57).
+  can withdraw an unused code. Rows whose `expires_at` is at least 24 hours in the past
+  (`codes::PRUNE_AFTER_MS`, guaranteeing at least 24 hours after both use and expiry)
+  are pruned at `Server::open` and on the hourly sweep in `Server::run` (owner's choice,
+  2026-12-14, issue #57).
 - Rate limits on the two public endpoints are issue #52; a code is 128 random bits.
 
 ## Local trust and bootstrap

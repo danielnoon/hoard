@@ -7,9 +7,9 @@
 
 pub mod rows;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fmt;
-use std::fs::{self, DirBuilder, OpenOptions};
+use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 
 use http_body_util::BodyExt;
 use hyper::body::{Body, Bytes};
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch};
 
 use crate::db::Database;
 
@@ -108,28 +108,50 @@ pub struct Uploads {
 #[derive(Debug)]
 struct Inner {
     directory: PathBuf,
-    running: Mutex<HashMap<UploadId, Running>>,
+    running: Mutex<HashMap<UploadId, Slot>>,
+    waiters: watch::Sender<usize>,
+    write_fault: Mutex<Option<WriteFault>>,
 }
 
-/// The request writing an upload now.
 #[derive(Debug)]
-struct Running {
+struct WriteFault {
+    remaining: u64,
+    kind: io::ErrorKind,
+}
+
+/// The active claim on an upload and the claims queued behind it in arrival order.
+#[derive(Debug)]
+struct Slot {
+    active: Active,
+    waiters: VecDeque<Waiter>,
+}
+
+/// The request holding an upload's claim now.
+#[derive(Debug)]
+struct Active {
     stop: watch::Sender<bool>,
     /// Set when the upload is being deleted, which is why the request is stopped.
     deleted: Arc<AtomicBool>,
-    /// Closed, with no value ever sent, when the request has ended.
-    ended: watch::Receiver<()>,
+}
+
+/// A request queued for an upload's claim.
+#[derive(Debug)]
+struct Waiter {
+    ready: oneshot::Sender<Claim>,
+    stop_tx: watch::Sender<bool>,
+    stop_rx: watch::Receiver<bool>,
+    deleted: Arc<AtomicBool>,
 }
 
 /// The right to write one upload: held by the request that is writing it. Dropping it
-/// lets the next request in.
+/// hands the claim to the next waiting request in arrival order, or clears the slot.
 #[derive(Debug)]
 pub struct Claim {
     uploads: Uploads,
     id: UploadId,
     stop: watch::Receiver<bool>,
     deleted: Arc<AtomicBool>,
-    _ended: watch::Sender<()>,
+    armed: bool,
 }
 
 impl Claim {
@@ -137,9 +159,7 @@ impl Claim {
     pub fn stop(&self) -> watch::Receiver<bool> {
         self.stop.clone()
     }
-}
 
-impl Claim {
     /// Whether a request to delete the upload stopped this one.
     pub fn was_deleted(&self) -> bool {
         self.deleted.load(Ordering::SeqCst)
@@ -148,8 +168,38 @@ impl Claim {
 
 impl Drop for Claim {
     fn drop(&mut self) {
-        // Out of the map first; the field `_ended` drops after this, waking whoever waits.
-        self.uploads.running().remove(&self.id);
+        if !self.armed {
+            return;
+        }
+        let mut running = self.uploads.running();
+        let Some(slot) = running.get_mut(&self.id) else {
+            return;
+        };
+        while let Some(waiter) = slot.waiters.pop_front() {
+            self.uploads.inner.waiters.send_modify(|count| *count -= 1);
+            let next = Claim {
+                uploads: self.uploads.clone(),
+                id: self.id.clone(),
+                stop: waiter.stop_rx,
+                deleted: waiter.deleted.clone(),
+                armed: true,
+            };
+            match waiter.ready.send(next) {
+                Ok(()) => {
+                    slot.active = Active {
+                        stop: waiter.stop_tx,
+                        deleted: waiter.deleted,
+                    };
+                    return;
+                }
+                Err(mut unclaimed) => {
+                    // The waiter was dropped before its turn; disarm so dropping it does
+                    // not re-enter this lock.
+                    unclaimed.armed = false;
+                }
+            }
+        }
+        running.remove(&self.id);
     }
 }
 
@@ -166,15 +216,37 @@ impl Uploads {
             inner: Arc::new(Inner {
                 directory,
                 running: Mutex::new(HashMap::new()),
+                waiters: watch::Sender::new(0),
+                write_fault: Mutex::new(None),
             }),
         })
     }
 
-    fn running(&self) -> std::sync::MutexGuard<'_, HashMap<UploadId, Running>> {
+    fn running(&self) -> std::sync::MutexGuard<'_, HashMap<UploadId, Slot>> {
         self.inner
             .running
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// How many claims are queued behind an active claim right now. For tests.
+    #[doc(hidden)]
+    pub fn claim_waiters(&self) -> watch::Receiver<usize> {
+        self.inner.waiters.subscribe()
+    }
+
+    /// Fails the next [`Uploads::append`] write once `after` bytes have been written,
+    /// returning `kind`. For tests.
+    #[doc(hidden)]
+    pub fn fail_next_write_after(&self, after: u64, kind: io::ErrorKind) {
+        *self
+            .inner
+            .write_fault
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(WriteFault {
+            remaining: after,
+            kind,
+        });
     }
 
     /// Where an upload's bytes are, for the commit that adopts them into the blob store.
@@ -188,14 +260,14 @@ impl Uploads {
         Ok(stat.f_bavail.saturating_mul(stat.f_frsize))
     }
 
-    /// Makes the empty file of a new upload. Blocks briefly.
+    /// Makes the empty file of a new upload and syncs `uploads/`. Blocks briefly.
     pub fn create(&self, id: &UploadId) -> io::Result<()> {
         OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o600)
-            .open(self.path(id))
-            .map(drop)
+            .open(self.path(id))?;
+        sync_dir(&self.inner.directory)
     }
 
     /// How many bytes the upload holds: its offset.
@@ -230,42 +302,58 @@ impl Uploads {
     }
 
     async fn claim_for(&self, id: &UploadId, deleting: bool) -> Claim {
-        loop {
-            let mut ended = {
-                let mut running = self.running();
-                match running.get(id) {
-                    Some(earlier) => {
+        let ready = {
+            let mut running = self.running();
+            match running.get_mut(id) {
+                Some(slot) => {
+                    if deleting {
+                        slot.active.deleted.store(true, Ordering::SeqCst);
+                    }
+                    slot.active.stop.send_replace(true);
+                    for earlier in &slot.waiters {
                         if deleting {
                             earlier.deleted.store(true, Ordering::SeqCst);
                         }
-                        earlier.stop.send_replace(true);
-                        earlier.ended.clone()
+                        earlier.stop_tx.send_replace(true);
                     }
-                    None => {
-                        let (stop, stopped) = watch::channel(false);
-                        let (ended_by, ended) = watch::channel(());
-                        let deleted = Arc::new(AtomicBool::new(false));
-                        running.insert(
-                            id.clone(),
-                            Running {
-                                stop,
-                                deleted: deleted.clone(),
-                                ended,
-                            },
-                        );
-                        return Claim {
-                            uploads: self.clone(),
-                            id: id.clone(),
-                            stop: stopped,
-                            deleted,
-                            _ended: ended_by,
-                        };
-                    }
+                    let (ready_tx, ready_rx) = oneshot::channel();
+                    let (stop_tx, stop_rx) = watch::channel(false);
+                    let deleted = Arc::new(AtomicBool::new(false));
+                    slot.waiters.push_back(Waiter {
+                        ready: ready_tx,
+                        stop_tx,
+                        stop_rx,
+                        deleted,
+                    });
+                    self.inner.waiters.send_modify(|count| *count += 1);
+                    ready_rx
                 }
-            };
-            // Nothing is ever sent: this returns when the sender is dropped.
-            while ended.changed().await.is_ok() {}
-        }
+                None => {
+                    let (stop_tx, stop_rx) = watch::channel(false);
+                    let deleted = Arc::new(AtomicBool::new(false));
+                    running.insert(
+                        id.clone(),
+                        Slot {
+                            active: Active {
+                                stop: stop_tx,
+                                deleted: deleted.clone(),
+                            },
+                            waiters: VecDeque::new(),
+                        },
+                    );
+                    return Claim {
+                        uploads: self.clone(),
+                        id: id.clone(),
+                        stop: stop_rx,
+                        deleted,
+                        armed: true,
+                    };
+                }
+            }
+        };
+        ready
+            .await
+            .expect("the holder of an upload's claim hands off to each waiting claim")
     }
 
     /// Writes `body`'s bytes into the upload from offset `from`, until the body ends, `stop`
@@ -310,12 +398,23 @@ impl Uploads {
                 overflowed = true;
             }
             if take > 0 {
-                let file = file.clone();
-                let at = offset;
-                if let Err(error) = blocking(move || file.write_all_at(&data[..take], at)).await {
-                    break Err(error);
+                let fault = self.take_write_fault(take);
+                let (write_len, fail_kind) = match fault {
+                    None => (take, None),
+                    Some((allowed, kind)) => (allowed, Some(kind)),
+                };
+                if write_len > 0 {
+                    let file = file.clone();
+                    let at = offset;
+                    let chunk = data.slice(..write_len);
+                    if let Err(error) = blocking(move || file.write_all_at(&chunk, at)).await {
+                        break Err(error);
+                    }
+                    offset += write_len as u64;
                 }
-                offset += take as u64;
+                if let Some(kind) = fail_kind {
+                    break Err(io::Error::from(kind));
+                }
             }
             if overflowed {
                 break Ok(());
@@ -325,6 +424,24 @@ impl Uploads {
         written?;
         synced?;
         Ok(Appended { offset, overflowed })
+    }
+
+    fn take_write_fault(&self, bytes: usize) -> Option<(usize, io::ErrorKind)> {
+        let mut guard = self
+            .inner
+            .write_fault
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let fault = guard.as_mut()?;
+        if fault.remaining >= bytes as u64 {
+            fault.remaining -= bytes as u64;
+            None
+        } else {
+            let allowed = fault.remaining as usize;
+            let kind = fault.kind;
+            *guard = None;
+            Some((allowed, kind))
+        }
     }
 
     /// Deletes the uploads whose time is `now` or past, rows and files, and any file in
@@ -360,6 +477,11 @@ impl Uploads {
             })
             .await
     }
+}
+
+/// Makes a directory entry change durable.
+fn sync_dir(dir: &Path) -> io::Result<()> {
+    File::open(dir)?.sync_all()
 }
 
 /// Completes when `stop` is true.
@@ -560,6 +682,153 @@ mod tests {
         drop(first);
         let second = second.await.unwrap();
         assert!(!*second.stop().borrow());
+    }
+
+    #[tokio::test]
+    async fn three_concurrent_claims_run_in_fifo_order_and_older_never_stops_newer() {
+        let (_scratch, uploads, id) = store();
+        let first = uploads.claim(&id).await;
+        let mut waiting = uploads.claim_waiters();
+
+        let second = tokio::spawn({
+            let (uploads, id) = (uploads.clone(), id.clone());
+            async move { uploads.claim(&id).await }
+        });
+        waiting.wait_for(|&count| count == 1).await.unwrap();
+
+        let third = tokio::spawn({
+            let (uploads, id) = (uploads.clone(), id.clone());
+            async move { uploads.claim(&id).await }
+        });
+        waiting.wait_for(|&count| count == 2).await.unwrap();
+
+        assert!(*first.stop().borrow());
+        assert!(!second.is_finished());
+        assert!(!third.is_finished());
+
+        drop(first);
+        let second = second.await.unwrap();
+        // Third arrived after second, so second is already told to stop, and third still waits.
+        assert!(*second.stop().borrow());
+        tokio::task::yield_now().await;
+        assert!(!third.is_finished());
+
+        drop(second);
+        let third = third.await.unwrap();
+        // Second can never stop third.
+        assert!(!*third.stop().borrow());
+        assert!(!third.was_deleted());
+        drop(third);
+        assert!(!uploads.is_claimed(&id));
+    }
+
+    #[tokio::test]
+    async fn dropping_a_waiting_claim_hands_cleanly_to_the_next_without_leaking() {
+        let (_scratch, uploads, id) = store();
+        let first = uploads.claim(&id).await;
+        let mut waiting = uploads.claim_waiters();
+
+        let second = tokio::spawn({
+            let (uploads, id) = (uploads.clone(), id.clone());
+            async move { uploads.claim(&id).await }
+        });
+        waiting.wait_for(|&count| count == 1).await.unwrap();
+
+        let third = tokio::spawn({
+            let (uploads, id) = (uploads.clone(), id.clone());
+            async move { uploads.claim(&id).await }
+        });
+        waiting.wait_for(|&count| count == 2).await.unwrap();
+
+        second.abort();
+        let _ = second.await;
+
+        drop(first);
+        let third = third.await.unwrap();
+        assert!(!*third.stop().borrow());
+        drop(third);
+        assert!(!uploads.is_claimed(&id));
+
+        // Dropping the only waiter also leaves the map clean when the active claim drops.
+        let active = uploads.claim(&id).await;
+        let lone_waiter = tokio::spawn({
+            let (uploads, id) = (uploads.clone(), id.clone());
+            async move { uploads.claim(&id).await }
+        });
+        waiting.wait_for(|&count| count == 1).await.unwrap();
+        lone_waiter.abort();
+        let _ = lone_waiter.await;
+        drop(active);
+        assert!(!uploads.is_claimed(&id));
+    }
+
+    #[tokio::test]
+    async fn claim_to_delete_marks_active_and_waiting_claims_as_deleted() {
+        let (_scratch, uploads, id) = store();
+        let first = uploads.claim(&id).await;
+        let mut waiting = uploads.claim_waiters();
+
+        let second = tokio::spawn({
+            let (uploads, id) = (uploads.clone(), id.clone());
+            async move { uploads.claim(&id).await }
+        });
+        waiting.wait_for(|&count| count == 1).await.unwrap();
+
+        let delete = tokio::spawn({
+            let (uploads, id) = (uploads.clone(), id.clone());
+            async move { uploads.claim_to_delete(&id).await }
+        });
+        waiting.wait_for(|&count| count == 2).await.unwrap();
+
+        assert!(first.was_deleted());
+        assert!(*first.stop().borrow());
+        drop(first);
+
+        let second = second.await.unwrap();
+        assert!(second.was_deleted());
+        assert!(*second.stop().borrow());
+        drop(second);
+
+        let delete = delete.await.unwrap();
+        assert!(!delete.was_deleted());
+        assert!(!*delete.stop().borrow());
+        drop(delete);
+        assert!(!uploads.is_claimed(&id));
+    }
+
+    #[tokio::test]
+    async fn storage_full_keeps_and_syncs_the_partial_bytes_for_resume() {
+        let (_scratch, uploads, id) = store();
+        uploads.fail_next_write_after(5, io::ErrorKind::StorageFull);
+
+        let (sender, body) = chunks();
+        let (_stop, stopped) = watch::channel(false);
+        sender
+            .send(Bytes::from_static(b"hello world"))
+            .await
+            .unwrap();
+        drop(sender);
+        let error = uploads
+            .append(&id, 0, 11, body, stopped)
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::StorageFull);
+        assert_eq!(uploads.offset(&id).unwrap(), 5);
+        assert_eq!(fs::read(uploads.path(&id)).unwrap(), b"hello");
+
+        let (sender, body) = chunks();
+        let (_stop, stopped) = watch::channel(false);
+        sender.send(Bytes::from_static(b" world")).await.unwrap();
+        drop(sender);
+        let done = uploads.append(&id, 5, 11, body, stopped).await.unwrap();
+        assert_eq!(
+            done,
+            Appended {
+                offset: 11,
+                overflowed: false
+            }
+        );
+        assert_eq!(fs::read(uploads.path(&id)).unwrap(), b"hello world");
     }
 
     #[tokio::test]

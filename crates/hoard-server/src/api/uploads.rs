@@ -195,15 +195,23 @@ pub async fn create(
             "Upload-Metadata is comma-separated pairs of a unique key and a base64 value",
         ));
     }
+    let Ok(stored) = i64::try_from(length) else {
+        return Err(ApiFailure::new(
+            ErrorCode::UploadTooLarge,
+            format!(
+                "{length} bytes exceeds the maximum upload length of {} bytes",
+                i64::MAX
+            ),
+        ));
+    };
     let uploads = state.uploads.clone();
     let free = uploads.free_space().map_err(uploads::Error::from)?;
-    let stored = i64::try_from(length).ok().filter(|_| length <= free);
-    let Some(stored) = stored else {
+    if length > free {
         return Err(ApiFailure::new(
             ErrorCode::UploadTooLarge,
             format!("{length} bytes is more than the {free} the library's disk has room for"),
         ));
-    };
+    }
     let id = UploadId::generate().map_err(|error| {
         tracing::error!("no random bytes for an upload's id: {error}");
         ApiFailure::new(ErrorCode::Internal, "the server failed; its log says why")
@@ -346,8 +354,20 @@ struct Patched {
 /// A PATCH's work: takes the upload from any earlier PATCH, checks the offset, writes.
 async fn write(state: AppState, row: Row, from: u64, body: Body) -> Result<Patched, ApiFailure> {
     let id = row.id.clone();
-    let length = u64::try_from(row.length).expect("a length is never negative");
+    let user = row.user_id;
     let claim = state.uploads.claim(&id).await;
+    if claim.was_deleted() {
+        return Err(not_found());
+    }
+    let row = {
+        let wanted = id.clone();
+        state
+            .database
+            .read(move |connection| rows::find(connection, user, &wanted))
+            .await?
+            .ok_or_else(not_found)?
+    };
+    let length = u64::try_from(row.length).expect("a length is never negative");
     let offset = state.uploads.offset(&id).map_err(file_failed)?;
     if offset != from {
         return Err(ApiFailure::new(

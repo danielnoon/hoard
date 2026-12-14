@@ -719,3 +719,205 @@ async fn a_paired_editor_uploads_a_file_over_tcp_in_pieces() {
         Some("filename Y2F0LmpwZw==,empty ,flag")
     );
 }
+
+#[tokio::test]
+async fn length_past_i64_max_is_413_naming_the_maximum_not_disk_space() {
+    let server = TestServer::start().await;
+    let client = owner(&server);
+
+    let over_max = (i64::MAX as u64 + 1).to_string();
+    let reply = client
+        .request(
+            Method::POST,
+            "/api/uploads",
+            &[("upload-length", &over_max)],
+            b"",
+        )
+        .await;
+    assert_eq!(reply.status, 413, "{reply:?}");
+    assert_eq!(reply.json()["code"], "upload_too_large");
+    let message = reply.json()["message"].as_str().unwrap().to_owned();
+    assert!(message.contains("maximum"), "{message}");
+    assert!(!message.contains("disk"), "{message}");
+
+    // Within i64::MAX but more than the disk has still blames free space.
+    let too_big_for_disk = i64::MAX.to_string();
+    let reply = client
+        .request(
+            Method::POST,
+            "/api/uploads",
+            &[("upload-length", &too_big_for_disk)],
+            b"",
+        )
+        .await;
+    assert_eq!(reply.status, 413, "{reply:?}");
+    assert_eq!(reply.json()["code"], "upload_too_large");
+    let message = reply.json()["message"].as_str().unwrap().to_owned();
+    assert!(message.contains("disk"), "{message}");
+}
+
+#[tokio::test]
+async fn three_concurrent_patches_finish_in_order_and_the_newest_completes_unstopped() {
+    let server = TestServer::start().await;
+    let client = owner(&server);
+    let path = client.make(10).await;
+    let id = hoard_server::uploads::UploadId::parse(id_of(&path)).unwrap();
+
+    // First PATCH writes the prefix and holds the upload while two more PATCHes queue.
+    let first = client.patch(&path, 0, b"01234").await;
+    assert_eq!(first.status, 204, "{first:?}");
+    let hold = server.state().uploads.claim(&id).await;
+    let mut waiting = server.state().uploads.claim_waiters();
+
+    let second_client = owner(&server);
+    let second_path = path.clone();
+    let second = tokio::spawn(async move {
+        second_client.patch(&second_path, 5, b"aaaaa").await
+    });
+    waiting.wait_for(|&count| count == 1).await.unwrap();
+
+    let third_client = owner(&server);
+    let third_path = path.clone();
+    let third = tokio::spawn(async move {
+        third_client.patch(&third_path, 5, b"bbbbb").await
+    });
+    waiting.wait_for(|&count| count == 2).await.unwrap();
+
+    // Releasing the first claim lets the already-stopped second finish without touching the
+    // third, and the third writes the remaining bytes unstopped.
+    drop(hold);
+    let second = second.await.unwrap();
+    let third = third.await.unwrap();
+    assert_eq!(second.status, 204, "{second:?}");
+    assert_eq!(second.header("upload-offset"), Some("5"));
+    assert_eq!(third.status, 204, "{third:?}");
+    assert_eq!(third.header("upload-offset"), Some("10"));
+    assert_eq!(
+        std::fs::read(server.upload_file(id_of(&path))).unwrap(),
+        b"01234bbbbb"
+    );
+}
+
+#[tokio::test]
+async fn concurrent_delete_and_patch_clean_up_in_both_arrival_orders() {
+    let server = TestServer::start().await;
+    let client = owner(&server);
+
+    // Order 1: PATCH queues first, then DELETE queues behind it.
+    let path1 = client.make(10).await;
+    let id1 = hoard_server::uploads::UploadId::parse(id_of(&path1)).unwrap();
+    let hold = server.state().uploads.claim(&id1).await;
+    let mut waiting = server.state().uploads.claim_waiters();
+
+    let patch_task = tokio::spawn({
+        let client = owner(&server);
+        let path = path1.clone();
+        async move { client.patch(&path, 0, b"hello").await }
+    });
+    waiting.wait_for(|&count| count == 1).await.unwrap();
+
+    let delete_task = tokio::spawn({
+        let client = owner(&server);
+        let path = path1.clone();
+        async move { client.request(Method::DELETE, &path, &[], b"").await }
+    });
+    waiting.wait_for(|&count| count == 2).await.unwrap();
+
+    drop(hold);
+    let patch_reply = patch_task.await.unwrap();
+    let delete_reply = delete_task.await.unwrap();
+    assert_eq!(delete_reply.status, 204, "{delete_reply:?}");
+    assert_eq!(patch_reply.status, 404, "{patch_reply:?}");
+    assert_eq!(client.head(&path1).await.status, 404);
+    assert!(!server.upload_file(id_of(&path1)).exists());
+
+    // Order 2: DELETE queues first, then PATCH queues behind it after passing `find`.
+    let path2 = client.make(10).await;
+    let id2 = hoard_server::uploads::UploadId::parse(id_of(&path2)).unwrap();
+    let hold = server.state().uploads.claim(&id2).await;
+
+    let delete_task = tokio::spawn({
+        let client = owner(&server);
+        let path = path2.clone();
+        async move { client.request(Method::DELETE, &path, &[], b"").await }
+    });
+    waiting.wait_for(|&count| count == 1).await.unwrap();
+
+    let patch_task = tokio::spawn({
+        let client = owner(&server);
+        let path = path2.clone();
+        async move { client.patch(&path, 0, b"hello").await }
+    });
+    waiting.wait_for(|&count| count == 2).await.unwrap();
+
+    drop(hold);
+    let delete_reply = delete_task.await.unwrap();
+    let patch_reply = patch_task.await.unwrap();
+    assert_eq!(delete_reply.status, 204, "{delete_reply:?}");
+    assert_eq!(patch_reply.status, 404, "{patch_reply:?}");
+    assert_eq!(client.head(&path2).await.status, 404);
+    assert!(!server.upload_file(id_of(&path2)).exists());
+}
+
+#[tokio::test]
+async fn storage_full_during_patch_returns_500_keeps_partial_bytes_and_resumes() {
+    let server = TestServer::start().await;
+    let client = owner(&server);
+    let path = client.make(11).await;
+
+    server
+        .state()
+        .uploads
+        .fail_next_write_after(5, std::io::ErrorKind::StorageFull);
+    let failed = client.patch(&path, 0, b"hello world").await;
+    assert_eq!(failed.status, 500, "{failed:?}");
+    assert_eq!(failed.json()["code"], "internal");
+
+    assert_eq!(client.offset(&path).await, 5);
+    assert_eq!(
+        std::fs::read(server.upload_file(id_of(&path))).unwrap(),
+        b"hello"
+    );
+
+    let resumed = client.patch(&path, 5, b" world").await;
+    assert_eq!(resumed.status, 204, "{resumed:?}");
+    assert_eq!(resumed.header("upload-offset"), Some("11"));
+    assert_eq!(
+        std::fs::read(server.upload_file(id_of(&path))).unwrap(),
+        b"hello world"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_hourly_sweep_timer_deletes_an_expired_upload() {
+    tokio::time::resume();
+    let server = TestServer::start().await;
+    let client = owner(&server);
+    let path = client.make(10).await;
+    let id = id_of(&path).to_owned();
+    server.backdate_upload(&id, 1).await;
+    assert!(server.upload_file(&id).exists());
+
+    tokio::time::pause();
+    tokio::time::advance(hoard_server::SWEEP_EVERY).await;
+    tokio::task::yield_now().await;
+    tokio::time::resume();
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        if client.head(&path).await.status == 404 {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the hourly sweep did not delete the expired upload"
+        );
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces the hourly sweep; the 5 s deadline above bounds it"
+        )]
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(!server.upload_file(&id).exists());
+    server.stop().await;
+}

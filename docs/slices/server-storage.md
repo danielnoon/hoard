@@ -176,8 +176,8 @@ Old pairing codes are pruned, `hoard-server invite` reports socket/timeout error
 
 ## State
 
-Steps 1 (#57) and 2 (#58) implemented and verified (`codes::prune`, `invite::TIMEOUT` & error mapping, redacted `Debug` on pairing DTOs, `--advertise-address` and route-independent binary test).
+Steps 1 (#57), 2 (#58), and 3 (#64) implemented and verified (FIFO claim queue, `Uploads::create` dir fsync, 413 max-length vs free-space messages, `StorageFull` partial-bytes recovery, concurrent PATCH/DELETE and hourly sweep tests).
 
 ## Next step
 
-Implement step 3 (#64 tus uploads hardening: FIFO claim queue, directory fsync, 413 max-length message, `StorageFull` write fault recovery, hourly sweep test).
+Implement step 4 (#96 ingest recovery after adopt with migration 0015 + #218 in-flight commit drain before DB close).

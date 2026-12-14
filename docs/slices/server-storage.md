@@ -176,8 +176,8 @@ Old pairing codes are pruned, `hoard-server invite` reports socket/timeout error
 
 ## State
 
-Plan drafted, awaiting owner approval.
+Approved by the owner, 2026-12-14. Ready for implementation.
 
 ## Next step
 
-Get owner approval on this plan, record the approval line, push `track/backlog-server-storage` and open the draft PR, then dispatch the implementer subagent.
+Implement steps 1–5 of the plan in `.claude/worktrees/track-backlog-server-storage`, run targeted local verification, and report back to the orchestrator.

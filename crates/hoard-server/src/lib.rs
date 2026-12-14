@@ -57,6 +57,8 @@ pub struct ServeOptions {
     pub local_only: bool,
     /// The network listener's port; 0 binds any free port.
     pub port: u16,
+    /// Base URLs to advertise in place of probing the host's routes; for tests.
+    pub fixed_addresses: Option<Vec<String>>,
 }
 
 /// How long requests still in progress when the server is told to stop may take to
@@ -145,6 +147,9 @@ impl Server {
         };
         let listener = LocalListener::bind(&socket).map_err(StartError::Endpoint)?;
         let sharing = Sharing::new(options.port);
+        if let Some(addresses) = &options.fixed_addresses {
+            sharing.fix_addresses(addresses.clone());
+        }
         if !options.local_only {
             sharing.open().await.map_err(StartError::Network)?;
         }

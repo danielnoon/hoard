@@ -206,6 +206,7 @@ async fn launch(library: &std::path::Path, local_only: bool, port: u16) -> Runni
         socket: None,
         local_only,
         port,
+        fixed_addresses: None,
     })
     .await
     .expect("the server starts on a fresh library");

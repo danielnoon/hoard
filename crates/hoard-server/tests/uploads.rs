@@ -566,6 +566,7 @@ async fn opening_the_library_sweeps_the_expired() {
         socket: None,
         local_only: true,
         port: 0,
+        fixed_addresses: None,
     };
     let server = hoard_server::Server::open(&options).await.unwrap();
     let state = server.state();

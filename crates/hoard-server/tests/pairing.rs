@@ -477,6 +477,7 @@ async fn opening_the_library_prunes_old_pairing_codes_and_keeps_recent_ones() {
         socket: None,
         local_only: true,
         port: 0,
+        fixed_addresses: None,
     };
     let server = hoard_server::Server::open(&options).await.unwrap();
     let state = server.state();

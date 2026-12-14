@@ -1211,7 +1211,7 @@ pub struct InviteRequest {
 
 /// A pairing code just made, which `POST /api/invites` and `POST /api/me/codes` return.
 /// This is the only time the code is shown.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct CodeMade {
     /// The code's id, for asking its state or withdrawing it.
     pub id: i64,
@@ -1224,12 +1224,29 @@ pub struct CodeMade {
     pub expires_at: i64,
 }
 
+impl fmt::Debug for CodeMade {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CodeMade")
+            .field("id", &self.id)
+            .field("code", &"..")
+            .field("link", &"..")
+            .field("expires_at", &self.expires_at)
+            .finish()
+    }
+}
+
 /// What `POST /api/codes/read` and `POST /api/codes/use` take to name a code.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CodeRequest {
     /// The code: 32 hex characters.
     pub code: String,
+}
+
+impl fmt::Debug for CodeRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CodeRequest").field("code", &"..").finish()
+    }
 }
 
 /// What a pairing code is for.
@@ -1262,13 +1279,22 @@ pub struct CodeContents {
 }
 
 /// What `POST /api/codes/use` asks for.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UseCode {
     /// The code: 32 hex characters.
     pub code: String,
     /// A name for the new device.
     pub device_name: String,
+}
+
+impl fmt::Debug for UseCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("UseCode")
+            .field("code", &"..")
+            .field("device_name", &self.device_name)
+            .finish()
+    }
 }
 
 /// What `POST /api/codes/use` returns: the new device and its token, shown once.
@@ -2171,5 +2197,40 @@ mod tests {
                 .is_err()
         );
         assert!(serde_json::from_value::<CodeRequest>(json!({"code": "a", "x": 1})).is_err());
+    }
+
+    #[test]
+    fn pairing_code_dtos_redact_secrets_in_debug() {
+        let secret = "0123456789abcdef0123456789abcdef";
+        let link = format!("hoard://pair?at=http%3A%2F%2F127.0.0.1%3A4673&code={secret}");
+
+        let made = CodeMade {
+            id: 42,
+            code: secret.to_owned(),
+            link: link.clone(),
+            expires_at: 987_654,
+        };
+        let made_debug = format!("{made:?}");
+        assert!(!made_debug.contains(secret), "{made_debug}");
+        assert!(!made_debug.contains("hoard://pair"), "{made_debug}");
+        assert!(made_debug.contains("42"), "{made_debug}");
+        assert!(made_debug.contains("987654"), "{made_debug}");
+        assert!(made_debug.contains(".."), "{made_debug}");
+
+        let request = CodeRequest {
+            code: secret.to_owned(),
+        };
+        let request_debug = format!("{request:?}");
+        assert!(!request_debug.contains(secret), "{request_debug}");
+        assert!(request_debug.contains(".."), "{request_debug}");
+
+        let use_code = UseCode {
+            code: secret.to_owned(),
+            device_name: "Pixel".to_owned(),
+        };
+        let use_debug = format!("{use_code:?}");
+        assert!(!use_debug.contains(secret), "{use_debug}");
+        assert!(use_debug.contains("Pixel"), "{use_debug}");
+        assert!(use_debug.contains(".."), "{use_debug}");
     }
 }

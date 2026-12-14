@@ -176,8 +176,8 @@ Old pairing codes are pruned, `hoard-server invite` reports socket/timeout error
 
 ## State
 
-Step 1 (#57 pairing code pruning) implemented and verified (`accounts::codes::prune`, `Server::open` startup sweep, `Server::run` hourly sweep).
+Steps 1 (#57) and 2 (#58) implemented and verified (`codes::prune`, `invite::TIMEOUT` & error mapping, redacted `Debug` on pairing DTOs, `--advertise-address` and route-independent binary test).
 
 ## Next step
 
-Implement step 2 (#58 invite errors/timeout, redacted `Debug` on pairing DTOs, `--advertise-address` and route-independent binary test).
+Implement step 3 (#64 tus uploads hardening: FIFO claim queue, directory fsync, 413 max-length message, `StorageFull` write fault recovery, hourly sweep test).

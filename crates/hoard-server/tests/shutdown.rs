@@ -20,6 +20,7 @@ async fn a_stalled_request_does_not_hold_shutdown_past_the_deadline() {
         socket: None,
         local_only: true,
         port: 0,
+        fixed_addresses: None,
     })
     .await
     .unwrap();
@@ -73,6 +74,7 @@ async fn the_database_is_closed_before_the_library_is_released() {
         socket: None,
         local_only: true,
         port: 0,
+        fixed_addresses: None,
     })
     .await
     .unwrap();
@@ -96,6 +98,7 @@ async fn an_idle_network_connection_does_not_hold_shutdown() {
         socket: None,
         local_only: false,
         port: 0,
+        fixed_addresses: None,
     })
     .await
     .unwrap();

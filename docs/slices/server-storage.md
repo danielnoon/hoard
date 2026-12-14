@@ -176,8 +176,8 @@ Old pairing codes are pruned, `hoard-server invite` reports socket/timeout error
 
 ## State
 
-Steps 1 (#57), 2 (#58), and 3 (#64) implemented and verified (FIFO claim queue, `Uploads::create` dir fsync, 413 max-length vs free-space messages, `StorageFull` partial-bytes recovery, concurrent PATCH/DELETE and hourly sweep tests).
+Steps 1 (#57), 2 (#58), 3 (#64), and 4 (#96 + #218) implemented and verified (migration 0015, `uploads.blob_id` recording/recovery/cleanup, `reconcile` and `purge` protection, `InFlight` drain before DB close).
 
 ## Next step
 
-Implement step 4 (#96 ingest recovery after adopt with migration 0015 + #218 in-flight commit drain before DB close).
+Implement step 5 (#117 OpenAPI binary bodies), update `docs/design/server.md` if anything differs, and run targeted verification (`cargo test`, `cargo clippy`, `cargo fmt`, `cargo xtask openapi`).

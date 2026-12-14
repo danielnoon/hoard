@@ -35,7 +35,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use api::AppState;
+use api::{AppState, InFlight};
 use blobs::BlobStore;
 use db::{Database, OpenError};
 use events::Events;
@@ -84,6 +84,7 @@ pub struct Server {
     thumbnails: Thumbnails,
     events: Events,
     uploads: Uploads,
+    in_flight: InFlight,
     jobs: Runner,
     database: Database,
     identity: Identity,
@@ -160,6 +161,7 @@ impl Server {
             thumbnails,
             events,
             uploads,
+            in_flight: InFlight::new(),
             jobs,
             database,
             identity,
@@ -213,6 +215,7 @@ impl Server {
             uploads: self.uploads.clone(),
             sharing: self.sharing.clone(),
             library_name: self.library_name.clone(),
+            in_flight: self.in_flight.clone(),
         }
     }
 
@@ -237,6 +240,7 @@ impl Server {
             thumbnails,
             events,
             uploads,
+            in_flight,
             jobs,
             database,
             identity: _,
@@ -254,9 +258,10 @@ impl Server {
             uploads: uploads.clone(),
             sharing: sharing.clone(),
             library_name,
+            in_flight: in_flight.clone(),
         });
         sharing.serve(router.clone(), deadline).await;
-        let (stopping, stopped) = tokio::sync::watch::channel(false);
+        let (stopping, stopped) = tokio::sync::watch::channel(None::<tokio::time::Instant>);
         let stopping = std::sync::Arc::new(stopping);
         let serve = axum::serve(
             listener,
@@ -267,7 +272,14 @@ impl Server {
             let events = events.clone();
             async move {
                 shutdown.await;
-                stopping.send_replace(true);
+                stopping.send_if_modified(|at| {
+                    if at.is_none() {
+                        *at = Some(tokio::time::Instant::now());
+                        true
+                    } else {
+                        false
+                    }
+                });
                 // Open event streams end now, so they do not hold the drain.
                 events.stop();
             }
@@ -276,7 +288,7 @@ impl Server {
         let jobs_stopped = tokio::spawn({
             let mut stopped = stopped.clone();
             async move {
-                let _ = stopped.wait_for(|stopping| *stopping).await;
+                let _ = stopped.wait_for(|at| at.is_some()).await;
                 jobs.stop(deadline).await
             }
         });
@@ -284,7 +296,7 @@ impl Server {
         let network_stopped = tokio::spawn({
             let mut stopped = stopped.clone();
             async move {
-                let _ = stopped.wait_for(|stopping| *stopping).await;
+                let _ = stopped.wait_for(|at| at.is_some()).await;
                 sharing.stop().await
             }
         });
@@ -300,7 +312,7 @@ impl Server {
                 loop {
                     tokio::select! {
                         _ = hourly.tick() => {}
-                        _ = stopped.wait_for(|stopping| *stopping) => break,
+                        _ = stopped.wait_for(|at| at.is_some()) => break,
                     }
                     sweep_and_prune(&uploads, &database, accounts::now()).await;
                 }
@@ -317,7 +329,7 @@ impl Server {
                 loop {
                     tokio::select! {
                         _ = daily.tick() => {}
-                        _ = stopped.wait_for(|stopping| *stopping) => break,
+                        _ = stopped.wait_for(|at| at.is_some()) => break,
                     }
                     if let Err(error) = enqueue_reconcile(&database).await {
                         tracing::warn!("could not enqueue reconciling the blob store: {error}");
@@ -328,7 +340,7 @@ impl Server {
         let gave_up = {
             let mut stopped = stopped;
             async move {
-                let _ = stopped.wait_for(|stopping| *stopping).await;
+                let _ = stopped.wait_for(|at| at.is_some()).await;
                 #[allow(clippy::disallowed_methods, reason = "the server's shutdown deadline")]
                 tokio::time::sleep(deadline).await;
             }
@@ -344,7 +356,14 @@ impl Server {
             }
         };
         // Also when serving failed without being told to stop.
-        stopping.send_replace(true);
+        stopping.send_if_modified(|at| {
+            if at.is_none() {
+                *at = Some(tokio::time::Instant::now());
+                true
+            } else {
+                false
+            }
+        });
         events.stop();
         match jobs_stopped.await {
             Ok(Ok(())) => {}
@@ -365,6 +384,22 @@ impl Server {
             std::panic::resume_unwind(error.into_panic());
         }
         served?;
+        // Wait for detached handler tasks (commits, upload writes, write-and-publish)
+        // within the remaining drain deadline before closing the database.
+        let started_stopping = stopping
+            .borrow()
+            .unwrap_or_else(tokio::time::Instant::now);
+        let remaining = deadline.saturating_sub(started_stopping.elapsed());
+        if tokio::time::timeout(remaining, in_flight.wait_empty())
+            .await
+            .is_err()
+        {
+            let still = in_flight.count();
+            tracing::warn!(
+                "{still} in-flight task(s) still running {}s after stopping; closing database",
+                deadline.as_secs_f32()
+            );
+        }
         // `serve`, and with it the socket, is gone by here, and the network listener is
         // closed. Requests dropped at the deadline, on either, may still hold the router,
         // and the database with it, so it is closed for every handle before the lock

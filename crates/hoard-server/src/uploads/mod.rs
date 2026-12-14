@@ -881,4 +881,74 @@ mod tests {
         assert_eq!(left, 1);
         database.close().await;
     }
+
+    #[tokio::test]
+    async fn deleting_or_sweeping_an_adopted_upload_cleans_up_an_unreferenced_blob_row() {
+        use crate::blobs::BlobId;
+        use crate::db::Database;
+
+        let scratch = Scratch::new();
+        let database = Database::open(&scratch.path().join("hoard.db")).unwrap();
+        let uploads = Uploads::open(scratch.path()).unwrap();
+
+        let deleted_upload = UploadId::generate().unwrap();
+        let swept_upload = UploadId::generate().unwrap();
+        let shared_a = UploadId::generate().unwrap();
+        let shared_b = UploadId::generate().unwrap();
+        let blob_deleted = BlobId::of(b"only via deleted upload");
+        let blob_swept = BlobId::of(b"only via swept upload");
+        let blob_shared = BlobId::of(b"shared by two uploads");
+
+        database
+            .write({
+                let (deleted_upload, swept_upload, shared_a, shared_b) = (
+                    deleted_upload.clone(),
+                    swept_upload.clone(),
+                    shared_a.clone(),
+                    shared_b.clone(),
+                );
+                move |tx| {
+                    let user: i64 =
+                        tx.query_row("SELECT id FROM users LIMIT 1", [], |row| row.get(0))?;
+                    for blob in [blob_deleted, blob_swept, blob_shared] {
+                        tx.execute(
+                            "INSERT INTO blobs (id, size) VALUES (?1, 10)",
+                            [blob.to_string()],
+                        )?;
+                    }
+                    rows::insert(tx, &deleted_upload, user, 10, "", 1_000_000_000)?;
+                    rows::set_blob(tx, &deleted_upload, &blob_deleted)?;
+                    rows::insert(tx, &swept_upload, user, 10, "", 1_000)?;
+                    rows::set_blob(tx, &swept_upload, &blob_swept)?;
+                    rows::insert(tx, &shared_a, user, 10, "", 1_000)?;
+                    rows::set_blob(tx, &shared_a, &blob_shared)?;
+                    rows::insert(tx, &shared_b, user, 10, "", 1_000_000_000)?;
+                    rows::set_blob(tx, &shared_b, &blob_shared)?;
+                    // Explicit delete removes the unreferenced blob row.
+                    assert!(rows::delete(tx, user, &deleted_upload)?);
+                    Ok::<_, rusqlite::Error>(())
+                }
+            })
+            .await
+            .unwrap();
+
+        // Sweep deletes `swept_upload` (and its unreferenced blob row) and `shared_a`
+        // (leaving `blob_shared` because `shared_b` still references it).
+        uploads
+            .sweep(&database, 1_000 + rows::LIFETIME_MS)
+            .await
+            .unwrap();
+
+        let blobs: Vec<String> = database
+            .read(|connection| {
+                let mut statement = connection.prepare("SELECT id FROM blobs ORDER BY id")?;
+                statement
+                    .query_map([], |row| row.get(0))?
+                    .collect::<rusqlite::Result<Vec<_>>>()
+            })
+            .await
+            .unwrap();
+        assert_eq!(blobs, vec![blob_shared.to_string()]);
+        database.close().await;
+    }
 }

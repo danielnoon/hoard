@@ -9,6 +9,7 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use hoard_api::{ApiError, ErrorCode};
+use http_body_util::BodyExt;
 
 use super::extract::Params;
 use super::tus;
@@ -263,7 +264,11 @@ pub async fn head(
 ) -> Result<Response, ApiFailure> {
     let id = id_of(&id)?;
     let row = find(&state, &principal, &id).await?;
-    let offset = state.uploads.offset(&id).map_err(file_failed)?;
+    let offset = if row.blob_id.is_some() {
+        u64::try_from(row.length).expect("a length is never negative")
+    } else {
+        state.uploads.offset(&id).map_err(file_failed)?
+    };
     let mut response = (
         StatusCode::OK,
         [
@@ -330,12 +335,16 @@ pub async fn patch(
     let from = number(&headers, &UPLOAD_OFFSET)?;
     // The request's work goes on in a task of its own, so that a connection that drops
     // cannot stop it half-way: what arrived is written, synced and counted.
-    let patched = tokio::spawn(write(state, row, from, body))
-        .await
-        .map_err(|error| {
-            tracing::error!("an upload's task failed: {error}");
-            ApiFailure::new(ErrorCode::Internal, "the server failed; its log says why")
-        })??;
+    let guard = state.in_flight.enter();
+    let patched = tokio::spawn(async move {
+        let _guard = guard;
+        write(state, row, from, body).await
+    })
+    .await
+    .map_err(|error| {
+        tracing::error!("an upload's task failed: {error}");
+        ApiFailure::new(ErrorCode::Internal, "the server failed; its log says why")
+    })??;
     Ok((
         StatusCode::NO_CONTENT,
         [
@@ -368,6 +377,48 @@ async fn write(state: AppState, row: Row, from: u64, body: Body) -> Result<Patch
             .ok_or_else(not_found)?
     };
     let length = u64::try_from(row.length).expect("a length is never negative");
+    if row.blob_id.is_some() {
+        if from != length {
+            return Err(ApiFailure::new(
+                ErrorCode::OffsetMismatch,
+                format!("the upload is at offset {length}, not {from}"),
+            ));
+        }
+        let mut body = body;
+        let mut stop = claim.stop();
+        let overflowed = loop {
+            let frame = tokio::select! {
+                biased;
+                () = async {
+                    if stop.wait_for(|stop| *stop).await.is_err() {
+                        std::future::pending::<()>().await;
+                    }
+                } => break false,
+                frame = body.frame() => frame,
+            };
+            let Some(Ok(frame)) = frame else {
+                break false;
+            };
+            if let Ok(data) = frame.into_data()
+                && !data.is_empty()
+            {
+                break true;
+            }
+        };
+        if claim.was_deleted() {
+            return Err(not_found());
+        }
+        drop(claim);
+        if overflowed {
+            return Err(invalid(format!(
+                "the body goes past the upload's length of {length}; nothing past it was kept"
+            )));
+        }
+        return Ok(Patched {
+            offset: length,
+            expires_at: row.expires_at,
+        });
+    }
     let offset = state.uploads.offset(&id).map_err(file_failed)?;
     if offset != from {
         return Err(ApiFailure::new(

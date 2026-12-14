@@ -255,20 +255,25 @@ pub async fn commit(
     verify(&state, user, &ids).await?;
     check_choices(&state, &request, may_create).await?;
 
-    // From here the work runs in a task of its own, so that a request dropped meanwhile
-    // (its client gone, or the drain's deadline passed) still finishes, or forgets the
-    // uploads whose files it moved.
-    let task = tokio::spawn(run(
-        state,
-        By {
-            actor,
-            user,
-            device,
-            may_create,
-        },
-        ids,
-        request,
-    ));
+    // From here the work runs in a tracked task of its own, so that a request dropped
+    // meanwhile (its client gone, or the drain's deadline passed) still finishes, and
+    // shutdown waits for it before closing the database.
+    let guard = state.in_flight.enter();
+    let task = tokio::spawn(async move {
+        let _guard = guard;
+        run(
+            state,
+            By {
+                actor,
+                user,
+                device,
+                may_create,
+            },
+            ids,
+            request,
+        )
+        .await
+    });
     match task.await {
         Ok(result) => result.map(|done| {
             let status = match done.committed.outcome {
@@ -319,12 +324,14 @@ async fn verify(
                 "an upload is past its time and is being deleted",
             ));
         }
-        let offset = state.uploads.offset(id).map_err(uploads::file_failed)?;
-        if i64::try_from(offset).map_or(true, |offset| offset < row.length) {
-            return Err(ApiFailure::new(
-                ErrorCode::UploadIncomplete,
-                "an upload has not received all its bytes",
-            ));
+        if row.blob_id.is_none() {
+            let offset = state.uploads.offset(id).map_err(uploads::file_failed)?;
+            if i64::try_from(offset).map_or(true, |offset| offset < row.length) {
+                return Err(ApiFailure::new(
+                    ErrorCode::UploadIncomplete,
+                    "an upload has not received all its bytes",
+                ));
+            }
         }
         rows_found.push(row);
     }
@@ -371,32 +378,66 @@ async fn run(
 
     // The bytes are stored before the row that names them commits, and no blob is
     // removed from the first adopt until that write has committed: a blob found already
-    // stored is about to be named again.
+    // stored is about to be named again. Recording `blob_id` on each upload row right
+    // after adoption keeps it protected and lets a failed commit be retried without
+    // re-uploading.
     let pin = state.blobs.pin().await;
     let mut pages = Vec::new();
     for (id, row) in ids.iter().zip(&rows_found) {
         let (file_name, media_type) = ingest::file_of(&row.metadata);
-        match state.blobs.adopt(&state.uploads.path(id)).await {
-            Ok(blob) => pages.push(NewVersion {
-                kind: ingest::kind_of(media_type.as_deref(), file_name.as_deref()),
-                blob,
-                file_name,
-                media_type,
-            }),
-            Err(error) => {
-                tracing::error!("an upload could not be moved into the blob store: {error}");
-                // The files of the uploads before this one are gone, and this one's may be.
-                let mut gone = ids[..pages.len()].to_vec();
-                if !state.uploads.path(id).exists() {
-                    gone.push(id.clone());
-                }
-                forget(&state, user, &gone).await;
+        let blob = if let Some(blob_id) = row.blob_id {
+            if state.blobs.local_path(&blob_id).is_none() {
+                tracing::error!(
+                    "upload {id} names adopted blob {blob_id}, which is missing from the blob store"
+                );
                 return Err(ApiFailure::new(
                     ErrorCode::Internal,
                     "the server failed; its log says why",
                 ));
             }
-        }
+            crate::blobs::Stored {
+                id: blob_id,
+                size: u64::try_from(row.length).expect("a length is never negative"),
+            }
+        } else {
+            match state.blobs.adopt(&state.uploads.path(id)).await {
+                Ok(blob) => {
+                    let save_id = id.clone();
+                    let blob_id = blob.id;
+                    if let Err(error) = state
+                        .database
+                        .write(move |tx| rows::set_blob(tx, &save_id, &blob_id))
+                        .await
+                    {
+                        tracing::error!(
+                            "could not record adopted blob {blob_id} on upload {id}: {error}"
+                        );
+                        forget(&state, user, std::slice::from_ref(id)).await;
+                        return Err(ApiFailure::new(
+                            ErrorCode::Internal,
+                            "the server failed; its log says why",
+                        ));
+                    }
+                    blob
+                }
+                Err(error) => {
+                    tracing::error!("an upload could not be moved into the blob store: {error}");
+                    if !state.uploads.path(id).exists() {
+                        forget(&state, user, std::slice::from_ref(id)).await;
+                    }
+                    return Err(ApiFailure::new(
+                        ErrorCode::Internal,
+                        "the server failed; its log says why",
+                    ));
+                }
+            }
+        };
+        pages.push(NewVersion {
+            kind: ingest::kind_of(media_type.as_deref(), file_name.as_deref()),
+            blob,
+            file_name,
+            media_type,
+        });
     }
 
     let written = state
@@ -449,10 +490,6 @@ async fn run(
         .await;
     drop(pin);
     drop(claims);
-    if written.is_err() {
-        // Their files are in the store now, so the rows name nothing.
-        forget(&state, user, &ids).await;
-    }
     Ok(written?)
 }
 

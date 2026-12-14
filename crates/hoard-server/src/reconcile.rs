@@ -26,8 +26,10 @@ const FOLDERS: u64 = 256;
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Reconcile;
 
-/// The `blobs` rows from `?1` up to, not including, `?2`.
-const RANGE: &str = "SELECT id FROM blobs WHERE id >= ?1 AND id < ?2";
+/// The `blobs` rows and adopted `uploads.blob_id` values from `?1` up to, not including, `?2`.
+const RANGE: &str = "SELECT id FROM blobs WHERE id >= ?1 AND id < ?2 \
+     UNION \
+     SELECT blob_id FROM uploads WHERE blob_id IS NOT NULL AND blob_id >= ?1 AND blob_id < ?2";
 
 /// The blobs with a row whose ID is in folder `folder`.
 pub fn rows_in(connection: &Connection, folder: u8) -> Result<BTreeSet<BlobId>, db::Error> {
@@ -362,13 +364,42 @@ mod tests {
                 "{folder:02x}"
             );
         }
-        let plan: String = connection
-            .query_row(
-                &format!("EXPLAIN QUERY PLAN {RANGE}"),
-                ["b3:00", "b3:00g"],
-                |row| row.get(3),
-            )
+        let plan: Vec<String> = connection
+            .prepare(&format!("EXPLAIN QUERY PLAN {RANGE}"))
+            .unwrap()
+            .query_map(["b3:00", "b3:00g"], |row| row.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
             .unwrap();
-        assert!(plan.contains("SEARCH"), "{plan}");
+        let plan = plan.join("; ");
+        assert!(plan.contains("SEARCH blobs"), "{plan}");
+        assert!(plan.contains("SEARCH uploads"), "{plan}");
+        assert!(plan.contains("uploads_by_blob"), "{plan}");
+    }
+
+    #[tokio::test]
+    async fn an_adopted_uploads_blob_is_not_removed_by_reconcile() {
+        let library = Library::new();
+        let adopted = library.store("adopted upload bytes", false).await;
+        let id = crate::uploads::UploadId::generate().unwrap();
+        library
+            .database
+            .write({
+                let id = id.clone();
+                let blob_id = adopted.id;
+                move |tx| {
+                    let user: i64 =
+                        tx.query_row("SELECT id FROM users LIMIT 1", [], |row| row.get(0))?;
+                    crate::uploads::rows::insert(tx, &id, user, adopted.size as i64, "", 1_000)?;
+                    crate::uploads::rows::set_blob(tx, &id, &blob_id)?;
+                    Ok::<_, rusqlite::Error>(())
+                }
+            })
+            .await
+            .unwrap();
+
+        let (context, _events, _stop) = library.context();
+        Reconcile.run(context).await.unwrap();
+        assert_eq!(library.has_files(&adopted.id), [true, true]);
     }
 }

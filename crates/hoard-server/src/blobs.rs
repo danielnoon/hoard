@@ -17,7 +17,7 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsE
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::task::{Context, Poll};
 
 use tokio::io::{AsyncRead, AsyncSeekExt, AsyncWrite, AsyncWriteExt, ReadBuf};
@@ -198,6 +198,9 @@ struct Inner {
     gate: Arc<RwLock<()>>,
     /// How many pins and removals wait at the gate, for [`BlobStore::waiting`].
     waiting: watch::Sender<Waiting>,
+    /// Test hook: countdown (0 = off, 1 = fail this call, >1 = decrement and succeed) to
+    /// fail right after moving a file into place, before syncing the folder.
+    fail_sync_after_rename: AtomicUsize,
 }
 
 /// How many [`Pin`]s and [`Removal`]s have asked for the gate and not yet got it.
@@ -273,6 +276,13 @@ impl Inner {
             fs::remove_file(source)?;
         } else {
             fs::rename(source, &destination)?;
+        }
+        let should_fail = self
+            .fail_sync_after_rename
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            == Ok(1);
+        if should_fail {
+            return Err(io::Error::other("injected post-rename failure"));
         }
         // The rename (or, when another writer's rename is still unrecorded, theirs) is
         // durable only once its folder is.
@@ -387,6 +397,7 @@ impl BlobStore {
             next_temp: AtomicU64::new(0),
             gate: Arc::new(RwLock::new(())),
             waiting: watch::Sender::new(Waiting::default()),
+            fail_sync_after_rename: AtomicUsize::new(0),
         };
         open_folders(library, &inner).map_err(|(path, source)| OpenError { path, source })?;
         Ok(BlobStore {
@@ -421,6 +432,22 @@ impl BlobStore {
         let inner = self.inner.clone();
         let path = path.to_owned();
         blocking(move || inner.adopt(&path)).await
+    }
+
+    /// Causes the next [`BlobStore::adopt`] (or finish) to fail right after renaming the
+    /// file into place, before syncing its folder. For tests.
+    #[doc(hidden)]
+    pub fn fail_sync_after_rename_once(&self) {
+        self.fail_sync_after_rename_after(0);
+    }
+
+    /// Causes the `(skip + 1)`-th [`BlobStore::adopt`] (or finish) to fail right after
+    /// renaming the file into place, before syncing its folder. For tests.
+    #[doc(hidden)]
+    pub fn fail_sync_after_rename_after(&self, skip: usize) {
+        self.inner
+            .fail_sync_after_rename
+            .store(skip + 1, Ordering::SeqCst);
     }
 
     /// Opens a blob for reading. `None` when no such blob is stored.

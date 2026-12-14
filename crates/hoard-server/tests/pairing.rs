@@ -466,3 +466,123 @@ async fn no_route_takes_a_code_in_its_path() {
     assert_eq!(read(&server, code).await.status, 200, "still unused");
     server.stop().await;
 }
+
+#[tokio::test]
+async fn opening_the_library_prunes_old_pairing_codes_and_keeps_recent_ones() {
+    use hoard_server::accounts::codes::{self, PRUNE_AFTER_MS};
+
+    let scratch = support::Scratch::new();
+    let options = hoard_server::ServeOptions {
+        library: scratch.path().join("library"),
+        socket: None,
+        local_only: true,
+        port: 0,
+    };
+    let server = hoard_server::Server::open(&options).await.unwrap();
+    let state = server.state();
+    let now = hoard_server::accounts::now();
+
+    let (old_expired, old_used, recent_expired, recent_used) = state
+        .database
+        .write(move |tx| {
+            let owner = hoard_server::accounts::users::owner(tx)?.id;
+            let (old_expired, _) = codes::make_for_device(tx, owner, now)?;
+            tx.execute(
+                "UPDATE pairing_codes SET expires_at = ?1 WHERE id = ?2",
+                rusqlite::params![now - PRUNE_AFTER_MS - 60_000, old_expired.id],
+            )?;
+            let (old_used, old_used_code) = codes::make_for_device(tx, owner, now)?;
+            codes::use_code(tx, &old_used_code, "Old Phone", now)?;
+            tx.execute(
+                "UPDATE pairing_codes SET expires_at = ?1 WHERE id = ?2",
+                rusqlite::params![now - PRUNE_AFTER_MS - 60_000, old_used.id],
+            )?;
+            let (recent_expired, _) = codes::make_for_device(tx, owner, now)?;
+            tx.execute(
+                "UPDATE pairing_codes SET expires_at = ?1 WHERE id = ?2",
+                rusqlite::params![now - 60_000, recent_expired.id],
+            )?;
+            let (recent_used, recent_used_code) = codes::make_for_device(tx, owner, now)?;
+            codes::use_code(tx, &recent_used_code, "Recent Phone", now)?;
+            tx.execute(
+                "UPDATE pairing_codes SET expires_at = ?1 WHERE id = ?2",
+                rusqlite::params![now - 60_000, recent_used.id],
+            )?;
+            Ok::<_, hoard_server::accounts::Error>((
+                old_expired.id,
+                old_used.id,
+                recent_expired.id,
+                recent_used.id,
+            ))
+        })
+        .await
+        .unwrap();
+    drop(state);
+    server.run(async {}).await.unwrap();
+
+    // Reopening prunes the codes past 24 hours since expiry and keeps the recent ones.
+    let server = hoard_server::Server::open(&options).await.unwrap();
+    let remaining: Vec<i64> = server
+        .state()
+        .database
+        .read(|connection| {
+            let mut statement =
+                connection.prepare("SELECT id FROM pairing_codes ORDER BY id")?;
+            statement
+                .query_map([], |row| row.get(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()
+        })
+        .await
+        .unwrap();
+    assert!(!remaining.contains(&old_expired), "{remaining:?}");
+    assert!(!remaining.contains(&old_used), "{remaining:?}");
+    assert!(remaining.contains(&recent_expired), "{remaining:?}");
+    assert!(remaining.contains(&recent_used), "{remaining:?}");
+    server.run(async {}).await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_hourly_sweep_prunes_old_pairing_codes() {
+    use hoard_server::accounts::codes::PRUNE_AFTER_MS;
+
+    // Run setup with real time so the initial reconcile does not auto-advance the sweep timer.
+    tokio::time::resume();
+    let server = TestServer::sharing().await;
+    let old = invite(&server, "Old", "viewer").await;
+    let old_id = old["id"].as_i64().unwrap();
+    let recent = invite(&server, "Recent", "viewer").await;
+    let recent_id = recent["id"].as_i64().unwrap();
+
+    let now = hoard_server::accounts::now();
+    server
+        .backdate_code(old_id, now - PRUNE_AFTER_MS - 60_000)
+        .await;
+    server.backdate_code(recent_id, now - 60_000).await;
+    assert_eq!(server.get(&format!("/api/codes/{old_id}")).await.status, 200);
+
+    tokio::time::pause();
+    tokio::time::advance(hoard_server::SWEEP_EVERY).await;
+    tokio::task::yield_now().await;
+    tokio::time::resume();
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        if server.get(&format!("/api/codes/{old_id}")).await.status == 404 {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the hourly sweep did not prune the old pairing code"
+        );
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces the hourly sweep; the 5 s deadline above bounds it"
+        )]
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(
+        server.get(&format!("/api/codes/{recent_id}")).await.status,
+        200
+    );
+    server.stop().await;
+}

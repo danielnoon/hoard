@@ -176,8 +176,8 @@ Old pairing codes are pruned, `hoard-server invite` reports socket/timeout error
 
 ## State
 
-Approved by the owner, 2026-12-14. Ready for implementation.
+Step 1 (#57 pairing code pruning) implemented and verified (`accounts::codes::prune`, `Server::open` startup sweep, `Server::run` hourly sweep).
 
 ## Next step
 
-Implement steps 1–5 of the plan in `.claude/worktrees/track-backlog-server-storage`, run targeted local verification, and report back to the orchestrator.
+Implement step 2 (#58 invite errors/timeout, redacted `Debug` on pairing DTOs, `--advertise-address` and route-independent binary test).

@@ -138,9 +138,7 @@ impl Server {
             .map_err(in_database)?;
         enqueue_reconcile(&database).await.map_err(in_database)?;
         let uploads = Uploads::open(library.root()).map_err(StartError::Uploads)?;
-        if let Err(error) = uploads.sweep(&database, accounts::now()).await {
-            tracing::warn!("could not sweep the expired uploads: {error}");
-        }
+        sweep_and_prune(&uploads, &database, accounts::now()).await;
         let socket = match &options.socket {
             Some(socket) => socket.clone(),
             None => library.default_socket(),
@@ -285,7 +283,8 @@ impl Server {
                 sharing.stop().await
             }
         });
-        // The expired uploads are swept every hour, until the server stops.
+        // The expired uploads are swept and old pairing codes pruned every hour, until
+        // the server stops.
         let sweeping = tokio::spawn({
             let (uploads, database) = (uploads, database.clone());
             let mut stopped = stopped.clone();
@@ -298,9 +297,7 @@ impl Server {
                         _ = hourly.tick() => {}
                         _ = stopped.wait_for(|stopping| *stopping) => break,
                     }
-                    if let Err(error) = uploads.sweep(&database, accounts::now()).await {
-                        tracing::warn!("could not sweep the expired uploads: {error}");
-                    }
+                    sweep_and_prune(&uploads, &database, accounts::now()).await;
                 }
             }
         });
@@ -370,6 +367,19 @@ impl Server {
         database.close().await;
         drop(library);
         Ok(())
+    }
+}
+
+/// Sweeps expired uploads and prunes old pairing codes, logging a warning on failure.
+async fn sweep_and_prune(uploads: &Uploads, database: &Database, now: i64) {
+    if let Err(error) = uploads.sweep(database, now).await {
+        tracing::warn!("could not sweep the expired uploads: {error}");
+    }
+    if let Err(error) = database
+        .write(move |tx| accounts::codes::prune(tx, now))
+        .await
+    {
+        tracing::warn!("could not prune the old pairing codes: {error}");
     }
 }
 

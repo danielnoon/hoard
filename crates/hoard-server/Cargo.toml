@@ -36,5 +36,5 @@ uuid.workspace = true
 utoipa-axum = "0.3.0"
 
 [dev-dependencies]
-tokio = { version = "1.54.1", features = ["io-util"] }
+tokio = { version = "1.54.1", features = ["io-util", "test-util"] }
 tower = "0.5.3"

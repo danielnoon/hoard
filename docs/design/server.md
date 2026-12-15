@@ -949,8 +949,10 @@ rules of keys, types and values are in [data-model.md](data-model.md#fields).
 - **Choices** are rows with IDs of their own, ordered by `position`; a swap of two names
   in one change is written through a parked fold, as the folded names are unique within
   a field.
-- Field definitions are not announced yet (issue #80). Searching and filtering by a
-  field are under [Search](#search), sorting by one under [Grids](#grids).
+- `POST /api/fields`, `PATCH /api/fields/{id}` and `DELETE /api/fields/{id}` publish
+  `fields_changed` with the device once their write commits; a refused one publishes
+  nothing. Searching and filtering by a field are under [Search](#search), sorting by one
+  under [Grids](#grids).
 
 ### Tags
 
@@ -968,6 +970,10 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
 | `GET /api/tags/{id}/items` | `view` | A grid of the untrashed, ready items carrying that tag itself, not its descendants, as `GridRange`, in any field sort or random, `added:desc` by default; the snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such tag |
 | `PATCH /api/items/{id}/tags` | `edit_items` | `add` (tag IDs, or names matched against names and aliases) then `remove` (tag IDs), all or none; the item's tags (`TagRef`, by lowercase name). A name no tag has makes a tag at the root, which also needs `create_tags_and_collections` (403, nothing applied, otherwise). An item the caller does not see is `not_found` |
 
+- **Announced.** `POST /api/tags`, `PATCH /api/tags/{id}` and `DELETE /api/tags/{id}`
+  publish `tags_changed` with the device once their write commits; a refused one
+  (`name_taken`, `not_found`, `invalid_request`) publishes nothing
+  ([Events](#events)).
 - **Item counts** (`item_count`, on a tag and on every tile of a list) are the number of
   distinct untrashed, [ready](#items) items the caller sees that carry the tag or any tag beneath it, so
   a count never betrays a sensitive item. The counts of a range of tags are read in one
@@ -1095,8 +1101,8 @@ levels of a path in a query's `in:`; a smart collection has no children
   removed or moved, with the device and the union of their places; when some are
   sensitive and some are not, two notices, the sensitive ones' `hidden`. A request that
   changes nothing sets and publishes nothing. A collection's own changes (made, renamed,
-  moved, reordered, deleted) are not announced yet (issue #75), so a client shows them
-  when it next fetches.
+  moved, reordered, deleted) publish `collections_changed` with the device, once the
+  write commits; a refused one publishes nothing.
 - **Matching.** `collections::holds_sql` gives the condition that an item is in a
   collection or any collection beneath it, which [a search](#search) compiles a scope
   to; `collections::subtree` reads the IDs of a collection and every one beneath it,
@@ -1445,12 +1451,21 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   the device that asked for the emptying and places `trash`, its sensitive items in a
   notice of their own ([Jobs](#jobs)). `PATCH /api/items/{id}/tags` does so too, when it
   changes the item's tags, and `PATCH /api/items/{id}/fields` when it changes the item's fields, a built-in field's included. The tag tree's own changes (a tag made, renamed, moved,
-  aliased or deleted) are not announced yet (issue #68), so a client shows them when it
-  next fetches; and a client showing a tag's items reads every `items_changed` as maybe
-  changing them, since the notice names the item's places and not its tags. `PATCH /api/collections/{id}/items` does
-  so for the items it files, unfiles or moves ([Collections](#collections)); a collection's
-  own changes are not announced yet (issue #75). Notices about field definitions (issue #80), users or
-  devices come with their slices, when a screen needs them.
+  aliased or deleted) publish `tags_changed` with the device, in `POST /api/tags`,
+  `PATCH /api/tags/{id}` and `DELETE /api/tags/{id}`; and a client showing a tag's items
+  reads every `items_changed` as maybe changing them, since the notice names the item's
+  places and not its tags. `PATCH /api/collections/{id}/items` does
+  so for the items it files, unfiles or moves ([Collections](#collections)); a
+  collection's own changes publish `collections_changed` ( `POST`, `PATCH` and `DELETE
+  /api/collections/{id}`), and a field definition's `fields_changed`, each with the
+  device and each only once its write commits (a refused write publishes nothing, a
+  `PATCH` that changes nothing may). `PATCH /api/users/{id}` publishes `me_changed` for
+  the changed user, and `PATCH /api/me/device` for the device's user, beside
+  `accounts_changed`: `events.me_changed(user, device)` publishes with the user as the
+  event's audience, so the ring and a stream that resumes filter it as a `code_used`. The
+  hub's `tags_changed`, `collections_changed` and `fields_changed` take the device alone
+  and go to every stream. Notices about other users' accounts or devices come with the
+  slice whose screen needs them.
 - **The hub**, `hoard_server::events::Events`, numbers each event under the lock that
   appends it to the ring and sends it on a tokio broadcast channel of 1024, so the ring,
   the order streams see and the IDs agree; a stream subscribes and copies the ring's

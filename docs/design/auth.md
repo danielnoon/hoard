@@ -78,7 +78,9 @@ revoke any device.
   a user or device changes, before it sends its next event. The endpoints that change or
   remove a user, revoke a device or change the asking device say so
   (`Events::accounts_changed`) once their write commits, even if the request is dropped
-  meanwhile. A revoked device's stream and a removed user's streams end, and a change to
+  meanwhile. A change to a user, or to the asking device, also publishes `me_changed` to that user's
+  streams only, so the app reads its role and abilities again without a reconnect
+  ([server.md](server.md#events)). A revoked device's stream and a removed user's streams end, and a change to
   the grant or the device's switch applies to the next notice (owner's choice,
   2026-12-09). A stream that sees sensitive items also reads its principal again before
   each notice for sensitive items, so one that reaches it before the hub is told of a

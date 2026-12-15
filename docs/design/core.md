@@ -255,8 +255,16 @@ before any request) and `HoardCore`:
   top-level collections at each (re)connection and `reset`, and the Inbox's count again
   at each `items_changed` naming the Inbox or a place this build does not know, the
   notice that makes a new item [ready](server.md#items) included (a burst
-  of notices costs one read in flight and one after it). A read that fails keeps what
-  was known, to be tried at the next (re)connection, `reset` or notice. When the active
+  of notices costs one read in flight and one after it). A `collections_changed` reads
+  the top-level collections again (a read begun before `make_collection` is still
+  dropped), and a `me_changed` reads `GET /api/me` again, so the role, the abilities
+  and the role the library entry keeps change without a reconnect; `tags_changed` and
+  `fields_changed` leave the shell alone. A read that fails keeps what was known, and
+  while the stream stays connected is tried again, only the parts that failed, after
+  the stream's waits (`EventSettings`): the first, doubling to the longest, and back to
+  the first once a round of reads succeeds; a new connection state, a `reset` or a
+  notice that schedules a read replaces the pending retry (owner's choice, 2026-12-15,
+  with `change-notices`). When the active
   library changes (a switch, a forget, a pairing) the stream is dropped, the state
   starts over for the new library (its entry's names, the rest unknown, `Connecting`, or
   `NoLibrary` with none; a library with no token kept is `Ended { DeviceRevoked }` and
@@ -316,7 +324,7 @@ before any request) and `HoardCore`:
   `sortable` is every built-in key in `BUILT_IN_KEYS`' order, each a `SortField { key,
   name, kind }` (`name` only for a custom field, which the app names otherwise), then the
   custom fields in the server's order; the fields are read when the grid is made and at
-  each reload, since a change of them is not announced (issue #80). `GridOrder` is
+  each reload, which a `fields_changed` brings. `GridOrder` is
   `Field { key, descending }`, `Random { seed }`, `Collection` and `Trashed { descending
   }`, `hoard_api::Sort` in the core's own type; `own_order` is true in a regular
   collection and `trashed_order` in the Trash, and `set_order` refuses the order a place
@@ -431,9 +439,15 @@ before any request) and `HoardCore`:
     in order, are the stored page's, so a title or a badge changes in place and an item
     that left or moved sets `may_have_changed` instead. Any other that touches the place,
     and `reset` (`react_to_reset`), set `may_have_changed`, which
-    `reload()` clears; counts and tiles stay as they were until then. A collection's own
-    changes and the tag tree's are not announced (issues #75, #68), and the grid shows
-    them at its next reload.
+    `reload()` clears; counts and tiles stay as they were until then. The notices that
+    name no items are met as an `items_changed` that touches the grid, by
+    `Data::react_to_notice`: from this device a reload now (held back to
+    `may_have_changed` while a viewer is open), from another `may_have_changed`. A
+    `tags_changed` touches the tag grids (`Tags`, `Tag`), any grid showing a search and
+    any smart collection (or one not read yet), whose queries may name tags; a
+    `collections_changed` the collection grids (`Collections`, `Collection`); a
+    `fields_changed` and a `me_changed` every grid (its sortable keys and queries, and
+    the sensitive switches that decide what it holds). Any other grid ignores the notice.
   - `watch(listener)` and `unwatch(id)` take a `GridListener` (`on_change(state:
     GridState)`), with the notifier of the shell. Dropping the model stops its tasks and
     its share of the stream, and an answer that arrives after it stores nothing and
@@ -490,7 +504,8 @@ before any request) and `HoardCore`:
     Each step counts, an answer to an earlier step is dropped, and so is one to an
     earlier read of the same step.
   - **What may have changed.** The viewer holds its own `Subscription` to the library's
-    shared stream. An `items_changed` naming the current item, and `reset`, read it again
+    shared stream. An `items_changed` naming the current item, `reset`, and a
+    `tags_changed`, `collections_changed`, `fields_changed` or `me_changed` read it again
     and replace its file and details in place; a failure of that read leaves what is
     shown. A 404, or an item in the Trash, is `Gone`, and `next()` and `previous()` still
     move on; a notice naming a gone item reads it again, and if it is there and not
@@ -596,9 +611,9 @@ before any request) and `HoardCore`:
   replaces, a bold run) is in the unit the app names when it gets one, `TextUnits`:
   `Utf8` bytes, `Utf16` code units or `Chars` (owner's choice, 2026-12-09, with
   `core-query-editing`). A position inside a character, or between the two units of a
-  UTF-16 pair, is moved back to its start; one past the end is the end. The editor has
-  no state: it reads the active library at each call, so it follows a switch. It checks
-  and suggests:
+  UTF-16 pair, is moved back to its start; one past the end is the end. The editor reads
+  the active library at each call, so it follows a switch; the one thing it keeps is the
+  fields list below. It checks and suggests:
   - `check(text)` is a `QueryCheck`: the `mistakes` (`Mistake`: a `TextSpan`, a
     `MistakeKind`, `unfinished`) of `hoard_query::parse`, and a `state`: `Wrong` when any
     mistake is not unfinished, else `Incomplete` when any is, else `Good`. `MistakeKind`
@@ -611,8 +626,8 @@ before any request) and `HoardCore`:
     `hoard_query::expected_at`. Nothing is suggested when nothing is typed, or when neither
     a tag nor a key may be typed there; a value is never suggested yet. Tags come first
     (`GET /api/tags/suggestions`), then keys, `limit` in all: the built-in keys, the
-    keywords and the custom fields' keys (`GET /api/fields`, read with each suggestion
-    that may hold a key, the two requests made together) whose folded form starts with
+    keywords and the custom fields' keys (`GET /api/fields`, read with the tag lookup
+    unless the editor holds the list, the two requests made together) whose folded form starts with
     what is typed. A `Suggestion` has `shown` (a tag's name, its alias when one matched,
     or the key), `bold` (the run of `shown` that matched), `replacement`, `replaces` (the
     word's whole token, else what was typed of it) and a `SuggestionKind`: `Tag { id,

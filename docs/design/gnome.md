@@ -293,7 +293,7 @@ app's own, registered in the process for `hoard://` addresses. It reads the file
 the core's HTTP client (the thumbnails' client, over the library's socket for the
 bundled library and over TCP for a paired one), with Range requests that carry the
 device token when there is one
-([decision 0064](../decisions/0064-gnome-playback-reads-through-the-apps-own-source.md)).
+([decision 0065](../decisions/0065-gnome-playback-reads-through-the-apps-own-source.md)).
 Player controls are built in the app. Codecs come from the GNOME runtime and its
 automatically installed codecs extension. Under cargo, the dev container needs
 GStreamer's development packages and `gstreamer1.0-gtk4` for the sink.

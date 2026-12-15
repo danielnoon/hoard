@@ -1,6 +1,6 @@
 //! The player of one video or sound: GStreamer's GstPlay reading the item's file through
 //! the app's own `hoard://` source, its pictures drawn by the runtime's
-//! `gtk4paintablesink` (docs/design/gnome.md, Video and audio; decision 0064).
+//! `gtk4paintablesink` (docs/design/gnome.md, Video and audio; decision 0065).
 //!
 //! GstPlay's signals are emitted on the default main context by its signal adapter;
 //! they cross to the page as [`Event`]s over a channel, since its handlers must be

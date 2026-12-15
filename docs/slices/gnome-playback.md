@@ -5,7 +5,7 @@
   (Controls over the media, The two menus, Pointer and keys, The viewer in a narrow
   window, States), [interaction.md, Viewing](../design/interaction.md#viewing),
   [gnome.md, Video and audio](../design/gnome.md#video-and-audio) and Settings,
-  [decision 0064](../decisions/0064-gnome-playback-reads-through-the-apps-own-source.md),
+  [decision 0065](../decisions/0065-gnome-playback-reads-through-the-apps-own-source.md),
   [dependencies.md, GNOME](../design/dependencies.md#gnome),
   [tooling.md](../design/tooling.md) (the dev container, CI's check job),
   [strings.md](../design/strings.md)
@@ -149,7 +149,7 @@ item, leaving the viewer or closing the window stops it.
 ## Plan
 
 Read first:
-- decision 0064;
+- decision 0065;
 - the mockups `viewer-video`, `viewer-audio`, `viewer-menus`, `viewer-more` and
   `viewer-states`;
 - `viewer/mod.rs`, `viewer/shown.rs`, `viewer/file.rs` and `grid/thumbnails.rs`
@@ -207,7 +207,7 @@ fresh implementer continues from it.
 
 - The source is the app's own `hoard://` GStreamer element reading through the core's
   HTTP client, over the socket for the bundled library (owner, 2026-12-15;
-  [decision 0064](../decisions/0064-gnome-playback-reads-through-the-apps-own-source.md),
+  [decision 0065](../decisions/0065-gnome-playback-reads-through-the-apps-own-source.md),
   gnome.md, Video and audio).
 - Dependencies: gstreamer and gstreamer-base 0.25.4, gstreamer-play 0.25.0, and the
   runtime's `gtk4paintablesink` rather than the gst-plugin-gtk4 crate (owner,

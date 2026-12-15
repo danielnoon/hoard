@@ -1,4 +1,4 @@
-# 0064: GNOME playback reads through the app's own GStreamer source
+# 0065: GNOME playback reads through the app's own GStreamer source
 
 - Date: 2026-12-15
 - Status: Accepted

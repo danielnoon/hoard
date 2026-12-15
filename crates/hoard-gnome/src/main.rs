@@ -67,7 +67,7 @@ pub const APP_ID: &str = "dev.beaw.Hoard";
 
 fn main() -> gtk::glib::ExitCode {
     gtk::gio::resources_register_include!("hoard.gresource").expect("the app's resources");
-    // Playback reads through the app's own `hoard://` element (decision 0064).
+    // Playback reads through the app's own `hoard://` element (decision 0065).
     if let Err(error) = gstreamer::init()
         .map_err(|error| error.to_string())
         .and_then(|()| viewer::source::register_element().map_err(|error| error.to_string()))

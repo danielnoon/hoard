@@ -1,6 +1,6 @@
 //! The app's own GStreamer source for `hoard://` addresses: an item's file read through
 //! the core's HTTP client with Range requests (docs/design/gnome.md, Video and audio;
-//! decision 0064).
+//! decision 0065).
 //!
 //! A `hoard://` address is a key into a registry of what to read, filled by the viewer
 //! before it hands the address to the player and emptied when it lets go of it.

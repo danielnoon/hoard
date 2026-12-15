@@ -14,7 +14,7 @@ The order of work. This is the only place "what's next" lives.
   the owner to close or park
   ([decision 0053](decisions/0053-every-open-issue-gets-an-outcome.md)).
 - A slice's line gives the size proposed for its implementer (the Models section of
-  [`CLAUDE.md`](../CLAUDE.md)), which the owner confirms with the slice's plan, and the
+  [`AGENTS.md`](../AGENTS.md)), which the owner confirms with the slice's plan, and the
   slices it stands on.
 
 ## Done

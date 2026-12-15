@@ -323,6 +323,16 @@ Planned 2026-12-13. Implementer (Opus) dispatched.
   page; a quiet reload under the viewer made Next item skip an item (the grid now does not
   reload quietly while a viewer is open). `flick` dropped from the dependencies.
 
+- 2026-12-15, orchestrator (finish-slice): step 2, CI green on 7e9930a (run 49170215770). Step 3, scope:
+  every changed file is accounted for by the plan (`crates/hoard-gnome/src/strings.rs` is the strings
+  generator's output; the `<queries>` manifest entry and `GridHolder.viewers` are fixes the emulator showed
+  were needed). Step 4, docs compared: android.md, android-screens.md and dependencies.md describe the code
+  as built (the hand-made grow and shrink, `flick` dropped, the `OverlayScene`). Step 1: the implementer's
+  emulator checks are taken as evidence for what they saw; for "Not verified": pinch to 4x, mouse hover and
+  Ctrl+wheel, Cancel during a fetch and the "No app" snackbar on screen, the one-second ring on screen,
+  widths from 600 dp, any physical phone, the grow/shrink smoothness on a real device. Step 5, the
+  independent review (Fable), is running.
+
 ## Next step
 
-Report to the orchestrator.
+The orchestrator sorts the review's findings (finish-slice step 5).

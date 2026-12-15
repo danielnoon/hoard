@@ -1361,6 +1361,10 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   | `items_changed` | `items`, the IDs; `places`, the places (`all`, `inbox`, `trash`) they were in before the change or are in after it; `device`, the ID of the device that made it, or null for the server's own work (an item becoming ready names the device that committed it) |
   | `job` | `job`, its ID; `kind`; `happened`, tagged by `state`: `started` (`attempt`), `progress` (`done`, `total`), `succeeded`, `retrying` (`at`, `error`), `failed` (`error`), `requeued` ([jobs](#jobs)) |
   | `code_used` | `code`, the ID of a pairing code; `used_by`, the new device's name: a device used the code ([auth.md](auth.md#pairing)) |
+  | `tags_changed` | `device`: the tag tree changed (a tag made, renamed, moved, aliased or deleted, a deleted tag leaving its items); a client reads again what it shows of tags |
+  | `collections_changed` | `device`: collections themselves changed (made, renamed, moved, reordered, a smart one's query or sort changed, or deleted with their subtrees) |
+  | `fields_changed` | `device`: field definitions changed (defined, renamed, given another key, type or choices, or deleted with every item's value) |
+  | `me_changed` | `device`: the receiving user's own account changed: their role, name or sensitive access, or one of their devices' `shows_sensitive`; the client reads `GET /api/me` again |
   | `reset` | Nothing: events were missed, so what is shown is fetched again |
 
   A client reads a `type`, a `state` or a place it does not know as `unknown`, which no
@@ -1396,7 +1400,11 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   made the code (an admin's included, no one else's): the hub keeps its audience
   (`Published::for_user`) with the event in the ring, so a stream that resumes is
   filtered the same way
-  ([decision 0038](../decisions/0038-a-used-code-is-announced-on-the-event-stream.md)).
+  ([decision 0038](../decisions/0038-a-used-code-is-announced-on-the-event-stream.md)). A
+  `me_changed` goes only to the streams of the user it is about, the same way; the tag,
+  collection and field notices go to every stream (owner's choices, 2026-12-15, with
+  `change-notices`: one coarse notice per kind, carrying only the device, over notices
+  listing IDs; and one notice for the user's whole account, over the role alone).
 - **Who holds a stream** is read again at its start and whenever a user or device changes
   (`Events::accounts_changed`, published by the account and user endpoints once their
   write commits), before the next event is sent: a revoked device's stream, or a removed

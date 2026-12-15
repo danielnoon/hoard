@@ -279,9 +279,12 @@ before any request) and `HoardCore`:
   position)` read and save, at once, the place and position last shown for the active
   library; `Place` is `All`, `Inbox`, `Trash`, `Collections`, `Tags`, `Collection { id }`
   or `Tag { id }`, and the app calls `keep_last_shown` when it wants the place kept
-  (GNOME as it closes, Android in `onStop`), not on every scroll. The collections' own
-  changes made by another device, and a changed role, are not announced yet: the shell
-  reads them again at the next (re)connection or `reset`. `keep_last_shown` fails with a
+  (GNOME as it closes, Android in `onStop`), not on every scroll. The shell reads the
+  top-level collections again at each `collections_changed`, and `GET /api/me` (its
+  role, abilities and the role kept for the library) at each `me_changed`. A read that
+  fails while the stream stays connected is tried again after the stream's own waits
+  (`EventSettings`: the first wait, doubling to the longest), only the parts that failed
+  (owner's choice, 2026-12-15, with `change-notices`). `keep_last_shown` fails with a
   `ShellError`: `NoLibrary` or `Failed`.
 
 - `grid(place, utc_offset_minutes, units)` makes a `GridModel` (`hoard_core::grid`) of a
@@ -619,6 +622,11 @@ before any request) and `HoardCore`:
   - `suggest_tags(text, limit)` is the tag lookup alone, for a field that takes one
     tag's name (Add With Options): the replacement is the plain name and `replaces` the
     whole text.
+  - When the fields cannot be read, `suggest` answers the tag suggestions and the
+    built-in keys without the custom ones; the editor keeps the active library's fields
+    list while that library's shared event stream is connected, and drops it on
+    `fields_changed`, a `reset`, a lost connection or a switch of library (owner's
+    choice, 2026-12-15, with `change-notices`).
   - Both `suggest`s fail with a `QueryEditingError`: `NoLibrary`, `NoAnswer`, `Failed`.
 
 Every record and error a view-model exports is its own type, converted from `hoard-api`

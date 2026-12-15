@@ -1043,3 +1043,60 @@ async fn a_body_past_a_buffer_limit_is_lost_and_retried_from_the_last_id() {
         assert_eq!(platform.released.load(Ordering::SeqCst), 1);
     }
 }
+
+#[test]
+fn settings_are_clamped_into_range() {
+    let ms = Duration::from_millis;
+    let hour = Duration::from_secs(3600);
+    let clamp = |first, longest| {
+        let c = EventSettings {
+            first_wait: first,
+            longest_wait: longest,
+        }
+        .clamped();
+        (c.first_wait, c.longest_wait)
+    };
+    // In range: unchanged.
+    assert_eq!(clamp(ms(20), ms(80)), (ms(20), ms(80)));
+    assert_eq!(EventSettings::default().clamped(), EventSettings::default());
+    // The first wait at least 10 ms.
+    assert_eq!(clamp(Duration::ZERO, ms(80)), (ms(10), ms(80)));
+    assert_eq!(clamp(Duration::ZERO, Duration::ZERO), (ms(10), ms(10)));
+    // The longest at least the first.
+    assert_eq!(clamp(ms(500), ms(100)), (ms(500), ms(500)));
+    // Neither past an hour.
+    assert_eq!(clamp(ms(20), Duration::MAX), (ms(20), hour));
+    assert_eq!(clamp(Duration::MAX, Duration::MAX), (hour, hour));
+}
+
+#[tokio::test]
+async fn a_zero_first_wait_does_not_retry_in_a_tight_loop() {
+    let platform = Platform::new((0..3).map(|_| refused()).collect());
+    let core = Core::paused();
+    let zero = EventSettings {
+        first_wait: Duration::ZERO,
+        longest_wait: Duration::ZERO,
+    };
+    let events = EventStream::start_with(&core, client(&platform), zero);
+    let mut updates = events.subscribe();
+    platform.open_gate();
+    let seen = waits(&mut updates, 3).await;
+    // 10 ms within the jitter, every time.
+    assert_waits(&seen, &[10, 10, 10]);
+}
+
+#[tokio::test]
+async fn settings_of_the_greatest_durations_do_not_overflow() {
+    let platform = Platform::new((0..3).map(|_| refused()).collect());
+    let core = Core::paused();
+    let huge = EventSettings {
+        first_wait: Duration::MAX,
+        longest_wait: Duration::MAX,
+    };
+    let events = EventStream::start_with(&core, client(&platform), huge);
+    let mut updates = events.subscribe();
+    platform.open_gate();
+    // Each wait is an hour within the jitter; the paused clock jumps over them.
+    let seen = waits(&mut updates, 3).await;
+    assert_waits(&seen, &[3_600_000; 3]);
+}

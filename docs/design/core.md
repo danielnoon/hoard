@@ -991,7 +991,10 @@ by `hoard_core::events`: `EventStream::start(&core, client)` holds one stream pe
 library on the core's runtime, and dropping it closes the connection and stops the
 task. It parses the server-sent events (`events::parser::SseParser`, the HTML standard's
 rules for the `id` and `data` fields), resumes with `Last-Event-ID` after any drop, and
-reconnects after 1 second, doubling to 30, each wait within ±20 % (`EventSettings`). The
+reconnects after 1 second, doubling to 30, each wait within ±20 % (`EventSettings`,
+which a stream clamps where it starts: the first wait at least 10 ms, the longest at
+least the first, neither more than an hour, so that no setting makes a tight loop or
+overflows). The
 wait goes back to 1 second only once a stream has stayed open for the longest wait, so a
 server that accepts and drops at once is still backed off from (owner's choice,
 2026-12-15, with `stream-hardening`). It stops only on a 4xx answer other than 408 and

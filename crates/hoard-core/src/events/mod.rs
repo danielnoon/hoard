@@ -44,6 +44,24 @@ pub struct EventSettings {
     pub longest_wait: Duration,
 }
 
+/// The shortest first wait: a wait of nothing would retry in a tight loop.
+const SHORTEST_FIRST_WAIT: Duration = Duration::from_millis(10);
+/// The longest wait there may be.
+const LONGEST_WAIT: Duration = Duration::from_secs(3600);
+
+impl EventSettings {
+    /// The settings a stream runs with: the first wait at least 10 ms, the longest at
+    /// least the first, and neither more than one hour, so that doubling and jitter
+    /// cannot overflow.
+    pub(crate) fn clamped(self) -> EventSettings {
+        let first_wait = self.first_wait.clamp(SHORTEST_FIRST_WAIT, LONGEST_WAIT);
+        EventSettings {
+            first_wait,
+            longest_wait: self.longest_wait.clamp(first_wait, LONGEST_WAIT),
+        }
+    }
+}
+
 impl Default for EventSettings {
     fn default() -> Self {
         EventSettings {
@@ -144,6 +162,7 @@ impl EventStream {
         settings: EventSettings,
         #[allow(unused_variables)] hook: impl FnOnce(&mut Shared),
     ) -> EventStream {
+        let settings = settings.clamped();
         let (updates, _) = broadcast::channel(CHANNEL_CAPACITY);
         let mut shared = Shared {
             updates: updates.downgrade(),
@@ -339,7 +358,7 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
             hook(&shared.shared.retry);
         }
         wait_or_retry(retry, next_attempt_in).await;
-        wait = (wait * 2).min(settings.longest_wait);
+        wait = wait.saturating_mul(2).min(settings.longest_wait);
     }
 }
 

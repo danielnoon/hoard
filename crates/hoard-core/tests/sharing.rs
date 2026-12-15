@@ -829,8 +829,13 @@ async fn a_last_listener_dropped_for_an_error_stops_the_watching() {
     harness.stop().await;
 }
 
+/// End to end: a device is named once across an unwatch and a quick watch, the first
+/// task's read still out. That the first task does nothing more once its read comes back
+/// is checked where its end can be awaited, `sharing::tests::
+/// a_watching_task_told_to_stop_does_nothing_more_though_its_read_was_out`: here nothing
+/// tells when the first task has ended, since the second holds the same stream.
 #[tokio::test]
-async fn a_watching_task_told_to_stop_does_nothing_more() {
+async fn a_device_is_named_once_across_an_unwatch_and_a_quick_watch() {
     // The switch is on at the server.
     let harness = Harness::start().await;
     let desktop = desktop(&harness, None).await;
@@ -897,10 +902,14 @@ async fn an_unwatch_during_the_first_read_after_the_connection_leaves_no_code_an
     let id = desktop.sharing.watch(Arc::new(Recorder::default()));
     read.reached(1).await;
     desktop.sharing.unwatch(id);
+    let unwatched = desktop.sharing.state();
     read.open();
     // The task let go its share of the stream: it has ended, and makes nothing after.
     desktop.open_streams(0).await;
-    assert_eq!(desktop.sharing.state().code, CodeView::None);
+    // The read's answer, on, came after the watch was over, and changed nothing.
+    assert_eq!(desktop.sharing.state(), unwatched);
+    assert!(!unwatched.on);
+    assert_eq!(unwatched.code, CodeView::None);
     assert!(
         !desktop.gate.log().iter().any(|r| r == "POST /api/me/codes"),
         "{:?}",

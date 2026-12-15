@@ -283,19 +283,25 @@ impl Inner {
             let Ok(sharing) = self.client.sharing().await else {
                 break;
             };
+            // `None` once the watch is over: its answer changes nothing.
             let applied = self.update(|data| {
+                if data.generation != generation {
+                    return None;
+                }
                 if data.switch != switch {
-                    return false;
+                    return Some(false);
                 }
                 data.view.on = sharing.on;
                 data.view.addresses = sharing.addresses;
                 if sharing.on {
                     data.view.failure = None;
                 }
-                true
+                Some(true)
             });
-            if applied {
-                break;
+            match applied {
+                None => return,
+                Some(true) => break,
+                Some(false) => {}
             }
         }
         let Some(id) = self.shown().filter(|_| self.current(generation)) else {
@@ -592,13 +598,27 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+    use crate::http::testing::{At, GatedClient};
     use crate::http::{
-        HttpClient, HttpError, HttpHeader, HttpRequest, HttpResponse, HttpResponseHead,
-        OpenResponse, StreamTimeouts,
+        HttpClient, HttpError, HttpHeader, HttpMethod, HttpRequest, HttpResponse, HttpResponseHead,
+        OpenResponse, ResponseBody, StreamTimeouts,
     };
 
+    /// An event stream's body that carries nothing, and stays open.
+    struct Quiet;
+
+    #[async_trait::async_trait]
+    impl ResponseBody for Quiet {
+        async fn next_chunk(&self) -> Result<Option<Vec<u8>>, HttpError> {
+            std::future::pending().await
+        }
+
+        fn release(&self) {}
+    }
+
     /// A bundled server whose switch is on, whose code 4 was used with no name given, and
-    /// which makes code 5 when asked; it notes each request.
+    /// which makes code 5 when asked; it notes each request. Its event stream opens and
+    /// stays quiet.
     #[derive(Default)]
     struct Scripted {
         requests: Mutex<Vec<String>>,
@@ -636,8 +656,50 @@ mod tests {
         }
 
         async fn open(&self, _: HttpRequest, _: StreamTimeouts) -> Result<OpenResponse, HttpError> {
-            std::future::pending().await
+            Ok(OpenResponse {
+                head: HttpResponseHead {
+                    status: 200,
+                    headers: vec![HttpHeader::new("content-type", "text/event-stream")],
+                },
+                body: Arc::new(Quiet),
+            })
         }
+    }
+
+    #[tokio::test]
+    async fn a_watching_task_told_to_stop_does_nothing_more_though_its_read_was_out() {
+        let scripted = Arc::new(Scripted::default());
+        let gated = GatedClient::new(scripted.clone());
+        // The read of the switch at the connection has its answer, on, and is held.
+        let read = gated.hold(HttpMethod::Get, "/api/sharing", At::Answer);
+        let client = ApiClient::local(gated);
+        let inner = Arc::new(Inner::new(client.clone()));
+        inner.update(|data| data.watched = true);
+        let core = Core::new().unwrap();
+        let stream = Arc::new(EventStream::start(&core, client));
+        let updates = stream.subscribe();
+        let (stop, stopped) = watch::channel(false);
+        let task = core.run(watching(inner.clone(), (stream, updates), stopped, 0));
+        read.reached(1).await;
+
+        // Told to stop, and watched again at once, as an `unwatch` and a `watch` do: the
+        // new watch is the next generation, and has a task of its own.
+        stop.send(true).unwrap();
+        inner.update(|data| data.generation += 1);
+        let (before, version) = {
+            let data = inner.data.lock().unwrap();
+            (data.view.clone(), data.version)
+        };
+        read.release();
+        // Sentinel: the task ends. Whatever it did after its read came back, it did
+        // before it ended.
+        tokio::time::timeout(Duration::from_secs(10), task)
+            .await
+            .expect("the task ended")
+            .unwrap();
+        let data = inner.data.lock().unwrap();
+        assert_eq!((&data.view, data.version), (&before, version));
+        assert_eq!(*scripted.requests.lock().unwrap(), ["GET sharing"]);
     }
 
     #[tokio::test]

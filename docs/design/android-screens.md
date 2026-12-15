@@ -769,7 +769,10 @@ The contents are one composable, scrolling as one:
 | File | The same: Kind ("Image, PNG"), Size ("2480 × 3508, 2.4 MB"), Length for a video or a sound. An item of several files adds a row for each kind it has: Pages, Versions, Attachments, with how many |
 
 - A chip goes to that tag or collection as a place, over the viewer; back from there
-  returns to the item.
+  returns to the item. The place is a page of its own over the whole window: its bar
+  (back, the name, the parent's name beneath) with view options and no search, and its
+  grid, with no navigation bar or rail. A tile there opens another viewer over it, and a
+  folder tile the next place; back steps back through them (owner, 2026-12-15).
 - A section with nothing in it is left out, heading and all. In M2 nothing here can be
   edited. An item with nothing else still has its File section.
 - The title comes with the item from the grid and shows at once. The rest is loaded

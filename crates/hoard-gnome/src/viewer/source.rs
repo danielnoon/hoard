@@ -33,6 +33,10 @@ use hoard_core::runtime::{Core, Task};
 /// The scheme of the element's addresses.
 pub const SCHEME: &str = "hoard";
 
+/// The name of the details of the element's errors: the file could not be read. GstPlay
+/// passes an error's details on, where it does not pass the error's domain.
+pub const READ_FAILED: &str = "hoard-read-failed";
+
 /// What a `hoard://` address reads.
 #[derive(Clone)]
 pub struct Source {
@@ -435,7 +439,8 @@ mod imp {
                         self,
                         gst::ResourceError::Read,
                         ("{}", reason),
-                        ["reading {} bytes at {}", length, offset]
+                        ["reading {} bytes at {}", length, offset],
+                        details: gst::Structure::new_empty(READ_FAILED)
                     );
                     Err(gst::FlowError::Error)
                 }
@@ -590,7 +595,7 @@ mod tests {
     }
 
     /// The error the element posted, with its message.
-    fn posted_error(bus: &gst::Bus) -> (glib::Error, String) {
+    fn posted_error(bus: &gst::Bus) -> (glib::Error, String, Option<String>) {
         let message = bus
             .timed_pop_filtered(
                 gst::ClockTime::from_seconds(LIMIT.as_secs()),
@@ -601,16 +606,18 @@ mod tests {
             unreachable!()
         };
         let text = error.error().message().to_owned();
-        (error.error(), text)
+        let details = error.details().map(|details| details.name().to_string());
+        (error.error(), text, details)
     }
 
     #[test]
     fn a_failed_response_is_a_read_error_with_its_reason() {
         let fixture = Fixture::new(Route::new("/file").sized(500, 0).finish(), 10, Vec::new());
         assert_eq!(fixture.pull(0, 4), Err(gst::FlowError::Error));
-        let (error, text) = posted_error(&fixture.bus);
+        let (error, text, details) = posted_error(&fixture.bus);
         assert!(error.matches(gst::ResourceError::Read), "{error:?}");
         assert!(text.contains("500"), "{text}");
+        assert_eq!(details.as_deref(), Some(READ_FAILED));
     }
 
     #[test]
@@ -618,7 +625,7 @@ mod tests {
         let route = Route::new("/file").sized(206, 4).chunk(b"0123").finish();
         let fixture = Fixture::new(route, 10, Vec::new());
         assert_eq!(fixture.pull(0, 8), Err(gst::FlowError::Error));
-        let (error, text) = posted_error(&fixture.bus);
+        let (error, text, _) = posted_error(&fixture.bus);
         assert!(error.matches(gst::ResourceError::Read), "{error:?}");
         assert!(text.contains("byte 4 of 10"), "{text}");
     }

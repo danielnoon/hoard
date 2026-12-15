@@ -682,13 +682,8 @@ impl ViewerPage {
         play_click.connect_pressed({
             let weak = weak.clone();
             move |_, presses, _, _| {
-                if let Some(page) = weak.upgrade()
-                    && page.video_shown()
-                {
-                    page.toggle_play();
-                    if presses == 2 {
-                        page.toggle_fullscreen();
-                    }
+                if let Some(page) = weak.upgrade() {
+                    page.media_pressed(presses);
                 }
             }
         });
@@ -936,8 +931,10 @@ impl ViewerPage {
         {
             return glib::Propagation::Proceed;
         }
-        // A video's or a sound's keys: Left and Right seek there.
+        // A video's or a sound's keys: Left and Right seek there. With a menu open the
+        // keys are the menu's.
         if self.controls_shown()
+            && !self.controls.menu_open()
             && let Some(play_key) = playback::play_key(key, plain)
         {
             self.play_key(play_key);
@@ -945,7 +942,9 @@ impl ViewerPage {
         }
         match key {
             gdk::Key::Escape if plain => {
-                if self.is_fullscreen() {
+                if self.controls.menu_open() {
+                    self.controls.close_menus();
+                } else if self.is_fullscreen() {
                     self.set_fullscreen(false);
                 } else if self.narrow.get() && self.details_open.get() {
                     self.set_details(false);
@@ -1415,6 +1414,17 @@ impl ViewerPage {
         self.wait_for(shown::waiting(&state, file));
     }
 
+    /// A press on the media: on a video, play or pause; the second press of a
+    /// double-click also fullscreen.
+    fn media_pressed(self: &Rc<Self>, presses: i32) {
+        if self.video_shown() {
+            self.toggle_play();
+            if presses == 2 {
+                self.toggle_fullscreen();
+            }
+        }
+    }
+
     /// Whether a video is what is shown, with its player.
     fn video_shown(&self) -> bool {
         self.controls_shown()
@@ -1594,14 +1604,22 @@ impl ViewerPage {
                     player.set_speed(speed);
                 }
             }
-            Control::AudioTrack(index) => {
-                if let Some(player) = self.player.borrow().as_ref() {
-                    player.set_audio_track(index);
+            Control::AudioTrack(position) => {
+                let track = self
+                    .media
+                    .borrow()
+                    .audio
+                    .get(position)
+                    .map(|t| t.id.clone());
+                if let (Some(player), Some(id)) = (self.player.borrow().as_ref(), track) {
+                    player.set_audio_track(&id);
                 }
             }
-            Control::Subtitles(index) => {
+            Control::Subtitles(position) => {
+                let track = position
+                    .and_then(|p| self.media.borrow().subtitles.get(p).map(|t| t.id.clone()));
                 if let Some(player) = self.player.borrow().as_ref() {
-                    player.set_subtitles(index);
+                    player.set_subtitles(track.as_deref());
                 }
             }
         }
@@ -1655,8 +1673,10 @@ impl ViewerPage {
                 }
             },
             Event::Media(media) => {
+                let languages =
+                    |tracks: &[player::Track]| tracks.iter().map(|t| t.language.clone()).collect();
                 self.controls
-                    .set_tracks(media.audio.clone(), media.subtitles.clone());
+                    .set_tracks(languages(&media.audio), languages(&media.subtitles));
                 *self.media.borrow_mut() = media;
                 return;
             }
@@ -1679,19 +1699,15 @@ impl ViewerPage {
                 self.file.set(FileState::CouldNotDecode);
                 self.stop_player();
             }
-            Event::Error(error) => {
+            Event::Error { error, read_failed } => {
                 eprintln!("hoard-gnome: playback failed: {error}");
-                self.file.set(
-                    if error.matches(gstreamer::CoreError::MissingPlugin)
-                        || error.matches(gstreamer::StreamError::CodecNotFound)
-                    {
-                        FileState::CouldNotDecode
-                    } else if error.domain() == gstreamer::ResourceError::domain() {
-                        FileState::CouldNotFetch
-                    } else {
-                        FileState::CouldNotPlay
-                    },
-                );
+                // GstPlay gives every error its own domain; a missing decoder came
+                // before it as `MissingDecoder`.
+                self.file.set(if read_failed {
+                    FileState::CouldNotFetch
+                } else {
+                    FileState::CouldNotPlay
+                });
                 self.stop_player();
             }
             Event::Warning(error) => {

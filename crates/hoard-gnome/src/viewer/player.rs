@@ -18,7 +18,7 @@ use gstreamer as gst;
 use gstreamer_play as gst_play;
 use gtk::{gdk, glib};
 
-use super::source::{Registered, Source, register};
+use super::source::{self, Registered, Source, register};
 
 /// What the player reports to the page.
 #[derive(Debug)]
@@ -37,19 +37,28 @@ pub enum Event {
         kind: String,
         description: Option<String>,
     },
-    /// A failure that stops playback.
-    Error(glib::Error),
+    /// A failure that stops playback, and whether it was reading the file that failed.
+    Error {
+        error: glib::Error,
+        read_failed: bool,
+    },
     /// A failure it plays on through.
     Warning(glib::Error),
+}
+
+/// An audio or subtitle stream of the file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Track {
+    /// The stream's id, which playbin3 selects it by.
+    pub id: String,
+    pub language: Option<String>,
 }
 
 /// The streams of the file.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Media {
-    /// Each audio stream's language, in order.
-    pub audio: Vec<Option<String>>,
-    /// Each subtitle stream's language, in order.
-    pub subtitles: Vec<Option<String>>,
+    pub audio: Vec<Track>,
+    pub subtitles: Vec<Track>,
     /// The codec of the first video and audio stream, as GStreamer names it.
     pub video_codec: Option<String>,
     pub audio_codec: Option<String>,
@@ -57,17 +66,20 @@ pub struct Media {
 
 impl Media {
     fn of(info: &gst_play::PlayMediaInfo) -> Media {
-        let language = |language: Option<glib::GString>| language.map(|l| l.to_string());
+        let track = |id: glib::GString, language: Option<glib::GString>| Track {
+            id: id.to_string(),
+            language: language.map(|language| language.to_string()),
+        };
         Media {
             audio: info
                 .audio_streams()
                 .iter()
-                .map(|stream| language(stream.language()))
+                .map(|stream| track(stream.stream_id(), stream.language()))
                 .collect(),
             subtitles: info
                 .subtitle_streams()
                 .iter()
-                .map(|stream| language(stream.language()))
+                .map(|stream| track(stream.stream_id(), stream.language()))
                 .collect(),
             video_codec: info
                 .video_streams()
@@ -124,6 +136,8 @@ impl Player {
         });
         let registered = register(source);
         play.set_uri(Some(&registered.uri()));
+        // Subtitles start off, as the subtitles menu says, until one is chosen.
+        play.set_subtitle_track_enabled(false);
         play.play();
         Ok(Player {
             play,
@@ -165,20 +179,21 @@ impl Player {
         self.play.set_rate(speed);
     }
 
-    pub fn set_audio_track(&self, index: usize) {
-        if let Err(error) = self.play.set_audio_track(index as i32) {
-            eprintln!("hoard-gnome: no audio track {index}: {error}");
+    /// Plays the audio stream of this id.
+    pub fn set_audio_track(&self, id: &str) {
+        if let Err(error) = self.play.set_audio_track_id(Some(id)) {
+            eprintln!("hoard-gnome: no audio track {id}: {error}");
         }
     }
 
-    /// Shows the subtitle track at `index`, or none.
-    pub fn set_subtitles(&self, index: Option<usize>) {
-        if let Some(index) = index
-            && let Err(error) = self.play.set_subtitle_track(index as i32)
+    /// Shows the subtitle stream of this id, or none.
+    pub fn set_subtitles(&self, id: Option<&str>) {
+        self.play.set_subtitle_track_enabled(id.is_some());
+        if let Some(id) = id
+            && let Err(error) = self.play.set_subtitle_track_id(Some(id))
         {
-            eprintln!("hoard-gnome: no subtitle track {index}: {error}");
+            eprintln!("hoard-gnome: no subtitle track {id}: {error}");
         }
-        self.play.set_subtitle_track_enabled(index.is_some());
     }
 }
 
@@ -226,7 +241,13 @@ fn connect(adapter: &gst_play::PlaySignalAdapter, send: &UnboundedSender<Event>)
     let send = sender();
     adapter.connect_media_info_updated(move |_, info| send(Event::Media(Media::of(info))));
     let send = sender();
-    adapter.connect_error(move |_, error, _| send(Event::Error(error.clone())));
+    adapter.connect_error(move |_, error, details| {
+        // GstPlay passes on the details of the element's error message, not its domain.
+        send(Event::Error {
+            error: error.clone(),
+            read_failed: details.is_some_and(|details| details.name() == source::READ_FAILED),
+        })
+    });
     let send = sender();
     adapter.connect_warning(move |_, error, _| send(Event::Warning(error.clone())));
 }

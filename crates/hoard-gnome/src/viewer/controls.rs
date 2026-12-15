@@ -122,6 +122,8 @@ impl Controls {
                 .tooltip_text(tooltip)
                 .focus_on_click(false)
                 .valign(gtk::Align::Center)
+                // The bar is at the bottom: its menus open above it.
+                .direction(gtk::ArrowType::Up)
                 .build()
         };
         let time = || {
@@ -290,6 +292,13 @@ impl Controls {
         [&self.volume, &self.subtitles, &self.options]
             .iter()
             .any(|button| button.is_active())
+    }
+
+    /// Closes whichever of the bar's menus or popovers is open.
+    pub fn close_menus(&self) {
+        for button in [&self.volume, &self.subtitles, &self.options] {
+            button.popdown();
+        }
     }
 
     /// Calls `f` when a menu or popover opens or closes.

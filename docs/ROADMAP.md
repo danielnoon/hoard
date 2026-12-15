@@ -193,7 +193,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   volume, subtitles, the playback menu (speed, audio track, repeat), the narrow
   layout, and the page for a video or a sound this computer cannot decode. Closing the
   window stops what is playing.
-- [ ] `gnome-item-actions` (medium; after `gnome-details`):
+- [x] `gnome-item-actions` (medium; after `gnome-details`):
   [the tile's menu](design/gnome-screens.md#the-tiles-menu) and the viewer's item menu:
   Open, Details, Copy and Open in Another App, with the original fetched into the app's
   cache first.

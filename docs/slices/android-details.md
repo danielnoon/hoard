@@ -160,8 +160,10 @@ names and text; take `main` in first), icons copied as vector drawables.
 
 ## State
 
-Planned 2026-12-15; awaiting the owner's approval.
+Approved by the owner, 2026-12-15.
+
+Planned 2026-12-15. Implementer (Sonnet) dispatched.
 
 ## Next step
 
-The owner approves the plan; then dispatch the implementer (Sonnet) from this file.
+The implementer builds the plan from step 1.

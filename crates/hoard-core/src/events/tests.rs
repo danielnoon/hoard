@@ -896,3 +896,58 @@ async fn try_next_ends_with_an_ended_stream_and_with_a_closed_one() {
     drop(events);
     assert_eq!(polled.try_next(), None);
 }
+
+#[tokio::test]
+async fn a_stream_that_gives_a_bad_id_resumes_from_the_last_good_one() {
+    let platform = Platform::new(vec![
+        stream(vec![
+            data(&changed("a-1")),
+            data("id: a-2\u{e9}\ndata: {\"type\":\"reset\"}\n\n"),
+            data("id: a-3\x01\n\n"),
+            Read::End,
+        ]),
+        stream(vec![Read::Silent]),
+    ]);
+    let core = Core::paused();
+    let (_events, mut updates) = started(&platform, &core);
+    while platform.requests().len() < 2 {
+        next(&mut updates).await;
+    }
+    assert_eq!(
+        Platform::last_event_id(&platform.requests()[1]),
+        Some("a-1")
+    );
+}
+
+#[tokio::test]
+async fn a_body_past_a_buffer_limit_is_lost_and_retried_from_the_last_id() {
+    let long_line = format!("data: {}\n", "x".repeat(parser::MAX_LINE));
+    let long_data = format!("data: {}\n", "x".repeat(parser::MAX_LINE - 7)).repeat(9);
+    for bad in [long_line, long_data] {
+        let platform = Platform::new(vec![
+            stream(vec![data(&changed("a-1")), data(&bad), Read::Silent]),
+            stream(vec![Read::Silent]),
+        ]);
+        let core = Core::paused();
+        let (_events, mut updates) = started(&platform, &core);
+        let mut lost = None;
+        while platform.requests().len() < 2 {
+            if let Update::Connection(Connection::Retrying { error, .. }) = next(&mut updates).await
+            {
+                lost = Some(error);
+            }
+        }
+        assert!(
+            matches!(
+                &lost,
+                Some(ClientError::Http(HttpError::ConnectionLost { .. }))
+            ),
+            "{lost:?}"
+        );
+        assert_eq!(
+            Platform::last_event_id(&platform.requests()[1]),
+            Some("a-1")
+        );
+        assert_eq!(platform.released.load(Ordering::SeqCst), 1);
+    }
+}

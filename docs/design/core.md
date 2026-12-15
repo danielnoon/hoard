@@ -1000,7 +1000,13 @@ server that accepts and drops at once is still backed off from (owner's choice,
 connection, an answer that is not `text/event-stream` and a body silent past the idle
 limit are all retried.
 An event whose `data` is not a `ServerEvent` is skipped; its `id` still counts for
-resuming.
+resuming. An `id` whose value holds a byte outside printable ASCII (0x20 to 0x7E) is
+ignored, so the last ID stays what it was: the ID goes back in a header, and the HTML
+standard, which takes any ID without NUL, would let a server stop every reconnect. The
+parser holds a line of 1 MiB at most (`MAX_LINE`) and a block whose `data` is 8 MiB at
+most (`MAX_DATA`); past either it frees what it held and the connection counts as lost,
+retried with backoff and resumed from the last ID, so a server cannot make the core
+buffer without end.
 
 `EventStream::subscribe` gives a `Subscription`; its `next()` returns `Update`s: a
 `ServerEvent`, or a `Connection` state, which is the shell's one connection fact

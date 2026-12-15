@@ -361,7 +361,17 @@ async fn read(body: &mut Body, last_id: &mut Option<String>, shared: &Publisher)
     loop {
         match body.next_chunk().await {
             Ok(Some(chunk)) => {
-                for event in parser.push(&chunk) {
+                let events = match parser.push(&chunk) {
+                    Ok(events) => events,
+                    // The connection is dropped and the next resumes from the last ID
+                    // kept, which is the last one a whole chunk was read for.
+                    Err(error) => {
+                        return ClientError::Http(HttpError::ConnectionLost {
+                            detail: error.to_string(),
+                        });
+                    }
+                };
+                for event in events {
                     // An event this build cannot read is skipped; its ID still counts.
                     if let Ok(event) = serde_json::from_str::<ServerEvent>(&event.data) {
                         shared.send_event(event);

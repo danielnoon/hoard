@@ -143,6 +143,22 @@ pub fn delete_any(tx: &Transaction<'_>, id: &UploadId) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// Removes every upload belonging to `user`, cleaning up any `blobs` row left unreferenced
+/// by `versions`, `attachments`, and `uploads`.
+pub fn delete_for_user(tx: &Transaction<'_>, user: i64) -> rusqlite::Result<()> {
+    let blobs: Vec<String> = {
+        let mut statement =
+            tx.prepare("DELETE FROM uploads WHERE user_id = ?1 RETURNING blob_id")?;
+        let rows = statement.query_map([user], |row| row.get::<_, Option<String>>(0))?;
+        rows.filter_map(|row| row.transpose())
+            .collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    for blob in blobs {
+        delete_unreferenced_blob(tx, &blob)?;
+    }
+    Ok(())
+}
+
 fn delete_unreferenced_blob(tx: &Transaction<'_>, blob: &str) -> rusqlite::Result<()> {
     tx.execute(
         "DELETE FROM blobs WHERE id = ?1 \

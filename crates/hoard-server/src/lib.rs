@@ -65,7 +65,8 @@ pub struct ServeOptions {
 /// finish. Any still open after it are dropped.
 pub const DRAIN_DEADLINE: Duration = Duration::from_secs(10);
 
-/// How often the expired uploads are swept while the server runs.
+/// How often expired uploads are swept and old pairing codes are pruned while the server
+/// runs.
 pub const SWEEP_EVERY: Duration = Duration::from_secs(60 * 60);
 
 /// How often the blob store is reconciled with the database while the server runs
@@ -383,9 +384,9 @@ impl Server {
         if let Err(error) = network_stopped.await {
             std::panic::resume_unwind(error.into_panic());
         }
-        served?;
         // Wait for detached handler tasks (commits, upload writes, write-and-publish)
         // within the remaining drain deadline before closing the database.
+        in_flight.begin_drain();
         let started_stopping = stopping.borrow().unwrap_or_else(tokio::time::Instant::now);
         let remaining = deadline.saturating_sub(started_stopping.elapsed());
         if tokio::time::timeout(remaining, in_flight.wait_empty())
@@ -393,10 +394,12 @@ impl Server {
             .is_err()
         {
             let still = in_flight.count();
-            tracing::warn!(
-                "{still} in-flight task(s) still running {}s after stopping; closing database",
-                deadline.as_secs_f32()
-            );
+            if still > 0 {
+                tracing::warn!(
+                    "{still} in-flight task(s) still running {}s after stopping; closing database",
+                    deadline.as_secs_f32()
+                );
+            }
         }
         // `serve`, and with it the socket, is gone by here, and the network listener is
         // closed. Requests dropped at the deadline, on either, may still hold the router,
@@ -404,7 +407,7 @@ impl Server {
         // goes.
         database.close().await;
         drop(library);
-        Ok(())
+        served
     }
 }
 

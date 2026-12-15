@@ -1171,26 +1171,44 @@ async fn shutdown_waits_for_an_in_flight_commit_before_closing_the_database() {
     let owner = Client::Owner(socket.clone());
     let upload = owner.upload(b"in flight", &[("filename", "f.png")]).await;
 
-    // Hold the blob gate so the detached commit task stays in flight after the HTTP
-    // client disconnects.
+    // Hold the blob gate so the detached commit task stays in flight after its request
+    // future is dropped, with zero connections open on `axum::serve`.
     let removal = state.blobs.removal().await;
     let mut waiting = state.blobs.waiting();
-    let body = json!({"uploads": [upload]}).to_string();
-    let mut stream = UnixStream::connect(&socket).await.unwrap();
-    let raw = format!(
-        "POST /api/items HTTP/1.1\r\nhost: localhost\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
-        body.len()
-    );
-    tokio::io::AsyncWriteExt::write_all(&mut stream, raw.as_bytes())
-        .await
+    let mut draining = state.in_flight.draining();
+    let mut commit_request = Request::builder()
+        .method(Method::POST)
+        .uri("/api/items")
+        .header("host", "localhost")
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(
+            json!({"uploads": [upload]}).to_string(),
+        ))
         .unwrap();
-    waiting.wait_for(|waiting| waiting.pins == 1).await.unwrap();
-    // Disconnect the HTTP client: axum has no open connection left, only the detached
-    // commit task is still in flight.
-    drop(stream);
+    commit_request
+        .extensions_mut()
+        .insert(axum::extract::ConnectInfo(hoard_server::auth::Peer::Local));
+    let mut in_process = Box::pin(tower::ServiceExt::oneshot(
+        hoard_server::api::router(state.clone()),
+        commit_request,
+    ));
+    tokio::select! {
+        _ = &mut in_process => panic!("the commit finished while the blob gate was held"),
+        waited = waiting.wait_for(|waiting| waiting.pins == 1) => {
+            waited.unwrap();
+        }
+    }
+    // Cancel the request future itself: only the detached commit task remains in flight.
+    drop(in_process);
 
     stop.send(()).unwrap();
-    tokio::task::yield_now().await;
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        draining.wait_for(|draining| *draining),
+    )
+    .await
+    .expect("shutdown exited serve and entered in-flight drain")
+    .unwrap();
     assert!(
         !server_task.is_finished(),
         "shutdown did not wait for the in-flight commit"
@@ -1222,4 +1240,26 @@ async fn shutdown_waits_for_an_in_flight_commit_before_closing_the_database() {
     assert_eq!(items, 1, "the in-flight commit finished before DB close");
     assert_eq!(uploads, 0, "no orphaned upload row remains");
     database.close().await;
+}
+
+#[tokio::test]
+async fn retrying_an_adopted_upload_whose_blob_file_is_missing_returns_500() {
+    let server = TestServer::start().await;
+    let owner = Client::owner(&server);
+    let bytes = b"missing adopted file";
+    let upload = owner.upload(bytes, &[("filename", "gone.png")]).await;
+    let id = hoard_server::uploads::UploadId::parse(&upload).unwrap();
+    let blob = BlobId::of(bytes);
+
+    // Record `blob_id` on the upload row without storing the blob file in `BlobStore`.
+    server
+        .state()
+        .database
+        .write(move |tx| hoard_server::uploads::rows::set_blob(tx, &id, &blob))
+        .await
+        .unwrap();
+    assert!(server.state().blobs.local_path(&blob).is_none());
+
+    let reply = owner.commit(json!({"uploads": [upload]})).await;
+    error(&reply, 500, "internal");
 }

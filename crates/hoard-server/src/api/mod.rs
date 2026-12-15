@@ -69,6 +69,7 @@ impl utoipa::ToSchema for Binary {}
 #[derive(Clone, Debug)]
 pub struct InFlight {
     count: Arc<watch::Sender<usize>>,
+    draining: Arc<watch::Sender<bool>>,
 }
 
 /// Decrements [`InFlight`] when dropped.
@@ -80,6 +81,7 @@ impl InFlight {
     pub fn new() -> InFlight {
         InFlight {
             count: Arc::new(watch::Sender::new(0)),
+            draining: Arc::new(watch::Sender::new(false)),
         }
     }
 
@@ -94,6 +96,18 @@ impl InFlight {
     /// How many detached tasks are currently in flight.
     pub fn count(&self) -> usize {
         *self.count.borrow()
+    }
+
+    /// Marks that shutdown has entered the in-flight drain phase.
+    pub(crate) fn begin_drain(&self) {
+        self.draining.send_replace(true);
+    }
+
+    /// Becomes true once shutdown has finished serving and entered the in-flight drain
+    /// phase. For tests.
+    #[doc(hidden)]
+    pub fn draining(&self) -> watch::Receiver<bool> {
+        self.draining.subscribe()
     }
 
     /// Waits until no detached task is in flight.

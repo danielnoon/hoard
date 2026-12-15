@@ -161,8 +161,8 @@ async fn find(state: &AppState, principal: &Principal, id: &UploadId) -> Result<
 }
 
 /// Starts an upload of `Upload-Length` bytes, with `Upload-Metadata` kept as sent. It
-/// expires 24 hours later, until bytes arrive. A length over the library disk's free
-/// space is `upload_too_large`.
+/// expires 24 hours later, until bytes arrive. A length over the maximum (`i64::MAX`) or
+/// the library disk's free space is `upload_too_large`.
 #[utoipa::path(
     post,
     path = "/uploads",
@@ -176,7 +176,7 @@ async fn find(state: &AppState, principal: &Principal, id: &UploadId) -> Result<
     ),
     responses(
         (status = 201, description = "The upload is made; `Location` is its path and `Upload-Expires` when it is deleted if nothing arrives"),
-        (status = "default", description = "The request failed; `upload_too_large` when the length exceeds the free space, `unsupported_version` without `Tus-Resumable: 1.0.0`", body = ApiError),
+        (status = "default", description = "The request failed; `upload_too_large` when the length exceeds the maximum or the free space, `unsupported_version` without `Tus-Resumable: 1.0.0`", body = ApiError),
     ),
 )]
 pub async fn create(

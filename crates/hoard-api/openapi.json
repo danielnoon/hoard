@@ -2491,7 +2491,7 @@
         "tags": [
           "uploads"
         ],
-        "summary": "Starts an upload of `Upload-Length` bytes, with `Upload-Metadata` kept as sent. It\nexpires 24 hours later, until bytes arrive. A length over the library disk's free\nspace is `upload_too_large`.",
+        "summary": "Starts an upload of `Upload-Length` bytes, with `Upload-Metadata` kept as sent. It\nexpires 24 hours later, until bytes arrive. A length over the maximum (`i64::MAX`) or\nthe library disk's free space is `upload_too_large`.",
         "operationId": "create_upload",
         "parameters": [
           {
@@ -2532,7 +2532,7 @@
             "description": "The upload is made; `Location` is its path and `Upload-Expires` when it is deleted if nothing arrives"
           },
           "default": {
-            "description": "The request failed; `upload_too_large` when the length exceeds the free space, `unsupported_version` without `Tus-Resumable: 1.0.0`",
+            "description": "The request failed; `upload_too_large` when the length exceeds the maximum or the free space, `unsupported_version` without `Tus-Resumable: 1.0.0`",
             "content": {
               "application/json": {
                 "schema": {

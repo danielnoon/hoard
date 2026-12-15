@@ -110,12 +110,14 @@ pub fn change(tx: &Transaction<'_>, id: i64, change: &UserChange) -> Result<User
     Ok(find(tx, id)?.expect("the row was there at the start"))
 }
 
-/// Removes a user and every device of theirs.
+/// Removes a user and every device of theirs, cleaning up any unreferenced `blobs` rows
+/// held only by their adopted uploads.
 pub fn remove(tx: &Transaction<'_>, id: i64) -> Result<(), Error> {
     let user = find(tx, id)?.ok_or(Error::NotFound)?;
     if user.owner {
         return Err(Error::Permanent("the library's owner cannot be removed"));
     }
+    crate::uploads::rows::delete_for_user(tx, id)?;
     tx.execute("DELETE FROM users WHERE id = ?1", [id])?;
     Ok(())
 }
@@ -324,5 +326,92 @@ mod tests {
         remove(&tx, sam.id).unwrap();
         let alex = create(&tx, "Alex", Role::Viewer).unwrap();
         assert!(alex.id > sam.id);
+    }
+
+    #[test]
+    fn removing_a_user_cleans_up_unreferenced_blobs_of_their_adopted_uploads() {
+        use crate::blobs::{BlobId, Stored};
+        use crate::items::{self, NewAttachment, NewItem, NewVersion};
+        use crate::uploads::{UploadId, rows};
+        use hoard_api::{AttachmentRole, Kind};
+
+        let mut connection = new_database();
+        let tx = connection.transaction().unwrap();
+        let owner = super::owner(&tx).unwrap();
+        let sam = create(&tx, "Sam", Role::Editor).unwrap();
+        let alex = create(&tx, "Alex", Role::Editor).unwrap();
+
+        let only_sam = BlobId::of(b"only sam");
+        let shared_with_alex = BlobId::of(b"shared with alex");
+        let shared_with_version = BlobId::of(b"shared with version");
+        let shared_with_attachment = BlobId::of(b"shared with attachment");
+
+        for blob in [only_sam, shared_with_alex] {
+            tx.execute(
+                "INSERT INTO blobs (id, size) VALUES (?1, 10)",
+                [blob.to_string()],
+            )
+            .unwrap();
+        }
+        items::create(
+            &tx,
+            &NewItem {
+                pages: vec![NewVersion {
+                    blob: Stored {
+                        id: shared_with_version,
+                        size: 10,
+                    },
+                    file_name: None,
+                    media_type: None,
+                    kind: Kind::Other,
+                }],
+                attachments: vec![NewAttachment {
+                    role: AttachmentRole::Other,
+                    blob: Stored {
+                        id: shared_with_attachment,
+                        size: 10,
+                    },
+                    file_name: None,
+                    media_type: None,
+                }],
+            },
+            owner.id,
+        )
+        .unwrap();
+
+        // Sam has two adopted uploads referencing `only_sam` plus one for each shared blob.
+        for blob in [
+            only_sam,
+            only_sam,
+            shared_with_alex,
+            shared_with_version,
+            shared_with_attachment,
+        ] {
+            let id = UploadId::generate().unwrap();
+            rows::insert(&tx, &id, sam.id, 10, "", 1).unwrap();
+            rows::set_blob(&tx, &id, &blob).unwrap();
+        }
+        // Alex also has an adopted upload referencing `shared_with_alex`.
+        let alex_upload = UploadId::generate().unwrap();
+        rows::insert(&tx, &alex_upload, alex.id, 10, "", 1).unwrap();
+        rows::set_blob(&tx, &alex_upload, &shared_with_alex).unwrap();
+
+        remove(&tx, sam.id).unwrap();
+
+        let mut remaining: Vec<String> = tx
+            .prepare("SELECT id FROM blobs ORDER BY id")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let mut expected = vec![
+            shared_with_alex.to_string(),
+            shared_with_version.to_string(),
+            shared_with_attachment.to_string(),
+        ];
+        remaining.sort();
+        expected.sort();
+        assert_eq!(remaining, expected);
     }
 }

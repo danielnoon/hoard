@@ -763,6 +763,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn dropping_a_waiter_after_handoff_before_polling_hands_cleanly_to_the_next() {
+        use std::future::Future;
+        use std::task::Waker;
+
+        let (_scratch, uploads, id) = store();
+        let first = uploads.claim(&id).await;
+        let mut waiting = uploads.claim_waiters();
+
+        // Poll `second` once so it queues behind `first`, without spawning it.
+        let mut second = Box::pin(uploads.claim(&id));
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(second.as_mut().poll(&mut cx).is_pending());
+        assert_eq!(*waiting.borrow(), 1);
+
+        let third = tokio::spawn({
+            let (uploads, id) = (uploads.clone(), id.clone());
+            async move { uploads.claim(&id).await }
+        });
+        waiting.wait_for(|&count| count == 2).await.unwrap();
+
+        // Dropping `first` delivers an armed `Claim` into `second`'s oneshot channel.
+        drop(first);
+        tokio::task::yield_now().await;
+        assert!(!third.is_finished());
+
+        // Dropping `second` without polling it drops the buffered armed `Claim`, which
+        // hands off cleanly to `third`.
+        drop(second);
+        let third = third.await.unwrap();
+        assert!(!*third.stop().borrow());
+        drop(third);
+        assert!(!uploads.is_claimed(&id));
+    }
+
+    #[tokio::test]
     async fn claim_to_delete_marks_active_and_waiting_claims_as_deleted() {
         let (_scratch, uploads, id) = store();
         let first = uploads.claim(&id).await;

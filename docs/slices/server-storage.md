@@ -181,12 +181,12 @@ Approved by the owner, 2026-12-14.
 - Step 1 (Acceptance checks): orchestrator ran `fmt`, `clippy -p hoard-api -p hoard-server --all-targets --locked -- -D warnings`, `hoard-api` (27/27), `hoard-server --lib` (426/426), and targeted integration tests (`binary`, `ingest`, `pairing`, `purge`, `shutdown`, `uploads`, `media`, `blobs`, `api`) — all passed.
 - Step 2 (CI run `49425227288`): `check`, `deny`, `flatpak-sources`, and `flatpak` all passed; `android` failed on an unrelated flaky test (`GridLogicTest > a_refresh_that_fails_keeps_the_grid_and_is_reported_once`, `TimeoutCancellationException`).
 - Steps 3–4 (Scope & Docs): all changed files accounted for (including 1-line `blobs.rs:1414` umask fix in a file already touched).
-- Step 5 (Independent review): completed; 2 defects and 4 hardening/test items open, sent back to the implementer:
-  1. Defect: `accounts::users::remove` cascades `uploads` rows without running `delete_unreferenced_blob`, permanently leaking `blobs` rows kept alive by an adopted upload when that user is removed.
-  2. Defect: `tests/ingest.rs::shutdown_waits_for_an_in_flight_commit_before_closing_the_database` does not prove `Server::run_draining_for` reached `in_flight.wait_empty()` (dropping the HTTP/1.1 `UnixStream` after body read does not cancel the handler, and one `yield_now()` does not wait for `serve` to exit).
-  3. Hardening in `src/lib.rs` and `src/api/uploads.rs`: guard timeout warning with `if still > 0`; return `served?` only after draining `in_flight` and calling `database.close().await`; update doc comments on `SWEEP_EVERY` (`src/lib.rs`) and `create` (`src/api/uploads.rs`).
-  4. Missing tests: `InFlight` drain-deadline expiry; `Claim::drop` post-send waiter cancellation; missing adopted blob file on commit retry (`500 internal`).
+- Step 5 (Independent review): 2 defects and 4 hardening/test items addressed:
+  1. Added `uploads::rows::delete_for_user` and called it in `accounts::users::remove` so removing a user cleans up otherwise-unreferenced `blobs` rows of their adopted uploads (`accounts::users::tests::removing_a_user_cleans_up_unreferenced_blobs_of_their_adopted_uploads`).
+  2. Added `InFlight::begin_drain` / `InFlight::draining()` and updated `tests/ingest.rs::shutdown_waits_for_an_in_flight_commit_before_closing_the_database` to run the commit in-process and cancel its request future, then await `draining` to prove `serve` exited and shutdown parked in `in_flight.wait_empty()`.
+  3. Guarded the in-flight timeout warning with `if still > 0`, deferred returning `served` until after draining `in_flight` and closing the DB, updated `SWEEP_EVERY` and `api::uploads::create` doc comments, and regenerated `crates/hoard-api/openapi.json`.
+  4. Added tests for `InFlight` drain-deadline expiry (`tests/shutdown.rs`), post-send waiter cancellation (`uploads::tests`), and missing adopted blob file on retry (`tests/ingest.rs`).
 
 ## Next step
 
-Fix the 2 review defects and 4 hardening/test items listed under **State**, verify with targeted `cargo test`, `cargo clippy`, `cargo fmt`, and `cargo xtask openapi` (if API docs change), commit the fixes, and report back to the orchestrator.
+Ready for orchestrator re-check, push, and CI verification.

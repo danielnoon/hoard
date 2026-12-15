@@ -37,7 +37,8 @@ const CHANNEL_CAPACITY: usize = 256;
 /// The backoff between attempts to open the stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EventSettings {
-    /// The wait after the first failure, and again after a stream opened.
+    /// The wait after the first failure, and again after a stream that stayed open for
+    /// the longest wait.
     pub first_wait: Duration,
     /// The longest wait; each failure in a row doubles the wait up to this.
     pub longest_wait: Duration,
@@ -63,8 +64,8 @@ pub enum Connection {
         error: ClientError,
         next_attempt_in: Duration,
     },
-    /// The server refused the stream with a 4xx, such as 401 for a revoked device. No
-    /// further attempt is made.
+    /// The server refused the stream with a 4xx other than 408 and 429, such as 401 for
+    /// a revoked device. No further attempt is made.
     Ended {
         error: ClientError,
     },
@@ -309,12 +310,18 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
         let error = match client.events(last_id.as_deref()).await {
             Ok(mut body) => {
                 shared.set_connection(Connection::Connected);
-                wait = settings.first_wait;
-                read(&mut body, &mut last_id, &shared).await
+                let opened = tokio::time::Instant::now();
+                let error = read(&mut body, &mut last_id, &shared).await;
+                // A server that accepts and drops at once keeps being backed off from:
+                // the wait starts over only for a stream that stayed open.
+                if opened.elapsed() >= settings.longest_wait {
+                    wait = settings.first_wait;
+                }
+                error
             }
             Err(error) => error,
         };
-        if matches!(error, ClientError::Refused { status, .. } if (400..500).contains(&status)) {
+        if is_final(&error) {
             shared.set_connection(Connection::Ended { error });
             return;
         }
@@ -334,6 +341,13 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
         wait_or_retry(retry, next_attempt_in).await;
         wait = (wait * 2).min(settings.longest_wait);
     }
+}
+
+/// Whether the server's answer ends the stream for good: a 4xx, except the two that ask
+/// for another try.
+fn is_final(error: &ClientError) -> bool {
+    matches!(error, ClientError::Refused { status, .. }
+        if (400..500).contains(status) && !matches!(status, 408 | 429))
 }
 
 /// Waits `wait`, or until `retry_now` is called. Not tokio's `select!`, which the

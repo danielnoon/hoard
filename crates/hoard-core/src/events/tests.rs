@@ -33,6 +33,8 @@ enum Read {
     Silent,
     /// Answers with the next read once the test lets the gate go.
     Gate(Arc<Gate>),
+    /// Answers with the next read after this long on the paused clock.
+    After(Duration),
 }
 
 /// Holds a scripted read until the test lets it go.
@@ -184,6 +186,14 @@ impl ResponseBody for ScriptedBody {
             Some(Read::End) => Ok(None),
             Some(Read::Gate(gate)) => {
                 gate.pass().await;
+                Box::pin(self.next_chunk()).await
+            }
+            Some(Read::After(wait)) => {
+                #[allow(
+                    clippy::disallowed_methods,
+                    reason = "a scripted body that stays open for a while on the paused clock"
+                )]
+                tokio::time::sleep(wait).await;
                 Box::pin(self.next_chunk()).await
             }
             Some(Read::Silent) | None => std::future::pending().await,
@@ -445,42 +455,124 @@ async fn a_failure_that_may_pass_gives_retrying_and_a_new_attempt() {
     assert_eq!(platform.requests().len(), 5);
 }
 
-#[tokio::test]
-async fn the_waits_double_to_a_cap_with_jitter_and_start_over_once_a_stream_opens() {
-    let failure = || {
-        Open::Fail(HttpError::Connect {
-            detail: "refused".into(),
-        })
-    };
-    let platform = Platform::new(vec![
-        failure(),
-        failure(),
-        failure(),
-        failure(),
-        stream(vec![lost()]),
-        failure(),
-    ]);
-    let core = Core::paused();
-    let (_events, mut updates) = started(&platform, &core);
+/// The waits the stream announces in `Retrying`, until `count` have been seen.
+async fn waits(updates: &mut Subscription, count: usize) -> Vec<Duration> {
     let mut waits = Vec::new();
-    while waits.len() < 6 {
+    while waits.len() < count {
         if let Update::Connection(Connection::Retrying {
             next_attempt_in, ..
-        }) = next(&mut updates).await
+        }) = next(updates).await
         {
             waits.push(next_attempt_in);
         }
     }
-    // 20, 40, 80, 80 ms; the stream that opened and was lost; then 20 and 40 again.
-    let expected = [20u64, 40, 80, 80, 20, 40];
+    waits
+}
+
+/// Asserts each wait is within 20 % of the centre in milliseconds.
+fn assert_waits(waits: &[Duration], expected: &[u64]) {
+    assert_eq!(waits.len(), expected.len());
     for (wait, centre) in waits.iter().zip(expected) {
-        let centre = centre as f64;
+        let centre = *centre as f64;
         let ms = wait.as_secs_f64() * 1000.0;
         assert!(
             (0.8 * centre..=1.2 * centre).contains(&ms),
             "{waits:?}: {ms} ms is not within 20 % of {centre} ms"
         );
     }
+}
+
+#[tokio::test]
+async fn the_waits_double_to_a_cap_with_jitter() {
+    let platform = Platform::new((0..6).map(|_| refused()).collect());
+    let core = Core::paused();
+    let (_events, mut updates) = started(&platform, &core);
+    let seen = waits(&mut updates, 6).await;
+    assert_waits(&seen, &[20, 40, 80, 80, 80, 80]);
+}
+
+#[tokio::test]
+async fn a_server_that_answers_and_ends_at_once_is_backed_off_from() {
+    let platform = Platform::new(vec![
+        stream(vec![Read::End]),
+        stream(vec![lost()]),
+        stream(vec![Read::End]),
+        stream(vec![Read::End]),
+        stream(vec![Read::End]),
+    ]);
+    let core = Core::paused();
+    let (_events, mut updates) = started(&platform, &core);
+    let seen = waits(&mut updates, 5).await;
+    assert_waits(&seen, &[20, 40, 80, 80, 80]);
+}
+
+#[tokio::test]
+async fn the_wait_starts_over_once_a_stream_stayed_open_for_the_longest_wait() {
+    let platform = Platform::new(vec![
+        refused(),
+        refused(),
+        // Open for the longest wait, then ends.
+        stream(vec![Read::After(SETTINGS.longest_wait), Read::End]),
+        stream(vec![lost()]),
+        // Open for a little less: the doubling goes on.
+        stream(vec![
+            Read::After(SETTINGS.longest_wait - Duration::from_millis(1)),
+            Read::End,
+        ]),
+    ]);
+    let core = Core::paused();
+    let (_events, mut updates) = started(&platform, &core);
+    let seen = waits(&mut updates, 5).await;
+    assert_waits(&seen, &[20, 40, 20, 40, 80]);
+}
+
+#[tokio::test]
+async fn a_408_and_a_429_are_retried_with_backoff_and_a_401_ends_the_stream() {
+    for status in [408, 429] {
+        let answer = || Open::Answer {
+            status,
+            content_type: Some("application/json"),
+            body: refused_body("unavailable"),
+        };
+        let platform = Platform::new(vec![answer(), answer(), stream(vec![Read::Silent])]);
+        let core = Core::paused();
+        let (events, mut updates) = started(&platform, &core);
+        let mut errors = Vec::new();
+        let mut seen = Vec::new();
+        while platform.requests().len() < 3 || errors.len() < 2 {
+            match next(&mut updates).await {
+                Update::Connection(Connection::Retrying {
+                    error,
+                    next_attempt_in,
+                }) => {
+                    errors.push(error);
+                    seen.push(next_attempt_in);
+                }
+                Update::Connection(Connection::Ended { error }) => panic!("ended: {error:?}"),
+                _ => {}
+            }
+        }
+        assert!(
+            errors
+                .iter()
+                .all(|e| matches!(e, ClientError::Refused { status: s, .. } if *s == status)),
+            "{errors:?}"
+        );
+        assert_waits(&seen, &[20, 40]);
+        assert!(!matches!(events.connection(), Connection::Ended { .. }));
+    }
+    // Any other 4xx still ends it; see `a_4xx_ends_the_stream_and_no_further_request_is_made`.
+    let platform = Platform::new(vec![Open::Answer {
+        status: 401,
+        content_type: Some("application/json"),
+        body: refused_body("unauthenticated"),
+    }]);
+    let core = Core::paused();
+    let (_events, mut updates) = started(&platform, &core);
+    while !matches!(
+        next(&mut updates).await,
+        Update::Connection(Connection::Ended { .. })
+    ) {}
 }
 
 #[tokio::test]

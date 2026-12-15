@@ -9,12 +9,13 @@
 //! dropped, the state starts over for the new library and a new stream is opened.
 
 use std::future::Future;
-use std::pin::pin;
+use std::pin::{Pin, pin};
 use std::sync::{Arc, Mutex};
 use std::task::Poll;
 
 use hoard_api::{CollectionsQuery, GridQuery, NewCollection, Place as ApiPlace, ServerEvent};
 use tokio::sync::{Notify, watch};
+use tokio::time::Sleep;
 
 use crate::api::{ApiClient, ClientError, GridPlace};
 use crate::events::{Connection, EventSettings, EventStream, RetryHandle, Subscription, Update};
@@ -184,41 +185,72 @@ impl Inner {
         }
     }
 
-    /// Reads what a (re)connection or `reset` may have missed. A fetch that fails keeps
-    /// what was known.
-    async fn reload(&self, client: &ApiClient, key: &Key) {
-        if let Ok(info) = client.server_info().await {
-            self.update(|view| {
-                view.name = info.library_name;
-                view.server_version = Some(info.server_version);
-            });
+    /// Reads `parts`, each alone. A fetch that fails keeps what was known; the answer is
+    /// the parts that failed.
+    async fn read(&self, client: &ApiClient, key: &Key, parts: Parts) -> Parts {
+        let mut failed = Parts::default();
+        if parts.info {
+            failed.info = !self.read_info(client).await;
         }
-        if let Ok(me) = client.me().await {
-            let role = LibraryRole::from(me.user.role);
-            self.update(|view| {
-                view.user_name = me.user.name;
-                view.role = Some(role);
-                view.abilities = Abilities::of(&me.capabilities);
-            });
-            self.shared.note_role(key, role);
+        if parts.me {
+            failed.me = !self.read_me(client, key).await;
         }
-        self.read_inbox(client).await;
-        let changes = self.collection_changes();
-        if let Ok(collections) = top_level_collections(client).await {
-            self.set_collections(None, changes, collections);
+        if parts.inbox {
+            failed.inbox = !self.read_inbox(client).await;
         }
+        if parts.collections {
+            failed.collections = !self.read_collections(client).await;
+        }
+        failed
     }
 
-    async fn read_inbox(&self, client: &ApiClient) {
+    async fn read_info(&self, client: &ApiClient) -> bool {
+        let Ok(info) = client.server_info().await else {
+            return false;
+        };
+        self.update(|view| {
+            view.name = info.library_name;
+            view.server_version = Some(info.server_version);
+        });
+        true
+    }
+
+    /// The user: their name, role and abilities, and the role the library keeps.
+    async fn read_me(&self, client: &ApiClient, key: &Key) -> bool {
+        let Ok(me) = client.me().await else {
+            return false;
+        };
+        let role = LibraryRole::from(me.user.role);
+        self.update(|view| {
+            view.user_name = me.user.name;
+            view.role = Some(role);
+            view.abilities = Abilities::of(&me.capabilities);
+        });
+        self.shared.note_role(key, role);
+        true
+    }
+
+    async fn read_inbox(&self, client: &ApiClient) -> bool {
         let query = GridQuery {
             offset: 0,
             limit: 1,
             sort: None,
             until: None,
         };
-        if let Ok(range) = client.grid(GridPlace::Inbox, query).await {
-            self.update(|view| view.inbox_count = Some(range.total));
-        }
+        let Ok(range) = client.grid(GridPlace::Inbox, query).await else {
+            return false;
+        };
+        self.update(|view| view.inbox_count = Some(range.total));
+        true
+    }
+
+    async fn read_collections(&self, client: &ApiClient) -> bool {
+        let changes = self.collection_changes();
+        let Ok(collections) = top_level_collections(client).await else {
+            return false;
+        };
+        self.set_collections(None, changes, collections);
+        true
     }
 }
 
@@ -248,66 +280,133 @@ async fn top_level_collections(client: &ApiClient) -> Result<Vec<ShellCollection
     }
 }
 
-/// What the stream's task still has to read.
-#[derive(Default)]
-struct Todo {
-    reload: bool,
+/// What the stream's task has to read, or has failed to.
+#[derive(Clone, Copy, Default)]
+struct Parts {
+    /// The library's name.
+    info: bool,
+    /// The user.
+    me: bool,
     inbox: bool,
+    collections: bool,
 }
 
-impl Todo {
-    fn any(&self) -> bool {
-        self.reload || self.inbox
+impl Parts {
+    const ALL: Parts = Parts {
+        info: true,
+        me: true,
+        inbox: true,
+        collections: true,
+    };
+
+    fn any(self) -> bool {
+        self.info || self.me || self.inbox || self.collections
+    }
+
+    fn or(self, other: Parts) -> Parts {
+        Parts {
+            info: self.info || other.info,
+            me: self.me || other.me,
+            inbox: self.inbox || other.inbox,
+            collections: self.collections || other.collections,
+        }
     }
 }
 
-/// The next update if one is ready; `None` if it would wait.
-async fn ready(updates: &mut Subscription) -> Option<Option<Update>> {
+/// What the session's wait ended on.
+enum Step {
+    /// An update, or the end of the stream.
+    Update(Option<Update>),
+    /// Nothing is ready (when asked not to wait).
+    Idle,
+    /// The wait before a failed read is tried again is over.
+    Retry,
+}
+
+/// The next update, or the end of the retry's wait; with `wait` false, only what is
+/// ready now. Not tokio's `select!`, which the Android build leaves out.
+async fn step(updates: &mut Subscription, retry: &mut Option<Pin<Box<Sleep>>>, wait: bool) -> Step {
     let mut next = pin!(updates.next());
-    std::future::poll_fn(|cx| match next.as_mut().poll(cx) {
-        Poll::Ready(update) => Poll::Ready(Some(update)),
-        Poll::Pending => Poll::Ready(None),
+    std::future::poll_fn(|cx| {
+        if let Poll::Ready(update) = next.as_mut().poll(cx) {
+            return Poll::Ready(Step::Update(update));
+        }
+        if !wait {
+            return Poll::Ready(Step::Idle);
+        }
+        if let Some(timer) = retry
+            && timer.as_mut().poll(cx).is_ready()
+        {
+            return Poll::Ready(Step::Retry);
+        }
+        Poll::Pending
     })
     .await
 }
 
 /// Holds `client`'s event stream and keeps the state read, until dropped. Every update
 /// that is ready is taken before anything is read, so that a burst of notices costs one
-/// read in flight and one after it.
+/// read in flight and one after it. While the stream is connected, a read that failed is
+/// tried again after the stream's waits: the first, doubling to the longest, and back to
+/// the first once a round of reads succeeds. A new connection state, or any read that is
+/// scheduled, replaces the wait.
 async fn session(inner: Arc<Inner>, client: ApiClient, key: Key) {
     let stream = EventStream::start_with(&inner.core, client.clone(), inner.events);
     let registered = Registered::new(&inner, stream.retry_handle());
     let mut updates = stream.subscribe();
-    let mut todo = Todo::default();
+    let mut todo = Parts::default();
+    let mut failed = Parts::default();
+    let mut connected = false;
+    let mut wait = inner.events.first_wait;
+    let mut retry: Option<Pin<Box<Sleep>>> = None;
     loop {
-        let next = if todo.any() {
-            ready(&mut updates).await
-        } else {
-            Some(updates.next().await)
-        };
-        match next {
+        match step(&mut updates, &mut retry, !todo.any()).await {
             // The stream ended, for good: what is known stays as it is.
-            Some(None) => break,
-            Some(Some(Update::Connection(connection))) => {
-                let connected = connection == Connection::Connected;
+            Step::Update(None) => break,
+            Step::Update(Some(Update::Connection(connection))) => {
+                connected = connection == Connection::Connected;
                 inner.update(|view| view.connection = connection.into());
-                todo.reload |= connected;
+                // What failed is read again with the reconnection, if there is one.
+                failed = Parts::default();
+                retry = None;
+                wait = inner.events.first_wait;
+                if connected {
+                    todo = Parts::ALL;
+                }
             }
-            Some(Some(Update::Event(ServerEvent::Reset))) => todo.reload = true,
-            Some(Some(Update::Event(ServerEvent::ItemsChanged { places, .. }))) => {
+            Step::Update(Some(Update::Event(ServerEvent::Reset))) => todo = Parts::ALL,
+            Step::Update(Some(Update::Event(ServerEvent::ItemsChanged { places, .. }))) => {
                 todo.inbox |= places
                     .iter()
                     .any(|place| matches!(place, ApiPlace::Inbox | ApiPlace::Unknown));
             }
-            Some(Some(Update::Event(_))) => {}
-            None => {
-                // Nothing more is waiting, and something is to be read.
-                if todo.reload {
-                    todo = Todo::default();
-                    inner.reload(&client, &key).await;
+            Step::Update(Some(Update::Event(ServerEvent::CollectionsChanged { .. }))) => {
+                todo.collections = true;
+            }
+            Step::Update(Some(Update::Event(ServerEvent::MeChanged { .. }))) => todo.me = true,
+            Step::Update(Some(Update::Event(_))) => {}
+            Step::Retry => {
+                retry = None;
+                todo = todo.or(std::mem::take(&mut failed));
+            }
+            Step::Idle => {
+                // Nothing more is waiting, and something is to be read: with what failed
+                // before, which a new wait replaces.
+                let parts = todo.or(std::mem::take(&mut failed));
+                todo = Parts::default();
+                failed = inner.read(&client, &key, parts).await;
+                if connected && failed.any() {
+                    #[allow(
+                        clippy::disallowed_methods,
+                        reason = "the wait before a failed read is tried again, the stream's backoff"
+                    )]
+                    let timer = tokio::time::sleep(wait);
+                    retry = Some(Box::pin(timer));
+                    wait = (wait * 2).min(inner.events.longest_wait);
                 } else {
-                    todo.inbox = false;
-                    inner.read_inbox(&client).await;
+                    failed = Parts::default();
+                    retry = None;
+                    wait = inner.events.first_wait;
                 }
             }
         }
@@ -734,5 +833,115 @@ mod tests {
         .unwrap();
         core.shell().retry_now();
         assert!(core.shell().inner.retry.lock().unwrap().is_none());
+    }
+
+    /// A server that reads everything, and fails the first reads of `me`, noting when
+    /// each read of the library's name and of `me` was made.
+    struct Flaky {
+        me_failures: Mutex<usize>,
+        reads: Mutex<Vec<(&'static str, tokio::time::Instant)>>,
+    }
+
+    #[async_trait::async_trait]
+    impl HttpClient for Flaky {
+        async fn send(&self, request: HttpRequest, _: Duration) -> Result<HttpResponse, HttpError> {
+            let now = tokio::time::Instant::now();
+            let (status, body) = match request.url.rsplit_once("/api/") {
+                Some((_, "server-info")) => {
+                    self.reads.lock().unwrap().push(("info", now));
+                    (200, INFO)
+                }
+                Some((_, "me")) => {
+                    self.reads.lock().unwrap().push(("me", now));
+                    let mut failures = self.me_failures.lock().unwrap();
+                    if *failures > 0 {
+                        *failures -= 1;
+                        (500, r#"{"code":"internal","message":"no"}"#)
+                    } else {
+                        (200, ME)
+                    }
+                }
+                Some((_, path)) if path.starts_with("places/inbox/items") => (
+                    200,
+                    r#"{"total":0,"offset":0,"sort":"added:desc","default_sort":"added:desc","until":null,"items":[]}"#,
+                ),
+                Some((_, path)) if path.starts_with("collections") => (
+                    200,
+                    r#"{"total":0,"offset":0,"until":null,"collections":[]}"#,
+                ),
+                _ => (404, r#"{"code":"not_found","message":"no"}"#),
+            };
+            Ok(HttpResponse {
+                head: HttpResponseHead {
+                    status,
+                    headers: vec![HttpHeader::new("content-type", "application/json")],
+                },
+                body: body.as_bytes().to_vec(),
+            })
+        }
+
+        async fn open(&self, _: HttpRequest, _: StreamTimeouts) -> Result<OpenResponse, HttpError> {
+            Ok(OpenResponse {
+                head: HttpResponseHead {
+                    status: 200,
+                    headers: vec![HttpHeader::new("content-type", "text/event-stream")],
+                },
+                body: Arc::new(Silent),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_read_is_tried_again_after_the_streams_waits_and_only_it() {
+        let flaky = Arc::new(Flaky {
+            me_failures: Mutex::new(2),
+            reads: Mutex::default(),
+        });
+        // Only to have a `Shared` for the model's inner state.
+        let held = core_over(Arc::new(Server::default()), "retry").await;
+        let core = Arc::new(Core::paused());
+        let settings = EventSettings {
+            first_wait: Duration::from_millis(20),
+            longest_wait: Duration::from_millis(30),
+        };
+        let inner = Arc::new(Inner {
+            core: core.clone(),
+            shared: held.parts().1,
+            data: Mutex::new(Data {
+                view: ShellState::unread(Some(("lib".into(), "lib".into(), "ann".into()))),
+                version: 1,
+                key: Some(("lib".into(), 1)),
+                collection_changes: 0,
+            }),
+            listeners: Listeners::default(),
+            wake: Notify::new(),
+            retry: Mutex::new(None),
+            events: settings,
+        });
+        let (tx, mut states) = tokio::sync::mpsc::unbounded_channel();
+        inner.listeners.add(Arc::new(Watcher(tx)));
+        let _announcer = core.spawn(inner.clone().announce());
+        inner.wake.notify_one();
+        let _session = core.spawn(session(
+            inner.clone(),
+            ApiClient::local(flaky.clone()),
+            ("lib".into(), 1),
+        ));
+        until(&mut states, |s| s.role.is_some()).await;
+
+        let reads = flaky.reads.lock().unwrap().clone();
+        let at = |what: &str| {
+            reads
+                .iter()
+                .filter(|(read, _)| *read == what)
+                .map(|(_, at)| *at)
+                .collect::<Vec<_>>()
+        };
+        let mes = at("me");
+        assert_eq!(mes.len(), 3, "{reads:?}");
+        // The first wait, then doubled up to the longest, which is 30 ms here.
+        assert_eq!(mes[1] - mes[0], Duration::from_millis(20));
+        assert_eq!(mes[2] - mes[1], Duration::from_millis(30));
+        assert_eq!(at("info").len(), 1, "only the failed read is read again");
     }
 }

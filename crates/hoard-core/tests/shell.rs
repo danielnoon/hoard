@@ -275,6 +275,71 @@ async fn a_viewer_has_no_abilities_and_cannot_make_a_collection() {
 }
 
 #[tokio::test]
+async fn another_devices_new_collection_reaches_the_shell_without_a_reload() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let desktop = desktop(&harness).await;
+    let recorder = Arc::new(Recorder::default());
+    desktop.shell.watch(recorder.clone());
+    recorder.until("read", SOON, connected).await;
+    let reloads = count(&desktop.requests, "GET /API/ME");
+
+    let id = make(&owner, "Hands", None).await;
+    let state = recorder
+        .until("the new collection", SOON, |s| {
+            s.collections
+                .as_ref()
+                .is_some_and(|list| list.iter().any(|c| c.id == id))
+        })
+        .await;
+    assert_eq!(state.connection, ShellConnection::Connected);
+    assert_eq!(
+        count(&desktop.requests, "GET /API/ME"),
+        reloads,
+        "no reload"
+    );
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn an_admins_change_of_this_users_role_reaches_the_shell_without_a_reconnect() {
+    let harness = Harness::start().await;
+    let (viewer, _) = paired(&harness, "Ada", Role::Viewer).await;
+    let recorder = Arc::new(Recorder::default());
+    viewer.shell.watch(recorder.clone());
+    let before = recorder.until("read", SOON, connected).await;
+    assert_eq!(before.role, Some(LibraryRole::Viewer));
+    assert!(!before.abilities.add);
+
+    let owner = harness.owner();
+    let ada = owner
+        .users()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|u| u.name == "Ada")
+        .unwrap();
+    owner
+        .change_user(
+            ada.id,
+            hoard_api::UserChange {
+                role: Some(Role::Editor),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let after = recorder
+        .until("the new role", SOON, |s| {
+            s.role == Some(LibraryRole::Editor)
+        })
+        .await;
+    assert!(after.abilities.add);
+    assert_eq!(after.connection, ShellConnection::Connected);
+    harness.stop().await;
+}
+
+#[tokio::test]
 async fn the_inbox_count_follows_the_server_without_a_reload() {
     let harness = Harness::local_only(0).await;
     let owner = harness.owner();

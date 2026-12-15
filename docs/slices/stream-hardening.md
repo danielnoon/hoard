@@ -125,8 +125,39 @@ branch, one commit per step.
   `cargo test -p hoard-dev` (19), `cargo clippy -p hoard-core -p hoard-dev
   --all-targets` (no warnings), `cargo fmt --all`. `git diff Cargo.lock` adds one
   `"tokio",` line to hoard-dev's dependencies and no `[[package]]`.
-- Not done: CI on the last code commit (the orchestrator pushes).
+- Orchestrator (finish-slice): every changed file is named by the plan; the design
+  files match, except dependencies.md, which named only tokio's `signal` (the
+  orchestrator added `macros` and the tests' `sync`). CI run 49673257329 on 5347b5c
+  started.
+- Independent review (large model, 2026-12-15): no defect in the core logic. Findings
+  1, 2, 3, 5 and 6 below are fixed in this slice; 4 was the dependencies.md wording
+  (fixed); 7, the shell's read-retry loop not clamping its settings, is in
+  `shell/mod.rs`, outside this slice's files: issue #245.
 
 ## Next step
 
-The orchestrator reviews the slice.
+The implementer fixes these review findings, then the orchestrator pushes and reads CI:
+
+1. `crates/hoard-dev/src/main.rs`, test
+   `following_stops_when_the_stop_comes_and_prints_what_came_before`: it uses a real
+   `ReqwestHttpClient` against `http://localhost`, so it depends on nothing listening
+   on port 80 (a 4xx there fails it; a 200 event stream there hangs it). Make it use the
+   `http-testing` fakes already in hoard-dev's dev-dependencies (a scripted or refusing
+   client), so it is deterministic and cannot hang.
+2. No test covers what `events()` does with a stop: `Followed::Stopped` becomes the
+   `{"stopped": true}` result and the stream is dropped. Factor `events` so the stop
+   future is a parameter (Ctrl-C passed in by the command, a oneshot in the test) and
+   test that path, including the line printed. A real SIGINT stays checked by hand.
+3. The stop result goes through `print_output`'s `to_string_pretty`, so it prints over
+   three lines while every update is one compact JSON line, and the slice says it
+   prints `{"stopped": true}`. Print it as one compact line, like the updates, and
+   test that.
+4. (Done by the orchestrator.)
+5. `crates/hoard-core/src/events/parser.rs`, `give_up`: it clears the buffers but
+   leaves `last_id`, `started` and `after_cr` as they were. Make the state after an
+   error consistent: document on `push` that a parser is finished after `Err` and make
+   a later `push` return the error again (or reset fully), with a unit test.
+6. core.md, Listeners: say that an event too large for the limits keeps the stream
+   `Retrying` (each reconnect gets it again) until the server's buffer has moved past
+   it and it sends `reset`; one sentence, after the buffer limits.
+

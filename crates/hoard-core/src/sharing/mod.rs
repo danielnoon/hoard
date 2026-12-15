@@ -701,6 +701,64 @@ mod tests {
         }
     }
 
+    /// A body with nothing in it.
+    struct Empty;
+
+    #[async_trait::async_trait]
+    impl ResponseBody for Empty {
+        async fn next_chunk(&self) -> Result<Option<Vec<u8>>, HttpError> {
+            Ok(None)
+        }
+
+        fn release(&self) {}
+    }
+
+    /// A bundled server that refuses the event stream with a 401, and answers nothing else.
+    struct Refusing;
+
+    #[async_trait::async_trait]
+    impl HttpClient for Refusing {
+        async fn send(&self, _: HttpRequest, _: Duration) -> Result<HttpResponse, HttpError> {
+            std::future::pending().await
+        }
+
+        async fn open(&self, _: HttpRequest, _: StreamTimeouts) -> Result<OpenResponse, HttpError> {
+            Ok(OpenResponse {
+                head: HttpResponseHead {
+                    status: 401,
+                    headers: vec![HttpHeader::new("content-type", "application/json")],
+                },
+                body: Arc::new(Empty),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_watching_task_lets_go_of_a_stream_that_ended() {
+        let client = ApiClient::local(Arc::new(Refusing));
+        let inner = Arc::new(Inner::new(client.clone()));
+        inner.update(|data| data.watched = true);
+        let core = Core::new().unwrap();
+        let stream = Arc::new(EventStream::start(&core, client));
+        let held = Arc::downgrade(&stream);
+        let updates = stream.subscribe();
+        let (_stop, stopped) = watch::channel(false);
+        let _task = core.run(watching(inner, (stream, updates), stopped, 0));
+        // The stream is refused and ends; the task, still watching, lets it go.
+        let started = std::time::Instant::now();
+        while held.strong_count() > 0 {
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "the ended stream is still held"
+            );
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "a poll: nothing announces that the last share was dropped"
+            )]
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
     #[tokio::test]
     async fn a_watching_task_told_to_stop_does_nothing_more_though_its_read_was_out() {
         let scripted = Arc::new(Scripted::default());

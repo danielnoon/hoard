@@ -1371,6 +1371,7 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   | `collections_changed` | `device`: collections themselves changed (made, renamed, moved, reordered, a smart one's query or sort changed, or deleted with their subtrees) |
   | `fields_changed` | `device`: field definitions changed (defined, renamed, given another key, type or choices, or deleted with every item's value) |
   | `me_changed` | `device`: the receiving user's own account changed: their role, name or sensitive access, or one of their devices' `shows_sensitive`; the client reads `GET /api/me` again |
+  | `sharing_changed` | `device`: the network listener was opened or closed (`PUT /api/sharing`); a client showing it reads `GET /api/sharing` again. It goes to every stream, since it says only that the switch changed (owner's choice, 2026-12-15, with `core-streams`) |
   | `reset` | Nothing: events were missed, so what is shown is fetched again |
 
   A client reads a `type`, a `state` or a place it does not know as `unknown`, which no

@@ -21,9 +21,13 @@ pub fn shortcuts() -> adw::ShortcutsDialog {
     }
     let library = adw::ShortcutsSection::new(Some(strings::shortcuts_library()));
     for (title, accelerator) in [
+        (strings::shortcut_move_focus(), "Left Right Up Down"),
+        (strings::shortcut_move_focus_screen(), "Page_Up Page_Down"),
+        (strings::shortcut_first(), "Home"),
+        (strings::shortcut_last(), "End"),
         (strings::shortcut_open(), "Return"),
         (strings::shortcut_open_with_details(), "<Alt>Return"),
-        (strings::shortcut_tile_menu(), "<Shift>F10"),
+        (strings::shortcut_tile_menu(), "<Shift>F10 Menu"),
         (strings::shortcut_copy(), "<Control>c"),
         (strings::shortcut_back(), "<Alt>Left"),
         (strings::shortcut_forward(), "<Alt>Right"),
@@ -35,12 +39,13 @@ pub fn shortcuts() -> adw::ShortcutsDialog {
         library.add(adw::ShortcutsItem::new(title, accelerator));
     }
     let search = adw::ShortcutsSection::new(Some(strings::shortcuts_search()));
-    for (title, accelerator) in [
-        (strings::shortcut_search_here(), "<Control>f"),
-        (strings::shortcut_search_everywhere(), "<Shift><Control>f"),
-    ] {
-        search.add(adw::ShortcutsItem::new(title, accelerator));
-    }
+    let here = adw::ShortcutsItem::new(strings::shortcut_search_here(), "<Control>f");
+    here.set_subtitle(strings::shortcut_search_typing());
+    search.add(here);
+    search.add(adw::ShortcutsItem::new(
+        strings::shortcut_search_everywhere(),
+        "<Shift><Control>f",
+    ));
     let viewer = adw::ShortcutsSection::new(Some(strings::shortcuts_viewer()));
     for (title, accelerator) in [
         (strings::shortcut_previous(), "Page_Up Left"),

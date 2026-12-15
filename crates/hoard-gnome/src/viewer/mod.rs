@@ -956,6 +956,14 @@ impl ViewerPage {
     }
 
     /// Copy and Open in Another App are there while the item has its file to hand over.
+    /// The state pages' Open in Another App button: none when there is nothing to act
+    /// with, as the menu's actions are disabled then.
+    fn open_with_button(&self) -> Option<(&'static str, Action)> {
+        self.actions
+            .is_some()
+            .then_some((strings::open_in_another_app(), Action::OpenWith))
+    }
+
     fn update_item_actions(&self) {
         let ready = self.actions.is_some() && self.item_with_file().is_some();
         for name in ["copy", "open-with"] {
@@ -1466,19 +1474,14 @@ impl ViewerPage {
                         strings::viewer_cant_play_video(),
                     )
                 };
-                self.show_status(
-                    icon,
-                    title,
-                    Some(body),
-                    Some((strings::open_in_another_app(), Action::OpenWith)),
-                );
+                self.show_status(icon, title, Some(body), self.open_with_button());
             }
             Page::CantShowImage => {
                 self.show_status(
                     "image-x-generic-symbolic",
                     strings::viewer_cant_show_image(),
                     Some(strings::viewer_cant_show_image_body().to_owned()),
-                    Some((strings::open_in_another_app(), Action::OpenWith)),
+                    self.open_with_button(),
                 );
             }
             Page::OtherKind => {
@@ -1494,7 +1497,7 @@ impl ViewerPage {
                         kind,
                         &glib::format_size(size),
                     )),
-                    Some((strings::open_in_another_app(), Action::OpenWith)),
+                    self.open_with_button(),
                 );
             }
             Page::Failed {

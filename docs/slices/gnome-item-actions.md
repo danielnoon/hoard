@@ -157,55 +157,10 @@ Orchestrator's check (finish-slice), 2026-12-15:
 
 ## Next step
 
-The implementer fixes these in this slice's files, with a test where the rule can be
-pure, then reports:
-
-1. **The tile's menu acts on a position.** `grid/view.rs` `open_menu` keeps a position
-   and the `tile.*` actions look it up again, so a quiet reload while the menu is open
-   acts on another item. Keep the item's id, kind and name (or the `Tile`) when the
-   menu opens; act only on a `Tile::Item`. Pure test of what the menu holds.
-2. **A file name with markup characters breaks the "Getting…" toast.**
-   `item_actions.rs:159-163`: `.use_markup(false)` on every toast here, as
-   `share_dialog.rs:337` does. Check the other toasts too.
-3. **An older Copy overwrites a newer one.** `ItemActions::copy`: number each request
-   and drop a result that a newer Copy has replaced (no clipboard write, no toast).
-   Pure rule with a test.
-4. **The shortcuts dialog misses keys.** The tile's menu entry is `<Shift>F10 Menu`.
-   Add the Keyboard table's "Move focus" row and "Search here … or typing" if the app
-   has them (it does: check gnome-screens.md's Keyboard table and list each row the
-   app has). Page Up and Page Down draw as "Page_Up"/"Page_Down": find an accelerator
-   spelling or label libadwaita draws as "Page Up"/"Page Down" (e.g. `Prior`/`Next`,
-   or check `AdwShortcutLabel`'s source); screenshot.
-5. **The toast and Cancel don't cover reading the item.** Start the one-second timer
-   and make Cancel effective from the moment the action is chosen, covering the
-   one-item read as well as the file's fetch, as the plan says. Bring gnome-screens.md
-   back to that.
-6. **Letters typed in the tile's menu start a search.** The grid view's capture-phase
-   key handler sees keys inside the popover: while the tile's menu is open, leave every
-   key but Escape to the menu (as the viewer's `left_to_menu`). Pure rule with a test.
-7. **Quit and window close leave fetches running.** `Originals` aborts its running
-   fetches on drop and on quit (before `originals::clear`), so nothing is written after
-   quit and a reopened window does not race an orphan into the same `.part`.
-8. **Cancel then ask again collides on `.part`.** Give each fetch its own temporary
-   name (e.g. `.part-<n>`), so a late cleanup of an aborted fetch cannot delete the new
-   one's file. Test.
-9. **"Copied to clipboard" when the clipboard refused.** Show the toast only when
-   `set_content` succeeded; otherwise "Couldn't get the file" or log only (no new
-   string), and say which.
-10. **The state pages' button with no `ItemActions`.** Hide or make insensitive the
-    Open in Another App… button when there is nothing to act with, as the menu's
-    actions are.
-11. **Hardening:**
-    - Tests for `Originals` on a glib `MainContext` (two callers share one fetch;
-      Cancel while a second caller waits gives both `Cancelled`; asking again after a
-      failure and after Cancel starts anew), if `Thumbnails` can be given the
-      in-memory client; if it cannot without new plumbing, say so.
-    - Disk writes off tokio's workers (`spawn_blocking` or tokio's fs), and `clear()`
-      off the main thread at start.
-    - A name over the limit keeps its extension (shorten the stem); a missing name
-      gets the item id plus an extension from the media type where one is known. Tests.
-    - Compare the body's length with `ViewerFile::size` before the rename.
-
-Then `cargo test -p hoard-gnome`, `cargo clippy -p hoard-gnome --all-targets`, `cargo
-fmt --all`, `cargo xtask strings` if strings changed; commit; report each item with what
-shows it fixed. Weston only for items 4, 5 and 6; stop everything afterwards.
+The orchestrator checks the review fixes (all 11 findings, one commit), pushes, and reads
+CI on the head commit. Not seen, for want of input injection under Weston: a key typed in
+the tile's open menu (item 6) and Cancel pressed while the item is read (item 5); both
+are covered by pure rules and tests, and the second by the code's shape. The shortcuts
+dialog's Library section was seen (2026-12-15); its Search section's subtitle was not.
+`AdwShortcutLabel` draws Page Up and Page Down as `Page_Up` and `Page_Down` whatever the
+spelling: left as is, and noted in gnome-screens.md.

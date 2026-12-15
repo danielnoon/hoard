@@ -153,7 +153,7 @@ impl App {
     pub fn install_actions(self: &Rc<Self>) {
         // Only the first launch gets here, not a second one that hands over to it: what
         // a crash left of the last run's originals goes.
-        originals::clear(&originals::root());
+        originals::clear_in_background(&originals::root());
         let app = Rc::downgrade(self);
         let quit = gio::ActionEntry::builder("quit")
             .activate(move |_: &adw::Application, _, _| {
@@ -549,6 +549,10 @@ impl App {
 
     /// Keeps the window's size, hides the window and stops the server, then quits.
     fn quit(self: &Rc<Self>) {
+        // Nothing is written after the cache is removed.
+        if let Some(window) = &*self.window.borrow() {
+            window.stop_fetches();
+        }
         originals::clear(&originals::root());
         self.hold
             .borrow_mut()

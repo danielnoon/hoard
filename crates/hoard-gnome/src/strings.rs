@@ -1574,6 +1574,21 @@ pub fn shortcut_search_here() -> &'static str {
     "Search Here"
 }
 
+/// GNOME Keyboard Shortcuts dialog, the line under Search here: typing a letter in the grid searches too
+pub fn shortcut_search_typing() -> &'static str {
+    "Or just start typing"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what the arrow keys do in the grid: move the focus from tile to tile
+pub fn shortcut_move_focus() -> &'static str {
+    "Move Focus"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Page Up and Page Down do in the grid: move the focus by a screen of tiles
+pub fn shortcut_move_focus_screen() -> &'static str {
+    "Move Focus by a Screen"
+}
+
 /// GNOME Keyboard Shortcuts dialog, what Shift+Ctrl+F does: search the whole library
 pub fn shortcut_search_everywhere() -> &'static str {
     "Search Everywhere"
@@ -2059,12 +2074,12 @@ pub fn shortcut_next() -> &'static str {
     "Next Item"
 }
 
-/// GNOME Keyboard Shortcuts dialog, what Home does in the viewer: go to the first item
+/// GNOME Keyboard Shortcuts dialog, what Home does in the grid and in the viewer: go to the first item
 pub fn shortcut_first() -> &'static str {
     "First Item"
 }
 
-/// GNOME Keyboard Shortcuts dialog, what End does in the viewer: go to the last item
+/// GNOME Keyboard Shortcuts dialog, what End does in the grid and in the viewer: go to the last item
 pub fn shortcut_last() -> &'static str {
     "Last Item"
 }

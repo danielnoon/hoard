@@ -308,7 +308,7 @@ struct State {
 pub struct Thumbnails {
     /// Shared with the player's source element, which reads files on it.
     core: Arc<Core>,
-    http: Arc<ReqwestHttpClient>,
+    http: Arc<dyn HttpClient>,
     state: RefCell<State>,
     next_token: Cell<Token>,
 }
@@ -316,9 +316,14 @@ pub struct Thumbnails {
 impl Thumbnails {
     /// A loader fetching over the library's `socket`.
     pub fn new(socket: &Path) -> std::io::Result<Rc<Thumbnails>> {
+        Thumbnails::over(Arc::new(ReqwestHttpClient::unix_socket(socket)))
+    }
+
+    /// A loader fetching with `http`; the tests give it the in-memory client.
+    pub fn over(http: Arc<dyn HttpClient>) -> std::io::Result<Rc<Thumbnails>> {
         Ok(Rc::new(Thumbnails {
             core: Arc::new(Core::new()?),
-            http: Arc::new(ReqwestHttpClient::unix_socket(socket)),
+            http,
             state: RefCell::new(State {
                 queue: Queue::new(IN_FLIGHT),
                 cache: Cache::new(CACHE_BYTES),
@@ -370,12 +375,13 @@ impl Thumbnails {
         &self,
         request: HttpRequest,
         dest: std::path::PathBuf,
+        expected: Option<u64>,
     ) -> impl Future<Output = Result<Result<(), crate::originals::FetchError>, TaskFailed>>
     + Send
     + 'static {
-        let http: Arc<dyn hoard_core::http::HttpClient> = self.http.clone();
+        let http = self.http.clone();
         self.core
-            .run(crate::originals::download(http, request, dest))
+            .run(crate::originals::download(http, request, dest, expected))
     }
 
     /// The present generation of failures.

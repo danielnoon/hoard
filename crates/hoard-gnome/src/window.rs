@@ -204,6 +204,13 @@ struct Content {
 }
 
 impl Content {
+    /// Stops the fetches of originals under way.
+    fn stop_fetches(&self) {
+        if let Some(actions) = &*self.actions.borrow() {
+            actions.stop_fetches();
+        }
+    }
+
     /// The place the sidebar's `place` row is, at its top level.
     fn row_location(place: &Place) -> Location {
         Location {
@@ -1894,9 +1901,14 @@ impl Window {
         if frames::wanted() {
             frames::install(&window);
         }
-        window.connect_close_request(move |_| {
-            on_close();
-            glib::Propagation::Stop
+        window.connect_close_request({
+            let content = content.clone();
+            move |_| {
+                // A file still being fetched is not wanted by a window that is closing.
+                content.stop_fetches();
+                on_close();
+                glib::Propagation::Stop
+            }
         });
         Window {
             window,
@@ -1972,6 +1984,11 @@ impl Window {
             .map(|visit| (visit.location.place, visit.kept.first_shown));
         let position = position_to_keep(self.content.search_shown(), shown, back, place);
         Some((place, position))
+    }
+
+    /// Stops the fetches of originals under way: the app is quitting.
+    pub fn stop_fetches(&self) {
+        self.content.stop_fetches();
     }
 
     /// The window's size as it is kept: its size unmaximised, and whether it is

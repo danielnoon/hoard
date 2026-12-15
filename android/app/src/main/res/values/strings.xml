@@ -640,6 +640,12 @@
     <string name="shortcuts_search">Search</string>
     <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+F does: search the place shown -->
     <string name="shortcut_search_here">Search here</string>
+    <!-- GNOME Keyboard Shortcuts dialog, the line under Search here: typing a letter in the grid searches too -->
+    <string name="shortcut_search_typing">Or just start typing</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what the arrow keys do in the grid: move the focus from tile to tile -->
+    <string name="shortcut_move_focus">Move focus</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Page Up and Page Down do in the grid: move the focus by a screen of tiles -->
+    <string name="shortcut_move_focus_screen">Move focus by a screen</string>
     <!-- GNOME Keyboard Shortcuts dialog, what Shift+Ctrl+F does: search the whole library -->
     <string name="shortcut_search_everywhere">Search everywhere</string>
     <!-- GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals -->
@@ -834,9 +840,9 @@
     <string name="shortcut_previous">Previous item</string>
     <!-- GNOME Keyboard Shortcuts dialog, what Page Down and Right do in the viewer: go to the next item -->
     <string name="shortcut_next">Next item</string>
-    <!-- GNOME Keyboard Shortcuts dialog, what Home does in the viewer: go to the first item -->
+    <!-- GNOME Keyboard Shortcuts dialog, what Home does in the grid and in the viewer: go to the first item -->
     <string name="shortcut_first">First item</string>
-    <!-- GNOME Keyboard Shortcuts dialog, what End does in the viewer: go to the last item -->
+    <!-- GNOME Keyboard Shortcuts dialog, what End does in the grid and in the viewer: go to the last item -->
     <string name="shortcut_last">Last item</string>
     <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+Plus does in the viewer: zoom a picture in -->
     <string name="shortcut_zoom_in">Zoom in</string>

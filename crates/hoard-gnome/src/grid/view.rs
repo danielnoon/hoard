@@ -383,7 +383,7 @@ pub struct GridPage {
     /// The tile's menu, a popover of the grid view, and the tile it was last opened for
     /// (the core's position), which its actions are for.
     menu: gtk::PopoverMenu,
-    menu_for: Cell<Option<u64>>,
+    menu_for: RefCell<Option<tile_menu::Target>>,
     item_menu: gio::Menu,
     folder_menu: gio::Menu,
 }
@@ -578,7 +578,7 @@ impl GridPage {
                 guarded_until: Instant::now() + Duration::from_millis(guard),
                 xft_dpi: RefCell::new(None),
                 menu: gtk::PopoverMenu::from_model(None::<&gio::MenuModel>),
-                menu_for: Cell::new(None),
+                menu_for: RefCell::new(None),
                 item_menu: tile_menu::item(),
                 folder_menu: tile_menu::folder(),
             }
@@ -640,6 +640,10 @@ impl GridPage {
                 let Some(page) = page.upgrade() else {
                     return glib::Propagation::Proceed;
                 };
+                // An open menu has the keys, Escape apart: typing in it is not a search.
+                if tile_menu::left_to_menu(page.menu.is_visible(), key) {
+                    return glib::Propagation::Proceed;
+                }
                 // Alt+Enter opens the item under the focus with its details shown.
                 if matches!(
                     key,
@@ -661,8 +665,10 @@ impl GridPage {
                         gtk::gdk::ModifierType::ALT_MASK | gtk::gdk::ModifierType::SHIFT_MASK,
                     )
                 {
-                    if let Some(position) = page.focused() {
-                        page.item_action(Verb::Copy, position);
+                    if let Some(position) = page.focused()
+                        && let Some(Tile::Item { item }) = page.grid.tiles(position, 1).pop()
+                    {
+                        (page.events.item_action)(Verb::Copy, item.id);
                     }
                     return glib::Propagation::Stop;
                 }
@@ -940,34 +946,46 @@ impl GridPage {
     fn install_tile_actions(self: &Rc<Self>) {
         let group = gio::SimpleActionGroup::new();
         let weak = Rc::downgrade(self);
-        let add = |name: &str, run: fn(&GridPage, u64)| {
+        let add = |name: &str, run: fn(&GridPage, &tile_menu::Target)| {
             let action = gio::SimpleAction::new(name, None);
             let weak = weak.clone();
             action.connect_activate(move |_, _| {
-                if let Some(page) = weak.upgrade()
-                    && let Some(position) = page.menu_for.get()
-                {
-                    run(&page, position);
+                if let Some(page) = weak.upgrade() {
+                    let target = page.menu_for.borrow().clone();
+                    if let Some(target) = target {
+                        run(&page, &target);
+                    }
                 }
             });
             group.add_action(&action);
         };
-        add("open", |page, position| page.open(position));
-        add("details", |page, position| page.open_with(position, true));
-        add("copy", |page, position| {
-            page.item_action(Verb::Copy, position)
-        });
-        add("open-with", |page, position| {
-            page.item_action(Verb::OpenWith, position);
+        add("open", |page, target| page.open_target(target, false));
+        add("details", |page, target| page.open_target(target, true));
+        add("copy", |page, target| page.item_action(Verb::Copy, target));
+        add("open-with", |page, target| {
+            page.item_action(Verb::OpenWith, target);
         });
         self.view
             .insert_action_group(tile_menu::GROUP, Some(&group));
     }
 
-    /// Asks the window to do `verb` to the item at `position`, if it is one.
-    fn item_action(&self, verb: Verb, position: u64) {
-        if let Some(Tile::Item { item }) = self.grid.tiles(position, 1).pop() {
-            (self.events.item_action)(verb, item.id);
+    /// Opens what the menu opened on, if it is still where it was.
+    fn open_target(&self, target: &tile_menu::Target, details: bool) {
+        let at = target.position();
+        if self
+            .grid
+            .tiles(at, 1)
+            .pop()
+            .is_some_and(|tile| target.is_still(&tile))
+        {
+            self.open_with(at, details);
+        }
+    }
+
+    /// Asks the window to do `verb` to the item the menu opened on.
+    fn item_action(&self, verb: Verb, target: &tile_menu::Target) {
+        if let tile_menu::Target::Item { id, .. } = target {
+            (self.events.item_action)(verb, id.clone());
         }
     }
 
@@ -987,10 +1005,17 @@ impl GridPage {
     /// Opens the menu of the tile at `position`: at the pointer, whose place in the
     /// tile's coordinates is `at`, or at the tile when the keyboard asked.
     fn open_menu(&self, tile: &gtk::Widget, position: u64, at: Option<(f64, f64)>) {
-        let model = match self.grid.tiles(position, 1).pop() {
-            Some(Tile::Item { .. }) => &self.item_menu,
-            Some(Tile::Child { .. }) => &self.folder_menu,
-            _ => return,
+        let Some(target) = self
+            .grid
+            .tiles(position, 1)
+            .pop()
+            .and_then(|tile| tile_menu::Target::of(position, &tile))
+        else {
+            return;
+        };
+        let model = match target {
+            tile_menu::Target::Item { .. } => &self.item_menu,
+            tile_menu::Target::Folder { .. } => &self.folder_menu,
         };
         let rect = match at {
             Some((x, y)) => tile
@@ -1006,7 +1031,7 @@ impl GridPage {
             }),
         };
         let Some(rect) = rect else { return };
-        self.menu_for.set(Some(position));
+        *self.menu_for.borrow_mut() = Some(target);
         self.menu.set_menu_model(Some(model));
         self.menu.set_pointing_to(Some(&rect));
         self.menu.popup();

@@ -329,7 +329,7 @@ A `GtkPopoverMenu` at the pointer, or at the tile when opened from the keyboard
 Built (`grid/tile.rs`, `grid/view.rs`, `grid/tile_menu.rs`, `item_actions.rs`,
 `originals.rs`): the menu is one `GtkPopoverMenu` per grid, a child of the grid view,
 with no arrow, whose model is set to the item's or the folder's each time it opens; its
-items are the actions of the group `tile`, which act on the tile it was last opened for.
+items are the actions of the group `tile`, which act on the tile it was opened for: the menu keeps that tile's id (`tile_menu::Target`), not its position, and Open and Details do nothing if another tile is at the position by then. While it is open the grid's key handler leaves every key but Escape to the menu, so typing in it does not start a search.
 The secondary button opens it on press, a `GtkGestureLongPress` limited to touch on a
 long press, and the grid's capture-phase key handler on Shift+F10 and the Menu key, at
 the tile under the focus; the same handler takes Ctrl+C. Accelerators shown beside
@@ -341,16 +341,20 @@ tile.
 
 - **The original** is fetched to `<user cache dir>/hoard/originals/<item id>/<file
   name>` (`originals.rs`): the file name is the viewer file's, made safe for a path (the
-  part after the last separator; the item's id when that is empty, `.`, `..` or over 240
-  bytes), streamed to disk through the loader's client and runtime
-  (`HttpClient::open`, never whole in memory) under the name with `.part` added, and
-  renamed when the body is complete. A cancelled or failed fetch removes its partial
+  part after the last separator; a name over 240 bytes is shortened in its stem and keeps
+  its extension; with no usable name, the item's id plus the extension of the media type
+  where it is known), streamed through the loader's client and runtime
+  (`HttpClient::open`, never whole in memory) under a temporary name of its own
+  (`.part-<n>`), the writes on a thread of their own and not a worker of the runtime,
+  and renamed when the body is complete and has the file's size. A cancelled or failed fetch removes its partial
   file as its future is dropped or ends. An item is fetched once a session: a second
   Copy finds the file, and a Copy asked while it is fetched shares that fetch. The
   `originals` directory is removed when Hoard quits and, in the first process only, when
-  it starts. An item of a tile is found through a viewer of that one item
-  (`HoardCore::viewer`); the toast's second is counted from the start of the file's
-  fetch, not while the item is read.
+  it starts (renamed aside at once and removed on a thread). Closing the window and
+  quitting stop the fetches under way. An item of a tile is found through a viewer of
+  that one item (`HoardCore::viewer`); the toast's second is counted from the moment the
+  action was chosen, and Cancel works from then, while the item is read as well as while
+  its file is fetched.
 - **Copy** puts an image or an animation (its first frame) on the clipboard as a
   `GdkTexture`, decoded on `gio::spawn_blocking`, with a `GdkFileList` of the file; a
   file the decoder refuses, and every other kind, goes as the file list alone. Seen
@@ -367,9 +371,9 @@ tile.
   in a screenshot. What the chooser looks like was not seen; a refused or failed launch
   is logged, not shown.
 - **The toast** is an `AdwToast` with no timeout and "Cancel", added after one second
-  of fetching (a GLib timeout) and dismissed when the fetch ends; Cancel stops the fetch
-  for everyone waiting on it and says nothing more. "Copied to clipboard" and "Couldn't
-  get the file" are plain toasts. Seen under Weston: the slow fetch with the server
+  of waiting (a GLib timeout) and dismissed when the wait ends; Cancel ends the read of
+  the item and stops the fetch for everyone waiting on it and says nothing more. "Copied to clipboard" (only when the clipboard took the item) and "Couldn't
+  get the file" are plain toasts. A Copy that a newer Copy replaced says and puts nothing. Seen under Weston: the slow fetch with the server
   stopped (SIGSTOP), its Cancel (driven through its handler) leaving no file and no
   further toast, "Copied to clipboard", and, with the server stopped for the core's 30 s,
   "Couldn't get the file".
@@ -1236,7 +1240,13 @@ M3 adds whether sensitive items are shown on this computer.
   `shortcuts-dialog.ui` libadwaita opens by itself, whose titles would be outside the
   catalog). Its sections are Library, Search, Viewer, Video and Sound, and General,
   and it lists every key in this file and in
-  [interaction.md](interaction.md#gnome-the-m2-flows).
+  [interaction.md](interaction.md#gnome-the-m2-flows): the Keyboard table's rows
+  (focus, Home and End, Open, Details, the tile's menu on Shift+F10 and Menu, Copy, Back,
+  Forward, Up, Reload, tile size, Search here with "Or just start typing" under it,
+  Search everywhere), the viewer's and the media keys. `AdwShortcutLabel` draws a key by
+  its keyval name, so Page Up and Page Down show as `Page_Up` and `Page_Down`: no
+  accelerator spelling (`Prior`, `KP_Prior`, `U21DE`) draws otherwise (seen 2026-12-15,
+  libadwaita 1.10), and an item with no accelerator shows "No Shortcut".
 - **About Hoard** is the stock `AdwAboutDialog`: the icon, "Hoard", the version, the
   developer name "The Hoard contributors", links to the website and the issue tracker,
   and the licence. It has no Credits page. Its Troubleshooting

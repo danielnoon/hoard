@@ -1485,6 +1485,20 @@ note = "GNOME Keyboard Shortcuts dialog, what Ctrl+F does: search the place show
 text = "Search here"
 label = true
 
+[shortcut_search_typing]
+note = "GNOME Keyboard Shortcuts dialog, the line under Search here: typing a letter in the grid searches too"
+text = "Or just start typing"
+
+[shortcut_move_focus]
+note = "GNOME Keyboard Shortcuts dialog, what the arrow keys do in the grid: move the focus from tile to tile"
+text = "Move focus"
+label = true
+
+[shortcut_move_focus_screen]
+note = "GNOME Keyboard Shortcuts dialog, what Page Up and Page Down do in the grid: move the focus by a screen of tiles"
+text = "Move focus by a screen"
+label = true
+
 [shortcut_search_everywhere]
 note = "GNOME Keyboard Shortcuts dialog, what Shift+Ctrl+F does: search the whole library"
 text = "Search everywhere"
@@ -1941,12 +1955,12 @@ text = "Next item"
 label = true
 
 [shortcut_first]
-note = "GNOME Keyboard Shortcuts dialog, what Home does in the viewer: go to the first item"
+note = "GNOME Keyboard Shortcuts dialog, what Home does in the grid and in the viewer: go to the first item"
 text = "First item"
 label = true
 
 [shortcut_last]
-note = "GNOME Keyboard Shortcuts dialog, what End does in the viewer: go to the last item"
+note = "GNOME Keyboard Shortcuts dialog, what End does in the grid and in the viewer: go to the last item"
 text = "Last item"
 label = true
 

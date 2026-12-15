@@ -72,7 +72,7 @@ its own session; how many run at once is the owner's call.
 | `backlog-tooling` | `tooling-pins` | `android-pairing` |
 | `backlog-server-organising` | `server-organising`, `names-and-values`, `search-cost` | nothing |
 | `backlog-server-storage` | `server-storage`, `purge-and-media`, `probe-and-thumbnails` | `items-ready` |
-| `backlog-events` | `server-connections`, `change-notices`, `core-streams` | `backlog-flaky`, `backlog-server-organising`, `items-ready` |
+| `backlog-events` | `server-connections`, `change-notices`, `core-streams`, `stream-hardening` | `backlog-flaky`, `backlog-server-organising`, `items-ready` |
 | `backlog-core` | `uploads-hardening`, `core-libraries`, `grid-and-query` | `items-ready` |
 | `backlog-gnome` | `gnome-supervisor`, `gnome-background-sharing` | `gnome-adding` |
 | `backlog-android` | `android-pairing-hardening`, `android-screens` | `android-viewer` |
@@ -364,13 +364,17 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
   listener and the local socket bound slow clients and end their connections at the
   drain deadline, and an event stream ends when its listener closes. Takes issues #52,
   #53, #54, #59, #60 and #66.
-- [ ] `change-notices` (medium; after `server-connections`): the server announces
+- [x] `change-notices` (medium; after `server-connections`): the server announces
   changes to tags, collections, field definitions and a user's role, and the shell,
   the grids and the query editor follow them. Takes issues #68, #75, #80, #99 and #104.
 - [ ] `core-streams` (large; after `change-notices`): the shell and sharing use the
-  library's one shared event stream; the hardening and race tests the reviews of the
-  core's event stream, sharing and shell view-models found. Takes issues #76, #81, #98
-  and #100.
+  library's one shared event stream; the server announces a change to sharing, and
+  sharing follows it; the hardening and race tests the reviews of sharing and the shell
+  view-model found. Takes issues #81, #98 and #100.
+- [ ] `stream-hardening` (medium; after `core-streams`): the core's event stream
+  hardened against a server that drops at once, a 408 or 429, odd IDs, unbounded
+  buffers and settings out of range; `hoard-dev events` tested and stopped cleanly.
+  Takes issue #76.
 - [ ] `uploads-hardening` (medium): the core's uploader and the upload list hardened
   against odd settings, answers and files, with the fault tests they lack. Takes issues
   #113, #114, #115, #116, #128, #129 and #179.

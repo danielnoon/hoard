@@ -1100,3 +1100,17 @@ async fn settings_of_the_greatest_durations_do_not_overflow() {
     let seen = waits(&mut updates, 3).await;
     assert_waits(&seen, &[3_600_000; 3]);
 }
+
+#[tokio::test]
+async fn an_event_stream_and_a_subscription_can_be_printed() {
+    let platform = Platform::new(vec![stream(vec![Read::Silent])]);
+    let core = Core::paused();
+    let events = EventStream::start_with(&core, client(&platform), SETTINGS);
+    let updates = events.subscribe();
+    let printed = format!("{events:?}");
+    assert!(printed.contains("EventStream"), "{printed}");
+    assert!(printed.contains("Connecting"), "{printed}");
+    let printed = format!("{updates:?}");
+    assert!(printed.contains("Subscription"), "{printed}");
+    assert!(printed.contains("Connecting"), "{printed}");
+}

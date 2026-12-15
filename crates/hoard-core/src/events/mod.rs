@@ -237,6 +237,14 @@ impl EventStream {
     }
 }
 
+impl std::fmt::Debug for EventStream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EventStream")
+            .field("connection", &self.shared.latest())
+            .finish_non_exhaustive()
+    }
+}
+
 /// Wakes a stream's backoff; see [`EventStream::retry_now`].
 #[derive(Clone)]
 pub(crate) struct RetryHandle(Arc<Shared>);
@@ -260,6 +268,16 @@ pub struct Subscription {
     /// comes next.
     catch_up: bool,
     done: bool,
+}
+
+impl std::fmt::Debug for Subscription {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Subscription")
+            .field("first", &self.first)
+            .field("catch_up", &self.catch_up)
+            .field("done", &self.done)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Subscription {

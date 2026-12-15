@@ -107,8 +107,8 @@ data class Viewer(val library: String, val grid: GridRef, val position: Long) : 
 
 /**
  * A tag's or a collection's place as a page over the viewer it was followed from, or over
- * another such place: [place] is `token(Place)` (`ui/library/TabStacks.kt`). Drawn as an
- * overlay like the viewer, which stays under it (`ui/library/PlaceOver.kt`).
+ * another such place: [place] is `token(Place)` (`ui/library/TabStacks.kt`). A page of its own
+ * with the usual page move (`ui/library/PlaceOver.kt`); the viewer under it stays on the stack.
  */
 @Serializable
 data class PlaceOver(val library: String, val place: String) : NavKey

@@ -986,10 +986,18 @@ sees. A slice that finds the design cannot be built as written stops and says so
   without `AppBarWithSearch`, a nested scroll connection moves it by hand. Material's
   adaptive pane scaffolds are experimental too and are not used: the details pane is a
   `Row`.
-- **The details sheet that is not modal.** `BottomSheetScaffold`'s standard sheet
-  leaves what is behind it usable; whether it can be closed completely, stop half way
-  and fit the media above itself is to be found. If not, the sheet is custom, made
-  with `AnchoredDraggable`.
+- **The details sheet that is not modal** (`android-details`, emulator, 2026-12-15). Custom,
+  over `AnchoredDraggable` (`DetailsPanel.kt`): anchors `Closed`, `Half` (from 480 dp high)
+  and `Full` under the status bar; the media is laid out above the sheet's top, so it is
+  fitted into what is left; the contents' scroll and the sheet's drag are joined by a nested
+  scroll connection and `AnchoredDraggableDefaults.flingBehavior`. `BottomSheetScaffold` was
+  not tried: its half-way stop is its peek height, which also pads the content the whole
+  time, so closing it completely and fitting the media only while it is open would have
+  needed the peek height changed by hand. Seen on the phone upright, in a 700 dp and a 411 dp
+  window, in a 743 × 400 dp window (opens full, no half-way stop) and in a 1371 × 617 dp one
+  (the pane). Navigation 3 (1.2.2) draws one overlay scene only: a place opened over the
+  viewer as a second overlay was composed but never seen, so `PlaceOver` is a page of the
+  stack, which covers the viewer (its entry stays on the stack) and returns to it.
 - **The tile growing into the viewer** (`android-viewer`, emulator, 2026-12-13). Built
   without shared elements: the viewer is drawn as an overlay over the library, which stays
   composed under it, and the media is moved by hand from the tile's bounds in the window and

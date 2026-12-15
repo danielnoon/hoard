@@ -64,7 +64,15 @@ class ViewerExits {
         if (exits[key] === exit) exits.remove(key)
     }
 
+    /**
+     * Whether the entry whose content key is given is still on the back stack: set by the
+     * navigation. An entry covered by a page pushed over it leaves composition but is not popped,
+     * and runs no exit.
+     */
+    var onStack: (Any) -> Boolean = { false }
+
     suspend fun leave(key: Any) {
+        if (onStack(key)) return
         exits.remove(key)?.invoke()
     }
 }

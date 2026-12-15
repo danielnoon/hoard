@@ -115,6 +115,7 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
     LaunchedEffect(inLibrary) { if (!inLibrary) grids.closeAll() }
     val spots = remember { TileSpots() }
     val exits = remember { ViewerExits() }
+    exits.onStack = { contentKey -> backStack.any { overlayContentKey(it) == contentKey } }
     val opener = (context.applicationContext as HoardApplication).openElsewhere
     val hasCamera = remember {
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
@@ -335,15 +336,14 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
                         onClose = { pop(key) },
                     )
                 }
-                // A tag's or collection's place over the viewer it was followed from, drawn the same way.
-                entry<PlaceOver>(clazzContentKey = ::overlayContentKey, metadata = mapOf(OVERLAY_ENTRY to true)) { key ->
+                // A tag's or collection's place over the viewer it was followed from: a page like any other, which
+                // covers the viewer (its entry stays on the stack, and runs no exit).
+                entry<PlaceOver> { key ->
                     PlaceOverScreen(
                         key,
                         grids,
                         missing = (context.applicationContext as HoardApplication).missingThumbnails,
                         tileSizes = (context.applicationContext as HoardApplication).tileSizes,
-                        exits = exits,
-                        exitKey = overlayContentKey(key),
                         onOpenPlace = { place -> if (backStack.lastOrNull() == key) backStack.add(PlaceOver(key.library, token(place))) },
                         onOpenItem = { place, position ->
                             if (backStack.lastOrNull() == key) backStack.add(Viewer(key.library, GridRef.OfPlace(token(place)), position))

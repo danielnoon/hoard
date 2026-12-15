@@ -162,17 +162,15 @@ names and text; take `main` in first), icons copied as vector drawables.
 
 Approved by the owner, 2026-12-15.
 
-Planned 2026-12-15. Implementer (Sonnet) dispatched.
-
-Built, 2026-12-15: `Details.kt` (+ `DetailsTest`), `DetailsOpenStore` (+ test), the
-`ViewerViewModel`'s `detailsOpen` (+ restore test), `dragAction` (+ test), strings and
-icons, `DetailsPanel.kt` (contents, pane, custom sheet over `AnchoredDraggable`),
-`ViewerScreen` laid out around them, `PlaceOver` (an overlay entry like the viewer, in
-`ui/library/PlaceOver.kt`). JVM tests pass. Not yet seen on the emulator; docs not yet
-brought up to date.
+Planned 2026-12-15. Built by the implementer (Sonnet), 2026-12-15, and seen on the emulator
+(sheet at half and full, back, swipes, `I`, remembered across a restart, pane at 1371 dp,
+sheet at 700 dp and at 400 dp high, failure and Try again, chips, tooltip, a place over the
+viewer and back). JVM tests of the viewer package pass. Docs brought up to date
+(android.md "The viewer" and Destinations; android-screens.md "Left to the slices").
+Departures from the plan, for the orchestrator's report: `PlaceOver` is a normal page entry
+(not an overlay); chips are Tag or Collection only (the core's `DetailsCollection` has no
+smart flag); `ViewerExits.onStack` added.
 
 ## Next step
 
-Check on the emulator (`hoard-api37`: phone upright, a 700 dp window, phone on its side,
->= 840 dp), fix what is found, then the docs (android.md "The viewer" and Destinations,
-android-screens.md "Left to the slices").
+The orchestrator reviews the diff, pushes and reads CI.

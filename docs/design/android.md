@@ -171,7 +171,9 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   (`LookedCode`), so the confirmation needs no second look; `Viewer(library, grid, position)`,
   the viewer over a grid (`grid` is a `GridRef`, `OfPlace(place)` or `OfSearch(id, place,
   text, everywhere)`, enough to make the grid again after process death; `position` is the
-  item's among the grid's items when opened); `problem` is one row of
+  item's among the grid's items when opened); `PlaceOver(library, place)`, a tag's or
+  collection's place as a page over the viewer it was followed from (`place` is `token(Place)`);
+  `problem` is one row of
   [the pages' table](android-screens.md#when-pairing-does-not-work) (`Problem`);
   `deviceName` is set when the failure came while pairing, so Try again repeats the
   pairing, not the look, and `look` is what the code said then, so a retried pairing
@@ -390,8 +392,9 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   that ends early, a failed fetch and anything unknown are Couldn't load with Try again);
   `positionLine`, `pageCount` (at least one page, so an empty grid's Gone has its page) and
   `neighbourTile` are its rules. `Gestures.kt` (no Android types, `GesturesTest`) holds the gesture rules:
-  `dragIntent` (the first 8 dp decide: sideways pages, down closes, up is left to the
-  details), `closes` (past a third of the height or a flick of 1,000 dp/s), `dragScale`,
+  `dragIntent` (the first 8 dp decide: sideways pages, down closes, up opens the
+  details), `dragAction` (what a decided drag does: up opens the details, down with them open
+  closes them rather than the viewer, nothing while zoomed in), `closes` (past a third of the height or a flick of 1,000 dp/s), `dragScale`,
   `dragBackdrop`, `doubleTap` (full size, or twice the fit when full size is smaller),
   `zoomLimit` (four times full size, or twice the fit when that is more, from `fitScale`),
   `prevNextShown`, `idleHidesBars` (a still pointer does not hide the bars under the More
@@ -421,6 +424,35 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   reused) under a dialog with a progress bar and Cancel, then offers it with `ACTION_VIEW` in
   Android's chooser through the `FileProvider` `${applicationId}.files` (`res/xml/file_paths.xml`);
   no app for it, or a failed fetch, is a snackbar.
+  **The details** (`Details.kt`, no Android types, `DetailsTest`): `detailsSections` makes the
+  sections to draw from the core's `Details` through a `DetailsFormat` (the catalog's words,
+  the locale's dates, numbers and sizes behind one seam): the heading, Tags and Collections
+  as `DetailsChip`s (id, name, kind, the whole path as "Reference › Anatomy"), Fields as rows
+  (a built-in key named from the catalog, a custom one by its `name`, a rating as `Stars`, a
+  web address as `Url`), and File, always; `detailsState` is `Shown`, `Waiting(ring)` (after
+  more than a second, on numbers) or `Failed(canRetry)`. `DetailsOpenStore` (`PreferencesDetailsOpenStore`
+  in the `view` file, key `details-open`, held by `HoardApplication` beside the tile size)
+  remembers whether they are open from one visit to the next; `ViewerViewModel.detailsOpen`
+  starts from it, is carried from item to item and across a turn in its `SavedStateHandle`,
+  and writes the store. `DetailsPanel.kt` draws them: `DetailsContent` (one scrolling column; chips are
+  `AssistChip`s in a `FlowRow`, each in a `TooltipBox` for the path; rows are `ListItem`s, a
+  long press copies a value, a web address opens with the `UriHandler`); under 840 dp wide
+  `DetailsSheet`, a sheet of our own over `AnchoredDraggable` (anchors `Closed`, `Half` and
+  `Full`, `Half` only from 480 dp high, 640 dp wide at most), with a nested scroll connection
+  so a drag up on the contents moves the sheet first and a pull down from their top moves it
+  down; the media's box is laid out above the sheet's top (`DetailsSheetState.mediaBottom`,
+  read in the layout phase), so the picture is fitted into what is left and the viewer's own
+  size, origin and grow and shrink follow that box. From 840 dp `DetailsPane` is a `Row`
+  beside the media box, 360 dp wide, `surfaceContainer`, rounded at its start; the title bar
+  and the previous and next buttons are inside the media box. With the sheet open the first
+  back is a second `NavigationBackHandler` that closes it (the media does not shrink), and `I`
+  toggles. A chip pushes `PlaceOver` (only while its viewer is on top), a page of the
+  navigation like `Settings`, not an overlay (Navigation 3 draws only one overlay at a time, so
+  one pushed over the viewer's was never seen): `PlaceOverScreen` (`ui/library/PlaceOver.kt`)
+  is `PlacePage` (nested, no search) full-window over the grid from `GridsViewModel`
+  (`attach` while drawn), and a folder tile pushes another `PlaceOver`, an item tile a
+  `Viewer` over it. The viewer under it leaves composition but stays on the stack:
+  `ViewerExits.onStack` tells `leave` not to run its exit.
 - **Settings and About** (`ui/settings/`, `ui/about/`). `SettingsLogic` (no Android
   types, `SettingsTest`) makes one `SettingsGroup` for each paired library, the shown one
   first and the others in the list's order, with the "You are …" role (the shell's for the

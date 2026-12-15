@@ -24,6 +24,7 @@ use hoard_core::shell::{ShellListener, ShellState};
 
 use crate::background::{self, Close};
 use crate::dialogs;
+use crate::originals;
 use crate::paths::Paths;
 use crate::portal::{self, System};
 use crate::preferences::Preferences;
@@ -150,6 +151,9 @@ impl App {
     /// and the keys of the window's actions: Ctrl+Q, Ctrl+comma, Ctrl+?, F10, F9,
     /// Ctrl+W, and F5 and Ctrl+R.
     pub fn install_actions(self: &Rc<Self>) {
+        // Only the first launch gets here, not a second one that hands over to it: what
+        // a crash left of the last run's originals goes.
+        originals::clear(&originals::root());
         let app = Rc::downgrade(self);
         let quit = gio::ActionEntry::builder("quit")
             .activate(move |_: &adw::Application, _, _| {
@@ -545,6 +549,7 @@ impl App {
 
     /// Keeps the window's size, hides the window and stops the server, then quits.
     fn quit(self: &Rc<Self>) {
+        originals::clear(&originals::root());
         self.hold
             .borrow_mut()
             .get_or_insert_with(|| self.application.hold());

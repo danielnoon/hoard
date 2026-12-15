@@ -136,7 +136,10 @@ pub async fn download(
         head: REQUEST_TIMEOUT,
         idle: REQUEST_TIMEOUT,
     };
-    let response = http.open(request, timeouts).await.map_err(FetchError::Http)?;
+    let response = http
+        .open(request, timeouts)
+        .await
+        .map_err(FetchError::Http)?;
     // Declared before the guard, so that the guard drops, and removes the file, first.
     let mut body = Body::new(response.body);
     if response.head.status != 200 {
@@ -207,9 +210,7 @@ impl Originals {
             if let Some(running) = running.get_mut(id) {
                 running.waiters.push(send);
             } else {
-                let download = self
-                    .thumbnails
-                    .download(file.request.clone(), path.clone());
+                let download = self.thumbnails.download(file.request.clone(), path.clone());
                 let (weak, key) = (Rc::downgrade(self), id.to_owned());
                 let task = glib::spawn_future_local(async move {
                     let outcome = match download.await {
@@ -237,11 +238,6 @@ impl Originals {
             }
         }
         async move { receive.await.unwrap_or(Outcome::Cancelled) }
-    }
-
-    /// Whether the original of `id` is being fetched.
-    pub fn is_fetching(&self, id: &str) -> bool {
-        self.running.borrow().contains_key(id)
     }
 
     /// Stops the fetch of `id`, if one runs: its stream ends, its partial file goes and
@@ -278,12 +274,22 @@ mod tests {
 
     #[test]
     fn a_name_is_made_safe_for_a_path() {
-        assert_eq!(safe_name(Some("hands-ref-07.png"), "12"), "hands-ref-07.png");
+        assert_eq!(
+            safe_name(Some("hands-ref-07.png"), "12"),
+            "hands-ref-07.png"
+        );
         // A separator makes a path: the last part is the file's name.
         assert_eq!(safe_name(Some("a/b/c.png"), "12"), "c.png");
         assert_eq!(safe_name(Some("..\\..\\c.png"), "12"), "c.png");
         // What is no name is the id.
-        for name in [None, Some(""), Some("  "), Some("."), Some(".."), Some("a/")] {
+        for name in [
+            None,
+            Some(""),
+            Some("  "),
+            Some("."),
+            Some(".."),
+            Some("a/"),
+        ] {
             assert_eq!(safe_name(name, "12"), "12", "{name:?}");
         }
         assert_eq!(safe_name(Some("a\0b"), "12"), "ab");
@@ -416,7 +422,11 @@ mod tests {
         let done = core
             .block_on({
                 let dest = dest.clone();
-                async move { download(http, request, dest).await.map_err(|e| e.to_string()) }
+                async move {
+                    download(http, request, dest)
+                        .await
+                        .map_err(|e| e.to_string())
+                }
             })
             .unwrap();
         assert_eq!(done, Ok(()));

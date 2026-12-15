@@ -22,6 +22,8 @@ use hoard_core::viewer::{ItemViewer, ViewerItem, ViewerListener, ViewerState};
 
 use crate::grid::layout::kind_icon;
 use crate::grid::thumbnails::{Shown, Thumbnails, Token};
+use crate::grid::tile_menu::menu_item;
+use crate::item_actions::{ItemActions, Target};
 use crate::strings;
 
 use self::controls::{Control, Controls};
@@ -112,6 +114,8 @@ enum Action {
     ReadAgain,
     /// Fetches the file again.
     FetchAgain,
+    /// Hands the original to the system's app chooser.
+    OpenWith,
     /// Goes to the item at this position.
     Go(u64),
     Back,
@@ -148,6 +152,13 @@ pub struct ViewerPage {
     sheet: adw::BottomSheet,
     pane: Rc<DetailsPane>,
     details_button: gtk::ToggleButton,
+    /// The header's item menu, and the section of it that holds Fullscreen.
+    item_button: gtk::MenuButton,
+    fullscreen_section: gio::Menu,
+    /// The actions of that menu, in the group `viewer` of the page.
+    item_group: gio::SimpleActionGroup,
+    /// Copy and Open in Another App; none when the app has no core.
+    actions: Option<Rc<ItemActions>>,
     /// Whether the details are open, as a pane or as a sheet.
     details_open: Cell<bool>,
     /// Whether the page is in its narrow layout, where the details are a sheet.
@@ -244,6 +255,7 @@ impl ViewerPage {
         viewer: Arc<ItemViewer>,
         model: Option<Arc<GridModel>>,
         thumbnails: Rc<Thumbnails>,
+        actions: Option<Rc<ItemActions>>,
         details: bool,
         repeat: bool,
         events: ViewerEvents,
@@ -416,6 +428,14 @@ impl ViewerPage {
             .css_classes(["hoard-viewer-control"])
             .build();
         header.pack_start(&back);
+        let (item_menu, fullscreen_section) = item_menu(false);
+        let item_button = gtk::MenuButton::builder()
+            .icon_name("view-more-symbolic")
+            .tooltip_text(strings::item_menu())
+            .menu_model(&item_menu)
+            .focus_on_click(false)
+            .build();
+        header.pack_end(&item_button);
         let details_button = gtk::ToggleButton::builder()
             .icon_name("sidebar-show-right-symbolic")
             .tooltip_text(strings::details())
@@ -511,6 +531,10 @@ impl ViewerPage {
             sheet,
             pane,
             details_button,
+            item_button,
+            fullscreen_section,
+            item_group: gio::SimpleActionGroup::new(),
+            actions,
             details_open: Cell::new(details),
             narrow: Cell::new(false),
             details_changed,
@@ -640,6 +664,7 @@ impl ViewerPage {
         self.fullscreen
             .connect_clicked(on(|page| page.toggle_fullscreen()));
         self.status_button.connect_clicked(on(|page| page.act()));
+        self.install_item_actions();
         self.picture.connect_zoom_changed({
             let weak = weak.clone();
             move || {
@@ -814,6 +839,14 @@ impl ViewerPage {
                 }
             }
         });
+        self.item_button.connect_active_notify({
+            let weak = weak.clone();
+            move |_| {
+                if let Some(page) = weak.upgrade() {
+                    page.activity();
+                }
+            }
+        });
 
         // The window's fullscreen state, once the page is in a window. A window shown
         // again after it was closed plays the item again.
@@ -862,9 +895,78 @@ impl ViewerPage {
     fn held(&self) -> (bool, bool) {
         let holds = self.holds.borrow();
         (
-            holds.iter().any(|hold| hold.motion.contains_pointer()) || self.controls.menu_open(),
+            holds.iter().any(|hold| hold.motion.contains_pointer()) || self.menu_open(),
             holds.iter().any(|hold| hold.focus.contains_focus()),
         )
+    }
+
+    /// Whether one of the menus of the page is open: the item menu or one of the
+    /// control bar's.
+    fn menu_open(&self) -> bool {
+        self.item_button.is_active() || self.controls.menu_open()
+    }
+
+    /// Closes whichever menu is open.
+    fn close_menus(&self) {
+        self.item_button.popdown();
+        self.controls.close_menus();
+    }
+
+    /// The item shown, when it is ready and has its file: what Copy and Open in Another
+    /// App act on.
+    fn item_with_file(&self) -> Option<ViewerItem> {
+        let state = self.state.borrow();
+        let state = state.as_ref()?;
+        let item = state.item.as_ref()?;
+        (state.status == hoard_core::viewer::ViewerStatus::Ready && item.file.is_some())
+            .then(|| item.clone())
+    }
+
+    /// Copies the item shown, or hands it to the app chooser.
+    fn item_action(&self, verb: crate::item_actions::Verb) {
+        if let (Some(actions), Some(item)) = (&self.actions, self.item_with_file()) {
+            actions.do_verb(verb, Target::Item(item));
+        }
+    }
+
+    /// The item menu's actions, and Fullscreen with them.
+    fn install_item_actions(self: &Rc<Self>) {
+        use crate::item_actions::Verb;
+        let group = &self.item_group;
+        let weak = Rc::downgrade(self);
+        for (name, run) in [
+            (
+                "copy",
+                (|page: &ViewerPage| page.item_action(Verb::Copy)) as fn(&ViewerPage),
+            ),
+            ("open-with", |page| page.item_action(Verb::OpenWith)),
+            ("fullscreen", |page| page.toggle_fullscreen()),
+        ] {
+            let action = gio::SimpleAction::new(name, None);
+            let weak = weak.clone();
+            action.connect_activate(move |_, _| {
+                if let Some(page) = weak.upgrade() {
+                    run(&page);
+                }
+            });
+            group.add_action(&action);
+        }
+        self.page.insert_action_group("viewer", Some(group));
+        self.update_item_actions();
+    }
+
+    /// Copy and Open in Another App are there while the item has its file to hand over.
+    fn update_item_actions(&self) {
+        let ready = self.actions.is_some() && self.item_with_file().is_some();
+        for name in ["copy", "open-with"] {
+            if let Some(action) = self
+                .item_group
+                .lookup_action(name)
+                .and_downcast::<gio::SimpleAction>()
+            {
+                action.set_enabled(ready);
+            }
+        }
     }
 
     /// The pointer moved, a key was pressed or a control was left or entered: shows
@@ -928,8 +1030,8 @@ impl ViewerPage {
         {
             return glib::Propagation::Proceed;
         }
-        // With one of the control bar's menus open, the keys are the menu's.
-        if playback::left_to_menu(self.controls.menu_open(), key) {
+        // With one of the menus open, the keys are the menu's.
+        if playback::left_to_menu(self.menu_open(), key) {
             return glib::Propagation::Proceed;
         }
         // A video's or a sound's keys: Left and Right seek there.
@@ -941,8 +1043,8 @@ impl ViewerPage {
         }
         match key {
             gdk::Key::Escape if plain => {
-                if self.controls.menu_open() {
-                    self.controls.close_menus();
+                if self.menu_open() {
+                    self.close_menus();
                 } else if self.is_fullscreen() {
                     self.set_fullscreen(false);
                 } else if self.narrow.get() && self.details_open.get() {
@@ -953,6 +1055,11 @@ impl ViewerPage {
             }
             gdk::Key::F9 if plain => self.set_details(!self.details_open.get()),
             gdk::Key::F11 if plain => self.toggle_fullscreen(),
+            gdk::Key::c | gdk::Key::C
+                if ctrl && !alt && !modifiers.contains(gdk::ModifierType::SHIFT_MASK) =>
+            {
+                self.item_action(crate::item_actions::Verb::Copy);
+            }
             gdk::Key::Page_Up | gdk::Key::Left if plain => self.viewer.previous(),
             gdk::Key::Page_Down | gdk::Key::Right if plain => self.viewer.next(),
             gdk::Key::Home if plain => self.viewer.go(0),
@@ -1070,6 +1177,7 @@ impl ViewerPage {
                     self.draw();
                 }
             }
+            Action::OpenWith => self.item_action(crate::item_actions::Verb::OpenWith),
             Action::Go(position) => self.viewer.go(position),
             Action::Back => self.pop(),
         }
@@ -1129,6 +1237,8 @@ impl ViewerPage {
         } else {
             strings::viewer_fullscreen()
         }));
+        self.fullscreen_section.remove(0);
+        self.fullscreen_section.insert_item(0, &fullscreen_item(on));
         self.update_buttons();
     }
 
@@ -1279,6 +1389,7 @@ impl ViewerPage {
         let page = shown::page(&state, file, self.count_before.get());
         let item = state.item.as_ref();
 
+        self.update_item_actions();
         self.pane.show(&state);
         let name = shown::title(item);
         self.title.set_title(&name);
@@ -1355,14 +1466,19 @@ impl ViewerPage {
                         strings::viewer_cant_play_video(),
                     )
                 };
-                self.show_status(icon, title, Some(body), None);
+                self.show_status(
+                    icon,
+                    title,
+                    Some(body),
+                    Some((strings::open_in_another_app(), Action::OpenWith)),
+                );
             }
             Page::CantShowImage => {
                 self.show_status(
                     "image-x-generic-symbolic",
                     strings::viewer_cant_show_image(),
                     Some(strings::viewer_cant_show_image_body().to_owned()),
-                    None,
+                    Some((strings::open_in_another_app(), Action::OpenWith)),
                 );
             }
             Page::OtherKind => {
@@ -1378,7 +1494,7 @@ impl ViewerPage {
                         kind,
                         &glib::format_size(size),
                     )),
-                    None,
+                    Some((strings::open_in_another_app(), Action::OpenWith)),
                 );
             }
             Page::Failed {
@@ -1799,6 +1915,41 @@ impl Drop for ViewerPage {
             }
         }
     }
+}
+
+/// The item menu: Copy and Open in Another App, then Fullscreen. The section of
+/// Fullscreen is given back, to change it while the window is fullscreen.
+fn item_menu(fullscreen: bool) -> (gio::Menu, gio::Menu) {
+    let menu = gio::Menu::new();
+    let acting = gio::Menu::new();
+    acting.append_item(&menu_item(
+        strings::copy(),
+        "viewer.copy",
+        Some("<Control>c"),
+    ));
+    acting.append_item(&menu_item(
+        strings::open_in_another_app(),
+        "viewer.open-with",
+        None,
+    ));
+    menu.append_section(None, &acting);
+    let section = gio::Menu::new();
+    section.append_item(&fullscreen_item(fullscreen));
+    menu.append_section(None, &section);
+    (menu, section)
+}
+
+/// Fullscreen's item, which reads Leave Fullscreen while the window is fullscreen.
+fn fullscreen_item(fullscreen: bool) -> gio::MenuItem {
+    menu_item(
+        if fullscreen {
+            strings::viewer_leave_fullscreen()
+        } else {
+            strings::viewer_fullscreen()
+        },
+        "viewer.fullscreen",
+        Some("F11"),
+    )
 }
 
 /// The symbolic icon for a media type: the first of the type's icons the theme has.

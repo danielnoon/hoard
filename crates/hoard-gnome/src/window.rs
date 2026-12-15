@@ -22,10 +22,12 @@ use crate::grid::place_row::detach;
 use crate::grid::thumbnails::Thumbnails;
 use crate::grid::view::{GridPage, Kept, PageEvents, utc_offset_minutes};
 use crate::grid::view_options::ViewOptions;
+use crate::item_actions::{ItemActions, Target, Verb};
 use crate::navigation::{
     self, History, Location, Reopen, Restored, child_location, follows_unprompted, parent,
     path_parts, position_to_keep, restored_by, top_of, up_location,
 };
+use crate::originals::{self, Originals};
 use crate::search::{self, TextChange, Width};
 use crate::settings::WindowSize;
 use crate::sidebar::{self, Place, Sidebar};
@@ -137,6 +139,8 @@ struct Content {
     history: RefCell<History<Visit>>,
     /// What grids are made with, once the core is made.
     maker: RefCell<Option<(Arc<HoardCore>, Rc<Thumbnails>)>>,
+    /// Copy and Open in Another App, once the core is made.
+    actions: RefCell<Option<Rc<ItemActions>>>,
     grid: RefCell<Option<Rc<GridPage>>>,
     /// The window's pages: the library, and the viewer over it.
     navigation: adw::NavigationView,
@@ -275,9 +279,19 @@ impl Content {
                     }
                 }
             }),
-            search_everywhere: Box::new(move || {
-                if let Some(content) = weak.upgrade() {
-                    content.scope.set_active_name(Some(EVERYWHERE));
+            search_everywhere: Box::new({
+                let weak = weak.clone();
+                move || {
+                    if let Some(content) = weak.upgrade() {
+                        content.scope.set_active_name(Some(EVERYWHERE));
+                    }
+                }
+            }),
+            item_action: Box::new(move |verb: Verb, id| {
+                if let Some(content) = weak.upgrade()
+                    && let Some(actions) = content.actions.borrow().clone()
+                {
+                    actions.do_verb(verb, Target::Id(id));
                 }
             }),
         };
@@ -454,6 +468,7 @@ impl Content {
             viewer,
             model,
             loader,
+            self.actions.borrow().clone(),
             self.viewer_details.get(),
             self.viewer_repeat.get(),
             events,
@@ -1398,6 +1413,7 @@ impl Window {
             location: RefCell::new(Content::row_location(&Place::All)),
             history: RefCell::new(History::default()),
             maker: RefCell::new(None),
+            actions: RefCell::new(None),
             grid: RefCell::new(None),
             navigation: adw::NavigationView::new(),
             viewer: RefCell::new(None),
@@ -1912,6 +1928,12 @@ impl Window {
                 return;
             }
         };
+        let originals = Originals::new(originals::root(), loader.clone());
+        *self.content.actions.borrow_mut() = Some(ItemActions::new(
+            core.clone(),
+            originals,
+            self.toasts.clone(),
+        ));
         *self.content.maker.borrow_mut() = Some((core.clone(), loader));
         if let Some(last) = core.shell().last_shown() {
             let (place, row) = sidebar::restore(last.place);

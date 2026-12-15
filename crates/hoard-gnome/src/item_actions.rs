@@ -151,7 +151,8 @@ impl ItemActions {
         let toast: Rc<RefCell<Option<adw::Toast>>> = Rc::default();
         let timer: Rc<RefCell<Option<glib::SourceId>>> = Rc::default();
         let due = glib::timeout_add_local_once(TOAST_AFTER, {
-            let (this, id, toast, timer) = (self.clone(), id.to_owned(), toast.clone(), timer.clone());
+            let (this, id, toast, timer) =
+                (self.clone(), id.to_owned(), toast.clone(), timer.clone());
             let name = toast_name(file.file_name.as_deref()).to_owned();
             move || {
                 timer.borrow_mut().take();

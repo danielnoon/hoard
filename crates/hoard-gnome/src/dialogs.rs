@@ -22,6 +22,9 @@ pub fn shortcuts() -> adw::ShortcutsDialog {
     let library = adw::ShortcutsSection::new(Some(strings::shortcuts_library()));
     for (title, accelerator) in [
         (strings::shortcut_open(), "Return"),
+        (strings::shortcut_open_with_details(), "<Alt>Return"),
+        (strings::shortcut_tile_menu(), "<Shift>F10"),
+        (strings::shortcut_copy(), "<Control>c"),
         (strings::shortcut_back(), "<Alt>Left"),
         (strings::shortcut_forward(), "<Alt>Right"),
         (strings::shortcut_up(), "<Alt>Up"),
@@ -38,9 +41,39 @@ pub fn shortcuts() -> adw::ShortcutsDialog {
     ] {
         search.add(adw::ShortcutsItem::new(title, accelerator));
     }
+    let viewer = adw::ShortcutsSection::new(Some(strings::shortcuts_viewer()));
+    for (title, accelerator) in [
+        (strings::shortcut_previous(), "Page_Up Left"),
+        (strings::shortcut_next(), "Page_Down Right"),
+        (strings::shortcut_first(), "Home"),
+        (strings::shortcut_last(), "End"),
+        (strings::shortcut_zoom_in(), "<Control>plus"),
+        (strings::shortcut_zoom_out(), "<Control>minus"),
+        (strings::shortcut_best_fit(), "<Control>0"),
+        (strings::shortcut_fullscreen(), "F11"),
+        (strings::shortcut_details(), "F9"),
+        (strings::shortcut_copy(), "<Control>c"),
+        (strings::shortcut_back(), "Escape <Alt>Left"),
+    ] {
+        viewer.add(adw::ShortcutsItem::new(title, accelerator));
+    }
+    let media = adw::ShortcutsSection::new(Some(strings::shortcuts_media()));
+    for (title, accelerator) in [
+        (strings::shortcut_play_pause(), "space"),
+        (strings::shortcut_seek_back(), "Left"),
+        (strings::shortcut_seek_forward(), "Right"),
+        (strings::shortcut_volume_up(), "Up"),
+        (strings::shortcut_volume_down(), "Down"),
+        (strings::shortcut_mute(), "m"),
+        (strings::shortcut_fullscreen(), "f F11"),
+    ] {
+        media.add(adw::ShortcutsItem::new(title, accelerator));
+    }
     let dialog = adw::ShortcutsDialog::new();
     dialog.add(library);
     dialog.add(search);
+    dialog.add(viewer);
+    dialog.add(media);
     dialog.add(general);
     dialog
 }

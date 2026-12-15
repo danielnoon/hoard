@@ -281,7 +281,7 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   viewer](design/android-screens.md#the-viewer) for pictures: the pager over the grid,
   the tile growing into it, zoom and pan, which gesture wins, the bars, swiping down to
   close, the mouse and keys, its states, and Open in another app.
-- [ ] `android-details` (medium; after `android-viewer`, `android-places`):
+- [x] `android-details` (medium; after `android-viewer`, `android-places`):
   [details](design/android-screens.md#details) as a sheet that is not modal and, from
   840 dp, a pane; a chip goes to its tag or collection.
 - [ ] `android-playback` (large; after `android-viewer`): a video or a sound plays in

@@ -206,6 +206,14 @@ Implemented, steps 1 to 9, in five commits on the track's branch. Local tests an
 of `hoard-api`, `hoard-server` and `hoard-core` pass; CI has not run. The orchestrator
 checks the acceptance boxes, closes the issues and deletes this file.
 
+finish-slice (orchestrator, 2026-12-15): step 1, every acceptance check has its named
+test (CI's run is the evidence that they pass); step 3, every changed file is in the
+plan; step 4, the design files edited in the slice read against the code. Pushed
+f6a0ce2; CI running. Review on the large model running. Departures accepted: no
+untouched grid for the fields and account rows (they touch every grid); the account
+row's grid test shows only this device's reload. For "Not verified": a suggestion right
+after a field change can use the old list until the notice arrives.
+
 ## Next step
 
-The orchestrator reviews and closes the slice.
+The orchestrator reads CI on f6a0ce2 and sorts the review's findings.

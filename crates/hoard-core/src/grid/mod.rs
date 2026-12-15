@@ -605,13 +605,7 @@ impl Inner {
     fn notice_changed(self: &Arc<Self>, notice: Notice, device: Option<i64>) {
         self.mutate(|data| {
             let reaction = data.react_to_notice(notice, device, self.device);
-            if data.search_out {
-                match reaction {
-                    Reaction::ReloadNow => data.after_install.reload = true,
-                    Reaction::MayHaveChanged => data.after_install.changed = true,
-                    _ => {}
-                }
-            }
+            data.note_notice_during_search(notice, device, self.device);
             data.apply(reaction, None);
         });
     }

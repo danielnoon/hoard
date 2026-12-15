@@ -2,6 +2,7 @@ use hoard_api::{ItemId, Place as ApiPlace};
 
 use super::*;
 use crate::grid::records::{ChildKind, GridChild, GridItem, ItemKind};
+use crate::grid::search::SearchRead;
 
 fn item(n: u128) -> Tile {
     Tile::Item {
@@ -662,7 +663,12 @@ fn a_collection_grid_is_touched_by_tags_only_unless_it_is_known_to_be_regular() 
 #[test]
 fn a_grid_showing_a_search_is_touched_by_tags() {
     let mut data = Data::new(Place::All, None);
-    data.search_out = true;
+    data.reading = Some(SearchRead {
+        q: "cat".into(),
+        scope: hoard_api::SearchScope::All,
+        scoped: false,
+        sort: Sort::Collection,
+    });
     assert_eq!(
         data.react_to_notice(Notice::Tags, Some(2), 1),
         Reaction::MayHaveChanged
@@ -671,4 +677,50 @@ fn a_grid_showing_a_search_is_touched_by_tags() {
         data.react_to_notice(Notice::Collections, Some(2), 1),
         Reaction::Ignore
     );
+}
+
+#[test]
+fn a_search_whose_first_read_is_out_takes_a_notice_itself_and_the_place_reacts_as_itself() {
+    let mut data = Data::new(Place::All, None);
+    data.search_out = true;
+    // The place is All: tags do not touch it.
+    assert_eq!(
+        data.react_to_notice(Notice::Tags, Some(2), 1),
+        Reaction::Ignore
+    );
+    data.note_notice_during_search(Notice::Tags, Some(2), 1);
+    assert!(data.after_install.changed && !data.after_install.reload);
+    data.after_install = Default::default();
+    data.note_notice_during_search(Notice::Tags, Some(1), 1);
+    assert!(data.after_install.reload);
+    data.after_install = Default::default();
+    // The collections' notice does not touch a search.
+    data.note_notice_during_search(Notice::Collections, Some(2), 1);
+    assert!(!data.after_install.changed && !data.after_install.reload);
+    // A place that a notice touches reacts as itself.
+    let mut tags = Data::new(Place::Tags, None);
+    tags.search_out = true;
+    assert_eq!(
+        tags.react_to_notice(Notice::Tags, Some(2), 1),
+        Reaction::MayHaveChanged
+    );
+}
+
+#[test]
+fn a_notice_from_this_device_reloads_now_and_is_held_back_while_a_viewer_is_open() {
+    let mut data = learned(3);
+    assert_eq!(
+        data.react_to_notice(Notice::Fields, Some(1), 1),
+        Reaction::ReloadNow
+    );
+    data.apply(Reaction::ReloadNow, None);
+    assert!(!data.state.may_have_changed, "reloaded, nothing to say");
+    assert!(!data.items.learned, "a new generation began");
+
+    let mut open = learned(3);
+    open.viewers.insert(1);
+    let reaction = open.react_to_notice(Notice::Fields, Some(1), 1);
+    open.apply(reaction, None);
+    assert!(open.state.may_have_changed);
+    assert!(open.items.learned, "nothing moved under the viewer");
 }

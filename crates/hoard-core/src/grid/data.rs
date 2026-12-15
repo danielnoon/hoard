@@ -713,7 +713,9 @@ impl Data {
         device: Option<i64>,
         mine: i64,
     ) -> Reaction {
-        let searching = self.reading.is_some() || self.search_out;
+        // A search whose first read is out is not what the grid shows yet: the place
+        // reacts as itself, and `note_notice_during_search` notes the search's part.
+        let searching = self.reading.is_some();
         let touched = match notice {
             Notice::Tags => {
                 searching
@@ -737,6 +739,27 @@ impl Data {
             Reaction::ReloadNow
         } else {
             Reaction::MayHaveChanged
+        }
+    }
+}
+
+impl Data {
+    /// A notice that came while a search's first read is out: what the generation the
+    /// search installs is to do about it. A search is touched by every notice but the
+    /// collections', as `react_to_notice` has it for one shown.
+    pub(super) fn note_notice_during_search(
+        &mut self,
+        notice: Notice,
+        device: Option<i64>,
+        mine: i64,
+    ) {
+        if !self.search_out || notice == Notice::Collections {
+            return;
+        }
+        if device == Some(mine) {
+            self.after_install.reload = true;
+        } else {
+            self.after_install.changed = true;
         }
     }
 }

@@ -277,7 +277,7 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   [search](design/android-screens.md#search): typing full screen or in a panel, scope
   chips, suggestions, recent searches, a mistake underlined with its reason in words,
   and the results screen. Takes issue #88, with `gnome-search`.
-- [ ] `android-viewer` (large; after `android-grid`): [the
+- [x] `android-viewer` (large; after `android-grid`): [the
   viewer](design/android-screens.md#the-viewer) for pictures: the pager over the grid,
   the tile growing into it, zoom and pan, which gesture wins, the bars, swiping down to
   close, the mouse and keys, its states, and Open in another app.

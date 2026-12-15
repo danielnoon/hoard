@@ -641,7 +641,8 @@ before any request) and `HoardCore`:
     built-in keys without the custom ones; the editor keeps the active library's fields
     list while that library's shared event stream is connected, and drops it on
     `fields_changed`, a `reset`, a lost connection or a switch of library (owner's
-    choice, 2026-12-15, with `change-notices`).
+    choice, 2026-12-15, with `change-notices`). A list read before such a drop is not
+    kept if it answers after it.
   - Both `suggest`s fail with a `QueryEditingError`: `NoLibrary`, `NoAnswer`, `Failed`.
 
 Every record and error a view-model exports is its own type, converted from `hoard-api`
@@ -1009,7 +1010,9 @@ library id and device id with the libraries' shared state and holding each strea
 weakly), started by the first grid that subscribes and dropped after the last, each grid
 holding a `Subscription` for its whole life, so a grid in the back stack still learns that it may have changed (owner's
 choice, 2026-12-10, with `vm-library`). The viewer, and the upload list while any of its
-rows waits for an item, subscribe to the same streams. The shell and sharing still hold a stream each
+rows waits for an item, subscribe to the same streams, and so does the query editor while it keeps
+the fields list (it drops its share, and the stream with it when nothing else holds it,
+at a switch or a forget of the active library). The shell and sharing still hold a stream each
 (issue #98).
 
 What Kotlin receives is a view-model's state, through a listener. `vm-libraries`

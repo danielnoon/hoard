@@ -20,7 +20,7 @@ use crate::api::ApiClient;
 use crate::events::shared::Key;
 use crate::events::{Connection, EventStream, Subscription, Update};
 use crate::libraries::Shared;
-use crate::runtime::Core;
+use crate::runtime::{Core, Task};
 
 mod records;
 
@@ -43,6 +43,8 @@ pub struct QueryEditor {
     units: TextUnits,
     /// The fields of the active library, kept while its event stream is connected.
     fields: Arc<FieldsKept>,
+    // Stops the task that releases the list when the editor is dropped.
+    _follower: Task,
 }
 
 /// The fields list of one library, and the share in its event stream that says when it
@@ -55,71 +57,119 @@ struct FieldsCache {
     /// Whether the last connection state read was `Connected`.
     connected: bool,
     fields: Option<Vec<Field>>,
+    /// Which state of the cache this is: a read keeps its answer only if the cache is
+    /// still at the state it was in when the read began.
+    generation: u64,
 }
 
-impl FieldsCache {
+/// The cache, and the count the generations are taken from, which only rises.
+#[derive(Default)]
+struct Kept {
+    next_generation: u64,
+    cache: Option<FieldsCache>,
+}
+
+impl Kept {
+    fn generation(&mut self) -> u64 {
+        self.next_generation += 1;
+        self.next_generation
+    }
+
     /// Reads every update already waiting: a `fields_changed` or `reset` drops the list,
-    /// and so does any connection state but `Connected`.
+    /// and so does any connection state but `Connected`. Each drop is a new generation.
     fn catch_up(&mut self) {
-        while let Some(update) = self.updates.try_next() {
+        let Some(mut cache) = self.cache.take() else {
+            return;
+        };
+        while let Some(update) = cache.updates.try_next() {
             match update {
                 Update::Event(ServerEvent::FieldsChanged { .. } | ServerEvent::Reset) => {
-                    self.fields = None;
+                    cache.fields = None;
+                    cache.generation = self.generation();
                 }
                 Update::Connection(connection) => {
-                    self.connected = connection == Connection::Connected;
-                    if !self.connected {
-                        self.fields = None;
+                    cache.connected = connection == Connection::Connected;
+                    if !cache.connected {
+                        cache.fields = None;
+                        cache.generation = self.generation();
                     }
                 }
                 Update::Event(_) => {}
             }
         }
+        self.cache = Some(cache);
     }
 }
 
-type FieldsKept = Mutex<Option<FieldsCache>>;
+type FieldsKept = Mutex<Kept>;
 
 /// The fields list kept for the library `key`, after catching up with its stream;
-/// `None` when there is none to use, and whether a list read now may be kept.
+/// `None` when there is none to use, and the generation a list read now may be kept
+/// under, if it may.
 fn kept_fields(
     kept: &FieldsKept,
     core: &Core,
     shared: &Shared,
     key: &Key,
     client: &ApiClient,
-) -> (Option<Vec<Field>>, bool) {
+) -> (Option<Vec<Field>>, Option<u64>) {
     let mut held = kept.lock().expect("fields lock");
-    if held.as_ref().is_none_or(|cache| &cache.key != key) {
+    if held.cache.as_ref().is_none_or(|cache| &cache.key != key) {
+        // A library that is no longer the active one gets no cache: nothing would
+        // release it.
+        if shared.active().is_none_or(|a| (a.id, a.device_id) != *key) {
+            held.cache = None;
+            return (None, None);
+        }
         let (stream, updates) = shared.streams.subscribe(core, key.clone(), client.clone());
-        *held = Some(FieldsCache {
+        let generation = held.generation();
+        held.cache = Some(FieldsCache {
             key: key.clone(),
             _stream: stream,
             updates,
             connected: false,
             fields: None,
+            generation,
         });
     }
-    let cache = held.as_mut().expect("the cache was just made");
-    cache.catch_up();
-    (cache.fields.clone(), cache.connected)
+    held.catch_up();
+    let cache = held.cache.as_ref().expect("the cache was just made");
+    (
+        cache.fields.clone(),
+        cache.connected.then_some(cache.generation),
+    )
 }
 
-/// Keeps a list read for `key`, if the cache is still its.
-fn keep_fields(kept: &FieldsKept, key: &Key, fields: &[Field]) {
+/// Keeps a list read for `key` under `generation`, if the cache is still at it.
+fn keep_fields(kept: &FieldsKept, key: &Key, generation: u64, fields: &[Field]) {
     let mut held = kept.lock().expect("fields lock");
-    if let Some(cache) = held.as_mut().filter(|cache| &cache.key == key) {
+    if let Some(cache) = held
+        .cache
+        .as_mut()
+        .filter(|cache| &cache.key == key && cache.generation == generation)
+    {
         cache.fields = Some(fields.to_vec());
     }
 }
 
 impl QueryEditor {
     pub(crate) fn new(core: Arc<Core>, shared: Arc<Shared>, units: TextUnits) -> Arc<QueryEditor> {
+        let fields = Arc::<FieldsKept>::default();
+        // The fields list, and the stream share that comes with it, go when the active
+        // library changes or is forgotten.
+        let mut changes = shared.watch_active();
+        let release = fields.clone();
+        let follower = core.spawn(async move {
+            while changes.changed().await.is_ok() {
+                release.lock().expect("fields lock").cache = None;
+            }
+        });
         Arc::new(QueryEditor {
             core,
             shared,
             units,
-            fields: Arc::default(),
+            fields,
+            _follower: follower,
         })
     }
 
@@ -190,7 +240,7 @@ impl QueryEditor {
                 let (kept_list, keepable) = if wants_keys {
                     kept_fields(&kept, &core, &shared, &key, &client)
                 } else {
-                    (None, false)
+                    (None, None)
                 };
                 let fields = (wants_keys && kept_list.is_none()).then(|| {
                     let client = client.clone();
@@ -224,8 +274,8 @@ impl QueryEditor {
                     // built-in keys are still answered.
                     (None, Some(read)) => {
                         let list = read.await.ok().and_then(Result::ok);
-                        if let (true, Some(list)) = (keepable, &list) {
-                            keep_fields(&kept, &key, list);
+                        if let (Some(generation), Some(list)) = (keepable, &list) {
+                            keep_fields(&kept, &key, generation, list);
                         }
                         Some(list.unwrap_or_default())
                     }

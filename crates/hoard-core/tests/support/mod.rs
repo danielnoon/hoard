@@ -277,6 +277,9 @@ pub struct Counting {
     pub requests: Arc<std::sync::Mutex<Vec<String>>>,
     /// The same requests, each with its query string.
     pub urls: Arc<std::sync::Mutex<Vec<String>>>,
+    /// How many of the next streams opened are answered 401 in place of the server's
+    /// answer, as for a revoked device; each is logged in `events` as `refused`.
+    pub refuse: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl Counting {
@@ -289,6 +292,7 @@ impl Counting {
             open: Arc::default(),
             requests: Arc::default(),
             urls: Arc::default(),
+            refuse: Arc::default(),
         }
     }
 }
@@ -330,9 +334,41 @@ impl HttpClient for Counting {
         timeouts: hoard_core::http::StreamTimeouts,
     ) -> Result<hoard_core::http::OpenResponse, hoard_core::http::HttpError> {
         let opened = self.inner.open(request, timeouts).await?;
+        use std::sync::atomic::Ordering::SeqCst;
+        // The tests that refuse open one stream at a time.
+        let refused = self.refuse.load(SeqCst) > 0;
+        if refused {
+            self.refuse.fetch_sub(1, SeqCst);
+        }
+        if refused {
+            opened.body.release();
+            self.events.lock().unwrap().push("refused".into());
+            return Ok(hoard_core::http::OpenResponse {
+                head: hoard_core::http::HttpResponseHead {
+                    status: 401,
+                    headers: vec![hoard_core::http::HttpHeader::new(
+                        "content-type",
+                        "application/json",
+                    )],
+                },
+                body: Arc::new(Emptied),
+            });
+        }
         self.events.lock().unwrap().push("open".into());
         Ok(counted_into(opened, &self.open, &self.events))
     }
+}
+
+/// A body with nothing in it.
+struct Emptied;
+
+#[async_trait::async_trait]
+impl hoard_core::http::ResponseBody for Emptied {
+    async fn next_chunk(&self) -> Result<Option<Vec<u8>>, hoard_core::http::HttpError> {
+        Ok(None)
+    }
+
+    fn release(&self) {}
 }
 
 /// `opened`, counted in `open` until its body is released.

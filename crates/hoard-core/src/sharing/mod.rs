@@ -362,10 +362,12 @@ enum Woke {
 /// over, it does nothing more: a new watch has a task of its own.
 async fn watching(
     inner: Arc<Inner>,
-    (_stream, updates): (Arc<EventStream>, Subscription),
+    (stream, updates): (Arc<EventStream>, Subscription),
     mut stop: watch::Receiver<bool>,
     generation: u64,
 ) {
+    // Dropped when the stream ends for good, so that a stream that ended is not kept.
+    let mut share = Some(stream);
     let stopped = |stop: &watch::Receiver<bool>| {
         *stop.borrow() || stop.has_changed().is_err() || !inner.current(generation)
     };
@@ -412,7 +414,10 @@ async fn watching(
         match woke {
             Woke::Stop | Woke::Poked => {}
             Woke::Expired(id) => inner.make_code(Why::Renew(id)).await,
-            Woke::Update(None) => updates = None,
+            Woke::Update(None) => {
+                updates = None;
+                drop(share.take());
+            }
             Woke::Update(Some(update)) => inner.handle(update, generation).await,
         }
     }

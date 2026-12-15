@@ -1022,8 +1022,10 @@ the query editor while it keeps the fields list (it drops its share, and the str
 it when nothing else holds it, at a switch or a forget of the active library). So do the
 shell, while watched, for the active library (it drops its share at a switch and at the
 last `unwatch`), and sharing, while watched, for the bundled library (its last `unwatch`
-drops its share). A stream keeps the backoff it was started with
-(`Streams::subscribe_with` takes the settings of a stream it starts).
+drops its share, and so does the end of its stream). A stream keeps the backoff it was
+started with (`Streams::subscribe_with` takes the settings of a stream it starts). A
+stream that has ended is not handed out again: those holding it keep it, and the next
+subscriber gets a new one, which makes its own attempt.
 
 What Kotlin receives is a view-model's state, through a listener. `vm-libraries`
 exported the first, `LibrariesListener`, whose one method returns a `Result` (see

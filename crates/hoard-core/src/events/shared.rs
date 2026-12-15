@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Weak};
 
-use super::{EventSettings, EventStream, Subscription};
+use super::{Connection, EventSettings, EventStream, Subscription};
 use crate::api::ApiClient;
 use crate::runtime::Core;
 
@@ -12,7 +12,8 @@ use crate::runtime::Core;
 pub(crate) type Key = (String, i64);
 
 /// The live streams, by library and device. A stream is held weakly: it closes when the
-/// last of its subscribers drops the `Arc` it was given.
+/// last of its subscribers drops the `Arc` it was given. One that has ended is replaced by
+/// the next subscriber's.
 #[derive(Default)]
 pub(crate) struct Streams {
     live: Mutex<HashMap<Key, Weak<EventStream>>>,
@@ -41,7 +42,13 @@ impl Streams {
     ) -> (Arc<EventStream>, Subscription) {
         let mut live = self.live.lock().expect("streams lock");
         live.retain(|_, stream| stream.strong_count() > 0);
-        let stream = match live.get(&key).and_then(Weak::upgrade) {
+        // A stream that ended makes no further attempt: a new subscriber gets a new one,
+        // and those holding the old keep it.
+        let stream = match live
+            .get(&key)
+            .and_then(Weak::upgrade)
+            .filter(|stream| !matches!(stream.connection(), Connection::Ended { .. }))
+        {
             Some(stream) => stream,
             None => {
                 let stream = Arc::new(EventStream::start_with(core, client, settings));
@@ -70,9 +77,10 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::events::{Connection, Update};
+    use crate::events::Update;
     use crate::http::{
-        HttpClient, HttpError, HttpRequest, HttpResponse, OpenResponse, StreamTimeouts,
+        HttpClient, HttpError, HttpHeader, HttpRequest, HttpResponse, HttpResponseHead,
+        OpenResponse, ResponseBody, StreamTimeouts,
     };
 
     /// A platform whose connections never open.
@@ -105,6 +113,65 @@ mod tests {
                 detail: "refused".into(),
             })
         }
+    }
+
+    /// A body with nothing in it.
+    struct Empty;
+
+    #[async_trait::async_trait]
+    impl ResponseBody for Empty {
+        async fn next_chunk(&self) -> Result<Option<Vec<u8>>, HttpError> {
+            Ok(None)
+        }
+
+        fn release(&self) {}
+    }
+
+    /// A platform whose server refuses the stream with a 401, as for a revoked device.
+    struct Revoked;
+
+    #[async_trait::async_trait]
+    impl HttpClient for Revoked {
+        async fn send(&self, _: HttpRequest, _: Duration) -> Result<HttpResponse, HttpError> {
+            std::future::pending().await
+        }
+
+        async fn open(&self, _: HttpRequest, _: StreamTimeouts) -> Result<OpenResponse, HttpError> {
+            Ok(OpenResponse {
+                head: HttpResponseHead {
+                    status: 401,
+                    headers: vec![HttpHeader::new("content-type", "application/json")],
+                },
+                body: Arc::new(Empty),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stream_that_ended_is_not_handed_out_again() {
+        let core = Core::new().unwrap();
+        let streams = Streams::default();
+        let client = ApiClient::anonymous(Arc::new(Revoked), "http://x".to_owned());
+        let key = ("lib".to_owned(), 1);
+        let (ended, mut updates) = streams.subscribe(&core, key.clone(), client.clone());
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while let Some(update) = updates.next().await {
+                if matches!(update, Update::Connection(Connection::Ended { .. })) {
+                    return;
+                }
+            }
+            panic!("the subscription ended without `Ended`");
+        })
+        .await
+        .expect("the stream ended");
+        // Still held, but ended: a new subscriber gets a new stream, which makes its own
+        // attempt.
+        let (fresh, mut later) = streams.subscribe(&core, key, client);
+        assert!(!Arc::ptr_eq(&ended, &fresh));
+        assert_eq!(
+            later.next().await,
+            Some(Update::Connection(Connection::Connecting))
+        );
     }
 
     #[tokio::test]

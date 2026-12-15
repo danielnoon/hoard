@@ -86,6 +86,8 @@ struct Desktop {
     events: Arc<Mutex<Vec<String>>>,
     /// Holds the bundled client's requests; none for a core with no bundled library.
     gate: Option<Arc<GatedClient>>,
+    /// How many of the bundled library's next streams are refused with a 401.
+    refuse: Arc<std::sync::atomic::AtomicUsize>,
     secrets: Arc<MemorySecretStore>,
     dir: Scratch,
 }
@@ -97,7 +99,7 @@ async fn desktop(harness: &Harness) -> Desktop {
     let secrets = Arc::new(MemorySecretStore::new());
     let tap = Counting::new(&harness.socket);
     let (open, requests) = (tap.open.clone(), tap.requests.clone());
-    let (events, gate) = (tap.events.clone(), tap.gate.clone());
+    let (events, gate, refuse) = (tap.events.clone(), tap.gate.clone(), tap.refuse.clone());
     let core = core_in(&dir, harness, &secrets, Some(tap)).await;
     Desktop {
         shell: core.shell(),
@@ -106,6 +108,7 @@ async fn desktop(harness: &Harness) -> Desktop {
         requests,
         events,
         gate: Some(gate),
+        refuse,
         secrets,
         dir,
     }
@@ -154,6 +157,7 @@ async fn paired(harness: &Harness, name: &str, role: Role) -> (Desktop, String) 
             requests: Arc::default(),
             events: Arc::default(),
             gate: None,
+            refuse: Arc::default(),
             secrets,
             dir,
         },
@@ -1176,4 +1180,33 @@ async fn a_switch_away_and_back_while_a_collection_is_made_keeps_the_other_libra
     assert_eq!(state.collections, Some(vec![hands]), "{state:?}");
     first.stop().await;
     second.stop().await;
+}
+
+#[tokio::test]
+async fn after_the_bundled_stream_ended_a_shell_watched_again_makes_a_fresh_attempt() {
+    let harness = Harness::local_only(0).await;
+    let desktop = desktop(&harness).await;
+    let opens = desktop.gate.clone().unwrap().hold_opens();
+    desktop.refuse.store(1, Ordering::SeqCst);
+    let recorder = Arc::new(Recorder::default());
+    let id = desktop.shell.watch(recorder.clone());
+    // The shell's stream is opening, held; sharing subscribes to it too.
+    opens.reached(1).await;
+    desktop.core.sharing().unwrap().watch(Arc::new(Ignoring));
+    // It is refused: both see it end.
+    opens.release();
+    recorder
+        .until("the end", SOON, |s| {
+            matches!(s.connection, ShellConnection::Ended { .. })
+        })
+        .await;
+
+    // Watched again, the shell is not handed the stream that ended: a new one opens.
+    desktop.shell.unwatch(id);
+    desktop.shell.watch(recorder.clone());
+    opens.reached(2).await;
+    opens.open();
+    recorder.until("read", SOON, connected).await;
+    assert_eq!(*desktop.events.lock().unwrap(), ["refused", "open"]);
+    harness.stop().await;
 }

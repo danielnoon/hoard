@@ -11,27 +11,27 @@ Old pairing codes are pruned, `hoard-server invite` reports socket/timeout error
 
 ## Acceptance checks
 
-- [ ] **#57 (Pairing code pruning):** `accounts::codes::prune(tx, cutoff)` deletes rows with `expires_at <= cutoff` (`PRUNE_AFTER_MS = 24 * 60 * 60 * 1000`), leaving newer used/expired/waiting rows intact; `Server::open` and `Server::run`'s hourly sweep both run it (verified by unit tests in `accounts::codes` and integration tests in `tests/pairing.rs` covering startup pruning and the hourly sweep timer on tokio's paused clock).
-- [ ] **#58 (Invite errors, timeout, redacted Debug, route-independent binary test):**
+- [x] **#57 (Pairing code pruning):** `accounts::codes::prune(tx, cutoff)` deletes rows with `expires_at <= cutoff` (`PRUNE_AFTER_MS = 24 * 60 * 60 * 1000`), leaving newer used/expired/waiting rows intact; `Server::open` and `Server::run`'s hourly sweep both run it (verified by unit tests in `accounts::codes` and integration tests in `tests/pairing.rs` covering startup pruning and the hourly sweep timer on tokio's paused clock).
+- [x] **#58 (Invite errors, timeout, redacted Debug, route-independent binary test):**
   - `invite::make` maps only `io::ErrorKind::NotFound` and `io::ErrorKind::ConnectionRefused` to `InviteError::NotRunning`; other connect errors (e.g. `PermissionDenied`, path too long) return `InviteError::Failed` with the OS error; a silent server times out after `invite::TIMEOUT` (10 s) and returns `InviteError::Failed` (verified by unit tests in `src/invite.rs` with a non-listening/unreadable socket and a silent `UnixListener` on tokio's paused clock).
   - `CodeRequest`, `UseCode`, and `CodeMade` in `hoard-api` implement custom `Debug` that redacts `code` (and `link` on `CodeMade`), matching `auth::Code`'s `".."` style (verified by unit tests in `crates/hoard-api`).
   - `hoard-server serve` accepts a hidden `--advertise-address <URL>` option (repeatable) wired to `Sharing::fix_addresses`, and `tests/binary.rs`'s `an_invite_from_the_command_line_pairs_a_device` passes it so it does not depend on the host's routes (verified by `cargo test -p hoard-server --test binary`).
-- [ ] **#64 (tus uploads hardening):**
+- [x] **#64 (tus uploads hardening):**
   - `Uploads::claim` uses a per-upload FIFO queue where a new claim stops every earlier active or waiting claim (and marks `deleted` when `claim_to_delete`), so an older waiting PATCH can never stop a newer one, and dropping a waiting future cancels cleanly without leaking the map entry (verified by unit tests in `src/uploads/mod.rs` and integration tests in `tests/uploads.rs` with three concurrent PATCHes).
   - Concurrent `DELETE` and `PATCH` on the same upload are tested in both arrival orders: DELETE returns 204, PATCH returns 404, and neither row nor file remains (verified in `tests/uploads.rs`).
   - `Uploads::create` fsyncs the `uploads/` directory after creating the empty file.
   - `POST /api/uploads` with `Upload-Length > i64::MAX` returns 413 `upload_too_large` with a message about the maximum upload length rather than disk free space, while `length > free` still reports free space (verified in `tests/uploads.rs`).
   - A full disk (`StorageFull`) during `PATCH` returns 500 `internal` while keeping and syncing the partial bytes already written so a subsequent `PATCH` can resume; and `Server::run`'s hourly sweep timer deletes an expired upload when tokio's paused clock advances by `SWEEP_EVERY` (verified in `src/uploads/mod.rs` and `tests/uploads.rs`).
-- [ ] **#96 (Ingest recovery after adopt):**
+- [x] **#96 (Ingest recovery after adopt):**
   - Migration `0015-uploads-blob.sql` adds nullable `blob_id TEXT` (with `blobs.id`'s exact format `CHECK`) and partial index `uploads_by_blob` on `uploads(blob_id) WHERE blob_id IS NOT NULL`, registered in `db::migrations::MIGRATIONS` and verified by migration tests (`every_table_of_the_schema_is_strict`, `the_migration_files_are_numbered_from_1_without_gaps_and_all_listed`, and a pre-0015 migration test).
   - During `POST /api/items`, each newly adopted upload immediately records `blob_id` on its `uploads` row (`rows::set_blob`) while holding `BlobStore::pin()`. If `ingest::commit` subsequently fails (e.g. tag/collection disappeared after step 2 or DB error), the upload rows stay with their `blob_id` recorded, `HEAD`/`PATCH`/`verify` treat an adopted upload as complete at `length`, and a retried `POST /api/items` reuses the stored blob without re-uploading (verified in `tests/ingest.rs`).
   - If `adopt` fails after renaming the file (before `blob_id` is saved) or `set_blob` fails, only that upload's row is removed via `forget` while earlier uploads that already saved `blob_id` remain recoverable (verified with an injected post-rename adopt failure and post-adopt commit failure in `tests/ingest.rs`).
   - `reconcile::rows_in` includes live `uploads.blob_id` values (keeping indexed `SEARCH` in `EXPLAIN QUERY PLAN`), `purge::batch` skips deleting any `blobs` row referenced by `uploads.blob_id`, and deleting/sweeping an adopted upload row also cleans up any `blobs` row left unreferenced by `versions`, `attachments`, and `uploads` (verified by unit tests in `src/reconcile.rs`, `src/purge.rs`, and `src/uploads/mod.rs`).
-- [ ] **#218 (In-flight commits drained before DB close):**
+- [x] **#218 (In-flight commits drained before DB close):**
   - Detached commit (and PATCH write) tasks are tracked by a lightweight `InFlight` counter in `AppState`, and `Server::run_draining_for` awaits it reaching 0 within `DRAIN_DEADLINE` before calling `database.close().await` (verified by a test in `tests/ingest.rs` / `tests/shutdown.rs` that stops the server while a commit is in flight and asserts it finishes cleanly before DB close, without leaving an orphaned row).
-- [ ] **#117 (OpenAPI binary bodies):**
+- [x] **#117 (OpenAPI binary bodies):**
   - `item_file`, `item_thumbnail`, and `upload_bytes` document their binary payloads as `{"type": "string", "format": "binary"}` (not integer arrays), `crates/hoard-api/openapi.json` is regenerated via `cargo xtask openapi`, and a unit test in `api::tests` asserts the binary schema on all three operations.
-- [ ] **Local targeted verification & zero fixed waits:**
+- [x] **Local targeted verification & zero fixed waits:**
   - Targeted tests (`cargo test -p hoard-api`, `cargo test -p hoard-server`), clippy (`cargo clippy -p hoard-api -p hoard-server --all-targets --locked -- -D warnings`), `cargo fmt --all --check`, and `cargo xtask openapi` pass cleanly; no new fixed-time sleeps are added in tests.
 
 ## Out of scope
@@ -176,8 +176,8 @@ Old pairing codes are pruned, `hoard-server invite` reports socket/timeout error
 
 ## State
 
-Steps 1 (#57), 2 (#58), 3 (#64), and 4 (#96 + #218) implemented and verified (migration 0015, `uploads.blob_id` recording/recovery/cleanup, `reconcile` and `purge` protection, `InFlight` drain before DB close).
+All 5 steps of `server-storage` (#57, #58, #64, #96, #117, #218) implemented, formatted, linted, and verified with targeted tests.
 
 ## Next step
 
-Implement step 5 (#117 OpenAPI binary bodies), update `docs/design/server.md` if anything differs, and run targeted verification (`cargo test`, `cargo clippy`, `cargo fmt`, `cargo xtask openapi`).
+Ready for orchestrator review (`finish-slice`), push, and CI check.

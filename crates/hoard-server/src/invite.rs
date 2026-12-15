@@ -63,12 +63,15 @@ pub async fn make_with_timeout(
 }
 
 async fn exchange(socket: &Path, name: &str, role: Role) -> Result<CodeMade, InviteError> {
-    let stream = UnixStream::connect(socket).await.map_err(|error| {
-        match error.kind() {
+    let stream = UnixStream::connect(socket)
+        .await
+        .map_err(|error| match error.kind() {
             io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused => InviteError::NotRunning,
-            _ => InviteError::Failed(format!("could not connect to {}: {error}", socket.display())),
-        }
-    })?;
+            _ => InviteError::Failed(format!(
+                "could not connect to {}: {error}",
+                socket.display()
+            )),
+        })?;
     let failed = |error: &dyn fmt::Display| InviteError::Failed(error.to_string());
     let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
         .await

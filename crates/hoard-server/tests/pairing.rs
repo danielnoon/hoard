@@ -527,8 +527,7 @@ async fn opening_the_library_prunes_old_pairing_codes_and_keeps_recent_ones() {
         .state()
         .database
         .read(|connection| {
-            let mut statement =
-                connection.prepare("SELECT id FROM pairing_codes ORDER BY id")?;
+            let mut statement = connection.prepare("SELECT id FROM pairing_codes ORDER BY id")?;
             statement
                 .query_map([], |row| row.get(0))?
                 .collect::<rusqlite::Result<Vec<_>>>()
@@ -559,7 +558,10 @@ async fn the_hourly_sweep_prunes_old_pairing_codes() {
         .backdate_code(old_id, now - PRUNE_AFTER_MS - 60_000)
         .await;
     server.backdate_code(recent_id, now - 60_000).await;
-    assert_eq!(server.get(&format!("/api/codes/{old_id}")).await.status, 200);
+    assert_eq!(
+        server.get(&format!("/api/codes/{old_id}")).await.status,
+        200
+    );
 
     tokio::time::pause();
     tokio::time::advance(hoard_server::SWEEP_EVERY).await;

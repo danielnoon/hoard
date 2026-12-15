@@ -771,16 +771,12 @@ async fn three_concurrent_patches_finish_in_order_and_the_newest_completes_unsto
 
     let second_client = owner(&server);
     let second_path = path.clone();
-    let second = tokio::spawn(async move {
-        second_client.patch(&second_path, 5, b"aaaaa").await
-    });
+    let second = tokio::spawn(async move { second_client.patch(&second_path, 5, b"aaaaa").await });
     waiting.wait_for(|&count| count == 1).await.unwrap();
 
     let third_client = owner(&server);
     let third_path = path.clone();
-    let third = tokio::spawn(async move {
-        third_client.patch(&third_path, 5, b"bbbbb").await
-    });
+    let third = tokio::spawn(async move { third_client.patch(&third_path, 5, b"bbbbb").await });
     waiting.wait_for(|&count| count == 2).await.unwrap();
 
     // Releasing the first claim lets the already-stopped second finish without touching the

@@ -1027,7 +1027,10 @@ async fn a_failed_post_adopt_commit_keeps_the_upload_and_reuses_the_blob_on_retr
         .unwrap();
     let bytes = b"recoverable bytes";
     let upload = owner
-        .upload(bytes, &[("filename", "keep.png"), ("filetype", "image/png")])
+        .upload(
+            bytes,
+            &[("filename", "keep.png"), ("filetype", "image/png")],
+        )
         .await;
 
     // Hold the blob store's removal gate so the commit passes step 2 (`check_choices`)
@@ -1043,10 +1046,7 @@ async fn a_failed_post_adopt_commit_keeps_the_upload_and_reuses_the_blob_on_retr
                 .await
         }
     });
-    waiting
-        .wait_for(|waiting| waiting.pins == 1)
-        .await
-        .unwrap();
+    waiting.wait_for(|waiting| waiting.pins == 1).await.unwrap();
 
     // Delete the collection after `check_choices` passed, so `ingest::commit` fails after
     // adopting the file and recording `blob_id`.
@@ -1184,17 +1184,17 @@ async fn shutdown_waits_for_an_in_flight_commit_before_closing_the_database() {
     tokio::io::AsyncWriteExt::write_all(&mut stream, raw.as_bytes())
         .await
         .unwrap();
-    waiting
-        .wait_for(|waiting| waiting.pins == 1)
-        .await
-        .unwrap();
+    waiting.wait_for(|waiting| waiting.pins == 1).await.unwrap();
     // Disconnect the HTTP client: axum has no open connection left, only the detached
     // commit task is still in flight.
     drop(stream);
 
     stop.send(()).unwrap();
     tokio::task::yield_now().await;
-    assert!(!server_task.is_finished(), "shutdown did not wait for the in-flight commit");
+    assert!(
+        !server_task.is_finished(),
+        "shutdown did not wait for the in-flight commit"
+    );
 
     // Release the gate so the commit finishes before the database closes.
     drop(removal);

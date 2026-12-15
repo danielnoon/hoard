@@ -386,9 +386,7 @@ impl Server {
         served?;
         // Wait for detached handler tasks (commits, upload writes, write-and-publish)
         // within the remaining drain deadline before closing the database.
-        let started_stopping = stopping
-            .borrow()
-            .unwrap_or_else(tokio::time::Instant::now);
+        let started_stopping = stopping.borrow().unwrap_or_else(tokio::time::Instant::now);
         let remaining = deadline.saturating_sub(started_stopping.elapsed());
         if tokio::time::timeout(remaining, in_flight.wait_empty())
             .await

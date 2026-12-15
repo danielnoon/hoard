@@ -1255,7 +1255,7 @@ Every response whose status is not a success has a JSON body of one shape,
 | `offset_mismatch` | 409 | A PATCH's `Upload-Offset` is not where the upload is; the message says where it is |
 | `upload_expired` | 410 | The upload is past its time and is being deleted |
 | `upload_incomplete` | 409 | A commit names an upload whose offset is short of its length |
-| `upload_too_large` | 413 | The upload's length is more than the free space on the library's disk |
+| `upload_too_large` | 413 | The upload's length exceeds the maximum (`i64::MAX`) or the free space on the library's disk |
 | `unsupported_media_type` | 415 | A PATCH's `Content-Type` is not `application/offset+octet-stream` |
 | `unsupported_version` | 412 | A request to the upload routes does not carry `Tus-Resumable: 1.0.0`; the response has `Tus-Version` |
 | `range_not_satisfiable` | 416 | A file's `Range` starts at or past its end, is a suffix of 0, or asks a range of an empty file that is not a suffix, for `GET`; the response has `Content-Range: bytes */size` ([Media](#media)). `ApiFailure::with_header` attaches it |

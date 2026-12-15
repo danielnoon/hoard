@@ -17,7 +17,7 @@ use hoard_api::{ApiError, Capability, ErrorCode, ItemId};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt};
 
 use super::extract::Params;
-use super::{ApiFailure, AppState};
+use super::{ApiFailure, AppState, Binary};
 use crate::auth::Principal;
 use crate::blobs::BlobId;
 use crate::items::{self, Actor};
@@ -226,8 +226,8 @@ fn parse_blob(text: &str) -> Result<BlobId, ApiFailure> {
         ("Range" = Option<String>, Header, description = "One byte range, `bytes=a-b`, `bytes=a-` or `bytes=-n`"),
     ),
     responses(
-        (status = 200, description = "The file, with `Content-Type`, `Content-Length`, `Accept-Ranges` and `ETag`", content_type = "application/octet-stream", body = Vec<u8>),
-        (status = 206, description = "The range asked for, with `Content-Range`", content_type = "application/octet-stream", body = Vec<u8>),
+        (status = 200, description = "The file, with `Content-Type`, `Content-Length`, `Accept-Ranges` and `ETag`", content_type = "application/octet-stream", body = inline(Binary)),
+        (status = 206, description = "The range asked for, with `Content-Range`", content_type = "application/octet-stream", body = inline(Binary)),
         (status = "default", description = "The request failed; `range_not_satisfiable` carries `Content-Range: bytes */size`", body = ApiError),
     ),
 )]
@@ -282,8 +282,8 @@ pub async fn file(
         ("Range" = Option<String>, Header, description = "One byte range, `bytes=a-b`, `bytes=a-` or `bytes=-n`"),
     ),
     responses(
-        (status = 200, description = "The thumbnail, with `Content-Type: image/avif`, `Content-Length`, `Accept-Ranges` and `ETag`", content_type = "image/avif", body = Vec<u8>),
-        (status = 206, description = "The range asked for, with `Content-Range`", content_type = "image/avif", body = Vec<u8>),
+        (status = 200, description = "The thumbnail, with `Content-Type: image/avif`, `Content-Length`, `Accept-Ranges` and `ETag`", content_type = "image/avif", body = inline(Binary)),
+        (status = 206, description = "The range asked for, with `Content-Range`", content_type = "image/avif", body = inline(Binary)),
         (status = "default", description = "The request failed; `range_not_satisfiable` carries `Content-Range: bytes */size`", body = ApiError),
     ),
 )]

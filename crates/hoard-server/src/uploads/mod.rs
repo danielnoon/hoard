@@ -808,10 +808,7 @@ mod tests {
             .await
             .unwrap();
         drop(sender);
-        let error = uploads
-            .append(&id, 0, 11, body, stopped)
-            .await
-            .unwrap_err();
+        let error = uploads.append(&id, 0, 11, body, stopped).await.unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::StorageFull);
         assert_eq!(uploads.offset(&id).unwrap(), 5);
         assert_eq!(fs::read(uploads.path(&id)).unwrap(), b"hello");

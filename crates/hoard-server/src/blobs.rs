@@ -277,10 +277,10 @@ impl Inner {
         } else {
             fs::rename(source, &destination)?;
         }
-        let should_fail = self
-            .fail_sync_after_rename
-            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
-            == Ok(1);
+        let should_fail =
+            self.fail_sync_after_rename
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                == Ok(1);
         if should_fail {
             return Err(io::Error::other("injected post-rename failure"));
         }
@@ -1411,7 +1411,7 @@ mod tests {
         }
         // Nothing was moved or changed.
         assert_eq!(fs::read(&target).unwrap(), b"the bytes");
-        assert_eq!(mode(&target), 0o644 & !umask());
+        assert_eq!(mode(&target), 0o666 & !umask());
         assert!(link.is_symlink() && second_name.exists());
         assert_eq!(stored_files(&scratch), Vec::<PathBuf>::new());
     }

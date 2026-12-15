@@ -13,7 +13,7 @@ use http_body_util::BodyExt;
 
 use super::extract::Params;
 use super::tus;
-use super::{ApiFailure, AppState, PREFIX};
+use super::{ApiFailure, AppState, Binary, PREFIX};
 use crate::accounts;
 use crate::auth::Principal;
 use crate::uploads::rows::{self, Row};
@@ -303,7 +303,7 @@ pub async fn head(
         ("Upload-Offset" = u64, Header, description = "The upload's current offset"),
         ("Content-Type" = String, Header, description = "Must be `application/offset+octet-stream`"),
     ),
-    request_body(content = Vec<u8>, content_type = "application/offset+octet-stream", description = "The bytes, with no size limit"),
+    request_body(content = inline(Binary), content_type = "application/offset+octet-stream", description = "The bytes, with no size limit"),
     responses(
         (status = 204, description = "The bytes are kept; `Upload-Offset` is the new offset and `Upload-Expires` the new expiry"),
         (status = "default", description = "The request failed; `offset_mismatch`, `unsupported_media_type`, `upload_expired`, and `invalid_request` for a body past the length", body = ApiError),

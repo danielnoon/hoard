@@ -47,6 +47,22 @@ pub use error::ApiFailure;
 /// Every path of the API starts with this.
 pub const PREFIX: &str = "/api";
 
+/// An OpenAPI schema marker for raw binary request and response payloads
+/// (`{"type": "string", "format": "binary"}`).
+pub(super) struct Binary;
+
+impl utoipa::PartialSchema for Binary {
+    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
+        use utoipa::openapi::schema::{KnownFormat, ObjectBuilder, SchemaFormat, SchemaType, Type};
+        ObjectBuilder::new()
+            .schema_type(SchemaType::Type(Type::String))
+            .format(Some(SchemaFormat::KnownFormat(KnownFormat::Binary)))
+            .into()
+    }
+}
+
+impl utoipa::ToSchema for Binary {}
+
 /// Counts detached handler tasks (commits, upload writes, and `write_and_publish`) in
 /// flight so [`crate::Server::run_draining_for`] can wait for them before closing the
 /// database (docs/design/server.md).
@@ -417,6 +433,36 @@ mod tests {
         assert!(
             !codes.as_array().unwrap().contains(&"unknown".into()),
             "{codes}"
+        );
+    }
+
+    #[test]
+    fn binary_bodies_use_string_format_binary_schema() {
+        let document = document();
+        let expected = serde_json::json!({"type": "string", "format": "binary"});
+        let file = &document["paths"]["/api/items/{id}/files/{blob}"]["get"]["responses"];
+        assert_eq!(
+            file["200"]["content"]["application/octet-stream"]["schema"],
+            expected
+        );
+        assert_eq!(
+            file["206"]["content"]["application/octet-stream"]["schema"],
+            expected
+        );
+        let thumbnail = &document["paths"]["/api/items/{id}/files/{blob}/thumbnails/{size}"]["get"]
+            ["responses"];
+        assert_eq!(
+            thumbnail["200"]["content"]["image/avif"]["schema"],
+            expected
+        );
+        assert_eq!(
+            thumbnail["206"]["content"]["image/avif"]["schema"],
+            expected
+        );
+        let upload = &document["paths"]["/api/uploads/{id}"]["patch"]["requestBody"];
+        assert_eq!(
+            upload["content"]["application/offset+octet-stream"]["schema"],
+            expected
         );
     }
 }

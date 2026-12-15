@@ -176,8 +176,17 @@ Old pairing codes are pruned, `hoard-server invite` reports socket/timeout error
 
 ## State
 
-All 5 steps of `server-storage` (#57, #58, #64, #96, #117, #218) implemented, formatted, linted, and verified with targeted tests.
+Approved by the owner, 2026-12-14.
+- Implementation completed (`9e35efe`..`1b363df`).
+- Step 1 (Acceptance checks): orchestrator ran `fmt`, `clippy -p hoard-api -p hoard-server --all-targets --locked -- -D warnings`, `hoard-api` (27/27), `hoard-server --lib` (426/426), and targeted integration tests (`binary`, `ingest`, `pairing`, `purge`, `shutdown`, `uploads`, `media`, `blobs`, `api`) — all passed.
+- Step 2 (CI run `49425227288`): `check`, `deny`, `flatpak-sources`, and `flatpak` all passed; `android` failed on an unrelated flaky test (`GridLogicTest > a_refresh_that_fails_keeps_the_grid_and_is_reported_once`, `TimeoutCancellationException`).
+- Steps 3–4 (Scope & Docs): all changed files accounted for (including 1-line `blobs.rs:1414` umask fix in a file already touched).
+- Step 5 (Independent review): completed; 2 defects and 4 hardening/test items open, sent back to the implementer:
+  1. Defect: `accounts::users::remove` cascades `uploads` rows without running `delete_unreferenced_blob`, permanently leaking `blobs` rows kept alive by an adopted upload when that user is removed.
+  2. Defect: `tests/ingest.rs::shutdown_waits_for_an_in_flight_commit_before_closing_the_database` does not prove `Server::run_draining_for` reached `in_flight.wait_empty()` (dropping the HTTP/1.1 `UnixStream` after body read does not cancel the handler, and one `yield_now()` does not wait for `serve` to exit).
+  3. Hardening in `src/lib.rs` and `src/api/uploads.rs`: guard timeout warning with `if still > 0`; return `served?` only after draining `in_flight` and calling `database.close().await`; update doc comments on `SWEEP_EVERY` (`src/lib.rs`) and `create` (`src/api/uploads.rs`).
+  4. Missing tests: `InFlight` drain-deadline expiry; `Claim::drop` post-send waiter cancellation; missing adopted blob file on commit retry (`500 internal`).
 
 ## Next step
 
-Ready for orchestrator review (`finish-slice`), push, and CI check.
+Fix the 2 review defects and 4 hardening/test items listed under **State**, verify with targeted `cargo test`, `cargo clippy`, `cargo fmt`, and `cargo xtask openapi` (if API docs change), commit the fixes, and report back to the orchestrator.

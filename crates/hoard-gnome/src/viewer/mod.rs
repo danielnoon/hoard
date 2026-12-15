@@ -925,7 +925,7 @@ impl ViewerPage {
     /// Copies the item shown, or hands it to the app chooser.
     fn item_action(&self, verb: crate::item_actions::Verb) {
         if let (Some(actions), Some(item)) = (&self.actions, self.item_with_file()) {
-            actions.do_verb(verb, Target::Item(item));
+            actions.do_verb(verb, Target::Item(Box::new(item)));
         }
     }
 

@@ -282,6 +282,14 @@ in the dev container, CI's image and the GNOME SDK.
   (`Thumbnails::fetch`: over the library's socket, the core's 30 s timeout, cancelled by
   dropping the task), and decodes it on `gio::spawn_blocking` (`viewer/file.rs`). An
   answer for an item no longer shown is dropped by a counter.
+- Copy and Open in Another App need the original as a file: `originals.rs` streams it
+  to `<user cache dir>/hoard/originals/<item id>/<file name>` with `HttpClient::open` on
+  the same client and runtime (`Thumbnails::download`), through a `.part` name renamed
+  when complete, once per item a session; the directory is removed when the app quits and
+  when it starts. In the Flatpak that is the app's own cache, which needs no permission.
+  The clipboard takes a `GdkTexture` (decoded off the main thread) and a `GdkFileList`,
+  and Open in Another App is `gtk::FileLauncher` with `always-ask`, which is the OpenURI
+  portal's app chooser ([gnome-screens.md](gnome-screens.md#the-tiles-menu)).
 - An animated image shows its first frame. Playing it needs the glycin crate itself,
   which costs about 60 to 100 crates and two system libraries (issue #227).
 

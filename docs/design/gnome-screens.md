@@ -237,8 +237,9 @@ A `GtkGridView` in a `GtkScrolledWindow`, built as [gnome.md](gnome.md#grid) say
   its thumbnail made, or has none ([server.md](server.md#media)), so a thumbnail the
   library does not have (a 404) is never asked for again: the tile shows its kind's
   icon in the well (`image-x-generic-symbolic`, `video-x-generic-symbolic`,
-  `audio-x-generic-symbolic`), or `image-missing-symbolic` when the thumbnail could not
-  be loaded (any other failure, asked for again at a reload).
+  `audio-x-generic-symbolic`, and `text-x-generic-symbolic` for an item of kind Other,
+  which is no picture: `layout::kind_icon`), or `image-missing-symbolic` when the
+  thumbnail could not be loaded (any other failure, asked for again at a reload).
 
 ### The row above the grid
 
@@ -324,6 +325,54 @@ A `GtkPopoverMenu` at the pointer, or at the tile when opened from the keyboard
   "Getting “hands-ref-07.png”…" with "Cancel". Then Copy says "Copied to clipboard" in
   a toast; a fetch that failed says "Couldn't get the file".
 - A folder tile's menu has Open alone. M3 adds its actions to both.
+
+Built (`grid/tile.rs`, `grid/view.rs`, `grid/tile_menu.rs`, `item_actions.rs`,
+`originals.rs`): the menu is one `GtkPopoverMenu` per grid, a child of the grid view,
+with no arrow, whose model is set to the item's or the folder's each time it opens; its
+items are the actions of the group `tile`, which act on the tile it was last opened for.
+The secondary button opens it on press, a `GtkGestureLongPress` limited to touch on a
+long press, and the grid's capture-phase key handler on Shift+F10 and the Menu key, at
+the tile under the focus; the same handler takes Ctrl+C. Accelerators shown beside
+the items are the menu items' `accel` attribute: the actions do not own the keys.
+Seen under Weston (2026-12-15) opened from the keyboard path, at the tile, for an item
+and for a folder, with the screenshots; a right-click and a long press were not driven
+(there is no input injection), and neither were Shift+F10, the Menu key and Ctrl+C on a
+tile.
+
+- **The original** is fetched to `<user cache dir>/hoard/originals/<item id>/<file
+  name>` (`originals.rs`): the file name is the viewer file's, made safe for a path (the
+  part after the last separator; the item's id when that is empty, `.`, `..` or over 240
+  bytes), streamed to disk through the loader's client and runtime
+  (`HttpClient::open`, never whole in memory) under the name with `.part` added, and
+  renamed when the body is complete. A cancelled or failed fetch removes its partial
+  file as its future is dropped or ends. An item is fetched once a session: a second
+  Copy finds the file, and a Copy asked while it is fetched shares that fetch. The
+  `originals` directory is removed when Hoard quits and, in the first process only, when
+  it starts. An item of a tile is found through a viewer of that one item
+  (`HoardCore::viewer`); the toast's second is counted from the start of the file's
+  fetch, not while the item is read.
+- **Copy** puts an image or an animation (its first frame) on the clipboard as a
+  `GdkTexture`, decoded on `gio::spawn_blocking`, with a `GdkFileList` of the file; a
+  file the decoder refuses, and every other kind, goes as the file list alone. Seen
+  under Weston: the clipboard's formats for a PNG are the texture's (`image/png` and
+  the others GDK writes), `text/uri-list` and the file-transfer portal's
+  (`application/vnd.portal.filetransfer`, `application/vnd.portal.files`); for a
+  broken PNG and a ZIP the file list's alone. Whether another app inside the Flatpak
+  receives the file through that portal was not seen: it takes the installed Flatpak
+  and a second app.
+- **Open in Another App…** is a `gtk::FileLauncher` with `always-ask`. Seen under Weston
+  with the host's xdg-desktop-portal in the session: the launch reached the OpenURI
+  portal, whose GTK backend then logged "Unhandled parent window type" and "Failed to
+  associate portal window with parent window", and its chooser window did not appear
+  in a screenshot. What the chooser looks like was not seen; a refused or failed launch
+  is logged, not shown.
+- **The toast** is an `AdwToast` with no timeout and "Cancel", added after one second
+  of fetching (a GLib timeout) and dismissed when the fetch ends; Cancel stops the fetch
+  for everyone waiting on it and says nothing more. "Copied to clipboard" and "Couldn't
+  get the file" are plain toasts. Seen under Weston: the slow fetch with the server
+  stopped (SIGSTOP), its Cancel (driven through its handler) leaving no file and no
+  further toast, "Copied to clipboard", and, with the server stopped for the core's 30 s,
+  "Couldn't get the file".
 
 ### Scrolling
 
@@ -707,7 +756,16 @@ language as GStreamer reports it, or "Track 2" when it has none.
   tracks and a subtitle track switched, and Repeat on and off.
 - **Item menu** (4): Copy (Ctrl+C), Open in Another App…, Fullscreen (F11), which reads
   Leave Fullscreen while fullscreen. Copy and Open in Another App… are the
-  [tile's](#the-tiles-menu).
+  [tile's](#the-tiles-menu). Built: a `GtkMenuButton` in the header, packed after the
+  details button's place so it sits between it and the window controls, with the
+  actions of the group `viewer` on the page; Copy and Open in Another App… are off
+  until the item is ready and has its file, and act on the item shown, whose file is
+  fetched as the tile's is. Ctrl+C copies the item shown, except with the focus in the
+  details, where it is left to what is there. While the item menu is open its keys are
+  the menu's, as the control bar's are (`playback::left_to_menu`), and Escape closes
+  it first. The menu holds the header and the controls shown, as an open control-bar
+  menu does. Seen under Weston (2026-12-15): the menu, and Leave Fullscreen in it
+  while fullscreen.
 
 ### Pointer and keys
 
@@ -859,7 +917,10 @@ reading the file failed, "The file could not be played" otherwise. Seen under We
 (2026-12-15): Can't Play This Video for AV1 with and without a sound track, Can't Play
 This Sound for Opus (both with their decoders turned off by `GST_PLUGIN_FEATURE_RANK`),
 and Couldn't Load This Item with the server stopped through a seek, then Try Again
-playing. Open in Another App… is not built yet (`gnome-item-actions`).
+playing. Open in Another App… is the button of Can't Show This Image, Can't Play This
+Video and Can't Play This Sound and the other-kind page, and does what the menu's does;
+seen under Weston on Can't Show This Image and the other-kind page (Can't Play's is the
+same code and was not driven again).
 
 Next Item goes to the item that followed the gone one. The core keeps the gone item at
 its position, and the grid under it reloads and may drop it from its count, so the
@@ -1208,7 +1269,7 @@ From the system's theme, adwaita-icon-theme 51: `open-menu`, `list-add`,
 `video-x-generic`, `audio-x-generic`, `image-missing`, `media-playback-start`,
 `media-playback-pause`, `media-playlist-repeat`, `audio-volume-high`, `-medium`, `-low`
 and `-muted`, `media-view-subtitles`, `view-fullscreen`, `view-restore`, `zoom-in`,
-`zoom-out`, `edit-copy`, `dialog-warning`, `emblem-system`, `phone`; each with
+`zoom-out`, `edit-copy`, `text-x-generic`, `dialog-warning`, `emblem-system`, `phone`; each with
 `-symbolic`.
 
 Bundled with the app, from GNOME's Icon Development Kit (CC0-1.0), because the theme
@@ -1267,9 +1328,9 @@ A slice that finds the design cannot be built as written stops and says so.
 - Not confirmed at a source, and written here as what the app does, whoever has to do
   it: arrow keys moving through the sidebar; a sidebar section's heading staying when
   the section is empty; Escape putting the overlaid sidebar away; the focus ring on a
-  tile; pasting files or a picture from inside the sandbox; putting a
-  picture and a file on the clipboard; and the app chooser behind Open in Another
-  App, which is the OpenURI portal's.
+  tile; and pasting files or a picture from inside the sandbox. (The clipboard's
+  picture and file, and the app chooser behind Open in Another App, were built and
+  looked at by `gnome-item-actions`: [The tile's menu](#the-tiles-menu).)
 - Everything [Scrolling](#scrolling) lists as waiting for the real grid.
 
 ## Findings this rests on

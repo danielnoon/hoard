@@ -37,7 +37,7 @@ pub enum Verb {
 /// tile), which is read first.
 #[derive(Clone, Debug)]
 pub enum Target {
-    Item(ViewerItem),
+    Item(Box<ViewerItem>),
     Id(String),
 }
 
@@ -105,7 +105,7 @@ impl ItemActions {
     /// could not be.
     async fn original(self: &Rc<Self>, target: Target) -> Option<(ViewerItem, PathBuf)> {
         let item = match target {
-            Target::Item(item) => Some(item),
+            Target::Item(item) => Some(*item),
             Target::Id(id) => self.read(&id).await,
         };
         let Some(item) = item else {

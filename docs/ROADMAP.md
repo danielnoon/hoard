@@ -360,7 +360,7 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
 - [ ] `probe-and-thumbnails` (medium; after `purge-and-media`): a video's date and
   rotation, probing again, and AVIF originals' alpha. Takes issues #105, #106 and #109
   (#108 is delivered by `items-ready`).
-- [ ] `server-connections` (large; after `waits-server`, `search-cost`): the network
+- [x] `server-connections` (large; after `waits-server`, `search-cost`): the network
   listener and the local socket bound slow clients and end their connections at the
   drain deadline, and an event stream ends when its listener closes. Takes issues #52,
   #53, #54, #59, #60 and #66.

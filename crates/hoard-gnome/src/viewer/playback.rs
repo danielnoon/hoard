@@ -129,7 +129,8 @@ pub fn seek_target(position: Duration, length: Option<Duration>, forward: bool) 
 pub enum AtEnd {
     /// From the start again: Repeat is on.
     Again,
-    /// Pause on the last frame, so that a seek afterwards stays paused.
+    /// It stops on its last frame. The player is left as it is: GstPlay's pause at its
+    /// end goes back to the start.
     Stop,
 }
 
@@ -140,6 +141,15 @@ pub enum Toggle {
     Pause,
     /// It had stopped at its end: from the start.
     PlayFromStart,
+}
+
+/// How the player seeks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Seek {
+    /// Playing or paused, it stays so.
+    AsItIs,
+    /// Paused, then seeked: at its end GstPlay would play on from where it seeks to.
+    PausedFirst,
 }
 
 /// Whether a video or a sound is to play, and whether it stopped at its end.
@@ -161,6 +171,11 @@ impl Transport {
     /// Whether it plays, or is to play once its stream flows.
     pub fn plays(self) -> bool {
         self.wants_play && !self.ended
+    }
+
+    /// Whether it stopped at its end, where it shows its whole length as played.
+    pub fn ended(self) -> bool {
+        self.ended
     }
 
     /// The end of the stream: from the start again with Repeat on, else stopped.
@@ -194,12 +209,19 @@ impl Transport {
         (after, toggle)
     }
 
-    /// A seek: no longer at the end, and playing or paused as it was.
-    pub fn seeked(self) -> Transport {
-        Transport {
+    /// A seek: no longer at the end, and playing or paused as it was; how the player
+    /// is to seek.
+    pub fn seeked(self) -> (Transport, Seek) {
+        let seek = if self.ended {
+            Seek::PausedFirst
+        } else {
+            Seek::AsItIs
+        };
+        let after = Transport {
             ended: false,
             ..self
-        }
+        };
+        (after, seek)
     }
 }
 
@@ -409,8 +431,11 @@ mod tests {
     #[test]
     fn a_seek_after_the_end_stays_paused_until_play() {
         let (ended, _) = Transport::started().at_end(false);
-        let seeked = ended.seeked();
+        assert!(ended.ended());
+        let (seeked, seek) = ended.seeked();
+        assert_eq!(seek, Seek::PausedFirst);
         assert!(!seeked.plays());
+        assert!(!seeked.ended());
         let (playing, toggle) = seeked.toggled();
         assert_eq!(toggle, Toggle::Play);
         assert!(playing.plays());
@@ -418,9 +443,12 @@ mod tests {
 
     #[test]
     fn a_seek_while_playing_or_paused_keeps_it_so() {
-        assert!(Transport::started().seeked().plays());
+        assert_eq!(
+            Transport::started().seeked(),
+            (Transport::started(), Seek::AsItIs)
+        );
         let (paused, _) = Transport::started().toggled();
-        assert!(!paused.seeked().plays());
+        assert_eq!(paused.seeked(), (paused, Seek::AsItIs));
     }
 
     #[test]

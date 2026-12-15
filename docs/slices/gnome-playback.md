@@ -273,59 +273,16 @@ Orchestrator's check (finish-slice), 2026-12-15:
 - Step 3: every changed file is accounted for by the plan.
 - Step 5: Fable review done; findings below, fixed in this round, not reviewed again.
 
+- The review's seven findings fixed (2026-12-15): keys with a bar menu open are the
+  menu's (`playback::left_to_menu`); the source serves reads inside what has arrived
+  and up to 256 KiB ahead from the open response; a seek after the end stays paused
+  (`playback::Transport`, the player paused before the seek, since GstPlay's pause at
+  its end rewinds); codecs are named from caps (`playback::codec_name`); a video file
+  with no video stream shows the sound's page; the player is torn down on a
+  `gio::spawn_blocking` thread; the source's hardening and tests, and a read woken
+  with its response closed by `stop` ends as flushing instead of panicking (found
+  while stepping items quickly under Weston). Items 1, 3 and 6 driven under Weston.
+
 ## Next step
 
-The implementer fixes these, each in this slice's files, with a test where the rule can
-be pure, then reports:
-
-1. **Keys with a bar menu open step items.** `viewer/mod.rs:936-964`: while a bar menu
-   or the volume popover is open, Left, Right, Page Up/Down, Home and End fall into the
-   generic match and step items. While a menu is open, every key but Escape, F9 and
-   F11 is the menu's (`Proceed`). Move the "menu open" input into the pure
-   `playback::play_key` (or a pure wrapper over the whole key choice) and test it.
-2. **A new request for every read that is not exactly contiguous.**
-   `viewer/source.rs:217-220`: serve a read from the bytes already buffered when its
-   offset falls inside them, and for an offset ahead of the open response's position
-   by up to a threshold (say 256 KiB), read and discard forward instead of reopening;
-   reopen only behind or beyond that. Tests: a read inside the buffer makes no new
-   request; a small skip forward makes none; a read behind makes one; a large skip
-   makes one.
-3. **A seek after the end plays with the page saying paused.** `mod.rs:1554-1562`,
-   `1665-1668`: at the end with Repeat off, pause the player (`player.pause()`), so a
-   seek afterwards leaves it paused and Space plays; or follow GstPlay's state events
-   for `wants_play`. A pure rule with a test for end → seek → still paused → Space
-   plays.
-4. **The codec's name from a translated string.** `playback::missing_codec`: name the
-   codec from the stream's caps or media info (the missing-plugin message's caps, read
-   with `gst_pbutils`-free code: the caps' structure name mapped through a small table
-   such as `video/x-av1` AV1, `video/x-h265` H.265, `video/x-vp9` VP9,
-   `audio/x-opus` Opus …), not by stripping an English suffix from the localised
-   description; with no mapping, the generic body. Tests on the mapping.
-5. **A video-kind file with no video stream.** `mod.rs:1324-1336`: when the media info
-   says there is no video stream, show the sound page (placeholder, title,
-   description) instead of waiting forever for a first frame.
-6. **Teardown on the main thread.** `player.rs:206-209`: `Player::drop` sets `Null` and
-   joins GstPlay's thread on the main thread; check whether `gtk4paintablesink` can
-   need the main thread during that state change (read its source or the docs), and
-   if it can, avoid the join on the main thread (drop on a worker, or release without
-   joining). Under Weston, step through several videos quickly (Page Down repeated)
-   and confirm no hang.
-7. **Hardening and tests** in `source.rs`:
-   - Test the reopen-once: a served read, a failing body, a good second response
-     gives two requests, the second at the read's offset; a second failure is an
-     error. Test that a response failing before it served anything is not retried.
-   - Test a 200 at a non-zero offset (error) and at offset 0 (accepted).
-   - Test a tail read `(size-2, 8)` giving 2 bytes.
-   - Test that reads work again after `unlock` then `unlock_stop`.
-   - Test that a stop mid-read releases the body.
-   - Test that `start` gives NotFound once `Registered` is dropped.
-   - Check a 206's `Content-Range` against the offset asked for; a mismatch is an
-     error.
-   - Break the `Shared` → `Open` → `Task` → `Arc<Shared>` cycle on dispose as well as
-     on `stop()`.
-   - Hold the `Source` in an `Arc` rather than cloning it per read.
-   - Shift+F and Shift+M: either drop the dead arm or accept them; say which.
-
-Then `cargo test -p hoard-gnome`, `cargo clippy -p hoard-gnome --all-targets`, `cargo
-fmt --all`; commit; report each item with what shows it fixed. Weston only for items
-1, 3 and 6; stop everything afterwards.
+The orchestrator's check of the fixes; CI on the pushed head.

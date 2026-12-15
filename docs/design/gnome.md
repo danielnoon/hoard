@@ -305,13 +305,18 @@ Built (`crates/hoard-gnome/src/viewer/`, with `gnome-playback`, 2026-12-15):
   address is a key into a registry of what to read (the request, the size, the
   thumbnails' `HttpClient` and the core's runtime, from `Thumbnails::source`); the
   player's `Registered` removes it when dropped. `fill` runs on GStreamer's streaming
-  thread and waits on a condition variable fed by a task on the core's runtime. One
-  response (`Range: bytes=N-`) serves sequential reads, read at most one chunk past what
-  was asked for; a read at another offset drops it and opens one there. `unlock` and
-  `stop` end a wait; a status other than 206 (or 200 from offset 0), a body that ends
-  short or a failed read is a `ResourceError::Read` with the reason, its details named
-  `hoard-read-failed`. A response that has served reads and then fails is opened again
-  once at the same offset, since a server may drop one left idle while paused.
+  thread and waits on a condition variable fed by a task on the core's runtime, which
+  holds the shared state weakly (the state holds the task), and the element's dispose
+  drops a response left open. One response (`Range: bytes=N-`) serves the reads, read
+  at most one chunk past what was asked for: a read of bytes already arrived, or up to
+  256 KiB ahead of them, is served from it, reading forward and discarding the skipped
+  bytes; a read behind it or further ahead drops it and opens one there. `unlock` and
+  `stop` end a wait; a status other than 206 (or 200 from offset 0), a 206 whose
+  `Content-Range` starts elsewhere than asked, a body that ends short or a failed read
+  is a `ResourceError::Read` with the reason, its details named `hoard-read-failed`. A
+  response that has served reads and then fails is opened again once at the same
+  offset, since a server may drop one left idle while paused; one that fails before
+  serving anything is not.
 - **The player** (`player.rs`): GstPlay with `gtk4paintablesink` made by name, its
   `paintable` in a `GtkPicture`. The adapter's signals cross to the page over a
   channel. GstPlay gives every error its own domain, so a read failure is told apart
@@ -320,7 +325,17 @@ Built (`crates/hoard-gnome/src/viewer/`, with `gnome-playback`, 2026-12-15):
   can). Tracks are chosen by stream id (`set_audio_track_id`, GStreamer 1.26), since
   GstPlay's indices count all the file's streams. Subtitles start off. The first
   frame is the paintable's first `invalidate-contents`. Dropping the player sets the
-  pipeline to `Null`.
+  pipeline to `Null` and drops GstPlay on a `gio::spawn_blocking` thread, not the main
+  one: the sink's state change from Null to Ready, which GstPlay's thread may be in,
+  waits for the main thread (`invoke_on_main_thread` in gst-plugins-rs's
+  `video/gtk4`), and setting the state or GstPlay's dispose, which joins its thread,
+  would wait for that in turn; its changes towards Null do not wait (read from its
+  source, 2026-12-15). Stepping through items as fast as the keys come neither hangs
+  nor leaves a GstPlay thread behind (seen under Weston, 2026-12-15). The codec a
+  Can't Play page names comes from the stream's caps through a table
+  (`playback::codec_name`: `video/x-av1` is AV1, `audio/mpeg` version 1 is MP3, …);
+  GStreamer's descriptions are translated and are not used. A video file whose streams
+  turn out to hold no video is shown with the sound's page.
 - **Stopping:** moving to another item drops the player before the next starts;
   leaving the viewer drops the page and its player; `Window::hide`, which closing the
   window reaches whether or not the app stays in the background, stops it. A window

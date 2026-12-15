@@ -699,7 +699,8 @@ language as GStreamer reports it, or "Track 2" when it has none.
 - **Playback menu:** "Speed" with 0.5×, 0.75×, Normal, 1.25×, 1.5×, 2× (1), for this
   item only; "Audio Track" when the file has more than one (2); "Repeat" (3), off in a
   new install and remembered. With Repeat off a video or a sound stops at its end, on
-  its last frame, and Space plays it again from the start. Built: the speed is Normal
+  its last frame, and Space plays it again from the start. A seek after the end leaves
+  it paused at the new place. Built: the speed is Normal
   again on each item; Repeat is the settings file's `playback` / `repeat`
   ([gnome.md](gnome.md#settings)); subtitles start Off on each item, as their menu
   says, until a track is chosen. Seen under Weston (2026-12-15): speed, both audio
@@ -734,8 +735,10 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
   the page's handler closes one that is open before anything else.
 - **A video's or a sound's keys** (`playback::play_key`): Space plays or pauses, Left
   and Right seek ten seconds, Up and Down move the volume a tenth, M mutes, F is
-  fullscreen. Page Up, Page Down, Home and End still step. While one of the bar's
-  menus is open, the keys are the menu's. A click on a video plays or pauses it; the
+  fullscreen (also M and F as capitals, from Caps Lock; Shift+M and Shift+F do
+  nothing). Page Up, Page Down, Home and End still step. While one of the bar's menus
+  is open, every key but Escape, F9 and F11 is the menu's (`playback::left_to_menu`;
+  driven under Weston, 2026-12-15). A click on a video plays or pauses it; the
   second press of a double-click plays or pauses it again and goes fullscreen.
 - **The back gesture while zoomed** is withheld by the page's `can-pop`, which is off
   only while the picture is what is shown and it is zoomed in, and on again once it fits
@@ -845,10 +848,12 @@ Item are covered by the unit tests of `shown.rs` and not seen.
 
 A video or a sound has two children of the stack of its own: the video's
 `GtkPicture` of the sink's paintable, and the sound's page. Can't Play is the decoder
-missing for the item's own kind: GStreamer's missing-plugin message names the
-decoder ("AV1 decoder" gives "AV1"), else the stream's codec from GstPlay's media
-info. A video whose sound has no decoder plays without sound (playbin3 plays on), and
-a sound only from a video file is not one. Any other failure is Couldn't Load This
+missing for the item's own kind, named from the caps of the stream that has no
+decoder (the missing-plugin message's), else of the kind's first stream in GstPlay's
+media info, through a table of codec names; a codec the table lacks gets "This
+computer has no decoder for its format". A video whose sound has no decoder plays
+without sound (playbin3 plays on). A video file with no video stream shows the
+sound's page. Any other failure is Couldn't Load This
 Item with Try Again, which starts the player again: "The file could not be loaded" when
 reading the file failed, "The file could not be played" otherwise. Seen under Weston
 (2026-12-15): Can't Play This Video for AV1 with and without a sound track, Can't Play

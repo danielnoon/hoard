@@ -234,7 +234,10 @@ impl Shared {
             if state.flushing {
                 return Err(Unread::Flushing);
             }
-            let open = state.open.as_mut().expect("a response is open");
+            // Closed by `stop` while it waited, which may come with no flush after it.
+            let Some(open) = state.open.as_mut() else {
+                return Err(Unread::Flushing);
+            };
             // What lies before the read is discarded once it has arrived.
             let skip = (offset - open.offset) as usize;
             let needed = skip + length;
@@ -1069,6 +1072,24 @@ mod tests {
             Err(gst::FlowError::Flushing)
         );
         lock(&fake.released).recv_timeout(LIMIT).unwrap();
+        reader.join().unwrap();
+    }
+
+    #[test]
+    fn a_read_waiting_when_the_response_is_closed_ends_as_flushing() {
+        // GStreamer may stop the element and unlock_stop it before a waiting read wakes.
+        let fake = Arc::new(Fake::new(10, &[Answer::Hang]));
+        let (done, finished) = mpsc::channel();
+        let reader = std::thread::spawn({
+            let fake = fake.clone();
+            move || done.send(fake.pull(0, 4)).unwrap()
+        });
+        assert_eq!(lock(&fake.opened).recv_timeout(LIMIT).unwrap(), 0);
+        fake.imp().stop().unwrap();
+        assert_eq!(
+            finished.recv_timeout(LIMIT).unwrap(),
+            Err(gst::FlowError::Flushing)
+        );
         reader.join().unwrap();
     }
 

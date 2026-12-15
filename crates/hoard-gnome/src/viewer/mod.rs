@@ -28,7 +28,7 @@ use self::controls::{Control, Controls};
 use self::details_pane::{DetailsPane, PaneEvents};
 use self::file::Answer;
 use self::picture::Picture;
-use self::playback::{AtEnd, Codec, PlayKey, Toggle, Transport};
+use self::playback::{AtEnd, Codec, PlayKey, Seek, Toggle, Transport};
 use self::player::{Event, Media, Player};
 use self::shown::{FileState, Page};
 
@@ -1559,10 +1559,14 @@ impl ViewerPage {
 
     fn seek(&self, position: Duration) {
         if let Some(player) = self.player.borrow().as_ref() {
-            self.transport.set(self.transport.get().seeked());
+            let (transport, seek) = self.transport.get().seeked();
+            self.transport.set(transport);
             self.seeking.set(true);
             self.position.set(position);
             self.controls.set_position(position);
+            if seek == Seek::PausedFirst {
+                player.pause();
+            }
             player.seek(position);
         }
     }
@@ -1644,7 +1648,8 @@ impl ViewerPage {
                 }
             }
             Event::Position(position) => {
-                if !self.seeking.get() {
+                // Paused at the end, GstPlay may report the start: the bar keeps the end.
+                if !self.seeking.get() && !self.transport.get().ended() {
                     self.position.set(position);
                     self.controls.set_position(position);
                 }
@@ -1672,10 +1677,6 @@ impl ViewerPage {
                         }
                     }
                     AtEnd::Stop => {
-                        // Paused on the last frame: GstPlay would play on after a seek.
-                        if let Some(player) = self.player.borrow().as_ref() {
-                            player.pause();
-                        }
                         self.controls.set_playing(false);
                         if let Some(length) = self.length.get() {
                             self.position.set(length);

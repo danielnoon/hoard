@@ -28,7 +28,7 @@ slice. Your context holds plans and results; the implementer's holds the code.
   done now.
 
 Compare the model this session runs on with the orchestrator's in the Models section of
-`CLAUDE.md`. When they differ, say so and let the owner choose between continuing here
+`AGENTS.md`. When they differ, say so and let the owner choose between continuing here
 and a session on the named model.
 
 Done when you can name the track, its slices in order, and the slice to work on next.
@@ -66,7 +66,7 @@ The implementer comes back in one of two ways:
 - **With a report** that the slice is built. Go on to Check.
 
 An implementer that returns a second time with the same problem is "harder than sized
-for" in the Models section of `CLAUDE.md`.
+for" in the Models section of `AGENTS.md`.
 
 ### Check
 

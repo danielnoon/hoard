@@ -20,33 +20,33 @@ All in `crates/hoard-core/src/events/tests.rs` (or `parser.rs`'s tests) on
 `Core::paused()` with the scripted `Platform`, unless named otherwise; none waits a fixed
 time.
 
-- [ ] **Flapping.** The wait goes back to `first_wait` only once a stream has stayed
+- [x] **Flapping.** The wait goes back to `first_wait` only once a stream has stayed
   open for `longest_wait`; a stream that opens and ends sooner leaves the wait doubling
   (owner's choice, 2026-12-15). Tests: a server that answers 200 and ends at once is
   retried at 1×, 2×, 4×… the first wait; a stream that stayed open past the longest wait
   and then ends is retried at the first wait.
-- [ ] **408 and 429.** A 408 or 429 answer is retried with the usual backoff; any other
+- [x] **408 and 429.** A 408 or 429 answer is retried with the usual backoff; any other
   4xx still ends the stream (owner's choice, 2026-12-15). Tests for 408, 429 and a 401
   that still ends it.
-- [ ] **An ID that cannot be sent back.** An `id:` whose value holds a character outside
+- [x] **An ID that cannot be sent back.** An `id:` whose value holds a character outside
   printable ASCII (0x20 to 0x7E) is ignored: the last ID stays what it was. Parser tests
   for a control character and a non-ASCII character; a stream test that the reconnect
   sends the last good ID.
-- [ ] **Bounded buffers.** A line longer than 1 MiB (`MAX_LINE`), or a block whose `data`
+- [x] **Bounded buffers.** A line longer than 1 MiB (`MAX_LINE`), or a block whose `data`
   grows past 8 MiB (`MAX_DATA`), ends that connection as lost (retried with backoff);
   the parser frees what it held. Parser tests at the limits; a stream test that such a
   body is retried.
-- [ ] **Settings in range.** `EventSettings` is clamped where a stream starts: the first
+- [x] **Settings in range.** `EventSettings` is clamped where a stream starts: the first
   wait at least 10 ms, the longest at least the first and at most one hour; doubling and
   jitter cannot overflow. Unit tests of the clamp, and of a zero first wait not retrying
   in a tight loop.
-- [ ] **`Debug`.** `EventStream` and `Subscription` implement `Debug` (a manual impl
+- [x] **`Debug`.** `EventStream` and `Subscription` implement `Debug` (a manual impl
   naming what they hold where a field is not `Debug`). A test formats each.
-- [ ] **`hoard-dev events`.** A unit test of `update_line` for each `Update` kind; on
+- [x] **`hoard-dev events`.** A unit test of `update_line` for each `Update` kind; on
   Ctrl-C, `events` drops the stream, prints that it stopped, and exits with status 0
   (`tokio::signal::ctrl_c`, tokio added to `hoard-dev` with its `signal` feature, no new
   crate in `Cargo.lock`).
-- [ ] **Docs.** core.md, Listeners: the wait's reset rule, the two retried 4xx, the ID
+- [x] **Docs.** core.md, Listeners: the wait's reset rule, the two retried 4xx, the ID
   rule (a departure from the HTML standard, which takes any ID without NUL), the buffer
   limits, the clamp. dependencies.md: tokio in `hoard-dev`.
 - [ ] `cargo test -p hoard-core events`, `cargo test -p hoard-dev`, `cargo clippy -p
@@ -89,8 +89,44 @@ time.
 
 ## State
 
-Planned 2026-12-15; approved by the owner 2026-12-15. Implementation not started.
+Planned 2026-12-15; approved by the owner 2026-12-15. Built 2026-12-15 on the track's
+branch, one commit per step.
+
+- Flapping: `events/mod.rs` `run` measures each stream's open time on tokio's clock and
+  resets the wait only past `longest_wait`. Tests (`events/tests.rs`):
+  `a_server_that_answers_and_ends_at_once_is_backed_off_from`,
+  `the_wait_starts_over_once_a_stream_stayed_open_for_the_longest_wait` (a scripted
+  `Read::After` holds a body open on the paused clock), and
+  `the_waits_double_to_a_cap_with_jitter` (the old test, which relied on the reset).
+- 408 and 429: `is_final`. Test
+  `a_408_and_a_429_are_retried_with_backoff_and_a_401_ends_the_stream`; the existing
+  `a_4xx_ends_the_stream_and_no_further_request_is_made` covers 401, 403, 404.
+- ID: parser test `an_id_with_a_byte_outside_printable_ascii_is_ignored`; stream test
+  `a_stream_that_gives_a_bad_id_resumes_from_the_last_good_one`.
+- Buffers: `ParseError`, `MAX_LINE`, `MAX_DATA`; parser tests
+  `a_line_of_the_longest_length_is_read_and_a_longer_one_is_an_error`,
+  `a_line_too_long_is_an_error_across_chunks`,
+  `data_of_the_most_is_read_and_more_is_an_error`; stream test
+  `a_body_past_a_buffer_limit_is_lost_and_retried_from_the_last_id`. `push` drops the
+  events of the chunk that overran; the reconnect resumes from the last ID kept.
+- Clamp: `EventSettings::clamped` (crate-private), applied in `start_inner`, doubling
+  with `saturating_mul`. Tests `settings_are_clamped_into_range`,
+  `a_zero_first_wait_does_not_retry_in_a_tight_loop`,
+  `settings_of_the_greatest_durations_do_not_overflow`.
+- Debug: test `an_event_stream_and_a_subscription_can_be_printed`.
+- `hoard-dev`: tokio (`macros`, `signal`; `sync` as a dev-dependency) added; `follow`
+  races `Subscription::next` against a stop future; `events` passes Ctrl-C. Tests
+  `an_update_prints_as_one_json_line_of_each_kind` and
+  `following_stops_when_the_stop_comes_and_prints_what_came_before` (the stop is a
+  oneshot; Ctrl-C itself is not sent in a test). Checked by hand: the built binary,
+  with `--socket` at a missing path, printed its lines, and on SIGINT printed
+  `{"stopped": true}` and exited 0.
+- Local runs, all passing: `cargo test -p hoard-core --lib events::` (53),
+  `cargo test -p hoard-dev` (19), `cargo clippy -p hoard-core -p hoard-dev
+  --all-targets` (no warnings), `cargo fmt --all`. `git diff Cargo.lock` adds one
+  `"tokio",` line to hoard-dev's dependencies and no `[[package]]`.
+- Not done: CI on the last code commit (the orchestrator pushes).
 
 ## Next step
 
-The implementer starts at step 1.
+The orchestrator reviews the slice.

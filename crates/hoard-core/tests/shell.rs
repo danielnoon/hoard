@@ -1105,11 +1105,15 @@ async fn a_read_of_the_collections_begun_before_a_make_does_not_overwrite_it() {
     harness.state.events.collections_changed(None);
     read.reached(1).await;
 
-    let hands = desktop
-        .shell
-        .make_collection("Hands".into(), None)
-        .await
-        .unwrap();
+    // The collection is made; before the answer comes, another client makes a second,
+    // so that the read again after the make has an answer of its own.
+    let posted = gate.hold(HttpMethod::Post, "/api/collections", At::Answer);
+    let shell = desktop.shell.clone();
+    let making = tokio::spawn(async move { shell.make_collection("Hands".into(), None).await });
+    posted.reached(1).await;
+    let apple = make(&harness.owner(), "Apple", None).await;
+    posted.open();
+    let hands = making.await.unwrap().unwrap();
     assert_eq!(desktop.shell.state().collections, Some(vec![hands.clone()]));
     // The read again after the make reaches the gate after the call returned, and is held
     // there: it is answered after.
@@ -1117,16 +1121,28 @@ async fn a_read_of_the_collections_begun_before_a_make_does_not_overwrite_it() {
 
     // The gate lets the earliest go: the read from before the make, which is dropped.
     read.release();
-    // Sentinel: the session's next read, for the notice the make published. The session
+    // Sentinel: the session's next read, for the notices the makes published. The session
     // reads one round at a time, so it has handled the held answer when this one comes.
     read.reached(3).await;
     assert_eq!(desktop.shell.state().collections, Some(vec![hands.clone()]));
 
-    // The read again after the make, and the session's, answered now, hold it too.
-    // Nothing tells when they have been handled: the state they set is the one shown.
+    // The read again after the make goes next, with both collections: the session's read
+    // is still held, so the state that holds both is that read's.
+    read.release();
+    let both = vec![
+        hands,
+        ShellCollection {
+            id: apple,
+            name: "Apple".into(),
+            kind: ShellCollectionKind::Regular,
+        },
+    ];
+    recorder
+        .until("both collections", SOON, |s| {
+            s.collections.as_ref() == Some(&both)
+        })
+        .await;
     read.open();
-    read.passed(3).await;
-    assert_eq!(desktop.shell.state().collections, Some(vec![hands]));
     harness.stop().await;
 }
 

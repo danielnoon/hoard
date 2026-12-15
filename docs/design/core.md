@@ -991,10 +991,14 @@ by `hoard_core::events`: `EventStream::start(&core, client)` holds one stream pe
 library on the core's runtime, and dropping it closes the connection and stops the
 task. It parses the server-sent events (`events::parser::SseParser`, the HTML standard's
 rules for the `id` and `data` fields), resumes with `Last-Event-ID` after any drop, and
-reconnects after 1 second, doubling to 30, each wait within ±20 %, back to 1 second once
-a stream opens (`EventSettings`); it stops only on a 4xx answer, such as 401 for a
-revoked device. A stream that ends or is lost, a 5xx, a refused connection, an answer
-that is not `text/event-stream` and a body silent past the idle limit are all retried.
+reconnects after 1 second, doubling to 30, each wait within ±20 % (`EventSettings`). The
+wait goes back to 1 second only once a stream has stayed open for the longest wait, so a
+server that accepts and drops at once is still backed off from (owner's choice,
+2026-12-15, with `stream-hardening`). It stops only on a 4xx answer other than 408 and
+429, such as 401 for a revoked device; a 408 or 429 is retried with the usual backoff
+(owner's choice, 2026-12-15). A stream that ends or is lost, a 5xx, a refused
+connection, an answer that is not `text/event-stream` and a body silent past the idle
+limit are all retried.
 An event whose `data` is not a `ServerEvent` is skipped; its `id` still counts for
 resuming.
 

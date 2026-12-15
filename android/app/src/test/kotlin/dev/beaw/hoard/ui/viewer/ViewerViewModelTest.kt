@@ -1,0 +1,137 @@
+package dev.beaw.hoard.ui.viewer
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import dev.beaw.hoard.core.HoardCore
+import dev.beaw.hoard.core.Place
+import dev.beaw.hoard.core.ViewerStatus
+import dev.beaw.hoard.testing.CannedHttp
+import dev.beaw.hoard.testing.MemorySecrets
+import dev.beaw.hoard.testing.PAIRING_LINK
+import dev.beaw.hoard.ui.GridRef
+import dev.beaw.hoard.ui.Viewer
+import dev.beaw.hoard.ui.grid.GridHolder
+import dev.beaw.hoard.ui.grid.GridsViewModel
+import dev.beaw.hoard.ui.library.token
+import java.nio.file.Files
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The viewer's entry over the grids' registry and the real core with canned HTTP. */
+class ViewerViewModelTest {
+    private val http = CannedHttp()
+    private val core = HoardCore(http, MemorySecrets(), Files.createTempDirectory("hoard-viewer-vm-test").toString(), null)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val real = GridsViewModel(core, scope)
+    private val store = ViewModelStore()
+    private val opener = OpenElsewhere(http, Files.createTempDirectory("hoard-viewer-vm-cache").toFile())
+
+    /** The registry, noting at each release whether the viewer's logic was closed by then. */
+    private class Recording(private val real: GridsViewModel) : ViewerGrids by real {
+        var logic: ViewerLogic? = null
+        val closedAtRelease = mutableListOf<Boolean>()
+
+        override fun release(holder: GridHolder) {
+            closedAtRelease.add(logic?.isClosed == true)
+            real.release(holder)
+        }
+    }
+
+    private val grids = Recording(real)
+
+    @After
+    fun stop() {
+        store.clear()
+        real.closeAll()
+        scope.cancel()
+    }
+
+    private fun id(n: Int) = "00000000-0000-0000-0000-${n.toString().padStart(12, '0')}"
+
+    private fun items(total: Int) =
+        """{"total":$total,"offset":0,"sort":"added:desc","default_sort":"added:desc","until":9,"items":[""" +
+            (1..total).joinToString(",") {
+                """{"id":"${id(it)}","kind":"image","title":"item $it",""" +
+                    """"file_name":null,"duration_ms":null,"file":"b3:${"0".repeat(64)}","page_count":1,"sort_value":null}"""
+            } + "]}"
+
+    private fun itemJson(n: Int) =
+        """{"id":"${id(n)}","kind":"image","page_count":1,"title":"item $n","description":null,"artist":null,""" +
+            """"source_url":null,"rating":null,"content_at":null,"inbox":false,"sensitive":false,"processing":false,""" +
+            """"trashed_at":null,"added_at":1,"added_by":1,"added_by_name":"ann","changed_at":1,"changed_by":null,""" +
+            """"changed_by_name":null,"tags":[],"collections":[],"fields":[],"pages":[{"position":0,"versions":[""" +
+            """{"id":$n,"blob":"b3:${"0".repeat(64)}","size":10,"is_default":true,"file_name":"$n.png",""" +
+            """"media_type":"image/png","kind":"image","width":10,"height":10,"duration_ms":null}]}],"attachments":[]}"""
+
+    private fun library(total: Int) {
+        http.extra["/api/places/all/items"] = items(total)
+        for (n in 1..total) http.extra["/api/items/${id(n)}"] = itemJson(n)
+        runBlocking { core.pair(PAIRING_LINK, "Phone") }
+    }
+
+    private fun model(position: Long): ViewerViewModel {
+        val key = Viewer("lib", GridRef.OfPlace(token(Place.All)), position)
+        val factory = viewModelFactory { initializer { ViewerViewModel(grids, key, SavedStateHandle(), opener, scope) } }
+        return ViewModelProvider.create(store, factory)[ViewerViewModel::class]
+    }
+
+    /** The viewer's logic reaching the item at [position], read; the bound only stops a hang. */
+    private fun ViewerViewModel.ready(position: Int): ViewerView = runBlocking {
+        withTimeout(30.seconds) {
+            logic!!.views().first { it.state.position == position.toULong() && it.state.status == ViewerStatus.Ready }
+        }
+    }
+
+    @Test
+    fun leaving_closes_the_viewer_before_it_lets_its_grid_go() {
+        library(4)
+        val model = model(2)
+        model.ready(2)
+        val holder = model.holder!!
+        grids.logic = model.logic
+        assertEquals(1, holder.attached)
+        assertEquals(1, holder.viewers)
+        store.clear()
+        assertEquals(listOf(true), grids.closedAtRelease)
+        assertEquals(0, holder.attached)
+        assertEquals(0, holder.viewers)
+    }
+
+    @Test
+    fun when_the_grids_are_made_anew_the_viewer_moves_to_the_new_grid_at_its_item() {
+        library(4)
+        val model = model(1)
+        model.ready(1)
+        model.go(2)
+        model.ready(2)
+        val old = model.holder!!
+        val oldLogic = model.logic!!
+        grids.logic = oldLogic
+        real.startOver()
+        model.followGrids()
+        val new = model.holder!!
+        assertNotSame(old, new)
+        assertTrue(oldLogic.isClosed)
+        assertEquals(listOf(true), grids.closedAtRelease)
+        assertEquals(1, new.attached)
+        assertEquals(1, new.viewers)
+        assertEquals(id(3), model.ready(2).state.item?.id)
+        // Following again with nothing new does nothing.
+        model.followGrids()
+        assertEquals(new, model.holder)
+    }
+}

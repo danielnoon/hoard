@@ -33,8 +33,29 @@ enum class ImageFailure {
     /** The file came, and Android has no decoder for it. */
     Decode,
 
-    /** The file did not come. */
+    /** The file did not come whole: it can be tried again. */
     Fetch,
+}
+
+/** What Coil's failure for a picture was, read from the platform's exception. */
+enum class ImageError {
+    /** The device has no decoder that reads the file's format, or the data is not that format. */
+    CannotRead,
+
+    /** The file ended before the picture did. */
+    SourceIncomplete,
+
+    /** The file did not come. */
+    Network,
+
+    /** Anything else. */
+    Unknown,
+}
+
+/** Only a decoder that cannot read the file is "can't show"; anything else can be tried again. */
+fun imageFailure(error: ImageError): ImageFailure = when (error) {
+    ImageError.CannotRead -> ImageFailure.Decode
+    ImageError.SourceIncomplete, ImageError.Network, ImageError.Unknown -> ImageFailure.Fetch
 }
 
 /** What the viewer draws for the current item, where the media would be. */
@@ -107,7 +128,8 @@ fun viewerPage(state: ViewerState, imageFailed: ImageFailure?): ViewerPage {
  * item and one after it when there is one.
  */
 fun pageCount(state: ViewerState): Int {
-    state.count?.let { return it.coerceAtMost(Int.MAX_VALUE.toULong()).toInt() }
+    // An empty grid is one page, the gone page.
+    state.count?.let { return it.coerceIn(1uL, Int.MAX_VALUE.toULong()).toInt() }
     val position = state.position?.toLong() ?: 0L
     return (position + 1 + if (state.hasNext) 1 else 0).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 }
@@ -152,6 +174,9 @@ class ViewerLogic private constructor(private val viewer: ItemViewer) {
 
     @Volatile
     private var closed = false
+
+    /** Whether [close] has run. */
+    val isClosed: Boolean get() = closed
     private val closedSignal = CompletableDeferred<Unit>()
 
     /** The current item's id, with what Coil reported for its file. */

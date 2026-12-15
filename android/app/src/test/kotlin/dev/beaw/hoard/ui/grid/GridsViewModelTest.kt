@@ -45,6 +45,16 @@ class GridsViewModelTest {
     }
 
     @Test
+    fun closing_every_grid_forgets_the_connection_seen_so_what_follows_starts_as_new() {
+        grids.follow("a", ShellConnection.Connected)
+        grids.follow("a", ended)
+        // Library left the back stack (the device was revoked, then paired again).
+        grids.closeAll()
+        grids.follow("a", ShellConnection.Connecting)
+        assertEquals(0, grids.generation)
+    }
+
+    @Test
     fun another_library_or_a_first_sighting_does_not_start_over() {
         grids.follow("a", ShellConnection.Connecting)
         assertEquals(0, grids.generation)

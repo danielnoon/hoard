@@ -339,6 +339,14 @@ Planned 2026-12-13. Implementer (Opus) dispatched.
   hand-made grow and shrink. Dropped: the cropped thumbnail of a very wide picture is the server's
   2:1 crop by design (server.md, the pipeline), already noted in android-screens.md.
 
+- 2026-12-15, implementer, review round: R1, R3-R6, R8-R15 fixed in code with tests where the
+  rule is logic (`GesturesTest` `zoomLimit`/`idleHidesBars`/`EdgeSwipe`, `ViewerLogicTest`
+  `imageFailure`/`pageCount`, `OpenElsewhereTest` name cap, short body, stale `.part`,
+  `OpenInAnotherApp`, `TileSpotsTest`, `GridsViewModelTest` `closeAll`, `ViewerViewModelTest`
+  close-before-release and following a new generation); R2's limit built (`zoomLimit` from the
+  file's size in the window). The viewer, grid and flow tests pass locally. Emulator checks for R2
+  and R7 still to run.
+
 ## Next step
 
 The implementer fixes R1-R15 (review round), each with a test where the rule is logic, then reports.

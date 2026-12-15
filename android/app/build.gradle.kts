@@ -92,7 +92,7 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
     // An animated GIF or WebP loops in the viewer, through Android's ImageDecoder.
     implementation("io.coil-kt.coil3:coil-gif:3.7.0")
-    // The viewer: zoom, pan and tiled loading over Coil, and the swipe down to close.
+    // The viewer: zoom, pan and tiled loading over Coil (the swipe down to close is Hoard's own).
     // Telephoto declares Coil 3.2.0; Gradle raises it to the 3.7.0 above.
     implementation("me.saket.telephoto:zoomable-image-coil3:0.19.0")
     // The open-source licences screen. The plugin lists the Gradle dependencies at build

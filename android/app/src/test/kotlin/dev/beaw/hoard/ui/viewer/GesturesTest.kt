@@ -78,4 +78,41 @@ class GesturesTest {
         assertEquals(PrevNext(false, false), prevNextShown(true, true, barsShown = false, pointerMoving = true))
         assertEquals(PrevNext(false, false), prevNextShown(true, true, barsShown = true, pointerMoving = false))
     }
+
+    @Test
+    fun the_zoom_limit_is_four_times_full_size_or_twice_the_fit_when_that_is_more() {
+        // A 4000 px picture in a 1000 px window fits at a quarter: four times full size is the limit.
+        val large = fitScale(4000f, 3000f, 1000f, 2000f)
+        assertEquals(0.25f, large, 0.0001f)
+        assertEquals(MAX_ZOOM, zoomLimit(large), 0.0001f)
+        // A 200 px picture fits at five times its size: twice that, ten, is more than four.
+        val small = fitScale(200f, 150f, 1000f, 2000f)
+        assertEquals(5f, small, 0.0001f)
+        assertEquals(10f, zoomLimit(small), 0.0001f)
+        // So the double tap's twice the fit is always within the limit.
+        val tap = doubleTap(zoomed = false, fitScale = small) as DoubleTap.Zoom
+        assertTrue(tap.scale <= zoomLimit(small))
+    }
+
+    @Test
+    fun the_bars_stay_while_a_menu_or_the_fetch_dialog_is_open() {
+        assertTrue(idleHidesBars(menuOpen = false, dialogOpen = false))
+        assertFalse(idleHidesBars(menuOpen = true, dialogOpen = false))
+        assertFalse(idleHidesBars(menuOpen = false, dialogOpen = true))
+    }
+
+    @Test
+    fun androids_bars_coming_back_after_being_seen_hidden_is_an_edge_swipe() {
+        val swipe = EdgeSwipe()
+        // Hoard's bars hidden; Android's still showing from before (a new window after a turn).
+        assertFalse(swipe.barsVisible(visible = true, hoardHidden = true))
+        // They hide as asked, then a swipe from the edge brings them back.
+        assertFalse(swipe.barsVisible(visible = false, hoardHidden = true))
+        assertTrue(swipe.barsVisible(visible = true, hoardHidden = true))
+        // Once shown, a second sighting is not another swipe.
+        assertFalse(swipe.barsVisible(visible = true, hoardHidden = true))
+        // With Hoard's bars shown nothing is a swipe, and what was seen is forgotten.
+        assertFalse(swipe.barsVisible(visible = false, hoardHidden = false))
+        assertFalse(swipe.barsVisible(visible = true, hoardHidden = true))
+    }
 }

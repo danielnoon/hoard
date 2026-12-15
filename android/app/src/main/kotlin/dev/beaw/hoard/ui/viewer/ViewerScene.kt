@@ -82,23 +82,27 @@ class LoadedThumbnail(val key: MemoryCache.Key?, val width: Int, val height: Int
  */
 class TileSpots {
     private val spots = HashMap<String, Pair<Any, TileSpot>>()
-    private val thumbnails = HashMap<String, LoadedThumbnail>()
+    private val thumbnails = HashMap<String, Pair<Any, LoadedThumbnail>>()
 
+    /** The tile [owner] of the item [itemId] is at [bounds] in the window. */
     fun place(itemId: String, owner: Any, bounds: Rect) {
         spots[itemId] = owner to TileSpot(bounds)
     }
 
+    /** The tile [owner] left composition: what it told is forgotten, unless another tile has told since. */
     fun remove(itemId: String, owner: Any) {
         if (spots[itemId]?.first === owner) spots.remove(itemId)
+        if (thumbnails[itemId]?.first === owner) thumbnails.remove(itemId)
     }
 
     fun spot(itemId: String): TileSpot? = spots[itemId]?.second
 
-    fun loaded(itemId: String, thumbnail: LoadedThumbnail) {
-        thumbnails[itemId] = thumbnail
+    /** The tile [owner] of the item [itemId] loaded [thumbnail]. */
+    fun loaded(itemId: String, owner: Any, thumbnail: LoadedThumbnail) {
+        thumbnails[itemId] = owner to thumbnail
     }
 
-    fun thumbnail(itemId: String): LoadedThumbnail? = thumbnails[itemId]
+    fun thumbnail(itemId: String): LoadedThumbnail? = thumbnails[itemId]?.second
 }
 
 /** The tiles' spots, for the grids to tell and the viewer to read; none outside the app's navigation. */

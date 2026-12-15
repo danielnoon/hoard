@@ -23,6 +23,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
@@ -33,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -184,11 +186,20 @@ private fun requestOf(context: Context, request: HttpRequest): ImageRequest.Buil
     return ImageRequest.Builder(context).data(request.url).httpHeaders(headers)
 }
 
-/** What Coil's failure means for the page: Android had no decoder, or the file did not come. */
-private fun failureOf(t: Throwable): ImageFailure = when (t) {
-    is ImageDecoder.DecodeException -> ImageFailure.Decode
-    is coil3.network.HttpException, is java.io.IOException -> ImageFailure.Fetch
-    else -> ImageFailure.Decode
+/**
+ * What Coil's failure was ([imageFailure] says what it means for the page): Android's decoder
+ * could not read the data, the file ended early, or it did not come. Coil names a decoder it
+ * could not find, or `BitmapFactory` giving nothing, in an `IllegalStateException`.
+ */
+private fun errorOf(t: Throwable): ImageError = when {
+    t is ImageDecoder.DecodeException -> when (t.error) {
+        ImageDecoder.DecodeException.SOURCE_INCOMPLETE -> ImageError.SourceIncomplete
+        ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA -> ImageError.CannotRead
+        else -> ImageError.Network
+    }
+    t is coil3.network.HttpException || t is java.io.IOException -> ImageError.Network
+    t is IllegalStateException && t.message.orEmpty().let { "decoder" in it || "BitmapFactory" in it } -> ImageError.CannotRead
+    else -> ImageError.Unknown
 }
 
 /** Ctrl with the wheel zooms at the pointer; no key is Telephoto's, since Left and Right page. */
@@ -234,6 +245,9 @@ private tailrec fun Context.activity(): Activity? = when (this) {
 fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onClose: () -> Unit) {
     val view = model.view
     val holder = model.holder
+    // The grids made anew (a device paired again): the viewer moves to the new grid.
+    val generation = model.gridsGeneration
+    LaunchedEffect(generation) { model.followGrids() }
     val spots = LocalTileSpots.current
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -264,7 +278,10 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onClo
             if (wasNavigation != null) controller.isAppearanceLightNavigationBars = wasNavigation
         }
     }
-    val barsShown = !model.barsHidden && !leaving
+    // The More menu, held here so a still pointer does not hide the bars under it.
+    var menuOpen by remember { mutableStateOf(false) }
+    val dialogOpen = model.openElsewhere.fetching.collectAsState().value != null
+    val barsShown = (!model.barsHidden || menuOpen) && !leaving
     LaunchedEffect(controller, barsShown, leaving) {
         if (barsShown || leaving) {
             controller?.show(WindowInsetsCompat.Type.systemBars())
@@ -274,10 +291,9 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onClo
     }
     // A swipe in from an edge brings Android's bars back: the viewer's come with them.
     val systemBarsVisible = WindowInsets.areStatusBarsVisible
-    var seenVisible by remember { mutableStateOf(systemBarsVisible) }
-    LaunchedEffect(systemBarsVisible) {
-        if (systemBarsVisible && !seenVisible && model.barsHidden) model.hideBars(false)
-        seenVisible = systemBarsVisible
+    val edgeSwipe = remember { EdgeSwipe() }
+    LaunchedEffect(systemBarsVisible, model.barsHidden) {
+        if (edgeSwipe.barsVisible(systemBarsVisible, model.barsHidden)) model.hideBars(false)
     }
     val toggleBars = { model.hideBars(!model.barsHidden) }
 
@@ -285,12 +301,13 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onClo
     // seconds after it stops.
     var pointerMoved by remember { mutableLongStateOf(0L) }
     var pointerMoving by remember { mutableStateOf(false) }
-    LaunchedEffect(pointerMoved) {
+    val idleHides = idleHidesBars(menuOpen, dialogOpen)
+    LaunchedEffect(pointerMoved, idleHides) {
         if (pointerMoved == 0L) return@LaunchedEffect
         pointerMoving = true
         delay(POINTER_IDLE_MS)
         pointerMoving = false
-        model.hideBars(true)
+        if (idleHides) model.hideBars(true)
     }
 
     // The back gesture shrinks the media with its progress; cancelled, it returns.
@@ -380,7 +397,7 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onClo
             shrinkFrom = media().first
             exiting = true
             val state = model.view?.state
-            state?.position?.let { holder?.reveal(it.toLong()) }
+            state?.position?.let { model.holder?.reveal(it.toLong()) }
             // The grid lays the tile out where it now is.
             withFrameNanos { }
             withFrameNanos { }
@@ -416,7 +433,7 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onClo
 
     // Open in another app: the dialog while fetching, then Android's chooser.
     LaunchedEffect(model) {
-        for (outcome in model.outcomes) {
+        for (outcome in model.openElsewhere.outcomes) {
             when (outcome) {
                 is OpenOutcome.Offer -> if (!offer(context, outcome)) {
                     snackbar.showSnackbar(context.getString(R.string.open_no_app))
@@ -494,7 +511,8 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onClo
                 userScrollEnabled = !zoomed && !leaving,
                 key = { it },
             ) { page ->
-                val current = state != null && page.toLong() == state.position?.toLong()
+                // With no position (an empty grid's gone page) the page shown is the current one.
+                val current = state != null && page.toLong() == (state.position?.toLong() ?: pager.currentPage.toLong())
                 if (current && view != null) {
                     CurrentPage(
                         view = view,
@@ -502,7 +520,7 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onClo
                         onZoomed = { zoomed = it },
                         onFailed = model::imageFailed,
                         onRetry = model::retry,
-                        onOpenElsewhere = model::openElsewhere,
+                        onOpenElsewhere = model::openInAnotherApp,
                         onNext = next,
                         onClose = close,
                     )
@@ -512,7 +530,13 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onClo
             }
             // The title bar, on a gradient under the status bar.
             AnimatedVisibility(barsShown, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
-                TitleBar(view, onBack = close, onOpenElsewhere = model::openElsewhere)
+                TitleBar(
+                    view,
+                    menuOpen = menuOpen,
+                    onMenu = { menuOpen = it },
+                    onBack = close,
+                    onOpenElsewhere = model::openInAnotherApp,
+                )
             }
             val buttons = prevNextShown(state?.hasPrevious == true, state?.hasNext == true, barsShown, pointerMoving)
             if (buttons.previous) {
@@ -521,9 +545,9 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onClo
             if (buttons.next) {
                 RoundButton(R.drawable.chevron_right, R.string.viewer_next, Modifier.align(Alignment.CenterEnd), next)
             }
-            model.fetching?.let { fetching ->
-                val done by model.fetched.collectAsState()
-                FetchDialog(fetching, done, onCancel = model::cancelFetch)
+            model.openElsewhere.fetching.collectAsState().value?.let { fetching ->
+                val done by model.openElsewhere.fetched.collectAsState()
+                FetchDialog(fetching, done, onCancel = model.openElsewhere::cancel)
             }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing))
         }
@@ -689,16 +713,25 @@ private fun Picture(
         requestOf(context, page.file.request)
             .placeholderMemoryCacheKey(spots?.thumbnail(itemId)?.key)
             .apply { if (page.animated) repeatCount(MovieDrawable.REPEAT_INFINITE) }
-            .listener(onError = { _, result -> failed(itemId, failureOf(result.throwable)) })
+            .listener(onError = { _, result -> failed(itemId, imageFailure(errorOf(result.throwable))) })
             .build()
     }
-    val zoom = rememberZoomableState(
-        zoomSpec = ZoomSpec(maxZoomFactor = MAX_ZOOM),
-        hardwareShortcutsSpec = HardwareShortcutsSpec(shortcutDetector = CtrlWheelZoom),
-    )
-    val image = rememberZoomableImageState(zoom)
-    LaunchedEffect(zoom) { snapshotFlow { zoomedIn(zoom.zoomFraction) }.collect(onZoomed) }
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Telephoto's limit is a multiple of full size: twice the fit when that is more (a small picture).
+        val width = page.file.width?.toFloat() ?: 0f
+        val height = page.file.height?.toFloat() ?: 0f
+        val bounded = constraints.hasBoundedWidth && constraints.hasBoundedHeight
+        val limit = if (width > 0f && height > 0f && bounded) {
+            zoomLimit(fitScale(width, height, constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()))
+        } else {
+            MAX_ZOOM
+        }
+        val zoom = rememberZoomableState(
+            zoomSpec = ZoomSpec(maxZoomFactor = limit),
+            hardwareShortcutsSpec = HardwareShortcutsSpec(shortcutDetector = CtrlWheelZoom),
+        )
+        val image = rememberZoomableImageState(zoom)
+        LaunchedEffect(zoom) { snapshotFlow { zoomedIn(zoom.zoomFraction) }.collect(onZoomed) }
         // The thumbnail at once, enlarged, until the file is drawn.
         if (!image.isImageDisplayed) EnlargedThumbnail(itemId, thumbnail, kind)
         ZoomableAsyncImage(
@@ -769,9 +802,11 @@ private fun BoxScope.KindSquare(kind: ItemKind) {
     Box(
         Modifier
             .align(Alignment.Center)
-            .fillMaxWidth(0.6f)
+            .padding(horizontal = 24.dp)
+            .widthIn(max = 280.dp)
+            .fillMaxWidth()
             .aspectRatio(1f)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp)),
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(16.dp)),
         contentAlignment = Alignment.Center,
     ) {
         Icon(painterResource(icon), null, Modifier.size(96.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -795,14 +830,19 @@ private fun BoxScope.RingAfterASecond(waiting: Boolean, key: Any?) {
 /** The title bar: Back, the title and "12 of 1,204", and More with Open in another app. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TitleBar(view: ViewerView?, onBack: () -> Unit, onOpenElsewhere: () -> Unit) {
+private fun TitleBar(
+    view: ViewerView?,
+    menuOpen: Boolean,
+    onMenu: (Boolean) -> Unit,
+    onBack: () -> Unit,
+    onOpenElsewhere: () -> Unit,
+) {
     val locale = LocalConfiguration.current.locales[0]
     val numbers = remember(locale) { NumberFormat.getInstance(locale) }
     val resources = LocalResources.current
     val line = view?.state?.let { s ->
         positionLine(s, { numbers.format(it) }) { a, b -> resources.getString(R.string.viewer_position, a, b) }
     }
-    var menu by remember { mutableStateOf(false) }
     Box(
         Modifier
             .fillMaxWidth()
@@ -822,13 +862,13 @@ private fun TitleBar(view: ViewerView?, onBack: () -> Unit, onOpenElsewhere: () 
             },
             actions = {
                 Box {
-                    IconButton({ menu = true }) { Icon(painterResource(R.drawable.more_vert), stringResource(R.string.viewer_more)) }
-                    DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                    IconButton({ onMenu(true) }) { Icon(painterResource(R.drawable.more_vert), stringResource(R.string.viewer_more)) }
+                    DropdownMenu(menuOpen, onDismissRequest = { onMenu(false) }) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.open_in_another_app)) },
                             enabled = view?.state?.item?.file != null,
                             onClick = {
-                                menu = false
+                                onMenu(false)
                                 onOpenElsewhere()
                             },
                         )

@@ -98,3 +98,40 @@ fun prevNextShown(hasPrevious: Boolean, hasNext: Boolean, barsShown: Boolean, po
     val shown = barsShown && pointerMoving
     return PrevNext(shown && hasPrevious, shown && hasNext)
 }
+
+/** The scale that fits a picture of [width] × [height] pixels whole in a box of [boxWidth] × [boxHeight]. */
+fun fitScale(width: Float, height: Float, boxWidth: Float, boxHeight: Float): Float =
+    minOf(boxWidth / width, boxHeight / height)
+
+/**
+ * How far a picture zooms, as a multiple of its full size: four times full size, or twice the
+ * fit for a picture so small that this is more (docs/design/android-screens.md, "Zoom").
+ */
+fun zoomLimit(fitScale: Float): Float = maxOf(MAX_ZOOM, 2f * fitScale)
+
+/** Whether a still pointer hides the bars: not while a menu or the fetch dialog is open. */
+fun idleHidesBars(menuOpen: Boolean, dialogOpen: Boolean): Boolean = !menuOpen && !dialogOpen
+
+/**
+ * Tells a swipe from the edge, which brings Android's bars back while Hoard's are hidden, from
+ * Android's bars as a new window first has them (after a turn): only bars seen hidden and then
+ * visible again, while Hoard's are hidden, are a swipe.
+ */
+class EdgeSwipe {
+    private var seenHidden = false
+
+    /** Android's bars are now [visible], Hoard's [hoardHidden]; true when that is a swipe from the edge. */
+    fun barsVisible(visible: Boolean, hoardHidden: Boolean): Boolean {
+        if (!hoardHidden) {
+            seenHidden = false
+            return false
+        }
+        if (!visible) {
+            seenHidden = true
+            return false
+        }
+        val swipe = seenHidden
+        seenHidden = false
+        return swipe
+    }
+}

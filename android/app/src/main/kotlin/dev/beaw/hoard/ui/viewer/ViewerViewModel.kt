@@ -6,63 +6,123 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.beaw.hoard.core.Place
 import dev.beaw.hoard.ui.GridRef
 import dev.beaw.hoard.ui.Viewer
 import dev.beaw.hoard.ui.grid.GridHolder
-import dev.beaw.hoard.ui.grid.GridsViewModel
 import dev.beaw.hoard.ui.library.placeOfToken
-import java.io.File
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.launch
 
-/** A file being fetched for another app: its name, and its size in bytes. */
-data class Fetching(val name: String, val total: Long)
+/**
+ * What the viewer asks of the grids' registry (`GridsViewModel`): the grid it is over, kept
+ * open while it is on the back stack, and the registry's [generation], which rises when every
+ * grid is made anew.
+ */
+interface ViewerGrids {
+    val generation: Int
 
-/** How Open in another app ended. */
-sealed interface OpenOutcome {
-    /** Offer [file] to Android, as [mediaType]. */
-    data class Offer(val file: File, val mediaType: String?) : OpenOutcome
-    data class Failed(val reason: FetchFailure) : OpenOutcome
+    fun holder(library: String, place: Place, startPosition: Int): GridHolder?
+
+    fun searchHolderFor(library: String, id: Long, place: Place, text: String, everywhere: Boolean): GridHolder?
+
+    fun attach(holder: GridHolder)
+
+    fun release(holder: GridHolder)
 }
 
 /**
  * The viewer's entry: its logic over the grid it was opened from, which it keeps open while
- * it is on the back stack ([GridsViewModel.attach]), the item it is on (in [saved], so a
- * restore opens there), whether the bars are hidden, and Open in another app.
+ * it is on the back stack ([ViewerGrids.attach]), the item it is on (in [saved], so a restore
+ * opens there), whether the bars are hidden, and Open in another app. When the grids are made
+ * anew ([ViewerGrids.generation]) it moves to the new grid at the item it is on. [scope] is the
+ * one its work runs in; the view model's own when none is given.
  */
 class ViewerViewModel(
-    private val grids: GridsViewModel,
-    key: Viewer,
+    private val grids: ViewerGrids,
+    private val key: Viewer,
     private val saved: SavedStateHandle,
-    private val opener: OpenElsewhere,
+    opener: OpenElsewhere,
+    scope: CoroutineScope? = null,
 ) : ViewModel() {
-    /** The grid the viewer is over; null when the core has none for it. */
-    val holder: GridHolder? = when (val grid = key.grid) {
-        is GridRef.OfPlace -> placeOfToken(grid.place)?.let { grids.holder(key.library, it, key.position.toInt()) }
-        is GridRef.OfSearch -> placeOfToken(grid.place)?.let {
-            grids.searchHolderFor(key.library, grid.id, it, grid.text, grid.everywhere)
-        }
-    }
+    private val work: CoroutineScope = scope ?: viewModelScope
 
     /** Where the viewer opened, or the item it was last on before a restore. */
     val startPosition: Long = saved.get<Long>(POSITION) ?: key.position
 
-    val logic: ViewerLogic? = holder?.let { h ->
-        grids.attach(h)
-        h.viewerOpened()
-        ViewerLogic.open(h.logic, startPosition, h.view?.state?.childrenCount?.toLong())
-    }
+    /** The grid the viewer is over; null when the core has none for it. */
+    var holder by mutableStateOf<GridHolder?>(null)
+        private set
+
+    /** The viewer's logic over [holder]; null when there is none. */
+    var logic: ViewerLogic? = null
+        private set
 
     /** What the viewer draws; the core's state at once, so the first frame has the item. */
-    var view by mutableStateOf(
-        logic?.state()?.let { ViewerView(it, viewerPage(it, null), viewerTitle(it.item), 0) },
-    )
+    var view by mutableStateOf<ViewerView?>(null)
         private set
+
+    private var generation = grids.generation
+    private var views: Job? = null
+    private var cleared = false
+
+    init {
+        openOver(startPosition)
+    }
+
+    /** Takes the grid of the key from the registry and opens the core's viewer over it at [position]. */
+    private fun openOver(position: Long) {
+        // The position is an item's; the grid's start is its own concern, and the viewer's exit
+        // scrolls the grid to the item (GridHolder.reveal).
+        val h = when (val grid = key.grid) {
+            is GridRef.OfPlace -> placeOfToken(grid.place)?.let { grids.holder(key.library, it, 0) }
+            is GridRef.OfSearch -> placeOfToken(grid.place)?.let {
+                grids.searchHolderFor(key.library, grid.id, it, grid.text, grid.everywhere)
+            }
+        }
+        holder = h
+        val opened = h?.let {
+            grids.attach(it)
+            it.viewerOpened()
+            ViewerLogic.open(it.logic, position, it.view?.state?.childrenCount?.toLong())
+        }
+        logic = opened
+        view = opened?.state()?.let { ViewerView(it, viewerPage(it, null), viewerTitle(it.item), 0) }
+        views = opened?.views()?.onEach { v ->
+            view = v
+            v.state.position?.let { saved[POSITION] = it.toLong() }
+        }?.launchIn(work)
+    }
+
+    /** Closes the core's viewer, then lets its grid go: the grid outlives the viewer (core.md). */
+    private fun closeOver() {
+        views?.cancel()
+        views = null
+        logic?.close()
+        logic = null
+        holder?.let {
+            it.viewerClosed()
+            grids.release(it)
+        }
+        holder = null
+    }
+
+    /** The registry's generation, read in composition so the screen follows it ([followGrids]). */
+    val gridsGeneration: Int get() = grids.generation
+
+    /**
+     * The registry made every grid anew (`GridsViewModel.startOver`), closing the one under
+     * the viewer: the viewer moves to the new grid, at the item it is on.
+     */
+    fun followGrids() {
+        if (cleared || grids.generation == generation) return
+        generation = grids.generation
+        val at = view?.state?.position?.toLong() ?: saved.get<Long>(POSITION) ?: startPosition
+        closeOver()
+        openOver(at)
+    }
 
     /** Whether the bars are hidden: carried from item to item, and across a turn. */
     var barsHidden by mutableStateOf(saved.get<Boolean>(BARS_HIDDEN) ?: false)
@@ -74,13 +134,6 @@ class ViewerViewModel(
         set(value) {
             saved[GROWN] = value
         }
-
-    init {
-        logic?.views()?.onEach { v ->
-            view = v
-            v.state.position?.let { saved[POSITION] = it.toLong() }
-        }?.launchIn(viewModelScope)
-    }
 
     fun hideBars(hidden: Boolean) {
         barsHidden = hidden
@@ -99,59 +152,23 @@ class ViewerViewModel(
         logic?.imageFailed(itemId, failed)
     }
 
-    /** The file being fetched for another app, while it is. */
-    var fetching by mutableStateOf<Fetching?>(null)
-        private set
-
-    private val fetchedBytes = MutableStateFlow(0L)
-
-    /** How many bytes of [fetching] have come. */
-    val fetched: StateFlow<Long> = fetchedBytes
-
-    private var fetch: Job? = null
-
-    /** What Open in another app came to, each once, for the screen to act on. */
-    val outcomes = Channel<OpenOutcome>(Channel.UNLIMITED)
+    /** Open in another app: its dialog, its progress and its outcomes. */
+    val openElsewhere = OpenInAnotherApp(opener, work)
 
     /**
      * Open in another app: the current item's file, from the cache at once when it is there
      * complete, else fetched under the dialog.
      */
-    fun openElsewhere() {
+    fun openInAnotherApp() {
         val item = view?.state?.item ?: return
         val file = item.file ?: return
-        if (fetch?.isActive == true) return
-        opener.cached(item.id, file.fileName, file.size.toLong())?.let {
-            outcomes.trySend(OpenOutcome.Offer(it, file.mediaType))
-            return
-        }
-        fetchedBytes.value = 0
-        fetching = Fetching(file.fileName ?: viewerTitle(item), file.size.toLong())
-        fetch = viewModelScope.launch {
-            try {
-                val outcome = when (val got = opener.fetch(item.id, file.fileName, file.request) { fetchedBytes.value = it }) {
-                    is Fetched.Ready -> OpenOutcome.Offer(got.file, file.mediaType)
-                    is Fetched.Failed -> OpenOutcome.Failed(got.reason)
-                }
-                outcomes.trySend(outcome)
-            } finally {
-                fetching = null
-            }
-        }
-    }
-
-    /** Cancel: the fetch stops, and nothing of it stays. */
-    fun cancelFetch() {
-        fetch?.cancel()
-        fetching = null
+        openElsewhere.open(item.id, file.fileName, file.fileName ?: viewerTitle(item), file.request, file.size.toLong(), file.mediaType)
     }
 
     override fun onCleared() {
-        logic?.close()
-        holder?.let {
-            it.viewerClosed()
-            grids.release(it)
-        }
+        cleared = true
+        openElsewhere.cancel()
+        closeOver()
     }
 
     private companion object {

@@ -308,7 +308,8 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   it is paired again), `GridsViewModel.follow` (told by `LibraryFrame`, and remembering the
   last connection itself, since pairing again is a screen over the frame) calls `startOver()`:
   it closes every grid, keeps the library and the places retained, and raises `generation`,
-  which the pages key their grids on, so they make new ones at the positions the places were
+  which the pages key their grids on (and an open viewer follows, `ViewerViewModel.followGrids`,
+  moving to the new grid at its item), so they make new ones at the positions the places were
   at, so a place that failed because
   the device was refused loads again without restarting the app. `gridPage` also takes the place and gives `EmptyCollection`,
   `EmptySmartCollection`, `EmptyTag`, `NoCollections` and `NoTags`, waiting (Blank) for the
@@ -326,7 +327,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   Coil's `AnimatedImageDecoder` (Android's `ImageDecoder`), so an animated GIF or WebP
   plays. An item tile opens the viewer (`GridArea`'s `onOpenItem`, a position among the
   grid's items) and tells `LocalTileSpots` where it is in the window and which thumbnail it
-  loaded. The
+  loaded, both forgotten when the tile leaves composition (`TileSpotsTest`). The
   frame lays the grid out under the status bar and, in the rail layout, the gesture bar:
   only the horizontal insets are padded around it, its `contentPadding` puts the first
   row under the search bar and banner (measured) and the last above the gesture bar, and
@@ -371,9 +372,12 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `rememberBackGestureDecorator` passes through, and its content key is
   `overlayContentKey(key)`. Navigation 3 gives back only to the scene under an overlay, so the
   viewer handles back itself (`NavigationBackHandler`), shrinking the media with the
-  gesture's progress. `ViewerViewModel` finds its grid's `GridHolder` in `GridsViewModel`,
-  `attach`es it while on the back stack and `release`s it in `onCleared` after closing its
-  `ItemViewer`; while it is open the grid does not reload quietly for another device's change
+  gesture's progress. `ViewerViewModel` finds its grid's `GridHolder` in `GridsViewModel`
+  (through `ViewerGrids`, so `ViewerViewModelTest` can watch the order), `attach`es it while
+  on the back stack and `release`s it in `onCleared` after closing its `ItemViewer`;
+  `GridsViewModel` is the activity's, and `closeAll` (when `Library` leaves the back stack)
+  also forgets the library and the connection last seen, so a first `follow` after it does
+  not start over; while it is open the grid does not reload quietly for another device's change
   (`GridHolder.viewers`, `NewItemsRule`'s `viewerOpen`), since the viewer's positions are the
   grid's, and the last viewer to close checks again; the position it is on, whether the bars are hidden and whether it has grown
   from its tile are in its `SavedStateHandle`, so a turn or process death opens it at the
@@ -381,16 +385,22 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   opens the core's `ItemViewer` at the tile (`children + position`, or at 0 then `go` when
   the grid has no state yet), offers `views()` (the state, the `ViewerPage` to draw by
   `viewerPage`, the title, a retry count) until closed, and does `next`, `previous`, `go`,
-  `retry` and `imageFailed` (Coil's failure for the item: `Decode` is the "can't show" page,
-  `Fetch` is Couldn't load with Try again); `positionLine`, `pageCount` and `neighbourTile`
-  are its rules. `Gestures.kt` (no Android types, `GesturesTest`) holds the gesture rules:
+  `retry` and `imageFailed` (Coil's failure for the item, by `imageFailure`: only a decoder
+  that cannot read the data, `ImageError.CannotRead`, is the "can't show" page; a source
+  that ends early, a failed fetch and anything unknown are Couldn't load with Try again);
+  `positionLine`, `pageCount` (at least one page, so an empty grid's Gone has its page) and
+  `neighbourTile` are its rules. `Gestures.kt` (no Android types, `GesturesTest`) holds the gesture rules:
   `dragIntent` (the first 8 dp decide: sideways pages, down closes, up is left to the
   details), `closes` (past a third of the height or a flick of 1,000 dp/s), `dragScale`,
-  `dragBackdrop`, `doubleTap` (full size, or twice the fit when full size is smaller) and
-  `prevNextShown`. `ViewerScreen` is in `HoardTheme(dark = true)`, black behind the media,
+  `dragBackdrop`, `doubleTap` (full size, or twice the fit when full size is smaller),
+  `zoomLimit` (four times full size, or twice the fit when that is more, from `fitScale`),
+  `prevNextShown`, `idleHidesBars` (a still pointer does not hide the bars under the More
+  menu or the fetch dialog) and `EdgeSwipe` (Android's bars back after being seen hidden is
+  a swipe from the edge, and shows the viewer's; a new window's first insets after a turn are
+  not). `ViewerScreen` is in `HoardTheme(dark = true)`, black behind the media,
   with light bar icons: a `HorizontalPager` (one page beyond each side) whose settled page
-  calls `go`; the current page is the item's (`ZoomableAsyncImage`, Telephoto, up to 4× full
-  size, with the tile's thumbnail from Coil's memory as its placeholder and a ring after a
+  calls `go`; the current page is the item's (`ZoomableAsyncImage`, Telephoto, up to
+  `zoomLimit` of the file's size in the window, with the tile's thumbnail from Coil's memory as its placeholder and a ring after a
   second; Ctrl with the wheel zooms, and Telephoto takes no keys, since Left and Right
   page), the pages beside it their tile's thumbnail. Zoomed in, the pager and the swipe down
   are off, so a drag only pans. The swipe down is the viewer's own `pointerInput` in the
@@ -402,10 +412,13 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   title bar and Android's bars (`WindowInsetsControllerCompat`, shown again when the viewer
   leaves). A moving mouse shows them and the previous and next buttons, hidden three
   seconds after it stops; Left, Right and Escape page and close. Open in another app
-  (`OpenElsewhere.kt`, no Android types apart from its cache directory, `OpenElsewhereTest`)
-  streams the file through the core's `HttpClient` into `cache/open/<item>/<name>` (a
-  `.part` file renamed when whole, deleted when cancelled or failed; a whole one is reused)
-  under a dialog with a progress bar and Cancel, then offers it with `ACTION_VIEW` in
+  (`OpenElsewhere.kt`, no Android types apart from its cache directory, `OpenElsewhereTest`;
+  `OpenInAnotherApp` runs one fetch at a time and its dialog, which a cancelled fetch never
+  closes for a newer one) streams the file through the core's `HttpClient` into
+  `cache/open/<item>/<name>` (the name cut to 250 UTF-8 bytes keeping its extension; a
+  `.part` file renamed only when it holds the file's size, deleted when short, cancelled or
+  failed; the item's stale `.part` files, a killed process's, deleted first; a whole one is
+  reused) under a dialog with a progress bar and Cancel, then offers it with `ACTION_VIEW` in
   Android's chooser through the `FileProvider` `${applicationId}.files` (`res/xml/file_paths.xml`);
   no app for it, or a failed fetch, is a snackbar.
 - **Settings and About** (`ui/settings/`, `ui/about/`). `SettingsLogic` (no Android

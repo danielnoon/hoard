@@ -10,7 +10,9 @@ import dev.beaw.hoard.core.HttpResponseHead
 import dev.beaw.hoard.core.OpenResponse
 import dev.beaw.hoard.core.ResponseBody
 import dev.beaw.hoard.core.StreamTimeouts
+import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import java.nio.file.Files
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicInteger
@@ -19,6 +21,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
@@ -85,7 +88,7 @@ class OpenElsewhereTest {
         val progress = mutableListOf<Long>()
         assertNull(open.cached("item", "a b.png", 11))
         http.gate.complete(Unit)
-        val fetched = within { open.fetch("item", "a b.png", request) { progress.add(it) } }
+        val fetched = within { open.fetch("item", "a b.png", request, 11) { progress.add(it) } }
         val file = (fetched as Fetched.Ready).file
         assertArrayEquals("hello world".toByteArray(), file.readBytes())
         assertEquals(listOf(6L, 11L), progress)
@@ -101,7 +104,7 @@ class OpenElsewhereTest {
         val open = OpenElsewhere(http, cache)
         within {
             val fetching = kotlinx.coroutines.coroutineScope {
-                val job = async(Dispatchers.Default, start = CoroutineStart.DEFAULT) { open.fetch("item", "a.png", request) {} }
+                val job = async(Dispatchers.Default, start = CoroutineStart.DEFAULT) { open.fetch("item", "a.png", request, 11) {} }
                 http.firstSent.await()
                 job.cancel()
                 job.join()
@@ -118,11 +121,11 @@ class OpenElsewhereTest {
     @Test
     fun a_library_that_does_not_answer_or_loses_the_connection_is_no_answer_with_nothing_left() {
         val down = OpenElsewhere(HeldHttp(bytes, failConnect = true), cache)
-        assertEquals(Fetched.Failed(FetchFailure.NoAnswer), within { down.fetch("item", "a.png", request) {} })
+        assertEquals(Fetched.Failed(FetchFailure.NoAnswer), within { down.fetch("item", "a.png", request, 11) {} })
         val lost = HeldHttp(bytes, loseAfterFirst = true)
         val open = OpenElsewhere(lost, cache)
         lost.gate.complete(Unit)
-        assertEquals(Fetched.Failed(FetchFailure.NoAnswer), within { open.fetch("item", "a.png", request) {} })
+        assertEquals(Fetched.Failed(FetchFailure.NoAnswer), within { open.fetch("item", "a.png", request, 11) {} })
         assertEquals(emptyList<String>(), open.place("item", "a.png").parentFile!!.list()?.toList().orEmpty())
     }
 
@@ -130,7 +133,7 @@ class OpenElsewhereTest {
     fun an_answer_that_is_not_the_file_is_refused() {
         val http = HeldHttp(bytes, status = 404)
         val open = OpenElsewhere(http, cache)
-        assertEquals(Fetched.Failed(FetchFailure.Refused), within { open.fetch("item", "a.png", request) {} })
+        assertEquals(Fetched.Failed(FetchFailure.Refused), within { open.fetch("item", "a.png", request, 11) {} })
         within { http.released.await() }
         assertFalse(open.place("item", "a.png").exists())
     }
@@ -148,5 +151,143 @@ class OpenElsewhereTest {
         assertEquals("hidden", safeFileName("..hidden"))
         assertEquals("file", safeFileName(null))
         assertEquals("file", safeFileName(".."))
+    }
+
+    @Test
+    fun a_body_that_ends_early_is_not_kept_as_the_file() {
+        val http = HeldHttp(bytes)
+        val open = OpenElsewhere(http, cache)
+        http.gate.complete(Unit)
+        // The library said 20 bytes and sent 11.
+        assertEquals(Fetched.Failed(FetchFailure.NoAnswer), within { open.fetch("item", "a.png", request, 20) {} })
+        assertFalse(open.place("item", "a.png").exists())
+        assertEquals(emptyList<String>(), open.place("item", "a.png").parentFile!!.list()?.toList().orEmpty())
+    }
+
+    @Test
+    fun a_kept_file_of_the_wrong_size_is_fetched_again_and_replaced() {
+        val http = HeldHttp(bytes)
+        val open = OpenElsewhere(http, cache)
+        val old = open.place("item", "a.png")
+        old.parentFile!!.mkdirs()
+        old.writeText("stale")
+        assertNull(open.cached("item", "a.png", 11))
+        http.gate.complete(Unit)
+        val fetched = within { open.fetch("item", "a.png", request, 11) {} }
+        assertArrayEquals("hello world".toByteArray(), (fetched as Fetched.Ready).file.readBytes())
+        assertEquals(old, open.cached("item", "a.png", 11))
+    }
+
+    @Test
+    fun a_full_device_while_writing_is_no_room_with_nothing_left() {
+        val http = HeldHttp(bytes)
+        val full = object : OutputStream() {
+            override fun write(b: Int) = throw IOException("write failed: ENOSPC (No space left on device)")
+            override fun write(b: ByteArray, off: Int, len: Int) = throw IOException("write failed: ENOSPC (No space left on device)")
+        }
+        val open = OpenElsewhere(http, cache, sink = { _: File -> full })
+        http.gate.complete(Unit)
+        assertEquals(Fetched.Failed(FetchFailure.NoRoom), within { open.fetch("item", "a.png", request, 11) {} })
+        assertEquals(emptyList<String>(), open.place("item", "a.png").parentFile!!.list()?.toList().orEmpty())
+    }
+
+    @Test
+    fun a_fetch_clears_partial_files_a_killed_process_left_for_its_item() {
+        val http = HeldHttp(bytes)
+        val open = OpenElsewhere(http, cache)
+        val dir = open.place("item", "a.png").parentFile!!
+        dir.mkdirs()
+        File(dir, "a.png.part").writeText("half")
+        File(dir, "other.mov.part").writeText("half")
+        File(dir, "kept.txt").writeText("whole")
+        http.gate.complete(Unit)
+        within { open.fetch("item", "a.png", request, 11) {} }
+        assertEquals(listOf("a.png", "kept.txt"), dir.list()!!.sorted())
+    }
+
+    @Test
+    fun a_long_file_name_fits_the_file_system_with_its_part_suffix_and_keeps_its_extension() {
+        val ascii = "a".repeat(400) + ".jpeg"
+        val safe = safeFileName(ascii)
+        assertTrue(safe.endsWith(".jpeg"))
+        assertTrue((safe + ".part").toByteArray(Charsets.UTF_8).size <= 255)
+        // Three bytes a character in UTF-8: 120 characters would be 360 bytes.
+        val wide = "写".repeat(120) + ".png"
+        val safeWide = safeFileName(wide)
+        assertTrue(safeWide.endsWith(".png"))
+        assertTrue((safeWide + ".part").toByteArray(Charsets.UTF_8).size <= 255)
+        assertTrue(safeWide.removeSuffix(".png").all { it == '写' })
+        // A pair of surrogates is never split.
+        val emoji = safeFileName("😀".repeat(100))
+        assertTrue((emoji + ".part").toByteArray(Charsets.UTF_8).size <= 255)
+        assertEquals(emoji, String(emoji.toByteArray(Charsets.UTF_8), Charsets.UTF_8))
+        assertEquals("😀".repeat(emoji.length / 2), emoji)
+    }
+
+    private val scope = kotlinx.coroutines.CoroutineScope(Dispatchers.Default)
+
+    @org.junit.After
+    fun stopScope() {
+        scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+    }
+
+    @Test
+    fun open_in_another_app_offers_a_kept_file_at_once_without_a_dialog() {
+        val http = HeldHttp(bytes)
+        val opener = OpenElsewhere(http, cache)
+        val kept = opener.place("item", "a.png")
+        kept.parentFile!!.mkdirs()
+        kept.writeText("hello world")
+        val app = OpenInAnotherApp(opener, scope)
+        app.open("item", "a.png", "a.png", request, 11, "image/png")
+        assertEquals(OpenOutcome.Offer(kept, "image/png"), within { app.outcomes.receive() })
+        assertNull(app.fetching.value)
+        assertEquals(0, http.opened.get())
+    }
+
+    @Test
+    fun open_in_another_app_fetches_once_at_a_time_under_its_dialog_then_offers_the_file() {
+        val http = HeldHttp(bytes)
+        val app = OpenInAnotherApp(OpenElsewhere(http, cache), scope)
+        app.open("item", "a.png", "a.png", request, 11, "image/png")
+        assertEquals(Fetching("a.png", 11), app.fetching.value)
+        within { http.firstSent.await() }
+        // A second Open in another app while the first fetches does nothing.
+        app.open("item", "a.png", "a.png", request, 11, "image/png")
+        assertEquals(1, http.opened.get())
+        assertEquals(6L, within { app.fetched.first { it == 6L } })
+        http.gate.complete(Unit)
+        val offered = within { app.outcomes.receive() } as OpenOutcome.Offer
+        assertArrayEquals("hello world".toByteArray(), offered.file.readBytes())
+        assertNull(within { app.fetching.first { it == null } })
+    }
+
+    @Test
+    fun open_in_another_app_says_why_a_fetch_failed() {
+        val http = HeldHttp(bytes, status = 404)
+        val app = OpenInAnotherApp(OpenElsewhere(http, cache), scope)
+        app.open("item", "a.png", "a.png", request, 11, null)
+        assertEquals(OpenOutcome.Failed(FetchFailure.Refused), within { app.outcomes.receive() })
+    }
+
+    @Test
+    fun cancel_closes_the_dialog_at_once_offers_nothing_and_a_cancelled_fetch_never_closes_a_newer_ones_dialog() {
+        val http = HeldHttp(bytes)
+        val app = OpenInAnotherApp(OpenElsewhere(http, cache), scope)
+        app.open("item", "a.png", "a.png", request, 11, null)
+        within { http.firstSent.await() }
+        app.cancel()
+        assertNull(app.fetching.value)
+        // A new fetch at once, before the cancelled one has wound down.
+        app.open("item", "b.png", "b.png", request, 11, null)
+        within { http.released.await() }
+        // The cancelled fetch has ended: the new one's dialog stays.
+        assertEquals(Fetching("b.png", 11), app.fetching.value)
+        http.gate.complete(Unit)
+        val offered = within { app.outcomes.receive() } as OpenOutcome.Offer
+        assertEquals("b.png", offered.file.name)
+        // Nothing came of the cancelled one, and nothing of it is kept.
+        assertTrue(app.outcomes.tryReceive().isFailure)
+        assertFalse(OpenElsewhere(http, cache).place("item", "a.png").exists())
     }
 }

@@ -392,7 +392,7 @@ private fun TileView(tile: Tile, tilePx: Int, missing: MissingThumbnails, failur
             .then(if (item != null) Modifier.clickable(onClick = onOpen) else Modifier),
     ) {
         if (item != null) {
-            Thumbnail(item, tilePx, missing, failures, reloads)
+            Thumbnail(item, tilePx, missing, failures, reloads, owner)
             badgeOf(item)?.let { Badge(it) }
         }
     }
@@ -421,7 +421,7 @@ private fun tileDescription(item: GridItem): String {
  * until the grid's next reload ([reloads]).
  */
 @Composable
-private fun BoxScope.Thumbnail(item: GridItem, tilePx: Int, missing: MissingThumbnails, failures: ThumbnailFailures, reloads: Int) {
+private fun BoxScope.Thumbnail(item: GridItem, tilePx: Int, missing: MissingThumbnails, failures: ThumbnailFailures, reloads: Int, owner: Any) {
     val spots = LocalTileSpots.current
     val request = remember(item.thumbnail, tilePx) { item.thumbnail?.let { thumbnailRequest(it, tilePx) } }
     var notFound by remember(request?.url) { mutableStateOf(false) }
@@ -440,7 +440,7 @@ private fun BoxScope.Thumbnail(item: GridItem, tilePx: Int, missing: MissingThum
                 contentScale = ContentScale.Fit,
                 onSuccess = { success ->
                     val image = success.result.image
-                    spots?.loaded(item.id, LoadedThumbnail(success.result.memoryCacheKey, image.width, image.height))
+                    spots?.loaded(item.id, owner, LoadedThumbnail(success.result.memoryCacheKey, image.width, image.height))
                 },
                 onError = { error ->
                     if ((error.result.throwable as? HttpException)?.response?.code == 404) {

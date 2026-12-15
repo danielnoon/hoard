@@ -122,6 +122,20 @@ class ViewerLogicTest {
     }
 
     @Test
+    fun only_a_decoder_that_cannot_read_the_format_is_the_cant_show_page() {
+        assertEquals(ImageFailure.Decode, imageFailure(ImageError.CannotRead))
+        assertEquals(ImageFailure.Fetch, imageFailure(ImageError.SourceIncomplete))
+        assertEquals(ImageFailure.Fetch, imageFailure(ImageError.Network))
+        assertEquals(ImageFailure.Fetch, imageFailure(ImageError.Unknown))
+    }
+
+    @Test
+    fun an_empty_or_gone_grid_still_has_its_one_page() {
+        assertEquals(1, pageCount(state(count = 0uL, position = null, status = ViewerStatus.Gone, hasNext = false)))
+        assertEquals(1, pageCount(state(count = null, position = null, status = ViewerStatus.Gone, hasNext = false)))
+    }
+
+    @Test
     fun the_pages_are_the_count_else_as_far_as_is_known() {
         assertEquals(1204, pageCount(state()))
         assertEquals(13, pageCount(state(count = null)))

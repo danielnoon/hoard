@@ -219,8 +219,12 @@ fresh implementer continues from it.
 
 Approved by the owner, 2026-12-15.
 
-Nothing built yet.
+- Step 1 done: the GStreamer packages are installed in the dev container (with
+  `gstreamer1.0-tools` for `gst-inspect-1.0`); `ci.yml`'s check job installs the three
+  dev packages; tooling.md lists them; the three crates are in `hoard-gnome`'s
+  `Cargo.toml`, and `hoard-core` with `http-testing` as a dev-dependency.
+  `cargo deny check licenses bans` passes locally.
 
 ## Next step
 
-Start at Plan step 1: the environment and the crates.
+Plan step 2: the source element, test-first, in `viewer/source.rs`.

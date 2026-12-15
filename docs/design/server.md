@@ -1452,11 +1452,13 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   notice of their own ([Jobs](#jobs)). `PATCH /api/items/{id}/tags` does so too, when it
   changes the item's tags, and `PATCH /api/items/{id}/fields` when it changes the item's fields, a built-in field's included. The tag tree's own changes (a tag made, renamed, moved,
   aliased or deleted) publish `tags_changed` with the device, in `POST /api/tags`,
-  `PATCH /api/tags/{id}` and `DELETE /api/tags/{id}`; and a client showing a tag's items
+  `PATCH /api/tags/{id}` and `DELETE /api/tags/{id}`, and so does a tag made for a name
+  through `PATCH /api/items/{id}/tags` or a commit, whether or not the item is still
+  processing; and a client showing a tag's items
   reads every `items_changed` as maybe changing them, since the notice names the item's
   places and not its tags. `PATCH /api/collections/{id}/items` does
   so for the items it files, unfiles or moves ([Collections](#collections)); a
-  collection's own changes publish `collections_changed` ( `POST`, `PATCH` and `DELETE
+  collection's own changes publish `collections_changed` (`POST`, `PATCH` and `DELETE
   /api/collections/{id}`), and a field definition's `fields_changed`, each with the
   device and each only once its write commits (a refused write publishes nothing, a
   `PATCH` that changes nothing may). `PATCH /api/users/{id}` publishes `me_changed` for

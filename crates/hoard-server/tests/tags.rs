@@ -1043,3 +1043,22 @@ async fn a_tag_write_is_told_to_every_stream_with_its_device_and_a_refused_one_i
     owner.quiet(&server).await;
     other.quiet(&server).await;
 }
+
+#[tokio::test]
+async fn a_tag_made_through_an_item_is_told_and_tagging_with_a_known_one_is_not() {
+    let server = TestServer::start().await;
+    let item = server.add_item(ItemSpec::default()).await;
+    let mut stream = server.events(None).await;
+
+    let reply = add(&server, item, json!(["Fresh"])).await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    let told = stream.data().await;
+    assert_eq!(told["type"], "tags_changed", "{told}");
+    assert_eq!(stream.data().await["type"], "items_changed");
+
+    let other = server.add_item(ItemSpec::default()).await;
+    let reply = add(&server, other, json!(["fresh"])).await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    assert_eq!(stream.data().await["type"], "items_changed");
+    stream.quiet_apart_from_jobs(&server).await;
+}

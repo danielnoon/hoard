@@ -5,15 +5,20 @@
 //! The editor checks syntax only; the library's mistakes come back with a search and are
 //! converted by [`QueryEditor::check_answer`]. Every position that crosses the bindings,
 //! in or out, is in the [`TextUnits`] the app named when it got the editor. The editor
-//! reads the active library at each call, so it has no state to follow a switch with.
+//! reads the active library at each call. The one thing it keeps is the fields list of
+//! that library, while the library's shared event stream is connected; a switch of
+//! library replaces it.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use hoard_api::{Field, QueryMistake, TagSuggestion, TagSuggestionsQuery};
+use hoard_api::{Field, QueryMistake, ServerEvent, TagSuggestion, TagSuggestionsQuery};
 use hoard_query::{
     Expectation, Expected, Span, TokenKind, expected_at, lex, needs_quotes_as_tag, parse,
 };
 
+use crate::api::ApiClient;
+use crate::events::shared::Key;
+use crate::events::{Connection, EventStream, Subscription, Update};
 use crate::libraries::Shared;
 use crate::runtime::Core;
 
@@ -36,6 +41,76 @@ pub struct QueryEditor {
     core: Arc<Core>,
     shared: Arc<Shared>,
     units: TextUnits,
+    /// The fields of the active library, kept while its event stream is connected.
+    fields: Arc<FieldsKept>,
+}
+
+/// The fields list of one library, and the share in its event stream that says when it
+/// stops being right.
+struct FieldsCache {
+    key: Key,
+    /// Held so that the shared stream stays open.
+    _stream: Arc<EventStream>,
+    updates: Subscription,
+    /// Whether the last connection state read was `Connected`.
+    connected: bool,
+    fields: Option<Vec<Field>>,
+}
+
+impl FieldsCache {
+    /// Reads every update already waiting: a `fields_changed` or `reset` drops the list,
+    /// and so does any connection state but `Connected`.
+    fn catch_up(&mut self) {
+        while let Some(update) = self.updates.try_next() {
+            match update {
+                Update::Event(ServerEvent::FieldsChanged { .. } | ServerEvent::Reset) => {
+                    self.fields = None;
+                }
+                Update::Connection(connection) => {
+                    self.connected = connection == Connection::Connected;
+                    if !self.connected {
+                        self.fields = None;
+                    }
+                }
+                Update::Event(_) => {}
+            }
+        }
+    }
+}
+
+type FieldsKept = Mutex<Option<FieldsCache>>;
+
+/// The fields list kept for the library `key`, after catching up with its stream;
+/// `None` when there is none to use, and whether a list read now may be kept.
+fn kept_fields(
+    kept: &FieldsKept,
+    core: &Core,
+    shared: &Shared,
+    key: &Key,
+    client: &ApiClient,
+) -> (Option<Vec<Field>>, bool) {
+    let mut held = kept.lock().expect("fields lock");
+    if held.as_ref().is_none_or(|cache| &cache.key != key) {
+        let (stream, updates) = shared.streams.subscribe(core, key.clone(), client.clone());
+        *held = Some(FieldsCache {
+            key: key.clone(),
+            _stream: stream,
+            updates,
+            connected: false,
+            fields: None,
+        });
+    }
+    let cache = held.as_mut().expect("the cache was just made");
+    cache.catch_up();
+    (cache.fields.clone(), cache.connected)
+}
+
+/// Keeps a list read for `key`, if the cache is still its.
+fn keep_fields(kept: &FieldsKept, key: &Key, fields: &[Field]) {
+    let mut held = kept.lock().expect("fields lock");
+    if let Some(cache) = held.as_mut().filter(|cache| &cache.key == key) {
+        cache.fields = Some(fields.to_vec());
+    }
 }
 
 impl QueryEditor {
@@ -44,6 +119,7 @@ impl QueryEditor {
             core,
             shared,
             units,
+            fields: Arc::default(),
         })
     }
 
@@ -93,12 +169,12 @@ impl QueryEditor {
     ) -> Result<Vec<Suggestion>, QueryEditingError> {
         let units = self.units;
         let shared = self.shared.clone();
+        let (core, kept) = (self.core.clone(), self.fields.clone());
         self.core
             .run(async move {
-                let client = shared
-                    .active()
-                    .and_then(|active| active.client)
-                    .ok_or(QueryEditingError::NoLibrary)?;
+                let active = shared.active().ok_or(QueryEditingError::NoLibrary)?;
+                let key = (active.id, active.device_id);
+                let client = active.client.ok_or(QueryEditingError::NoLibrary)?;
                 let expected = expected_at(&text, units.byte_at(&text, cursor));
                 // A word that a colon follows is a key, whatever the cursor is in.
                 let before_colon = expected
@@ -109,8 +185,14 @@ impl QueryEditor {
                 if expected.typed.is_empty() || limit == 0 || !(wants_tags || wants_keys) {
                     return Ok(Vec::new());
                 }
-                // The fields are read while the tags are looked up.
-                let fields = wants_keys.then(|| {
+                // The fields are kept while the library's stream is connected; else they
+                // are read while the tags are looked up.
+                let (kept_list, keepable) = if wants_keys {
+                    kept_fields(&kept, &core, &shared, &key, &client)
+                } else {
+                    (None, false)
+                };
+                let fields = (wants_keys && kept_list.is_none()).then(|| {
                     let client = client.clone();
                     tokio::spawn(async move { client.fields().await })
                 });
@@ -136,10 +218,20 @@ impl QueryEditor {
                         ));
                     }
                 }
-                if let Some(fields) = fields {
-                    let custom = fields.await.map_err(|error| QueryEditingError::Failed {
-                        detail: error.to_string(),
-                    })??;
+                let custom = match (kept_list, fields) {
+                    (Some(list), _) => Some(list),
+                    // A read that failed leaves the custom keys out: the tags and the
+                    // built-in keys are still answered.
+                    (None, Some(read)) => {
+                        let list = read.await.ok().and_then(Result::ok);
+                        if let (true, Some(list)) = (keepable, &list) {
+                            keep_fields(&kept, &key, list);
+                        }
+                        Some(list.unwrap_or_default())
+                    }
+                    (None, None) => None,
+                };
+                if let Some(custom) = custom {
                     let mut replaces = replaced(&text, &expected);
                     if before_colon {
                         // `key:` replaces the colon that is there.

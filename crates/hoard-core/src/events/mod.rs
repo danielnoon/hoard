@@ -261,6 +261,30 @@ impl Subscription {
         Some(update)
     }
 
+    /// The next update if one is already waiting, without waiting for more; `None` when
+    /// none is, or the stream has ended. Gives what [`Subscription::next`] would.
+    pub(crate) fn try_next(&mut self) -> Option<Update> {
+        if self.done {
+            return None;
+        }
+        let update = match self.first.take() {
+            Some(update) => update,
+            None if std::mem::take(&mut self.catch_up) => Update::Connection(self.shared.latest()),
+            None => match self.receiver.try_recv() {
+                Ok(update) => update,
+                Err(broadcast::error::TryRecvError::Lagged(_)) => {
+                    self.catch_up = true;
+                    Update::Event(ServerEvent::Reset)
+                }
+                Err(_) => return None,
+            },
+        };
+        if matches!(update, Update::Connection(Connection::Ended { .. })) {
+            self.done = true;
+        }
+        Some(update)
+    }
+
     async fn receive(&mut self) -> Option<Update> {
         if std::mem::take(&mut self.catch_up) {
             return Some(Update::Connection(self.shared.latest()));

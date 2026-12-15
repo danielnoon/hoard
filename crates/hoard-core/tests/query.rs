@@ -1,9 +1,15 @@
 //! The query editor's suggestions, against a real `hoard-server`.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
 
 use hoard_api::{ErrorCode, FieldType, NewField, NewTag, SearchQuery, TagChange, TagId};
 use hoard_core::api::{ApiClient, ClientError};
+use hoard_core::http::{
+    HttpClient, HttpError, HttpRequest, HttpResponse, OpenResponse, ReqwestHttpClient,
+    StreamTimeouts,
+};
 use hoard_core::libraries::HoardCore;
 use hoard_core::query::{
     MistakeKind, QueryEditingError, QueryEditor, QueryState, Suggestion, SuggestionKind, TextSpan,
@@ -31,6 +37,94 @@ async fn editor(harness: &Harness, dir: &Scratch, units: TextUnits) -> Arc<Query
     .await
     .unwrap();
     core.query_editor(units)
+}
+
+/// The bundled library's client, counting the reads of the fields list and failing them
+/// while told to.
+struct Tap {
+    inner: ReqwestHttpClient,
+    fail_fields: AtomicBool,
+    fields_reads: AtomicUsize,
+}
+
+impl Tap {
+    fn new(harness: &Harness) -> Arc<Tap> {
+        Arc::new(Tap {
+            inner: ReqwestHttpClient::unix_socket(&harness.socket),
+            fail_fields: AtomicBool::new(false),
+            fields_reads: AtomicUsize::new(0),
+        })
+    }
+
+    fn reads(&self) -> usize {
+        self.fields_reads.load(Ordering::SeqCst)
+    }
+}
+
+#[async_trait::async_trait]
+impl HttpClient for Tap {
+    async fn send(
+        &self,
+        request: HttpRequest,
+        timeout: Duration,
+    ) -> Result<HttpResponse, HttpError> {
+        if request.url.ends_with("/api/fields") {
+            self.fields_reads.fetch_add(1, Ordering::SeqCst);
+            if self.fail_fields.load(Ordering::SeqCst) {
+                return Err(HttpError::Connect {
+                    detail: "refused".into(),
+                });
+            }
+        }
+        self.inner.send(request, timeout).await
+    }
+
+    async fn open(
+        &self,
+        request: HttpRequest,
+        timeouts: StreamTimeouts,
+    ) -> Result<OpenResponse, HttpError> {
+        self.inner.open(request, timeouts).await
+    }
+}
+
+/// An editor of a core whose bundled library is `harness` through `tap`.
+async fn tapped_editor(harness: &Harness, dir: &Scratch, tap: &Arc<Tap>) -> Arc<QueryEditor> {
+    let (store, tcp, tap) = (dir.path().join("device"), harness.tcp(), tap.clone());
+    let core = tokio::task::spawn_blocking(move || {
+        HoardCore::new(
+            tcp,
+            Arc::new(MemorySecretStore::new()),
+            store.to_string_lossy().into_owned(),
+            Some(tap as _),
+        )
+        .expect("a core starts")
+    })
+    .await
+    .unwrap();
+    core.query_editor(TextUnits::Utf8)
+}
+
+/// Suggests until a suggestion reads no fields: the library's stream is connected, and
+/// what was read is kept.
+async fn kept(editor: &QueryEditor, tap: &Tap) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let before = tap.reads();
+        editor.suggest("ra".into(), 2, 8).await.unwrap();
+        if tap.reads() == before {
+            return;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the fields were never kept"
+        );
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces that the stream connected; the deadline above bounds it"
+        )]
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }
 
 async fn make(owner: &ApiClient, name: &str, parent: Option<TagId>) -> TagId {
@@ -161,7 +255,24 @@ async fn a_word_is_completed_with_field_keys_after_the_tags_and_a_new_field_need
         })
         .await
         .unwrap();
-    let found = editor.suggest("RA".into(), 2, 8).await.unwrap();
+    // The editor keeps the fields while the stream is connected, and drops them when the
+    // notice arrives: suggest until it has.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let found = loop {
+        let found = editor.suggest("RA".into(), 2, 8).await.unwrap();
+        if shown(&found).contains(&"rarity") {
+            break found;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the new key never came: {found:?}"
+        );
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces that the notice reached the editor; the deadline above bounds it"
+        )]
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
     assert_eq!(shown(&found), ["raccoon", "rating", "rarity"]);
     assert!(matches!(
         &found[2].kind,
@@ -172,6 +283,102 @@ async fn a_word_is_completed_with_field_keys_after_the_tags_and_a_new_field_need
     assert_eq!(shown(&found), ["is", "in"]);
     let found = editor.suggest("ra".into(), 2, 2).await.unwrap();
     assert_eq!(shown(&found), ["raccoon", "rating"]);
+}
+
+#[tokio::test]
+async fn tags_and_built_in_keys_are_answered_when_the_fields_cannot_be_read() {
+    let harness = Harness::start().await;
+    let (dir, owner) = (Scratch::new(), harness.owner());
+    make(&owner, "raccoon", None).await;
+    owner
+        .define_field(NewField {
+            key: "rarity".into(),
+            name: "Rarity".into(),
+            r#type: FieldType::Text,
+            choices: Vec::new(),
+        })
+        .await
+        .unwrap();
+    let tap = Tap::new(&harness);
+    tap.fail_fields.store(true, Ordering::SeqCst);
+    let editor = tapped_editor(&harness, &dir, &tap).await;
+
+    let found = editor.suggest("ra".into(), 2, 8).await.unwrap();
+    assert_eq!(shown(&found), ["raccoon", "rating"]);
+    assert!(tap.reads() >= 1);
+    // A failure is not kept: the next read has the custom key.
+    tap.fail_fields.store(false, Ordering::SeqCst);
+    let found = editor.suggest("ra".into(), 2, 8).await.unwrap();
+    assert_eq!(shown(&found), ["raccoon", "rating", "rarity"]);
+}
+
+#[tokio::test]
+async fn the_fields_are_kept_while_the_stream_is_connected_and_dropped_when_they_change() {
+    let harness = Harness::start().await;
+    let (dir, owner) = (Scratch::new(), harness.owner());
+    let tap = Tap::new(&harness);
+    let editor = tapped_editor(&harness, &dir, &tap).await;
+    kept(&editor, &tap).await;
+    let reads = tap.reads();
+    editor.suggest("ra".into(), 2, 8).await.unwrap();
+    editor.suggest("ra".into(), 2, 8).await.unwrap();
+    assert_eq!(tap.reads(), reads, "a suggestion read the fields again");
+
+    owner
+        .define_field(NewField {
+            key: "rarity".into(),
+            name: "Rarity".into(),
+            r#type: FieldType::Text,
+            choices: Vec::new(),
+        })
+        .await
+        .unwrap();
+    // The notice comes over the stream: the suggestion that has it has the key.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let found = editor.suggest("ra".into(), 2, 8).await.unwrap();
+        if shown(&found).contains(&"rarity") {
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the new key never came: {found:?}"
+        );
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces that the notice reached the editor; the deadline above bounds it"
+        )]
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(tap.reads(), reads + 1);
+    kept(&editor, &tap).await;
+}
+
+#[tokio::test]
+async fn the_fields_are_read_again_after_the_stream_dropped() {
+    let mut harness = Harness::start().await;
+    let dir = Scratch::new();
+    let tap = Tap::new(&harness);
+    let editor = tapped_editor(&harness, &dir, &tap).await;
+    kept(&editor, &tap).await;
+    let reads = tap.reads();
+
+    harness.pause().await;
+    harness.resume().await;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    // Failures while the server is away do not count: only a read of the fields does.
+    while tap.reads() == reads {
+        let _ = editor.suggest("ra".into(), 2, 8).await;
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the fields were never read again"
+        );
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces that the stream dropped and came back; the deadline above bounds it"
+        )]
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }
 
 #[tokio::test]

@@ -4741,6 +4741,98 @@
           },
           {
             "type": "object",
+            "description": "The tag tree changed: a tag was made, renamed, moved or deleted. What shows tags\nshould be fetched again.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "device": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The device that made the change, or null for the server's own work."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "tags_changed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A collection itself was made, changed or deleted (not the items in it). What\nshows collections should be fetched again.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "device": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The device that made the change, or null for the server's own work."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "collections_changed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A field definition was made, changed or deleted. What shows fields, their sort\nkeys or a query over them should be fetched again.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "device": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The device that made the change, or null for the server's own work."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "fields_changed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The user's own account changed: their role, name, sensitive access, or a device's\n`shows_sensitive`. Sent only to the event streams of that user.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "device": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The device that made the change, or null for the server's own work."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "me_changed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
             "description": "Something happened to a background job.",
             "required": [
               "job",

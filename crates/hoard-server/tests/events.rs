@@ -57,6 +57,13 @@ async fn show_sensitive(server: &TestServer, paired: &Paired, shows: bool) {
     assert_eq!(reply.status, 200, "{reply:?}");
 }
 
+/// Reads `count` account notices from a user's stream.
+async fn me_told(stream: &mut EventStream, count: usize) {
+    for _ in 0..count {
+        assert_eq!(stream.data().await["type"], "me_changed");
+    }
+}
+
 async fn patch(server: &TestServer, by: &Paired, id: ItemId, body: Value) {
     let reply = server
         .device(by)
@@ -288,6 +295,8 @@ async fn the_sensitive_switches_apply_to_the_next_notice() {
     assert_eq!(stream.data().await, the_notice(plain));
 
     let_see_sensitive(&server, &sam).await;
+    // The grant and the opt-in each told the user's streams.
+    me_told(&mut stream, 2).await;
     notice(&server, hidden, true);
     assert_eq!(stream.data().await, the_notice(hidden));
 
@@ -297,6 +306,7 @@ async fn the_sensitive_switches_apply_to_the_next_notice() {
         .send(Method::PATCH, &path, json!({"sensitive_granted": false}))
         .await;
     assert_eq!(reply.status, 200, "{reply:?}");
+    me_told(&mut stream, 1).await;
     notice(&server, hidden, true);
     notice(&server, plain, false);
     assert_eq!(stream.data().await, the_notice(plain));
@@ -306,9 +316,11 @@ async fn the_sensitive_switches_apply_to_the_next_notice() {
         .send(Method::PATCH, &path, json!({"sensitive_granted": true}))
         .await;
     assert_eq!(reply.status, 200, "{reply:?}");
+    me_told(&mut stream, 1).await;
     notice(&server, hidden, true);
     assert_eq!(stream.data().await, the_notice(hidden));
     show_sensitive(&server, &sam, false).await;
+    me_told(&mut stream, 1).await;
     notice(&server, hidden, true);
     notice(&server, plain, false);
     assert_eq!(stream.data().await, the_notice(plain));
@@ -569,4 +581,74 @@ async fn an_event_stream_outlives_the_head_timeout() {
     let id = server.add_item(ItemSpec::default()).await;
     notice(&server, id, false);
     assert_eq!(stream.data().await, the_notice(id));
+}
+
+#[tokio::test]
+async fn a_change_to_an_account_reaches_that_users_streams_only() {
+    let server = TestServer::start().await;
+    let sam = server.pair("Sam", Role::Editor).await;
+    let tablet = server.pair_another(&sam.user, "Tablet").await;
+    let other = server.pair("Other", Role::Admin).await;
+    let mut owner = server.events(None).await;
+    let mut sams = server.device(&sam).events(None).await;
+    let mut on_tablet = server.device(&tablet).events(None).await;
+    let mut others = server.device(&other).events(None).await;
+
+    // An admin's change of Sam's account: the owner made it on the local device.
+    let reply = server
+        .send(
+            Method::PATCH,
+            &format!("/api/users/{}", sam.user.id),
+            json!({"role": "viewer"}),
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    for stream in [&mut sams, &mut on_tablet] {
+        let event = stream.data().await;
+        assert_eq!(event["type"], "me_changed", "{event}");
+    }
+    owner.quiet(&server).await;
+    others.quiet(&server).await;
+
+    // A device's own change tells its user's other devices too, with its own ID.
+    let reply = server
+        .device(&sam)
+        .send(
+            Method::PATCH,
+            "/api/me/device",
+            Some(json!({"name": "Phone 2"})),
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    let told = json!({"type": "me_changed", "device": sam.device.id});
+    for stream in [&mut sams, &mut on_tablet] {
+        assert_eq!(stream.data().await, told);
+    }
+    owner.quiet(&server).await;
+    others.quiet(&server).await;
+}
+
+#[tokio::test]
+async fn a_resume_from_before_an_account_change_gets_it_only_if_it_is_the_users() {
+    let server = TestServer::start().await;
+    let sam = server.pair("Sam", Role::Editor).await;
+    let other = server.pair("Other", Role::Admin).await;
+    let id = server.add_item(ItemSpec::default()).await;
+    let mut marker = server.device(&sam).events(None).await;
+    notice(&server, id, false);
+    let before = marker.next().await.unwrap().id;
+    drop(marker);
+
+    let reply = server
+        .send(
+            Method::PATCH,
+            &format!("/api/users/{}", sam.user.id),
+            json!({"role": "viewer"}),
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    let mut sams = server.device(&sam).events(Some(&before)).await;
+    assert_eq!(sams.data().await["type"], "me_changed");
+    let mut others = server.device(&other).events(Some(&before)).await;
+    others.quiet(&server).await;
 }

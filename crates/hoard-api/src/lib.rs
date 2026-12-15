@@ -1540,6 +1540,30 @@ pub enum ServerEvent {
         /// The device that made the change, or null for the server's own work.
         device: Option<i64>,
     },
+    /// The tag tree changed: a tag was made, renamed, moved or deleted. What shows tags
+    /// should be fetched again.
+    TagsChanged {
+        /// The device that made the change, or null for the server's own work.
+        device: Option<i64>,
+    },
+    /// A collection itself was made, changed or deleted (not the items in it). What
+    /// shows collections should be fetched again.
+    CollectionsChanged {
+        /// The device that made the change, or null for the server's own work.
+        device: Option<i64>,
+    },
+    /// A field definition was made, changed or deleted. What shows fields, their sort
+    /// keys or a query over them should be fetched again.
+    FieldsChanged {
+        /// The device that made the change, or null for the server's own work.
+        device: Option<i64>,
+    },
+    /// The user's own account changed: their role, name, sensitive access, or a device's
+    /// `shows_sensitive`. Sent only to the event streams of that user.
+    MeChanged {
+        /// The device that made the change, or null for the server's own work.
+        device: Option<i64>,
+    },
     /// Something happened to a background job.
     Job {
         job: i64,
@@ -2096,6 +2120,30 @@ mod tests {
     }
 
     #[test]
+    fn the_change_notices_carry_their_device() {
+        for (event, kind) in [
+            (ServerEvent::TagsChanged { device: Some(2) }, "tags_changed"),
+            (
+                ServerEvent::CollectionsChanged { device: Some(2) },
+                "collections_changed",
+            ),
+            (
+                ServerEvent::FieldsChanged { device: Some(2) },
+                "fields_changed",
+            ),
+            (ServerEvent::MeChanged { device: Some(2) }, "me_changed"),
+        ] {
+            let json = json!({"type": kind, "device": 2});
+            assert_eq!(serde_json::to_value(&event).unwrap(), json);
+            assert_eq!(serde_json::from_value::<ServerEvent>(json).unwrap(), event);
+        }
+        assert_eq!(
+            serde_json::to_value(ServerEvent::MeChanged { device: None }).unwrap(),
+            json!({"type": "me_changed", "device": null})
+        );
+    }
+
+    #[test]
     fn every_job_happening_has_its_state() {
         for (happened, json) in [
             (
@@ -2124,8 +2172,18 @@ mod tests {
     #[test]
     fn what_a_newer_server_sends_reads_as_unknown_and_unknown_is_never_sent() {
         let event: ServerEvent =
-            serde_json::from_value(json!({"type": "tags_changed", "tags": [1]})).unwrap();
+            serde_json::from_value(json!({"type": "shelves_changed", "shelves": [1]})).unwrap();
         assert_eq!(event, ServerEvent::Unknown);
+        for kind in [
+            "tags_changed",
+            "collections_changed",
+            "fields_changed",
+            "me_changed",
+        ] {
+            let known: ServerEvent =
+                serde_json::from_value(json!({"type": kind, "device": 1})).unwrap();
+            assert_ne!(known, ServerEvent::Unknown);
+        }
         let happened: JobHappened =
             serde_json::from_value(json!({"state": "paused", "until": 5})).unwrap();
         assert_eq!(happened, JobHappened::Unknown);

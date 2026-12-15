@@ -138,6 +138,30 @@ impl Events {
         self.publish(ServerEvent::CodeUsed { code, used_by }, false, Some(maker));
     }
 
+    /// Publishes that the tag tree changed, for every stream. Called after the write
+    /// that made it has committed.
+    pub fn tags_changed(&self, device: Option<i64>) {
+        self.publish(ServerEvent::TagsChanged { device }, false, None);
+    }
+
+    /// Publishes that a collection itself changed, for every stream. Called after the
+    /// write that made it has committed.
+    pub fn collections_changed(&self, device: Option<i64>) {
+        self.publish(ServerEvent::CollectionsChanged { device }, false, None);
+    }
+
+    /// Publishes that a field definition changed, for every stream. Called after the
+    /// write that made it has committed.
+    pub fn fields_changed(&self, device: Option<i64>) {
+        self.publish(ServerEvent::FieldsChanged { device }, false, None);
+    }
+
+    /// Publishes that a user's own account changed, for the streams of that user only.
+    /// Called after the write that made it has committed.
+    pub fn me_changed(&self, user: i64, device: Option<i64>) {
+        self.publish(ServerEvent::MeChanged { device }, false, Some(user));
+    }
+
     /// Forwards job events until the sender closes. When this falls behind, the job
     /// events it missed are dropped and logged, and every stream is sent a reset in
     /// their place.
@@ -529,6 +553,34 @@ mod tests {
             panic!("no event");
         };
         assert_eq!(items.for_user, None);
+    }
+
+    #[tokio::test]
+    async fn the_change_notices_go_to_every_stream_and_the_account_one_to_its_user() {
+        let events = Events::new();
+        let mut live = events.subscribe(None);
+        events.tags_changed(Some(1));
+        events.collections_changed(None);
+        events.fields_changed(Some(2));
+        events.me_changed(7, Some(3));
+        for (event, for_user) in [
+            (ServerEvent::TagsChanged { device: Some(1) }, None),
+            (ServerEvent::CollectionsChanged { device: None }, None),
+            (ServerEvent::FieldsChanged { device: Some(2) }, None),
+            (ServerEvent::MeChanged { device: Some(3) }, Some(7)),
+        ] {
+            let Some(Next::Event(published)) = live.next().await else {
+                panic!("no event");
+            };
+            assert_eq!(published.event, event);
+            assert_eq!(published.for_user, for_user);
+            assert!(!published.hidden);
+        }
+        let mut resumed = events.subscribe(Some(&format!("{}-3", events.inner.instance)));
+        let Some(Next::Event(replayed)) = resumed.next().await else {
+            panic!("no event");
+        };
+        assert_eq!(replayed.for_user, Some(7));
     }
 
     #[tokio::test]

@@ -101,14 +101,16 @@ pub async fn make(
     Body(new): Body<NewTag>,
 ) -> Result<(StatusCode, Json<Tag>), ApiFailure> {
     let actor = Actor::from(&principal);
+    let device = Some(principal.device.id);
     let tag = state
-        .database
-        .write(move |tx| {
-            let id = tags::create(tx, &new.name, new.parent, now())?;
-            tags::find(tx, id, actor)?.ok_or(Error::NotFound)
-        })
-        .await
-        .map_err(|error: Error| ApiFailure::from(error))?;
+        .write_and_publish(
+            move |tx| {
+                let id = tags::create(tx, &new.name, new.parent, now())?;
+                tags::find(tx, id, actor)?.ok_or(Error::NotFound)
+            },
+            move |events, _| events.tags_changed(device),
+        )
+        .await?;
     Ok((StatusCode::CREATED, Json(tag)))
 }
 
@@ -161,14 +163,16 @@ pub async fn change(
     Body(change): Body<TagChange>,
 ) -> Result<Json<Tag>, ApiFailure> {
     let actor = Actor::from(&principal);
+    let device = Some(principal.device.id);
     let tag = state
-        .database
-        .write(move |tx| {
-            tags::change(tx, id, &change)?;
-            tags::find(tx, id, actor)?.ok_or(Error::NotFound)
-        })
-        .await
-        .map_err(|error: Error| ApiFailure::from(error))?;
+        .write_and_publish(
+            move |tx| {
+                tags::change(tx, id, &change)?;
+                tags::find(tx, id, actor)?.ok_or(Error::NotFound)
+            },
+            move |events, _| events.tags_changed(device),
+        )
+        .await?;
     Ok(Json(tag))
 }
 
@@ -188,12 +192,15 @@ pub async fn change(
 )]
 pub async fn remove(
     State(state): State<AppState>,
-    _principal: Principal,
+    principal: Principal,
     Params(id): Params<TagId>,
 ) -> Result<StatusCode, ApiFailure> {
+    let device = Some(principal.device.id);
     state
-        .database
-        .write(move |tx| tags::delete(tx, id))
+        .write_and_publish(
+            move |tx| tags::delete(tx, id),
+            move |events, _| events.tags_changed(device),
+        )
         .await
         .map_err(|error: Error| ApiFailure::from(error))?;
     Ok(StatusCode::NO_CONTENT)

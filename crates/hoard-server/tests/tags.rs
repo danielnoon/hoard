@@ -988,3 +988,58 @@ async fn a_missing_item_or_tag_is_not_found_with_a_message_about_it() {
     assert_error(&reply, 404, "not_found");
     assert_eq!(reply.json()["message"], "no such tag");
 }
+
+#[tokio::test]
+async fn a_tag_write_is_told_to_every_stream_with_its_device_and_a_refused_one_is_not() {
+    let server = TestServer::start().await;
+    let admin = server.pair("Admin", Role::Admin).await;
+    let admin_device = server.device(&admin);
+    let mut owner = server.events(None).await;
+    let mut other = server.device(&admin).events(None).await;
+    let told = json!({"type": "tags_changed", "device": admin.device.id});
+
+    let reply = admin_device
+        .send(Method::POST, "/api/tags", Some(json!({"name": "a"})))
+        .await;
+    assert_eq!(reply.status, 201, "{reply:?}");
+    let id = reply.json()["id"].as_i64().unwrap();
+    for stream in [&mut owner, &mut other] {
+        assert_eq!(stream.data().await, told);
+    }
+    let reply = admin_device
+        .send(Method::PATCH, &tag_path(id), Some(json!({"name": "b"})))
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    for stream in [&mut owner, &mut other] {
+        assert_eq!(stream.data().await, told);
+    }
+    let reply = admin_device.send(Method::DELETE, &tag_path(id), None).await;
+    assert_eq!(reply.status, 204, "{reply:?}");
+    for stream in [&mut owner, &mut other] {
+        assert_eq!(stream.data().await, told);
+    }
+
+    // The owner's own work, on the local device, is told with that device.
+    let kept = make(&server, "kept", None).await;
+    assert_eq!(owner.data().await["type"], "tags_changed");
+    other.data().await;
+
+    let taken = server
+        .send(Method::POST, "/api/tags", json!({"name": "kept"}))
+        .await;
+    assert_error(&taken, 409, "name_taken");
+    let missing = server
+        .send(Method::PATCH, &tag_path(kept + 100), json!({"name": "x"}))
+        .await;
+    assert_error(&missing, 404, "not_found");
+    let invalid = server
+        .send(Method::POST, "/api/tags", json!({"name": ""}))
+        .await;
+    assert_error(&invalid, 400, "invalid_request");
+    let gone = server
+        .send(Method::DELETE, &tag_path(kept + 100), json!(null))
+        .await;
+    assert_error(&gone, 404, "not_found");
+    owner.quiet(&server).await;
+    other.quiet(&server).await;
+}

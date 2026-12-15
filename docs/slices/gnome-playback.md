@@ -225,6 +225,14 @@ Approved by the owner, 2026-12-15.
   `Cargo.toml`, and `hoard-core` with `http-testing` as a dev-dependency.
   `cargo deny check licenses bans` passes locally.
 
+- Step 2 done: `viewer/source.rs` holds `HoardSrc` (a `BaseSrc` filling buffers, and
+  the `hoard` URI handler), the registry (`register` gives a `Registered` that removes
+  its entry when dropped), and `register_element`, called in `main` after `gst::init`.
+  `Thumbnails` keeps its `Core` in an `Arc` and hands out a `Source` (`source()`).
+  Eight tests pass (`cargo test -p hoard-gnome --bin hoard-gnome source::`), unlock
+  and a short body included. A response that has served reads and then fails is opened
+  again once at the same offset (the server may drop one left idle while paused).
+
 ## Next step
 
-Plan step 2: the source element, test-first, in `viewer/source.rs`.
+Plan step 3: the pure rules, test-first, in `viewer/playback.rs`, and `shown.rs`.

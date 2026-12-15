@@ -24,6 +24,8 @@ use hoard_core::api::REQUEST_TIMEOUT;
 use hoard_core::http::{HttpClient, HttpError, HttpRequest, HttpResponse, ReqwestHttpClient};
 use hoard_core::runtime::{Core, TaskFailed};
 
+use crate::viewer::source::Source;
+
 /// The most requests fetched or decoded at once.
 pub const IN_FLIGHT: usize = 6;
 
@@ -304,7 +306,8 @@ struct State {
 
 /// The loader the window owns, shared by its grids.
 pub struct Thumbnails {
-    core: Core,
+    /// Shared with the player's source element, which reads files on it.
+    core: Arc<Core>,
     http: Arc<ReqwestHttpClient>,
     state: RefCell<State>,
     next_token: Cell<Token>,
@@ -314,7 +317,7 @@ impl Thumbnails {
     /// A loader fetching over the library's `socket`.
     pub fn new(socket: &Path) -> std::io::Result<Rc<Thumbnails>> {
         Ok(Rc::new(Thumbnails {
-            core: Core::new()?,
+            core: Arc::new(Core::new()?),
             http: Arc::new(ReqwestHttpClient::unix_socket(socket)),
             state: RefCell::new(State {
                 queue: Queue::new(IN_FLIGHT),
@@ -334,6 +337,17 @@ impl Thumbnails {
             return Some(Shown::Texture(texture.clone()));
         }
         state.failures.get(&request.url).map(Shown::Missing)
+    }
+
+    /// What the player's source element needs to read `request`'s file of `size`
+    /// bytes: this loader's client and runtime.
+    pub fn source(&self, request: HttpRequest, size: u64) -> Source {
+        Source {
+            request,
+            size,
+            http: self.http.clone(),
+            core: self.core.clone(),
+        }
     }
 
     /// Sends `request` on the loader's runtime, over the library's socket, with the

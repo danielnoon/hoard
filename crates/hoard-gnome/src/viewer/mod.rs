@@ -47,6 +47,9 @@ pub mod picture;
 /// What the viewer shows for a state, with no GTK.
 pub mod shown;
 
+/// The `hoard://` source element the player reads the file through.
+pub mod source;
+
 /// A picture's zoom and pan, with no GTK.
 pub mod zoom;
 

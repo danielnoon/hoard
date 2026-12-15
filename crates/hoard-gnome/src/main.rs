@@ -67,6 +67,13 @@ pub const APP_ID: &str = "dev.beaw.Hoard";
 
 fn main() -> gtk::glib::ExitCode {
     gtk::gio::resources_register_include!("hoard.gresource").expect("the app's resources");
+    // Playback reads through the app's own `hoard://` element (decision 0064).
+    if let Err(error) = gstreamer::init()
+        .map_err(|error| error.to_string())
+        .and_then(|()| viewer::source::register_element().map_err(|error| error.to_string()))
+    {
+        eprintln!("hoard-gnome: no playback: {error}");
+    }
     let application = adw::Application::builder().application_id(APP_ID).build();
     application.add_main_option(
         "background",

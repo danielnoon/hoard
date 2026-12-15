@@ -89,8 +89,8 @@ time.
 
 ## State
 
-Planned 2026-12-15; awaiting the owner's approval.
+Planned 2026-12-15; approved by the owner 2026-12-15. Implementation not started.
 
 ## Next step
 
-The owner approves the plan; then the implementer starts at step 1.
+The implementer starts at step 1.

@@ -301,13 +301,16 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onClo
     // seconds after it stops.
     var pointerMoved by remember { mutableLongStateOf(0L) }
     var pointerMoving by remember { mutableStateOf(false) }
-    val idleHides = idleHidesBars(menuOpen, dialogOpen)
-    LaunchedEffect(pointerMoved, idleHides) {
+    LaunchedEffect(pointerMoved) {
         if (pointerMoved == 0L) return@LaunchedEffect
         pointerMoving = true
         delay(POINTER_IDLE_MS)
         pointerMoving = false
-        if (idleHides) model.hideBars(true)
+    }
+    // Not under the More menu or the fetch dialog: once they close, a still pointer hides them.
+    val idleHides = idleHidesBars(menuOpen, dialogOpen)
+    LaunchedEffect(pointerMoving, idleHides) {
+        if (pointerMoved != 0L && !pointerMoving && idleHides) model.hideBars(true)
     }
 
     // The back gesture shrinks the media with its progress; cancelled, it returns.

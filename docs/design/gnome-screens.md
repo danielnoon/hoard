@@ -605,9 +605,10 @@ and `details.rs`; `details_pane.rs` is the pane's widget.
   everything under the page resolves its colours from them, so the page, its header
   and its status pages are dark on a light desktop (seen under Weston with the
   desktop's style light, 2026-12-13). Popovers are children of their button in the CSS
-  tree and inherit the variables, which `gnome-playback` and `gnome-item-actions` are to
-  confirm when they build the first one; a tooltip is a window of its own and may
-  follow the system's style. The details pane and the bottom sheet are dark on a light
+  tree and inherit the variables (seen under Weston with the control bar's menus,
+  2026-12-15). Inside the `osd` control bar they also take the bar's translucent
+  background, so the page's CSS gives a popover there the popover colours again; a
+  tooltip is a window of its own and may follow the system's style. The details pane and the bottom sheet are dark on a light
   desktop (seen under Weston with the desktop's style light, 2026-12-13), but they get
   their colours from the class `hoard-details` on the pane itself (`#242424`), and the
   page's sidebar variables as well: the split view's sidebar was light until the page set
@@ -654,25 +655,42 @@ An `AdwHeaderBar` over the top of the media
 | Playback menu | `GtkMenuButton` | `emblem-system-symbolic`, "Playback Options" |
 | Fullscreen | Button | As for a picture |
 
+Built (`viewer/controls.rs`): the bar is a `GtkBox` in an `AdwClamp` of 680 sp at the
+bottom of the overlay, with the classes `osd` and `toolbar`. The seek scale seeks on
+`change-value`, so a drag seeks as it goes; the player's position updates do not move
+it while a seek is in flight. The volume popover is a `GtkPopover` of the mute toggle and a
+scale from 0 to 1; its icon is high, medium or low by thirds of the scale, and muted
+when muted or at 0 (`playback::volume_icon`). The volume is kept for the session, not
+written down: the next item plays at it. Subtitles and the playback menu are
+`gio::Menu`s whose items are the stateful actions `player.subtitles` (-1 for Off),
+`player.speed` (an index into the speeds), `player.audio-track` and `player.repeat`. The
+menu buttons open upwards, since the bar is at the window's bottom. The times are
+"0:07" and "1:02:03" (`playback::time_text`) in tabular figures. A track is named by its
+language as GStreamer reports it, or "Track 2" when it has none.
 - **Hiding:** the header and the controls over the media fade out after three seconds
   without the pointer moving, and any pointer movement or key brings them back. While
   a video plays, the pointer hides with them. The header and the controls
   fade through an opacity class and stop taking the pointer while faded. (The toolbar
   view's `reveal-top-bars` slides the bar away instead of fading it, which is why it is
   not used: read from libadwaita 1.10's source, 2026-12-13.) The rule is `chrome.rs`
-  and its timer a GLib timeout. They hide only over a picture and over a video's
-  poster; on a state page, the other-kind page and a sound they stay shown, as they do
-  over any page while the pointer or the focus is on a control. Clicking a button does
-  not give it the keyboard focus that holds them (`focus-on-click` is off); reaching
-  one by Tab does. They stay while the pointer is over one
-  of them, while a menu is open and while keyboard focus is on one of them. A video's
-  stay while it is paused; a picture has no such state, so its always hide after the
-  three seconds.
+  and its timer a GLib timeout. They hide only over a picture and over a video while
+  it plays (`shown::hides_chrome`, which takes whether it plays); on a state page, the
+  other-kind page and a sound they stay shown, as they do over any page while the
+  pointer or the focus is on a control. Clicking a button does not give it the
+  keyboard focus that holds them (`focus-on-click` is off); reaching one by Tab does.
+  They stay while the pointer is over one of them, while a menu is open and while
+  keyboard focus is on one of them. A video's stay while it is paused; a picture has no
+  such state, so its always hide after the three seconds. The hidden pointer is the
+  `none` cursor on the media's toolbar view.
 - A sound shows its cover, or `audio-x-generic-symbolic` on a tinted square, with its
   title and description under it ([viewer-audio](mockups/gnome/viewer-audio.png) (1)).
-  Its header and controls do not hide.
+  Its header and controls do not hide. In M2 a sound has no cover attachment, so it
+  always shows the square (240 px, `#8f7ab3`, the class `hoard-viewer-sound-art`).
 - A wait for the file or the stream of more than a second shows an `AdwSpinner` over
-  the media ([viewer-states](mockups/gnome/viewer-states.png) (1)).
+  the media ([viewer-states](mockups/gnome/viewer-states.png) (1)). For a video or a
+  sound that is until the player first plays, and while it buffers after a seek;
+  the grid's thumbnail shows, fitted, until the first frame (seen under Weston with the
+  server stopped mid-seek, 2026-12-15).
 
 ### The two menus
 
@@ -681,7 +699,11 @@ An `AdwHeaderBar` over the top of the media
 - **Playback menu:** "Speed" with 0.5×, 0.75×, Normal, 1.25×, 1.5×, 2× (1), for this
   item only; "Audio Track" when the file has more than one (2); "Repeat" (3), off in a
   new install and remembered. With Repeat off a video or a sound stops at its end, on
-  its last frame, and Space plays it again from the start.
+  its last frame, and Space plays it again from the start. Built: the speed is Normal
+  again on each item; Repeat is the settings file's `playback` / `repeat`
+  ([gnome.md](gnome.md#settings)); subtitles start Off on each item, as their menu
+  says, until a track is chosen. Seen under Weston (2026-12-15): speed, both audio
+  tracks and a subtitle track switched, and Repeat on and off.
 - **Item menu** (4): Copy (Ctrl+C), Open in Another App…, Fullscreen (F11), which reads
   Leave Fullscreen while fullscreen. Copy and Open in Another App… are the
   [tile's](#the-tiles-menu).
@@ -708,7 +730,13 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
   the navigation view as a class shortcut, which runs in the bubble phase after the
   page's capture handler has stopped the key (read from its source, 2026-12-13; only
   the handler itself was driven under Weston). The sheet's step is built and was driven
-  under Weston (2026-12-13); the menus are not built yet.
+  under Weston (2026-12-13). The control bar's menus close on Escape themselves, and
+  the page's handler closes one that is open before anything else.
+- **A video's or a sound's keys** (`playback::play_key`): Space plays or pauses, Left
+  and Right seek ten seconds, Up and Down move the volume a tenth, M mutes, F is
+  fullscreen. Page Up, Page Down, Home and End still step. While one of the bar's
+  menus is open, the keys are the menu's. A click on a video plays or pauses it; the
+  second press of a double-click plays or pauses it again and goes fullscreen.
 - **The back gesture while zoomed** is withheld by the page's `can-pop`, which is off
   only while the picture is what is shown and it is zoomed in, and on again once it fits
   or another page is shown (`shown::can_pop`). libadwaita then also hides
@@ -788,7 +816,11 @@ Its header reads "Details". Under it, scrolling as one:
   header.
 - **Under 500 sp** the control bar spans the window and keeps play, the times, the
   seek bar, the playback menu and fullscreen (3). Volume and Subtitles become sections
-  of the playback menu (4). The picture's zoom box keeps its four parts.
+  of the playback menu (4). The picture's zoom box keeps its four parts. Built as a
+  second breakpoint of the page's `AdwBreakpointBin` (`max-width: 500sp`, added after
+  the 700 sp one so that both apply); the volume section is the same mute toggle and
+  scale, as a custom item of the menu (`playback::placement`; seen under Weston at
+  420 px, 2026-12-15).
 
 ### States
 
@@ -797,7 +829,7 @@ media would be; the header, previous and next stay.
 
 | State | Icon | Title | Body | Button |
 |---|---|---|---|---|
-| A format this computer cannot decode (2) | The kind's icon | Can't Play This Video; Can't Show This Image; Can't Play This Sound | It uses AV1, which this computer has no decoder for | Open in Another App… |
+| A format this computer cannot decode (2) | The kind's icon | Can't Play This Video; Can't Show This Image; Can't Play This Sound | It uses AV1, which this computer has no decoder for; "This computer has no decoder for its format" when the codec has no name | Open in Another App… |
 | A file of no first-class kind ([viewer-more](mockups/gnome/viewer-more.png) (1)) | The system's icon for its type | The file's name | Its kind and size | Open in Another App… |
 | Failed to load (3) | `dialog-warning-symbolic` | Couldn't Load This Item | The reason in a sentence | Try Again |
 | Deleted elsewhere while open ([viewer-more](mockups/gnome/viewer-more.png) (2)) | `user-trash-symbolic` | This Item Is Gone | It was deleted from the library | Next Item, or Back to the Grid when there is none |
@@ -809,9 +841,20 @@ sound with no thumbnail, and the status page. Seen under Weston: Can't Show This
 kind (the type's symbolic icon from the media type, the file name, "ZIP, 2.1 kB"), and
 This Item Is Gone with Back to the Grid (an item trashed with `hoard-dev` while open).
 Couldn't Load This Item, the spinner after a second, and This Item Is Gone with Next
-Item are covered by the unit tests of `shown.rs` and not seen. Until `gnome-playback` a
-video or a sound shows its thumbnail fitted, or its kind's icon, with previous and next
-and no controls; the zoom box has only Fullscreen then.
+Item are covered by the unit tests of `shown.rs` and not seen.
+
+A video or a sound has two children of the stack of its own: the video's
+`GtkPicture` of the sink's paintable, and the sound's page. Can't Play is the decoder
+missing for the item's own kind: GStreamer's missing-plugin message names the
+decoder ("AV1 decoder" gives "AV1"), else the stream's codec from GstPlay's media
+info. A video whose sound has no decoder plays without sound (playbin3 plays on), and
+a sound only from a video file is not one. Any other failure is Couldn't Load This
+Item with Try Again, which starts the player again: "The file could not be loaded" when
+reading the file failed, "The file could not be played" otherwise. Seen under Weston
+(2026-12-15): Can't Play This Video for AV1 with and without a sound track, Can't Play
+This Sound for Opus (both with their decoders turned off by `GST_PLUGIN_FEATURE_RANK`),
+and Couldn't Load This Item with the server stopped through a seek, then Try Again
+playing. Open in Another App… is not built yet (`gnome-item-actions`).
 
 Next Item goes to the item that followed the gone one. The core keeps the gone item at
 its position, and the grid under it reloads and may drop it from its count, so the

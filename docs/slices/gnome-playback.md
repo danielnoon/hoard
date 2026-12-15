@@ -27,7 +27,7 @@ item, leaving the viewer or closing the window stops it.
 
 ## Acceptance checks
 
-- [ ] **Dependencies and environment.**
+- [x] **Dependencies and environment.**
   - gstreamer 0.25.4, gstreamer-base 0.25.4 and gstreamer-play 0.25.0 are in
     `hoard-gnome`'s `Cargo.toml`, each with a comment saying what it is for.
   - `.github/workflows/ci.yml`'s check job installs `libgstreamer1.0-dev`,
@@ -36,7 +36,7 @@ item, leaving the viewer or closing the window stops it.
     `gstreamer1.0-plugins-good`, `gstreamer1.0-plugins-bad` and `gstreamer1.0-libav`
     to run under cargo.
   - `cargo deny` passes in CI.
-- [ ] **The source element.** `viewer/source.rs` holds `HoardSrc`, a
+- [x] **The source element.** `viewer/source.rs` holds `HoardSrc`, a
       `gst_base::BaseSrc` subclass and a `gst::URIHandler` for the `hoard` scheme. It
       is registered in the process at start (`gst::Element::register(None, "hoardsrc",
       gst::Rank::PRIMARY, …)`).
@@ -59,14 +59,14 @@ item, leaving the viewer or closing the window stops it.
     - the request's headers are sent.
 
     None waits a fixed time.
-- [ ] **Playing.** `viewer/player.rs` wraps `gstreamer_play::Play`. Its video sink is
+- [x] **Playing.** `viewer/player.rs` wraps `gstreamer_play::Play`. Its video sink is
       the runtime's `gtk4paintablesink`, made by name, with its `paintable` in a
       `gtk::Picture` as the media, and its signals reach the main loop through
       `PlaySignalAdapter::new` with the default main context. Opening a video or a
       sound starts it playing at once. Until the first frame, the grid's thumbnail
       shows, fitted as the poster is now. Seen under Weston: a video playing and
       advancing.
-- [ ] **Control bar.** An `osd` bar at the bottom, centred, at most 680 sp wide:
+- [x] **Control bar.** An `osd` bar at the bottom, centred, at most 680 sp wide:
   - play or pause, with the icons and tooltips the design names;
   - the time played, a seek `GtkScale` (dragging seeks) and the length;
   - Volume: a `GtkMenuButton` with a popover holding a mute toggle and a scale; its
@@ -78,7 +78,7 @@ item, leaving the viewer or closing the window stops it.
 
   The time texts and the volume icon come from pure functions with unit tests ("0:07",
   "1:02:03"). A picture's zoom box does not show for a video or a sound.
-- [ ] **Playback menu.**
+- [x] **Playback menu.**
   - Speed: 0.5×, 0.75×, Normal, 1.25×, 1.5× and 2× as radio items. It applies to
     this item only and is Normal again on the next.
   - Audio Track, when the file has more than one.
@@ -86,7 +86,7 @@ item, leaving the viewer or closing the window stops it.
     key `repeat`) with tests in `settings.rs`'s style.
   - With Repeat off, a video or a sound stops at its end on its last frame, and Space
     then plays it from the start. With Repeat on it starts again.
-- [ ] **Keys and pointer** for a video or a sound:
+- [x] **Keys and pointer** for a video or a sound:
   - Space plays or pauses;
   - Left and Right seek ten seconds (and no longer step items there);
   - Page Up and Page Down still step items, and Home and End still go to the first
@@ -97,15 +97,15 @@ item, leaving the viewer or closing the window stops it.
   - a double-click is fullscreen, and its two clicks leave playback as it was.
 
   The key-to-action mapping is a pure function with tests.
-- [ ] **Hiding.** While a video plays, the header, the controls and the pointer hide
+- [x] **Hiding.** While a video plays, the header, the controls and the pointer hide
       after three seconds. While it is paused they stay. A sound's never hide. This is
       `shown::hides_chrome` extended with the playing state, with tests.
-- [ ] **A sound** shows `audio-x-generic-symbolic` on a tinted square, with its title
+- [x] **A sound** shows `audio-x-generic-symbolic` on a tinted square, with its title
       and description under it ([viewer-audio](../design/mockups/gnome/viewer-audio.png)).
       The control bar is below it. Screenshot.
-- [ ] **Waiting.** A wait for the stream of more than a second, at the start or while
+- [x] **Waiting.** A wait for the stream of more than a second, at the start or while
       buffering after a seek, shows the `AdwSpinner` over the media.
-- [ ] **States.** A stream this computer has no decoder for shows Can't Play This
+- [x] **States.** A stream this computer has no decoder for shows Can't Play This
       Video or Can't Play This Sound, with the kind's icon and "It uses AV1, which this
       computer has no decoder for" (the codec from GstPlay's stream info or the
       missing-plugin message). When the codec cannot be named, the body is "This
@@ -113,7 +113,7 @@ item, leaving the viewer or closing the window stops it.
       Couldn't Load This Item with the reason and Try Again, which starts the player
       again. Previous and next keep working in both. Seen under Weston, with a decoder
       turned off by `GST_PLUGIN_FEATURE_RANK=<decoder>:NONE`.
-- [ ] **Stopping.**
+- [x] **Stopping.**
   - Moving to another item stops what was playing before the next starts.
   - Leaving the viewer stops and drops the player.
   - Closing the window stops it. The window may hide while the app runs in the
@@ -121,14 +121,14 @@ item, leaving the viewer or closing the window stops it.
     being dropped.
 
   No GStreamer pipeline outlives its page: a `Drop` sets it to `Null`.
-- [ ] **Narrow (under 500 sp).** The control bar spans the window and keeps play, the
+- [x] **Narrow (under 500 sp).** The control bar spans the window and keeps play, the
       times, the seek bar, the playback menu and fullscreen. Volume and Subtitles
       become sections of the playback menu
       ([viewer-more](../design/mockups/gnome/viewer-more.png) (4)). Screenshot at
       420 px.
-- [ ] **Strings.** Every new string is in `strings/catalog.toml`, reusing existing
+- [x] **Strings.** Every new string is in `strings/catalog.toml`, reusing existing
       keys. `cargo xtask strings` is regenerated.
-- [ ] **Documents.** gnome-screens.md (controls, menus, keys, narrow, states) and
+- [x] **Documents.** gnome-screens.md (controls, menus, keys, narrow, states) and
       gnome.md (Video and audio, Settings) describe what was built, and each "Left to
       the slices" point this answers is moved into the text.
 - [ ] **Tests and CI.** `cargo test -p hoard-gnome` and `cargo clippy -p hoard-gnome
@@ -252,6 +252,18 @@ Approved by the owner, 2026-12-15.
   change, page drop and `Window::hide`). Settings: `playback_repeat` with a test,
   plumbed through `Window::new` like the details.
 
+- Steps 4 to 9 done (2026-12-15). Seen under headless Weston: videos and a sound
+  playing, the controls showing and hiding, the three menus, speed, audio track and
+  subtitle track switched, Repeat on and off and remembered, the end on the last frame
+  and Space from the start, the keys, the spinner, Can't Play This Video and This
+  Sound, Couldn't Load This Item and Try Again, stopping on item change, on going back
+  and on closing the window, and narrow at 420 px. Fixed on the way: tracks are chosen
+  by stream id (gstreamer-play's `v1_26` feature), a read failure is told by its
+  error's details, the bar's popovers are opaque and open upwards, subtitles start
+  off, Escape closes an open menu first. gnome-screens.md, gnome.md and
+  dependencies.md describe what was built. `cargo test -p hoard-gnome` and `cargo
+  clippy -p hoard-gnome --all-targets` pass.
+
 ## Next step
 
-Plan step 8: look at it under headless Weston; then step 9, the documents.
+The orchestrator's check and review (finish-slice); CI on the pushed head.

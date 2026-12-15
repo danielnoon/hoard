@@ -253,6 +253,7 @@ library (`kept.json`, [core.md](core.md)) is the core's, not here.
 | `background` | `start-at-login` | Start at Login, off in a new install. Turned off when it is switched on and the portal does not grant autostart, and when Run in Background is turned off; a later refusal leaves it as stored |
 | `view` | `tile-size` | The tile size of every grid: `small`, `medium`, `large` or `extra-large`; a missing or unknown value is `medium`. Written at each change, read at start |
 | `viewer` | `details` | Whether the viewer's details are open, as the pane or the sheet: off in a new install; written at each change (the header's button, F9, the sheet dragged down, Escape, Alt+Enter on a tile), read when the app starts |
+| `playback` | `repeat` | The playback menu's Repeat: off in a new install; written at each change, read when the app starts |
 | `sharing` | `on` | Whether Share on the Network was left on: the app opens the listener when the library is ready. Off in a new install; set to the result of each flip of the switch, so a port in use stores off; a failed reopen at start leaves it as stored |
 
 Each group is read on its own: a missing or unparsable key gives its default whatever
@@ -296,6 +297,38 @@ device token when there is one
 Player controls are built in the app. Codecs come from the GNOME runtime and its
 automatically installed codecs extension. Under cargo, the dev container needs
 GStreamer's development packages and `gstreamer1.0-gtk4` for the sink.
+
+Built (`crates/hoard-gnome/src/viewer/`, with `gnome-playback`, 2026-12-15):
+
+- **The source** (`source.rs`): `HoardSrc`, a `BaseSrc` and the `hoard` URI handler,
+  registered as `hoardsrc` at rank primary in `main`, after `gst::init`. A `hoard://N`
+  address is a key into a registry of what to read (the request, the size, the
+  thumbnails' `HttpClient` and the core's runtime, from `Thumbnails::source`); the
+  player's `Registered` removes it when dropped. `fill` runs on GStreamer's streaming
+  thread and waits on a condition variable fed by a task on the core's runtime. One
+  response (`Range: bytes=N-`) serves sequential reads, read at most one chunk past what
+  was asked for; a read at another offset drops it and opens one there. `unlock` and
+  `stop` end a wait; a status other than 206 (or 200 from offset 0), a body that ends
+  short or a failed read is a `ResourceError::Read` with the reason, its details named
+  `hoard-read-failed`. A response that has served reads and then fails is opened again
+  once at the same offset, since a server may drop one left idle while paused.
+- **The player** (`player.rs`): GstPlay with `gtk4paintablesink` made by name, its
+  `paintable` in a `GtkPicture`. The adapter's signals cross to the page over a
+  channel. GstPlay gives every error its own domain, so a read failure is told apart
+  by the details GstPlay passes on, and a missing decoder by the `missing-plugin`
+  element message on the pipeline's bus (playbin3 only warns, and plays any stream it
+  can). Tracks are chosen by stream id (`set_audio_track_id`, GStreamer 1.26), since
+  GstPlay's indices count all the file's streams. Subtitles start off. The first
+  frame is the paintable's first `invalidate-contents`. Dropping the player sets the
+  pipeline to `Null`.
+- **Stopping:** moving to another item drops the player before the next starts;
+  leaving the viewer drops the page and its player; `Window::hide`, which closing the
+  window reaches whether or not the app stays in the background, stops it. A window
+  shown again plays the item from the start; a player starts only while the window is
+  visible.
+- **Without a sound device:** a debug build plays to the sink that `HOARD_AUDIO_SINK`
+  describes (`fakesink sync=true` under headless Weston). GstPlay does not read
+  `GST_AUDIO_SINK`.
 
 ## Grid
 

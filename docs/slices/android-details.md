@@ -189,52 +189,11 @@ smart flag); `ViewerExits.onStack` added.
 
 ## Next step
 
-The implementer fixes D1-D15 (review round), each with a test where the rule is logic, checks the
-visual ones on the emulator, then reports. States, gates and held reads only; no fixed waits. Run only
-the viewer and grid test classes locally; stop Gradle, the emulator and any server before returning.
+The review round D1-D15 is built (2026-12-15, implementer) and seen on the emulator. The orchestrator
+runs `finish-slice` again: CI on the head commit, a look at the diff of the round, the issues named
+under State, then closes the slice (roadmap tick, decision records if any, deletes this file).
 
-- D1. Duplicate keys: a `Viewer` or `PlaceOver` equal to one already on the stack shares its ViewModel
-  store, saveable state and overlay content key (the new viewer opens on the old one's item; the exit is
-  skipped on pop). Make each pushed `Viewer` and `PlaceOver` key unique (a nonce or the stack depth in
-  the key, serializable), and test that two pushes of the same place or item give distinct keys and
-  that a viewer over an equal viewer opens at its own item and shrinks on pop.
-- D2. Shortening the window with the sheet half way closes the details and stores false
-  (`updateAnchors`' default target is the closest anchor). Pass the target: the current stop, Half
-  becoming Full when there is no half-way stop, never Closed. A pure `stopAfterResize(stop, hasHalf)`
-  with a test.
-- D3. From 840 dp a swipe down on the media closes the pane; it closes the viewer (the design limits
-  "closes the details first" to the sheet). `dragAction` takes whether the details are a sheet; test
-  that a swipe down with the pane open closes the viewer; bring android.md back to the design.
-- D4. Crossing 840 dp recreates the media subtree, losing the zoom (and on rotation across it). Keep
-  the media under one stable parent (or `movableContentOf`) in both layouts.
-- D5. A place over the viewer loses its scroll when a folder tile covers it, on rotation and on
-  process death: its holder is closed when its page leaves composition. Keep a `PlaceOver`'s grid
-  while its key is on the back stack (retain it as the tab stacks' places are), and restore its
-  position after process death (its `firstPosition`, as the frame keeps a place's).
-- D6. A place over shares its `GridHolder` (scroll, columns, order, pending position) with the
-  library's page of the same place, so both grids drive one `LazyGridState` during the page move and
-  the library's page comes back scrolled elsewhere. Give each `PlaceOver` key its own holder (keyed by
-  the key, not by `Place`), opening at its top.
-- D7. Escape with the sheet open leaves the viewer; it does what back does (closes the sheet first).
-- D8. Two viewers on the stack disagree on open: a viewer returned to does not re-read the store.
-  Read the store's value when a viewer comes back on top (or observe the store's flow).
-- D9. The heading shows the grid's title (file name) for an item with a description and no title,
-  and while waiting shows a name that then disappears. The heading is the details' own title only;
-  left out when the item has none.
-- D10. After Try again the ring shows at once: `started` is per item, not per read. Restart the
-  one-second rule at each read (key it on the viewer's retry count). Test.
-- D11. A pane closed by the button reappears as a sheet sliding down after crossing back under
-  840 dp: the sheet's stop follows the open state when the layout changes. Check on the emulator.
-- D12. In the pane layout the title bar still pads the window's end inset; it pads only the media
-  side's insets.
-- D13. The pane collapses while the media shrinks on leaving, so the shrink misses its tile; and the
-  sheet stays over the grid during the shrink, then vanishes. Leaving keeps the pane's width fixed
-  until the media has shrunk, and the sheet goes away with it (fade or slide down) rather than
-  abruptly. Check on the emulator.
-- D14. Opening with the details remembered open, the grow starts from the full window, then the
-  media box halves: compute the grow's target from the media area with the sheet at its opening stop.
-  Check on the emulator.
-- D15. Hardening: a JVM test of `ViewerExits.leave` (no exit while `onStack(key)`, the exit after a
-  pop); `ViewerViewModelTest`'s two models are made in `ViewModelStore()`s never cleared: clear them;
-  android-screens.md's "Left to the slices" notes that smart collections show `folder` until the core's
-  `DetailsCollection` says which are smart.
+Not verified (needs the owner's eyes or hardware): D12 (the title bar's end inset beside the pane: the
+emulator has no cutout or rail on that side), D4 on a window that resizes without recreating the activity
+(the emulator recreates it on every size change; the structure is one `Row` child in both layouts), the
+sheet's fade on a real device's refresh rate, any physical phone.

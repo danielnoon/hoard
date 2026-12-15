@@ -143,8 +143,12 @@ Check that the mockups `tile-menu` and `viewer-menus` match.
 
 ## State
 
-Approved by the owner, 2026-12-15. Not started.
+Approved by the owner, 2026-12-15. Built and looked at under Weston; reported to the
+orchestrator. Departures from the plan: no `win.item-*` actions (the tile's menu has a
+`tile` action group on the grid view, the viewer's a `viewer` group on its page, and
+Ctrl+C is a key handler in each); the fetch lives in `originals.rs`, the actions in
+`item_actions.rs`.
 
 ## Next step
 
-The implementer starts at Plan step 1.
+The orchestrator checks the report, reviews the diff, pushes and reads CI.

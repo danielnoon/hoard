@@ -383,7 +383,11 @@ async fn session(inner: Arc<Inner>, client: ApiClient, key: Key) {
             Step::Update(Some(Update::Event(ServerEvent::CollectionsChanged { .. }))) => {
                 todo.collections = true;
             }
-            Step::Update(Some(Update::Event(ServerEvent::MeChanged { .. }))) => todo.me = true,
+            // The sensitive switches change the Inbox's count as well as the user.
+            Step::Update(Some(Update::Event(ServerEvent::MeChanged { .. }))) => {
+                todo.me = true;
+                todo.inbox = true;
+            }
             Step::Update(Some(Update::Event(_))) => {}
             Step::Retry => {
                 retry = None;

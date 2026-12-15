@@ -340,6 +340,64 @@ async fn an_admins_change_of_this_users_role_reaches_the_shell_without_a_reconne
 }
 
 #[tokio::test]
+async fn a_change_of_the_sensitive_switches_reads_the_inbox_count_again() {
+    let harness = Harness::start().await;
+    let owner = harness.owner();
+    let item = harness.add_item_announced().await;
+    owner
+        .change_item(
+            item,
+            ItemStateChange {
+                sensitive: Some(true),
+                ..ItemStateChange::default()
+            },
+        )
+        .await
+        .unwrap();
+    let (viewer, _) = paired(&harness, "Ada", Role::Viewer).await;
+    let recorder = Arc::new(Recorder::default());
+    viewer.shell.watch(recorder.clone());
+    let before = recorder.until("read", SOON, connected).await;
+    assert_eq!(before.inbox_count, Some(0), "the item is sensitive");
+
+    // The device opts in, then the admin grants the right: the grant is the notice that
+    // changes what the Inbox holds for Ada.
+    viewer
+        .core
+        .active_client()
+        .unwrap()
+        .change_this_device(hoard_api::DeviceChange {
+            shows_sensitive: Some(true),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let ada = owner
+        .users()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|u| u.name == "Ada")
+        .unwrap();
+    owner
+        .change_user(
+            ada.id,
+            hoard_api::UserChange {
+                sensitive_granted: Some(true),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    recorder
+        .until("the sensitive item counted", SOON, |s| {
+            s.inbox_count == Some(1)
+        })
+        .await;
+    harness.stop().await;
+}
+
+#[tokio::test]
 async fn the_inbox_count_follows_the_server_without_a_reload() {
     let harness = Harness::local_only(0).await;
     let owner = harness.owner();

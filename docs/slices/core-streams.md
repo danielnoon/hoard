@@ -160,6 +160,12 @@ report: the grid's tests keep `Harness::add_item_announced` (reason in its doc
 comment); `RequestGate::release` is documented as releasing the earliest held, which
 the races test relies on.
 
+finish-slice (orchestrator, 2026-12-15): step 1, every acceptance check has its named
+test (CI's run is the evidence that they pass); step 3, every changed file is in the
+plan but `http/testing/gate.rs`, a doc line the races test relies on, accepted; the
+departure on `add_item_announced` accepted (a grid's tests need another device's
+notice). Pushed 12641ef; CI running; review on the extra-large model running.
+
 ## Next step
 
-The orchestrator pushes and reads CI on the head commit, then reviews.
+The orchestrator reads CI on 12641ef and sorts the review's findings.

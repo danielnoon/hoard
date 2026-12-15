@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Weak};
 
-use super::{EventStream, Subscription};
+use super::{EventSettings, EventStream, Subscription};
 use crate::api::ApiClient;
 use crate::runtime::Core;
 
@@ -19,20 +19,32 @@ pub(crate) struct Streams {
 }
 
 impl Streams {
-    /// A subscription to the live stream for `key`, or to a new one made with `client`.
-    /// The caller keeps the `Arc` for as long as it subscribes.
+    /// A subscription to the live stream for `key`, or to a new one made with `client`
+    /// and the default backoff. The caller keeps the `Arc` for as long as it subscribes.
     pub(crate) fn subscribe(
         &self,
         core: &Core,
         key: Key,
         client: ApiClient,
     ) -> (Arc<EventStream>, Subscription) {
+        self.subscribe_with(core, key, client, EventSettings::default())
+    }
+
+    /// As [`Streams::subscribe`], with `settings` the backoff of a stream it starts. A
+    /// live stream keeps the backoff it was started with.
+    pub(crate) fn subscribe_with(
+        &self,
+        core: &Core,
+        key: Key,
+        client: ApiClient,
+        settings: EventSettings,
+    ) -> (Arc<EventStream>, Subscription) {
         let mut live = self.live.lock().expect("streams lock");
         live.retain(|_, stream| stream.strong_count() > 0);
         let stream = match live.get(&key).and_then(Weak::upgrade) {
             Some(stream) => stream,
             None => {
-                let stream = Arc::new(EventStream::start(core, client));
+                let stream = Arc::new(EventStream::start_with(core, client, settings));
                 live.insert(key, Arc::downgrade(&stream));
                 stream
             }
@@ -58,6 +70,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+    use crate::events::{Connection, Update};
     use crate::http::{
         HttpClient, HttpError, HttpRequest, HttpResponse, OpenResponse, StreamTimeouts,
     };
@@ -74,6 +87,65 @@ mod tests {
         async fn open(&self, _: HttpRequest, _: StreamTimeouts) -> Result<OpenResponse, HttpError> {
             std::future::pending().await
         }
+    }
+
+    /// A platform whose connections are refused.
+    struct Refusing;
+
+    #[async_trait::async_trait]
+    impl HttpClient for Refusing {
+        async fn send(&self, _: HttpRequest, _: Duration) -> Result<HttpResponse, HttpError> {
+            Err(HttpError::Connect {
+                detail: "refused".into(),
+            })
+        }
+
+        async fn open(&self, _: HttpRequest, _: StreamTimeouts) -> Result<OpenResponse, HttpError> {
+            Err(HttpError::Connect {
+                detail: "refused".into(),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_second_subscribers_settings_do_not_restart_the_stream() {
+        let core = Core::new().unwrap();
+        let streams = Streams::default();
+        let client = ApiClient::anonymous(Arc::new(Refusing), "http://x".to_owned());
+        let key = ("lib".to_owned(), 1);
+        let hour = Duration::from_secs(3600);
+        let long = EventSettings {
+            first_wait: hour,
+            longest_wait: hour,
+        };
+        let (first, mut updates) = streams.subscribe_with(&core, key.clone(), client.clone(), long);
+        // The first attempt fails, and the stream waits its first wait.
+        let waits = |update: Option<Update>| match update {
+            Some(Update::Connection(Connection::Retrying {
+                next_attempt_in, ..
+            })) => Some(next_attempt_in),
+            _ => None,
+        };
+        let waited = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Some(wait) = waits(updates.next().await) {
+                    return wait;
+                }
+            }
+        })
+        .await
+        .expect("the stream retried");
+        assert!(waited >= hour * 4 / 5, "{waited:?}");
+
+        let short = EventSettings {
+            first_wait: Duration::from_millis(1),
+            longest_wait: Duration::from_millis(1),
+        };
+        let (second, mut late) = streams.subscribe_with(&core, key, client, short);
+        assert!(Arc::ptr_eq(&first, &second));
+        // The second subscriber sees the stream as it is: waiting the first's hour.
+        assert_eq!(waits(late.next().await), Some(waited));
+        assert_eq!(streams.count(), 1);
     }
 
     #[test]

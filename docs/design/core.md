@@ -250,7 +250,8 @@ before any request) and `HoardCore`:
   { next_attempt_in_ms }` or `Ended { reason }`, the reason `DeviceRevoked` (a 401) or
   `Refused { status, detail }`: an end reaches Kotlin as a state, not as an error.
   `watch(listener)` and `unwatch(id)` take a `ShellListener`; while at least one
-  listener watches, one task holds the active library's event stream, reads the
+  listener watches, one task holds a share of the active library's event stream, the
+  one its grids share ([Listeners](#listeners)), reads the
   library's name, the user (`GET /api/me`), the Inbox's count and every page of the
   top-level collections at each (re)connection and `reset`, and the Inbox's count again
   at each `items_changed` naming the Inbox or a place this build does not know, the
@@ -266,14 +267,15 @@ before any request) and `HoardCore`:
   the first once a round of reads succeeds; a new connection state, a `reset` or a
   notice that schedules a read replaces the pending retry (owner's choice, 2026-12-15,
   with `change-notices`). When the active
-  library changes (a switch, a forget, a pairing) the stream is dropped, the state
-  starts over for the new library (its entry's names, the rest unknown, `Connecting`, or
-  `NoLibrary` with none; a library with no token kept is `Ended { DeviceRevoked }` and
-  opens no stream) and a new stream opens; what an older library's request answers
-  later is dropped. An `Ended` stays so until the library changes, and the last
-  `unwatch` leaves the connection as it was. The last listener to go closes the stream.
-  `retry_now()` ends the wait before the active library's next attempt, so that the
-  attempt is made at once (the Can't reach page's Try again); while connected, connecting,
+  library changes (a switch, a forget, a pairing) the share is dropped (and the stream
+  closed, when nothing else holds it), the state starts over for the new library (its
+  entry's names, the rest unknown, `Connecting`, or `NoLibrary` with none; a library with
+  no token kept is `Ended { DeviceRevoked }` and subscribes to no stream) and the new
+  library's stream is subscribed to; what an older library's request answers later is
+  dropped. An `Ended` stays so until the library changes, and the last `unwatch` leaves
+  the connection as it was. The last listener to go drops the share.
+  `retry_now()` ends the wait before the active library's stream's next attempt, for its
+  grids too, so that the attempt is made at once (the Can't reach page's Try again); while connected, connecting,
   ended or not watched it does nothing and leaves nothing behind to cut a later wait
   short.
   `make_collection(name, parent)` checks the name as the server does (trimmed; not
@@ -1001,15 +1003,19 @@ The stream's tests (`events/tests.rs`) run on a paused `Core::paused()`
 ([the runtime](#async-functions-and-the-runtime)) against a scripted platform client,
 so the backoff takes no time; the one against a real socket runs on `Core::new()`.
 
-The grids of one library share one `EventStream` (`events::shared::Streams`, kept by
-library id and device id with the libraries' shared state and holding each stream
-weakly), started by the first grid that subscribes and dropped after the last, each grid
-holding a `Subscription` for its whole life, so a grid in the back stack still learns that it may have changed (owner's
-choice, 2026-12-10, with `vm-library`). The viewer, and the upload list while any of its
-rows waits for an item, subscribe to the same streams, and so does the query editor while it keeps
-the fields list (it drops its share, and the stream with it when nothing else holds it,
-at a switch or a forget of the active library). The shell and sharing still hold a stream each
-(issue #98).
+The view-models of one library share one `EventStream` (`events::shared::Streams`, kept
+by library id and device id with the libraries' shared state and holding each stream
+weakly), started by the first that subscribes and dropped after the last, so a library
+has one `GET /api/events` connection however many watch it. Each grid holds a
+`Subscription` for its whole life, so a grid in the back stack still learns that it may
+have changed (owner's choice, 2026-12-10, with `vm-library`). The viewer, and the upload
+list while any of its rows waits for an item, subscribe to the same streams, and so does
+the query editor while it keeps the fields list (it drops its share, and the stream with
+it when nothing else holds it, at a switch or a forget of the active library). So do the
+shell, while watched, for the active library (it drops its share at a switch and at the
+last `unwatch`), and sharing, while watched, for the bundled library (its last `unwatch`
+drops its share). A stream keeps the backoff it was started with
+(`Streams::subscribe_with` takes the settings of a stream it starts).
 
 What Kotlin receives is a view-model's state, through a listener. `vm-libraries`
 exported the first, `LibrariesListener`, whose one method returns a `Result` (see

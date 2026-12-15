@@ -3,10 +3,11 @@
 //! "Bindings").
 //!
 //! One model for the core's life follows the active library. While at least one listener
-//! watches, one task on the core's runtime holds the active library's event stream and
-//! reads what the shell shows at each (re)connection and `reset`, and the Inbox's count
-//! at each notice that may change it. When the active library changes the stream is
-//! dropped, the state starts over for the new library and a new stream is opened.
+//! watches, one task on the core's runtime holds a share of the active library's event
+//! stream, the one its grids share, and reads what the shell shows at each
+//! (re)connection and `reset`, and the Inbox's count at each notice that may change it.
+//! When the active library changes the share is dropped, the state starts over for the
+//! new library and the new one's stream is subscribed to.
 
 use std::future::Future;
 use std::pin::{Pin, pin};
@@ -18,7 +19,7 @@ use tokio::sync::{Notify, watch};
 use tokio::time::Sleep;
 
 use crate::api::{ApiClient, ClientError, GridPlace};
-use crate::events::{Connection, EventSettings, EventStream, RetryHandle, Subscription, Update};
+use crate::events::{Connection, EventSettings, RetryHandle, Subscription, Update};
 use crate::kept::Kept;
 use crate::libraries::{Active, LibraryRole, Shared};
 use crate::listener::{ListenerError, Listeners};
@@ -67,7 +68,8 @@ struct Inner {
     wake: Notify,
     /// The stream the running session holds, for `retry_now`.
     retry: Mutex<Option<RetryHandle>>,
-    /// The backoff of the streams the sessions open; a test sets a long one.
+    /// The backoff of a stream a session starts; a test sets a long one. A stream already
+    /// live keeps its own.
     events: EventSettings,
 }
 
@@ -344,16 +346,20 @@ async fn step(updates: &mut Subscription, retry: &mut Option<Pin<Box<Sleep>>>, w
     .await
 }
 
-/// Holds `client`'s event stream and keeps the state read, until dropped. Every update
+/// Holds a share of the library's event stream and keeps the state read, until dropped,
+/// which drops the share (and the stream, when nothing else holds it). Every update
 /// that is ready is taken before anything is read, so that a burst of notices costs one
 /// read in flight and one after it. While the stream is connected, a read that failed is
 /// tried again after the stream's waits: the first, doubling to the longest, and back to
 /// the first once a round of reads succeeds. A new connection state, or any read that is
 /// scheduled, replaces the wait.
 async fn session(inner: Arc<Inner>, client: ApiClient, key: Key) {
-    let stream = EventStream::start_with(&inner.core, client.clone(), inner.events);
+    let (stream, mut updates) =
+        inner
+            .shared
+            .streams
+            .subscribe_with(&inner.core, key.clone(), client.clone(), inner.events);
     let registered = Registered::new(&inner, stream.retry_handle());
-    let mut updates = stream.subscribe();
     let mut todo = Parts::default();
     let mut failed = Parts::default();
     let mut connected = false;
@@ -640,6 +646,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+    use crate::events::EventStream;
     use crate::http::{
         HttpClient, HttpError, HttpHeader, HttpRequest, HttpResponse, HttpResponseHead,
         OpenResponse, ResponseBody, StreamTimeouts,

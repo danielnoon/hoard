@@ -2,10 +2,10 @@
 //! kept ready (docs/design/interaction.md, "Libraries and pairing"; docs/design/auth.md,
 //! "Pairing"; docs/design/core.md, "Bindings").
 //!
-//! While at least one listener watches, one task on the core's runtime holds the
-//! library's event stream and keeps one code: it makes it while sharing is on, makes
-//! another when it runs out or the server says it was used, and withdraws it when the
-//! last listener goes.
+//! While at least one listener watches, one task on the core's runtime holds a share of
+//! the library's event stream, the one its shell and grids share, and keeps one code: it
+//! makes it while sharing is on, makes another when it runs out or the server says it was
+//! used, and withdraws it when the last listener goes.
 
 use std::collections::VecDeque;
 use std::future::Future;
@@ -18,7 +18,9 @@ use hoard_api::{CodeStatus, ErrorCode, ServerEvent};
 use tokio::sync::{Notify, watch};
 
 use crate::api::{ApiClient, ClientError};
-use crate::events::{Connection, EventStream, Update};
+use crate::events::shared::Key;
+use crate::events::{Connection, EventStream, Subscription, Update};
+use crate::libraries::Shared;
 use crate::listener::{ListenerError, Listeners};
 use crate::runtime::{Core, Task};
 
@@ -302,9 +304,14 @@ enum Woke {
     Update(Option<Update>),
 }
 
-/// The watching task: until told to stop, keeps the code and reads the stream.
-async fn watching(inner: Arc<Inner>, stream: EventStream, mut stop: watch::Receiver<bool>) {
-    let mut updates = Some(stream.subscribe());
+/// The watching task: until told to stop, keeps the code and reads the stream, holding
+/// its share of it.
+async fn watching(
+    inner: Arc<Inner>,
+    (_stream, updates): (Arc<EventStream>, Subscription),
+    mut stop: watch::Receiver<bool>,
+) {
+    let mut updates = Some(updates);
     loop {
         inner.reconcile().await;
         let expiry = inner.expiry();
@@ -355,13 +362,22 @@ pub struct SharingModel {
     _announcer: Task,
     core: Arc<Core>,
     inner: Arc<Inner>,
+    /// The libraries' shared state, whose streams the watching task subscribes to.
+    shared: Arc<Shared>,
+    /// The bundled library and the device it is used as, the key of its stream.
+    key: Key,
     /// Tells the watching task to stop; present while one runs. Held across a listener
     /// being added or removed, so that the task and the listeners agree.
     stop: Mutex<Option<watch::Sender<bool>>>,
 }
 
 impl SharingModel {
-    pub(crate) fn new(core: Arc<Core>, client: ApiClient) -> Arc<SharingModel> {
+    pub(crate) fn new(
+        core: Arc<Core>,
+        client: ApiClient,
+        shared: Arc<Shared>,
+        key: Key,
+    ) -> Arc<SharingModel> {
         let inner = Arc::new(Inner {
             client,
             data: Mutex::new(Data {
@@ -384,6 +400,8 @@ impl SharingModel {
             _announcer: announcer,
             core,
             inner,
+            shared,
+            key,
             stop: Mutex::new(None),
         })
     }
@@ -405,15 +423,20 @@ impl SharingModel {
         self.inner.update(|data| data.watched = true);
         if stop.is_none() {
             let (sender, receiver) = watch::channel(false);
-            let stream = EventStream::start(&self.core, self.inner.client.clone());
+            let share = self.shared.streams.subscribe(
+                &self.core,
+                self.key.clone(),
+                self.inner.client.clone(),
+            );
             self.core
-                .spawn_detached(watching(self.inner.clone(), stream, receiver));
+                .spawn_detached(watching(self.inner.clone(), share, receiver));
             *stop = Some(sender);
         }
         id
     }
 
-    /// The last listener to go stops the event stream and withdraws the shown code.
+    /// The last listener to go drops the watching task's share of the event stream and
+    /// withdraws the shown code.
     pub fn unwatch(&self, id: u64) {
         let mut stop = self.stop.lock().expect("sharing lock");
         self.inner.listeners.remove(id);

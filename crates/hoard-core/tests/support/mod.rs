@@ -138,8 +138,14 @@ impl Harness {
     }
 
     /// Adds an item as [`Harness::add_item`] does, and announces it on the event stream
-    /// as the server will when an upload makes one: the harness writes the database
-    /// directly, which announces nothing.
+    /// as the server does when a commit makes one, naming no device: the harness writes
+    /// the database directly, which announces nothing.
+    ///
+    /// Kept for the grid's tests of an item another device added. An item committed
+    /// through [`Harness::commit_item`] comes over the local socket, as the desktop's own
+    /// device, whose notices a grid of the bundled library takes as its own: it reloads
+    /// at once rather than show `may_have_changed`. Committing as another device would
+    /// take that device paired over TCP, which a local-only harness has no listener for.
     pub async fn add_item_announced(&self) -> ItemId {
         let id = self.add_item().await;
         self.state
@@ -151,6 +157,27 @@ impl Harness {
                 hidden: false,
             });
         id
+    }
+
+    /// Adds an item as a device does: an upload of bytes no other item holds, then a commit
+    /// through the owner's client. The server announces it on the event stream, naming
+    /// the local device, once its jobs leave it ready.
+    pub async fn commit_item(&self) -> ItemId {
+        static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = MADE.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let bytes = format!("item {n} of process {}", std::process::id());
+        // "a.bin".
+        let upload = self.add_upload(bytes.as_bytes(), "filename YS5iaW4=").await;
+        let committed = self
+            .owner()
+            .commit(hoard_api::CommitRequest {
+                uploads: vec![upload],
+                ..hoard_api::CommitRequest::default()
+            })
+            .await
+            .expect("the upload is committed");
+        assert_eq!(committed.outcome, hoard_api::CommitOutcome::Added);
+        committed.item.expect("an item was made")
     }
 
     /// The server's notices from now on, to wait for an item committed through the API

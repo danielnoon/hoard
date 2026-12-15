@@ -151,8 +151,15 @@ are hardened, and the shell's races and a revoke during an open stream are teste
 
 Approved by the owner, 2026-12-15.
 
-Implementation not started.
+Steps 1 to 3 built: `Streams::subscribe_with`; the shell and sharing hold a share of the
+library's stream (core.md's shell and Listeners text says so; sharing's text waits for
+step 4). Shell tests added in `tests/shell.rs`: one stream for shell, sharing and a
+grid; a revoke during an open stream; a read of the collections begun before a make;
+A→B→A while a make is in flight. `Harness::commit_item` replaces `add_item_announced` in
+`tests/shell.rs`; the grid's tests keep `add_item_announced`, with the reason in its doc
+comment. `RequestGate::release` documented as releasing the earliest held (the races
+test relies on it).
 
 ## Next step
 
-The implementer starts at step 1 of the plan.
+Step 4, sharing's hardening, test-first, in `sharing/mod.rs` and `tests/sharing.rs`.

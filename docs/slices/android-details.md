@@ -171,6 +171,14 @@ Departures from the plan, for the orchestrator's report: `PlaceOver` is a normal
 (not an overlay); chips are Tag or Collection only (the core's `DetailsCollection` has no
 smart flag); `ViewerExits.onStack` added.
 
+- 2026-12-15, orchestrator (finish-slice): main merged (7a5614a, agent instructions only). Step 2,
+  CI green on 7a5614a (run 49660102535). Step 3, scope: every changed file is accounted for by the plan.
+  Step 1: the implementer's emulator checks taken as evidence for what they saw; for "Not verified": copy
+  on long press, a web address opening, "Copied" below Android 13, the ring after a second on screen,
+  phone rotation, pinch with the sheet open, mouse hover on a chip and mouse drags on the sheet, a folder
+  tile in a place over the viewer, the Details button's highlight, any physical phone. Step 5, the
+  review (Opus), is running.
+
 ## Next step
 
-The orchestrator reviews the diff, pushes and reads CI.
+The orchestrator sorts the review's findings (finish-slice step 5).

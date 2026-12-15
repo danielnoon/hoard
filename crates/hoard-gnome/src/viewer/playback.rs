@@ -5,6 +5,7 @@
 use std::time::Duration;
 
 use gtk::gdk;
+use hoard_core::grid::ItemKind;
 
 use crate::strings;
 
@@ -84,9 +85,16 @@ pub enum PlayKey {
     Fullscreen,
 }
 
+/// Whether `key` is left to an open menu of the control bar: every key but Escape, F9
+/// and F11 is the menu's while one is open.
+pub fn left_to_menu(menu_open: bool, key: gdk::Key) -> bool {
+    menu_open && !matches!(key, gdk::Key::Escape | gdk::Key::F9 | gdk::Key::F11)
+}
+
 /// What `key` does while a video or a sound is shown with its controls; `plain` is
 /// whether no modifier is held. Page Up, Page Down, Home and End still step through the
-/// items, so they are not here.
+/// items, so they are not here. M and F come as capitals with Caps Lock on, with no
+/// modifier held; Shift+M and Shift+F do nothing.
 pub fn play_key(key: gdk::Key, plain: bool) -> Option<PlayKey> {
     if !plain {
         return None;
@@ -116,20 +124,16 @@ pub fn seek_target(position: Duration, length: Option<Duration>, forward: bool) 
     }
 }
 
-/// What happens at the end of a video or a sound.
+/// What the player is told at the end of a video or a sound.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AtEnd {
     /// From the start again: Repeat is on.
     Again,
-    /// It stops on its last frame.
+    /// Pause on the last frame, so that a seek afterwards stays paused.
     Stop,
 }
 
-pub fn at_end(repeat: bool) -> AtEnd {
-    if repeat { AtEnd::Again } else { AtEnd::Stop }
-}
-
-/// What play or pause does.
+/// What play or pause tells the player.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Toggle {
     Play,
@@ -138,15 +142,71 @@ pub enum Toggle {
     PlayFromStart,
 }
 
-/// What play or pause does, for whether it is playing and whether it stopped at its end.
-pub fn toggle(playing: bool, ended: bool) -> Toggle {
-    if ended {
-        Toggle::PlayFromStart
-    } else if playing {
-        Toggle::Pause
-    } else {
-        Toggle::Play
+/// Whether a video or a sound is to play, and whether it stopped at its end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Transport {
+    wants_play: bool,
+    ended: bool,
+}
+
+impl Transport {
+    /// A fresh item, which plays at once.
+    pub fn started() -> Transport {
+        Transport {
+            wants_play: true,
+            ended: false,
+        }
     }
+
+    /// Whether it plays, or is to play once its stream flows.
+    pub fn plays(self) -> bool {
+        self.wants_play && !self.ended
+    }
+
+    /// The end of the stream: from the start again with Repeat on, else stopped.
+    pub fn at_end(self, repeat: bool) -> (Transport, AtEnd) {
+        if repeat {
+            (self, AtEnd::Again)
+        } else {
+            (
+                Transport {
+                    wants_play: false,
+                    ended: true,
+                },
+                AtEnd::Stop,
+            )
+        }
+    }
+
+    /// Play or pause.
+    pub fn toggled(self) -> (Transport, Toggle) {
+        let toggle = if self.ended {
+            Toggle::PlayFromStart
+        } else if self.wants_play {
+            Toggle::Pause
+        } else {
+            Toggle::Play
+        };
+        let after = Transport {
+            wants_play: toggle != Toggle::Pause,
+            ended: false,
+        };
+        (after, toggle)
+    }
+
+    /// A seek: no longer at the end, and playing or paused as it was.
+    pub fn seeked(self) -> Transport {
+        Transport {
+            ended: false,
+            ..self
+        }
+    }
+}
+
+/// Whether an item shows the sound's page: a sound, or a video whose file turned out to
+/// have no video stream (`video_streams` once the player knows the streams).
+pub fn plays_as_sound(kind: ItemKind, video_streams: Option<usize>) -> bool {
+    kind == ItemKind::Audio || video_streams == Some(0)
 }
 
 /// Where the volume and the subtitles are.
@@ -170,14 +230,51 @@ pub fn placement(narrow: bool, has_subtitles: bool) -> Placement {
     }
 }
 
-/// The codec a Can't Play page names: the one the missing-plugin message describes
-/// ("AV1 decoder" names AV1), which is the stream that has no decoder, else the stream's
-/// own as GStreamer names it; none when neither says.
-pub fn missing_codec(missing_decoder: Option<&str>, stream_codec: Option<&str>) -> Option<String> {
-    let named = |text: &str| Some(text.trim().to_owned()).filter(|text| !text.is_empty());
-    missing_decoder
-        .and_then(|description| named(description.strip_suffix(" decoder").unwrap_or(description)))
-        .or_else(|| stream_codec.and_then(named))
+/// A stream's format as its caps give it: the structure's name, and `mpegversion` for
+/// the names that need it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Codec {
+    pub name: String,
+    pub mpeg_version: Option<i32>,
+}
+
+/// The name a Can't Play page gives a codec; none for one it does not know, which then
+/// gets the page's generic body. Codec names are the same in every language.
+pub fn codec_name(codec: &Codec) -> Option<&'static str> {
+    Some(match (codec.name.as_str(), codec.mpeg_version) {
+        ("video/x-av1", _) => "AV1",
+        ("video/x-h264", _) => "H.264",
+        ("video/x-h265", _) => "H.265",
+        ("video/x-h266", _) => "H.266",
+        ("video/x-vp8", _) => "VP8",
+        ("video/x-vp9", _) => "VP9",
+        ("video/x-theora", _) => "Theora",
+        ("video/x-prores", _) => "ProRes",
+        ("video/x-wmv", _) => "WMV",
+        ("video/mpeg", Some(1)) => "MPEG-1",
+        ("video/mpeg", Some(2)) => "MPEG-2",
+        ("video/mpeg", Some(4)) => "MPEG-4",
+        ("audio/x-opus", _) => "Opus",
+        ("audio/x-vorbis", _) => "Vorbis",
+        ("audio/x-flac", _) => "FLAC",
+        ("audio/x-alac", _) => "ALAC",
+        ("audio/x-ac3", _) => "AC-3",
+        ("audio/x-eac3", _) => "E-AC-3",
+        ("audio/x-dts", _) => "DTS",
+        ("audio/x-wma", _) => "WMA",
+        ("audio/mpeg", Some(1)) => "MP3",
+        ("audio/mpeg", Some(2 | 4)) => "AAC",
+        _ => return None,
+    })
+}
+
+/// The codec a Can't Play page names: the one the missing-plugin message is for, which
+/// is the stream that has no decoder, else the stream's own; none when neither has a
+/// name.
+pub fn missing_codec(missing: Option<&Codec>, stream: Option<&Codec>) -> Option<&'static str> {
+    missing
+        .and_then(codec_name)
+        .or_else(|| stream.and_then(codec_name))
 }
 
 #[cfg(test)]
@@ -287,15 +384,84 @@ mod tests {
 
     #[test]
     fn at_the_end_it_stops_unless_repeat_is_on() {
-        assert_eq!(at_end(false), AtEnd::Stop);
-        assert_eq!(at_end(true), AtEnd::Again);
+        let (after, at_end) = Transport::started().at_end(false);
+        assert_eq!(at_end, AtEnd::Stop);
+        assert!(!after.plays());
+        let (after, at_end) = Transport::started().at_end(true);
+        assert_eq!(at_end, AtEnd::Again);
+        assert!(after.plays());
     }
 
     #[test]
-    fn play_after_the_end_starts_again_from_the_start() {
-        assert_eq!(toggle(true, false), Toggle::Pause);
-        assert_eq!(toggle(false, false), Toggle::Play);
-        assert_eq!(toggle(false, true), Toggle::PlayFromStart);
+    fn play_or_pause_toggles_and_after_the_end_starts_from_the_start() {
+        let (paused, toggle) = Transport::started().toggled();
+        assert_eq!(toggle, Toggle::Pause);
+        assert!(!paused.plays());
+        let (playing, toggle) = paused.toggled();
+        assert_eq!(toggle, Toggle::Play);
+        assert!(playing.plays());
+        let (ended, _) = Transport::started().at_end(false);
+        let (again, toggle) = ended.toggled();
+        assert_eq!(toggle, Toggle::PlayFromStart);
+        assert!(again.plays());
+    }
+
+    #[test]
+    fn a_seek_after_the_end_stays_paused_until_play() {
+        let (ended, _) = Transport::started().at_end(false);
+        let seeked = ended.seeked();
+        assert!(!seeked.plays());
+        let (playing, toggle) = seeked.toggled();
+        assert_eq!(toggle, Toggle::Play);
+        assert!(playing.plays());
+    }
+
+    #[test]
+    fn a_seek_while_playing_or_paused_keeps_it_so() {
+        assert!(Transport::started().seeked().plays());
+        let (paused, _) = Transport::started().toggled();
+        assert!(!paused.seeked().plays());
+    }
+
+    #[test]
+    fn with_a_menu_open_only_escape_f9_and_f11_are_the_pages() {
+        for key in [
+            gdk::Key::Left,
+            gdk::Key::Right,
+            gdk::Key::Up,
+            gdk::Key::Down,
+            gdk::Key::space,
+            gdk::Key::Page_Up,
+            gdk::Key::Page_Down,
+            gdk::Key::Home,
+            gdk::Key::End,
+            gdk::Key::m,
+            gdk::Key::f,
+        ] {
+            assert!(left_to_menu(true, key), "{key:?}");
+            assert!(!left_to_menu(false, key), "{key:?}");
+        }
+        for key in [gdk::Key::Escape, gdk::Key::F9, gdk::Key::F11] {
+            assert!(!left_to_menu(true, key), "{key:?}");
+        }
+    }
+
+    #[test]
+    fn caps_lock_capitals_are_the_same_keys_but_shift_is_not() {
+        // Caps Lock gives the capital with no modifier held.
+        assert_eq!(play_key(gdk::Key::M, true), Some(PlayKey::Mute));
+        assert_eq!(play_key(gdk::Key::F, true), Some(PlayKey::Fullscreen));
+        assert_eq!(play_key(gdk::Key::M, false), None);
+        assert_eq!(play_key(gdk::Key::F, false), None);
+    }
+
+    #[test]
+    fn a_video_with_no_video_stream_shows_as_a_sound() {
+        assert!(plays_as_sound(ItemKind::Audio, None));
+        assert!(plays_as_sound(ItemKind::Audio, Some(1)));
+        assert!(!plays_as_sound(ItemKind::Video, None));
+        assert!(!plays_as_sound(ItemKind::Video, Some(1)));
+        assert!(plays_as_sound(ItemKind::Video, Some(0)));
     }
 
     #[test]
@@ -320,19 +486,50 @@ mod tests {
         assert!(!placement(true, false).subtitles_in_menu);
     }
 
+    fn codec(name: &str) -> Codec {
+        Codec {
+            name: name.to_owned(),
+            mpeg_version: None,
+        }
+    }
+
+    fn mpeg(name: &str, version: i32) -> Codec {
+        Codec {
+            name: name.to_owned(),
+            mpeg_version: Some(version),
+        }
+    }
+
+    #[test]
+    fn codecs_are_named_from_their_caps() {
+        assert_eq!(codec_name(&codec("video/x-av1")), Some("AV1"));
+        assert_eq!(codec_name(&codec("video/x-h264")), Some("H.264"));
+        assert_eq!(codec_name(&codec("video/x-h265")), Some("H.265"));
+        assert_eq!(codec_name(&codec("video/x-vp9")), Some("VP9"));
+        assert_eq!(codec_name(&codec("audio/x-opus")), Some("Opus"));
+        assert_eq!(codec_name(&codec("audio/x-flac")), Some("FLAC"));
+        assert_eq!(codec_name(&mpeg("audio/mpeg", 1)), Some("MP3"));
+        assert_eq!(codec_name(&mpeg("audio/mpeg", 4)), Some("AAC"));
+        assert_eq!(codec_name(&mpeg("video/mpeg", 2)), Some("MPEG-2"));
+        assert_eq!(codec_name(&codec("audio/mpeg")), None);
+        assert_eq!(codec_name(&codec("video/x-unknown")), None);
+    }
+
     #[test]
     fn the_missing_codec_is_the_missing_decoders_else_the_streams() {
         assert_eq!(
-            missing_codec(Some("AV1 decoder"), Some("AV1 (Main Profile)")).as_deref(),
+            missing_codec(Some(&codec("video/x-av1")), Some(&codec("video/x-h264"))),
             Some("AV1")
         );
-        assert_eq!(missing_codec(None, Some("VP9")).as_deref(), Some("VP9"));
         assert_eq!(
-            missing_codec(Some(" decoder"), Some("VP9")).as_deref(),
+            missing_codec(None, Some(&codec("video/x-vp9"))),
             Some("VP9")
         );
-        assert_eq!(missing_codec(Some("AV1"), None).as_deref(), Some("AV1"));
-        assert_eq!(missing_codec(None, Some("")), None);
+        assert_eq!(
+            missing_codec(Some(&codec("video/x-unknown")), Some(&codec("video/x-vp9"))),
+            Some("VP9")
+        );
+        assert_eq!(missing_codec(Some(&codec("video/x-unknown")), None), None);
         assert_eq!(missing_codec(None, None), None);
     }
 }

@@ -16,8 +16,9 @@ use gst::prelude::*;
 use gst_play::prelude::*;
 use gstreamer as gst;
 use gstreamer_play as gst_play;
-use gtk::{gdk, glib};
+use gtk::{gdk, gio, glib};
 
+use super::playback::Codec;
 use super::source::{self, Registered, Source, register};
 
 /// What the player reports to the page.
@@ -32,9 +33,10 @@ pub enum Event {
     /// The streams, once they are known.
     Media(Media),
     /// No decoder for a stream of this kind (the top level of its media type, `video`
-    /// or `audio`), with the decoder's description when GStreamer has one.
+    /// or `audio`), with the stream's format and GStreamer's description of the decoder.
     MissingDecoder {
         kind: String,
+        codec: Option<Codec>,
         description: Option<String>,
     },
     /// A failure that stops playback, and whether it was reading the file that failed.
@@ -59,9 +61,11 @@ pub struct Track {
 pub struct Media {
     pub audio: Vec<Track>,
     pub subtitles: Vec<Track>,
-    /// The codec of the first video and audio stream, as GStreamer names it.
-    pub video_codec: Option<String>,
-    pub audio_codec: Option<String>,
+    /// How many video streams the file has; `None` until the streams are known.
+    pub video_streams: Option<usize>,
+    /// The format of the first video and audio stream.
+    pub video_codec: Option<Codec>,
+    pub audio_codec: Option<Codec>,
 }
 
 impl Media {
@@ -81,27 +85,34 @@ impl Media {
                 .iter()
                 .map(|stream| track(stream.stream_id(), stream.language()))
                 .collect(),
+            video_streams: Some(info.number_of_video_streams() as usize),
             video_codec: info
                 .video_streams()
                 .first()
-                .and_then(|stream| stream.codec())
-                .map(|codec| codec.to_string()),
+                .and_then(|stream| stream.caps())
+                .and_then(|caps| codec_of(&caps)),
             audio_codec: info
                 .audio_streams()
                 .first()
-                .and_then(|stream| stream.codec())
-                .map(|codec| codec.to_string()),
+                .and_then(|stream| stream.caps())
+                .and_then(|caps| codec_of(&caps)),
         }
     }
 }
 
 pub struct Player {
-    play: gst_play::Play,
-    /// Keeps the signals coming; dropped with the player.
-    _adapter: gst_play::PlaySignalAdapter,
+    /// Taken by `drop`, which tears it down off the main thread.
+    running: Option<Running>,
     paintable: gdk::Paintable,
     bus: Option<(gst::Bus, glib::SignalHandlerId)>,
     events: glib::JoinHandle<()>,
+}
+
+/// What plays, all of it free to be torn down on another thread.
+struct Running {
+    play: gst_play::Play,
+    /// Keeps the signals coming.
+    _adapter: gst_play::PlaySignalAdapter,
     /// The file's address, for as long as the player reads it.
     _registered: Registered,
 }
@@ -140,13 +151,20 @@ impl Player {
         play.set_subtitle_track_enabled(false);
         play.play();
         Ok(Player {
-            play,
-            _adapter: adapter,
+            running: Some(Running {
+                play,
+                _adapter: adapter,
+                _registered: registered,
+            }),
             paintable,
             bus,
             events,
-            _registered: registered,
         })
+    }
+
+    /// The GstPlay, there until the player is dropped.
+    fn engine(&self) -> &gst_play::Play {
+        &self.running.as_ref().expect("running until dropped").play
     }
 
     /// What the video is drawn into.
@@ -155,42 +173,42 @@ impl Player {
     }
 
     pub fn play(&self) {
-        self.play.play();
+        self.engine().play();
     }
 
     pub fn pause(&self) {
-        self.play.pause();
+        self.engine().pause();
     }
 
     pub fn seek(&self, position: Duration) {
-        self.play
+        self.engine()
             .seek(gst::ClockTime::from_nseconds(position.as_nanos() as u64));
     }
 
     pub fn set_volume(&self, volume: f64) {
-        self.play.set_volume(volume);
+        self.engine().set_volume(volume);
     }
 
     pub fn set_muted(&self, muted: bool) {
-        self.play.set_mute(muted);
+        self.engine().set_mute(muted);
     }
 
     pub fn set_speed(&self, speed: f64) {
-        self.play.set_rate(speed);
+        self.engine().set_rate(speed);
     }
 
     /// Plays the audio stream of this id.
     pub fn set_audio_track(&self, id: &str) {
-        if let Err(error) = self.play.set_audio_track_id(Some(id)) {
+        if let Err(error) = self.engine().set_audio_track_id(Some(id)) {
             eprintln!("hoard-gnome: no audio track {id}: {error}");
         }
     }
 
     /// Shows the subtitle stream of this id, or none.
     pub fn set_subtitles(&self, id: Option<&str>) {
-        self.play.set_subtitle_track_enabled(id.is_some());
+        self.engine().set_subtitle_track_enabled(id.is_some());
         if let Some(id) = id
-            && let Err(error) = self.play.set_subtitle_track_id(Some(id))
+            && let Err(error) = self.engine().set_subtitle_track_id(Some(id))
         {
             eprintln!("hoard-gnome: no subtitle track {id}: {error}");
         }
@@ -203,10 +221,18 @@ impl Drop for Player {
         if let Some((bus, handler)) = self.bus.take() {
             bus.disconnect(handler);
         }
-        self.play.stop();
-        // `stop` is asynchronous, on GstPlay's own thread; the pipeline itself is set to
-        // Null here, so that nothing reads the file once the page has let go of it.
-        let _ = self.play.pipeline().set_state(gst::State::Null);
+        // Not on the main thread: GstPlay's thread may be in a state change of the sink
+        // that waits for the main thread (its first, from Null to Ready, does), and
+        // setting the pipeline's state or dropping GstPlay, which joins its thread,
+        // would then wait for it in turn. The pipeline is set to Null before the address
+        // is let go of, so that nothing reads the file after.
+        if let Some(running) = self.running.take() {
+            gio::spawn_blocking(move || {
+                running.play.stop();
+                let _ = running.play.pipeline().set_state(gst::State::Null);
+                drop(running);
+            });
+        }
     }
 }
 
@@ -263,7 +289,17 @@ fn missing_decoder(message: &gst::Message) -> Option<Event> {
     let kind = caps.structure(0)?.name().split('/').next()?.to_owned();
     Some(Event::MissingDecoder {
         kind,
+        codec: codec_of(&caps),
         description: structure.get::<String>("name").ok(),
+    })
+}
+
+/// The format of the first structure of `caps`.
+fn codec_of(caps: &gst::CapsRef) -> Option<Codec> {
+    let structure = caps.structure(0)?;
+    Some(Codec {
+        name: structure.name().to_string(),
+        mpeg_version: structure.get::<i32>("mpegversion").ok(),
     })
 }
 

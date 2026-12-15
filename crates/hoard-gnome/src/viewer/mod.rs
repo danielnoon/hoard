@@ -28,7 +28,7 @@ use self::controls::{Control, Controls};
 use self::details_pane::{DetailsPane, PaneEvents};
 use self::file::Answer;
 use self::picture::Picture;
-use self::playback::{AtEnd, PlayKey, Toggle};
+use self::playback::{AtEnd, Codec, PlayKey, Toggle, Transport};
 use self::player::{Event, Media, Player};
 use self::shown::{FileState, Page};
 
@@ -204,10 +204,8 @@ pub struct ViewerPage {
     played: RefCell<Option<String>>,
     /// Counts the players started: an event of an earlier one is dropped.
     plays: Cell<u64>,
-    /// Whether it is to play rather than be paused, as last asked.
-    wants_play: Cell<bool>,
-    /// Whether it stopped at its end, with Repeat off.
-    ended: Cell<bool>,
+    /// Whether it is to play rather than be paused, and whether it stopped at its end.
+    transport: Cell<Transport>,
     /// Whether a seek is waited for, or the stream is buffering.
     seeking: Cell<bool>,
     buffering: Cell<bool>,
@@ -217,8 +215,8 @@ pub struct ViewerPage {
     position: Cell<Duration>,
     /// The streams of the file, once known.
     media: RefCell<Media>,
-    /// The description of the decoder missing for the item's kind, once one is.
-    missing: RefCell<Option<String>>,
+    /// The format of the stream of the item's kind that has no decoder, once known.
+    missing: RefCell<Option<Codec>>,
     repeat: Cell<bool>,
     repeat_changed: Box<dyn Fn(bool)>,
     /// The count of the grid's items the last state of an item that was there had.
@@ -556,8 +554,7 @@ impl ViewerPage {
             player: RefCell::new(None),
             played: RefCell::new(None),
             plays: Cell::new(0),
-            wants_play: Cell::new(false),
-            ended: Cell::new(false),
+            transport: Cell::new(Transport::started()),
             seeking: Cell::new(false),
             buffering: Cell::new(false),
             first_frame: Cell::new(false),
@@ -931,10 +928,12 @@ impl ViewerPage {
         {
             return glib::Propagation::Proceed;
         }
-        // A video's or a sound's keys: Left and Right seek there. With a menu open the
-        // keys are the menu's.
+        // With one of the control bar's menus open, the keys are the menu's.
+        if playback::left_to_menu(self.controls.menu_open(), key) {
+            return glib::Propagation::Proceed;
+        }
+        // A video's or a sound's keys: Left and Right seek there.
         if self.controls_shown()
-            && !self.controls.menu_open()
             && let Some(play_key) = playback::play_key(key, plain)
         {
             self.play_key(play_key);
@@ -1300,17 +1299,16 @@ impl ViewerPage {
         self.zoom_changed();
         self.controls
             .set_visible(page == Page::Playback && self.player.borrow().is_some());
-        self.hides.set(shown::hides_chrome(
-            page,
-            item.map(|item| item.kind),
-            self.playing(),
-        ));
+        // A video file with no video stream is shown as a sound.
+        let shown_kind = item.map(|item| self.shown_kind(item.kind));
+        self.hides
+            .set(shown::hides_chrome(page, shown_kind, self.playing()));
         self.refresh_chrome();
 
         let kind = item.map(|item| item.kind);
         match page {
             Page::Picture => self.stack.set_visible_child_name(PICTURE),
-            Page::Playback if kind == Some(ItemKind::Audio) => {
+            Page::Playback if shown_kind == Some(ItemKind::Audio) => {
                 self.sound_title.set_label(&name);
                 let description = state
                     .details
@@ -1338,12 +1336,12 @@ impl ViewerPage {
                 let missing = self.missing.borrow().clone();
                 let media = self.media.borrow();
                 let stream_codec = if kind == Some(ItemKind::Audio) {
-                    media.audio_codec.as_deref()
+                    media.audio_codec.as_ref()
                 } else {
-                    media.video_codec.as_deref()
+                    media.video_codec.as_ref()
                 };
-                let body = match playback::missing_codec(missing.as_deref(), stream_codec) {
-                    Some(codec) => strings::viewer_cant_play_codec(&codec),
+                let body = match playback::missing_codec(missing.as_ref(), stream_codec) {
+                    Some(codec) => strings::viewer_cant_play_codec(codec),
                     None => strings::viewer_cant_play_body().to_owned(),
                 };
                 let (icon, title) = if kind == Some(ItemKind::Audio) {
@@ -1433,7 +1431,17 @@ impl ViewerPage {
                 .borrow()
                 .as_ref()
                 .and_then(|state| state.item.as_ref())
-                .is_some_and(|item| item.kind == ItemKind::Video)
+                .is_some_and(|item| self.shown_kind(item.kind) == ItemKind::Video)
+    }
+
+    /// The kind an item of `kind` is shown as: a video whose file has no video stream
+    /// is shown as a sound.
+    fn shown_kind(&self, kind: ItemKind) -> ItemKind {
+        if playback::plays_as_sound(kind, self.media.borrow().video_streams) {
+            ItemKind::Audio
+        } else {
+            kind
+        }
     }
 
     /// Whether a video's or a sound's controls are shown, which its keys are for.
@@ -1443,7 +1451,7 @@ impl ViewerPage {
 
     /// Whether the video or sound plays, or is to play once its stream flows.
     fn playing(&self) -> bool {
-        self.player.borrow().is_some() && self.wants_play.get() && !self.ended.get()
+        self.player.borrow().is_some() && self.transport.get().plays()
     }
 
     /// Starts the player of a ready video or sound that has not been started.
@@ -1461,8 +1469,7 @@ impl ViewerPage {
         let play = self.plays.get() + 1;
         self.plays.set(play);
         self.file.set(FileState::Fetching);
-        self.wants_play.set(true);
-        self.ended.set(false);
+        self.transport.set(Transport::started());
         self.seeking.set(false);
         self.buffering.set(false);
         self.first_frame.set(false);
@@ -1530,7 +1537,7 @@ impl ViewerPage {
 
     /// Plays or pauses; after the end, plays from the start.
     fn toggle_play(self: &Rc<Self>) {
-        let toggle = playback::toggle(self.wants_play.get(), self.ended.get());
+        let (transport, toggle) = self.transport.get().toggled();
         {
             let player = self.player.borrow();
             let Some(player) = player.as_ref() else {
@@ -1545,15 +1552,14 @@ impl ViewerPage {
                 }
             }
         }
-        self.wants_play.set(toggle != Toggle::Pause);
-        self.ended.set(false);
-        self.controls.set_playing(self.wants_play.get());
+        self.transport.set(transport);
+        self.controls.set_playing(transport.plays());
         self.draw();
     }
 
     fn seek(&self, position: Duration) {
         if let Some(player) = self.player.borrow().as_ref() {
-            self.ended.set(false);
+            self.transport.set(self.transport.get().seeked());
             self.seeking.set(true);
             self.position.set(position);
             self.controls.set_position(position);
@@ -1655,33 +1661,44 @@ impl ViewerPage {
                     self.file.set(FileState::Decoded);
                 }
             }
-            Event::EndOfStream => match playback::at_end(self.repeat.get()) {
-                AtEnd::Again => {
-                    if let Some(player) = self.player.borrow().as_ref() {
-                        player.seek(Duration::ZERO);
-                        player.play();
+            Event::EndOfStream => {
+                let (transport, at_end) = self.transport.get().at_end(self.repeat.get());
+                self.transport.set(transport);
+                match at_end {
+                    AtEnd::Again => {
+                        if let Some(player) = self.player.borrow().as_ref() {
+                            player.seek(Duration::ZERO);
+                            player.play();
+                        }
+                    }
+                    AtEnd::Stop => {
+                        // Paused on the last frame: GstPlay would play on after a seek.
+                        if let Some(player) = self.player.borrow().as_ref() {
+                            player.pause();
+                        }
+                        self.controls.set_playing(false);
+                        if let Some(length) = self.length.get() {
+                            self.position.set(length);
+                            self.controls.set_position(length);
+                        }
                     }
                 }
-                AtEnd::Stop => {
-                    self.ended.set(true);
-                    self.wants_play.set(false);
-                    self.controls.set_playing(false);
-                    if let Some(length) = self.length.get() {
-                        self.position.set(length);
-                        self.controls.set_position(length);
-                    }
-                }
-            },
+            }
             Event::Media(media) => {
                 let languages =
                     |tracks: &[player::Track]| tracks.iter().map(|t| t.language.clone()).collect();
                 self.controls
                     .set_tracks(languages(&media.audio), languages(&media.subtitles));
+                let streams_known = media.video_streams != self.media.borrow().video_streams;
                 *self.media.borrow_mut() = media;
-                return;
+                // A video file with no video stream shows the sound's page.
+                if !streams_known {
+                    return;
+                }
             }
             Event::MissingDecoder {
                 kind: missing,
+                codec,
                 description,
             } => {
                 let ours = match kind {
@@ -1695,7 +1712,7 @@ impl ViewerPage {
                     "hoard-gnome: no {missing} decoder: {}",
                     description.as_deref().unwrap_or("unnamed")
                 );
-                *self.missing.borrow_mut() = description;
+                *self.missing.borrow_mut() = codec;
                 self.file.set(FileState::CouldNotDecode);
                 self.stop_player();
             }

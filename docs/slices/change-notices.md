@@ -202,8 +202,10 @@ query editor answers what it can when the fields list cannot be read.
 
 Approved by the owner, 2026-12-15.
 
-Implementation not started.
+Implemented, steps 1 to 9, in five commits on the track's branch. Local tests and clippy
+of `hoard-api`, `hoard-server` and `hoard-core` pass; CI has not run. The orchestrator
+checks the acceptance boxes, closes the issues and deletes this file.
 
 ## Next step
 
-The implementer starts at step 1 of the plan.
+The orchestrator reviews and closes the slice.

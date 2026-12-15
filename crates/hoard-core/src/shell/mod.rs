@@ -839,27 +839,120 @@ mod tests {
         assert!(core.shell().inner.retry.lock().unwrap().is_none());
     }
 
-    /// A server that reads everything, and fails the first reads of `me`, noting when
-    /// each read of the library's name and of `me` was made.
-    struct Flaky {
+    type Hook = Box<dyn FnOnce(&Scripted) + Send>;
+
+    /// A server that reads everything, fails the first reads of `me`, and whose event
+    /// stream the test feeds, and ends, by hand. Notes each read and when it was made.
+    struct Scripted {
         me_failures: Mutex<usize>,
-        reads: Mutex<Vec<(&'static str, tokio::time::Instant)>>,
+        /// Run once, inside the first failing read of `me`, before it answers.
+        on_me_failure: Mutex<Option<Hook>>,
+        /// The opens that fail before one succeeds.
+        open_failures: Mutex<usize>,
+        /// What the stream now open is fed through; none when it is closed.
+        feed: Mutex<Option<tokio::sync::mpsc::UnboundedSender<Vec<u8>>>>,
+        up: Arc<AtomicBool>,
+        opens: Mutex<usize>,
+        /// Each read of the library's name and of `me`, when, and whether the stream was
+        /// open.
+        reads: Mutex<Vec<(&'static str, tokio::time::Instant, bool)>>,
+        read: tokio::sync::watch::Sender<usize>,
+    }
+
+    impl Scripted {
+        fn new(me_failures: usize) -> Arc<Scripted> {
+            Arc::new(Scripted {
+                me_failures: Mutex::new(me_failures),
+                on_me_failure: Mutex::default(),
+                open_failures: Mutex::default(),
+                feed: Mutex::default(),
+                up: Arc::default(),
+                opens: Mutex::default(),
+                reads: Mutex::default(),
+                read: tokio::sync::watch::channel(0).0,
+            })
+        }
+
+        /// The stream gets `event`.
+        fn push(&self, event: &str) {
+            let feed = self.feed.lock().unwrap();
+            let sender = feed.as_ref().expect("a stream is open");
+            sender
+                .send(format!("data: {event}\n\n").into_bytes())
+                .unwrap();
+        }
+
+        /// The stream ends, as if the connection were lost.
+        fn cut(&self) {
+            self.feed.lock().unwrap().take();
+        }
+
+        fn at(&self, what: &str) -> Vec<(tokio::time::Instant, bool)> {
+            let reads = self.reads.lock().unwrap();
+            reads
+                .iter()
+                .filter(|(read, ..)| *read == what)
+                .map(|(_, at, up)| (*at, *up))
+                .collect()
+        }
+
+        /// Waits until `n` reads of `me` have been made.
+        async fn me_reads(&self, n: usize) {
+            let mut seen = self.read.subscribe();
+            tokio::time::timeout(
+                Duration::from_secs(10),
+                seen.wait_for(|_| self.at("me").len() >= n),
+            )
+            .await
+            .expect("the reads were made")
+            .unwrap();
+        }
+    }
+
+    struct Fed {
+        feed: tokio::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>>,
+        up: Arc<AtomicBool>,
     }
 
     #[async_trait::async_trait]
-    impl HttpClient for Flaky {
+    impl ResponseBody for Fed {
+        async fn next_chunk(&self) -> Result<Option<Vec<u8>>, HttpError> {
+            let chunk = self.feed.lock().await.recv().await;
+            if chunk.is_none() {
+                self.up.store(false, Ordering::SeqCst);
+            }
+            Ok(chunk)
+        }
+
+        fn release(&self) {}
+    }
+
+    #[async_trait::async_trait]
+    impl HttpClient for Scripted {
         async fn send(&self, request: HttpRequest, _: Duration) -> Result<HttpResponse, HttpError> {
             let now = tokio::time::Instant::now();
+            let up = self.up.load(Ordering::SeqCst);
             let (status, body) = match request.url.rsplit_once("/api/") {
                 Some((_, "server-info")) => {
-                    self.reads.lock().unwrap().push(("info", now));
+                    self.reads.lock().unwrap().push(("info", now, up));
                     (200, INFO)
                 }
                 Some((_, "me")) => {
-                    self.reads.lock().unwrap().push(("me", now));
-                    let mut failures = self.me_failures.lock().unwrap();
-                    if *failures > 0 {
-                        *failures -= 1;
+                    self.reads.lock().unwrap().push(("me", now, up));
+                    let failing = {
+                        let mut failures = self.me_failures.lock().unwrap();
+                        let failing = *failures > 0;
+                        *failures = failures.saturating_sub(1);
+                        failing
+                    };
+                    if failing {
+                        let hook = self.on_me_failure.lock().unwrap().take();
+                        if let Some(hook) = hook {
+                            hook(self);
+                        }
+                    }
+                    self.read.send_modify(|count| *count += 1);
+                    if failing {
                         (500, r#"{"code":"internal","message":"no"}"#)
                     } else {
                         (200, ME)
@@ -885,28 +978,49 @@ mod tests {
         }
 
         async fn open(&self, _: HttpRequest, _: StreamTimeouts) -> Result<OpenResponse, HttpError> {
+            {
+                let mut failures = self.open_failures.lock().unwrap();
+                if *failures > 0 {
+                    *failures -= 1;
+                    return Err(HttpError::Connect {
+                        detail: "refused".into(),
+                    });
+                }
+            }
+            *self.opens.lock().unwrap() += 1;
+            let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+            *self.feed.lock().unwrap() = Some(sender);
+            self.up.store(true, Ordering::SeqCst);
             Ok(OpenResponse {
                 head: HttpResponseHead {
                     status: 200,
                     headers: vec![HttpHeader::new("content-type", "text/event-stream")],
                 },
-                body: Arc::new(Silent),
+                body: Arc::new(Fed {
+                    feed: tokio::sync::Mutex::new(receiver),
+                    up: self.up.clone(),
+                }),
             })
         }
     }
 
-    #[tokio::test]
-    async fn a_failed_read_is_tried_again_after_the_streams_waits_and_only_it() {
-        let flaky = Arc::new(Flaky {
-            me_failures: Mutex::new(2),
-            reads: Mutex::default(),
-        });
+    /// A shell session over `scripted` on a paused core, with the backoff `first` to
+    /// `longest`; its states come through the channel, and the tasks are held until the
+    /// test drops them.
+    struct Running {
+        states: tokio::sync::mpsc::UnboundedReceiver<ShellState>,
+        _tasks: (Task, Task),
+        // Keeps the library of the model's shared state.
+        _held: Arc<HoardCore>,
+    }
+
+    async fn run(scripted: &Arc<Scripted>, first: u64, longest: u64) -> Running {
         // Only to have a `Shared` for the model's inner state.
         let held = core_over(Arc::new(Server::default()), "retry").await;
         let core = Arc::new(Core::paused());
         let settings = EventSettings {
-            first_wait: Duration::from_millis(20),
-            longest_wait: Duration::from_millis(30),
+            first_wait: Duration::from_millis(first),
+            longest_wait: Duration::from_millis(longest),
         };
         let inner = Arc::new(Inner {
             core: core.clone(),
@@ -922,30 +1036,92 @@ mod tests {
             retry: Mutex::new(None),
             events: settings,
         });
-        let (tx, mut states) = tokio::sync::mpsc::unbounded_channel();
+        let (tx, states) = tokio::sync::mpsc::unbounded_channel();
         inner.listeners.add(Arc::new(Watcher(tx)));
-        let _announcer = core.spawn(inner.clone().announce());
+        let announcer = core.spawn(inner.clone().announce());
         inner.wake.notify_one();
-        let _session = core.spawn(session(
+        let session = core.spawn(session(
             inner.clone(),
-            ApiClient::local(flaky.clone()),
+            ApiClient::local(scripted.clone()),
             ("lib".into(), 1),
         ));
-        until(&mut states, |s| s.role.is_some()).await;
+        Running {
+            states,
+            _tasks: (announcer, session),
+            _held: held,
+        }
+    }
 
-        let reads = flaky.reads.lock().unwrap().clone();
-        let at = |what: &str| {
-            reads
-                .iter()
-                .filter(|(read, _)| *read == what)
-                .map(|(_, at)| *at)
-                .collect::<Vec<_>>()
-        };
-        let mes = at("me");
-        assert_eq!(mes.len(), 3, "{reads:?}");
+    fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    #[tokio::test]
+    async fn a_failed_read_is_tried_again_after_the_streams_waits_and_only_it() {
+        let scripted = Scripted::new(2);
+        let mut running = run(&scripted, 20, 30).await;
+        until(&mut running.states, |s| s.role.is_some()).await;
+
+        let mes = scripted.at("me");
+        assert_eq!(mes.len(), 3);
         // The first wait, then doubled up to the longest, which is 30 ms here.
-        assert_eq!(mes[1] - mes[0], Duration::from_millis(20));
-        assert_eq!(mes[2] - mes[1], Duration::from_millis(30));
-        assert_eq!(at("info").len(), 1, "only the failed read is read again");
+        assert_eq!(mes[1].0 - mes[0].0, ms(20));
+        assert_eq!(mes[2].0 - mes[1].0, ms(30));
+        assert_eq!(
+            scripted.at("info").len(),
+            1,
+            "only the failed read is read again"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_wait_goes_back_to_the_first_after_a_round_that_succeeded() {
+        let scripted = Scripted::new(2);
+        let mut running = run(&scripted, 20, 80).await;
+        until(&mut running.states, |s| s.role.is_some()).await;
+        let mes = scripted.at("me");
+        assert_eq!(mes[2].0 - mes[1].0, ms(40), "the wait doubled");
+
+        // A later round fails once: its retry waits the first wait, not a third.
+        *scripted.me_failures.lock().unwrap() = 1;
+        scripted.push(r#"{"type":"me_changed","device":null}"#);
+        scripted.me_reads(5).await;
+        let mes = scripted.at("me");
+        assert_eq!(mes[4].0 - mes[3].0, ms(20));
+    }
+
+    #[tokio::test]
+    async fn a_connection_that_is_lost_cancels_the_pending_retry() {
+        let scripted = Scripted::new(1);
+        // The connection is cut while the failing read is out, and the stream stays
+        // down for two attempts: the retry's wait ends well within that.
+        *scripted.on_me_failure.lock().unwrap() = Some(Box::new(|scripted| {
+            *scripted.open_failures.lock().unwrap() = 2;
+            scripted.cut();
+        }));
+        let mut running = run(&scripted, 20, 20).await;
+        until(&mut running.states, |s| s.role.is_some()).await;
+        let mes = scripted.at("me");
+        assert_eq!(mes.len(), 2, "{mes:?}");
+        assert!(mes[1].1, "the retry was made while the stream was down");
+        assert_eq!(*scripted.opens.lock().unwrap(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_notice_or_a_reset_during_the_wait_reads_at_once_and_replaces_it() {
+        for event in [
+            r#"{"type":"collections_changed","device":null}"#,
+            r#"{"type":"reset"}"#,
+        ] {
+            let scripted = Scripted::new(1);
+            // The notice is on its way while the failing read is out.
+            *scripted.on_me_failure.lock().unwrap() =
+                Some(Box::new(move |scripted| scripted.push(event)));
+            let mut running = run(&scripted, 20, 20).await;
+            until(&mut running.states, |s| s.role.is_some()).await;
+            let mes = scripted.at("me");
+            assert_eq!(mes.len(), 2, "{event}: {mes:?}");
+            assert_eq!(mes[1].0 - mes[0].0, Duration::ZERO, "{event}");
+        }
     }
 }

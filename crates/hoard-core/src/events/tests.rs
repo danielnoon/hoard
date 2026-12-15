@@ -791,3 +791,88 @@ async fn a_press_during_the_wait_ends_it_at_once() {
     assert_eq!(began.elapsed(), Duration::from_secs(5));
     press.await.unwrap();
 }
+
+#[tokio::test]
+async fn try_next_gives_what_is_waiting_and_never_waits() {
+    let platform = Platform::new(vec![stream(vec![data(&changed("a-1")), Read::Silent])]);
+    let core = Core::paused();
+    let (events, mut waiter) = started(&platform, &core);
+    let mut polled = events.subscribe();
+    // The first update is the state when subscribing; nothing else is waiting.
+    assert_eq!(
+        polled.try_next(),
+        Some(Update::Connection(Connection::Connecting))
+    );
+    assert_eq!(polled.try_next(), None);
+    // Once the waiter has seen the event, it is waiting for this one too.
+    while next(&mut waiter).await != Update::Event(item_event()) {}
+    assert_eq!(
+        polled.try_next(),
+        Some(Update::Connection(Connection::Connected))
+    );
+    assert_eq!(polled.try_next(), Some(Update::Event(item_event())));
+    assert_eq!(polled.try_next(), None);
+}
+
+#[tokio::test]
+async fn try_next_gives_a_reset_then_the_latest_state_to_a_subscriber_that_fell_behind() {
+    let mut chunks: Vec<Read> = (1..=300)
+        .map(|n| data(&changed(&format!("a-{n}"))))
+        .collect();
+    let gate = Arc::new(Gate::default());
+    chunks.push(Read::Gate(gate.clone()));
+    chunks.push(Read::Silent);
+    let platform = Platform::new(vec![stream(chunks)]);
+    let core = Core::paused();
+    let (_events, mut polled) = started(&platform, &core);
+    gate.reached().await;
+    assert_eq!(
+        polled.try_next(),
+        Some(Update::Connection(Connection::Connecting))
+    );
+    assert_eq!(polled.try_next(), Some(Update::Event(ServerEvent::Reset)));
+    assert_eq!(
+        polled.try_next(),
+        Some(Update::Connection(Connection::Connected))
+    );
+    for _ in 0..CHANNEL_CAPACITY {
+        assert_eq!(polled.try_next(), Some(Update::Event(item_event())));
+    }
+    assert_eq!(polled.try_next(), None);
+    gate.release();
+}
+
+#[tokio::test]
+async fn try_next_ends_with_an_ended_stream_and_with_a_closed_one() {
+    let platform = Platform::new(vec![Open::Answer {
+        status: 401,
+        content_type: None,
+        body: refused_body("unauthenticated"),
+    }]);
+    let core = Core::paused();
+    let (events, mut waiter) = started(&platform, &core);
+    let mut polled = events.subscribe();
+    while !matches!(
+        next_or_end(&mut waiter).await,
+        Some(Update::Connection(Connection::Ended { .. }))
+    ) {}
+    assert_eq!(
+        polled.try_next(),
+        Some(Update::Connection(Connection::Connecting))
+    );
+    assert!(matches!(
+        polled.try_next(),
+        Some(Update::Connection(Connection::Ended { .. }))
+    ));
+    assert_eq!(polled.try_next(), None);
+
+    // A stream dropped with nothing left to read.
+    let platform = Platform::new(vec![stream(vec![Read::Silent])]);
+    let (events, mut waiter) = started(&platform, &core);
+    let mut polled = events.subscribe();
+    while next(&mut waiter).await != Update::Connection(Connection::Connected) {}
+    assert!(polled.try_next().is_some());
+    assert!(polled.try_next().is_some());
+    drop(events);
+    assert_eq!(polled.try_next(), None);
+}

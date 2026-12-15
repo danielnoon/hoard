@@ -318,7 +318,7 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
                         },
                         onNoLibrary = leaveForPairing,
                         onOpenViewer = { library, grid, position ->
-                            if (backStack.lastOrNull() == Library) backStack.add(Viewer(library, grid, position))
+                            if (backStack.lastOrNull() == Library) backStack.add(viewerOver(backStack, library, grid, position))
                         },
                     )
                 }
@@ -332,7 +332,7 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
                         exits,
                         exitKey = overlayContentKey(key),
                         // A chip opens its place over the viewer, which stays under it.
-                        onOpenPlace = { place -> if (backStack.lastOrNull() == key) backStack.add(PlaceOver(key.library, token(place))) },
+                        onOpenPlace = { place -> if (backStack.lastOrNull() == key) backStack.add(placeOver(backStack, key.library, token(place))) },
                         onClose = { pop(key) },
                     )
                 }
@@ -344,9 +344,9 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
                         grids,
                         missing = (context.applicationContext as HoardApplication).missingThumbnails,
                         tileSizes = (context.applicationContext as HoardApplication).tileSizes,
-                        onOpenPlace = { place -> if (backStack.lastOrNull() == key) backStack.add(PlaceOver(key.library, token(place))) },
+                        onOpenPlace = { place -> if (backStack.lastOrNull() == key) backStack.add(placeOver(backStack, key.library, token(place))) },
                         onOpenItem = { place, position ->
-                            if (backStack.lastOrNull() == key) backStack.add(Viewer(key.library, GridRef.OfPlace(token(place)), position))
+                            if (backStack.lastOrNull() == key) backStack.add(viewerOver(backStack, key.library, GridRef.OfPlace(token(place)), position))
                         },
                         onClose = { pop(key) },
                     )

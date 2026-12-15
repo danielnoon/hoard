@@ -6,15 +6,22 @@ use hoard_core::viewer::{ViewerFile, ViewerItem, ViewerState, ViewerStatus};
 
 use crate::strings;
 
-/// Where the fetch and decoding of the picture's file has got to.
+/// Where the fetch and decoding of the picture's file has got to, or the playing of a
+/// video's or a sound's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileState {
-    /// Nothing asked for: the file is not known yet, or the item has no picture to fetch.
+    /// Nothing asked for: the file is not known yet, or the item has nothing to fetch.
     Idle,
+    /// The picture is being fetched; the player waits for its stream, at the start or
+    /// after a seek.
     Fetching,
+    /// The picture is decoded; the player's stream flows.
     Decoded,
+    /// The picture would not decode; this computer has no decoder for the stream.
     CouldNotDecode,
     CouldNotFetch,
+    /// The player failed for another reason than reading its file.
+    CouldNotPlay,
 }
 
 /// What stands where the media would be.
@@ -22,9 +29,11 @@ pub enum FileState {
 pub enum Page {
     /// A picture: the file once decoded, the grid's thumbnail until then.
     Picture,
-    /// A video or a sound, until playback is built: the thumbnail fitted, or the kind's
-    /// icon.
-    Poster,
+    /// A video or a sound with its player: until the first frame, the thumbnail fitted
+    /// or the kind's icon; a sound keeps its own page.
+    Playback,
+    /// This computer has no decoder for the video's or sound's stream.
+    CantPlay,
     /// The picture's bytes would not decode.
     CantShowImage,
     /// A file of no first-class kind.
@@ -73,12 +82,25 @@ pub fn page(state: &ViewerState, file: FileState, count_before: Option<u64>) -> 
             fetch: false,
         },
         ViewerStatus::Loading => match state.item.as_ref().map(|item| item.kind) {
-            Some(ItemKind::Video | ItemKind::Audio) => Page::Poster,
+            Some(ItemKind::Video | ItemKind::Audio) => Page::Playback,
             _ => Page::Picture,
         },
         ViewerStatus::Ready => match state.item.as_ref().map(|item| item.kind) {
             Some(ItemKind::Other) => Page::OtherKind,
-            Some(ItemKind::Video | ItemKind::Audio) => Page::Poster,
+            Some(ItemKind::Video | ItemKind::Audio) => match file {
+                FileState::CouldNotDecode => Page::CantPlay,
+                FileState::CouldNotFetch => Page::Failed {
+                    reason: strings::viewer_file_failed(),
+                    can_retry: true,
+                    fetch: true,
+                },
+                FileState::CouldNotPlay => Page::Failed {
+                    reason: strings::viewer_playback_failed(),
+                    can_retry: true,
+                    fetch: true,
+                },
+                FileState::Idle | FileState::Fetching | FileState::Decoded => Page::Playback,
+            },
             _ => match file {
                 FileState::CouldNotDecode => Page::CantShowImage,
                 FileState::CouldNotFetch => Page::Failed {
@@ -86,7 +108,10 @@ pub fn page(state: &ViewerState, file: FileState, count_before: Option<u64>) -> 
                     can_retry: true,
                     fetch: true,
                 },
-                FileState::Idle | FileState::Fetching | FileState::Decoded => Page::Picture,
+                FileState::Idle
+                | FileState::Fetching
+                | FileState::Decoded
+                | FileState::CouldNotPlay => Page::Picture,
             },
         },
     }
@@ -104,14 +129,31 @@ pub fn file_to_fetch(state: &ViewerState) -> Option<(&ViewerItem, &ViewerFile)> 
     Some((item, item.file.as_ref()?))
 }
 
+/// The video's or sound's file to play for `state`: only a ready one has one.
+pub fn media_to_play(state: &ViewerState) -> Option<(&ViewerItem, &ViewerFile)> {
+    if state.status != ViewerStatus::Ready {
+        return None;
+    }
+    let item = state.item.as_ref()?;
+    if !matches!(item.kind, ItemKind::Video | ItemKind::Audio) {
+        return None;
+    }
+    Some((item, item.file.as_ref()?))
+}
+
 /// Whether the media is being waited for, which shows a spinner once it has taken more
-/// than a second.
+/// than a second: a picture's file, or a video's or sound's stream at its start or
+/// after a seek.
 pub fn waiting(state: &ViewerState, file: FileState) -> bool {
     match page(state, file, None) {
         Page::Picture => {
             state.status == ViewerStatus::Loading
                 || file == FileState::Fetching
                 || (file == FileState::Idle && file_to_fetch(state).is_some())
+        }
+        Page::Playback => {
+            state.status == ViewerStatus::Loading
+                || matches!(file, FileState::Idle | FileState::Fetching)
         }
         _ => false,
     }
@@ -124,12 +166,12 @@ pub fn can_pop(page: Page, fits: Option<bool>) -> bool {
 }
 
 /// Whether the header and the controls hide after three seconds: over a picture, and
-/// over a video's poster, which has no playback to keep them for yet; not on a state
-/// page or the other-kind page, nor over a sound.
-pub fn hides_chrome(page: Page, kind: Option<ItemKind>) -> bool {
+/// over a video while it plays; not while it is paused, on a state page or the
+/// other-kind page, nor over a sound.
+pub fn hides_chrome(page: Page, kind: Option<ItemKind>, playing: bool) -> bool {
     match page {
         Page::Picture => true,
-        Page::Poster => kind == Some(ItemKind::Video),
+        Page::Playback => kind == Some(ItemKind::Video) && playing,
         _ => false,
     }
 }
@@ -341,17 +383,67 @@ mod tests {
         );
         assert_eq!(
             page(&ready(ItemKind::Video), FileState::Idle, None),
-            Page::Poster
+            Page::Playback
         );
         assert_eq!(
             page(&ready(ItemKind::Audio), FileState::Idle, None),
-            Page::Poster
+            Page::Playback
         );
         assert!(file_to_fetch(&ready(ItemKind::Video)).is_none());
         assert!(file_to_fetch(&ready(ItemKind::Other)).is_none());
         assert!(file_to_fetch(&ready(ItemKind::Image)).is_some());
         assert!(file_to_fetch(&state(None, ViewerStatus::Loading)).is_none());
-        assert!(!waiting(&ready(ItemKind::Video), FileState::Idle));
+    }
+
+    #[test]
+    fn a_ready_video_or_sound_is_played_and_a_picture_or_other_file_is_not() {
+        assert!(media_to_play(&ready(ItemKind::Video)).is_some());
+        assert!(media_to_play(&ready(ItemKind::Audio)).is_some());
+        assert!(media_to_play(&ready(ItemKind::Image)).is_none());
+        assert!(media_to_play(&ready(ItemKind::Other)).is_none());
+        let loading = state(
+            Some(item(ItemKind::Video, None, None)),
+            ViewerStatus::Loading,
+        );
+        assert!(media_to_play(&loading).is_none());
+    }
+
+    #[test]
+    fn a_video_waits_until_its_stream_flows() {
+        let video = ready(ItemKind::Video);
+        assert!(waiting(&video, FileState::Idle));
+        assert!(waiting(&video, FileState::Fetching));
+        assert!(!waiting(&video, FileState::Decoded));
+        assert!(!waiting(&video, FileState::CouldNotDecode));
+    }
+
+    #[test]
+    fn a_stream_with_no_decoder_is_cant_play_and_another_failure_offers_to_try_again() {
+        let video = ready(ItemKind::Video);
+        assert_eq!(
+            page(&video, FileState::CouldNotDecode, None),
+            Page::CantPlay
+        );
+        assert_eq!(
+            page(&ready(ItemKind::Audio), FileState::CouldNotDecode, None),
+            Page::CantPlay
+        );
+        assert_eq!(
+            page(&video, FileState::CouldNotFetch, None),
+            Page::Failed {
+                reason: strings::viewer_file_failed(),
+                can_retry: true,
+                fetch: true
+            }
+        );
+        assert_eq!(
+            page(&video, FileState::CouldNotPlay, None),
+            Page::Failed {
+                reason: strings::viewer_playback_failed(),
+                can_retry: true,
+                fetch: true
+            }
+        );
     }
 
     /// A gone item as the core sends it: the item still there, the status Gone.
@@ -420,7 +512,7 @@ mod tests {
             ViewerStatus::Loading,
         );
         let page = page(&loading, FileState::Idle, None);
-        assert_eq!(page, Page::Poster);
+        assert_eq!(page, Page::Playback);
         assert!(!zoom_buttons(page));
         assert!(zoom_buttons(Page::Picture));
     }
@@ -432,23 +524,29 @@ mod tests {
         assert!(can_pop(Page::Picture, None));
         // A zoom that outlives its page, such as a failed read over a zoomed picture.
         assert!(can_pop(Page::CantShowImage, Some(false)));
-        assert!(can_pop(Page::Poster, Some(false)));
+        assert!(can_pop(Page::Playback, Some(false)));
         assert!(can_pop(Page::Gone { next: None }, Some(false)));
     }
 
     #[test]
-    fn the_header_and_controls_hide_over_a_picture_or_a_videos_poster_only() {
-        assert!(hides_chrome(Page::Picture, Some(ItemKind::Image)));
-        assert!(hides_chrome(Page::Poster, Some(ItemKind::Video)));
-        assert!(!hides_chrome(Page::Poster, Some(ItemKind::Audio)));
-        assert!(!hides_chrome(Page::OtherKind, Some(ItemKind::Other)));
-        assert!(!hides_chrome(Page::CantShowImage, Some(ItemKind::Image)));
-        assert!(!hides_chrome(Page::Gone { next: None }, None));
+    fn the_header_and_controls_hide_over_a_picture_or_a_playing_video_only() {
+        assert!(hides_chrome(Page::Picture, Some(ItemKind::Image), false));
+        assert!(hides_chrome(Page::Playback, Some(ItemKind::Video), true));
+        assert!(!hides_chrome(Page::Playback, Some(ItemKind::Video), false));
+        assert!(!hides_chrome(Page::Playback, Some(ItemKind::Audio), true));
+        assert!(!hides_chrome(Page::CantPlay, Some(ItemKind::Video), false));
+        assert!(!hides_chrome(Page::OtherKind, Some(ItemKind::Other), false));
+        assert!(!hides_chrome(
+            Page::CantShowImage,
+            Some(ItemKind::Image),
+            false
+        ));
+        assert!(!hides_chrome(Page::Gone { next: None }, None, false));
         let failed = Page::Failed {
             reason: "",
             can_retry: true,
             fetch: false,
         };
-        assert!(!hides_chrome(failed, None));
+        assert!(!hides_chrome(failed, None, true));
     }
 }

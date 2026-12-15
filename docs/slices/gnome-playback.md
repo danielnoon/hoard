@@ -233,6 +233,15 @@ Approved by the owner, 2026-12-15.
   and a short body included. A response that has served reads and then fails is opened
   again once at the same offset (the server may drop one left idle while paused).
 
+- Step 3 done: `viewer/playback.rs` (time text, volume icon and steps, speeds and
+  their labels, track labels, `play_key`, `seek_target`, `at_end`, `toggle`,
+  `placement` by width, `missing_codec`), with tests. `shown.rs`: `Page::Poster` is
+  `Page::Playback`, `Page::CantPlay` is new, `FileState` also stands for the player
+  (`Fetching` waits for the stream, `Decoded` flows, `CouldNotDecode` is no decoder,
+  `CouldNotPlay` another failure), `media_to_play`, and `hides_chrome` takes whether
+  it plays. The strings are in the catalog and generated (step 7's part done early).
+  `mod.rs` only compiles against them: nothing plays yet.
+
 ## Next step
 
-Plan step 3: the pure rules, test-first, in `viewer/playback.rs`, and `shown.rs`.
+Plan step 4: `viewer/player.rs`, then step 5, the page.

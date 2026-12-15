@@ -1849,6 +1849,96 @@ pub fn viewer_file_kind_and_size(kind: &str, size: &str) -> String {
     format!("{kind}, {size}")
 }
 
+/// GNOME viewer, the tooltip of the control bar's first button while a video or a sound is paused
+pub fn viewer_play() -> &'static str {
+    "Play"
+}
+
+/// GNOME viewer, the tooltip of the control bar's first button while a video or a sound plays
+pub fn viewer_pause() -> &'static str {
+    "Pause"
+}
+
+/// GNOME viewer, the tooltip of the control bar's volume button; also the heading of the volume's section of the playback menu in a narrow window
+pub fn viewer_volume() -> &'static str {
+    "Volume"
+}
+
+/// GNOME viewer, the tooltip of the mute toggle in the volume's popover
+pub fn viewer_mute() -> &'static str {
+    "Mute"
+}
+
+/// GNOME viewer, the tooltip of the control bar's subtitles button; also the heading of the subtitles' section of the playback menu in a narrow window
+pub fn viewer_subtitles() -> &'static str {
+    "Subtitles"
+}
+
+/// GNOME viewer, the subtitles menu's first item, which shows none
+pub fn viewer_subtitles_off() -> &'static str {
+    "Off"
+}
+
+/// GNOME viewer, an item of the subtitles or audio track menu for a track with no language or name: its number, counted from 1
+pub fn viewer_track(number: u64) -> String {
+    format!("Track {number}")
+}
+
+/// GNOME viewer, the tooltip of the control bar's button that opens the playback menu
+pub fn viewer_playback_options() -> &'static str {
+    "Playback Options"
+}
+
+/// GNOME viewer, the heading of the playback menu's speeds
+pub fn viewer_speed() -> &'static str {
+    "Speed"
+}
+
+/// GNOME viewer, the playback menu's item for the speed at which the video or sound was made
+pub fn viewer_speed_normal() -> &'static str {
+    "Normal"
+}
+
+/// GNOME viewer, the playback menu's item for another speed: how many times faster, such as 1.5 or 0.75
+pub fn viewer_speed_value(speed: &str) -> String {
+    format!("{speed}×")
+}
+
+/// GNOME viewer, the heading of the playback menu's audio tracks, shown when the file has more than one
+pub fn viewer_audio_track() -> &'static str {
+    "Audio Track"
+}
+
+/// GNOME viewer, the playback menu's check item that plays a video or a sound again from its start when it ends
+pub fn viewer_repeat() -> &'static str {
+    "Repeat"
+}
+
+/// GNOME viewer, a status page's title when this computer has no decoder for the video's format
+pub fn viewer_cant_play_video() -> &'static str {
+    "Can't Play This Video"
+}
+
+/// GNOME viewer, a status page's title when this computer has no decoder for the sound's format
+pub fn viewer_cant_play_sound() -> &'static str {
+    "Can't Play This Sound"
+}
+
+/// GNOME viewer, under "Can't Play This Video" or "Can't Play This Sound": the codec the file uses, such as AV1, named by GStreamer
+pub fn viewer_cant_play_codec(codec: &str) -> String {
+    format!("It uses {codec}, which this computer has no decoder for")
+}
+
+/// GNOME viewer, under "Can't Play This Video" or "Can't Play This Sound" when the codec cannot be named
+pub fn viewer_cant_play_body() -> &'static str {
+    "This computer has no decoder for its format"
+}
+
+/// Why a video or a sound could not be played, for any failure but its file not being loaded. One sentence, no full stop
+pub fn viewer_playback_failed() -> &'static str {
+    "The file could not be played"
+}
+
 /// GNOME viewer, the title of the details pane's header, and the tooltip of the header's button that opens and closes it
 pub fn details() -> &'static str {
     "Details"

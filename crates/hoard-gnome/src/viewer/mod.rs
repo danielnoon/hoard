@@ -44,6 +44,9 @@ pub mod file;
 /// The widget that draws the picture.
 pub mod picture;
 
+/// The rules of playing a video or a sound, with no widgets.
+pub mod playback;
+
 /// What the viewer shows for a state, with no GTK.
 pub mod shown;
 
@@ -1094,17 +1097,17 @@ impl ViewerPage {
         self.next.set_visible(state.has_next);
 
         self.shown.set(Some(page));
-        let media = matches!(page, Page::Picture | Page::Poster);
+        let media = matches!(page, Page::Picture);
         self.zoom_box.set_visible(media);
         self.zoom_group.set_visible(shown::zoom_buttons(page));
         self.zoom_changed();
         self.hides
-            .set(shown::hides_chrome(page, item.map(|item| item.kind)));
+            .set(shown::hides_chrome(page, item.map(|item| item.kind), false));
         self.refresh_chrome();
 
         match page {
             Page::Picture => self.stack.set_visible_child_name(PICTURE),
-            Page::Poster => {
+            Page::Playback => {
                 if self.thumbnail.borrow().is_some() {
                     self.stack.set_visible_child_name(PICTURE);
                 } else {
@@ -1116,6 +1119,7 @@ impl ViewerPage {
                     self.stack.set_visible_child_name(ICON);
                 }
             }
+            Page::CantPlay => {}
             Page::CantShowImage => {
                 self.show_status(
                     "image-x-generic-symbolic",

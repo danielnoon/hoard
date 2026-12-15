@@ -750,6 +750,42 @@
     <string name="viewer_back_to_grid">Back to the grid</string>
     <!-- GNOME viewer, under the file name on the page of a file of no first-class kind: the name of its type, such as ZIP, then its size, such as 4.2 MB -->
     <string name="viewer_file_kind_and_size">%1$s, %2$s</string>
+    <!-- GNOME viewer, the tooltip of the control bar's first button while a video or a sound is paused -->
+    <string name="viewer_play">Play</string>
+    <!-- GNOME viewer, the tooltip of the control bar's first button while a video or a sound plays -->
+    <string name="viewer_pause">Pause</string>
+    <!-- GNOME viewer, the tooltip of the control bar's volume button; also the heading of the volume's section of the playback menu in a narrow window -->
+    <string name="viewer_volume">Volume</string>
+    <!-- GNOME viewer, the tooltip of the mute toggle in the volume's popover -->
+    <string name="viewer_mute">Mute</string>
+    <!-- GNOME viewer, the tooltip of the control bar's subtitles button; also the heading of the subtitles' section of the playback menu in a narrow window -->
+    <string name="viewer_subtitles">Subtitles</string>
+    <!-- GNOME viewer, the subtitles menu's first item, which shows none -->
+    <string name="viewer_subtitles_off">Off</string>
+    <!-- GNOME viewer, an item of the subtitles or audio track menu for a track with no language or name: its number, counted from 1 -->
+    <string name="viewer_track">Track %1$d</string>
+    <!-- GNOME viewer, the tooltip of the control bar's button that opens the playback menu -->
+    <string name="viewer_playback_options">Playback options</string>
+    <!-- GNOME viewer, the heading of the playback menu's speeds -->
+    <string name="viewer_speed">Speed</string>
+    <!-- GNOME viewer, the playback menu's item for the speed at which the video or sound was made -->
+    <string name="viewer_speed_normal">Normal</string>
+    <!-- GNOME viewer, the playback menu's item for another speed: how many times faster, such as 1.5 or 0.75 -->
+    <string name="viewer_speed_value">%1$s×</string>
+    <!-- GNOME viewer, the heading of the playback menu's audio tracks, shown when the file has more than one -->
+    <string name="viewer_audio_track">Audio track</string>
+    <!-- GNOME viewer, the playback menu's check item that plays a video or a sound again from its start when it ends -->
+    <string name="viewer_repeat">Repeat</string>
+    <!-- GNOME viewer, a status page's title when this computer has no decoder for the video's format -->
+    <string name="viewer_cant_play_video">Can\'t play this video</string>
+    <!-- GNOME viewer, a status page's title when this computer has no decoder for the sound's format -->
+    <string name="viewer_cant_play_sound">Can\'t play this sound</string>
+    <!-- GNOME viewer, under "Can't Play This Video" or "Can't Play This Sound": the codec the file uses, such as AV1, named by GStreamer -->
+    <string name="viewer_cant_play_codec">It uses %1$s, which this computer has no decoder for</string>
+    <!-- GNOME viewer, under "Can't Play This Video" or "Can't Play This Sound" when the codec cannot be named -->
+    <string name="viewer_cant_play_body">This computer has no decoder for its format</string>
+    <!-- Why a video or a sound could not be played, for any failure but its file not being loaded. One sentence, no full stop -->
+    <string name="viewer_playback_failed">The file could not be played</string>
     <!-- GNOME viewer, the title of the details pane's header, and the tooltip of the header's button that opens and closes it -->
     <string name="details">Details</string>
     <!-- GNOME viewer's details, the heading over the item's fields -->

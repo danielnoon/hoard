@@ -36,6 +36,7 @@ modules:
         skip:
           - target
           - .git
+          - .agents
           - .claude
           - android
           - flatpak

@@ -57,7 +57,7 @@ Create `docs/slices/<slug>.md` from [`slice-template.md`](slice-template.md).
 - **Dependencies.** Any new dependency is asked about individually (see
   `docs/design/dependencies.md`).
 - **Model.** The `Model` line names the implementer's size, starting from the size the
-  roadmap proposes, as the Models section of `CLAUDE.md` describes.
+  roadmap proposes, as the Models section of `AGENTS.md` describes.
 
 Commit the slice file with the message `Plan slice <slug>`. That commit, made once, is
 where the slice's diff begins.

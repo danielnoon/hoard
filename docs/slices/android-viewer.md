@@ -333,6 +333,54 @@ Planned 2026-12-13. Implementer (Opus) dispatched.
   widths from 600 dp, any physical phone, the grow/shrink smoothness on a real device. Step 5, the
   independent review (Fable), is running.
 
+- 2026-12-15: review (Fable) done: no high-severity defect; the findings below are R1-R15, with the
+  implementer. Accepted departures: tests on `runBlocking` waiting for states and held reads under a
+  hang bound (tooling.md's rule; no kotlinx-coroutines-test); the `<queries>` VIEW `*/*` entry; the
+  hand-made grow and shrink. Dropped: the cropped thumbnail of a very wide picture is the server's
+  2:1 crop by design (server.md, the pipeline), already noted in android-screens.md.
+
 ## Next step
 
-The orchestrator sorts the review's findings (finish-slice step 5).
+The implementer fixes R1-R15 (review round), each with a test where the rule is logic, then reports.
+Every test on states and held reads, no fixed waits; run only the viewer, grid and flow test classes
+locally; stop Gradle and any emulator before returning.
+
+- R1. With a mouse, the idle timer hides the bars (and with them the More menu) while the menu is open.
+  The bars stay while a menu is open (`ViewerScreen.kt` ~288-294, 453-462, 514-516).
+- R2. A small picture cannot reach the double tap's twice-the-fit: `ZoomSpec(maxZoomFactor = 4f)` is
+  relative to full size and clamps it. The limit is the larger of four times full size and twice the
+  fit (orchestrator's reading of the design's two rules; written into android-screens.md, Touch, Zoom).
+  Check on the emulator with a picture narrower than a quarter of the window.
+- R3. `GridsViewModel.startOver()` closes the viewer's holder under it; the viewer keeps a dead grid
+  and `reveal` scrolls a holder nobody draws. The viewer follows `generation`: on a new one it takes the
+  new holder (attach/release) and opens a new `ItemViewer` at its current position.
+- R4. `Gone` on an empty grid: `pageCount` is 0 and the screen is black. A `Gone` (or any state with no
+  count yet) has at least one page, which draws the gone page with Back to the grid. Test `pageCount`
+  with `count = 0`.
+- R5. `safeFileName` caps at 120 UTF-16 chars: a long non-ASCII name exceeds 255 bytes with `.part`
+  and fails as `NoAnswer`; a long name loses its extension. Cap by UTF-8 bytes (room for `.part`),
+  keeping the extension. Test.
+- R6. A body that ends early is renamed and offered as whole. Give `fetch` the expected size; a short
+  body is a failure (partial deleted) and is not renamed. Test, with a wrong-size target refetched and
+  `ENOSPC` through `fetch`.
+- R7. Check on the emulator that hidden bars stay hidden across a rotation (`seenVisible` may read
+  the new window's first insets as an edge swipe); fix if not.
+- R8. `closeAll()` resets neither `library` nor `seen`, so after the activity-scoped model outlives a
+  revoked-then-repaired library, its first `follow` calls `startOver()` on grids just made. Reset both
+  in `closeAll()`, fix its comment; test in `GridsViewModelTest`.
+- R9. The sound's square is 280 dp wide (at most the window's width less margins) with 16 dp corners,
+  per android-screens.md "Sound" (`KindSquare`).
+- R10. `build.gradle.kts`'s Telephoto comment still names the swipe down; `flick` is gone.
+- R11. `ViewerViewModel` passes `key.position` (an item position) as `holder(...)`'s tile-space
+  `startPosition`; pass what the holder expects (or 0 and let the viewer's reveal do it).
+- R12. `cancelFetch` race: the cancelled job's `finally { fetching = null }` can clear a newer fetch's
+  dialog; guard by the job's identity. Add a `ViewerViewModel` test (or move the rule into testable
+  logic) for the cache hit, the one-fetch-at-a-time guard, cancel and the outcome, and that `onCleared`
+  closes the viewer before `release`.
+- R13. `TileSpots.thumbnails` is never pruned: drop a tile's entry when it leaves composition (or keep
+  a small bounded map).
+- R14. A `.part` left by a killed process stays: a fetch deletes stale `.part` files in its item's
+  directory before starting.
+- R15. `failureOf` maps every `ImageDecoder.DecodeException` to "no decoder": a source that is
+  incomplete (`SOURCE_INCOMPLETE`) is a fetch failure (Couldn't load, Try again); unknown throwables are
+  fetch failures too; only a decoder that cannot read the format is the can't-show page.

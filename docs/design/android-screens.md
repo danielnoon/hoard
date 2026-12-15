@@ -630,7 +630,8 @@ the media on a gradient, under the status bar:
   shows them all again (owner, 2026-12-09). Whether they are hidden carries from item
   to item. A video's and a sound's are [below](#video).
 - **Zoom** (7): from fitting the screen up to four times the picture's full size (one
-  picture pixel on four screen pixels each way). A double tap zooms to full size at
+  picture pixel on four screen pixels each way), or twice the fit for a picture so small
+  that this is more. A double tap zooms to full size at
   that point, or to twice the fit when full size is smaller than that, and a second
   double tap fits it again. A very large picture is loaded in tiles as it is zoomed
   (Telephoto's `ZoomableAsyncImage` over Coil).

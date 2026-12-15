@@ -692,6 +692,55 @@ pub(super) fn react(
     }
 }
 
+/// A change notice that names no items.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Notice {
+    Tags,
+    Collections,
+    Fields,
+    Me,
+}
+
+impl Data {
+    /// The reaction of this grid to `notice`, made by `device`, `mine` being this grid's
+    /// device. The notice touches what the grid shows by what the notice names: tags
+    /// touch the tag grids and any search or smart collection (whose query may name
+    /// tags); collections touch the collection grids; fields and the account touch every
+    /// grid. A grid it touches answers as `react` does when not every item is loaded.
+    pub(super) fn react_to_notice(
+        &self,
+        notice: Notice,
+        device: Option<i64>,
+        mine: i64,
+    ) -> Reaction {
+        let searching = self.reading.is_some() || self.search_out;
+        let touched = match notice {
+            Notice::Tags => {
+                searching
+                    || match self.place() {
+                        Place::Tags | Place::Tag { .. } => true,
+                        // A smart collection's query may name tags; one not read yet may be.
+                        Place::Collection { .. } => {
+                            self.state.collection_kind != Some(ShellCollectionKind::Regular)
+                        }
+                        _ => false,
+                    }
+            }
+            Notice::Collections => {
+                matches!(self.place(), Place::Collections | Place::Collection { .. })
+            }
+            Notice::Fields | Notice::Me => true,
+        };
+        if !touched {
+            Reaction::Ignore
+        } else if device == Some(mine) {
+            Reaction::ReloadNow
+        } else {
+            Reaction::MayHaveChanged
+        }
+    }
+}
+
 /// The reaction of every grid to a `reset`: events were missed, so anything may have
 /// changed.
 pub(super) fn react_to_reset() -> Reaction {

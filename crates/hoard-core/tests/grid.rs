@@ -748,6 +748,171 @@ async fn another_devices_change_to_an_item_on_screen_updates_its_tile_in_place()
     assert!(!grid.state().may_have_changed);
 }
 
+/// A grid of All with its first item's tile loaded, a grid of `place`, and a client of
+/// another device, over a library with one item; the stream is open.
+struct Notices {
+    harness: Harness,
+    desktop: Desktop,
+    item: ItemId,
+    all: Arc<GridModel>,
+    other: Arc<GridModel>,
+    admin: ApiClient,
+    // Keeps the other device's core.
+    _ada: Arc<HoardCore>,
+}
+
+async fn notices(place: Place) -> Notices {
+    let harness = Harness::start().await;
+    let item = harness.add_item().await;
+    let desktop = desktop(&harness).await;
+    let (ada, admin) = paired(&harness, "Ada", Role::Admin).await;
+    let all = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    let other = desktop.core.grid(place, 0, TextUnits::Utf8).unwrap();
+    ready(&all).await;
+    ready(&other).await;
+    all.show(0, 1);
+    loaded(&all, 0, 1).await;
+    wait_for_stream(&desktop).await;
+    Notices {
+        harness,
+        desktop,
+        item,
+        all,
+        other,
+        admin,
+        _ada: ada,
+    }
+}
+
+impl Notices {
+    /// Shows that the grid of All took no notice of what another device did before:
+    /// another device's change to its item, which it follows in place, comes after any
+    /// notice it would have met, and a notice taken would still stand.
+    async fn all_was_not_touched(&self, text: &str) {
+        let version = self.all.state().tiles_version;
+        title(&self.admin, self.item, text).await;
+        until(&self.all, "a new tile version", |s| {
+            s.tiles_version > version
+        })
+        .await;
+        assert!(!self.all.state().may_have_changed);
+    }
+
+    /// Waits until the bundled client has sent `count` reads of All's items.
+    async fn all_was_read(&self, count: usize) {
+        let deadline = tokio::time::Instant::now() + SOON;
+        loop {
+            let reads = sent(&self.desktop)
+                .iter()
+                .filter(|request| request.starts_with("GET /api/places/all/items"))
+                .count();
+            if reads >= count {
+                return;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "{reads} reads of All, not {count}"
+            );
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "a poll: nothing announces a request; SOON bounds it"
+            )]
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_tag_another_device_made_may_have_changed_the_tag_grids_and_this_devices_reloads_them() {
+    let notices = notices(Place::Tags).await;
+    notices
+        .admin
+        .make_tag(NewTag {
+            name: "a".into(),
+            parent: None,
+        })
+        .await
+        .unwrap();
+    until(&notices.other, "may_have_changed", |s| s.may_have_changed).await;
+    notices.all_was_not_touched("Sentinel").await;
+
+    notices
+        .harness
+        .owner()
+        .make_tag(NewTag {
+            name: "b".into(),
+            parent: None,
+        })
+        .await
+        .unwrap();
+    let state = until(&notices.other, "both tags", |s| s.children_count == Some(2)).await;
+    assert!(!state.may_have_changed);
+}
+
+#[tokio::test]
+async fn a_collection_another_device_made_may_have_changed_the_collection_grids_and_this_devices_reloads_them()
+ {
+    let notices = notices(Place::Collections).await;
+    make(&notices.admin, "a", None).await;
+    until(&notices.other, "may_have_changed", |s| s.may_have_changed).await;
+    notices.all_was_not_touched("Sentinel").await;
+
+    make(&notices.harness.owner(), "b", None).await;
+    let state = until(&notices.other, "both collections", |s| {
+        s.children_count == Some(2)
+    })
+    .await;
+    assert!(!state.may_have_changed);
+}
+
+#[tokio::test]
+async fn a_field_another_device_defined_may_have_changed_every_grid_and_this_devices_reloads_them()
+{
+    let notices = notices(Place::Inbox).await;
+    let define = |key: &str| NewField {
+        key: key.into(),
+        name: key.to_uppercase(),
+        r#type: FieldType::Text,
+        choices: vec![],
+    };
+    notices.admin.define_field(define("mood")).await.unwrap();
+    until(&notices.all, "may_have_changed", |s| s.may_have_changed).await;
+    until(&notices.other, "may_have_changed", |s| s.may_have_changed).await;
+
+    notices
+        .harness
+        .owner()
+        .define_field(define("mode"))
+        .await
+        .unwrap();
+    // The reload reads the fields again, with the new key among the orders offered.
+    let state = until(&notices.all, "the new key", |s| {
+        !s.may_have_changed && s.sortable.iter().any(|field| field.key == "mode")
+    })
+    .await;
+    assert!(state.sortable.iter().any(|field| field.key == "mood"));
+}
+
+#[tokio::test]
+async fn a_change_to_this_users_account_reloads_every_grid_when_this_device_made_it() {
+    let notices = notices(Place::Trash).await;
+    let owner = notices.harness.owner();
+    let reads = sent(&notices.desktop)
+        .iter()
+        .filter(|request| request.starts_with("GET /api/places/all/items"))
+        .count();
+    // The sensitive switch of the owner's device, made as this device: the notice says
+    // this device made it.
+    owner
+        .change_this_device(hoard_api::DeviceChange {
+            shows_sensitive: Some(true),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    notices.all_was_read(reads + 1).await;
+}
+
 #[tokio::test]
 async fn a_place_that_is_gone_fails_for_good_and_a_server_that_is_down_may_be_tried_again() {
     let mut harness = Harness::local_only(0).await;

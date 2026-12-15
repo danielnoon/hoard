@@ -585,3 +585,90 @@ fn ordering_again_is_not_refreshing() {
     data.begin_generation(false);
     assert!(!data.state.refreshing);
 }
+
+fn reactions(data: &Data) -> [Reaction; 4] {
+    [
+        Notice::Tags,
+        Notice::Collections,
+        Notice::Fields,
+        Notice::Me,
+    ]
+    .map(|notice| data.react_to_notice(notice, Some(2), 1))
+}
+
+#[test]
+fn a_notice_touches_the_grids_its_table_row_names() {
+    use Reaction::{Ignore, MayHaveChanged};
+    // Tags, collections, fields, account.
+    for (place, expected) in [
+        (Place::All, [Ignore, Ignore, MayHaveChanged, MayHaveChanged]),
+        (
+            Place::Inbox,
+            [Ignore, Ignore, MayHaveChanged, MayHaveChanged],
+        ),
+        (
+            Place::Trash,
+            [Ignore, Ignore, MayHaveChanged, MayHaveChanged],
+        ),
+        (
+            Place::Tags,
+            [MayHaveChanged, Ignore, MayHaveChanged, MayHaveChanged],
+        ),
+        (
+            Place::Tag { id: 1 },
+            [MayHaveChanged, Ignore, MayHaveChanged, MayHaveChanged],
+        ),
+        (
+            Place::Collections,
+            [Ignore, MayHaveChanged, MayHaveChanged, MayHaveChanged],
+        ),
+    ] {
+        let data = Data::new(place, None);
+        let got = [
+            Notice::Tags,
+            Notice::Collections,
+            Notice::Fields,
+            Notice::Me,
+        ]
+        .map(|notice| data.react_to_notice(notice, Some(2), 1));
+        assert_eq!(got, expected, "{place:?}");
+    }
+}
+
+#[test]
+fn a_collection_grid_is_touched_by_tags_only_unless_it_is_known_to_be_regular() {
+    let mut data = Data::new(Place::Collection { id: 1 }, None);
+    // Not read yet: it may be smart.
+    assert_eq!(
+        reactions(&data),
+        [Reaction::MayHaveChanged; 4],
+        "an unread collection"
+    );
+    data.state.collection_kind = Some(ShellCollectionKind::Smart);
+    assert_eq!(reactions(&data), [Reaction::MayHaveChanged; 4], "smart");
+    data.state.collection_kind = Some(ShellCollectionKind::Regular);
+    assert_eq!(
+        reactions(&data),
+        [
+            Reaction::Ignore,
+            Reaction::MayHaveChanged,
+            Reaction::MayHaveChanged,
+            Reaction::MayHaveChanged
+        ],
+        "regular"
+    );
+}
+
+#[test]
+fn a_grid_showing_a_search_is_touched_by_tags() {
+    let mut data = Data::new(Place::All, None);
+    data.search_out = true;
+    assert_eq!(
+        data.react_to_notice(Notice::Tags, Some(2), 1),
+        Reaction::MayHaveChanged
+    );
+    assert_eq!(
+        data.react_to_notice(Notice::Collections, Some(2), 1),
+        Reaction::Ignore
+    );
+}

@@ -564,10 +564,12 @@ async fn the_fields_are_read_again_after_the_stream_dropped() {
     kept(&editor, &tap).await;
     let reads = tap.reads();
 
+    // While the server is away the stream is lost, and the editor drops its list at the
+    // connection state alone: no `reset` can come before the server is back, so the read
+    // of the fields that follows (every attempt is counted, a failed one too) is the
+    // connection state's doing.
     harness.pause().await;
-    harness.resume().await;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
-    // Failures while the server is away do not count: only a read of the fields does.
     while tap.reads() == reads {
         let _ = editor.suggest("ra".into(), 2, 8).await;
         assert!(
@@ -576,10 +578,11 @@ async fn the_fields_are_read_again_after_the_stream_dropped() {
         );
         #[allow(
             clippy::disallowed_methods,
-            reason = "a poll: nothing announces that the stream dropped and came back; the deadline above bounds it"
+            reason = "a poll: nothing announces that the editor met the lost connection; the deadline above bounds it"
         )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+    harness.resume().await;
 }
 
 #[tokio::test]

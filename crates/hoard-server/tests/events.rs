@@ -603,9 +603,12 @@ async fn a_change_to_an_account_reaches_that_users_streams_only() {
         )
         .await;
     assert_eq!(reply.status, 200, "{reply:?}");
+    let local = server.get("/api/me").await.json()["device"]["id"].clone();
     for stream in [&mut sams, &mut on_tablet] {
-        let event = stream.data().await;
-        assert_eq!(event["type"], "me_changed", "{event}");
+        assert_eq!(
+            stream.data().await,
+            json!({"type": "me_changed", "device": local})
+        );
     }
     owner.quiet(&server).await;
     others.quiet(&server).await;

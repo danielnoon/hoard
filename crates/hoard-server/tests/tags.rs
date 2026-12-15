@@ -1021,8 +1021,10 @@ async fn a_tag_write_is_told_to_every_stream_with_its_device_and_a_refused_one_i
 
     // The owner's own work, on the local device, is told with that device.
     let kept = make(&server, "kept", None).await;
-    assert_eq!(owner.data().await["type"], "tags_changed");
-    other.data().await;
+    let local = server.get("/api/me").await.json()["device"]["id"].clone();
+    let by_owner = json!({"type": "tags_changed", "device": local});
+    assert_eq!(owner.data().await, by_owner);
+    assert_eq!(other.data().await, by_owner);
 
     let taken = server
         .send(Method::POST, "/api/tags", json!({"name": "kept"}))

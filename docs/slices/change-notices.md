@@ -217,55 +217,10 @@ after a field change can use the old list until the notice arrives.
 
 ## Next step
 
-The implementer fixes the review's findings below (review on the large model,
-2026-12-15), each code fix with a test written first, runs the tests of what changed,
-and reports. Line numbers are as of f6a0ce2.
-
-1. **Defect: the query editor can keep a stale list when two suggestions overlap**
-   (`query/mod.rs`, `keep_fields`). A slow answer read before a `fields_changed` can
-   overwrite the fresh list a later suggestion stored after the notice. Give the cache a
-   counter bumped by every clear (and by a replacement); a read keeps its answer only if
-   the counter is what it was at the `catch_up` that allowed the read. Test the
-   interleaving with a gated client (`http::testing::RequestGate` / `GatedClient`).
-2. **Defect: the query editor keeps the old library's stream open after a switch.** The
-   cache's `Arc<EventStream>` keeps a connection to library A, with A's token, until the
-   next key suggestion or the editor's drop. Release the cache when the active library
-   changes or is forgotten, by the mechanism the shell uses to follow a switch; test that
-   a switch closes A's shared stream when nothing else holds it. Name the query editor
-   among the shared stream's subscribers in core.md, Listeners.
-3. **Defect: `me_changed` leaves the shell's Inbox count stale.** A sensitive switch
-   changes the Inbox's filtered total. On `me_changed` the shell reads the Inbox's count
-   again as well as `me`. Test in `tests/shell.rs`.
-4. **Defect: a tag made through an item is not announced.** `PATCH /api/items/{id}/tags`
-   (`api/items.rs`) and the commit (`ingest.rs`) create tags through `tags::change_item`
-   (`tags.rs`, `None if may_create => create(..)`) and publish no `tags_changed`, though
-   server.md and the event's doc say "a tag made". Have `change_item` report whether it
-   made a tag, and publish `tags_changed` (with the device) after such a write commits,
-   whether or not the item is still processing. Tests in `tests/tags.rs` or
-   `tests/items.rs` and `tests/ingest.rs`.
-5. **Defect: a pending search makes a tag notice mark the place under it as changed**
-   (`grid/data.rs` near 716, `grid/mod.rs` near 608). With a search whose first read is
-   still out, a `tags_changed` gives the place `may_have_changed` (or a reload from this
-   device). Route the notice as `items_changed` is routed during a search
-   (`note_during_search`): the search's part is noted for the search, and the place
-   reacts as itself by the table. Unit test in `grid/data/tests.rs`.
-6. **Tests:** a unit test of `Subscription::try_next` (the first update, `Lagged` giving
-   `Reset` then the latest connection state, `Ended`, a closed stream).
-7. **Tests of the shell's retry:** the wait goes back to the first after a successful
-   round; a state other than `Connected` cancels the pending retry; a notice or `reset`
-   during the wait replaces it.
-8. **`tests/grid.rs`, the account row:** assert the Trash grid it builds too, and add the
-   `me_changed` from another device (may-have-changed); if the harness cannot make a
-   second device of the owner, use a second user and their device.
-9. **`grid/data/tests.rs`:** a notice from this device reloads now, and is held back to
-   may-have-changed while a viewer is open.
-10. **`tests/events.rs`:** the `me_changed` from `PATCH /api/users/{id}` asserts its
-    `device`; so does the tags test's notice made by the owner.
-11. **`tests/query.rs` near 369:** correct the comment ("failures while the server is
-    away do not count" is wrong, every attempt is counted) and make sure the test
-    passes only through the connection-state branch, not through a `reset`.
-12. **server.md, Events, publishing:** the stray space in "( `POST`, `PATCH` and `DELETE
-    /api/collections/{id}`)".
+The implementer fixed the twelve review findings (items 1 to 12), each in its own commit
+after f6a0ce2 and ca0dc01. Local tests and clippy of `hoard-api`, `hoard-server` and
+`hoard-core` pass; CI has not run on them. The orchestrator re-checks the diff since
+ca0dc01, pushes, and closes the slice.
 
 Not done here, filed as an issue: a search using `in:` is not touched by
 `collections_changed` in the approved table.

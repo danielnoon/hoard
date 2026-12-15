@@ -757,8 +757,8 @@ struct Notices {
     all: Arc<GridModel>,
     other: Arc<GridModel>,
     admin: ApiClient,
-    // Keeps the other device's core.
-    _ada: Arc<HoardCore>,
+    // The other device's core, for grids of its own.
+    ada: Arc<HoardCore>,
 }
 
 async fn notices(place: Place) -> Notices {
@@ -780,7 +780,7 @@ async fn notices(place: Place) -> Notices {
         all,
         other,
         admin,
-        _ada: ada,
+        ada,
     }
 }
 
@@ -798,20 +798,26 @@ impl Notices {
         assert!(!self.all.state().may_have_changed);
     }
 
-    /// Waits until the bundled client has sent `count` reads of All's items.
-    async fn all_was_read(&self, count: usize) {
+    /// How many reads of `place`'s items the bundled client has sent.
+    fn reads_of(&self, place: &str) -> usize {
+        let prefix = format!("GET /api/places/{place}/items");
+        sent(&self.desktop)
+            .iter()
+            .filter(|request| request.starts_with(&prefix))
+            .count()
+    }
+
+    /// Waits until the bundled client has sent `count` reads of `place`'s items.
+    async fn was_read(&self, place: &str, count: usize) {
         let deadline = tokio::time::Instant::now() + SOON;
         loop {
-            let reads = sent(&self.desktop)
-                .iter()
-                .filter(|request| request.starts_with("GET /api/places/all/items"))
-                .count();
+            let reads = self.reads_of(place);
             if reads >= count {
                 return;
             }
             assert!(
                 tokio::time::Instant::now() < deadline,
-                "{reads} reads of All, not {count}"
+                "{reads} reads of {place}, not {count}"
             );
             #[allow(
                 clippy::disallowed_methods,
@@ -897,10 +903,7 @@ async fn a_field_another_device_defined_may_have_changed_every_grid_and_this_dev
 async fn a_change_to_this_users_account_reloads_every_grid_when_this_device_made_it() {
     let notices = notices(Place::Trash).await;
     let owner = notices.harness.owner();
-    let reads = sent(&notices.desktop)
-        .iter()
-        .filter(|request| request.starts_with("GET /api/places/all/items"))
-        .count();
+    let (all, trash) = (notices.reads_of("all"), notices.reads_of("trash"));
     // The sensitive switch of the owner's device, made as this device: the notice says
     // this device made it.
     owner
@@ -910,7 +913,55 @@ async fn a_change_to_this_users_account_reloads_every_grid_when_this_device_made
         })
         .await
         .unwrap();
-    notices.all_was_read(reads + 1).await;
+    notices.was_read("all", all + 1).await;
+    notices.was_read("trash", trash + 1).await;
+}
+
+#[tokio::test]
+async fn a_change_to_this_users_account_made_on_another_device_may_have_changed_every_grid() {
+    let notices = notices(Place::Trash).await;
+    // Ada's own grids, on her device; the owner changes her account from theirs.
+    let all = notices.ada.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    let trash = notices.ada.grid(Place::Trash, 0, TextUnits::Utf8).unwrap();
+    ready(&all).await;
+    ready(&trash).await;
+    let ada = notices
+        .harness
+        .owner()
+        .users()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|user| user.name == "Ada")
+        .unwrap();
+    // Her stream may not be open yet, and a notice before it opens is not carried: the
+    // change is made again until a grid has met one.
+    let deadline = tokio::time::Instant::now() + SOON;
+    let mut name = 0;
+    while !(all.state().may_have_changed && trash.state().may_have_changed) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "no grid of Ada's was told"
+        );
+        name += 1;
+        notices
+            .harness
+            .owner()
+            .change_user(
+                ada.id,
+                hoard_api::UserChange {
+                    name: Some(format!("Ada {name}")),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces that the stream opened; the deadline above bounds it"
+        )]
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }
 
 #[tokio::test]

@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.areStatusBarsVisible
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -341,8 +343,14 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
     NavigationBackHandler(backState, isBackEnabled = !leaving && !sheetOpen, onBackCompleted = { close() })
     val detailsBack = rememberNavigationEventState(NavigationEventInfo.None)
     NavigationBackHandler(detailsBack, isBackEnabled = !leaving && sheetOpen, onBackCompleted = { model.openDetails(false) })
-    val sheet = remember {
-        DetailsSheetState(if (!detailsOpen) SheetStop.Closed else if (hasHalf) SheetStop.Half else SheetStop.Full)
+    // A sheet made when the layout changes to one starts where the details' state says, not where it was left.
+    val sheet = remember(pane) { DetailsSheetState(initialStop(detailsOpen, hasHalf)) }
+    val paneNow by rememberUpdatedState(pane)
+    val barInsets = if (pane && detailsOpen) {
+        // Beside the pane the bar pads only the media's side of the window.
+        TopAppBarDefaults.windowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Start)
+    } else {
+        TopAppBarDefaults.windowInsets
     }
     val toggleDetails = { if (!leaving) model.openDetails(!model.detailsOpen) }
     LaunchedEffect(backState) {
@@ -488,7 +496,7 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
                     when (event.key) {
                         Key.DirectionLeft -> { if (rtl) next() else previous(); true }
                         Key.DirectionRight -> { if (rtl) previous() else next(); true }
-                        Key.Escape -> { close(); true }
+                        Key.Escape -> { if (sheetOpen) model.openDetails(false) else close(); true }
                         Key.I -> if (event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) {
                             false
                         } else {
@@ -524,6 +532,7 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
                         .swipeToClose(
                             enabled = { !zoomed && !leaving },
                             detailsOpen = { model.detailsOpen },
+                            detailsSheet = { !paneNow },
                             onDetails = { open -> model.openDetails(open) },
                             slopPx = slop,
                             onDrag = { delta -> scope.launch { drag.snapTo(drag.value + delta) } },
@@ -574,6 +583,7 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
                         onMenu = { menuOpen = it },
                         onBack = close,
                         detailsOpen = detailsOpen,
+                        insets = barInsets,
                         onDetails = toggleDetails,
                         onOpenElsewhere = model::openInAnotherApp,
                     )
@@ -591,7 +601,7 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
             val details: @Composable () -> Unit = {
                 DetailsContent(
                     viewer = state,
-                    title = view?.title.orEmpty(),
+                    attempt = view?.attempt ?: 0,
                     onChip = chip,
                     onRetry = model::retry,
                     onCopied = { scope.launch { snackbar.showSnackbar(copied) } },
@@ -601,30 +611,34 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
                 size = it.size
                 origin = it.positionInWindow()
             }
-            if (pane) {
-                Row(Modifier.fillMaxSize()) {
-                    Box(Modifier.weight(1f).fillMaxHeight().then(placed)) { mediaArea() }
-                    AnimatedVisibility(
-                        detailsOpen && !leaving,
-                        enter = expandHorizontally(expandFrom = Alignment.Start) + fadeIn(),
-                        exit = shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut(),
-                    ) {
-                        DetailsPane(Modifier.fillMaxHeight()) { details() }
-                    }
-                }
-            } else {
+            // The media keeps its place in the tree whichever way the details are laid out, so crossing
+            // 840 dp does not make it again (and lose its zoom). Fitted beside the pane or above the sheet;
+            // the details fade as the backdrop does, so they go with the media as it shrinks into its tile.
+            Row(Modifier.fillMaxSize()) {
                 Box(
                     Modifier
-                        .fillMaxSize()
+                        .weight(1f)
+                        .fillMaxHeight()
                         .layout { measurable, constraints ->
-                            // Fitted above the sheet while it is shown.
-                            val bottom = sheet.mediaBottom().roundToInt().coerceIn(0, constraints.maxHeight)
+                            // Above the sheet while it is shown, at the stop it opens at.
+                            val bottom = if (pane) 0 else sheet.mediaBottom(constraints.maxHeight.toFloat(), hasHalf).roundToInt().coerceIn(0, constraints.maxHeight)
                             val fitted = measurable.measure(Constraints.fixed(constraints.maxWidth, constraints.maxHeight - bottom))
                             layout(constraints.maxWidth, constraints.maxHeight) { fitted.place(0, 0) }
                         }
                         .then(placed),
                 ) { mediaArea() }
-                if (detailsOpen || sheet.showing) {
+                // It stays while the media shrinks into its tile, so the media's place does not move.
+                AnimatedVisibility(
+                    pane && detailsOpen,
+                    Modifier.graphicsLayer { alpha = backdrop() },
+                    enter = expandHorizontally(expandFrom = Alignment.Start) + fadeIn(),
+                    exit = shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut(),
+                ) {
+                    DetailsPane(Modifier.fillMaxHeight()) { details() }
+                }
+            }
+            if (!pane && (detailsOpen || sheet.showing)) {
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = backdrop() }) {
                     DetailsSheet(sheet, detailsOpen, hasHalf, onClosed = { model.openDetails(false) }) { details() }
                 }
             }
@@ -660,7 +674,7 @@ private fun FetchFailure.text(): Int = when (this) {
 
 /**
  * A drag that starts downwards follows the finger, and its release closes or returns; one that
- * starts upwards opens the details, and one downwards with the details open closes them
+ * starts upwards opens the details, and one downwards with the details open as a sheet closes them
  * ([dragAction]); one that starts sideways is left to the pager, and the first [slopPx] decide. A mouse drag past the
  * slop is taken and does nothing, so it does not page. A second finger before then is a pinch,
  * Telephoto's.
@@ -668,6 +682,7 @@ private fun FetchFailure.text(): Int = when (this) {
 private fun Modifier.swipeToClose(
     enabled: () -> Boolean,
     detailsOpen: () -> Boolean,
+    detailsSheet: () -> Boolean,
     onDetails: (open: Boolean) -> Unit,
     slopPx: Float,
     onDrag: (Offset) -> Unit,
@@ -695,7 +710,7 @@ private fun Modifier.swipeToClose(
                 intent = dragIntent(total.x, total.y, slopPx)
                 // A swipe up opens the details, and a swipe down with them open closes them, not the viewer.
                 if (!mouse) {
-                    when (dragAction(intent, detailsOpen(), zoomed = false)) {
+                    when (dragAction(intent, detailsOpen(), detailsSheet(), zoomed = false)) {
                         DragAction.OpenDetails -> {
                             change.consume()
                             onDetails(true)
@@ -938,6 +953,7 @@ private fun TitleBar(
     onMenu: (Boolean) -> Unit,
     onBack: () -> Unit,
     detailsOpen: Boolean,
+    insets: WindowInsets,
     onDetails: () -> Unit,
     onOpenElsewhere: () -> Unit,
 ) {
@@ -986,6 +1002,7 @@ private fun TitleBar(
                     }
                 }
             },
+            windowInsets = insets,
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
         )
     }

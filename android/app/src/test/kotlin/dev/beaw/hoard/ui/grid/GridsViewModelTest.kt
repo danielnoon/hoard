@@ -183,4 +183,45 @@ class GridsViewModelTest {
         grids.holder("elsewhere", Place.All, 0)
         assertFalse(grids.accept(other))
     }
+
+    @Test
+    fun a_page_over_a_viewer_has_a_grid_of_its_own_though_the_library_draws_the_same_place() {
+        paired()
+        val library = grids.holder("lib", Place.All, 0)!!
+        val over = grids.overHolder("lib", "3:all", Place.All, 0)!!
+        val another = grids.overHolder("lib", "5:all", Place.All, 0)!!
+        assertNotSame(library, over)
+        assertNotSame(over, another)
+        assertSame(over, grids.overHolder("lib", "3:all", Place.All, 0))
+        assertNotSame(library.listState, over.listState)
+    }
+
+    @Test
+    fun a_page_over_a_viewer_keeps_its_grid_while_it_is_on_the_stack_even_when_no_page_draws_it() {
+        paired()
+        val over = grids.overHolder("lib", "3:all", Place.All, 0)!!
+        grids.attach(over)
+        grids.retainOver(setOf("3:all"))
+        // A page over it covers it: it stops drawing the grid.
+        grids.release(over)
+        assertFalse(closed(over))
+        assertSame(over, grids.overHolder("lib", "3:all", Place.All, 0))
+        // Popped: closed once nothing draws it.
+        grids.attach(over)
+        grids.retainOver(emptySet())
+        assertFalse(closed(over))
+        grids.release(over)
+        assertTrue(closed(over))
+    }
+
+    @Test
+    fun a_page_over_a_viewer_opens_where_it_was_when_its_grid_is_made_again() {
+        paired()
+        val over = grids.overHolder("lib", "3:all", Place.All, 7)!!
+        assertEquals(7, over.firstPosition())
+        grids.retainOver(setOf("3:all"))
+        grids.startOver()
+        assertTrue(closed(over))
+        assertEquals(7, grids.overHolder("lib", "3:all", Place.All, 0)!!.firstPosition())
+    }
 }

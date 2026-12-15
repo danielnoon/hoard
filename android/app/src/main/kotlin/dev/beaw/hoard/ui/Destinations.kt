@@ -92,6 +92,10 @@ sealed interface GridRef {
     @Serializable
     data class OfPlace(val place: String) : GridRef
 
+    /** The grid of the place page [id] over a viewer ([PlaceOver.overId]): that page's own, whose order and scroll are its. */
+    @Serializable
+    data class OfOver(val id: String, val place: String) : GridRef
+
     /** The grid of a search shown over a place, as `ShownSearch` holds it. */
     @Serializable
     data class OfSearch(val id: Long, val place: String, val text: String, val everywhere: Boolean) : GridRef
@@ -114,6 +118,9 @@ data class Viewer(val library: String, val grid: GridRef, val position: Long, va
  */
 @Serializable
 data class PlaceOver(val library: String, val place: String, val depth: Int = 0) : NavKey
+
+/** What names a place page's own grid among the pages on the stack: its depth and place. */
+val PlaceOver.overId: String get() = "$depth:$place"
 
 /** The viewer to push over [stack]: its [Viewer.depth] makes it unlike any other on the stack. */
 fun viewerOver(stack: List<NavKey>, library: String, grid: GridRef, position: Long): Viewer =

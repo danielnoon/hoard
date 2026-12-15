@@ -998,6 +998,11 @@ sees. A slice that finds the design cannot be built as written stops and says so
   (the pane). Navigation 3 (1.2.2) draws one overlay scene only: a place opened over the
   viewer as a second overlay was composed but never seen, so `PlaceOver` is a page of the
   stack, which covers the viewer (its entry stays on the stack) and returns to it.
+  Each `PlaceOver` has its own grid (`GridsViewModel.overHolder`), kept while its page is on the
+  stack and made again at the position it was scrolled to after process death, so it shares no
+  scroll or order with the library's page of the same place; a viewer opened from it is over
+  that grid (`GridRef.OfOver`). The core's `DetailsCollection` does not say which collections are smart,
+  so a smart collection's chip shows `folder` until it does.
 - **The tile growing into the viewer** (`android-viewer`, emulator, 2026-12-13). Built
   without shared elements: the viewer is drawn as an overlay over the library, which stays
   composed under it, and the media is moved by hand from the tile's bounds in the window and

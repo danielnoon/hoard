@@ -30,6 +30,8 @@ class GridHolder(
     scope: kotlinx.coroutines.CoroutineScope,
     /** The search this grid shows, for a grid made by [GridsViewModel.searchHolder]; null for a place's own. */
     val searchId: Long? = null,
+    /** The page over a viewer this grid is of, for a grid made by [GridsViewModel.overHolder]; null for the others. */
+    val overId: String? = null,
 ) {
     /** Where the grid is scrolled, in lazy items: see [firstPosition] for the core's position. */
     val listState = LazyGridState()
@@ -192,6 +194,16 @@ class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.cor
     /** The core position each search was at when [startOver] closed its grid. */
     private val searchResumeAt = HashMap<Long, Int>()
 
+    /** The grids of the places shown over a viewer, by the page's id: each page's own, though another draws the same place. */
+    private val overs = HashMap<String, GridHolder>()
+
+    /** The core position each such page was at when [startOver] closed its grid. */
+    private val overResumeAt = HashMap<String, Int>()
+
+    /** The pages over a viewer that are on the back stack, as last told to [retainOver]. */
+    internal var keptOvers: Set<String> = emptySet()
+        private set
+
     private var lastSearchId = 0L
 
     /** The searches on some tab's stack, as last told to [retain]. */
@@ -227,6 +239,32 @@ class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.cor
             return null
         }
         return GridHolder(logic, resumeAt.remove(place) ?: startPosition, scope()).also { holders[place] = it }
+    }
+
+    /**
+     * The grid of the place page [id] over a viewer, made at [startPosition] if it is not there
+     * (a page restored after process death opens where it was): its own, so what scrolls it
+     * scrolls no other page's grid of the same place. Kept while the page is on the back stack
+     * ([retainOver]); null if the core has none for the place.
+     */
+    override fun overHolder(library: String, id: String, place: Place, startPosition: Int): GridHolder? {
+        if (library != this.library) {
+            closeAll()
+            this.library = library
+        }
+        overs[id]?.let { return it }
+        val logic = try {
+            GridLogic(core, place)
+        } catch (e: GridException) {
+            return null
+        }
+        return GridHolder(logic, overResumeAt.remove(id) ?: startPosition, scope(), overId = id).also { overs[id] = it }
+    }
+
+    /** The pages over a viewer on the back stack are [ids]: the grids of others are closed, now or as they are released. */
+    fun retainOver(ids: Set<String>) {
+        keptOvers = ids
+        overs.values.toList().forEach(::closeIfUnused)
     }
 
     /**
@@ -324,6 +362,14 @@ class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.cor
     }
 
     private fun closeIfUnused(holder: GridHolder) {
+        val over = holder.overId
+        if (over != null) {
+            if (overs[over] === holder && over !in keptOvers && holder.attached == 0) {
+                overs.remove(over)
+                holder.close()
+            }
+            return
+        }
         val id = holder.searchId
         if (id != null) {
             if (searches[id] === holder && id !in keptSearches && id !in pending && holder.attached == 0) {
@@ -360,6 +406,9 @@ class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.cor
         holders.forEach { (place, holder) -> resumeAt[place] = holder.firstPosition() }
         holders.values.forEach { it.close() }
         holders.clear()
+        overs.forEach { (id, holder) -> overResumeAt[id] = holder.firstPosition() }
+        overs.values.forEach { it.close() }
+        overs.clear()
         // A search's grid is made again by its page, set to the search again.
         searches.forEach { (id, holder) -> searchResumeAt[id] = holder.firstPosition() }
         searches.values.forEach { it.close() }
@@ -380,6 +429,10 @@ class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.cor
         holders.clear()
         resumeAt.clear()
         kept = emptySet()
+        overs.values.forEach { it.close() }
+        overs.clear()
+        overResumeAt.clear()
+        keptOvers = emptySet()
         searches.values.forEach { it.close() }
         searches.clear()
         searchResumeAt.clear()

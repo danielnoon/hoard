@@ -393,8 +393,8 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `positionLine`, `pageCount` (at least one page, so an empty grid's Gone has its page) and
   `neighbourTile` are its rules. `Gestures.kt` (no Android types, `GesturesTest`) holds the gesture rules:
   `dragIntent` (the first 8 dp decide: sideways pages, down closes, up opens the
-  details), `dragAction` (what a decided drag does: up opens the details, down with them open
-  closes them rather than the viewer, nothing while zoomed in), `closes` (past a third of the height or a flick of 1,000 dp/s), `dragScale`,
+  details), `dragAction` (what a decided drag does: up opens the details, down with the sheet open
+  closes it rather than the viewer, down with the pane open closes the viewer, nothing while zoomed in), `closes` (past a third of the height or a flick of 1,000 dp/s), `dragScale`,
   `dragBackdrop`, `doubleTap` (full size, or twice the fit when full size is smaller),
   `zoomLimit` (four times full size, or twice the fit when that is more, from `fitScale`),
   `prevNextShown`, `idleHidesBars` (a still pointer does not hide the bars under the More
@@ -442,7 +442,9 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   so a drag up on the contents moves the sheet first and a pull down from their top moves it
   down; the media's box is laid out above the sheet's top (`DetailsSheetState.mediaBottom`,
   read in the layout phase), so the picture is fitted into what is left and the viewer's own
-  size, origin and grow and shrink follow that box. From 840 dp `DetailsPane` is a `Row`
+  size, origin and grow and shrink follow that box (at the stop the sheet opens at, so the grow
+  starts from the right size). The media box is one `Row` child in both layouts, so crossing 840 dp does not make
+  it again and keep its zoom; the details fade with the backdrop, so they go with the media as it shrinks. From 840 dp `DetailsPane` is the other child of that `Row`
   beside the media box, 360 dp wide, `surfaceContainer`, rounded at its start; the title bar
   and the previous and next buttons are inside the media box. With the sheet open the first
   back is a second `NavigationBackHandler` that closes it (the media does not shrink), and `I`

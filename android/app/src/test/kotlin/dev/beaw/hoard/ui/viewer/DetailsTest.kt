@@ -226,4 +226,35 @@ class DetailsTest {
             detailsState(viewer(d, ViewerStatus.Failed(GridFailure.NoAnswer, true)), 0, 9_000),
         )
     }
+
+    @Test
+    fun a_sheet_resized_keeps_its_stop_and_half_way_becomes_full_where_there_is_no_half() {
+        assertEquals(SheetStop.Half, stopAfterResize(SheetStop.Half, hasHalf = true))
+        assertEquals(SheetStop.Full, stopAfterResize(SheetStop.Half, hasHalf = false))
+        assertEquals(SheetStop.Full, stopAfterResize(SheetStop.Full, hasHalf = true))
+        assertEquals(SheetStop.Full, stopAfterResize(SheetStop.Full, hasHalf = false))
+        for (hasHalf in listOf(true, false)) assertEquals(SheetStop.Closed, stopAfterResize(SheetStop.Closed, hasHalf))
+    }
+
+    @Test
+    fun a_sheet_starts_closed_unless_the_details_are_open_and_then_half_way_when_it_can_be() {
+        assertEquals(SheetStop.Closed, initialStop(open = false, hasHalf = true))
+        assertEquals(SheetStop.Closed, initialStop(open = false, hasHalf = false))
+        assertEquals(SheetStop.Half, initialStop(open = true, hasHalf = true))
+        assertEquals(SheetStop.Full, initialStop(open = true, hasHalf = false))
+    }
+
+    @Test
+    fun the_second_before_the_ring_starts_afresh_with_each_read() {
+        val start = ReadStart()
+        assertEquals(100L, start.of("a" to 0, 100))
+        assertEquals(100L, start.of("a" to 0, 5_000))
+        // Try again is a new read: its second begins now, and the ring is not shown at once.
+        val retried = start.of("a" to 1, 6_000)
+        assertEquals(6_000L, retried)
+        assertEquals(DetailsState.Waiting(false), detailsState(viewer(), retried, 6_100))
+        assertEquals(DetailsState.Waiting(true), detailsState(viewer(), retried, 7_001))
+        // Another item begins its own.
+        assertEquals(8_000L, start.of("b" to 0, 8_000))
+    }
 }

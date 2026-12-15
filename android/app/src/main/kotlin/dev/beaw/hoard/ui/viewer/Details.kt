@@ -211,3 +211,35 @@ fun detailsState(state: ViewerState, startedMs: Long, nowMs: Long): DetailsState
         else -> DetailsState.Waiting(ringShown(nowMs - startedMs))
     }
 }
+
+/** Where the sheet stops. */
+enum class SheetStop { Closed, Half, Full }
+
+/** The stop a sheet starts at: closed when the details are not open, else half way when the window has that stop, else full. */
+fun initialStop(open: Boolean, hasHalf: Boolean): SheetStop = when {
+    !open -> SheetStop.Closed
+    hasHalf -> SheetStop.Half
+    else -> SheetStop.Full
+}
+
+/** The stop a sheet at [stop] takes once the window is resized: half way becomes full where there is no half-way stop, and no stop becomes closed. */
+fun stopAfterResize(stop: SheetStop, hasHalf: Boolean): SheetStop =
+    if (stop == SheetStop.Half && !hasHalf) SheetStop.Full else stop
+
+/**
+ * When the read of the details began, kept per [key] (the item and its attempt): the second
+ * before the ring starts afresh with each read, not once for the item.
+ */
+class ReadStart {
+    private var key: Any? = null
+    private var at = 0L
+
+    /** The time the read for [key] began: [nowMs] the first time asked, and the same after. */
+    fun of(key: Any?, nowMs: Long): Long {
+        if (key != this.key || this.key == null) {
+            this.key = key
+            at = nowMs
+        }
+        return at
+    }
+}

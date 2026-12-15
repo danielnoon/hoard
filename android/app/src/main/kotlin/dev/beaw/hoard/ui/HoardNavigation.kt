@@ -113,6 +113,9 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
     val grids: GridsViewModel = viewModel { GridsViewModel(core) }
     val inLibrary = Library in backStack
     LaunchedEffect(inLibrary) { if (!inLibrary) grids.closeAll() }
+    // The grids of the places over a viewer are kept while their pages are on the stack.
+    val overIds = backStack.filterIsInstance<PlaceOver>().map { it.overId }.toSet()
+    LaunchedEffect(overIds) { grids.retainOver(overIds) }
     val spots = remember { TileSpots() }
     val exits = remember { ViewerExits() }
     exits.onStack = { contentKey -> backStack.any { overlayContentKey(it) == contentKey } }
@@ -345,8 +348,10 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
                         missing = (context.applicationContext as HoardApplication).missingThumbnails,
                         tileSizes = (context.applicationContext as HoardApplication).tileSizes,
                         onOpenPlace = { place -> if (backStack.lastOrNull() == key) backStack.add(placeOver(backStack, key.library, token(place))) },
-                        onOpenItem = { place, position ->
-                            if (backStack.lastOrNull() == key) backStack.add(viewerOver(backStack, key.library, GridRef.OfPlace(token(place)), position))
+                        onOpenItem = { position ->
+                            if (backStack.lastOrNull() == key) {
+                                backStack.add(viewerOver(backStack, key.library, GridRef.OfOver(key.overId, key.place), position))
+                            }
                         },
                         onClose = { pop(key) },
                     )

@@ -13,6 +13,7 @@ import dev.beaw.hoard.ui.grid.GridHolder
 import dev.beaw.hoard.ui.library.placeOfToken
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 
@@ -25,6 +26,8 @@ interface ViewerGrids {
     val generation: Int
 
     fun holder(library: String, place: Place, startPosition: Int): GridHolder?
+
+    fun overHolder(library: String, id: String, place: Place, startPosition: Int): GridHolder?
 
     fun searchHolderFor(library: String, id: Long, place: Place, text: String, everywhere: Boolean): GridHolder?
 
@@ -79,6 +82,7 @@ class ViewerViewModel(
         // scrolls the grid to the item (GridHolder.reveal).
         val h = when (val grid = key.grid) {
             is GridRef.OfPlace -> placeOfToken(grid.place)?.let { grids.holder(key.library, it, 0) }
+            is GridRef.OfOver -> placeOfToken(grid.place)?.let { grids.overHolder(key.library, grid.id, it, 0) }
             is GridRef.OfSearch -> placeOfToken(grid.place)?.let {
                 grids.searchHolderFor(key.library, grid.id, it, grid.text, grid.everywhere)
             }
@@ -136,6 +140,12 @@ class ViewerViewModel(
     var detailsOpen by mutableStateOf(saved.get<Boolean>(DETAILS_OPEN) ?: detailsStore.open.value)
         private set
 
+    // A viewer under another (a place's items opened over this one) follows what the one on top sets.
+    private val followsStore = detailsStore.open.drop(1).onEach {
+        detailsOpen = it
+        saved[DETAILS_OPEN] = it
+    }.launchIn(work)
+
     fun openDetails(open: Boolean) {
         detailsOpen = open
         saved[DETAILS_OPEN] = open
@@ -181,6 +191,7 @@ class ViewerViewModel(
 
     override fun onCleared() {
         cleared = true
+        followsStore.cancel()
         openElsewhere.cancel()
         closeOver()
     }

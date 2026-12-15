@@ -25,6 +25,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -39,6 +40,10 @@ class ViewerViewModelTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val real = GridsViewModel(core, scope)
     private val store = ViewModelStore()
+    private val others = mutableListOf<ViewModelStore>()
+
+    /** A store of its own, for a second viewer: cleared with the first. */
+    private fun another() = ViewModelStore().also { others.add(it) }
     private val opener = OpenElsewhere(http, Files.createTempDirectory("hoard-viewer-vm-cache").toFile())
 
     /** The registry, noting at each release whether the viewer's logic was closed by then. */
@@ -57,6 +62,7 @@ class ViewerViewModelTest {
     @After
     fun stop() {
         store.clear()
+        others.forEach { it.clear() }
         real.closeAll()
         scope.cancel()
     }
@@ -156,10 +162,29 @@ class ViewerViewModelTest {
         first.openDetails(true)
         first.openDetails(false)
         // A restore (a turn or process death) has the state the viewer was left in, whatever the store has since.
+        store.clear()
         details.set(true)
-        val restored = model(1, saved, details, into = ViewModelStore())
+        val restored = model(1, saved, details, into = another())
         assertFalse(restored.detailsOpen)
         // A new viewer, with nothing saved, takes the store's.
-        assertTrue(model(2, SavedStateHandle(), details, into = ViewModelStore()).detailsOpen)
+        assertTrue(model(2, SavedStateHandle(), details, into = another()).detailsOpen)
+    }
+
+    @Test
+    fun a_viewer_under_another_follows_what_the_one_on_top_sets() {
+        library(4)
+        val details = MemoryDetailsOpenStore()
+        val under = model(1, SavedStateHandle(), details)
+        val top = model(2, SavedStateHandle(), details, into = another())
+        assertFalse(under.detailsOpen)
+        top.openDetails(true)
+        waitFor { under.detailsOpen }
+        top.openDetails(false)
+        waitFor { !under.detailsOpen }
+    }
+
+    /** Waits for [condition], which another thread brings about; the bound only stops a hang. */
+    private fun waitFor(condition: () -> Boolean) = runBlocking {
+        withTimeout(30.seconds) { while (!condition()) yield() }
     }
 }

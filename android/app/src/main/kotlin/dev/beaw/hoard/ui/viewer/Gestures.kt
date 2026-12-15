@@ -65,13 +65,14 @@ enum class DragAction {
 
 /**
  * What a drag with [intent] does: while the picture is zoomed in it only pans; a swipe down
- * with the details open closes them rather than the viewer; a swipe up opens them
+ * with the details open as a sheet ([detailsSheet]) closes them rather than the viewer, and
+ * with the pane open it closes the viewer; a swipe up opens them
  * (docs/design/android-screens.md, "Which gesture wins").
  */
-fun dragAction(intent: DragIntent, detailsOpen: Boolean, zoomed: Boolean): DragAction = when {
+fun dragAction(intent: DragIntent, detailsOpen: Boolean, detailsSheet: Boolean, zoomed: Boolean): DragAction = when {
     zoomed || intent == DragIntent.None -> DragAction.Nothing
     intent == DragIntent.Page -> DragAction.Page
-    intent == DragIntent.Close -> if (detailsOpen) DragAction.CloseDetails else DragAction.CloseViewer
+    intent == DragIntent.Close -> if (detailsOpen && detailsSheet) DragAction.CloseDetails else DragAction.CloseViewer
     else -> if (detailsOpen) DragAction.Nothing else DragAction.OpenDetails
 }
 

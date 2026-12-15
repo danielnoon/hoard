@@ -156,8 +156,7 @@ private fun rememberDetailsFormat(): DetailsFormat {
 }
 
 /**
- * The details' contents, scrolling as one: [title] at once, and below it what was read for
- * [state], a ring in its place after a second, or "Couldn’t load the details" with Try again.
+ * The details' contents, scrolling as one: what was read for [viewer] (its [attempt]th read), a ring in its place after a second, or "Couldn’t load the details" with Try again.
  * A chip opens its place through [onChip]; a long press on a field's value copies it, and
  * [onCopied] is told so it can say so where Android does not.
  */
@@ -165,7 +164,7 @@ private fun rememberDetailsFormat(): DetailsFormat {
 @Composable
 fun DetailsContent(
     viewer: ViewerState?,
-    title: String,
+    attempt: Int,
     onChip: (DetailsChip) -> Unit,
     onRetry: () -> Unit,
     onCopied: () -> Unit,
@@ -175,11 +174,12 @@ fun DetailsContent(
     val format = rememberDetailsFormat()
     val itemId = viewer?.item?.id
     // The read began when the item was shown: after a second a ring stands in its place.
-    val started = remember(itemId) { SystemClock.elapsedRealtime() }
-    var now by remember(itemId) { mutableLongStateOf(started) }
+    val clock = remember { ReadStart() }
+    val started = clock.of(itemId to attempt, SystemClock.elapsedRealtime())
+    var now by remember(itemId, attempt) { mutableLongStateOf(started) }
     val shown = viewer?.let { detailsState(it, started, now) }
     val waiting = shown as? DetailsState.Waiting
-    LaunchedEffect(itemId, waiting != null && !waiting.ring) {
+    LaunchedEffect(itemId, attempt, waiting != null && !waiting.ring) {
         if (waiting != null && !waiting.ring) {
             delay(RING_AFTER_MS + 1)
             now = SystemClock.elapsedRealtime()
@@ -195,7 +195,7 @@ fun DetailsContent(
         when (shown) {
             is DetailsState.Shown -> detailsSections(shown.details, format).forEach { section ->
                 when (section) {
-                    is DetailsSection.Heading -> Heading(section.title ?: title, section.description)
+                    is DetailsSection.Heading -> Heading(section.title, section.description)
                     is DetailsSection.Tags -> Chips(R.string.details_tags, section.chips, onChip)
                     is DetailsSection.Collections -> Chips(R.string.details_collections, section.chips, onChip)
                     is DetailsSection.Fields -> Rows(R.string.details_fields, section.rows, onCopied)
@@ -203,7 +203,6 @@ fun DetailsContent(
                 }
             }
             else -> {
-                if (title.isNotEmpty()) Heading(title, null)
                 if (waiting?.ring == true) {
                     Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
@@ -221,9 +220,9 @@ fun DetailsContent(
 }
 
 @Composable
-private fun Heading(title: String, description: String?) {
+private fun Heading(title: String?, description: String?) {
     Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title, style = MaterialTheme.typography.titleLarge)
+        if (title != null) Text(title, style = MaterialTheme.typography.titleLarge)
         if (description != null) Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -344,9 +343,6 @@ fun DetailsPane(modifier: Modifier = Modifier, content: @Composable () -> Unit) 
     }
 }
 
-/** Where the sheet stops. */
-enum class SheetStop { Closed, Half, Full }
-
 /**
  * The sheet that is not modal: its place, which the media above it is fitted by. Closed, half
  * way up the window (when the window is high enough, [sheetHasHalf]) or full, under the status bar.
@@ -355,20 +351,22 @@ enum class SheetStop { Closed, Half, Full }
 class DetailsSheetState(initial: SheetStop) {
     val drag = AnchoredDraggableState(initial)
 
-    private var windowPx by mutableFloatStateOf(0f)
     private var insetPx by mutableFloatStateOf(0f)
-    private var half by androidx.compose.runtime.mutableStateOf(true)
 
-    fun measured(windowHeight: Float, topInset: Float, hasHalf: Boolean) {
-        windowPx = windowHeight
+    fun measured(topInset: Float) {
         insetPx = topInset
-        half = hasHalf
     }
 
-    /** How much of the window's bottom the media is kept out of: the sheet's height, up to half the window; none when there is no half-way stop. */
-    fun mediaBottom(): Float {
+    /**
+     * How much of the bottom of a window [windowPx] high the media is kept out of: the sheet's
+     * height, up to half the window; none when there is no half-way stop ([hasHalf]). Before the
+     * sheet is laid out it is what its stop will make of it, so the first frame has the media's
+     * place the viewer grows into.
+     */
+    fun mediaBottom(windowPx: Float, hasHalf: Boolean): Float {
+        if (!hasHalf) return 0f
         val offset = drag.offset
-        if (offset.isNaN() || !half) return 0f
+        if (offset.isNaN()) return if (drag.currentValue == SheetStop.Closed) 0f else windowPx / 2f
         return (windowPx - (insetPx + offset)).coerceIn(0f, windowPx / 2f)
     }
 
@@ -430,7 +428,7 @@ fun DetailsSheet(
     val windowPx = LocalWindowInfo.current.containerSize.height.toFloat()
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val insetPx = with(androidx.compose.ui.platform.LocalDensity.current) { topInset.toPx() }
-    SideEffect { state.measured(windowPx, insetPx, hasHalf) }
+    SideEffect { state.measured(insetPx) }
     val drag = state.drag
     val openNow by rememberUpdatedState(open)
     val closed by rememberUpdatedState(onClosed)
@@ -459,7 +457,8 @@ fun DetailsSheet(
                 SheetStop.Full at 0f
             }
         }
-        SideEffect { if (height > 0f) drag.updateAnchors(anchors) }
+        // A resize keeps the stop the sheet is at, and never closes it.
+        SideEffect { if (height > 0f) drag.updateAnchors(anchors, stopAfterResize(drag.targetValue, hasHalf)) }
         val fling = AnchoredDraggableDefaults.flingBehavior(drag, positionalThreshold = { distance -> distance * 0.5f })
         val connection = remember(drag, fling) { SheetScroll(drag, fling) }
         Surface(

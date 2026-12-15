@@ -165,8 +165,9 @@ Pairing codes are single-use, short-lived, and consumed atomically.
   again if the maker is made an admin again (owner's choice, 2026-12-09).
 - The device that used a code is recorded as text, so its maker still learns its name
   after the device is revoked. The maker learns of a use from the event stream, which
-  carries `code_used` (the code's ID and the device's name) to the maker's streams only
-  ([server.md](server.md#events),
+  carries `code_used` (the code's ID and the device's name) to the maker's streams only,
+  each reading who holds it again before it is sent, so a device of the maker revoked
+  before the hub is told does not get it ([server.md](server.md#events),
   [decision 0038](../decisions/0038-a-used-code-is-announced-on-the-event-stream.md)).
   They ask for a code's state (`waiting`, `used` or `expired`) for its expiry or after
   a `reset` or reconnect, when an event may have been missed; only the maker can, and

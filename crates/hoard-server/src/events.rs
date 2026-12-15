@@ -162,6 +162,13 @@ impl Events {
         self.publish(ServerEvent::MeChanged { device }, false, Some(user));
     }
 
+    /// Publishes that the network listener was opened or closed, for every stream: it
+    /// says only that the switch changed, which anyone may ask. Called once the listener
+    /// has opened or closed.
+    pub fn sharing_changed(&self, device: Option<i64>) {
+        self.publish(ServerEvent::SharingChanged { device }, false, None);
+    }
+
     /// Forwards job events until the sender closes. When this falls behind, the job
     /// events it missed are dropped and logged, and every stream is sent a reset in
     /// their place.
@@ -563,11 +570,13 @@ mod tests {
         events.collections_changed(None);
         events.fields_changed(Some(2));
         events.me_changed(7, Some(3));
+        events.sharing_changed(Some(4));
         for (event, for_user) in [
             (ServerEvent::TagsChanged { device: Some(1) }, None),
             (ServerEvent::CollectionsChanged { device: None }, None),
             (ServerEvent::FieldsChanged { device: Some(2) }, None),
             (ServerEvent::MeChanged { device: Some(3) }, Some(7)),
+            (ServerEvent::SharingChanged { device: Some(4) }, None),
         ] {
             let Some(Next::Event(published)) = live.next().await else {
                 panic!("no event");

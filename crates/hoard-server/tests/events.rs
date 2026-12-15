@@ -655,3 +655,31 @@ async fn a_resume_from_before_an_account_change_gets_it_only_if_it_is_the_users(
     let mut others = server.device(&other).events(Some(&before)).await;
     others.quiet(&server).await;
 }
+
+#[tokio::test]
+async fn an_event_for_one_user_is_sent_only_after_the_stream_reads_who_holds_it_again() {
+    let server = TestServer::start().await;
+    let sam = server.pair("Sam", Role::Editor).await;
+    let tablet = server.pair_another(&sam.user, "Tablet").await;
+    let mut phone = server.device(&sam).events(None).await;
+    let mut on_tablet = server.device(&tablet).events(None).await;
+    // Each stream is running, past its first look at who holds it.
+    let id = server.add_item(ItemSpec::default()).await;
+    notice(&server, id, false);
+    for stream in [&mut phone, &mut on_tablet] {
+        assert_eq!(stream.data().await, the_notice(id));
+    }
+
+    // Revoked, and the hub not yet told: the stream ends at the event, without it.
+    server.revoke_unannounced(&sam).await;
+    server.hub().code_used(sam.user.id, 1, "Laptop".into());
+    phone.ends().await;
+    // The user's device still paired gets it.
+    assert_eq!(
+        on_tablet.data().await,
+        json!({"type": "code_used", "code": 1, "used_by": "Laptop"})
+    );
+    server.revoke_unannounced(&tablet).await;
+    server.hub().me_changed(sam.user.id, None);
+    on_tablet.ends().await;
+}

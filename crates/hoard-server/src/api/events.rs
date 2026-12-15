@@ -31,8 +31,9 @@ const LAST_EVENT_ID: &str = "last-event-id";
 /// the first event is a `reset`: fetch again what is shown. A `reset` may also come
 /// mid-stream, when the stream or the server fell behind. A notice about items sensitive
 /// before and after the change goes only to those who see sensitive items, and a notice
-/// that a code was used only to the user who made it. The stream ends when the device is
-/// revoked, its user removed, the listener it came through closes, or the server stops.
+/// that a code was used, or that the user's account changed, only to that user. The
+/// stream ends when the device is revoked, its user removed, the listener it came through
+/// closes, or the server stops.
 #[utoipa::path(
     get,
     path = "/events",
@@ -112,9 +113,16 @@ async fn next(mut held: Held) -> Option<(Result<Event, Infallible>, Held)> {
         match held.subscription.next().await? {
             Next::AccountsChanged => held.recheck = true,
             Next::Event(published) => {
-                // An event for one user goes to that user's streams only.
-                if published.for_user.is_some_and(|user| user != held.user) {
-                    continue;
+                // An event for one user goes to that user's streams only, decided on who
+                // holds the stream now: the device revoked may have committed before the
+                // hub was told.
+                if let Some(user) = published.for_user {
+                    if user != held.user {
+                        continue;
+                    }
+                    if !held.recheck_principal().await {
+                        return None;
+                    }
                 }
                 // A hidden notice is decided on who holds the stream now: a switch turned
                 // off, or the device revoked, may have committed before the hub was told.

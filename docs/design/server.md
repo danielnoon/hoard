@@ -1411,7 +1411,11 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   `me_changed` goes only to the streams of the user it is about, the same way; the tag,
   collection and field notices go to every stream (owner's choices, 2026-12-15, with
   `change-notices`: one coarse notice per kind, carrying only the device, over notices
-  listing IDs; and one notice for the user's whole account, over the role alone).
+  listing IDs; and one notice for the user's whole account, over the role alone), and
+  so does `sharing_changed`. An event for one user (`code_used`, `me_changed`) is sent
+  to a stream of that user only after the stream reads who holds it again, as a notice
+  for sensitive items is, and a stream whose device is gone ends without it: the revoke
+  may have committed before the hub is told.
 - **Who holds a stream** is read again at its start and whenever a user or device changes
   (`Events::accounts_changed`, published by the account and user endpoints once their
   write commits), before the next event is sent: a revoked device's stream, or a removed
@@ -1467,7 +1471,10 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   `accounts_changed`: `events.me_changed(user, device)` publishes with the user as the
   event's audience, so the ring and a stream that resumes filter it as a `code_used`. The
   hub's `tags_changed`, `collections_changed` and `fields_changed` take the device alone
-  and go to every stream. Notices about other users' accounts or devices come with the
+  and go to every stream. `PUT /api/sharing` publishes `events.sharing_changed(device)`,
+  to every stream, with the device that asked, after the listener has opened or closed,
+  and only when the switch changed: asking for the state it is in, or a refused open,
+  publishes nothing. Notices about other users' accounts or devices come with the
   slice whose screen needs them.
 - **The hub**, `hoard_server::events::Events`, numbers each event under the lock that
   appends it to the ring and sends it on a tokio broadcast channel of 1024, so the ring,
@@ -1654,7 +1661,9 @@ makes it processing and calls it the same way, with no device.
   starts closed, which is how the desktop app starts its bundled server. Either way an
   admin opens and closes it while the server runs, with `PUT /api/sharing`, which is
   what the app's Share on the Network switch does; `GET /api/sharing` says whether it
-  is open and where it can be reached. The server keeps no record of it: the app
+  is open and where it can be reached. A change is announced on every event stream as
+  `sharing_changed`, once the listener has opened or closed ([Events](#events)), so
+  another admin's app follows it. The server keeps no record of it: the app
   remembers its switch (owner's choice, 2026-12-09, over a setting kept in the library
   and over guessing from a terminal;
   [decision 0035](../decisions/0035-a-standalone-server-listens-by-default.md)). The

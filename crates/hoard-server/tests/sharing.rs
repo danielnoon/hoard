@@ -244,3 +244,46 @@ async fn closing_sharing_ends_its_event_streams_at_once() {
     assert!(closed.elapsed() < hoard_server::DRAIN_DEADLINE);
     server.stop().await;
 }
+
+#[tokio::test]
+async fn a_change_of_the_switch_is_announced_to_every_stream() {
+    let server = TestServer::start().await;
+    let sam = server.pair("Sam", Role::Viewer).await;
+    let mut owner = server.events(None).await;
+    let mut sams = server.device(&sam).events(None).await;
+    let local = server.get("/api/me").await.json()["device"]["id"].clone();
+    let told = json!({"type": "sharing_changed", "device": local});
+
+    for on in [true, false] {
+        let reply = server
+            .send(Method::PUT, "/api/sharing", json!({"on": on}))
+            .await;
+        assert_eq!(reply.status, 200, "{reply:?}");
+        assert_eq!(reply.json()["on"], on);
+        for stream in [&mut owner, &mut sams] {
+            assert_eq!(stream.data().await, told);
+        }
+        // Asking for the state it is in changes nothing, and announces nothing.
+        let again = server
+            .send(Method::PUT, "/api/sharing", json!({"on": on}))
+            .await;
+        assert_eq!(again.status, 200, "{again:?}");
+        owner.quiet(&server).await;
+        sams.quiet(&server).await;
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_refused_change_of_the_switch_announces_nothing() {
+    let taken = std::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
+    let port = taken.local_addr().unwrap().port();
+    let server = TestServer::start_with(true, port).await;
+    let mut owner = server.events(None).await;
+    let reply = server
+        .send(Method::PUT, "/api/sharing", json!({"on": true}))
+        .await;
+    assert_error(&reply, 409, "port_in_use");
+    owner.quiet(&server).await;
+    server.stop().await;
+}

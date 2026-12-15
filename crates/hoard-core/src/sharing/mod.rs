@@ -536,8 +536,9 @@ impl SharingModel {
                         ..
                     })
                 );
-                // Only the latest call's answer is kept, and only it ends the change: the
-                // server applied the calls in the order they were sent.
+                // Only the latest call's answer is kept, and only it ends the change: it is
+                // what was asked for last. Should the server have applied the calls in
+                // another order, its `sharing_changed` has the switch read again.
                 let kept = inner.update(|data| {
                     data.switch += 1;
                     if data.changes != mine {

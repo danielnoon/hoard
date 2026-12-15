@@ -151,20 +151,15 @@ are hardened, and the shell's races and a revoke during an open stream are teste
 
 Approved by the owner, 2026-12-15.
 
-Steps 1 to 4 built, with core.md's shell, sharing and Listeners text. Step 1:
-`Streams::subscribe_with`. Steps 2 and 3: the shell and sharing hold a share of the
-library's stream. Shell tests in `tests/shell.rs`: one stream for shell, sharing and a
-grid; a revoke during an open stream; a read of the collections begun before a make;
-A→B→A while a make is in flight. `Harness::commit_item` replaces `add_item_announced` in
-`tests/shell.rs`; the grid's tests keep `add_item_announced`, with the reason in its doc
-comment. `RequestGate::release` documented as releasing the earliest held (the races
-test relies on it). Step 4: the watching task's generation, a failed last listener,
-overlapping `set_sharing`, a nameless use, `SharingChanged` resyncs (`hoard_api` has the
-variant; the server does not send it yet); tests in `tests/sharing.rs` and
-`sharing/mod.rs`; `hoard-api` test of a build without `code_used`.
+All seven steps built; every acceptance check's test passes locally (`cargo test -p
+hoard-core`, `cargo test -p hoard-server --test sharing --test events`, `cargo test -p
+hoard-api`, `cargo clippy -p hoard-core -p hoard-server -p hoard-api --all-targets`).
+The GNOME crate is not built: nothing it calls changed. Docs: core.md (shell, sharing,
+Listeners), server.md (Events, Listening), auth.md (Pairing). Departures, for the
+report: the grid's tests keep `Harness::add_item_announced` (reason in its doc
+comment); `RequestGate::release` is documented as releasing the earliest held, which
+the races test relies on.
 
 ## Next step
 
-Step 5, the server: `Events::sharing_changed`, `PUT /api/sharing` publishing it, the
-one-user audience rechecked in `api/events.rs`, OpenAPI regenerated; then the core test
-of another admin device turning sharing off, server.md and auth.md.
+The orchestrator pushes and reads CI on the head commit, then reviews.

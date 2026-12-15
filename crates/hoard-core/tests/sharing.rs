@@ -984,3 +984,43 @@ async fn changing_stays_until_the_latest_change_is_answered() {
         .await;
     harness.stop().await;
 }
+
+#[tokio::test]
+async fn another_admin_device_turning_sharing_off_is_followed() {
+    // The switch is on at the server.
+    let harness = Harness::start().await;
+    let desktop = desktop(&harness, None).await;
+    let recorder = Arc::new(Recorder::default());
+    desktop.sharing.watch(recorder.clone());
+    let (link, _) = recorder.code(SOON).await;
+    assert!(recorder.last().unwrap().on);
+
+    let invite = harness
+        .owner()
+        .invite(hoard_api::InviteRequest {
+            name: "Ada".into(),
+            role: hoard_api::Role::Admin,
+        })
+        .await
+        .unwrap()
+        .link;
+    let (laptop, _dir) = another_device(&harness).await;
+    laptop.pair(invite, "Laptop".into()).await.unwrap();
+    let turned = laptop
+        .active_client()
+        .unwrap()
+        .change_sharing(false)
+        .await
+        .unwrap();
+    assert!(!turned.on);
+
+    // The server announces the change, and the model reads the switch again: off, and
+    // the code dropped with it.
+    recorder
+        .until("off with no code", SOON, |s| {
+            !s.on && s.code == CodeView::None
+        })
+        .await;
+    assert!(!readable(&harness, &link).await, "the code is withdrawn");
+    harness.stop().await;
+}

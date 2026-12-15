@@ -134,30 +134,21 @@ branch, one commit per step.
   (fixed); 7, the shell's read-retry loop not clamping its settings, is in
   `shell/mod.rs`, outside this slice's files: issue #245.
 
+- Review fixes (2026-12-15):
+  1. The stop test no longer uses a real `ReqwestHttpClient`: it runs on
+     `http-testing`'s `MemoryHttpClient`, which refuses the connection whatever listens
+     on port 80. Test `events_stops_cleanly_when_the_stop_comes_and_prints_one_compact_line`.
+  2. `events(core, client, stop, out)` takes the stop future and the line printer; the
+     command passes `ctrl_c()` and `println!`. The same test covers the stop path.
+  3. The stop prints one compact line, `{"stopped":true}`, through `out`, and `events`
+     returns `Value::Null` so `print_output` prints nothing more. Same test (no newline
+     in any line). Re-checked by hand with a real SIGINT: exit 0.
+  5. `SseParser` records the error and every later `push` returns it; documented on
+     `push`. Test `a_parser_that_gave_up_gives_the_same_error_for_ever`.
+  6. core.md, Listeners: one sentence on an event too large for the limits.
+- Local after the fixes: `cargo test -p hoard-dev` (19), `cargo test -p hoard-core --lib
+  events::parser` (21), clippy clean.
+
 ## Next step
 
-The implementer fixes these review findings, then the orchestrator pushes and reads CI:
-
-1. `crates/hoard-dev/src/main.rs`, test
-   `following_stops_when_the_stop_comes_and_prints_what_came_before`: it uses a real
-   `ReqwestHttpClient` against `http://localhost`, so it depends on nothing listening
-   on port 80 (a 4xx there fails it; a 200 event stream there hangs it). Make it use the
-   `http-testing` fakes already in hoard-dev's dev-dependencies (a scripted or refusing
-   client), so it is deterministic and cannot hang.
-2. No test covers what `events()` does with a stop: `Followed::Stopped` becomes the
-   `{"stopped": true}` result and the stream is dropped. Factor `events` so the stop
-   future is a parameter (Ctrl-C passed in by the command, a oneshot in the test) and
-   test that path, including the line printed. A real SIGINT stays checked by hand.
-3. The stop result goes through `print_output`'s `to_string_pretty`, so it prints over
-   three lines while every update is one compact JSON line, and the slice says it
-   prints `{"stopped": true}`. Print it as one compact line, like the updates, and
-   test that.
-4. (Done by the orchestrator.)
-5. `crates/hoard-core/src/events/parser.rs`, `give_up`: it clears the buffers but
-   leaves `last_id`, `started` and `after_cr` as they were. Make the state after an
-   error consistent: document on `push` that a parser is finished after `Err` and make
-   a later `push` return the error again (or reset fully), with a unit test.
-6. core.md, Listeners: say that an event too large for the limits keeps the stream
-   `Retrying` (each reconnect gets it again) until the server's buffer has moved past
-   it and it sends `reset`; one sentence, after the buffer limits.
-
+The orchestrator pushes and reads CI, then closes the slice.

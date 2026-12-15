@@ -217,8 +217,10 @@ fresh implementer continues from it.
 
 ## State
 
-Planning.
+Approved by the owner, 2026-12-15.
+
+Nothing built yet.
 
 ## Next step
 
-Put the plan to the owner.
+Start at Plan step 1: the environment and the crates.

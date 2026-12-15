@@ -169,49 +169,48 @@ findings are the next step. Dropped: the `hoard-api` test of an older set is a s
 by nature (the crate's own fallback is tested by the newer-type test), and an event both
 hidden and for one user reading the principal twice is harmless and has no instance.
 
+Review findings fixed by the implementer, 2026-12-15 (commits 24eb398 to e1dd125), each
+code fix with its test seen failing first except where noted:
+
+1. `Sharing::change` (network.rs) opens or closes in a task of its own and calls the
+   publish under the control lock when the state changed; `api/sharing.rs` uses it.
+   Tests: network.rs `a_change_is_told_once_and_asking_for_the_state_it_is_in_tells_nothing`,
+   `a_change_whose_caller_is_dropped_is_still_made_and_told`, `a_refused_open_tells_nothing`;
+   tests/sharing.rs `changes_of_the_switch_at_once_are_each_announced_once` (a race test:
+   it passed before the fix too, as such a test may).
+2. `resync` applies the switch only while its generation is current. Unit test
+   `a_watching_task_told_to_stop_does_nothing_more_though_its_read_was_out` (awaits the
+   task's end); the integration test asserts the unwatched state is untouched.
+3. `Streams::subscribe_with` skips a live stream whose connection has ended; the
+   watching task drops its share when its updates end. Tests: shared.rs
+   `a_stream_that_ended_is_not_handed_out_again`, sharing unit test
+   `a_watching_task_lets_go_of_a_stream_that_ended`, shell
+   `after_the_bundled_stream_ended_a_shell_watched_again_makes_a_fresh_attempt` (passes
+   with either fix alone; each unit test fails without its own).
+4. An `Unanswered` guard in `set_sharing` ends `changing` when the latest call is
+   dropped unanswered. Test `a_latest_change_dropped_in_flight_does_not_leave_it_changing`.
+5. Departure: the end of the old task cannot be seen end to end while the new task holds
+   the same stream, so an absence there has no sentinel. The check moved to the unit
+   test of item 2, and the integration test was renamed to what it checks,
+   `a_device_is_named_once_across_an_unwatch_and_a_quick_watch`.
+6. The read-race test has another client make a second collection while the make is
+   held, and waits for the shell to hold both from the read again.
+7. core.md `sharing()`: a dropped call ends `changing`; an unwatched model's switch is
+   read again at the next `watch`. core.md's shared-stream text: an ended stream is not
+   handed out again. server.md: `Sharing::change`.
+8. Tests: shell `sharing_leaving_while_the_shell_watches_leaves_the_stream_open` (unwatch
+   and a failing listener), `the_shell_switching_away_leaves_sharings_stream_open`;
+   sharing `a_last_listener_failing_at_a_new_device_stops_the_watching`. They pass on
+   the code as it was: they cover behaviour already there.
+
+Local runs, one at a time: `cargo test -p hoard-core` (all pass: lib 198, shell 23,
+sharing 24, …), `cargo test -p hoard-server --test sharing --test events` (12, 22),
+`cargo test -p hoard-server --lib network::` (16), `cargo test -p hoard-api` (28),
+`cargo clippy -p hoard-core -p hoard-server -p hoard-api --all-targets` (clean). Not
+pushed.
+
+
 ## Next step
 
-The implementer fixes the review's findings below (review on the extra-large model,
-2026-12-15), each code fix with a test written first, runs the tests of what changed,
-and reports. Line numbers are as of 12641ef.
-
-1. **Defect: overlapping `PUT /api/sharing` calls mis-announce, and a dropped request
-   announces nothing** (`hoard-server/src/api/sharing.rs` near 49-57). `before` is read
-   outside the listener's control lock, so of `PUT on` and `PUT off` racing from closed,
-   the close can go unannounced; and the notice is published from inside the handler,
-   so a request dropped mid-close announces nothing. Decide "changed" under the control
-   lock (`Sharing::open` and `close` report whether they changed the state), and run the
-   change and its publish in a task of its own, as `write_and_publish` does. Server
-   tests: two concurrent `PUT`s from closed (on and off) announce each real change once;
-   two concurrent `PUT on` announce once.
-2. **Defect: a stopped watching task still writes the view** (`sharing/mod.rs` near
-   280-300). `resync`'s switch loop applies `on`, `addresses` and `failure` without the
-   `current(generation)` check, against core.md ("does nothing more, even while a
-   request of its own is still out"). Check before applying; extend
-   `an_unwatch_during_the_first_read_after_the_connection_leaves_no_code_and_no_task` to
-   assert the unwatched model's state and `version` are untouched by the late answer.
-3. **Defect: sharing pins an ended stream, and `Streams` hands it out again**
-   (`sharing/mod.rs` near 359 and 409; `events/shared.rs` near 44). Sharing drops its
-   share when its updates end; `Streams::subscribe` starts a new stream in place of a
-   live one whose connection has `Ended`. Tests: after the bundled stream ends, a shell
-   re-watched gets a fresh attempt; a unit test in `shared.rs`.
-4. **Defect: a dropped latest `set_sharing` leaves `changing` stuck** (`Core::run`
-   aborts a dropped call's task). A guard held by the call clears `changing` if it is
-   dropped while it is still the latest. Test with the latest call's future dropped
-   mid-request.
-5. **Test that passes without its behaviour:**
-   `a_watching_task_told_to_stop_does_nothing_more` (`tests/sharing.rs` near 833-887).
-   Release only the old task's held read, keep the new task's held, and assert that no
-   `POST /api/me/codes` appears in the gate's log until the new one is released.
-6. **Test that does not check its clause:**
-   `a_read_of_the_collections_begun_before_a_make_does_not_overwrite_it`
-   (`tests/shell.rs`, final assertion). Make the read again's answer differ from the
-   state before it (for example, another client makes a second collection before the
-   read is released) and wait for the shell's state to hold it.
-7. **core.md, `sharing()`:** an unwatched model has no stream to correct its switch
-   after overlapping calls; the next `watch` reads it again. One sentence.
-8. **Missing tests:** sharing's last `unwatch`, and a listener dropped for an error,
-   while the shell or a grid still holds the bundled stream: the stream stays open (one
-   `open`, no `release`); the shell switching away from the bundled library while
-   sharing is watched leaves sharing's stream open; `on_device_added` returning an error
-   as the last listener stops watching.
+The orchestrator checks the fixes (finish-slice), pushes, and reads CI on the head
+commit.

@@ -105,3 +105,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0061](0061-the-trash-bounds-every-sort-by-its-trashed-date.md) | The Trash's snapshot is its trashed date in every sort | Accepted |
 | [0062](0062-sensitive-is-a-viewing-preference.md) | Sensitive is a viewing preference, not a security boundary | Accepted |
 | [0063](0063-search-and-lists-have-a-budget-at-100k-items.md) | Search and lists have a budget at 100k items, not 1M | Accepted |
+| [0064](0064-gnome-playback-reads-through-the-apps-own-source.md) | GNOME playback reads through the app's own GStreamer source, not souphttpsrc | Accepted |

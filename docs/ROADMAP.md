@@ -185,7 +185,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   [the viewer](design/gnome-screens.md#the-viewer) for pictures: the page over the
   library, always dark; the file replacing the enlarged thumbnail; zoom and pan;
   previous and next; the header and controls that hide; fullscreen; its states.
-- [ ] `gnome-details` (medium; after `gnome-viewer`, `gnome-places`):
+- [x] `gnome-details` (medium; after `gnome-viewer`, `gnome-places`):
   [details](design/gnome-screens.md#details) as a pane beside the media and a sheet in
   a narrow window; a chip goes to its tag or collection and back returns to the item.
 - [ ] `gnome-playback` (large; after `gnome-viewer`): a video or a sound plays in the

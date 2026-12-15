@@ -286,9 +286,16 @@ in the dev container, CI's image and the GNOME SDK.
 
 ## Video and audio
 
-GStreamer with the GTK4 paintable sink. The device token is sent as a request header on
-the HTTP source. Player controls are built in the app. Codecs come from the GNOME
-runtime and its automatically installed codecs extension.
+GStreamer's GstPlay, through the gstreamer-play crate, with the runtime's
+`gtk4paintablesink` as the video sink. The media come from a source element of the
+app's own, registered in the process for `hoard://` addresses. It reads the file through
+the core's HTTP client (the thumbnails' client, over the library's socket for the
+bundled library and over TCP for a paired one), with Range requests that carry the
+device token when there is one
+([decision 0064](../decisions/0064-gnome-playback-reads-through-the-apps-own-source.md)).
+Player controls are built in the app. Codecs come from the GNOME runtime and its
+automatically installed codecs extension. Under cargo, the dev container needs
+GStreamer's development packages and `gstreamer1.0-gtk4` for the sink.
 
 ## Grid
 

@@ -287,3 +287,42 @@ async fn a_refused_change_of_the_switch_announces_nothing() {
     owner.quiet(&server).await;
     server.stop().await;
 }
+
+#[tokio::test]
+async fn changes_of_the_switch_at_once_are_each_announced_once() {
+    let server = TestServer::start().await;
+    let mut owner = server.events(None).await;
+    let local = server.get("/api/me").await.json()["device"]["id"].clone();
+    let told = json!({"type": "sharing_changed", "device": local});
+
+    // On and off at once, from closed: on then off is two changes; off then on, one.
+    for _ in 0..5 {
+        let (on, off) = tokio::join!(
+            server.send(Method::PUT, "/api/sharing", json!({"on": true})),
+            server.send(Method::PUT, "/api/sharing", json!({"on": false})),
+        );
+        assert_eq!((on.status, off.status), (200, 200), "{on:?} {off:?}");
+        let now_on = server.get("/api/sharing").await.json()["on"] == true;
+        for _ in 0..(if now_on { 1 } else { 2 }) {
+            assert_eq!(owner.data().await, told);
+        }
+        owner.quiet(&server).await;
+        if now_on {
+            let reply = server
+                .send(Method::PUT, "/api/sharing", json!({"on": false}))
+                .await;
+            assert_eq!(reply.status, 200, "{reply:?}");
+            assert_eq!(owner.data().await, told);
+        }
+    }
+
+    // Two opens at once are one change.
+    let (first, second) = tokio::join!(
+        server.send(Method::PUT, "/api/sharing", json!({"on": true})),
+        server.send(Method::PUT, "/api/sharing", json!({"on": true})),
+    );
+    assert_eq!((first.status, second.status), (200, 200));
+    assert_eq!(owner.data().await, told);
+    owner.quiet(&server).await;
+    server.stop().await;
+}

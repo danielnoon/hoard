@@ -1474,7 +1474,9 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   and go to every stream. `PUT /api/sharing` publishes `events.sharing_changed(device)`,
   to every stream, with the device that asked, after the listener has opened or closed,
   and only when the switch changed: asking for the state it is in, or a refused open,
-  publishes nothing. Notices about other users' accounts or devices come with the
+  publishes nothing. `Sharing::change` decides that under the listener's lock and
+  publishes under it, in a task of its own, so of changes at once each real one is told
+  once and in order, and a request dropped meanwhile still has its change told. Notices about other users' accounts or devices come with the
   slice whose screen needs them.
 - **The hub**, `hoard_server::events::Events`, numbers each event under the lock that
   appends it to the ring and sends it on a tokio broadcast channel of 1024, so the ring,

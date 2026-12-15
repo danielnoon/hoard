@@ -158,8 +158,51 @@ impl Sharing {
     /// called inside a tokio runtime.
     pub async fn open(&self) -> Result<hoard_api::Sharing, OpenError> {
         let mut control = self.inner.control.lock().await;
+        self.open_locked(&mut control).await?;
+        Ok(self.state())
+    }
+
+    /// Opens or closes the listener, as [`Sharing::open`] and [`Sharing::close`] do, and
+    /// calls `changed` when that changed whether it is open: under the listener's lock,
+    /// so changes are told in the order they were made, each once. The change and its
+    /// telling start when this is called, in a task of their own, and complete whether or
+    /// not the future is awaited or dropped, as a handler is when its client goes away.
+    /// Must be called inside a tokio runtime.
+    pub fn change(
+        &self,
+        on: bool,
+        changed: impl FnOnce() + Send + 'static,
+    ) -> impl Future<Output = Result<hoard_api::Sharing, OpenError>> + Send + 'static {
+        let sharing = self.clone();
+        let changing = tokio::spawn(async move {
+            let mut control = sharing.inner.control.lock().await;
+            let did = if on {
+                sharing.open_locked(&mut control).await?
+            } else {
+                let was_open = sharing.close_locked(&mut control).await;
+                if was_open {
+                    tracing::info!("closed the network listener");
+                }
+                was_open
+            };
+            if did {
+                changed();
+            }
+            Ok(sharing.state())
+        });
+        async move {
+            match changing.await {
+                Ok(result) => result,
+                Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+                Err(error) => panic!("changing the network listener was cancelled: {error}"),
+            }
+        }
+    }
+
+    /// Opens the listener, holding `control`, if it is closed. Says whether it opened it.
+    async fn open_locked(&self, control: &mut Control) -> Result<bool, OpenError> {
         if !matches!(control.listener, Listener::Closed) {
-            return Ok(self.state());
+            return Ok(false);
         }
         if control.stopped {
             return Err(OpenError::Stopping);
@@ -189,7 +232,7 @@ impl Sharing {
             addresses = %state.addresses.join(" "),
             "opened the network listener"
         );
-        Ok(state)
+        Ok(true)
     }
 
     /// Closes the listener, if it is open. The returned future ends once the listening
@@ -630,6 +673,50 @@ mod tests {
             elapsed >= DEADLINE && elapsed < DEADLINE + Duration::from_secs(1),
             "{elapsed:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn a_change_is_told_once_and_asking_for_the_state_it_is_in_tells_nothing() {
+        let sharing = Sharing::new(0);
+        let (told, mut changes) = tokio::sync::mpsc::unbounded_channel();
+        let tell = |what: &'static str| {
+            let told = told.clone();
+            move || told.send(what).unwrap()
+        };
+        assert!(sharing.change(true, tell("on")).await.unwrap().on);
+        assert!(sharing.change(true, tell("on again")).await.unwrap().on);
+        assert!(!sharing.change(false, tell("off")).await.unwrap().on);
+        assert!(!sharing.change(false, tell("off again")).await.unwrap().on);
+        drop(told);
+        let mut all = Vec::new();
+        while let Some(what) = changes.recv().await {
+            all.push(what);
+        }
+        assert_eq!(all, ["on", "off"]);
+        sharing.stop().await;
+    }
+
+    #[tokio::test]
+    async fn a_change_whose_caller_is_dropped_is_still_made_and_told() {
+        let sharing = Sharing::new(0);
+        let (told, changed) = tokio::sync::oneshot::channel();
+        // Dropped before it is polled, as a handler is when its client goes away.
+        drop(sharing.change(true, move || told.send(()).unwrap()));
+        tokio::time::timeout(HANG, changed)
+            .await
+            .expect("the change was told")
+            .unwrap();
+        assert!(sharing.state().on);
+        sharing.stop().await;
+    }
+
+    #[tokio::test]
+    async fn a_refused_open_tells_nothing() {
+        let taken = std::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
+        let sharing = Sharing::new(taken.local_addr().unwrap().port());
+        let error = sharing.change(true, || panic!("told")).await.unwrap_err();
+        assert!(matches!(error, OpenError::PortInUse(_)), "{error:?}");
+        sharing.stop().await;
     }
 
     #[tokio::test]

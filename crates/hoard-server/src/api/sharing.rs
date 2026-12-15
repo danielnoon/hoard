@@ -46,14 +46,12 @@ pub async fn change(
     principal: Principal,
     Body(change): Body<SharingChange>,
 ) -> Result<Json<Sharing>, ApiFailure> {
-    let before = state.sharing.state().on;
-    let sharing = if change.on {
-        state.sharing.open().await?
-    } else {
-        state.sharing.close().await
-    };
-    if sharing.on != before {
-        state.events.sharing_changed(Some(principal.device.id));
-    }
+    // Decided and told under the listener's lock, in a task of its own: of changes at
+    // once each real one is told once, and a request dropped meanwhile still tells it.
+    let (events, device) = (state.events.clone(), principal.device.id);
+    let sharing = state
+        .sharing
+        .change(change.on, move || events.sharing_changed(Some(device)))
+        .await?;
     Ok(Json(sharing))
 }

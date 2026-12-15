@@ -138,6 +138,23 @@ entry.hoard-search-entry.empty > image.right {
   font-feature-settings: "tnum";
 }
 
+/* A video's or a sound's control bar. */
+.hoard-viewer-bar {
+  border-radius: 12px;
+  padding: 2px 6px;
+}
+
+.hoard-viewer-time {
+  font-feature-settings: "tnum";
+  margin: 0 6px;
+}
+
+/* A sound's placeholder: its kind's icon on a tinted square. */
+.hoard-viewer-sound-art {
+  background-color: #8f7ab3;
+  border-radius: 12px;
+}
+
 .hoard-viewer-media:focus {
   outline: none;
 }

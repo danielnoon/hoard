@@ -15,7 +15,7 @@ use adw::prelude::*;
 use futures_channel::mpsc::{UnboundedSender, unbounded};
 use futures_util::StreamExt;
 use gtk::{gdk, gio, glib};
-use hoard_core::grid::{GridModel, PathStep};
+use hoard_core::grid::{GridModel, ItemKind, PathStep};
 use hoard_core::listener::ListenerError;
 use hoard_core::shell::Place;
 use hoard_core::viewer::{ItemViewer, ViewerItem, ViewerListener, ViewerState};
@@ -24,13 +24,19 @@ use crate::grid::layout::kind_icon;
 use crate::grid::thumbnails::{Shown, Thumbnails, Token};
 use crate::strings;
 
+use self::controls::{Control, Controls};
 use self::details_pane::{DetailsPane, PaneEvents};
 use self::file::Answer;
 use self::picture::Picture;
+use self::playback::{AtEnd, PlayKey, Toggle};
+use self::player::{Event, Media, Player};
 use self::shown::{FileState, Page};
 
 /// When the header and the controls hide.
 pub mod chrome;
+
+/// The control bar of a video or a sound and its menus.
+pub mod controls;
 
 /// What the details pane shows for a state, with no GTK.
 pub mod details;
@@ -47,6 +53,9 @@ pub mod picture;
 /// The rules of playing a video or a sound, with no widgets.
 pub mod playback;
 
+/// The player of one video or sound.
+pub mod player;
+
 /// What the viewer shows for a state, with no GTK.
 pub mod shown;
 
@@ -58,6 +67,10 @@ pub mod zoom;
 
 /// The width under which the details are a sheet over the media.
 const NARROW: &str = "max-width: 700sp";
+
+/// The width under which the control bar spans the window and puts the volume and the
+/// subtitles in the playback menu.
+const NARROWER: &str = "max-width: 500sp";
 
 /// How much of the page's height the sheet may take.
 const SHEET_SHARE: f64 = 0.45;
@@ -73,6 +86,8 @@ pub struct ViewerEvents {
     pub go_to: Box<dyn Fn(Place, String, Vec<PathStep>)>,
     /// The details were opened or closed.
     pub details_changed: Box<dyn Fn(bool)>,
+    /// Repeat was turned on or off in the playback menu.
+    pub repeat_changed: Box<dyn Fn(bool)>,
 }
 
 /// The wait for the media after which a spinner shows.
@@ -80,8 +95,15 @@ const SPINNER_AFTER: Duration = Duration::from_secs(1);
 
 /// The stack's children.
 const PICTURE: &str = "picture";
+const VIDEO: &str = "video";
+const SOUND: &str = "sound";
 const ICON: &str = "icon";
 const STATUS: &str = "status";
+
+thread_local! {
+    /// The volume and whether it is muted, kept from item to item for the session.
+    static VOLUME: Cell<(f64, bool)> = const { Cell::new((1.0, false)) };
+}
 
 /// What the status page's button does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,8 +138,10 @@ struct Hold {
 /// The viewer's page, for as long as it is on the navigation view.
 pub struct ViewerPage {
     page: adw::NavigationPage,
-    /// What the page is the child of: its breakpoint chooses the layout.
+    /// What the page is the child of: its breakpoints choose the layout.
     root: adw::BreakpointBin,
+    /// The breakpoint under which the control bar is narrow.
+    narrower: adw::Breakpoint,
     /// Reports the page's size.
     ruler: gtk::DrawingArea,
     split: adw::OverlaySplitView,
@@ -141,6 +165,12 @@ pub struct ViewerPage {
     title: adw::WindowTitle,
     stack: gtk::Stack,
     picture: Picture,
+    /// A video's pictures, once the first has come.
+    video: gtk::Picture,
+    /// A sound's page's title and description, under its placeholder.
+    sound_title: gtk::Label,
+    sound_description: gtk::Label,
+    controls: Rc<Controls>,
     icon: gtk::Image,
     status: adw::StatusPage,
     status_button: gtk::Button,
@@ -168,6 +198,29 @@ pub struct ViewerPage {
     /// Counts the files asked for: an answer to an earlier one is dropped.
     loads: Cell<u64>,
     loading: RefCell<Option<glib::JoinHandle<()>>>,
+    /// The player of the video or sound shown.
+    player: RefCell<Option<Player>>,
+    /// The URL the player was started on.
+    played: RefCell<Option<String>>,
+    /// Counts the players started: an event of an earlier one is dropped.
+    plays: Cell<u64>,
+    /// Whether it is to play rather than be paused, as last asked.
+    wants_play: Cell<bool>,
+    /// Whether it stopped at its end, with Repeat off.
+    ended: Cell<bool>,
+    /// Whether a seek is waited for, or the stream is buffering.
+    seeking: Cell<bool>,
+    buffering: Cell<bool>,
+    /// Whether the video's first picture has come.
+    first_frame: Cell<bool>,
+    length: Cell<Option<Duration>>,
+    position: Cell<Duration>,
+    /// The streams of the file, once known.
+    media: RefCell<Media>,
+    /// The description of the decoder missing for the item's kind, once one is.
+    missing: RefCell<Option<String>>,
+    repeat: Cell<bool>,
+    repeat_changed: Box<dyn Fn(bool)>,
     /// The count of the grid's items the last state of an item that was there had.
     count_before: Cell<Option<u64>>,
     /// The page the last state is shown as, and whether the header and the controls hide
@@ -194,6 +247,7 @@ impl ViewerPage {
         model: Option<Arc<GridModel>>,
         thumbnails: Rc<Thumbnails>,
         details: bool,
+        repeat: bool,
         events: ViewerEvents,
     ) -> Rc<ViewerPage> {
         let picture = Picture::new();
@@ -219,9 +273,69 @@ impl ViewerPage {
             .focusable(true)
             .css_classes(["hoard-viewer-media"])
             .build();
+        let video = gtk::Picture::builder()
+            .content_fit(gtk::ContentFit::Contain)
+            .hexpand(true)
+            .vexpand(true)
+            .build();
+        let sound_title = gtk::Label::builder()
+            .css_classes(["title-2"])
+            .wrap(true)
+            .justify(gtk::Justification::Center)
+            .build();
+        let sound_description = gtk::Label::builder()
+            .css_classes(["dim-label"])
+            .wrap(true)
+            .justify(gtk::Justification::Center)
+            .build();
+        let sound_art = gtk::Box::builder()
+            .css_classes(["hoard-viewer-sound-art"])
+            .width_request(240)
+            .height_request(240)
+            .halign(gtk::Align::Center)
+            .build();
+        sound_art.append(
+            &gtk::Image::builder()
+                .icon_name("audio-x-generic-symbolic")
+                .pixel_size(96)
+                .hexpand(true)
+                .vexpand(true)
+                .css_classes(["hoard-viewer-icon"])
+                .build(),
+        );
+        let sound_box = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(6)
+            .valign(gtk::Align::Center)
+            .margin_top(48)
+            .margin_bottom(84)
+            .margin_start(12)
+            .margin_end(12)
+            .build();
+        sound_box.append(&sound_art);
+        sound_title.set_margin_top(18);
+        sound_box.append(&sound_title);
+        sound_box.append(&sound_description);
+        // Scrolls only in a window too low for it, which it then does not make taller.
+        let sound = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .child(&sound_box)
+            .build();
         stack.add_named(&picture, Some(PICTURE));
+        stack.add_named(&video, Some(VIDEO));
+        stack.add_named(&sound, Some(SOUND));
         stack.add_named(&icon, Some(ICON));
         stack.add_named(&status, Some(STATUS));
+        let page_slot: Rc<RefCell<std::rc::Weak<ViewerPage>>> = Rc::default();
+        let controls = Controls::new({
+            let page_slot = page_slot.clone();
+            move |control| {
+                let page = page_slot.borrow().upgrade();
+                if let Some(page) = page {
+                    page.control(control);
+                }
+            }
+        });
 
         let spinner = adw::Spinner::builder()
             .halign(gtk::Align::Center)
@@ -288,6 +402,7 @@ impl ViewerPage {
         overlay.add_overlay(&previous);
         overlay.add_overlay(&next);
         overlay.add_overlay(&zoom_box);
+        overlay.add_overlay(controls.widget());
 
         let title = adw::WindowTitle::new("", "");
         // The navigation view's own back button hides while a zoomed picture withholds
@@ -327,6 +442,7 @@ impl ViewerPage {
             stack.clone().upcast(),
         );
         let details_changed = events.details_changed;
+        let repeat_changed = events.repeat_changed;
         // The media and the details are moved between two layouts: beside each other
         // while the page is wide, the details a sheet over the media while it is narrow.
         let split = adw::OverlaySplitView::builder()
@@ -374,6 +490,11 @@ impl ViewerPage {
         root.add_breakpoint(adw::Breakpoint::new(
             adw::BreakpointCondition::parse(NARROW).expect("the breakpoint condition parses"),
         ));
+        // Added last, so that it is the current one where both apply.
+        let narrower = adw::Breakpoint::new(
+            adw::BreakpointCondition::parse(NARROWER).expect("the breakpoint condition parses"),
+        );
+        root.add_breakpoint(narrower.clone());
         let page = adw::NavigationPage::builder()
             .tag("viewer")
             .title(strings::app_name())
@@ -386,6 +507,7 @@ impl ViewerPage {
         let this = Rc::new(ViewerPage {
             page,
             root,
+            narrower,
             ruler,
             split,
             sheet,
@@ -405,6 +527,10 @@ impl ViewerPage {
             title,
             stack,
             picture,
+            video,
+            sound_title,
+            sound_description,
+            controls,
             icon,
             status,
             status_button,
@@ -427,6 +553,20 @@ impl ViewerPage {
             fetched: RefCell::new(None),
             loads: Cell::new(0),
             loading: RefCell::new(None),
+            player: RefCell::new(None),
+            played: RefCell::new(None),
+            plays: Cell::new(0),
+            wants_play: Cell::new(false),
+            ended: Cell::new(false),
+            seeking: Cell::new(false),
+            buffering: Cell::new(false),
+            first_frame: Cell::new(false),
+            length: Cell::new(None),
+            position: Cell::new(Duration::ZERO),
+            media: RefCell::new(Media::default()),
+            missing: RefCell::new(None),
+            repeat: Cell::new(repeat),
+            repeat_changed,
             count_before: Cell::new(None),
             shown: Cell::new(None),
             hides: Cell::new(true),
@@ -438,6 +578,7 @@ impl ViewerPage {
             hide: RefCell::new(None),
             window: RefCell::new(None),
         });
+        *page_slot.borrow_mut() = Rc::downgrade(&this);
         this.connect();
         // What the viewer has already (the item from the grid, with its thumbnail) is
         // on the page before it is pushed.
@@ -535,6 +676,24 @@ impl ViewerPage {
         });
         self.toolbar.add_controller(click);
 
+        // A click on a video plays or pauses it; a double-click, whose two clicks leave
+        // playback as it was, is fullscreen.
+        let play_click = gtk::GestureClick::new();
+        play_click.connect_pressed({
+            let weak = weak.clone();
+            move |_, presses, _, _| {
+                if let Some(page) = weak.upgrade()
+                    && page.video_shown()
+                {
+                    page.toggle_play();
+                    if presses == 2 {
+                        page.toggle_fullscreen();
+                    }
+                }
+            }
+        });
+        self.stack.add_controller(play_click);
+
         // The mouse's back button.
         let back = gtk::GestureClick::builder()
             .button(8)
@@ -605,7 +764,10 @@ impl ViewerPage {
             let weak = weak.clone();
             move |root| {
                 if let Some(page) = weak.upgrade() {
-                    page.set_narrow(root.current_breakpoint().is_some());
+                    let current = root.current_breakpoint();
+                    page.set_narrow(current.is_some());
+                    page.controls
+                        .set_narrow(current.as_ref() == Some(&page.narrower));
                 }
             }
         });
@@ -636,26 +798,42 @@ impl ViewerPage {
         self.toolbar.add_controller(motion);
 
         let header = self.header.clone();
-        let (previous, next, zoom_box) = (
+        let (previous, next, zoom_box, bar) = (
             self.previous.clone(),
             self.next.clone(),
             self.zoom_box.clone(),
+            self.controls.bar().clone(),
         );
         for widget in [
             header.upcast::<gtk::Widget>(),
             previous.upcast(),
             next.upcast(),
             zoom_box.upcast(),
+            bar.upcast(),
         ] {
             self.hold(&widget);
         }
+        // An open menu holds them too.
+        self.controls.connect_menu_toggled({
+            let weak = weak.clone();
+            move || {
+                if let Some(page) = weak.upgrade() {
+                    page.activity();
+                }
+            }
+        });
 
-        // The window's fullscreen state, once the page is in a window.
+        // The window's fullscreen state, once the page is in a window. A window shown
+        // again after it was closed plays the item again.
         self.page.connect_map({
             let weak = weak.clone();
             move |_| {
                 if let Some(page) = weak.upgrade() {
                     page.watch_window();
+                    if let Some(state) = page.state.borrow().clone() {
+                        page.play_if_needed(&state);
+                        page.draw();
+                    }
                 }
             }
         });
@@ -687,11 +865,12 @@ impl ViewerPage {
         self.holds.borrow_mut().push(Hold { motion, focus });
     }
 
-    /// Whether the pointer is over a control, and whether focus is in one.
+    /// Whether the pointer is over a control or a menu is open, and whether focus is in
+    /// a control.
     fn held(&self) -> (bool, bool) {
         let holds = self.holds.borrow();
         (
-            holds.iter().any(|hold| hold.motion.contains_pointer()),
+            holds.iter().any(|hold| hold.motion.contains_pointer()) || self.controls.menu_open(),
             holds.iter().any(|hold| hold.focus.contains_focus()),
         )
     }
@@ -717,6 +896,7 @@ impl ViewerPage {
             self.previous.upcast_ref::<gtk::Widget>(),
             self.next.upcast_ref(),
             self.zoom_box.upcast_ref(),
+            self.controls.bar().upcast_ref(),
         ] {
             if shown {
                 control.remove_css_class("hoard-viewer-hidden");
@@ -725,6 +905,10 @@ impl ViewerPage {
             }
             control.set_can_target(shown);
         }
+        // The pointer hides with them while a video plays.
+        let no_pointer = !shown && self.shown.get() == Some(Page::Playback);
+        self.toolbar
+            .set_cursor_from_name(no_pointer.then_some("none"));
         let due = chrome::recheck_in(idle, over, focused).filter(|_| self.hides.get());
         if let Some(due) = due {
             let weak = Rc::downgrade(self);
@@ -751,6 +935,13 @@ impl ViewerPage {
             && self.focus_in_details()
         {
             return glib::Propagation::Proceed;
+        }
+        // A video's or a sound's keys: Left and Right seek there.
+        if self.controls_shown()
+            && let Some(play_key) = playback::play_key(key, plain)
+        {
+            self.play_key(play_key);
+            return glib::Propagation::Stop;
         }
         match key {
             gdk::Key::Escape if plain => {
@@ -874,8 +1065,10 @@ impl ViewerPage {
             Action::ReadAgain => self.viewer.retry(),
             Action::FetchAgain => {
                 *self.fetched.borrow_mut() = None;
+                *self.played.borrow_mut() = None;
                 if let Some(state) = self.state.borrow().clone() {
                     self.fetch_if_needed(&state);
+                    self.play_if_needed(&state);
                     self.draw();
                 }
             }
@@ -927,6 +1120,7 @@ impl ViewerPage {
         if !on {
             self.made_fullscreen.set(false);
         }
+        self.controls.set_fullscreen(on);
         self.fullscreen.set_icon_name(if on {
             "view-restore-symbolic"
         } else {
@@ -973,12 +1167,16 @@ impl ViewerPage {
             self.count_before.set(state.count);
         }
         self.fetch_if_needed(&state);
+        self.play_if_needed(&state);
         *self.state.borrow_mut() = Some(state);
         self.draw();
     }
 
     /// Another item: it starts fitted, with the grid's thumbnail.
     fn new_item(self: &Rc<Self>, state: &ViewerState) {
+        // What played stops before anything else starts.
+        self.stop_player();
+        *self.played.borrow_mut() = None;
         *self.item.borrow_mut() = state.item.as_ref().map(|item| item.id.clone());
         self.loads.set(self.loads.get() + 1);
         if let Some(loading) = self.loading.borrow_mut().take() {
@@ -1097,16 +1295,34 @@ impl ViewerPage {
         self.next.set_visible(state.has_next);
 
         self.shown.set(Some(page));
-        let media = matches!(page, Page::Picture);
-        self.zoom_box.set_visible(media);
+        // A video or a sound has its own fullscreen button, in its control bar.
+        self.zoom_box.set_visible(page == Page::Picture);
         self.zoom_group.set_visible(shown::zoom_buttons(page));
         self.zoom_changed();
-        self.hides
-            .set(shown::hides_chrome(page, item.map(|item| item.kind), false));
+        self.controls
+            .set_visible(page == Page::Playback && self.player.borrow().is_some());
+        self.hides.set(shown::hides_chrome(
+            page,
+            item.map(|item| item.kind),
+            self.playing(),
+        ));
         self.refresh_chrome();
 
+        let kind = item.map(|item| item.kind);
         match page {
             Page::Picture => self.stack.set_visible_child_name(PICTURE),
+            Page::Playback if kind == Some(ItemKind::Audio) => {
+                self.sound_title.set_label(&name);
+                let description = state
+                    .details
+                    .as_ref()
+                    .and_then(|details| details.description.clone())
+                    .unwrap_or_default();
+                self.sound_description.set_visible(!description.is_empty());
+                self.sound_description.set_label(&description);
+                self.stack.set_visible_child_name(SOUND);
+            }
+            Page::Playback if self.first_frame.get() => self.stack.set_visible_child_name(VIDEO),
             Page::Playback => {
                 if self.thumbnail.borrow().is_some() {
                     self.stack.set_visible_child_name(PICTURE);
@@ -1119,7 +1335,31 @@ impl ViewerPage {
                     self.stack.set_visible_child_name(ICON);
                 }
             }
-            Page::CantPlay => {}
+            Page::CantPlay => {
+                let missing = self.missing.borrow().clone();
+                let media = self.media.borrow();
+                let stream_codec = if kind == Some(ItemKind::Audio) {
+                    media.audio_codec.as_deref()
+                } else {
+                    media.video_codec.as_deref()
+                };
+                let body = match playback::missing_codec(missing.as_deref(), stream_codec) {
+                    Some(codec) => strings::viewer_cant_play_codec(&codec),
+                    None => strings::viewer_cant_play_body().to_owned(),
+                };
+                let (icon, title) = if kind == Some(ItemKind::Audio) {
+                    (
+                        "audio-x-generic-symbolic",
+                        strings::viewer_cant_play_sound(),
+                    )
+                } else {
+                    (
+                        "video-x-generic-symbolic",
+                        strings::viewer_cant_play_video(),
+                    )
+                };
+                self.show_status(icon, title, Some(body), None);
+            }
             Page::CantShowImage => {
                 self.show_status(
                     "image-x-generic-symbolic",
@@ -1175,6 +1415,293 @@ impl ViewerPage {
         self.wait_for(shown::waiting(&state, file));
     }
 
+    /// Whether a video is what is shown, with its player.
+    fn video_shown(&self) -> bool {
+        self.controls_shown()
+            && self
+                .state
+                .borrow()
+                .as_ref()
+                .and_then(|state| state.item.as_ref())
+                .is_some_and(|item| item.kind == ItemKind::Video)
+    }
+
+    /// Whether a video's or a sound's controls are shown, which its keys are for.
+    fn controls_shown(&self) -> bool {
+        self.shown.get() == Some(Page::Playback) && self.player.borrow().is_some()
+    }
+
+    /// Whether the video or sound plays, or is to play once its stream flows.
+    fn playing(&self) -> bool {
+        self.player.borrow().is_some() && self.wants_play.get() && !self.ended.get()
+    }
+
+    /// Starts the player of a ready video or sound that has not been started.
+    fn play_if_needed(self: &Rc<Self>, state: &ViewerState) {
+        let Some((item, file)) = shown::media_to_play(state) else {
+            return;
+        };
+        if self.played.borrow().as_deref() == Some(file.request.url.as_str())
+            || self.window().is_none_or(|window| !window.is_visible())
+        {
+            return;
+        }
+        self.stop_player();
+        *self.played.borrow_mut() = Some(file.request.url.clone());
+        let play = self.plays.get() + 1;
+        self.plays.set(play);
+        self.file.set(FileState::Fetching);
+        self.wants_play.set(true);
+        self.ended.set(false);
+        self.seeking.set(false);
+        self.buffering.set(false);
+        self.first_frame.set(false);
+        self.length.set(None);
+        self.position.set(Duration::ZERO);
+        *self.media.borrow_mut() = Media::default();
+        *self.missing.borrow_mut() = None;
+        self.controls.reset(self.repeat.get());
+        let kind = item.kind;
+        let weak = Rc::downgrade(self);
+        let source = self.thumbnails.source(file.request.clone(), file.size);
+        let player = Player::new(source, move |event| {
+            if let Some(page) = weak.upgrade()
+                && page.plays.get() == play
+            {
+                page.player_event(kind, event);
+            }
+        });
+        let player = match player {
+            Ok(player) => player,
+            Err(error) => {
+                eprintln!("hoard-gnome: no player: {error}");
+                self.file.set(FileState::CouldNotPlay);
+                return;
+            }
+        };
+        let (volume, muted) = VOLUME.get();
+        player.set_volume(volume);
+        player.set_muted(muted);
+        self.controls.set_volume(volume, muted);
+        if kind == ItemKind::Video {
+            self.video.set_paintable(Some(player.paintable()));
+            let weak = Rc::downgrade(self);
+            player.paintable().connect_invalidate_contents(move |_| {
+                if let Some(page) = weak.upgrade()
+                    && page.plays.get() == play
+                    && !page.first_frame.replace(true)
+                {
+                    page.draw();
+                }
+            });
+        }
+        *self.player.borrow_mut() = Some(player);
+    }
+
+    /// Stops and drops the player, if there is one.
+    fn stop_player(&self) {
+        self.plays.set(self.plays.get() + 1);
+        self.video.set_paintable(None::<&gdk::Paintable>);
+        // Dropped outside the borrow: dropping it sets its pipeline to Null.
+        let player = self.player.borrow_mut().take();
+        drop(player);
+    }
+
+    /// The window closed: what plays stops, and starts again if the window is shown.
+    pub fn stop_playback(self: &Rc<Self>) {
+        if self.player.borrow().is_none() {
+            return;
+        }
+        self.stop_player();
+        *self.played.borrow_mut() = None;
+        self.file.set(FileState::Idle);
+        self.draw();
+    }
+
+    /// Plays or pauses; after the end, plays from the start.
+    fn toggle_play(self: &Rc<Self>) {
+        let toggle = playback::toggle(self.wants_play.get(), self.ended.get());
+        {
+            let player = self.player.borrow();
+            let Some(player) = player.as_ref() else {
+                return;
+            };
+            match toggle {
+                Toggle::Pause => player.pause(),
+                Toggle::Play => player.play(),
+                Toggle::PlayFromStart => {
+                    player.seek(Duration::ZERO);
+                    player.play();
+                }
+            }
+        }
+        self.wants_play.set(toggle != Toggle::Pause);
+        self.ended.set(false);
+        self.controls.set_playing(self.wants_play.get());
+        self.draw();
+    }
+
+    fn seek(&self, position: Duration) {
+        if let Some(player) = self.player.borrow().as_ref() {
+            self.ended.set(false);
+            self.seeking.set(true);
+            self.position.set(position);
+            self.controls.set_position(position);
+            player.seek(position);
+        }
+    }
+
+    fn set_volume(&self, volume: f64, muted: bool) {
+        VOLUME.set((volume, muted));
+        self.controls.set_volume(volume, muted);
+        if let Some(player) = self.player.borrow().as_ref() {
+            player.set_volume(volume);
+            player.set_muted(muted);
+        }
+    }
+
+    fn play_key(self: &Rc<Self>, key: PlayKey) {
+        let (volume, muted) = VOLUME.get();
+        match key {
+            PlayKey::PlayPause => self.toggle_play(),
+            PlayKey::Seek { forward } => self.seek(playback::seek_target(
+                self.position.get(),
+                self.length.get(),
+                forward,
+            )),
+            PlayKey::Volume { up } => self.set_volume(playback::volume_step(volume, up), false),
+            PlayKey::Mute => self.set_volume(volume, !muted),
+            PlayKey::Fullscreen => self.toggle_fullscreen(),
+        }
+    }
+
+    /// A control of the bar or its menus was used.
+    fn control(self: &Rc<Self>, control: Control) {
+        self.activity();
+        let (volume, muted) = VOLUME.get();
+        match control {
+            Control::PlayPause => self.toggle_play(),
+            Control::Seek(position) => self.seek(position),
+            Control::Volume(volume) => self.set_volume(volume, muted && volume > 0.0),
+            Control::Muted(muted) => self.set_volume(volume, muted),
+            Control::Fullscreen => self.toggle_fullscreen(),
+            Control::Repeat(on) => {
+                self.repeat.set(on);
+                (self.repeat_changed)(on);
+            }
+            Control::Speed(speed) => {
+                if let Some(player) = self.player.borrow().as_ref() {
+                    player.set_speed(speed);
+                }
+            }
+            Control::AudioTrack(index) => {
+                if let Some(player) = self.player.borrow().as_ref() {
+                    player.set_audio_track(index);
+                }
+            }
+            Control::Subtitles(index) => {
+                if let Some(player) = self.player.borrow().as_ref() {
+                    player.set_subtitles(index);
+                }
+            }
+        }
+    }
+
+    /// What the player of an item of `kind` reported.
+    fn player_event(self: &Rc<Self>, kind: ItemKind, event: Event) {
+        use gstreamer_play::PlayState;
+        match event {
+            Event::State(state) => {
+                self.buffering.set(state == PlayState::Buffering);
+                if matches!(state, PlayState::Playing | PlayState::Paused) && !self.seeking.get() {
+                    self.file.set(FileState::Decoded);
+                } else if state == PlayState::Buffering {
+                    self.file.set(FileState::Fetching);
+                }
+            }
+            Event::Position(position) => {
+                if !self.seeking.get() {
+                    self.position.set(position);
+                    self.controls.set_position(position);
+                }
+                return;
+            }
+            Event::Length(length) => {
+                self.length.set(Some(length));
+                self.controls.set_length(Some(length));
+                return;
+            }
+            Event::SeekDone => {
+                self.seeking.set(false);
+                if !self.buffering.get() {
+                    self.file.set(FileState::Decoded);
+                }
+            }
+            Event::EndOfStream => match playback::at_end(self.repeat.get()) {
+                AtEnd::Again => {
+                    if let Some(player) = self.player.borrow().as_ref() {
+                        player.seek(Duration::ZERO);
+                        player.play();
+                    }
+                }
+                AtEnd::Stop => {
+                    self.ended.set(true);
+                    self.wants_play.set(false);
+                    self.controls.set_playing(false);
+                    if let Some(length) = self.length.get() {
+                        self.position.set(length);
+                        self.controls.set_position(length);
+                    }
+                }
+            },
+            Event::Media(media) => {
+                self.controls
+                    .set_tracks(media.audio.clone(), media.subtitles.clone());
+                *self.media.borrow_mut() = media;
+                return;
+            }
+            Event::MissingDecoder {
+                kind: missing,
+                description,
+            } => {
+                let ours = match kind {
+                    ItemKind::Audio => "audio",
+                    _ => "video",
+                };
+                if missing != ours {
+                    return;
+                }
+                eprintln!(
+                    "hoard-gnome: no {missing} decoder: {}",
+                    description.as_deref().unwrap_or("unnamed")
+                );
+                *self.missing.borrow_mut() = description;
+                self.file.set(FileState::CouldNotDecode);
+                self.stop_player();
+            }
+            Event::Error(error) => {
+                eprintln!("hoard-gnome: playback failed: {error}");
+                self.file.set(
+                    if error.matches(gstreamer::CoreError::MissingPlugin)
+                        || error.matches(gstreamer::StreamError::CodecNotFound)
+                    {
+                        FileState::CouldNotDecode
+                    } else if error.domain() == gstreamer::ResourceError::domain() {
+                        FileState::CouldNotFetch
+                    } else {
+                        FileState::CouldNotPlay
+                    },
+                );
+                self.stop_player();
+            }
+            Event::Warning(error) => {
+                eprintln!("hoard-gnome: playback: {error}");
+                return;
+            }
+        }
+        self.draw();
+    }
+
     fn show_status(
         &self,
         icon: &str,
@@ -1218,6 +1745,7 @@ impl ViewerPage {
 
 impl Drop for ViewerPage {
     fn drop(&mut self) {
+        self.stop_player();
         self.viewer.unwatch(self.watch);
         for timer in [self.hide.take(), self.wait.take()].into_iter().flatten() {
             timer.remove();

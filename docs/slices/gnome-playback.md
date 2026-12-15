@@ -242,6 +242,16 @@ Approved by the owner, 2026-12-15.
   it plays. The strings are in the catalog and generated (step 7's part done early).
   `mod.rs` only compiles against them: nothing plays yet.
 
+- Steps 4 to 6 written, not yet seen running: `viewer/player.rs` (GstPlay with
+  `gtk4paintablesink`, the adapter's signals as `Event`s over a channel, the missing
+  decoder read from the pipeline bus's `message::element`, `HOARD_AUDIO_SINK` in debug
+  builds), `viewer/controls.rs` (the bar, the volume popover, the subtitles and
+  playback menus as `player.*` actions, the narrow variant), and `mod.rs` (the video
+  and sound children of the stack, the second breakpoint at 500 sp, keys, click and
+  double-click, hiding with the pointer, the spinner, Can't Play, stopping on item
+  change, page drop and `Window::hide`). Settings: `playback_repeat` with a test,
+  plumbed through `Window::new` like the details.
+
 ## Next step
 
-Plan step 4: `viewer/player.rs`, then step 5, the page.
+Plan step 8: look at it under headless Weston; then step 9, the documents.

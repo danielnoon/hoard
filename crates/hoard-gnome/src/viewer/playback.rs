@@ -170,14 +170,14 @@ pub fn placement(narrow: bool, has_subtitles: bool) -> Placement {
     }
 }
 
-/// The codec a Can't Play page names: the stream's own, else the one a missing-plugin
-/// message describes ("AV1 decoder" names AV1); none when neither says.
-pub fn missing_codec(stream_codec: Option<&str>, missing_decoder: Option<&str>) -> Option<String> {
+/// The codec a Can't Play page names: the one the missing-plugin message describes
+/// ("AV1 decoder" names AV1), which is the stream that has no decoder, else the stream's
+/// own as GStreamer names it; none when neither says.
+pub fn missing_codec(missing_decoder: Option<&str>, stream_codec: Option<&str>) -> Option<String> {
     let named = |text: &str| Some(text.trim().to_owned()).filter(|text| !text.is_empty());
-    stream_codec.and_then(named).or_else(|| {
-        let description = missing_decoder?;
-        named(description.strip_suffix(" decoder").unwrap_or(description))
-    })
+    missing_decoder
+        .and_then(|description| named(description.strip_suffix(" decoder").unwrap_or(description)))
+        .or_else(|| stream_codec.and_then(named))
 }
 
 #[cfg(test)]
@@ -321,17 +321,18 @@ mod tests {
     }
 
     #[test]
-    fn the_missing_codec_is_the_streams_else_the_missing_decoders() {
+    fn the_missing_codec_is_the_missing_decoders_else_the_streams() {
         assert_eq!(
-            missing_codec(Some("AV1"), Some("VP9 decoder")).as_deref(),
+            missing_codec(Some("AV1 decoder"), Some("AV1 (Main Profile)")).as_deref(),
             Some("AV1")
         );
+        assert_eq!(missing_codec(None, Some("VP9")).as_deref(), Some("VP9"));
         assert_eq!(
-            missing_codec(None, Some("AV1 decoder")).as_deref(),
-            Some("AV1")
+            missing_codec(Some(" decoder"), Some("VP9")).as_deref(),
+            Some("VP9")
         );
-        assert_eq!(missing_codec(Some(""), Some("AV1")).as_deref(), Some("AV1"));
+        assert_eq!(missing_codec(Some("AV1"), None).as_deref(), Some("AV1"));
+        assert_eq!(missing_codec(None, Some("")), None);
         assert_eq!(missing_codec(None, None), None);
-        assert_eq!(missing_codec(None, Some(" decoder")), None);
     }
 }

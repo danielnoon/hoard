@@ -331,6 +331,17 @@ impl App {
                 }
             }
         };
+        let viewer_repeat = self.settings.borrow().playback_repeat();
+        let on_viewer_repeat = {
+            let app = Rc::downgrade(self);
+            move |on| {
+                if let Some(app) = app.upgrade()
+                    && let Err(error) = app.settings.borrow_mut().set_playback_repeat(on)
+                {
+                    eprintln!("hoard-gnome: could not keep the settings: {error}");
+                }
+            }
+        };
         let window = Window::new(
             &self.application,
             size,
@@ -342,6 +353,8 @@ impl App {
             on_tile_size,
             viewer_details,
             on_viewer_details,
+            viewer_repeat,
+            on_viewer_repeat,
         );
         window.draw(self.supervisor.borrow().state());
         if let Some(core) = &*self.core.borrow() {

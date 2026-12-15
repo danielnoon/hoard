@@ -164,6 +164,10 @@ struct Content {
     viewer_details: Cell<bool>,
     /// Called with each change of that, to keep it.
     on_viewer_details: Box<dyn Fn(bool)>,
+    /// Whether the viewer's videos and sounds play again when they end.
+    viewer_repeat: Cell<bool>,
+    /// Called with each change of that, to keep it.
+    on_viewer_repeat: Box<dyn Fn(bool)>,
     view_options: Rc<ViewOptions>,
     /// The search entry and its scope switch: one widget each, moved between the
     /// header, the row above the grid and the search bar as the width changes.
@@ -435,8 +439,25 @@ impl Content {
                     }
                 }
             }),
+            repeat_changed: Box::new({
+                let weak = Rc::downgrade(self);
+                move |on| {
+                    if let Some(content) = weak.upgrade()
+                        && content.viewer_repeat.replace(on) != on
+                    {
+                        (content.on_viewer_repeat)(on);
+                    }
+                }
+            }),
         };
-        let page = ViewerPage::new(viewer, model, loader, self.viewer_details.get(), events);
+        let page = ViewerPage::new(
+            viewer,
+            model,
+            loader,
+            self.viewer_details.get(),
+            self.viewer_repeat.get(),
+            events,
+        );
         self.navigation.push(page.widget());
         *self.viewer.borrow_mut() = Some(page);
         self.library_actions();
@@ -1248,6 +1269,8 @@ impl Window {
         on_tile_size: impl Fn(TileSize) + 'static,
         viewer_details: bool,
         on_viewer_details: impl Fn(bool) + 'static,
+        viewer_repeat: bool,
+        on_viewer_repeat: impl Fn(bool) + 'static,
     ) -> Window {
         let stack = gtk::Stack::new();
         stack.add_named(&adw::Bin::new(), Some(NOTHING));
@@ -1390,6 +1413,8 @@ impl Window {
             on_tile_size: Box::new(on_tile_size),
             viewer_details: Cell::new(viewer_details),
             on_viewer_details: Box::new(on_viewer_details),
+            viewer_repeat: Cell::new(viewer_repeat),
+            on_viewer_repeat: Box::new(on_viewer_repeat),
             view_options: view_options.clone(),
             entry: entry.clone(),
             scope: scope.clone(),
@@ -1954,7 +1979,12 @@ impl Window {
         }
     }
 
+    /// Hides the window, which stops what the viewer plays: the app may run on in the
+    /// background without it.
     pub fn hide(&self) {
+        if let Some(viewer) = &*self.content.viewer.borrow() {
+            viewer.stop_playback();
+        }
         self.window.set_visible(false);
     }
 

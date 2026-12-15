@@ -21,6 +21,7 @@ const VIEW: &str = "view";
 const BACKGROUND: &str = "background";
 const SHARING: &str = "sharing";
 const VIEWER: &str = "viewer";
+const PLAYBACK: &str = "playback";
 
 /// The window's size and whether it was maximised.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,6 +71,8 @@ pub struct Settings {
     tile_size: TileSize,
     /// Whether the viewer's details are open.
     viewer_details: bool,
+    /// Whether a video or a sound plays again from its start when it ends.
+    playback_repeat: bool,
 }
 
 impl Settings {
@@ -83,6 +86,7 @@ impl Settings {
             sharing: keys.boolean(SHARING, "on").unwrap_or(false),
             tile_size: read_tile_size(&keys),
             viewer_details: keys.boolean(VIEWER, "details").unwrap_or(false),
+            playback_repeat: keys.boolean(PLAYBACK, "repeat").unwrap_or(false),
             path,
             keys,
         }
@@ -148,6 +152,18 @@ impl Settings {
     pub fn set_viewer_details(&mut self, on: bool) -> std::io::Result<()> {
         self.viewer_details = on;
         self.keys.set_boolean(VIEWER, "details", on);
+        self.write()
+    }
+
+    /// Whether Repeat is on in the viewer's playback menu; off in a new install.
+    pub fn playback_repeat(&self) -> bool {
+        self.playback_repeat
+    }
+
+    /// Keeps `on` and writes the file.
+    pub fn set_playback_repeat(&mut self, on: bool) -> std::io::Result<()> {
+        self.playback_repeat = on;
+        self.keys.set_boolean(PLAYBACK, "repeat", on);
         self.write()
     }
 
@@ -423,6 +439,28 @@ mod tests {
         let read = Settings::load(path);
         assert!(!read.viewer_details());
         assert!(read.sharing());
+    }
+
+    #[test]
+    fn repeat_defaults_to_off_and_reads_back_beside_the_other_groups() {
+        let dir = dir("playback-repeat");
+        let path = dir.join("settings.ini");
+        assert!(!Settings::load(path.clone()).playback_repeat());
+        std::fs::write(&path, "[playback]\nrepeat=maybe\n").unwrap();
+        assert!(!Settings::load(path.clone()).playback_repeat());
+        let mut settings = Settings::load(path.clone());
+        settings.set_viewer_details(true).unwrap();
+        settings.set_playback_repeat(true).unwrap();
+        let read = Settings::load(path.clone());
+        assert!(read.playback_repeat());
+        assert!(read.viewer_details());
+        let mut settings = read;
+        settings.set_tile_size(TileSize::Large).unwrap();
+        assert!(Settings::load(path.clone()).playback_repeat());
+        settings.set_playback_repeat(false).unwrap();
+        let read = Settings::load(path);
+        assert!(!read.playback_repeat());
+        assert_eq!(read.tile_size(), TileSize::Large);
     }
 
     #[test]

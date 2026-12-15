@@ -288,7 +288,7 @@
     <string name="forget_title">Forget %1$s?</string>
     <!-- Android dialog body under Forget <library>? -->
     <string name="forget_body">This device will no longer be paired with it. Nothing in the library is deleted. To come back you need a new code.</string>
-    <!-- Android dialog's text button that gives up what the dialog asks -->
+    <!-- Android dialog's text button that gives up what the dialog asks; GNOME toast's button that stops fetching an item's original -->
     <string name="cancel">Cancel</string>
     <!-- Android Forget dialog's confirming button, in the error colour -->
     <string name="forget">Forget</string>
@@ -408,7 +408,7 @@
     <string name="status_stopped">Stopped</string>
     <!-- GNOME Preferences, the row that says where the library is kept -->
     <string name="library_location">Location</string>
-    <!-- GNOME Preferences, the tooltip of the button that copies the library's location -->
+    <!-- GNOME Preferences, the tooltip of the button that copies the library's location; GNOME tile's menu and viewer's item menu, the item that puts the item on the clipboard -->
     <string name="copy">Copy</string>
     <!-- GNOME Preferences, the toast after the library's location is copied -->
     <string name="location_copied">Location copied to clipboard</string>
@@ -786,7 +786,7 @@
     <string name="viewer_cant_play_body">This computer has no decoder for its format</string>
     <!-- Why a video or a sound could not be played, for any failure but its file not being loaded. One sentence, no full stop -->
     <string name="viewer_playback_failed">The file could not be played</string>
-    <!-- GNOME viewer, the title of the details pane's header, and the tooltip of the header's button that opens and closes it -->
+    <!-- GNOME viewer, the title of the details pane's header, and the tooltip of the header's button that opens and closes it; GNOME tile's menu, the item that opens the item in the viewer with the details shown -->
     <string name="details">Details</string>
     <!-- GNOME viewer's details, the heading over the item's fields -->
     <string name="details_fields">Fields</string>
@@ -814,4 +814,56 @@
     <string name="details_pair">%1$s, %2$s</string>
     <!-- GNOME viewer's details, a picture's width and height in pixels -->
     <string name="details_dimensions">%1$d × %2$d</string>
+    <!-- GNOME grid, the first item of a tile's menu: open the item or the folder -->
+    <string name="open">Open</string>
+    <!-- GNOME tile's menu and viewer's item menu, and the button on the viewer's pages for a file this computer cannot show or play: hand the original to the system's app chooser -->
+    <string name="open_in_another_app">Open in another app</string>
+    <!-- GNOME viewer, the tooltip of the header's menu button -->
+    <string name="item_menu">Item menu</string>
+    <!-- GNOME toast, shown while the original of an item is fetched for Copy or Open in Another App, when that takes more than a second; the file's name between quotation marks -->
+    <string name="getting_file">Getting “%1$s”…</string>
+    <!-- GNOME toast after an item was put on the clipboard -->
+    <string name="copied_to_clipboard">Copied to clipboard</string>
+    <!-- GNOME toast when the original of an item could not be fetched for Copy or Open in Another App -->
+    <string name="could_not_get_file">Couldn\'t get the file</string>
+    <!-- GNOME Keyboard Shortcuts dialog, the title of the section of keys that work in the viewer -->
+    <string name="shortcuts_viewer">Viewer</string>
+    <!-- GNOME Keyboard Shortcuts dialog, the title of the section of keys of a video and a sound in the viewer -->
+    <string name="shortcuts_media">Video and sound</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Page Up and Left do in the viewer: go to the previous item -->
+    <string name="shortcut_previous">Previous item</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Page Down and Right do in the viewer: go to the next item -->
+    <string name="shortcut_next">Next item</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Home does in the viewer: go to the first item -->
+    <string name="shortcut_first">First item</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what End does in the viewer: go to the last item -->
+    <string name="shortcut_last">Last item</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+Plus does in the viewer: zoom a picture in -->
+    <string name="shortcut_zoom_in">Zoom in</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+Minus does in the viewer: zoom a picture out -->
+    <string name="shortcut_zoom_out">Zoom out</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+0 does in the viewer: fit the picture to the window -->
+    <string name="shortcut_best_fit">Best fit</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what F11 does in the viewer: fullscreen on and off -->
+    <string name="shortcut_fullscreen">Fullscreen</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what F9 does in the viewer: show or hide the details -->
+    <string name="shortcut_details">Details</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+C does on a tile and in the viewer: put the item on the clipboard -->
+    <string name="shortcut_copy">Copy</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Alt+Enter does on a tile: open the item in the viewer with the details shown -->
+    <string name="shortcut_open_with_details">Open with details</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Shift+F10 and the Menu key do on a tile: open its menu -->
+    <string name="shortcut_tile_menu">Tile menu</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Space does in the viewer on a video or a sound -->
+    <string name="shortcut_play_pause">Play or pause</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Left does in the viewer on a video or a sound: seek ten seconds back -->
+    <string name="shortcut_seek_back">Seek back</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Right does in the viewer on a video or a sound: seek ten seconds forward -->
+    <string name="shortcut_seek_forward">Seek forward</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Up does in the viewer on a video or a sound -->
+    <string name="shortcut_volume_up">Volume up</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Down does in the viewer on a video or a sound -->
+    <string name="shortcut_volume_down">Volume down</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what M does in the viewer on a video or a sound -->
+    <string name="shortcut_mute">Mute</string>
 </resources>

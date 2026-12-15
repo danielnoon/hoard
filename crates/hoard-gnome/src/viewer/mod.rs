@@ -118,7 +118,7 @@ enum Action {
 }
 
 /// Sends the viewer's states to the main loop.
-struct States(UnboundedSender<ViewerState>);
+pub(crate) struct States(pub(crate) UnboundedSender<ViewerState>);
 
 impl ViewerListener for States {
     fn on_change(&self, state: ViewerState) -> Result<(), ListenerError> {

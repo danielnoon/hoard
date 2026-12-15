@@ -19,6 +19,12 @@ mod viewer;
 /// A grid of a place.
 mod grid;
 
+/// Copy and Open in Another App, of the tile's menu and the viewer's.
+mod item_actions;
+
+/// An item's original, fetched into the app's cache.
+mod originals;
+
 /// Where the library, the store and the server program are.
 mod paths;
 

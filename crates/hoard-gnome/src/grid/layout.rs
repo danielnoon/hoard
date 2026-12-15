@@ -175,7 +175,8 @@ pub fn kind_icon(kind: ItemKind, failed: bool) -> &'static str {
     match kind {
         ItemKind::Video => "video-x-generic-symbolic",
         ItemKind::Audio => "audio-x-generic-symbolic",
-        ItemKind::Image | ItemKind::Animation | ItemKind::Other => "image-x-generic-symbolic",
+        ItemKind::Image | ItemKind::Animation => "image-x-generic-symbolic",
+        ItemKind::Other => "text-x-generic-symbolic",
     }
 }
 
@@ -387,5 +388,11 @@ mod tests {
             "audio-x-generic-symbolic"
         );
         assert_eq!(kind_icon(ItemKind::Video, true), "image-missing-symbolic");
+    }
+
+    #[test]
+    fn an_item_of_another_kind_shows_the_generic_file_icon() {
+        assert_eq!(kind_icon(ItemKind::Other, false), "text-x-generic-symbolic");
+        assert_eq!(kind_icon(ItemKind::Other, true), "image-missing-symbolic");
     }
 }

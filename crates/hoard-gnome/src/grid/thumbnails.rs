@@ -363,6 +363,21 @@ impl Thumbnails {
             .run(async move { http.send(request, REQUEST_TIMEOUT).await })
     }
 
+    /// Streams `request`'s file to `dest` on the loader's runtime, over the library's
+    /// socket (`originals.rs`); dropping the future cancels it and removes the partial
+    /// file.
+    pub fn download(
+        &self,
+        request: HttpRequest,
+        dest: std::path::PathBuf,
+    ) -> impl Future<Output = Result<Result<(), crate::originals::FetchError>, TaskFailed>>
+    + Send
+    + 'static {
+        let http: Arc<dyn hoard_core::http::HttpClient> = self.http.clone();
+        self.core
+            .run(crate::originals::download(http, request, dest))
+    }
+
     /// The present generation of failures.
     pub fn generation(&self) -> u64 {
         self.state.borrow().failures.generation()

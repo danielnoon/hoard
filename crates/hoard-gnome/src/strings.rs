@@ -715,7 +715,7 @@ pub fn forget_body() -> &'static str {
     "This device will no longer be paired with it. Nothing in the library is deleted. To come back you need a new code."
 }
 
-/// Android dialog's text button that gives up what the dialog asks
+/// Android dialog's text button that gives up what the dialog asks; GNOME toast's button that stops fetching an item's original
 pub fn cancel() -> &'static str {
     "Cancel"
 }
@@ -1008,7 +1008,7 @@ pub fn library_location() -> &'static str {
     "Location"
 }
 
-/// GNOME Preferences, the tooltip of the button that copies the library's location
+/// GNOME Preferences, the tooltip of the button that copies the library's location; GNOME tile's menu and viewer's item menu, the item that puts the item on the clipboard
 pub fn copy() -> &'static str {
     "Copy"
 }
@@ -1939,7 +1939,7 @@ pub fn viewer_playback_failed() -> &'static str {
     "The file could not be played"
 }
 
-/// GNOME viewer, the title of the details pane's header, and the tooltip of the header's button that opens and closes it
+/// GNOME viewer, the title of the details pane's header, and the tooltip of the header's button that opens and closes it; GNOME tile's menu, the item that opens the item in the viewer with the details shown
 pub fn details() -> &'static str {
     "Details"
 }
@@ -2007,4 +2007,134 @@ pub fn details_pair(first: &str, second: &str) -> String {
 /// GNOME viewer's details, a picture's width and height in pixels
 pub fn details_dimensions(width: u64, height: u64) -> String {
     format!("{width} × {height}")
+}
+
+/// GNOME grid, the first item of a tile's menu: open the item or the folder
+pub fn open() -> &'static str {
+    "Open"
+}
+
+/// GNOME tile's menu and viewer's item menu, and the button on the viewer's pages for a file this computer cannot show or play: hand the original to the system's app chooser
+pub fn open_in_another_app() -> &'static str {
+    "Open in Another App…"
+}
+
+/// GNOME viewer, the tooltip of the header's menu button
+pub fn item_menu() -> &'static str {
+    "Item Menu"
+}
+
+/// GNOME toast, shown while the original of an item is fetched for Copy or Open in Another App, when that takes more than a second; the file's name between quotation marks
+pub fn getting_file(name: &str) -> String {
+    format!("Getting “{name}”…")
+}
+
+/// GNOME toast after an item was put on the clipboard
+pub fn copied_to_clipboard() -> &'static str {
+    "Copied to clipboard"
+}
+
+/// GNOME toast when the original of an item could not be fetched for Copy or Open in Another App
+pub fn could_not_get_file() -> &'static str {
+    "Couldn't get the file"
+}
+
+/// GNOME Keyboard Shortcuts dialog, the title of the section of keys that work in the viewer
+pub fn shortcuts_viewer() -> &'static str {
+    "Viewer"
+}
+
+/// GNOME Keyboard Shortcuts dialog, the title of the section of keys of a video and a sound in the viewer
+pub fn shortcuts_media() -> &'static str {
+    "Video and Sound"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Page Up and Left do in the viewer: go to the previous item
+pub fn shortcut_previous() -> &'static str {
+    "Previous Item"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Page Down and Right do in the viewer: go to the next item
+pub fn shortcut_next() -> &'static str {
+    "Next Item"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Home does in the viewer: go to the first item
+pub fn shortcut_first() -> &'static str {
+    "First Item"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what End does in the viewer: go to the last item
+pub fn shortcut_last() -> &'static str {
+    "Last Item"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Ctrl+Plus does in the viewer: zoom a picture in
+pub fn shortcut_zoom_in() -> &'static str {
+    "Zoom In"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Ctrl+Minus does in the viewer: zoom a picture out
+pub fn shortcut_zoom_out() -> &'static str {
+    "Zoom Out"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Ctrl+0 does in the viewer: fit the picture to the window
+pub fn shortcut_best_fit() -> &'static str {
+    "Best Fit"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what F11 does in the viewer: fullscreen on and off
+pub fn shortcut_fullscreen() -> &'static str {
+    "Fullscreen"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what F9 does in the viewer: show or hide the details
+pub fn shortcut_details() -> &'static str {
+    "Details"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Ctrl+C does on a tile and in the viewer: put the item on the clipboard
+pub fn shortcut_copy() -> &'static str {
+    "Copy"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Alt+Enter does on a tile: open the item in the viewer with the details shown
+pub fn shortcut_open_with_details() -> &'static str {
+    "Open With Details"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Shift+F10 and the Menu key do on a tile: open its menu
+pub fn shortcut_tile_menu() -> &'static str {
+    "Tile Menu"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Space does in the viewer on a video or a sound
+pub fn shortcut_play_pause() -> &'static str {
+    "Play or Pause"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Left does in the viewer on a video or a sound: seek ten seconds back
+pub fn shortcut_seek_back() -> &'static str {
+    "Seek Back"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Right does in the viewer on a video or a sound: seek ten seconds forward
+pub fn shortcut_seek_forward() -> &'static str {
+    "Seek Forward"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Up does in the viewer on a video or a sound
+pub fn shortcut_volume_up() -> &'static str {
+    "Volume Up"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Down does in the viewer on a video or a sound
+pub fn shortcut_volume_down() -> &'static str {
+    "Volume Down"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what M does in the viewer on a video or a sound
+pub fn shortcut_mute() -> &'static str {
+    "Mute"
 }

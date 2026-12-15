@@ -676,7 +676,7 @@ note = "Android dialog body under Forget <library>?"
 text = "This device will no longer be paired with it. Nothing in the library is deleted. To come back you need a new code."
 
 [cancel]
-note = "Android dialog's text button that gives up what the dialog asks"
+note = "Android dialog's text button that gives up what the dialog asks; GNOME toast's button that stops fetching an item's original"
 text = "Cancel"
 label = true
 
@@ -956,8 +956,9 @@ note = "GNOME Preferences, the row that says where the library is kept"
 text = "Location"
 
 [copy]
-note = "GNOME Preferences, the tooltip of the button that copies the library's location"
+note = "GNOME Preferences, the tooltip of the button that copies the library's location; GNOME tile's menu and viewer's item menu, the item that puts the item on the clipboard"
 text = "Copy"
+label = true
 
 [location_copied]
 note = "GNOME Preferences, the toast after the library's location is copied"
@@ -1821,7 +1822,7 @@ text = "The file could not be played"
 # The viewer's details (GNOME; docs/design/gnome-screens.md, Details).
 
 [details]
-note = "GNOME viewer, the title of the details pane's header, and the tooltip of the header's button that opens and closes it"
+note = "GNOME viewer, the title of the details pane's header, and the tooltip of the header's button that opens and closes it; GNOME tile's menu, the item that opens the item in the viewer with the details shown"
 text = "Details"
 label = true
 
@@ -1886,3 +1887,135 @@ text = "{first}, {second}"
 note = "GNOME viewer's details, a picture's width and height in pixels"
 args = { width = "number", height = "number" }
 text = "{width} × {height}"
+
+# Item actions: the tile's menu, the viewer's item menu and the keys they add (GNOME;
+# docs/design/gnome-screens.md, The tile's menu and The two menus).
+
+[open]
+note = "GNOME grid, the first item of a tile's menu: open the item or the folder"
+text = "Open"
+label = true
+
+[open_in_another_app]
+note = "GNOME tile's menu and viewer's item menu, and the button on the viewer's pages for a file this computer cannot show or play: hand the original to the system's app chooser"
+text = "Open in another app"
+label = true
+dialog = true
+
+[item_menu]
+note = "GNOME viewer, the tooltip of the header's menu button"
+text = "Item menu"
+label = true
+
+[getting_file]
+note = "GNOME toast, shown while the original of an item is fetched for Copy or Open in Another App, when that takes more than a second; the file's name between quotation marks"
+args = { name = "text" }
+text = "Getting “{name}”…"
+
+[copied_to_clipboard]
+note = "GNOME toast after an item was put on the clipboard"
+text = "Copied to clipboard"
+
+[could_not_get_file]
+note = "GNOME toast when the original of an item could not be fetched for Copy or Open in Another App"
+text = "Couldn't get the file"
+
+[shortcuts_viewer]
+note = "GNOME Keyboard Shortcuts dialog, the title of the section of keys that work in the viewer"
+text = "Viewer"
+label = true
+
+[shortcuts_media]
+note = "GNOME Keyboard Shortcuts dialog, the title of the section of keys of a video and a sound in the viewer"
+text = "Video and sound"
+label = true
+
+[shortcut_previous]
+note = "GNOME Keyboard Shortcuts dialog, what Page Up and Left do in the viewer: go to the previous item"
+text = "Previous item"
+label = true
+
+[shortcut_next]
+note = "GNOME Keyboard Shortcuts dialog, what Page Down and Right do in the viewer: go to the next item"
+text = "Next item"
+label = true
+
+[shortcut_first]
+note = "GNOME Keyboard Shortcuts dialog, what Home does in the viewer: go to the first item"
+text = "First item"
+label = true
+
+[shortcut_last]
+note = "GNOME Keyboard Shortcuts dialog, what End does in the viewer: go to the last item"
+text = "Last item"
+label = true
+
+[shortcut_zoom_in]
+note = "GNOME Keyboard Shortcuts dialog, what Ctrl+Plus does in the viewer: zoom a picture in"
+text = "Zoom in"
+label = true
+
+[shortcut_zoom_out]
+note = "GNOME Keyboard Shortcuts dialog, what Ctrl+Minus does in the viewer: zoom a picture out"
+text = "Zoom out"
+label = true
+
+[shortcut_best_fit]
+note = "GNOME Keyboard Shortcuts dialog, what Ctrl+0 does in the viewer: fit the picture to the window"
+text = "Best fit"
+label = true
+
+[shortcut_fullscreen]
+note = "GNOME Keyboard Shortcuts dialog, what F11 does in the viewer: fullscreen on and off"
+text = "Fullscreen"
+label = true
+
+[shortcut_details]
+note = "GNOME Keyboard Shortcuts dialog, what F9 does in the viewer: show or hide the details"
+text = "Details"
+label = true
+
+[shortcut_copy]
+note = "GNOME Keyboard Shortcuts dialog, what Ctrl+C does on a tile and in the viewer: put the item on the clipboard"
+text = "Copy"
+label = true
+
+[shortcut_open_with_details]
+note = "GNOME Keyboard Shortcuts dialog, what Alt+Enter does on a tile: open the item in the viewer with the details shown"
+text = "Open with details"
+label = true
+
+[shortcut_tile_menu]
+note = "GNOME Keyboard Shortcuts dialog, what Shift+F10 and the Menu key do on a tile: open its menu"
+text = "Tile menu"
+label = true
+
+[shortcut_play_pause]
+note = "GNOME Keyboard Shortcuts dialog, what Space does in the viewer on a video or a sound"
+text = "Play or pause"
+label = true
+
+[shortcut_seek_back]
+note = "GNOME Keyboard Shortcuts dialog, what Left does in the viewer on a video or a sound: seek ten seconds back"
+text = "Seek back"
+label = true
+
+[shortcut_seek_forward]
+note = "GNOME Keyboard Shortcuts dialog, what Right does in the viewer on a video or a sound: seek ten seconds forward"
+text = "Seek forward"
+label = true
+
+[shortcut_volume_up]
+note = "GNOME Keyboard Shortcuts dialog, what Up does in the viewer on a video or a sound"
+text = "Volume up"
+label = true
+
+[shortcut_volume_down]
+note = "GNOME Keyboard Shortcuts dialog, what Down does in the viewer on a video or a sound"
+text = "Volume down"
+label = true
+
+[shortcut_mute]
+note = "GNOME Keyboard Shortcuts dialog, what M does in the viewer on a video or a sound"
+text = "Mute"
+label = true

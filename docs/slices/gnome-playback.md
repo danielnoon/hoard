@@ -215,6 +215,9 @@ fresh implementer continues from it.
 - The design change lands in this track's pull request, not as a separate pivot (owner,
   2026-12-15): nothing else in flight used the old line.
 
+- Subtitles start Off; the person picks a track from the menu (owner, 2026-12-15,
+  confirming the implementer's choice). In gnome-screens.md, Controls over the media.
+
 ## State
 
 Approved by the owner, 2026-12-15.

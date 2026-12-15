@@ -923,19 +923,29 @@ async fn ctrl_c() {
     }
 }
 
-/// Prints the stream's updates until Ctrl-C, which stops it cleanly, or until the
-/// stream ends, which is a failure.
-fn events(core: &Core, client: ApiClient) -> Result<Value, String> {
+/// Prints the stream's updates, each as one compact JSON line through `out`, until
+/// `stop` is ready, which ends it cleanly with a last line `{"stopped":true}`, or until
+/// the stream ends, which is a failure.
+fn events(
+    core: &Core,
+    client: ApiClient,
+    stop: impl Future<Output = ()> + Send + 'static,
+    mut out: impl FnMut(String) + Send + 'static,
+) -> Result<Value, String> {
     let stream = EventStream::start(core, client);
     let mut updates = stream.subscribe();
-    let followed = core
-        .block_on(
-            async move { follow(&mut updates, ctrl_c(), &mut |line| println!("{line}")).await },
-        )
+    let (followed, mut out) = core
+        .block_on(async move {
+            let followed = follow(&mut updates, stop, &mut |line| out(line.to_string())).await;
+            (followed, out)
+        })
         .map_err(|e| ClientError::from(e).to_string())?;
     drop(stream);
     match followed {
-        Followed::Stopped => Ok(json!({"stopped": true})),
+        Followed::Stopped => {
+            out(json!({"stopped": true}).to_string());
+            Ok(Value::Null)
+        }
         Followed::Ended(error) => Err(format!("the event stream ended: {error}")),
         Followed::Closed => Err("the event stream ended".to_owned()),
     }
@@ -1249,7 +1259,7 @@ fn execute(cli: Cli) -> Result<Value, String> {
     let core = Core::new().map_err(|e| format!("cannot start the runtime: {e}"))?;
     if matches!(cli.command, Command::Events) {
         let client = context.client().map_err(failure_message)?;
-        return events(&core, client);
+        return events(&core, client, ctrl_c(), |line| println!("{line}"));
     }
     if let Command::File {
         item,
@@ -1717,42 +1727,47 @@ mod tests {
         );
     }
 
-    /// The stream follows until the stop comes, and then the stream is dropped and the
-    /// result is a clean stop.
-    #[test]
-    fn following_stops_when_the_stop_comes_and_prints_what_came_before() {
+    /// `events` on an in-memory client with no server to reach (a refused connection,
+    /// whatever listens on the real port 80), stopped once it has said that it is
+    /// retrying. Returns its result and the lines it printed.
+    fn events_until_retrying() -> (Result<Value, String>, Vec<String>) {
         let core = Core::new().unwrap();
-        // A client that cannot connect: the stream keeps retrying.
-        let http: Arc<dyn HttpClient> = Arc::new(ReqwestHttpClient::new());
-        let stream = EventStream::start(&core, ApiClient::local(http));
-        let mut updates = stream.subscribe();
+        let client = ApiClient::local(Arc::new(hoard_core::http::testing::MemoryHttpClient::new()));
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
         let mut stop = Some(stop);
-        let lines = core
-            .block_on(async move {
-                let mut lines = Vec::new();
-                let followed = follow(
-                    &mut updates,
-                    async {
-                        let _ = stopped.await;
-                    },
-                    &mut |line| {
-                        lines.push(line.clone());
-                        // Stop once the stream has said that it is retrying.
-                        if line["connection"] == "retrying"
-                            && let Some(stop) = stop.take()
-                        {
-                            let _ = stop.send(());
-                        }
-                    },
-                )
-                .await;
-                assert!(matches!(followed, Followed::Stopped), "{followed:?}");
-                lines
-            })
-            .unwrap();
-        assert_eq!(lines[0], json!({"connection": "connecting"}));
-        assert_eq!(lines.last().unwrap()["connection"], "retrying");
-        drop(stream);
+        let lines = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = lines.clone();
+        let result = events(
+            &core,
+            client,
+            async {
+                let _ = stopped.await;
+            },
+            move |line| {
+                // Stop once the stream has said that it is retrying.
+                if line.contains("\"retrying\"")
+                    && let Some(stop) = stop.take()
+                {
+                    let _ = stop.send(());
+                }
+                seen.lock().unwrap().push(line);
+            },
+        );
+        let lines = lines.lock().unwrap().clone();
+        (result, lines)
+    }
+
+    #[test]
+    fn events_stops_cleanly_when_the_stop_comes_and_prints_one_compact_line() {
+        let (result, lines) = events_until_retrying();
+        assert_eq!(result, Ok(Value::Null));
+        assert_eq!(lines[0], r#"{"connection":"connecting"}"#);
+        assert!(
+            lines[1].starts_with(r#"{"connection":"retrying""#),
+            "{lines:?}"
+        );
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert_eq!(lines[2], r#"{"stopped":true}"#);
+        assert!(lines.iter().all(|line| !line.contains('\n')));
     }
 }

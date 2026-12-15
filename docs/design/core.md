@@ -257,8 +257,9 @@ before any request) and `HoardCore`:
   notice that makes a new item [ready](server.md#items) included (a burst
   of notices costs one read in flight and one after it). A `collections_changed` reads
   the top-level collections again (a read begun before `make_collection` is still
-  dropped), and a `me_changed` reads `GET /api/me` again, so the role, the abilities
-  and the role the library entry keeps change without a reconnect; `tags_changed` and
+  dropped), and a `me_changed` reads `GET /api/me` and the Inbox's count again, so the role,
+  the abilities and the role the library entry keeps change without a reconnect, and the
+  count follows the sensitive switches; `tags_changed` and
   `fields_changed` leave the shell alone. A read that fails keeps what was known, and
   while the stream stays connected is tried again, only the parts that failed, after
   the stream's waits (`EventSettings`): the first, doubling to the longest, and back to
@@ -287,12 +288,7 @@ before any request) and `HoardCore`:
   position)` read and save, at once, the place and position last shown for the active
   library; `Place` is `All`, `Inbox`, `Trash`, `Collections`, `Tags`, `Collection { id }`
   or `Tag { id }`, and the app calls `keep_last_shown` when it wants the place kept
-  (GNOME as it closes, Android in `onStop`), not on every scroll. The shell reads the
-  top-level collections again at each `collections_changed`, and `GET /api/me` (its
-  role, abilities and the role kept for the library) at each `me_changed`. A read that
-  fails while the stream stays connected is tried again after the stream's own waits
-  (`EventSettings`: the first wait, doubling to the longest), only the parts that failed
-  (owner's choice, 2026-12-15, with `change-notices`). `keep_last_shown` fails with a
+  (GNOME as it closes, Android in `onStop`), not on every scroll. `keep_last_shown` fails with a
   `ShellError`: `NoLibrary` or `Failed`.
 
 - `grid(place, utc_offset_minutes, units)` makes a `GridModel` (`hoard_core::grid`) of a

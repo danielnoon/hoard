@@ -1,0 +1,488 @@
+// What the details draw: their contents, the pane at the end and the sheet that is not modal
+// (docs/design/android-screens.md, "Details").
+package dev.beaw.hoard.ui.viewer
+
+import android.content.ClipData
+import android.content.Context
+import android.os.Build
+import android.os.SystemClock
+import android.text.format.Formatter
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.anchoredDraggable
+import androidx.compose.foundation.gestures.animateTo
+import androidx.compose.foundation.gestures.AnchoredDraggableDefaults
+import androidx.compose.foundation.gestures.AnchoredDraggableState
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.DraggableAnchors
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.safeContent
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.rememberTooltipState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import dev.beaw.hoard.R
+import dev.beaw.hoard.core.ItemKind
+import dev.beaw.hoard.core.ViewerState
+import java.text.DateFormat
+import java.text.NumberFormat
+import java.util.Locale
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** [DetailsFormat] in the catalog's words and the [locale]'s numbers, dates and units. */
+private class AndroidDetailsFormat(private val context: Context, private val locale: Locale) : DetailsFormat {
+    private val numbers = NumberFormat.getInstance(locale)
+    private val dates = DateFormat.getDateInstance(DateFormat.MEDIUM, locale)
+
+    override fun label(label: DetailsLabel): String = context.getString(
+        when (label) {
+            DetailsLabel.Rating -> R.string.details_rating
+            DetailsLabel.Source -> R.string.details_source
+            DetailsLabel.Artist -> R.string.details_artist
+            DetailsLabel.Created -> R.string.details_created
+            DetailsLabel.Added -> R.string.details_added
+            DetailsLabel.Changed -> R.string.details_changed
+            DetailsLabel.Kind -> R.string.details_kind
+            DetailsLabel.Size -> R.string.details_size
+            DetailsLabel.Length -> R.string.details_length
+            DetailsLabel.Pages -> R.string.details_pages
+            DetailsLabel.Versions -> R.string.details_versions
+            DetailsLabel.Attachments -> R.string.details_attachments
+        },
+    )
+
+    override fun date(ms: Long): String = dates.format(java.util.Date(ms))
+    override fun moment(date: String, by: String): String = context.getString(R.string.details_moment, date, by)
+    override fun kindAndType(kind: String, type: String): String = context.getString(R.string.details_kind_and_type, kind, type)
+
+    override fun kindName(kind: ItemKind): String = context.getString(
+        when (kind) {
+            ItemKind.IMAGE -> R.string.details_kind_image
+            ItemKind.ANIMATION -> R.string.details_kind_animation
+            ItemKind.VIDEO -> R.string.details_kind_video
+            ItemKind.AUDIO -> R.string.details_kind_sound
+            ItemKind.OTHER -> R.string.details_kind_other
+        },
+    )
+
+    override fun dimensions(width: Long, height: Long): String =
+        context.getString(R.string.details_dimensions, width.toString(), height.toString())
+
+    override fun size(bytes: Long): String = Formatter.formatShortFileSize(context, bytes)
+    override fun dimensionsAndSize(dimensions: String, size: String): String =
+        context.getString(R.string.details_dimensions_and_size, dimensions, size)
+
+    override fun number(value: Double): String = numbers.format(value)
+    override fun yes(): String = context.getString(R.string.details_yes)
+    override fun no(): String = context.getString(R.string.details_no)
+}
+
+@Composable
+private fun rememberDetailsFormat(): DetailsFormat {
+    val context = LocalContext.current
+    val locale = LocalConfiguration.current.locales[0]
+    return remember(context, locale) { AndroidDetailsFormat(context, locale) }
+}
+
+/**
+ * The details' contents, scrolling as one: [title] at once, and below it what was read for
+ * [state], a ring in its place after a second, or "Couldn’t load the details" with Try again.
+ * A chip opens its place through [onChip]; a long press on a field's value copies it, and
+ * [onCopied] is told so it can say so where Android does not.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun DetailsContent(
+    viewer: ViewerState?,
+    title: String,
+    onChip: (DetailsChip) -> Unit,
+    onRetry: () -> Unit,
+    onCopied: () -> Unit,
+    modifier: Modifier = Modifier,
+    scroll: Boolean = true,
+) {
+    val format = rememberDetailsFormat()
+    val itemId = viewer?.item?.id
+    // The read began when the item was shown: after a second a ring stands in its place.
+    val started = remember(itemId) { SystemClock.elapsedRealtime() }
+    var now by remember(itemId) { mutableLongStateOf(started) }
+    val shown = viewer?.let { detailsState(it, started, now) }
+    val waiting = shown as? DetailsState.Waiting
+    LaunchedEffect(itemId, waiting != null && !waiting.ring) {
+        if (waiting != null && !waiting.ring) {
+            delay(RING_AFTER_MS + 1)
+            now = SystemClock.elapsedRealtime()
+        }
+    }
+    Column(
+        modifier
+            .fillMaxWidth()
+            .then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        when (shown) {
+            is DetailsState.Shown -> detailsSections(shown.details, format).forEach { section ->
+                when (section) {
+                    is DetailsSection.Heading -> Heading(section.title ?: title, section.description)
+                    is DetailsSection.Tags -> Chips(R.string.details_tags, section.chips, onChip)
+                    is DetailsSection.Collections -> Chips(R.string.details_collections, section.chips, onChip)
+                    is DetailsSection.Fields -> Rows(R.string.details_fields, section.rows, onCopied)
+                    is DetailsSection.File -> Rows(R.string.details_file, section.rows, onCopied)
+                }
+            }
+            else -> {
+                if (title.isNotEmpty()) Heading(title, null)
+                if (waiting?.ring == true) {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                }
+                if (shown is DetailsState.Failed) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(stringResource(R.string.details_could_not_load), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (shown.canRetry) TextButton(onRetry) { Text(stringResource(R.string.try_again)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Heading(title: String, description: String?) {
+    Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, style = MaterialTheme.typography.titleLarge)
+        if (description != null) Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun SectionTitle(heading: Int) {
+    Text(
+        stringResource(heading),
+        Modifier.padding(top = 8.dp),
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun Chips(heading: Int, chips: List<DetailsChip>, onChip: (DetailsChip) -> Unit) {
+    SectionTitle(heading)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (chip in chips) {
+            // The whole path on a long press, or a pointer resting on it.
+            TooltipBox(
+                TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+                tooltip = { PlainTooltip { Text(chip.path) } },
+                state = rememberTooltipState(),
+            ) {
+                AssistChip(
+                    onClick = { onChip(chip) },
+                    label = { Text(chip.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingIcon = {
+                        val icon = if (chip.kind == ChipKind.Tag) R.drawable.sell else R.drawable.folder
+                        Icon(painterResource(icon), null, Modifier.size(18.dp))
+                    },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Rows(heading: Int, rows: List<DetailsRow>, onCopied: () -> Unit) {
+    SectionTitle(heading)
+    val clipboard = LocalClipboard.current
+    val uris = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
+    for (row in rows) {
+        val text = when (val value = row.value) {
+            is RowValue.Text -> value.text
+            is RowValue.Url -> value.address
+            is RowValue.Stars -> null
+        }
+        // A long press copies the value; a web address opens in the browser.
+        val click = if (text == null) {
+            Modifier
+        } else {
+            Modifier.combinedClickable(
+                onClick = { (row.value as? RowValue.Url)?.let { runCatching { uris.openUri(it.address) } } },
+                onLongClick = {
+                    scope.launch {
+                        clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(row.name, text)))
+                        // Android 13 and later say so themselves.
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) onCopied()
+                    }
+                },
+            )
+        }
+        ListItem(
+            modifier = click,
+            trailingContent = {
+                when (val value = row.value) {
+                    is RowValue.Stars -> Row {
+                        for (i in 1..5) {
+                            Icon(
+                                painterResource(if (i <= value.filled) R.drawable.star_fill else R.drawable.star),
+                                null,
+                                Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                    is RowValue.Text -> RowText(value.text, MaterialTheme.colorScheme.onSurfaceVariant)
+                    is RowValue.Url -> RowText(value.address, MaterialTheme.colorScheme.primary)
+                }
+            },
+            colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+        ) { Text(row.name) }
+    }
+}
+
+@Composable
+private fun RowText(text: String, color: androidx.compose.ui.graphics.Color) {
+    Text(
+        text,
+        Modifier.widthIn(max = 200.dp),
+        color = color,
+        textAlign = TextAlign.End,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis,
+        style = MaterialTheme.typography.bodyMedium,
+    )
+}
+
+/** The pane at the end from 840 dp: 360 dp wide, rounded at its start, under the system bars' insets, with no bar of its own. */
+@Composable
+fun DetailsPane(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Surface(
+        modifier
+            .widthIn(min = DETAILS_PANE_DP.dp, max = DETAILS_PANE_DP.dp),
+        shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Box(
+            Modifier.windowInsetsPadding(
+                WindowInsets.safeContent.only(WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.End),
+            ),
+        ) { content() }
+    }
+}
+
+/** Where the sheet stops. */
+enum class SheetStop { Closed, Half, Full }
+
+/**
+ * The sheet that is not modal: its place, which the media above it is fitted by. Closed, half
+ * way up the window (when the window is high enough, [sheetHasHalf]) or full, under the status bar.
+ */
+@Stable
+class DetailsSheetState(initial: SheetStop) {
+    val drag = AnchoredDraggableState(initial)
+
+    private var windowPx by mutableFloatStateOf(0f)
+    private var insetPx by mutableFloatStateOf(0f)
+    private var half by androidx.compose.runtime.mutableStateOf(true)
+
+    fun measured(windowHeight: Float, topInset: Float, hasHalf: Boolean) {
+        windowPx = windowHeight
+        insetPx = topInset
+        half = hasHalf
+    }
+
+    /** How much of the window's bottom the media is kept out of: the sheet's height, up to half the window; none when there is no half-way stop. */
+    fun mediaBottom(): Float {
+        val offset = drag.offset
+        if (offset.isNaN() || !half) return 0f
+        return (windowPx - (insetPx + offset)).coerceIn(0f, windowPx / 2f)
+    }
+
+    /** Whether any of the sheet is shown or on its way. */
+    val showing: Boolean get() = drag.currentValue != SheetStop.Closed || drag.targetValue != SheetStop.Closed
+}
+
+/**
+ * Drags the sheet with the contents' scroll: up first moves the sheet to its top, and a pull
+ * down from the contents' top moves it down, as Material's does.
+ */
+private class SheetScroll(
+    private val state: AnchoredDraggableState<SheetStop>,
+    private val fling: FlingBehavior,
+) : NestedScrollConnection {
+    private val scrollScope = object : ScrollScope {
+        override fun scrollBy(pixels: Float): Float = state.dispatchRawDelta(pixels)
+    }
+
+    /** Lets the sheet go at [velocity] to the stop it comes to; how much of it was not used. */
+    private suspend fun settle(velocity: Float): Float = with(fling) { with(scrollScope) { performFling(velocity) } }
+
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
+        if (available.y < 0f && source == NestedScrollSource.UserInput) Offset(0f, state.dispatchRawDelta(available.y)) else Offset.Zero
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+        if (source == NestedScrollSource.UserInput) Offset(0f, state.dispatchRawDelta(available.y)) else Offset.Zero
+
+    override suspend fun onPreFling(available: Velocity): Velocity {
+        val toFling = available.y
+        return if (toFling < 0f && state.offset > (state.anchors.minPosition())) {
+            Velocity(0f, toFling - settle(toFling))
+        } else {
+            Velocity.Zero
+        }
+    }
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+        settle(available.y)
+        return available
+    }
+}
+
+/**
+ * The details as a bottom sheet that is not modal (under 840 dp wide): nothing is dimmed and
+ * what is behind it stays usable. It is 640 dp wide at most, centred. [open] is the viewer's;
+ * [onClosed] says the sheet was dragged shut.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DetailsSheet(
+    state: DetailsSheetState,
+    open: Boolean,
+    hasHalf: Boolean,
+    onClosed: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val windowPx = LocalWindowInfo.current.containerSize.height.toFloat()
+    val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val insetPx = with(androidx.compose.ui.platform.LocalDensity.current) { topInset.toPx() }
+    SideEffect { state.measured(windowPx, insetPx, hasHalf) }
+    val drag = state.drag
+    val openNow by rememberUpdatedState(open)
+    val closed by rememberUpdatedState(onClosed)
+    // Opened or closed by the viewer; dragged shut by the person.
+    LaunchedEffect(open, hasHalf) {
+        if (!open) {
+            if (drag.targetValue != SheetStop.Closed) drag.animateTo(SheetStop.Closed)
+        } else if (drag.targetValue == SheetStop.Closed) {
+            drag.animateTo(if (hasHalf) SheetStop.Half else SheetStop.Full)
+        }
+    }
+    LaunchedEffect(drag) {
+        var was = drag.settledValue
+        snapshotFlow { drag.settledValue }.collect {
+            if (it == SheetStop.Closed && was != SheetStop.Closed && openNow) closed()
+            was = it
+        }
+    }
+    BoxWithConstraints(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))) {
+        val height = constraints.maxHeight.toFloat()
+        val halfAt = (height - windowPx / 2f).coerceAtLeast(0f)
+        val anchors = remember(height, hasHalf, halfAt) {
+            DraggableAnchors {
+                SheetStop.Closed at height
+                if (hasHalf) SheetStop.Half at halfAt
+                SheetStop.Full at 0f
+            }
+        }
+        SideEffect { if (height > 0f) drag.updateAnchors(anchors) }
+        val fling = AnchoredDraggableDefaults.flingBehavior(drag, positionalThreshold = { distance -> distance * 0.5f })
+        val connection = remember(drag, fling) { SheetScroll(drag, fling) }
+        Surface(
+            Modifier
+                .align(Alignment.TopCenter)
+                .widthIn(max = DETAILS_SHEET_MAX_DP.dp)
+                .fillMaxSize()
+                .offset { IntOffset(0, (if (drag.offset.isNaN()) height else drag.offset).roundToInt()) }
+                .nestedScroll(connection)
+                .anchoredDraggable(drag, Orientation.Vertical, flingBehavior = fling),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            tonalElevation = 1.dp,
+            shadowElevation = 3.dp,
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { BottomSheetDefaults.DragHandle() }
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)),
+                ) { content() }
+            }
+        }
+    }
+}

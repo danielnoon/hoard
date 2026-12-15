@@ -164,6 +164,15 @@ Approved by the owner, 2026-12-15.
 
 Planned 2026-12-15. Implementer (Sonnet) dispatched.
 
+Built, 2026-12-15: `Details.kt` (+ `DetailsTest`), `DetailsOpenStore` (+ test), the
+`ViewerViewModel`'s `detailsOpen` (+ restore test), `dragAction` (+ test), strings and
+icons, `DetailsPanel.kt` (contents, pane, custom sheet over `AnchoredDraggable`),
+`ViewerScreen` laid out around them, `PlaceOver` (an overlay entry like the viewer, in
+`ui/library/PlaceOver.kt`). JVM tests pass. Not yet seen on the emulator; docs not yet
+brought up to date.
+
 ## Next step
 
-The implementer builds the plan from step 1.
+Check on the emulator (`hoard-api37`: phone upright, a 700 dp window, phone on its side,
+>= 840 dp), fix what is found, then the docs (android.md "The viewer" and Destinations,
+android-screens.md "Left to the slices").

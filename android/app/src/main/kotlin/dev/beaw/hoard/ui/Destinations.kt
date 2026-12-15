@@ -104,3 +104,11 @@ sealed interface GridRef {
  */
 @Serializable
 data class Viewer(val library: String, val grid: GridRef, val position: Long) : NavKey
+
+/**
+ * A tag's or a collection's place as a page over the viewer it was followed from, or over
+ * another such place: [place] is `token(Place)` (`ui/library/TabStacks.kt`). Drawn as an
+ * overlay like the viewer, which stays under it (`ui/library/PlaceOver.kt`).
+ */
+@Serializable
+data class PlaceOver(val library: String, val place: String) : NavKey

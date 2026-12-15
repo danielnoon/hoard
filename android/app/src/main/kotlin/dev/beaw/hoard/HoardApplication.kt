@@ -13,7 +13,9 @@ import dev.beaw.hoard.secrets.KeystoreSecretStore
 import dev.beaw.hoard.ui.grid.MissingThumbnails
 import dev.beaw.hoard.ui.grid.PreferencesTileSizeStore
 import dev.beaw.hoard.ui.grid.TileSizeStore
+import dev.beaw.hoard.ui.viewer.DetailsOpenStore
 import dev.beaw.hoard.ui.viewer.OpenElsewhere
+import dev.beaw.hoard.ui.viewer.PreferencesDetailsOpenStore
 import java.io.File
 import okhttp3.OkHttpClient
 
@@ -43,6 +45,11 @@ class HoardApplication : Application(), SingletonImageLoader.Factory {
     /** The tile size every grid is drawn at, kept in the app's preferences. */
     val tileSizes: TileSizeStore by lazy {
         PreferencesTileSizeStore(getSharedPreferences(PreferencesTileSizeStore.FILE, MODE_PRIVATE))
+    }
+
+    /** Whether the viewer's details are open, kept in the same preferences. */
+    val detailsOpen: DetailsOpenStore by lazy {
+        PreferencesDetailsOpenStore(getSharedPreferences(PreferencesDetailsOpenStore.FILE, MODE_PRIVATE))
     }
 
     /**

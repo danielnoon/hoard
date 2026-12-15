@@ -27,6 +27,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -83,10 +84,15 @@ class ViewerViewModelTest {
         runBlocking { core.pair(PAIRING_LINK, "Phone") }
     }
 
-    private fun model(position: Long): ViewerViewModel {
+    private fun model(
+        position: Long,
+        saved: SavedStateHandle = SavedStateHandle(),
+        details: DetailsOpenStore = MemoryDetailsOpenStore(),
+        into: ViewModelStore = store,
+    ): ViewerViewModel {
         val key = Viewer("lib", GridRef.OfPlace(token(Place.All)), position)
-        val factory = viewModelFactory { initializer { ViewerViewModel(grids, key, SavedStateHandle(), opener, scope) } }
-        return ViewModelProvider.create(store, factory)[ViewerViewModel::class]
+        val factory = viewModelFactory { initializer { ViewerViewModel(grids, key, saved, opener, details, scope) } }
+        return ViewModelProvider.create(into, factory)[ViewerViewModel::class]
     }
 
     /** The viewer's logic reaching the item at [position], read; the bound only stops a hang. */
@@ -133,5 +139,27 @@ class ViewerViewModelTest {
         // Following again with nothing new does nothing.
         model.followGrids()
         assertEquals(new, model.holder)
+    }
+
+    @Test
+    fun the_details_open_as_the_store_says_and_the_choice_is_kept_in_the_store_and_across_a_restore() {
+        library(4)
+        val details = MemoryDetailsOpenStore(initial = true)
+        val saved = SavedStateHandle()
+        val first = model(1, saved, details)
+        assertTrue(first.detailsOpen)
+        first.openDetails(false)
+        assertFalse(first.detailsOpen)
+        assertFalse(details.open.value)
+        // The next visit starts as the store says.
+        details.set(true)
+        first.openDetails(true)
+        first.openDetails(false)
+        // A restore (a turn or process death) has the state the viewer was left in, whatever the store has since.
+        details.set(true)
+        val restored = model(1, saved, details, into = ViewModelStore())
+        assertFalse(restored.detailsOpen)
+        // A new viewer, with nothing saved, takes the store's.
+        assertTrue(model(2, SavedStateHandle(), details, into = ViewModelStore()).detailsOpen)
     }
 }

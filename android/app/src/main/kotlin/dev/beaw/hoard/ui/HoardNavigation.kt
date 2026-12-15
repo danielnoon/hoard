@@ -59,6 +59,8 @@ import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.ui.library.LibraryFrame
 import dev.beaw.hoard.ui.grid.GridsViewModel
 import dev.beaw.hoard.ui.library.LibraryViewModel
+import dev.beaw.hoard.ui.library.PlaceOverScreen
+import dev.beaw.hoard.ui.library.token
 import dev.beaw.hoard.ui.library.frameOver
 import dev.beaw.hoard.ui.search.SearchViewModel
 import dev.beaw.hoard.ui.pairing.ConfirmPairingScreen
@@ -321,8 +323,33 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
                 }
                 // Over the library, which stays drawn under it (ui/viewer/ViewerScene.kt).
                 entry<Viewer>(clazzContentKey = ::overlayContentKey, metadata = mapOf(OVERLAY_ENTRY to true)) { key ->
-                    val model = viewModel { ViewerViewModel(grids, key, createSavedStateHandle(), opener) }
-                    ViewerScreen(model, exits, exitKey = overlayContentKey(key), onClose = { pop(key) })
+                    val model = viewModel {
+                        ViewerViewModel(grids, key, createSavedStateHandle(), opener, (context.applicationContext as HoardApplication).detailsOpen)
+                    }
+                    ViewerScreen(
+                        model,
+                        exits,
+                        exitKey = overlayContentKey(key),
+                        // A chip opens its place over the viewer, which stays under it.
+                        onOpenPlace = { place -> if (backStack.lastOrNull() == key) backStack.add(PlaceOver(key.library, token(place))) },
+                        onClose = { pop(key) },
+                    )
+                }
+                // A tag's or collection's place over the viewer it was followed from, drawn the same way.
+                entry<PlaceOver>(clazzContentKey = ::overlayContentKey, metadata = mapOf(OVERLAY_ENTRY to true)) { key ->
+                    PlaceOverScreen(
+                        key,
+                        grids,
+                        missing = (context.applicationContext as HoardApplication).missingThumbnails,
+                        tileSizes = (context.applicationContext as HoardApplication).tileSizes,
+                        exits = exits,
+                        exitKey = overlayContentKey(key),
+                        onOpenPlace = { place -> if (backStack.lastOrNull() == key) backStack.add(PlaceOver(key.library, token(place))) },
+                        onOpenItem = { place, position ->
+                            if (backStack.lastOrNull() == key) backStack.add(Viewer(key.library, GridRef.OfPlace(token(place)), position))
+                        },
+                        onClose = { pop(key) },
+                    )
                 }
                 entry<Settings> {
                     val model = viewModel { SettingsViewModel(settingsOver(core)) }

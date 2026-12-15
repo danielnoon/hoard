@@ -1823,3 +1823,148 @@ pub fn viewer_previous() -> &'static str {
 pub fn viewer_next() -> &'static str {
     "Next"
 }
+
+/// Android viewer's title bar, the content description and tooltip of the button that opens and closes the details
+pub fn details() -> &'static str {
+    "Details"
+}
+
+/// Android viewer's details, the heading over the tags' chips
+pub fn details_tags() -> &'static str {
+    "Tags"
+}
+
+/// Android viewer's details, the heading over the collections' chips
+pub fn details_collections() -> &'static str {
+    "Collections"
+}
+
+/// Android viewer's details, the heading over the item's fields
+pub fn details_fields() -> &'static str {
+    "Fields"
+}
+
+/// Android viewer's details, the heading over the item's file
+pub fn details_file() -> &'static str {
+    "File"
+}
+
+/// Android viewer's details, the name of the built-in field
+pub fn details_rating() -> &'static str {
+    "Rating"
+}
+
+/// Android viewer's details, the name of the built-in field
+pub fn details_source() -> &'static str {
+    "Source"
+}
+
+/// Android viewer's details, the name of the built-in field
+pub fn details_artist() -> &'static str {
+    "Artist"
+}
+
+/// Android viewer's details, the name of the built-in field of the date the item was made
+pub fn details_created() -> &'static str {
+    "Created"
+}
+
+/// Android viewer's details, the name of the built-in field of when and by whom the item was added
+pub fn details_added() -> &'static str {
+    "Added"
+}
+
+/// Android viewer's details, the name of the built-in field of when and by whom the item was last changed
+pub fn details_changed() -> &'static str {
+    "Changed"
+}
+
+/// Android viewer's details, the name of the file's row of its kind and type
+pub fn details_kind() -> &'static str {
+    "Kind"
+}
+
+/// Android viewer's details, the name of the file's row of its dimensions and size
+pub fn details_size() -> &'static str {
+    "Size"
+}
+
+/// Android viewer's details, the name of the file's row of a video's or a sound's length
+pub fn details_length() -> &'static str {
+    "Length"
+}
+
+/// Android viewer's details, the name of the file's row of how many pages an item of several has
+pub fn details_pages() -> &'static str {
+    "Pages"
+}
+
+/// Android viewer's details, the name of the file's row of how many versions an item of several has
+pub fn details_versions() -> &'static str {
+    "Versions"
+}
+
+/// Android viewer's details, the name of the file's row of how many attachments an item of several has
+pub fn details_attachments() -> &'static str {
+    "Attachments"
+}
+
+/// Android viewer's details, the file's kind and its type ({kind}, such as Image; {format}, such as PNG)
+pub fn details_kind_and_type(kind: &str, format: &str) -> String {
+    format!("{kind}, {format}")
+}
+
+/// Android viewer's details, a picture's or a video's width and height in pixels, written as plain digits
+pub fn details_dimensions(width: &str, height: &str) -> String {
+    format!("{width} × {height}")
+}
+
+/// Android viewer's details, the file's dimensions and its size ({size}, such as 2.4 MB)
+pub fn details_dimensions_and_size(dimensions: &str, size: &str) -> String {
+    format!("{dimensions}, {size}")
+}
+
+/// Android viewer's details, when something happened ({date}, in the locale's medium form) and who did it
+pub fn details_moment(date: &str, name: &str) -> String {
+    format!("{date}, {name}")
+}
+
+/// Android viewer's details, the value of a yes or no field that is yes
+pub fn details_yes() -> &'static str {
+    "Yes"
+}
+
+/// Android viewer's details, the value of a yes or no field that is no
+pub fn details_no() -> &'static str {
+    "No"
+}
+
+/// Android viewer's details, the kind of a picture
+pub fn details_kind_image() -> &'static str {
+    "Image"
+}
+
+/// Android viewer's details, the kind of an animated image
+pub fn details_kind_animation() -> &'static str {
+    "Animation"
+}
+
+/// Android viewer's details, the kind of a video
+pub fn details_kind_video() -> &'static str {
+    "Video"
+}
+
+/// Android viewer's details, the kind of a sound
+pub fn details_kind_sound() -> &'static str {
+    "Sound"
+}
+
+/// Android viewer's details, the kind of a file Hoard has no kind for
+pub fn details_kind_other() -> &'static str {
+    "File"
+}
+
+/// Android viewer's details, in the place of the details that could not be read; Try again is under it
+pub fn details_could_not_load() -> &'static str {
+    "Couldn’t load the details"
+}

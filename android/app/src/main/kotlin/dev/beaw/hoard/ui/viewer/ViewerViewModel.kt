@@ -36,7 +36,7 @@ interface ViewerGrids {
 /**
  * The viewer's entry: its logic over the grid it was opened from, which it keeps open while
  * it is on the back stack ([ViewerGrids.attach]), the item it is on (in [saved], so a restore
- * opens there), whether the bars are hidden, and Open in another app. When the grids are made
+ * opens there), whether the bars and the details are hidden or open, and Open in another app. When the grids are made
  * anew ([ViewerGrids.generation]) it moves to the new grid at the item it is on. [scope] is the
  * one its work runs in; the view model's own when none is given.
  */
@@ -45,6 +45,7 @@ class ViewerViewModel(
     private val key: Viewer,
     private val saved: SavedStateHandle,
     opener: OpenElsewhere,
+    private val detailsStore: DetailsOpenStore,
     scope: CoroutineScope? = null,
 ) : ViewModel() {
     private val work: CoroutineScope = scope ?: viewModelScope
@@ -128,6 +129,19 @@ class ViewerViewModel(
     var barsHidden by mutableStateOf(saved.get<Boolean>(BARS_HIDDEN) ?: false)
         private set
 
+    /**
+     * Whether the details are open: the app's, from the store for a viewer that opens, then
+     * carried from item to item and across a turn ([saved]), and kept for the next visit.
+     */
+    var detailsOpen by mutableStateOf(saved.get<Boolean>(DETAILS_OPEN) ?: detailsStore.open.value)
+        private set
+
+    fun openDetails(open: Boolean) {
+        detailsOpen = open
+        saved[DETAILS_OPEN] = open
+        detailsStore.set(open)
+    }
+
     /** Whether the viewer has grown from its tile already: a turn or a restore does not grow it again. */
     var grown: Boolean
         get() = saved.get<Boolean>(GROWN) ?: false
@@ -175,5 +189,6 @@ class ViewerViewModel(
         const val POSITION = "position"
         const val BARS_HIDDEN = "bars-hidden"
         const val GROWN = "grown"
+        const val DETAILS_OPEN = "details-open"
     }
 }

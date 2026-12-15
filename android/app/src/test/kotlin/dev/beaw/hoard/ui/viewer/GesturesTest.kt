@@ -26,6 +26,23 @@ class GesturesTest {
         assertEquals(DragIntent.Page, dragIntent(16f, 16f, slop))
     }
 
+    @Test
+    fun a_swipe_up_opens_the_details_and_a_swipe_down_closes_them_before_it_closes_the_viewer() {
+        assertEquals(DragAction.OpenDetails, dragAction(DragIntent.Up, detailsOpen = false, zoomed = false))
+        assertEquals(DragAction.Nothing, dragAction(DragIntent.Up, detailsOpen = true, zoomed = false))
+        assertEquals(DragAction.CloseViewer, dragAction(DragIntent.Close, detailsOpen = false, zoomed = false))
+        assertEquals(DragAction.CloseDetails, dragAction(DragIntent.Close, detailsOpen = true, zoomed = false))
+        assertEquals(DragAction.Page, dragAction(DragIntent.Page, detailsOpen = true, zoomed = false))
+        assertEquals(DragAction.Nothing, dragAction(DragIntent.None, detailsOpen = false, zoomed = false))
+    }
+
+    @Test
+    fun while_zoomed_in_a_drag_only_pans() {
+        for (intent in DragIntent.entries) {
+            for (open in listOf(false, true)) assertEquals(DragAction.Nothing, dragAction(intent, open, zoomed = true))
+        }
+    }
+
     private val height = 2400f
     private val flick = 2625f
 

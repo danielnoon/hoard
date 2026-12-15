@@ -740,4 +740,62 @@
     <string name="viewer_previous">Previous</string>
     <!-- Android viewer, the content description and tooltip of the round button at the end edge shown with a mouse -->
     <string name="viewer_next">Next</string>
+    <!-- Android viewer's title bar, the content description and tooltip of the button that opens and closes the details -->
+    <string name="details">Details</string>
+    <!-- Android viewer's details, the heading over the tags' chips -->
+    <string name="details_tags">Tags</string>
+    <!-- Android viewer's details, the heading over the collections' chips -->
+    <string name="details_collections">Collections</string>
+    <!-- Android viewer's details, the heading over the item's fields -->
+    <string name="details_fields">Fields</string>
+    <!-- Android viewer's details, the heading over the item's file -->
+    <string name="details_file">File</string>
+    <!-- Android viewer's details, the name of the built-in field -->
+    <string name="details_rating">Rating</string>
+    <!-- Android viewer's details, the name of the built-in field -->
+    <string name="details_source">Source</string>
+    <!-- Android viewer's details, the name of the built-in field -->
+    <string name="details_artist">Artist</string>
+    <!-- Android viewer's details, the name of the built-in field of the date the item was made -->
+    <string name="details_created">Created</string>
+    <!-- Android viewer's details, the name of the built-in field of when and by whom the item was added -->
+    <string name="details_added">Added</string>
+    <!-- Android viewer's details, the name of the built-in field of when and by whom the item was last changed -->
+    <string name="details_changed">Changed</string>
+    <!-- Android viewer's details, the name of the file's row of its kind and type -->
+    <string name="details_kind">Kind</string>
+    <!-- Android viewer's details, the name of the file's row of its dimensions and size -->
+    <string name="details_size">Size</string>
+    <!-- Android viewer's details, the name of the file's row of a video's or a sound's length -->
+    <string name="details_length">Length</string>
+    <!-- Android viewer's details, the name of the file's row of how many pages an item of several has -->
+    <string name="details_pages">Pages</string>
+    <!-- Android viewer's details, the name of the file's row of how many versions an item of several has -->
+    <string name="details_versions">Versions</string>
+    <!-- Android viewer's details, the name of the file's row of how many attachments an item of several has -->
+    <string name="details_attachments">Attachments</string>
+    <!-- Android viewer's details, the file's kind and its type ({kind}, such as Image; {format}, such as PNG) -->
+    <string name="details_kind_and_type">%1$s, %2$s</string>
+    <!-- Android viewer's details, a picture's or a video's width and height in pixels, written as plain digits -->
+    <string name="details_dimensions">%1$s × %2$s</string>
+    <!-- Android viewer's details, the file's dimensions and its size ({size}, such as 2.4 MB) -->
+    <string name="details_dimensions_and_size">%1$s, %2$s</string>
+    <!-- Android viewer's details, when something happened ({date}, in the locale's medium form) and who did it -->
+    <string name="details_moment">%1$s, %2$s</string>
+    <!-- Android viewer's details, the value of a yes or no field that is yes -->
+    <string name="details_yes">Yes</string>
+    <!-- Android viewer's details, the value of a yes or no field that is no -->
+    <string name="details_no">No</string>
+    <!-- Android viewer's details, the kind of a picture -->
+    <string name="details_kind_image">Image</string>
+    <!-- Android viewer's details, the kind of an animated image -->
+    <string name="details_kind_animation">Animation</string>
+    <!-- Android viewer's details, the kind of a video -->
+    <string name="details_kind_video">Video</string>
+    <!-- Android viewer's details, the kind of a sound -->
+    <string name="details_kind_sound">Sound</string>
+    <!-- Android viewer's details, the kind of a file Hoard has no kind for -->
+    <string name="details_kind_other">File</string>
+    <!-- Android viewer's details, in the place of the details that could not be read; Try again is under it -->
+    <string name="details_could_not_load">Couldn’t load the details</string>
 </resources>

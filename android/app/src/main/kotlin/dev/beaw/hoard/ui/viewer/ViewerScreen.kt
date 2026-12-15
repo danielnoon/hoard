@@ -13,8 +13,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -30,7 +32,9 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.areStatusBarsVisible
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -82,6 +86,9 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -95,6 +102,7 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
@@ -106,6 +114,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -126,6 +135,7 @@ import coil3.request.ImageRequest
 import dev.beaw.hoard.R
 import dev.beaw.hoard.core.HttpRequest
 import dev.beaw.hoard.core.ItemKind
+import dev.beaw.hoard.core.Place
 import dev.beaw.hoard.core.Thumbnails
 import dev.beaw.hoard.core.Tile
 import dev.beaw.hoard.core.ViewerFile
@@ -135,8 +145,11 @@ import dev.beaw.hoard.ui.StatusButton
 import dev.beaw.hoard.ui.StatusPage
 import dev.beaw.hoard.ui.grid.GridHolder
 import dev.beaw.hoard.ui.grid.text
+import dev.beaw.hoard.ui.windowHeightDp
+import dev.beaw.hoard.ui.windowWidthDp
 import dev.beaw.hoard.ui.theme.HoardTheme
 import java.text.NumberFormat
+import kotlin.math.roundToInt
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -236,13 +249,15 @@ private tailrec fun Context.activity(): Activity? = when (this) {
 
 /**
  * The viewer (docs/design/android-screens.md, "The viewer"): over the whole window, always dark,
- * black behind the media, a pager over the grid's items with the title bar over it. It grows
- * from its tile when first shown and, once popped, [exits] runs its shrink into the tile of the
- * item last shown. [onClose] pops it.
+ * black behind the media, a pager over the grid's items with the title bar over it, and the
+ * details: a sheet under 840 dp wide that leaves the media fitted above it, a pane at the end
+ * from 840 dp. It grows from its tile when first shown and, once popped, [exits] runs its shrink
+ * into the tile of the item last shown. [onOpenPlace] opens a tag's or a collection's place over
+ * it; [onClose] pops it.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onClose: () -> Unit) {
+fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpenPlace: (Place) -> Unit, onClose: () -> Unit) {
     val view = model.view
     val holder = model.holder
     // The grids made anew (a device paired again): the viewer moves to the new grid.
@@ -316,7 +331,20 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onClo
     // The back gesture shrinks the media with its progress; cancelled, it returns.
     val back = remember { Animatable(0f) }
     val backState = rememberNavigationEventState(NavigationEventInfo.None)
-    NavigationBackHandler(backState, isBackEnabled = !leaving, onBackCompleted = { close() })
+    // With the sheet open the first back closes the sheet, which the media does not follow.
+    val width = windowWidthDp()
+    val height = windowHeightDp()
+    val pane = detailsAsPane(width.value)
+    val hasHalf = sheetHasHalf(height.value)
+    val detailsOpen = model.detailsOpen
+    val sheetOpen = detailsOpen && !pane
+    NavigationBackHandler(backState, isBackEnabled = !leaving && !sheetOpen, onBackCompleted = { close() })
+    val detailsBack = rememberNavigationEventState(NavigationEventInfo.None)
+    NavigationBackHandler(detailsBack, isBackEnabled = !leaving && sheetOpen, onBackCompleted = { model.openDetails(false) })
+    val sheet = remember {
+        DetailsSheetState(if (!detailsOpen) SheetStop.Closed else if (hasHalf) SheetStop.Half else SheetStop.Full)
+    }
+    val toggleDetails = { if (!leaving) model.openDetails(!model.detailsOpen) }
     LaunchedEffect(backState) {
         snapshotFlow { backState.transitionState }.collect { state ->
             if (state is NavigationEventTransitionState.InProgress) {
@@ -455,16 +483,18 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onClo
         Box(
             Modifier
                 .fillMaxSize()
-                .onGloballyPositioned {
-                    size = it.size
-                    origin = it.positionInWindow()
-                }
                 .onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown || leaving) return@onPreviewKeyEvent false
                     when (event.key) {
                         Key.DirectionLeft -> { if (rtl) next() else previous(); true }
                         Key.DirectionRight -> { if (rtl) previous() else next(); true }
                         Key.Escape -> { close(); true }
+                        Key.I -> if (event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) {
+                            false
+                        } else {
+                            toggleDetails()
+                            true
+                        }
                         else -> false
                     }
                 }
@@ -484,69 +514,119 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onClo
         ) {
             // Black behind the media, fading as it is dragged down or shrinks away.
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = backdrop() }.background(Color.Black))
-            HorizontalPager(
-                state = pager,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .swipeToClose(
-                        enabled = { !zoomed && !leaving },
-                        slopPx = slop,
-                        onDrag = { delta -> scope.launch { drag.snapTo(drag.value + delta) } },
-                        onRelease = { velocityY ->
-                            if (closes(drag.value.y, size.height.toFloat(), velocityY, flick)) {
-                                close()
-                            } else {
-                                scope.launch { drag.animateTo(Offset.Zero, tween(200)) }
-                            }
+            // The media: the pager over the items, the title bar and the buttons over it. It is fitted into
+            // what the details leave: beside the pane, above the sheet.
+            val mediaArea: @Composable BoxScope.() -> Unit = {
+                HorizontalPager(
+                    state = pager,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .swipeToClose(
+                            enabled = { !zoomed && !leaving },
+                            detailsOpen = { model.detailsOpen },
+                            onDetails = { open -> model.openDetails(open) },
+                            slopPx = slop,
+                            onDrag = { delta -> scope.launch { drag.snapTo(drag.value + delta) } },
+                            onRelease = { velocityY ->
+                                if (closes(drag.value.y, size.height.toFloat(), velocityY, flick)) {
+                                    close()
+                                } else {
+                                    scope.launch { drag.animateTo(Offset.Zero, tween(200)) }
+                                }
+                            },
+                        )
+                        .graphicsLayer {
+                            val (x, a) = media()
+                            transformOrigin = TransformOrigin(0f, 0f)
+                            scaleX = x.scale
+                            scaleY = x.scale
+                            translationX = x.tx
+                            translationY = x.ty
+                            alpha = a
+                            clip = true
                         },
-                    )
-                    .graphicsLayer {
-                        val (x, a) = media()
-                        transformOrigin = TransformOrigin(0f, 0f)
-                        scaleX = x.scale
-                        scaleY = x.scale
-                        translationX = x.tx
-                        translationY = x.ty
-                        alpha = a
-                        clip = true
-                    },
-                beyondViewportPageCount = 1,
-                userScrollEnabled = !zoomed && !leaving,
-                key = { it },
-            ) { page ->
-                // With no position (an empty grid's gone page) the page shown is the current one.
-                val current = state != null && page.toLong() == (state.position?.toLong() ?: pager.currentPage.toLong())
-                if (current && view != null) {
-                    CurrentPage(
-                        view = view,
-                        onTap = toggleBars,
-                        onZoomed = { zoomed = it },
-                        onFailed = model::imageFailed,
-                        onRetry = model::retry,
+                    beyondViewportPageCount = 1,
+                    userScrollEnabled = !zoomed && !leaving,
+                    key = { it },
+                ) { page ->
+                    // With no position (an empty grid's gone page) the page shown is the current one.
+                    val current = state != null && page.toLong() == (state.position?.toLong() ?: pager.currentPage.toLong())
+                    if (current && view != null) {
+                        CurrentPage(
+                            view = view,
+                            onTap = toggleBars,
+                            onZoomed = { zoomed = it },
+                            onFailed = model::imageFailed,
+                            onRetry = model::retry,
+                            onOpenElsewhere = model::openInAnotherApp,
+                            onNext = next,
+                            onClose = close,
+                        )
+                    } else if (state != null) {
+                        NeighbourPage(holder, neighbourTile(state, page), onTap = toggleBars)
+                    }
+                }
+                // The title bar, on a gradient under the status bar.
+                AnimatedVisibility(barsShown, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
+                    TitleBar(
+                        view,
+                        menuOpen = menuOpen,
+                        onMenu = { menuOpen = it },
+                        onBack = close,
+                        detailsOpen = detailsOpen,
+                        onDetails = toggleDetails,
                         onOpenElsewhere = model::openInAnotherApp,
-                        onNext = next,
-                        onClose = close,
                     )
-                } else if (state != null) {
-                    NeighbourPage(holder, neighbourTile(state, page), onTap = toggleBars)
+                }
+                val buttons = prevNextShown(state?.hasPrevious == true, state?.hasNext == true, barsShown, pointerMoving)
+                if (buttons.previous) {
+                    RoundButton(R.drawable.chevron_left, R.string.viewer_previous, Modifier.align(Alignment.CenterStart), previous)
+                }
+                if (buttons.next) {
+                    RoundButton(R.drawable.chevron_right, R.string.viewer_next, Modifier.align(Alignment.CenterEnd), next)
                 }
             }
-            // The title bar, on a gradient under the status bar.
-            AnimatedVisibility(barsShown, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
-                TitleBar(
-                    view,
-                    menuOpen = menuOpen,
-                    onMenu = { menuOpen = it },
-                    onBack = close,
-                    onOpenElsewhere = model::openInAnotherApp,
+            val chip = { c: DetailsChip -> onOpenPlace(if (c.kind == ChipKind.Tag) Place.Tag(c.id) else Place.Collection(c.id)); Unit }
+            val copied = stringResource(R.string.copied)
+            val details: @Composable () -> Unit = {
+                DetailsContent(
+                    viewer = state,
+                    title = view?.title.orEmpty(),
+                    onChip = chip,
+                    onRetry = model::retry,
+                    onCopied = { scope.launch { snackbar.showSnackbar(copied) } },
                 )
             }
-            val buttons = prevNextShown(state?.hasPrevious == true, state?.hasNext == true, barsShown, pointerMoving)
-            if (buttons.previous) {
-                RoundButton(R.drawable.chevron_left, R.string.viewer_previous, Modifier.align(Alignment.CenterStart), previous)
+            val placed = Modifier.onGloballyPositioned {
+                size = it.size
+                origin = it.positionInWindow()
             }
-            if (buttons.next) {
-                RoundButton(R.drawable.chevron_right, R.string.viewer_next, Modifier.align(Alignment.CenterEnd), next)
+            if (pane) {
+                Row(Modifier.fillMaxSize()) {
+                    Box(Modifier.weight(1f).fillMaxHeight().then(placed)) { mediaArea() }
+                    AnimatedVisibility(
+                        detailsOpen && !leaving,
+                        enter = expandHorizontally(expandFrom = Alignment.Start) + fadeIn(),
+                        exit = shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut(),
+                    ) {
+                        DetailsPane(Modifier.fillMaxHeight()) { details() }
+                    }
+                }
+            } else {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .layout { measurable, constraints ->
+                            // Fitted above the sheet while it is shown.
+                            val bottom = sheet.mediaBottom().roundToInt().coerceIn(0, constraints.maxHeight)
+                            val fitted = measurable.measure(Constraints.fixed(constraints.maxWidth, constraints.maxHeight - bottom))
+                            layout(constraints.maxWidth, constraints.maxHeight) { fitted.place(0, 0) }
+                        }
+                        .then(placed),
+                ) { mediaArea() }
+                if (detailsOpen || sheet.showing) {
+                    DetailsSheet(sheet, detailsOpen, hasHalf, onClosed = { model.openDetails(false) }) { details() }
+                }
             }
             model.openElsewhere.fetching.collectAsState().value?.let { fetching ->
                 val done by model.openElsewhere.fetched.collectAsState()
@@ -580,12 +660,15 @@ private fun FetchFailure.text(): Int = when (this) {
 
 /**
  * A drag that starts downwards follows the finger, and its release closes or returns; one that
- * starts sideways is left to the pager, and the first [slopPx] decide. A mouse drag past the
+ * starts upwards opens the details, and one downwards with the details open closes them
+ * ([dragAction]); one that starts sideways is left to the pager, and the first [slopPx] decide. A mouse drag past the
  * slop is taken and does nothing, so it does not page. A second finger before then is a pinch,
  * Telephoto's.
  */
 private fun Modifier.swipeToClose(
     enabled: () -> Boolean,
+    detailsOpen: () -> Boolean,
+    onDetails: (open: Boolean) -> Unit,
     slopPx: Float,
     onDrag: (Offset) -> Unit,
     onRelease: (velocityY: Float) -> Unit,
@@ -610,6 +693,22 @@ private fun Modifier.swipeToClose(
             if (intent == DragIntent.None) {
                 total += delta
                 intent = dragIntent(total.x, total.y, slopPx)
+                // A swipe up opens the details, and a swipe down with them open closes them, not the viewer.
+                if (!mouse) {
+                    when (dragAction(intent, detailsOpen(), zoomed = false)) {
+                        DragAction.OpenDetails -> {
+                            change.consume()
+                            onDetails(true)
+                            return@awaitEachGesture
+                        }
+                        DragAction.CloseDetails -> {
+                            change.consume()
+                            onDetails(false)
+                            return@awaitEachGesture
+                        }
+                        else -> Unit
+                    }
+                }
                 if (intent == DragIntent.Close && !mouse) {
                     change.consume()
                     velocity.addPointerInputChange(change)
@@ -838,6 +937,8 @@ private fun TitleBar(
     menuOpen: Boolean,
     onMenu: (Boolean) -> Unit,
     onBack: () -> Unit,
+    detailsOpen: Boolean,
+    onDetails: () -> Unit,
     onOpenElsewhere: () -> Unit,
 ) {
     val locale = LocalConfiguration.current.locales[0]
@@ -864,6 +965,13 @@ private fun TitleBar(
                 IconButton(onBack) { Icon(painterResource(R.drawable.arrow_back), stringResource(R.string.back)) }
             },
             actions = {
+                IconButton(onDetails) {
+                    Icon(
+                        painterResource(R.drawable.info),
+                        stringResource(R.string.details),
+                        tint = if (detailsOpen) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                    )
+                }
                 Box {
                     IconButton({ onMenu(true) }) { Icon(painterResource(R.drawable.more_vert), stringResource(R.string.viewer_more)) }
                     DropdownMenu(menuOpen, onDismissRequest = { onMenu(false) }) {

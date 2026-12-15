@@ -29,7 +29,7 @@ enum class DragIntent {
     /** Downwards: closes the viewer. */
     Close,
 
-    /** Upwards: the details', once they are built; nothing until then. */
+    /** Upwards: opens the details. */
     Up,
 }
 
@@ -43,6 +43,36 @@ fun dragIntent(dx: Float, dy: Float, slopPx: Float): DragIntent = when {
     abs(dx) >= abs(dy) -> DragIntent.Page
     dy > 0 -> DragIntent.Close
     else -> DragIntent.Up
+}
+
+/** What a decided drag on the media does, by [DragIntent], whether the details are open and whether the picture is zoomed in. */
+enum class DragAction {
+    /** Nothing: the drag is not the viewer's (a zoomed picture's pan, or an upward drag with the details open). */
+    Nothing,
+
+    /** The pager's. */
+    Page,
+
+    /** Follows the finger and closes the viewer or returns. */
+    CloseViewer,
+
+    /** Closes the details, not the viewer. */
+    CloseDetails,
+
+    /** Opens the details. */
+    OpenDetails,
+}
+
+/**
+ * What a drag with [intent] does: while the picture is zoomed in it only pans; a swipe down
+ * with the details open closes them rather than the viewer; a swipe up opens them
+ * (docs/design/android-screens.md, "Which gesture wins").
+ */
+fun dragAction(intent: DragIntent, detailsOpen: Boolean, zoomed: Boolean): DragAction = when {
+    zoomed || intent == DragIntent.None -> DragAction.Nothing
+    intent == DragIntent.Page -> DragAction.Page
+    intent == DragIntent.Close -> if (detailsOpen) DragAction.CloseDetails else DragAction.CloseViewer
+    else -> if (detailsOpen) DragAction.Nothing else DragAction.OpenDetails
 }
 
 /**

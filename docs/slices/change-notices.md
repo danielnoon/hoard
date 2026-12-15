@@ -200,8 +200,10 @@ query editor answers what it can when the fields list cannot be read.
 
 ## State
 
-Planned 2026-12-15; awaiting the owner's approval.
+Approved by the owner, 2026-12-15.
+
+Implementation not started.
 
 ## Next step
 
-The owner approves the plan; then the implementer starts at step 1.
+The implementer starts at step 1 of the plan.

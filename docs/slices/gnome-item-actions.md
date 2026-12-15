@@ -143,8 +143,8 @@ Check that the mockups `tile-menu` and `viewer-menus` match.
 
 ## State
 
-Planning.
+Approved by the owner, 2026-12-15. Not started.
 
 ## Next step
 
-Put the plan to the owner.
+The implementer starts at Plan step 1.

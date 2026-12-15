@@ -188,7 +188,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
 - [x] `gnome-details` (medium; after `gnome-viewer`, `gnome-places`):
   [details](design/gnome-screens.md#details) as a pane beside the media and a sheet in
   a narrow window; a chip goes to its tag or collection and back returns to the item.
-- [ ] `gnome-playback` (large; after `gnome-viewer`): a video or a sound plays in the
+- [x] `gnome-playback` (large; after `gnome-viewer`): a video or a sound plays in the
   viewer through GStreamer with the device's token on its requests: the control bar,
   volume, subtitles, the playback menu (speed, audio track, repeat), the narrow
   layout, and the page for a video or a sound this computer cannot decode. Closing the

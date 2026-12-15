@@ -1024,7 +1024,7 @@ on a broadcast channel of 256. A subscriber that falls behind receives
 then the updates still held; if the stream ended meanwhile, it receives `Reset`, then
 `Ended`, and then `None`. The
 developer client shows them: `hoard-dev events` prints each as a JSON line, and on
-Ctrl-C drops the stream, prints `{"stopped": true}` and exits with status 0.
+Ctrl-C drops the stream, prints `{"stopped":true}` and exits with status 0.
 
 The stream's tests (`events/tests.rs`) run on a paused `Core::paused()`
 ([the runtime](#async-functions-and-the-runtime)) against a scripted platform client,

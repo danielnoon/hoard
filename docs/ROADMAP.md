@@ -367,7 +367,7 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
 - [x] `change-notices` (medium; after `server-connections`): the server announces
   changes to tags, collections, field definitions and a user's role, and the shell,
   the grids and the query editor follow them. Takes issues #68, #75, #80, #99 and #104.
-- [ ] `core-streams` (large; after `change-notices`): the shell and sharing use the
+- [x] `core-streams` (large; after `change-notices`): the shell and sharing use the
   library's one shared event stream; the server announces a change to sharing, and
   sharing follows it; the hardening and race tests the reviews of sharing and the shell
   view-model found. Takes issues #81, #98 and #100.

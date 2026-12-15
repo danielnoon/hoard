@@ -168,10 +168,19 @@ mod tests {
         // attempt.
         let (fresh, mut later) = streams.subscribe(&core, key, client);
         assert!(!Arc::ptr_eq(&ended, &fresh));
-        assert_eq!(
-            later.next().await,
-            Some(Update::Connection(Connection::Connecting))
-        );
+        // The new stream starts `Connecting`; it may have tried and ended before the
+        // first read, so its attempt is shown by its own `Ended`, read on `later`.
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                match later.next().await {
+                    Some(Update::Connection(Connection::Connecting)) => {}
+                    Some(Update::Connection(Connection::Ended { .. })) => return,
+                    other => panic!("the new stream gave {other:?}"),
+                }
+            }
+        })
+        .await
+        .expect("the new stream made its own attempt");
     }
 
     #[tokio::test]

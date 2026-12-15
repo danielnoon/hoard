@@ -215,6 +215,13 @@ which a stream connected before the subscription breaks. Fixed in the test by th
 orchestrator, as a small detour in the way (it reads `Connecting` then `Connected`, or
 `Connected` alone); passed five runs locally.
 
+CI on e3b0ee3 (run 49664105126) failed in `events::shared::tests::a_stream_that_ended_is_not_handed_out_again`:
+on `Core::new()`'s threads the fresh stream can try and end before the test reads its
+first update. The orchestrator fixed it in the test (it reads the fresh stream's
+updates until its own `Ended`), and replaced the earlier tolerant fix: the three
+`try_next` tests now take both subscriptions before the platform's gate opens
+(`started_twice`), so the order they assert is fixed. Thirty local runs passed.
+
 ## Next step
 
 The orchestrator pushes and reads CI on the head commit, then closes the slice.

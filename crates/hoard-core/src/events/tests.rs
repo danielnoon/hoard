@@ -208,6 +208,19 @@ fn started(platform: &Arc<Platform>, core: &Core) -> (EventStream, Subscription)
     (events, updates)
 }
 
+/// As `started`, with a second subscription taken before the gate opens, so both see
+/// every update from `Connecting` on.
+fn started_twice(
+    platform: &Arc<Platform>,
+    core: &Core,
+) -> (EventStream, Subscription, Subscription) {
+    let events = EventStream::start_with(core, client(platform), SETTINGS);
+    let first = events.subscribe();
+    let second = events.subscribe();
+    platform.open_gate();
+    (events, first, second)
+}
+
 fn refused_body(code: &str) -> Vec<Read> {
     vec![
         data(&format!(r#"{{"code":"{code}","message":"no"}}"#)),
@@ -796,7 +809,8 @@ async fn a_press_during_the_wait_ends_it_at_once() {
 async fn try_next_gives_what_is_waiting_and_never_waits() {
     let platform = Platform::new(vec![stream(vec![data(&changed("a-1")), Read::Silent])]);
     let core = Core::paused();
-    let (events, mut waiter) = started(&platform, &core);
+    let events = EventStream::start_with(&core, client(&platform), SETTINGS);
+    let mut waiter = events.subscribe();
     let mut polled = events.subscribe();
     // The first update is the state when subscribing; nothing else is waiting.
     assert_eq!(
@@ -804,6 +818,7 @@ async fn try_next_gives_what_is_waiting_and_never_waits() {
         Some(Update::Connection(Connection::Connecting))
     );
     assert_eq!(polled.try_next(), None);
+    platform.open_gate();
     // Once the waiter has seen the event, it is waiting for this one too.
     while next(&mut waiter).await != Update::Event(item_event()) {}
     assert_eq!(
@@ -850,8 +865,7 @@ async fn try_next_ends_with_an_ended_stream_and_with_a_closed_one() {
         body: refused_body("unauthenticated"),
     }]);
     let core = Core::paused();
-    let (events, mut waiter) = started(&platform, &core);
-    let mut polled = events.subscribe();
+    let (_events, mut waiter, mut polled) = started_twice(&platform, &core);
     while !matches!(
         next_or_end(&mut waiter).await,
         Some(Update::Connection(Connection::Ended { .. }))
@@ -868,20 +882,16 @@ async fn try_next_ends_with_an_ended_stream_and_with_a_closed_one() {
 
     // A stream dropped with nothing left to read.
     let platform = Platform::new(vec![stream(vec![Read::Silent])]);
-    let (events, mut waiter) = started(&platform, &core);
-    let mut polled = events.subscribe();
+    let (events, mut waiter, mut polled) = started_twice(&platform, &core);
     while next(&mut waiter).await != Update::Connection(Connection::Connected) {}
-    // The stream may have connected before `polled` subscribed, so its first update is
-    // `Connecting` then `Connected`, or `Connected` alone.
-    let first = polled.try_next();
-    if first == Some(Update::Connection(Connection::Connecting)) {
-        assert_eq!(
-            polled.try_next(),
-            Some(Update::Connection(Connection::Connected))
-        );
-    } else {
-        assert_eq!(first, Some(Update::Connection(Connection::Connected)));
-    }
+    assert_eq!(
+        polled.try_next(),
+        Some(Update::Connection(Connection::Connecting))
+    );
+    assert_eq!(
+        polled.try_next(),
+        Some(Update::Connection(Connection::Connected))
+    );
     assert_eq!(polled.try_next(), None, "nothing more until the drop");
     drop(events);
     assert_eq!(polled.try_next(), None);

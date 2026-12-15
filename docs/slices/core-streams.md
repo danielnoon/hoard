@@ -209,8 +209,12 @@ sharing 24, …), `cargo test -p hoard-server --test sharing --test events` (12,
 `cargo clippy -p hoard-core -p hoard-server -p hoard-api --all-targets` (clean). Not
 pushed.
 
+CI on c57d544 (run 49662466034) failed in one test, `events::tests::try_next_ends_with_an_ended_stream_and_with_a_closed_one`
+(from `change-notices`): it assumed `Connecting` was always read before `Connected`,
+which a stream connected before the subscription breaks. Fixed in the test by the
+orchestrator, as a small detour in the way (it reads `Connecting` then `Connected`, or
+`Connected` alone); passed five runs locally.
 
 ## Next step
 
-The orchestrator checks the fixes (finish-slice), pushes, and reads CI on the head
-commit.
+The orchestrator pushes and reads CI on the head commit, then closes the slice.

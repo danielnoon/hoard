@@ -871,8 +871,18 @@ async fn try_next_ends_with_an_ended_stream_and_with_a_closed_one() {
     let (events, mut waiter) = started(&platform, &core);
     let mut polled = events.subscribe();
     while next(&mut waiter).await != Update::Connection(Connection::Connected) {}
-    assert!(polled.try_next().is_some());
-    assert!(polled.try_next().is_some());
+    // The stream may have connected before `polled` subscribed, so its first update is
+    // `Connecting` then `Connected`, or `Connected` alone.
+    let first = polled.try_next();
+    if first == Some(Update::Connection(Connection::Connecting)) {
+        assert_eq!(
+            polled.try_next(),
+            Some(Update::Connection(Connection::Connected))
+        );
+    } else {
+        assert_eq!(first, Some(Update::Connection(Connection::Connected)));
+    }
+    assert_eq!(polled.try_next(), None, "nothing more until the drop");
     drop(events);
     assert_eq!(polled.try_next(), None);
 }

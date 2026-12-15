@@ -227,7 +227,10 @@ before any request) and `HoardCore`:
   `on_device_added(device_name)`); `set_sharing(on)` and `new_code()` answer with the
   state, a refusal being in it, not an error. Of `set_sharing` calls that overlap, the
   latest one's answer is kept, an earlier one's dropped whenever it comes, and
-  `changing` stays until the latest is answered. While at least one listener watches,
+  `changing` stays until the latest is answered, or is dropped unanswered (its caller
+  cancelled). Should the server have applied them in another order, a watched model
+  reads the switch again at the `sharing_changed`; an unwatched one has no stream to
+  correct it, and the next `watch` reads it again. While at least one listener watches,
   one task holds a share of the bundled library's event stream, the one its shell and
   grids share ([Listeners](#listeners)), reads the switch again at each (re)connection,
   `reset` and `sharing_changed` (another device opened or closed the listener; a read

@@ -1033,3 +1033,30 @@ async fn another_admin_device_turning_sharing_off_is_followed() {
     assert!(!readable(&harness, &link).await, "the code is withdrawn");
     harness.stop().await;
 }
+
+#[tokio::test]
+async fn a_latest_change_dropped_in_flight_does_not_leave_it_changing() {
+    let harness = Harness::local_only(0).await;
+    let desktop = desktop(&harness, None).await;
+    let recorder = Arc::new(Recorder::default());
+    desktop.sharing.watch(recorder.clone());
+    recorder.until("a state", SOON, |_| true).await;
+
+    // The server opens the listener; the answer is held, and the call dropped meanwhile,
+    // as when its coroutine is cancelled.
+    let answer = desktop
+        .gate
+        .hold(HttpMethod::Put, "/api/sharing", At::Answer);
+    let sharing = desktop.sharing.clone();
+    let call = tokio::spawn(async move { sharing.set_sharing(true).await });
+    answer.reached(1).await;
+    assert!(desktop.sharing.state().changing);
+    call.abort();
+
+    // No longer changing; the server's announcement of the change has the switch read.
+    recorder
+        .until("on, not changing", SOON, |s| s.on && !s.changing)
+        .await;
+    recorder.code(SOON).await;
+    harness.stop().await;
+}

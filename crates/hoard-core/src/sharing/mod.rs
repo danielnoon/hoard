@@ -349,6 +349,29 @@ impl Inner {
     }
 }
 
+/// Held by a call of `set_sharing` until its answer is in: dropped before, as a call is
+/// when its caller is cancelled, it ends `changing` if the call is still the latest. What
+/// the server made of it, its `sharing_changed` has a watched model read.
+struct Unanswered {
+    inner: Arc<Inner>,
+    mine: u64,
+    answered: bool,
+}
+
+impl Drop for Unanswered {
+    fn drop(&mut self) {
+        if self.answered {
+            return;
+        }
+        self.inner.update(|data| {
+            data.switch += 1;
+            if data.changes == self.mine {
+                data.view.changing = false;
+            }
+        });
+    }
+}
+
 /// What the watching task woke for.
 enum Woke {
     Stop,
@@ -539,7 +562,14 @@ impl SharingModel {
                     data.view.changing = true;
                     data.changes
                 });
+                // Ends the change should the call be dropped before its answer.
+                let mut unanswered = Unanswered {
+                    inner: inner.clone(),
+                    mine,
+                    answered: false,
+                };
                 let answer = inner.client.change_sharing(on).await;
+                unanswered.answered = true;
                 let port = matches!(
                     answer,
                     Err(ClientError::Refused {

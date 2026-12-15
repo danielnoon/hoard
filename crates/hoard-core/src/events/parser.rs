@@ -48,6 +48,8 @@ pub struct SseParser {
     /// What the latest `id` line set; it becomes the last event ID at the next blank line.
     id_buffer: Option<String>,
     last_id: Option<String>,
+    /// Why the parser gave up; it reads nothing after that.
+    failed: Option<ParseError>,
 }
 
 impl SseParser {
@@ -77,8 +79,13 @@ impl SseParser {
     ///
     /// Past [`MAX_LINE`] or [`MAX_DATA`] it frees what it held and gives an error, and
     /// the events `chunk` completed before that are not returned: the connection is
-    /// lost, and the next one resumes from the last ID the caller saw.
+    /// lost, and the next one resumes from the last ID the caller saw. A parser is
+    /// finished after an error: every later `push` returns the same error, and the
+    /// caller makes a new parser for the next connection.
     pub fn push(&mut self, chunk: &[u8]) -> Result<Vec<SseEvent>, ParseError> {
+        if let Some(error) = self.failed {
+            return Err(error);
+        }
         let mut events = Vec::new();
         for &byte in chunk {
             match byte {
@@ -108,6 +115,7 @@ impl SseParser {
         self.line = Vec::new();
         self.data = None;
         self.id_buffer = None;
+        self.failed = Some(error);
         error
     }
 
@@ -406,5 +414,15 @@ mod tests {
         // What it held is freed.
         assert!(parser.data.is_none());
         assert!(parser.line.is_empty());
+    }
+
+    #[test]
+    fn a_parser_that_gave_up_gives_the_same_error_for_ever() {
+        let mut parser = SseParser::new();
+        let mut line = b"data: ".to_vec();
+        line.resize(MAX_LINE + 1, b'x');
+        assert_eq!(parser.push(&line), Err(ParseError::LineTooLong));
+        assert_eq!(parser.push(b"data: a\n\n"), Err(ParseError::LineTooLong));
+        assert_eq!(parser.push(b""), Err(ParseError::LineTooLong));
     }
 }

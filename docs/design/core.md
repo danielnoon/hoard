@@ -1010,6 +1010,8 @@ parser holds a line of 1 MiB at most (`MAX_LINE`) and a block whose `data` is 8 
 most (`MAX_DATA`); past either it frees what it held and the connection counts as lost,
 retried with backoff and resumed from the last ID, so a server cannot make the core
 buffer without end.
+An event too large for the limits keeps the stream `Retrying`, each reconnect getting it
+again, until the server's buffer has moved past it and it sends `reset`.
 
 `EventStream::subscribe` gives a `Subscription`; its `next()` returns `Update`s: a
 `ServerEvent`, or a `Connection` state, which is the shell's one connection fact

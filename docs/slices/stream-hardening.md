@@ -149,6 +149,19 @@ branch, one commit per step.
 - Local after the fixes: `cargo test -p hoard-dev` (19), `cargo test -p hoard-core --lib
   events::parser` (21), clippy clean.
 
+- Orchestrator, 2026-12-15 (finish-slice): steps 1, 3, 4 and 5 done. Every named
+  test exists and passes locally (`cargo test -p hoard-core --lib events::` 54,
+  `cargo test -p hoard-dev` 19); the only new sleep is the scripted body's on the
+  paused clock, with its allow. core.md's stop line now matches the output
+  (`{"stopped":true}`). Review fixes not reviewed again. CI run 49674345603 on
+  b80077b was in progress when the session stopped at its usage limit.
+
 ## Next step
 
-The orchestrator pushes and reads CI, then closes the slice.
+The orchestrator reads CI on the head (run 49674345603 on b80077b, or a newer one);
+when every job passes, it closes the slice: tick `stream-hardening` in the roadmap,
+delete this file, and commit `Close slice stream-hardening` with a body built from
+this file (goal, what changed, the owner's three decisions, the tests per check, the
+review: no core defect, six findings fixed, #245 filed; not verified: the fixes not
+re-reviewed, a real Ctrl-C only by hand) and `Closes #76`. Then the track's PR: merge
+`origin/main`, write the description, mark #231 ready, wait for green CI.

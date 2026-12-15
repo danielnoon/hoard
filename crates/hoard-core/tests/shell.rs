@@ -1226,3 +1226,111 @@ async fn after_the_bundled_stream_ended_a_shell_watched_again_makes_a_fresh_atte
     assert_eq!(*desktop.events.lock().unwrap(), ["refused", "open"]);
     harness.stop().await;
 }
+
+/// A sharing listener that keeps the last state; it fails at its first call when made
+/// with `failing`, as a Kotlin listener that throws.
+#[derive(Default)]
+struct SharingStates {
+    last: Mutex<Option<SharingState>>,
+    calls: std::sync::atomic::AtomicUsize,
+    failing: bool,
+}
+
+impl SharingListener for SharingStates {
+    fn on_change(&self, state: SharingState) -> Result<(), ListenerError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        *self.last.lock().unwrap() = Some(state);
+        if self.failing {
+            return Err(ListenerError::Failed {
+                detail: "thrown".into(),
+            });
+        }
+        Ok(())
+    }
+
+    fn on_device_added(&self, _: String) -> Result<(), ListenerError> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn sharing_leaving_while_the_shell_watches_leaves_the_stream_open() {
+    let harness = Harness::local_only(0).await;
+    let desktop = desktop(&harness).await;
+    let recorder = Arc::new(Recorder::default());
+    desktop.shell.watch(recorder.clone());
+    recorder.until("read", SOON, connected).await;
+    let sharing = desktop.core.sharing().unwrap();
+
+    // By `unwatch`, then by a listener dropped for an error.
+    for (round, failing) in [false, true].into_iter().enumerate() {
+        let reads = count(&desktop.requests, "GET /API/SHARING");
+        let listener = Arc::new(SharingStates {
+            failing,
+            ..SharingStates::default()
+        });
+        // Its task subscribes as it is watched.
+        let id = sharing.watch(listener.clone());
+        if failing {
+            // Dropped at its first call, which stops the watching.
+            poll("the listener told", || {
+                listener.calls.load(Ordering::SeqCst) > 0
+            })
+            .await;
+        } else {
+            // Its task has read the switch over the shared stream's connection.
+            poll("sharing's read of the switch", || {
+                count(&desktop.requests, "GET /API/SHARING") > reads
+            })
+            .await;
+            sharing.unwatch(id);
+        }
+        // Sentinel: an item committed, announced over the stream, and the shell's count
+        // rising. The stream is open, and was not let go and opened again.
+        harness.commit_item().await;
+        recorder
+            .until("the item counted", SOON, |s| {
+                s.inbox_count == Some(round as u64 + 1)
+            })
+            .await;
+        assert_eq!(desktop.open.load(Ordering::SeqCst), 1);
+        assert_eq!(*desktop.events.lock().unwrap(), ["open"]);
+    }
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn the_shell_switching_away_leaves_sharings_stream_open() {
+    let first = Harness::local_only(0).await;
+    let second = Harness::start().await;
+    let desktop = desktop(&first).await;
+    let recorder = Arc::new(Recorder::default());
+    desktop.shell.watch(recorder.clone());
+    let states = Arc::new(SharingStates::default());
+    desktop.core.sharing().unwrap().watch(states.clone());
+    recorder.until("read", SOON, connected).await;
+    poll("sharing's first state", || {
+        states.last.lock().unwrap().is_some()
+    })
+    .await;
+
+    let link = second.owner().device_code().await.unwrap().link;
+    let library = desktop.core.pair(link, "Phone".into()).await.unwrap();
+    recorder
+        .until("the paired library", SOON, |s| {
+            connected(s) && s.library.as_deref() == Some(library.id.as_str())
+        })
+        .await;
+
+    // Sentinel: the bundled library's switch turned on elsewhere reaches sharing over its
+    // stream, which was neither let go nor opened again.
+    assert!(first.owner().change_sharing(true).await.unwrap().on);
+    poll("sharing on", || {
+        states.last.lock().unwrap().as_ref().is_some_and(|s| s.on)
+    })
+    .await;
+    assert_eq!(desktop.open.load(Ordering::SeqCst), 1);
+    assert_eq!(*desktop.events.lock().unwrap(), ["open"]);
+    first.stop().await;
+    second.stop().await;
+}

@@ -1060,3 +1060,41 @@ async fn a_latest_change_dropped_in_flight_does_not_leave_it_changing() {
     recorder.code(SOON).await;
     harness.stop().await;
 }
+
+/// A listener that keeps the states, as a [`Recorder`], and fails when told of a device,
+/// as a Kotlin listener that throws.
+#[derive(Default)]
+struct FailsAtADevice(Recorder);
+
+impl SharingListener for FailsAtADevice {
+    fn on_change(&self, state: SharingState) -> Result<(), ListenerError> {
+        self.0.on_change(state)
+    }
+
+    fn on_device_added(&self, _: String) -> Result<(), ListenerError> {
+        Err(ListenerError::Failed {
+            detail: "thrown".into(),
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_last_listener_failing_at_a_new_device_stops_the_watching() {
+    let harness = Harness::local_only(0).await;
+    let desktop = desktop(&harness, None).await;
+    let withdrawn = desktop.gate.hold(HttpMethod::Delete, "", At::Answer);
+    let failing = Arc::new(FailsAtADevice::default());
+    desktop.sharing.watch(failing.clone());
+    desktop.sharing.set_sharing(true).await.unwrap();
+    let (link, _) = failing.0.code(SOON).await;
+
+    let (phone, _dir) = another_device(&harness).await;
+    phone.pair(link, "Phone".into()).await.unwrap();
+    // The listener throws at the device's name and is dropped: as at the last `unwatch`,
+    // the code shown is withdrawn, and the task ends with its share of the stream.
+    withdrawn.reached(1).await;
+    withdrawn.open();
+    desktop.open_streams(0).await;
+    assert_eq!(desktop.sharing.state().code, CodeView::None);
+    harness.stop().await;
+}

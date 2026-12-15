@@ -1564,6 +1564,12 @@ pub enum ServerEvent {
         /// The device that made the change, or null for the server's own work.
         device: Option<i64>,
     },
+    /// The network listener was opened or closed (`PUT /api/sharing`). What shows it
+    /// should read `GET /api/sharing` again.
+    SharingChanged {
+        /// The device that made the change, or null for the server's own work.
+        device: Option<i64>,
+    },
     /// Something happened to a background job.
     Job {
         job: i64,
@@ -2132,6 +2138,10 @@ mod tests {
                 "fields_changed",
             ),
             (ServerEvent::MeChanged { device: Some(2) }, "me_changed"),
+            (
+                ServerEvent::SharingChanged { device: Some(2) },
+                "sharing_changed",
+            ),
         ] {
             let json = json!({"type": kind, "device": 2});
             assert_eq!(serde_json::to_value(&event).unwrap(), json);
@@ -2140,6 +2150,33 @@ mod tests {
         assert_eq!(
             serde_json::to_value(ServerEvent::MeChanged { device: None }).unwrap(),
             json!({"type": "me_changed", "device": null})
+        );
+    }
+
+    /// A build whose `ServerEvent` has no `code_used`: what a client older than the
+    /// event reads it as.
+    #[derive(Debug, PartialEq, Deserialize)]
+    #[serde(tag = "type", rename_all = "snake_case")]
+    enum OlderEvent {
+        Reset,
+        #[serde(other)]
+        Unknown,
+    }
+
+    #[test]
+    fn a_build_without_code_used_reads_it_as_unknown() {
+        let used = serde_json::to_value(ServerEvent::CodeUsed {
+            code: 4,
+            used_by: "Phone".into(),
+        })
+        .unwrap();
+        assert_eq!(
+            serde_json::from_value::<OlderEvent>(used).unwrap(),
+            OlderEvent::Unknown
+        );
+        assert_eq!(
+            serde_json::from_value::<OlderEvent>(json!({"type": "reset"})).unwrap(),
+            OlderEvent::Reset
         );
     }
 
@@ -2179,6 +2216,7 @@ mod tests {
             "collections_changed",
             "fields_changed",
             "me_changed",
+            "sharing_changed",
         ] {
             let known: ServerEvent =
                 serde_json::from_value(json!({"type": kind, "device": 1})).unwrap();

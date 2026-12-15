@@ -151,15 +151,20 @@ are hardened, and the shell's races and a revoke during an open stream are teste
 
 Approved by the owner, 2026-12-15.
 
-Steps 1 to 3 built: `Streams::subscribe_with`; the shell and sharing hold a share of the
-library's stream (core.md's shell and Listeners text says so; sharing's text waits for
-step 4). Shell tests added in `tests/shell.rs`: one stream for shell, sharing and a
+Steps 1 to 4 built, with core.md's shell, sharing and Listeners text. Step 1:
+`Streams::subscribe_with`. Steps 2 and 3: the shell and sharing hold a share of the
+library's stream. Shell tests in `tests/shell.rs`: one stream for shell, sharing and a
 grid; a revoke during an open stream; a read of the collections begun before a make;
 A→B→A while a make is in flight. `Harness::commit_item` replaces `add_item_announced` in
 `tests/shell.rs`; the grid's tests keep `add_item_announced`, with the reason in its doc
 comment. `RequestGate::release` documented as releasing the earliest held (the races
-test relies on it).
+test relies on it). Step 4: the watching task's generation, a failed last listener,
+overlapping `set_sharing`, a nameless use, `SharingChanged` resyncs (`hoard_api` has the
+variant; the server does not send it yet); tests in `tests/sharing.rs` and
+`sharing/mod.rs`; `hoard-api` test of a build without `code_used`.
 
 ## Next step
 
-Step 4, sharing's hardening, test-first, in `sharing/mod.rs` and `tests/sharing.rs`.
+Step 5, the server: `Events::sharing_changed`, `PUT /api/sharing` publishing it, the
+one-user audience rechecked in `api/events.rs`, OpenAPI regenerated; then the core test
+of another admin device turning sharing off, server.md and auth.md.

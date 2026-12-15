@@ -10,7 +10,7 @@
 use std::collections::VecDeque;
 use std::future::Future;
 use std::pin::pin;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::task::Poll;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -50,6 +50,8 @@ struct Data {
     /// Counts the starts and ends of changes of the switch, so that a read of the switch
     /// begun before or during one does not undo it.
     switch: u64,
+    /// Counts the calls of `set_sharing`, so that only the latest one's answer is kept.
+    changes: u64,
     /// Whether a listener watches: a code is made only then.
     watched: bool,
     /// The codes this watch made that no use has been told of: a use of one that is no
@@ -83,6 +85,36 @@ enum Why {
 }
 
 impl Inner {
+    fn new(client: ApiClient) -> Inner {
+        Inner {
+            client,
+            data: Mutex::new(Data {
+                view: SharingState::off(),
+                code_id: None,
+                version: 1,
+                generation: 0,
+                switch: 0,
+                changes: 0,
+                watched: false,
+                unclaimed: Vec::new(),
+            }),
+            listeners: Listeners::default(),
+            added: Mutex::new(VecDeque::new()),
+            wake: Notify::new(),
+            poke: Notify::new(),
+            turn: tokio::sync::Mutex::new(()),
+        }
+    }
+
+    fn generation(&self) -> u64 {
+        self.data.lock().expect("sharing lock").generation
+    }
+
+    /// Whether the watch `generation` is still the one under way.
+    fn current(&self, generation: u64) -> bool {
+        self.generation() == generation
+    }
+
     /// Changes the data; a change of the view is announced.
     fn update<R>(&self, change: impl FnOnce(&mut Data) -> R) -> R {
         let mut data = self.data.lock().expect("sharing lock");
@@ -108,8 +140,10 @@ impl Inner {
         self.wake.notify_one();
     }
 
-    /// Tells the listeners, one call at a time, for as long as the model lives.
-    async fn announce(self: Arc<Self>) {
+    /// Tells the listeners, one call at a time, for as long as the model lives. When the
+    /// last listener was dropped for an error, `model` stops watching as at the last
+    /// `unwatch`.
+    async fn announce(self: Arc<Self>, model: Weak<SharingModel>) {
         loop {
             self.wake.notified().await;
             let names: Vec<String> = self.added.lock().expect("sharing lock").drain(..).collect();
@@ -123,6 +157,11 @@ impl Inner {
             };
             self.listeners
                 .notify(version, |listener| listener.on_change(view.clone()));
+            if self.listeners.is_empty()
+                && let Some(model) = model.upgrade()
+            {
+                model.stop_if_unwatched();
+            }
         }
     }
 
@@ -237,8 +276,8 @@ impl Inner {
 
     /// Reads again what events may have missed: the switch and the shown code. A read of
     /// the switch begun before or during a change of it does not undo the change: it is
-    /// read again.
-    async fn resync(&self) {
+    /// read again. Stops once the watch `generation` is over.
+    async fn resync(&self, generation: u64) {
         loop {
             let switch = self.data.lock().expect("sharing lock").switch;
             let Ok(sharing) = self.client.sharing().await else {
@@ -259,14 +298,22 @@ impl Inner {
                 break;
             }
         }
-        let Some(id) = self.shown() else {
+        let Some(id) = self.shown().filter(|_| self.current(generation)) else {
             return;
         };
-        match self.client.code_state(id).await {
+        let state = self.client.code_state(id).await;
+        if !self.current(generation) {
+            return;
+        }
+        match state {
             Ok(state) => match state.state {
                 CodeStatus::Used => {
-                    if self.claim(id) {
-                        self.announce_use(state.used_by.unwrap_or_default());
+                    // The server names the device with the use; a use with no name is
+                    // claimed, and named to nobody.
+                    if self.claim(id)
+                        && let Some(name) = state.used_by
+                    {
+                        self.announce_use(name);
                     }
                     self.make_code(Why::Renew(id)).await;
                 }
@@ -278,7 +325,7 @@ impl Inner {
         }
     }
 
-    async fn handle(&self, update: Update) {
+    async fn handle(&self, update: Update, generation: u64) {
         match update {
             Update::Event(ServerEvent::CodeUsed { code, used_by }) => {
                 if self.claim(code) {
@@ -288,9 +335,9 @@ impl Inner {
                     self.make_code(Why::Renew(code)).await;
                 }
             }
-            Update::Event(ServerEvent::Reset) | Update::Connection(Connection::Connected) => {
-                self.resync().await
-            }
+            // Another device may have opened or closed the listener.
+            Update::Event(ServerEvent::Reset | ServerEvent::SharingChanged { .. })
+            | Update::Connection(Connection::Connected) => self.resync(generation).await,
             _ => {}
         }
     }
@@ -304,15 +351,23 @@ enum Woke {
     Update(Option<Update>),
 }
 
-/// The watching task: until told to stop, keeps the code and reads the stream, holding
-/// its share of it.
+/// The watching task of the watch `generation`: until told to stop, keeps the code and
+/// reads the stream, holding its share of it. Once told to stop, or once its watch is
+/// over, it does nothing more: a new watch has a task of its own.
 async fn watching(
     inner: Arc<Inner>,
     (_stream, updates): (Arc<EventStream>, Subscription),
     mut stop: watch::Receiver<bool>,
+    generation: u64,
 ) {
+    let stopped = |stop: &watch::Receiver<bool>| {
+        *stop.borrow() || stop.has_changed().is_err() || !inner.current(generation)
+    };
     let mut updates = Some(updates);
     loop {
+        if stopped(&stop) {
+            return;
+        }
         inner.reconcile().await;
         let expiry = inner.expiry();
         let has_updates = updates.is_some();
@@ -345,12 +400,14 @@ async fn watching(
             })
             .await
         };
+        if matches!(woke, Woke::Stop) || stopped(&stop) {
+            return;
+        }
         match woke {
-            Woke::Stop => return,
-            Woke::Poked => {}
+            Woke::Stop | Woke::Poked => {}
             Woke::Expired(id) => inner.make_code(Why::Renew(id)).await,
             Woke::Update(None) => updates = None,
-            Woke::Update(Some(update)) => inner.handle(update).await,
+            Woke::Update(Some(update)) => inner.handle(update, generation).await,
         }
     }
 }
@@ -378,26 +435,9 @@ impl SharingModel {
         shared: Arc<Shared>,
         key: Key,
     ) -> Arc<SharingModel> {
-        let inner = Arc::new(Inner {
-            client,
-            data: Mutex::new(Data {
-                view: SharingState::off(),
-                code_id: None,
-                version: 1,
-                generation: 0,
-                switch: 0,
-                watched: false,
-                unclaimed: Vec::new(),
-            }),
-            listeners: Listeners::default(),
-            added: Mutex::new(VecDeque::new()),
-            wake: Notify::new(),
-            poke: Notify::new(),
-            turn: tokio::sync::Mutex::new(()),
-        });
-        let announcer = core.spawn(inner.clone().announce());
-        Arc::new(SharingModel {
-            _announcer: announcer,
+        let inner = Arc::new(Inner::new(client));
+        Arc::new_cyclic(|model| SharingModel {
+            _announcer: core.spawn(inner.clone().announce(model.clone())),
             core,
             inner,
             shared,
@@ -405,41 +445,12 @@ impl SharingModel {
             stop: Mutex::new(None),
         })
     }
-}
 
-#[uniffi::export]
-impl SharingModel {
-    pub fn state(&self) -> SharingState {
-        self.inner.state()
-    }
-
-    /// Calls `listener` with the current state, then with each change. The first
-    /// listener starts the watching: the state is read from the server and a code kept
-    /// ready while sharing is on. The id stops it.
-    pub fn watch(&self, listener: Arc<dyn SharingListener>) -> u64 {
+    /// Stops the watching if no listener is left: the event stream's share is dropped and
+    /// the shown code withdrawn. Holds the stop's lock, so that the listeners and the
+    /// task agree.
+    fn stop_if_unwatched(&self) {
         let mut stop = self.stop.lock().expect("sharing lock");
-        let id = self.inner.listeners.add(listener);
-        self.inner.wake.notify_one();
-        self.inner.update(|data| data.watched = true);
-        if stop.is_none() {
-            let (sender, receiver) = watch::channel(false);
-            let share = self.shared.streams.subscribe(
-                &self.core,
-                self.key.clone(),
-                self.inner.client.clone(),
-            );
-            self.core
-                .spawn_detached(watching(self.inner.clone(), share, receiver));
-            *stop = Some(sender);
-        }
-        id
-    }
-
-    /// The last listener to go drops the watching task's share of the event stream and
-    /// withdraws the shown code.
-    pub fn unwatch(&self, id: u64) {
-        let mut stop = self.stop.lock().expect("sharing lock");
-        self.inner.listeners.remove(id);
         if !self.inner.listeners.is_empty() {
             return;
         }
@@ -461,56 +472,101 @@ impl SharingModel {
                 .spawn_detached(async move { inner.withdraw(id).await });
         }
     }
+}
+
+#[uniffi::export]
+impl SharingModel {
+    pub fn state(&self) -> SharingState {
+        self.inner.state()
+    }
+
+    /// Calls `listener` with the current state, then with each change. The first
+    /// listener starts the watching: the state is read from the server and a code kept
+    /// ready while sharing is on. The id stops it.
+    pub fn watch(&self, listener: Arc<dyn SharingListener>) -> u64 {
+        let mut stop = self.stop.lock().expect("sharing lock");
+        let id = self.inner.listeners.add(listener);
+        self.inner.wake.notify_one();
+        self.inner.update(|data| data.watched = true);
+        if stop.is_none() {
+            let generation = self.inner.generation();
+            let (sender, receiver) = watch::channel(false);
+            let share = self.shared.streams.subscribe(
+                &self.core,
+                self.key.clone(),
+                self.inner.client.clone(),
+            );
+            self.core
+                .spawn_detached(watching(self.inner.clone(), share, receiver, generation));
+            *stop = Some(sender);
+        }
+        id
+    }
+
+    /// The last listener to go, or to be dropped for an error, ends the watching task,
+    /// which drops its share of the event stream, and withdraws the shown code.
+    pub fn unwatch(&self, id: u64) {
+        // Taken out under the stop's lock, as `watch` adds under it.
+        let stop = self.stop.lock().expect("sharing lock");
+        self.inner.listeners.remove(id);
+        drop(stop);
+        self.stop_if_unwatched();
+    }
 
     /// Opens or closes the network listener. A refusal is in the state it returns:
     /// `failure`, with the switch as it was, or off for a port in use. Closing drops the
-    /// code.
+    /// code. Of calls that overlap, the latest one's answer is kept, and `changing` stays
+    /// until it comes.
     pub async fn set_sharing(&self, on: bool) -> Result<SharingState, SharingError> {
         let inner = self.inner.clone();
         Ok(self
             .core
             .run(async move {
-                inner.update(|data| {
+                let mine = inner.update(|data| {
                     data.switch += 1;
+                    data.changes += 1;
                     data.view.changing = true;
+                    data.changes
                 });
-                match inner.client.change_sharing(on).await {
-                    Ok(sharing) => {
-                        inner.update(|data| {
-                            data.switch += 1;
-                            data.view.changing = false;
+                let answer = inner.client.change_sharing(on).await;
+                let port = matches!(
+                    answer,
+                    Err(ClientError::Refused {
+                        code: ErrorCode::PortInUse,
+                        ..
+                    })
+                );
+                // Only the latest call's answer is kept, and only it ends the change: the
+                // server applied the calls in the order they were sent.
+                let kept = inner.update(|data| {
+                    data.switch += 1;
+                    if data.changes != mine {
+                        return None;
+                    }
+                    data.view.changing = false;
+                    match &answer {
+                        Ok(sharing) => {
                             data.view.on = sharing.on;
-                            data.view.addresses = sharing.addresses;
+                            data.view.addresses = sharing.addresses.clone();
                             data.view.failure = None;
-                        });
-                        if sharing.on {
-                            inner.poke.notify_one();
-                        } else {
-                            inner.drop_code().await;
+                        }
+                        Err(_) if port => {
+                            data.view.on = false;
+                            data.view.addresses.clear();
+                            data.view.failure = Some(SharingFailure::PortInUse);
+                        }
+                        Err(error) => {
+                            data.view.failure = Some(SharingFailure::Failed {
+                                detail: error.to_string(),
+                            });
                         }
                     }
-                    Err(error) => {
-                        let port = matches!(
-                            error,
-                            ClientError::Refused {
-                                code: ErrorCode::PortInUse,
-                                ..
-                            }
-                        );
-                        inner.update(|data| {
-                            data.switch += 1;
-                            data.view.changing = false;
-                            if port {
-                                data.view.on = false;
-                                data.view.addresses.clear();
-                                data.view.failure = Some(SharingFailure::PortInUse);
-                            } else {
-                                data.view.failure = Some(SharingFailure::Failed {
-                                    detail: error.to_string(),
-                                });
-                            }
-                        });
-                    }
+                    answer.as_ref().ok().map(|sharing| sharing.on)
+                });
+                match kept {
+                    Some(true) => inner.poke.notify_one(),
+                    Some(false) => inner.drop_code().await,
+                    None => {}
                 }
                 inner.state()
             })
@@ -532,7 +588,82 @@ impl SharingModel {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
+    use crate::http::{
+        HttpClient, HttpError, HttpHeader, HttpRequest, HttpResponse, HttpResponseHead,
+        OpenResponse, StreamTimeouts,
+    };
+
+    /// A bundled server whose switch is on, whose code 4 was used with no name given, and
+    /// which makes code 5 when asked; it notes each request.
+    #[derive(Default)]
+    struct Scripted {
+        requests: Mutex<Vec<String>>,
+    }
+
+    #[async_trait::async_trait]
+    impl HttpClient for Scripted {
+        async fn send(&self, request: HttpRequest, _: Duration) -> Result<HttpResponse, HttpError> {
+            let path = request
+                .url
+                .rsplit_once("/api/")
+                .map_or("", |(_, path)| path)
+                .to_owned();
+            self.requests
+                .lock()
+                .unwrap()
+                .push(format!("{} {path}", request.method.as_str()));
+            let body = match path.as_str() {
+                "sharing" => r#"{"on":true,"addresses":[]}"#,
+                "codes/4" => {
+                    r#"{"id":4,"kind":"device","expires_at":1,"state":"used","used_at":1,"used_by":null}"#
+                }
+                "me/codes" => {
+                    r#"{"id":5,"code":"00000000000000000000000000000005","link":"hoard://pair?at=x&code=5","expires_at":9999999999999}"#
+                }
+                _ => panic!("not scripted: {path}"),
+            };
+            Ok(HttpResponse {
+                head: HttpResponseHead {
+                    status: 200,
+                    headers: vec![HttpHeader::new("content-type", "application/json")],
+                },
+                body: body.as_bytes().to_vec(),
+            })
+        }
+
+        async fn open(&self, _: HttpRequest, _: StreamTimeouts) -> Result<OpenResponse, HttpError> {
+            std::future::pending().await
+        }
+    }
+
+    #[tokio::test]
+    async fn a_code_read_as_used_with_no_name_is_renewed_and_names_nobody() {
+        let scripted = Arc::new(Scripted::default());
+        let inner = Inner::new(ApiClient::local(scripted.clone()));
+        inner.update(|data| {
+            data.watched = true;
+            data.view.on = true;
+            data.view.code = CodeView::Ready {
+                link: "hoard://pair?at=x&code=4".into(),
+                expires_at: 9_999_999_999_999,
+            };
+            data.code_id = Some(4);
+            data.unclaimed.push(4);
+        });
+        inner.resync(inner.generation()).await;
+        assert!(inner.added.lock().unwrap().is_empty(), "nobody is named");
+        let data = inner.data.lock().unwrap();
+        // Claimed, and renewed.
+        assert_eq!(data.unclaimed, [5]);
+        assert_eq!(data.code_id, Some(5));
+        assert_eq!(
+            *scripted.requests.lock().unwrap(),
+            ["GET sharing", "GET codes/4", "POST me/codes"]
+        );
+    }
 
     #[test]
     fn a_new_model_is_off_with_no_code() {

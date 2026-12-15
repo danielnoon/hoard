@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hoard_core::api::ClientError;
-use hoard_core::http::testing::{At, GatedClient};
+use hoard_core::http::testing::{At, GatedClient, RequestGate};
 use hoard_core::http::{
     HttpClient, HttpError, HttpMethod, HttpRequest, HttpResponse, OpenResponse, ReqwestHttpClient,
     ResponseBody, StreamTimeouts,
@@ -107,6 +107,8 @@ struct Tap {
     links: Arc<Mutex<Vec<String>>>,
     /// Fails the first `PUT /api/sharing`, as a connection that drops does.
     fail_change: std::sync::atomic::AtomicBool,
+    /// Holds the answer of the first `PUT /api/sharing` here, after the gate's own rules.
+    hold_change: Mutex<Option<Arc<RequestGate>>>,
 }
 
 /// What a [`Tap`] does besides passing requests on; nothing by default.
@@ -115,6 +117,7 @@ struct Taps {
     expiry: Option<i64>,
     fail_first: bool,
     fail_change: bool,
+    hold_change: Option<Arc<RequestGate>>,
 }
 
 /// An `expires_at` long past: the code runs out as soon as it is shown.
@@ -141,7 +144,14 @@ impl HttpClient for Tap {
                 detail: "scripted".into(),
             });
         }
-        let mut response = self.inner.send(request, timeout).await?;
+        let response = self.inner.send(request, timeout).await;
+        let held = changes_switch
+            .then(|| self.hold_change.lock().unwrap().take())
+            .flatten();
+        if let Some(gate) = held {
+            gate.pass().await;
+        }
+        let mut response = response?;
         if makes_code
             && let Ok(mut made) = serde_json::from_slice::<serde_json::Value>(&response.body)
         {
@@ -257,6 +267,7 @@ async fn desktop_with(harness: &Harness, taps: Taps) -> Desktop {
         expiry: taps.expiry,
         links: links.clone(),
         fail_change: std::sync::atomic::AtomicBool::new(taps.fail_change),
+        hold_change: Mutex::new(taps.hold_change),
     };
     let (store, tcp) = (dir.path().join("device"), harness.tcp());
     let core = tokio::task::spawn_blocking(move || {
@@ -768,5 +779,208 @@ async fn a_use_of_the_code_being_replaced_is_still_named() {
         .filter(|c| *c == "added: Phone")
         .collect();
     assert_eq!(before.len(), 1, "{calls:?}");
+    harness.stop().await;
+}
+
+/// A listener that fails once it is told of a ready code, as a Kotlin listener that
+/// throws.
+#[derive(Default)]
+struct FailsAtACode {
+    told: AtomicUsize,
+}
+
+impl SharingListener for FailsAtACode {
+    fn on_change(&self, state: SharingState) -> Result<(), ListenerError> {
+        self.told.fetch_add(1, Ordering::SeqCst);
+        match state.code {
+            CodeView::Ready { .. } => Err(ListenerError::Failed {
+                detail: "thrown".into(),
+            }),
+            _ => Ok(()),
+        }
+    }
+
+    fn on_device_added(&self, _: String) -> Result<(), ListenerError> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_last_listener_dropped_for_an_error_stops_the_watching() {
+    let harness = Harness::local_only(0).await;
+    let desktop = desktop(&harness, None).await;
+    let withdrawn = desktop.gate.hold(HttpMethod::Delete, "", At::Answer);
+    let failing = Arc::new(FailsAtACode::default());
+    desktop.sharing.watch(failing.clone());
+    desktop.sharing.set_sharing(true).await.unwrap();
+    // The listener throws at the ready code and is dropped: as at the last `unwatch`, the
+    // code is withdrawn, the task ends and its share of the stream goes with it.
+    withdrawn.reached(1).await;
+    withdrawn.open();
+    assert!(!readable(&harness, &desktop.link(0)).await);
+    desktop.open_streams(0).await;
+    assert_eq!(desktop.sharing.state().code, CodeView::None);
+    // Nothing more was told to it, nor made.
+    let told = failing.told.load(Ordering::SeqCst);
+    let recorder = Arc::new(Recorder::default());
+    desktop.sharing.watch(recorder.clone());
+    recorder.code(SOON).await;
+    assert_eq!(failing.told.load(Ordering::SeqCst), told);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_watching_task_told_to_stop_does_nothing_more() {
+    // The switch is on at the server.
+    let harness = Harness::start().await;
+    let desktop = desktop(&harness, None).await;
+    // The first task's read of the switch at the connection has its answer, and is held.
+    let read = desktop
+        .gate
+        .hold(HttpMethod::Get, "/api/sharing", At::Answer);
+    let first = desktop.sharing.watch(Arc::new(Recorder::default()));
+    read.reached(1).await;
+    // Unwatched and watched again at once: the second task's read is held too.
+    desktop.sharing.unwatch(first);
+    let recorder = Arc::new(Recorder::default());
+    desktop.sharing.watch(recorder.clone());
+    read.reached(2).await;
+    read.open();
+    let (link, _) = recorder.code(SOON).await;
+
+    let (phone, _dir) = another_device(&harness).await;
+    phone.pair(link.clone(), "Phone".into()).await.unwrap();
+    // Sentinel for "named once": a second phone uses the new code; events are handled in
+    // the order the server sent them, so the first use was named, or not, before it.
+    recorder
+        .until(
+            "a new code",
+            SOON,
+            |s| matches!(&s.code, CodeView::Ready { link: now, .. } if *now != link),
+        )
+        .await;
+    let CodeView::Ready { link: second, .. } = recorder.last().unwrap().code else {
+        unreachable!()
+    };
+    let (tablet, _tablet_dir) = another_device(&harness).await;
+    tablet.pair(second, "Tablet".into()).await.unwrap();
+    let deadline = tokio::time::Instant::now() + SOON;
+    while !recorder.calls().iter().any(|c| c == "added: Tablet") {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "{:?}",
+            recorder.calls()
+        );
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces that the recorder was told of the added device; SOON bounds it"
+        )]
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let calls = recorder.calls();
+    assert_eq!(
+        calls.iter().filter(|c| *c == "added: Phone").count(),
+        1,
+        "{calls:?}"
+    );
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn an_unwatch_during_the_first_read_after_the_connection_leaves_no_code_and_no_task() {
+    // The switch is on at the server.
+    let harness = Harness::start().await;
+    let desktop = desktop(&harness, None).await;
+    let read = desktop
+        .gate
+        .hold(HttpMethod::Get, "/api/sharing", At::Answer);
+    let id = desktop.sharing.watch(Arc::new(Recorder::default()));
+    read.reached(1).await;
+    desktop.sharing.unwatch(id);
+    read.open();
+    // The task let go its share of the stream: it has ended, and makes nothing after.
+    desktop.open_streams(0).await;
+    assert_eq!(desktop.sharing.state().code, CodeView::None);
+    assert!(
+        !desktop.gate.log().iter().any(|r| r == "POST /api/me/codes"),
+        "{:?}",
+        desktop.gate.log()
+    );
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn of_two_changes_in_flight_the_latest_is_kept_though_answered_first() {
+    let harness = Harness::local_only(0).await;
+    let first = RequestGate::new();
+    let desktop = desktop_with(
+        &harness,
+        Taps {
+            hold_change: Some(first.clone()),
+            ..Taps::default()
+        },
+    )
+    .await;
+    let recorder = Arc::new(Recorder::default());
+    desktop.sharing.watch(recorder.clone());
+    recorder.until("a state", SOON, |_| true).await;
+
+    // The server opens the listener for the first; its answer is held.
+    let sharing = desktop.sharing.clone();
+    let opening = tokio::spawn(async move { sharing.set_sharing(true).await });
+    first.reached(1).await;
+    assert!(desktop.sharing.state().changing);
+    // The second closes it, and is answered first: it is the latest.
+    let state = desktop.sharing.set_sharing(false).await.unwrap();
+    assert!(!state.on && !state.changing, "{state:?}");
+    // The first's answer, on, comes last and is not kept.
+    first.open();
+    opening.await.unwrap().unwrap();
+    let state = desktop.sharing.state();
+    assert!(!state.on && !state.changing, "{state:?}");
+    assert_eq!(state.code, CodeView::None);
+    assert!(!harness.owner().sharing().await.unwrap().on);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn changing_stays_until_the_latest_change_is_answered() {
+    let harness = Harness::local_only(0).await;
+    let first = RequestGate::new();
+    let desktop = desktop_with(
+        &harness,
+        Taps {
+            hold_change: Some(first.clone()),
+            ..Taps::default()
+        },
+    )
+    .await;
+    // The gate's rule holds every change's answer but the first, which the tap holds.
+    let later = desktop
+        .gate
+        .hold(HttpMethod::Put, "/api/sharing", At::Answer);
+    later.release();
+    let recorder = Arc::new(Recorder::default());
+    desktop.sharing.watch(recorder.clone());
+    recorder.until("a state", SOON, |_| true).await;
+
+    let sharing = desktop.sharing.clone();
+    let opening = tokio::spawn(async move { sharing.set_sharing(true).await });
+    first.reached(1).await;
+    let sharing = desktop.sharing.clone();
+    let closing = tokio::spawn(async move { sharing.set_sharing(false).await });
+    later.reached(2).await;
+
+    // The earlier is answered while the later is in flight: still changing.
+    first.open();
+    let state = opening.await.unwrap().unwrap();
+    assert!(state.changing, "{state:?}");
+    assert!(desktop.sharing.state().changing);
+    later.open();
+    let state = closing.await.unwrap().unwrap();
+    assert!(!state.on && !state.changing, "{state:?}");
+    recorder
+        .until("off, not changing", SOON, |s| !s.on && !s.changing)
+        .await;
     harness.stop().await;
 }

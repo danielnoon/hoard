@@ -225,16 +225,24 @@ before any request) and `HoardCore`:
   `None`, `Making`, `Ready { link, expires_at }`, `Failed { detail }`).
   `watch(listener)` and `unwatch(id)` take a `SharingListener` (`on_change(state)`,
   `on_device_added(device_name)`); `set_sharing(on)` and `new_code()` answer with the
-  state, a refusal being in it, not an error. While at least one listener watches, one
-  task holds the library's event stream, reads the switch again at each (re)connection
-  and `reset` (a read begun before or during a change of the switch does not undo
-  it, and is taken again), and while sharing is on keeps one add-a-device code: made at once,
-  renewed at its `expires_at` and when `code_used` names it, asked about again after a
-  `reset` or reconnect. A `code_used` of any code this watch made, the one being
-  replaced included, names the device to the listeners once. A code that cannot be made
-  is `CodeView::Failed` until `new_code()`. A code exists only while a listener watches:
-  the last listener to go withdraws it, and any made in flight, and stops the stream;
-  `new_code()` with nobody watching makes none ([auth.md](auth.md#pairing)).
+  state, a refusal being in it, not an error. Of `set_sharing` calls that overlap, the
+  latest one's answer is kept, an earlier one's dropped whenever it comes, and
+  `changing` stays until the latest is answered. While at least one listener watches,
+  one task holds a share of the bundled library's event stream, the one its shell and
+  grids share ([Listeners](#listeners)), reads the switch again at each (re)connection,
+  `reset` and `sharing_changed` (another device opened or closed the listener; a read
+  begun before or during a change of the switch does not undo it, and is taken again),
+  and while sharing is on keeps one add-a-device code: made at once, renewed at its
+  `expires_at` and when `code_used` names it, asked about again after a `reset` or
+  reconnect. A `code_used` of any code this watch made, the one being replaced included,
+  names the device to the listeners once; a code the server reports used with no name
+  is renewed and names nobody. A code that cannot be made is `CodeView::Failed` until
+  `new_code()`. A code exists only while a listener watches: the last listener to go,
+  by `unwatch` or dropped for an error, withdraws it, and any made in flight, and ends
+  the task, which drops its share of the stream. A task told to stop does nothing more,
+  even while a request of its own is still out, so a watch soon after has one task
+  keeping the code; `new_code()` with nobody watching makes none
+  ([auth.md](auth.md#pairing)).
 - Rust-only, `active_client()`: an `ApiClient` for the active library.
 - `shell()` is the `ShellModel`: one for the core's life, following the active library,
   so an app keeps one listener across a switch (owner's choice, 2026-12-09, with

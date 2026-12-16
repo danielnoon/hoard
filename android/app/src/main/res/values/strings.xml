@@ -398,6 +398,14 @@
     <string name="background_refused">Background running is turned off for Hoard in Settings › Apps. Closing the window quits Hoard, and other devices cannot reach the library until it is opened again.</string>
     <!-- GNOME Preferences, the title of the group about the library -->
     <string name="preferences_library">Library</string>
+    <!-- GNOME Preferences, the title of the group about the viewer -->
+    <string name="preferences_viewer">Viewer</string>
+    <!-- GNOME Preferences, the row that chooses what the scroll wheel does in the viewer -->
+    <string name="scroll_wheel">Scroll wheel</string>
+    <!-- GNOME Preferences, a choice of the Scroll Wheel row: the wheel goes to the previous or next item -->
+    <string name="scroll_wheel_items">Previous and next item</string>
+    <!-- GNOME Preferences, a choice of the Scroll Wheel row: the wheel zooms a picture -->
+    <string name="scroll_wheel_zoom">Zoom</string>
     <!-- GNOME Preferences, the row that says whether the library runs -->
     <string name="library_status">Status</string>
     <!-- GNOME Preferences, the library's status while it starts -->

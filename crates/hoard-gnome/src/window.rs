@@ -33,6 +33,7 @@ use crate::settings::WindowSize;
 use crate::sidebar::{self, Place, Sidebar};
 use crate::strings;
 use crate::supervisor::{Failure, LibraryState};
+use crate::viewer::wheel::ScrollWheel;
 use crate::viewer::{ViewerEvents, ViewerPage};
 use hoard_api::serve::ServeFailure;
 
@@ -172,6 +173,8 @@ struct Content {
     viewer_repeat: Cell<bool>,
     /// Called with each change of that, to keep it.
     on_viewer_repeat: Box<dyn Fn(bool)>,
+    /// What the viewer's plain wheel does, shared with the application's setting.
+    scroll_wheel: Rc<Cell<ScrollWheel>>,
     view_options: Rc<ViewOptions>,
     /// The search entry and its scope switch: one widget each, moved between the
     /// header, the row above the grid and the search bar as the width changes.
@@ -478,6 +481,7 @@ impl Content {
             self.actions.borrow().clone(),
             self.viewer_details.get(),
             self.viewer_repeat.get(),
+            self.scroll_wheel.clone(),
             events,
         );
         self.navigation.push(page.widget());
@@ -1293,6 +1297,7 @@ impl Window {
         on_viewer_details: impl Fn(bool) + 'static,
         viewer_repeat: bool,
         on_viewer_repeat: impl Fn(bool) + 'static,
+        scroll_wheel: Rc<Cell<ScrollWheel>>,
     ) -> Window {
         let stack = gtk::Stack::new();
         stack.add_named(&adw::Bin::new(), Some(NOTHING));
@@ -1438,6 +1443,7 @@ impl Window {
             on_viewer_details: Box::new(on_viewer_details),
             viewer_repeat: Cell::new(viewer_repeat),
             on_viewer_repeat: Box::new(on_viewer_repeat),
+            scroll_wheel,
             view_options: view_options.clone(),
             entry: entry.clone(),
             scope: scope.clone(),

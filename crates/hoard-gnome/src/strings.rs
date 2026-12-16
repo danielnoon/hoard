@@ -983,6 +983,26 @@ pub fn preferences_library() -> &'static str {
     "Library"
 }
 
+/// GNOME Preferences, the title of the group about the viewer
+pub fn preferences_viewer() -> &'static str {
+    "Viewer"
+}
+
+/// GNOME Preferences, the row that chooses what the scroll wheel does in the viewer
+pub fn scroll_wheel() -> &'static str {
+    "Scroll Wheel"
+}
+
+/// GNOME Preferences, a choice of the Scroll Wheel row: the wheel goes to the previous or next item
+pub fn scroll_wheel_items() -> &'static str {
+    "Previous and Next Item"
+}
+
+/// GNOME Preferences, a choice of the Scroll Wheel row: the wheel zooms a picture
+pub fn scroll_wheel_zoom() -> &'static str {
+    "Zoom"
+}
+
 /// GNOME Preferences, the row that says whether the library runs
 pub fn library_status() -> &'static str {
     "Status"

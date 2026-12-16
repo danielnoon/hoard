@@ -33,6 +33,7 @@ use self::picture::Picture;
 use self::playback::{AtEnd, Codec, PlayKey, Seek, Toggle, Transport};
 use self::player::{Event, Media, Player};
 use self::shown::{FileState, Page};
+use self::wheel::{ScrollWheel, Stepper};
 
 /// When the header and the controls hide.
 pub mod chrome;
@@ -66,6 +67,9 @@ pub mod source;
 
 /// A picture's zoom and pan, with no GTK.
 pub mod zoom;
+
+/// What the scroll wheel does, with no GTK.
+pub mod wheel;
 
 /// The width under which the details are a sheet over the media.
 const NARROW: &str = "max-width: 700sp";
@@ -230,6 +234,10 @@ pub struct ViewerPage {
     missing: RefCell<Option<Codec>>,
     repeat: Cell<bool>,
     repeat_changed: Box<dyn Fn(bool)>,
+    /// What the plain wheel does, read at each scroll.
+    scroll_wheel: Rc<Cell<ScrollWheel>>,
+    /// Counts the wheel's and the touchpad's travel into items.
+    stepper: RefCell<Stepper>,
     /// The count of the grid's items the last state of an item that was there had.
     count_before: Cell<Option<u64>>,
     /// The page the last state is shown as, and whether the header and the controls hide
@@ -250,7 +258,12 @@ pub struct ViewerPage {
 impl ViewerPage {
     /// A page over `viewer`, which follows `model`'s items; `thumbnails` is where the
     /// grid's thumbnails are had from, and the file is fetched. `details` is whether the
-    /// details are open.
+    /// details are open; `repeat` whether Repeat is on; `scroll_wheel` what the plain
+    /// wheel does.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "each is one thing the caller has at hand, and a record of them would only be built to be taken apart"
+    )]
     pub fn new(
         viewer: Arc<ItemViewer>,
         model: Option<Arc<GridModel>>,
@@ -258,9 +271,11 @@ impl ViewerPage {
         actions: Option<Rc<ItemActions>>,
         details: bool,
         repeat: bool,
+        scroll_wheel: Rc<Cell<ScrollWheel>>,
         events: ViewerEvents,
     ) -> Rc<ViewerPage> {
         let picture = Picture::new();
+        picture.set_scroll_wheel(scroll_wheel.clone());
         picture.set_hexpand(true);
         picture.set_vexpand(true);
         let icon = gtk::Image::builder()
@@ -588,6 +603,8 @@ impl ViewerPage {
             missing: RefCell::new(None),
             repeat: Cell::new(repeat),
             repeat_changed,
+            scroll_wheel,
+            stepper: RefCell::default(),
             count_before: Cell::new(None),
             shown: Cell::new(None),
             hides: Cell::new(true),
@@ -710,6 +727,48 @@ impl ViewerPage {
             }
         });
         self.stack.add_controller(play_click);
+
+        // The wheel steps to the previous or next item, unless the picture, deeper in
+        // the tree, took it to zoom or pan; Preferences can turn this off.
+        let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+        wheel.connect_scroll({
+            let weak = weak.clone();
+            move |scroll, _, dy| {
+                let Some(page) = weak.upgrade() else {
+                    return glib::Propagation::Proceed;
+                };
+                let held = gdk::ModifierType::CONTROL_MASK
+                    | gdk::ModifierType::SHIFT_MASK
+                    | gdk::ModifierType::ALT_MASK;
+                if dy == 0.0
+                    || page.scroll_wheel.get() != ScrollWheel::Items
+                    || scroll.current_event_state().intersects(held)
+                {
+                    return glib::Propagation::Proceed;
+                }
+                let items = page
+                    .stepper
+                    .borrow_mut()
+                    .scroll(dy, scroll.unit() == gdk::ScrollUnit::Wheel);
+                for _ in 0..items.max(0) {
+                    page.viewer.next();
+                }
+                for _ in 0..items.min(0).unsigned_abs() {
+                    page.viewer.previous();
+                }
+                page.activity();
+                glib::Propagation::Stop
+            }
+        });
+        wheel.connect_scroll_end({
+            let weak = weak.clone();
+            move |_| {
+                if let Some(page) = weak.upgrade() {
+                    page.stepper.borrow_mut().end();
+                }
+            }
+        });
+        self.stack.add_controller(wheel);
 
         // The mouse's back button.
         let back = gtk::GestureClick::builder()

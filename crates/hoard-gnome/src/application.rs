@@ -34,6 +34,7 @@ use crate::share_dialog::ShareDialog;
 use crate::sharing;
 use crate::strings;
 use crate::supervisor::{Action, Event, LibraryState, Supervisor};
+use crate::viewer::wheel::ScrollWheel;
 use crate::window::Window;
 
 /// How often the server is asked whether it answers while it starts.
@@ -59,6 +60,8 @@ pub struct App {
     application: adw::Application,
     paths: Paths,
     settings: RefCell<Settings>,
+    /// What the viewer's plain wheel does: the setting, which open viewers read.
+    scroll_wheel: Rc<Cell<ScrollWheel>>,
     supervisor: RefCell<Supervisor>,
     /// The running server and its generation.
     process: RefCell<Option<(u64, ServerProcess)>>,
@@ -113,9 +116,11 @@ pub struct App {
 impl App {
     pub fn new(application: &adw::Application) -> Rc<App> {
         let paths = Paths::find();
+        let settings = Settings::load(paths.settings.clone());
         Rc::new(App {
             application: application.clone(),
-            settings: RefCell::new(Settings::load(paths.settings.clone())),
+            scroll_wheel: Rc::new(Cell::new(settings.scroll_wheel())),
+            settings: RefCell::new(settings),
             paths,
             supervisor: RefCell::new(Supervisor::new()),
             process: RefCell::new(None),
@@ -359,6 +364,7 @@ impl App {
             on_viewer_details,
             viewer_repeat,
             on_viewer_repeat,
+            self.scroll_wheel.clone(),
         );
         window.draw(self.supervisor.borrow().state());
         if let Some(core) = &*self.core.borrow() {
@@ -523,6 +529,18 @@ impl App {
                 move || {
                     if let Some(app) = app.upgrade() {
                         app.application.activate_action("share", None);
+                    }
+                }
+            },
+            self.scroll_wheel.get(),
+            {
+                let app = weak.clone();
+                move |mode| {
+                    if let Some(app) = app.upgrade() {
+                        app.scroll_wheel.set(mode);
+                        if let Err(error) = app.settings.borrow_mut().set_scroll_wheel(mode) {
+                            eprintln!("hoard-gnome: could not keep the settings: {error}");
+                        }
                     }
                 }
             },

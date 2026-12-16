@@ -1,4 +1,5 @@
-//! Preferences: the background switches and the library's status and location
+//! Preferences: the background switches, the viewer's scroll wheel and the library's
+//! status and location
 //! (docs/design/gnome-screens.md, Preferences).
 
 use std::cell::Cell;
@@ -11,6 +12,7 @@ use crate::background::Switches;
 use crate::sharing;
 use crate::strings;
 use crate::supervisor::LibraryState;
+use crate::viewer::wheel::ScrollWheel;
 
 /// What the library's Status row says, and whether it offers Start Again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,12 +58,15 @@ pub struct Preferences {
 impl Preferences {
     /// Builds the dialog. `on_run` and `on_at_login` are called when a person flips the
     /// switch, `try_again` by Start Again, `on_share` by the Share With Other Devices
-    /// row; `location` is the library's directory.
+    /// row; `location` is the library's directory. `scroll_wheel` is what the viewer's
+    /// wheel does now, and `on_scroll_wheel` is called when a person chooses another.
     pub fn new(
         on_run: impl Fn(bool) + 'static,
         on_at_login: impl Fn(bool) + 'static,
         try_again: impl Fn() + 'static,
         on_share: impl Fn() + 'static,
+        scroll_wheel: ScrollWheel,
+        on_scroll_wheel: impl Fn(ScrollWheel) + 'static,
         location: &Path,
     ) -> Preferences {
         let setting = Rc::new(Cell::new(false));
@@ -93,6 +98,30 @@ impl Preferences {
             .build();
         background.add(&run);
         background.add(&at_login);
+
+        const MODES: [ScrollWheel; 2] = [ScrollWheel::Items, ScrollWheel::Zoom];
+        let wheel = adw::ComboRow::builder()
+            .title(strings::scroll_wheel())
+            .model(&gtk::StringList::new(&[
+                strings::scroll_wheel_items(),
+                strings::scroll_wheel_zoom(),
+            ]))
+            .selected(
+                MODES
+                    .iter()
+                    .position(|mode| *mode == scroll_wheel)
+                    .unwrap_or(0) as u32,
+            )
+            .build();
+        wheel.connect_selected_notify(move |row| {
+            if let Some(mode) = MODES.get(row.selected() as usize) {
+                on_scroll_wheel(*mode);
+            }
+        });
+        let viewer = adw::PreferencesGroup::builder()
+            .title(strings::preferences_viewer())
+            .build();
+        viewer.add(&wheel);
 
         let status = adw::ActionRow::builder()
             .title(strings::library_status())
@@ -149,6 +178,7 @@ impl Preferences {
 
         let page = adw::PreferencesPage::new();
         page.add(&background);
+        page.add(&viewer);
         page.add(&library);
         dialog.add(&page);
         Preferences {

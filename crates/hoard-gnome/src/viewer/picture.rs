@@ -3,7 +3,7 @@
 //!
 //! Until the file is decoded it draws the grid's thumbnail, fitted and not zoomable.
 //! Once it has the picture it draws that at [`Zoom`]'s scale and offset, which a
-//! pinch, Ctrl and the wheel, a double-click and a drag change.
+//! pinch, Ctrl and the wheel and a drag change.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -12,6 +12,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, glib, graphene, gsk};
 
+use super::wheel::{ScrollWheel, WheelAction, wheel_action};
 use super::zoom::{Zoom, scroll_factor};
 
 /// How far a notch of a mouse wheel pans a zoomed picture, in logical pixels.
@@ -36,6 +37,8 @@ mod imp {
         /// Where the drag was when last moved.
         pub dragged: Cell<(f64, f64)>,
         pub changed: RefCell<Option<Rc<dyn Fn()>>>,
+        /// What the plain wheel does, shared with the application's setting.
+        pub scroll_wheel: RefCell<Rc<Cell<ScrollWheel>>>,
     }
 
     #[glib::object_subclass]
@@ -163,6 +166,11 @@ impl Picture {
         }
     }
 
+    /// Reads what the plain wheel does from `mode`, at each scroll.
+    pub fn set_scroll_wheel(&self, mode: Rc<Cell<ScrollWheel>>) {
+        *self.imp().scroll_wheel.borrow_mut() = mode;
+    }
+
     /// Shows `texture` fitted until the picture arrives; none shows nothing.
     pub fn set_thumbnail(&self, texture: Option<gdk::Texture>) {
         *self.imp().thumbnail.borrow_mut() = texture;
@@ -228,6 +236,11 @@ impl Picture {
         self.with_zoom(|zoom, _| zoom.fit());
     }
 
+    /// Shows the picture's pixels one for one about the pointer.
+    pub fn full_size(&self) {
+        self.with_zoom(|zoom, pointer| zoom.set_full_size(pointer));
+    }
+
     /// Where `controller`'s current event was, in this widget's coordinates.
     fn event_position(&self, controller: &impl IsA<gtk::EventController>) -> Option<(f64, f64)> {
         let (x, y) = controller.current_event()?.position()?;
@@ -254,8 +267,10 @@ impl Picture {
         });
         self.add_controller(motion);
 
-        // Ctrl and the wheel zoom at the pointer; the wheel or a two-finger scroll
-        // alone pans a picture zoomed in.
+        // Ctrl and the wheel zoom at the pointer, and so does the wheel alone when
+        // Preferences says Zoom; a wheel or a two-finger scroll pans a picture zoomed
+        // in. What is left, a fitted picture's scroll, goes on to the viewer, which
+        // steps to the previous or next item in the other mode.
         let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
         scroll.connect_scroll({
             let picture = self.downgrade();
@@ -266,27 +281,26 @@ impl Picture {
                 if picture.zoom().is_none() {
                     return glib::Propagation::Proceed;
                 }
-                if scroll
+                let wheel = scroll.unit() == gdk::ScrollUnit::Wheel;
+                let mode = picture.imp().scroll_wheel.borrow().get();
+                let ctrl = scroll
                     .current_event_state()
-                    .contains(gdk::ModifierType::CONTROL_MASK)
-                {
-                    let wheel = scroll.unit() == gdk::ScrollUnit::Wheel;
-                    // About where the scroll happened; the pointer's last motion, or
-                    // the centre, when the event does not say.
-                    let at = picture.event_position(scroll);
-                    picture.with_zoom(|zoom, pointer| {
-                        zoom.zoom_by(scroll_factor(dy, wheel), at.unwrap_or(pointer));
-                    });
-                    return glib::Propagation::Stop;
+                    .contains(gdk::ModifierType::CONTROL_MASK);
+                let fits = picture.zoom().is_some_and(|zoom| zoom.fits());
+                match wheel_action(mode, ctrl, wheel, dy != 0.0, fits) {
+                    WheelAction::Zoom => {
+                        // About where the scroll happened; the pointer's last motion,
+                        // or the centre, when the event does not say.
+                        let at = picture.event_position(scroll);
+                        picture.with_zoom(|zoom, pointer| {
+                            zoom.zoom_by(scroll_factor(dy, wheel), at.unwrap_or(pointer));
+                        });
+                        return glib::Propagation::Stop;
+                    }
+                    WheelAction::Pass => return glib::Propagation::Proceed,
+                    WheelAction::Pan => {}
                 }
-                if picture.zoom().is_some_and(|zoom| zoom.fits()) {
-                    return glib::Propagation::Proceed;
-                }
-                let step = if scroll.unit() == gdk::ScrollUnit::Wheel {
-                    WHEEL_PAN
-                } else {
-                    1.0
-                };
+                let step = if wheel { WHEEL_PAN } else { 1.0 };
                 picture.with_zoom(|zoom, _| zoom.pan_by(-dx * step, -dy * step));
                 glib::Propagation::Stop
             }
@@ -353,20 +367,6 @@ impl Picture {
             }
         });
         self.add_controller(drag);
-
-        // A double-click switches between fit and full size.
-        let click = gtk::GestureClick::new();
-        click.connect_pressed({
-            let picture = self.downgrade();
-            move |_, presses, x, y| {
-                if presses == 2
-                    && let Some(picture) = picture.upgrade()
-                {
-                    picture.with_zoom(|zoom, _| zoom.toggle_fit_full((x, y)));
-                }
-            }
-        });
-        self.add_controller(click);
     }
 }
 

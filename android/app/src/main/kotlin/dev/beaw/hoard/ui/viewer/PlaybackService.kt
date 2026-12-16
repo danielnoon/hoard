@@ -34,7 +34,7 @@ import java.io.IOException
  * headphones are unplugged and holds a wake lock while playing, and Media3 posts the media
  * notification while the player has an item.
  *
- * Who reaches the session (docs/decisions/0067): the service is not exported, so only the app
+ * Who reaches the session (docs/decisions/0069): the service is not exported, so only the app
  * binds to it, and [onGetSession] gives the session only to the app's own package under its uid
  * and to the stand-in Media3 makes for a framework browser. Everyone else reaches it through
  * the framework session's token, which Android hands to the system, Bluetooth, a car and apps

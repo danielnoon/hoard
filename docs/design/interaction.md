@@ -329,11 +329,11 @@ Copy, Open the original in another app, Fullscreen.
 | Do this | With |
 |---|---|
 | Back to the grid | Escape (first leaves fullscreen), the back button, Alt+Left |
-| Previous, next | Page Up, Page Down, the buttons at the sides; also Left, Right wherever there is no seek bar |
+| Previous, next | Page Up, Page Down, the buttons at the sides; also Left, Right wherever there is no seek bar; the scroll wheel, unless Preferences gives it to zoom |
 | First, last | Home, End |
 | Details | F9 |
 | Fullscreen | F11; on a video also F and a double-click |
-| Zoom a picture | Ctrl+scroll or pinch at the pointer; Ctrl+Plus, Ctrl+Minus; Ctrl+0 fits; a double-click switches between fit and full size; dragging pans |
+| Zoom a picture | Ctrl+scroll or pinch at the pointer, or the wheel alone when Preferences gives it to zoom; Ctrl+Plus, Ctrl+Minus; Ctrl+0 fits; a double-click switches between fit and full size; dragging pans |
 | Play, pause | Space, a click on the picture |
 | Seek | Left, Right: ten seconds; dragging the bar |
 | Volume | Up, Down; M mutes |

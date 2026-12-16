@@ -778,7 +778,8 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 | Do this | With |
 |---|---|
 | Play or pause | A click on a video. A double-click is fullscreen; its two clicks pause and play again, which leaves playback as it was |
-| Zoom a picture | The wheel with Ctrl, or a pinch, at the pointer; a double-click between fit and full size. Zoomed in, a drag, a touch drag or a two-finger scroll pans, and the back gesture is withheld until the picture fits again |
+| Previous, next | The scroll wheel over the media, while Preferences' Scroll Wheel is Previous and Next Item: down is next, up is previous |
+| Zoom a picture | The wheel with Ctrl, or a pinch, at the pointer; the wheel alone while Scroll Wheel is Zoom; a double-click between fit and full size. Zoomed in, a drag, a touch drag or a two-finger scroll pans, and the back gesture is withheld until the picture fits again |
 | Back to the grid | The mouse's back button, and a sideways swipe on a touchpad or touch screen (the navigation view's own back gesture), as well as Escape, Alt+Left and the header's button |
 | Copy | Ctrl+C |
 
@@ -811,7 +812,26 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 - A picture never zooms out past fitting the window, and stops at 2,000%. Moving to
   another item starts it fitted.
 - A sideways swipe does not step through items in M2: it is the navigation view's own
-  gesture for going back. Previous and next are the side buttons and the keys.
+  gesture for going back. Previous and next are the side buttons, the keys and, by
+  default, the scroll wheel.
+- **The scroll wheel** over the media does what Preferences' Scroll Wheel says (owner,
+  2026-12-15, issue #250). In either mode Ctrl with the wheel zooms a picture at the
+  pointer, and a two-finger scroll pans a picture zoomed in.
+  - **Previous and Next Item**, the default: on a picture that fits, a video or a
+    sound, one notch of a wheel is one item, down next and up previous, a high-resolution
+    wheel's fractions of a notch adding up to one. A touchpad's two-finger scroll steps
+    one item for each deliberate distance it covers (`viewer::wheel`), the distance
+    counted again from nothing after each step, when the scroll turns back and when the
+    fingers lift. A picture zoomed in pans with the wheel instead, and does not step.
+    Sideways scrolling does not step.
+  - **Zoom:** the wheel alone zooms a picture at the pointer, fitted or zoomed in, as
+    Ctrl with the wheel does. A two-finger scroll on a picture that fits does nothing,
+    and on a video or a sound the wheel does nothing.
+  - The wheel over the details, the header, the side buttons, the zoom buttons and the
+    control bar is theirs: the seek bar and the volume keep their own scrolling, and
+    elsewhere the wheel does nothing. Over a sound whose page is scrolled in a window
+    too low for it, the wheel scrolls that page.
+  - A change in Preferences applies at once, to a viewer already open too.
 - When the viewer opens, keyboard focus is on the media, so every key in the table
   works at once. Tab reaches the header and the controls.
 - Fullscreen hides the header's window controls and keeps everything else.
@@ -939,10 +959,10 @@ F10, Ctrl+?, Ctrl+comma, Ctrl+W and Ctrl+Q keep working; Ctrl+Plus, Ctrl+Minus a
 Ctrl+0 are the picture's zoom. They come back when the viewer is popped.
 
 A picture's zoom is in the surface's own scale, fractional ones included, so that 100 %
-is one picture pixel per device pixel and the 2,000 % limit follows; Ctrl with a wheel
-zooms a step per notch about the scroll's position, a touchpad's smooth scroll a tenth
-of that per unit of its own, a pinch about its centre, and a drag with two fingers is
-the pinch's, not a pan. The window is left fullscreen when the viewer goes only if
+is one picture pixel per device pixel and the 2,000 % limit follows; Ctrl with a wheel,
+or the wheel alone while Scroll Wheel is Zoom, zooms a step per notch about the
+scroll's position, a touchpad's smooth scroll a tenth of that per unit of its own, a
+pinch about its centre, and a drag with two fingers is the pinch's, not a pan. The window is left fullscreen when the viewer goes only if
 the viewer made it so.
 
 Best Fit fills the room with the whole picture, a small one enlarged (owner,
@@ -1215,6 +1235,12 @@ one page, without search.
   in Settings › Apps. Closing the window quits Hoard, and other devices cannot reach
   the library until it is opened again." Hoard cannot turn the system's switch back on,
   so it says where it is.
+
+**Viewer**
+
+- **Scroll Wheel**, an `AdwComboRow`: "Previous and Next Item", the default in a new
+  install, or "Zoom" ([the viewer's pointer](#pointer-and-keys); owner, 2026-12-15,
+  issue #250). The mockup predates this group and does not show it.
 
 **Library**
 

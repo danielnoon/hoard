@@ -147,8 +147,8 @@ All the owner's, 2026-12-15, in #250 and in this slice's planning:
 
 ## State
 
-Planned 2026-12-15, awaiting the owner's approval.
+Approved by the owner, 2026-12-15.
 
 ## Next step
 
-The owner approves the plan; then the implementer starts at Plan step 1, test-first.
+The implementer starts at Plan step 1, test-first.

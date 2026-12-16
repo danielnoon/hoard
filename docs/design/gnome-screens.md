@@ -727,8 +727,8 @@ language as GStreamer reports it, or "Track 2" when it has none.
   view's `reveal-top-bars` slides the bar away instead of fading it, which is why it is
   not used: read from libadwaita 1.10's source, 2026-12-13.) The rule is `chrome.rs`
   and its timer a GLib timeout. They hide only over a picture and over a video while
-  it plays (`shown::hides_chrome`, which takes whether it plays); on a state page, the
-  other-kind page and a sound they stay shown, as they do over any page while the
+  it plays (`shown::hides_chrome`, which takes whether it plays); on a state page
+  and a sound they stay shown, as they do over any page while the
   pointer or the focus is on a control. Clicking a button does not give it the
   keyboard focus that holds them (`focus-on-click` is off); reaching one by Tab does.
   They stay while the pointer is over one of them, while a menu is open and while

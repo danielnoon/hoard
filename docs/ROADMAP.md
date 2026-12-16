@@ -380,7 +380,7 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
   pinned in one place; the strings catalog takes labels on plurals and handles its
   title-case edge cases; `core_version` is used or removed. Takes issues #26, #154 and
   #158 (#27, cargo-deny's version, went to `ci-off-docker-hub`).
-- [ ] `ci-off-docker-hub` (medium): no CI job pulls from Docker Hub without
+- [x] `ci-off-docker-hub` (medium): no CI job pulls from Docker Hub without
   credentials. The check job's Ubuntu image comes from `mirror.gcr.io` by the same
   digest, and the deny job installs cargo-deny's release binary at the version
   `CARGO_DENY_VERSION` names, in place of cargo-deny's action. Takes issues #257 and #27.

@@ -952,7 +952,7 @@ that first draws it:
 
 `arrow_back`, `arrow_upward`, `broken_image`, `bug_report`, `check`, `chevron_left`,
 `chevron_right`, `close`, `cloud_off`, `content_copy`, `content_paste`, `delete`,
-`description`, `devices`, `dns`, `draft`, `filter_alt`, `flashlight_off`, `flashlight_on`,
+`description`, `devices`, `dns`, `filter_alt`, `flashlight_off`, `flashlight_on`,
 `folder`, `forward_10`, `gif`, `history`, `image`, `inbox`, `info`, `link`,
 `more_vert`, `music_note`, `pause`, `person`, `photo_camera`, `photo_library`,
 `play_arrow`, `qr_code_scanner`, `refresh`, `replay`, `replay_10`, `screen_rotation`,

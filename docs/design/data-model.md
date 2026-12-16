@@ -31,7 +31,7 @@ Item
   menu hands it to another app, the details name its format and size, and an export
   writes it. A page whose file was added in the set has no original: its file is simply
   its version.
-- A file that is not media, or that the server cannot convert, is refused as an item.
+- A file that is not media, or that the server cannot read or convert, is refused as an item.
   It can still be an **attachment**: an attachment is any file, and Hoard never shows
   one as media.
 - An item with several pages opens in a paged viewer. Pages are not items: they carry no
@@ -287,11 +287,14 @@ changes by hand ([decision
   state.
 - It becomes ready when the server has read its file's metadata, converted the file if
   its format is outside the set, and made its thumbnails or found it cannot (a sound
-  with no cover, or a failure after its retries), so nothing about it changes on its own
-  after it appears. A new item whose file turns out not to be media, or cannot be
-  converted, never becomes ready: it is refused and removed
-  ([server.md](server.md#formats)). Becoming ready is
+  with no cover, or thumbnails that fail after their retries), so nothing about it
+  changes on its own after it appears. A new item whose file turns out not to be
+  media, or that the server cannot read or convert, never becomes ready: it is refused
+  and removed ([server.md](server.md#from-a-file-to-a-ready-item)). Becoming ready is
   not an edit: the changed date and changed by stay.
+- A page or a version added to an item that is already ready (M3) is judged as a new
+  file is. What the item shows while that file is converted, and what a refusal does
+  to it, are that slice's to design.
 - A processing item is in no place, search or count, and is no tag suggestion's count.
   It can still be read by its ID, with its files and thumbnails, so whoever added it can
   be shown it. Its tags and collections are applied when it is added, and show once it

@@ -58,9 +58,17 @@ Owner's choices, 2026-12-16:
 - A converted file costs its bytes on top of the original's, and a video outside the
   set about its own length in CPU time on the owner's desktop (an estimate; the slice
   measures). A long one is invisible until it is converted.
-- The set leans on three things Android's documents do not promise: H.264 High
+- The set leans on five things Android's documents do not promise: H.264 High
   profile, FLAC beyond stereo at 48 kHz, and AV1 on Android 12 and 13 where a phone has
-  only the software decoder. It bounds no resolution or level.
+  only the software decoder (the owner's choice); an AVIF with full chroma, which every
+  thumbnail already is, and a WAV of more than 16 bits (found in this record's review).
+  It bounds no resolution or level.
+- No item is ready with a default version outside the set, so a `probe` or a
+  conversion that ends any way but in success refuses its file. That replaces two
+  phrases of [decision 0057](0057-an-item-appears-once-its-thumbnails-are-made.md) for
+  those jobs: "failed after their attempts" as an ending that makes an item ready, and
+  "A failed job still ends". Both hold from now on for `thumbnails` alone; the rest of
+  0057 stands.
 - Converting depends on the installed ffmpeg's encoders as well as its decoders.
 - The set can change: a format that joins it makes its conversions unneeded, and one
   that leaves it needs them made. Both are a later decision's.

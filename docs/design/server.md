@@ -444,10 +444,15 @@ code does until then is [at the end of this section](#not-built-yet).
   decoder ships from Android 10); AAC, MP3, Opus, Vorbis, FLAC and PCM sound. HEIC and
   10-bit AVIF are "device optional". JPEG XL, TIFF, APNG, 10-bit H.264 and HEVC, 4:4:4
   video and VP9's profiles 1 to 3 are promised nowhere, so they are outside it.
-- **Three members go beyond what those documents promise**, and are in the set because
-  phones decode them in practice (owner's choice, 2026-12-16): H.264's High profile,
-  which nearly every MP4 uses; FLAC beyond stereo at 48 kHz; and AV1 on Android 12 and
-  13, where a phone without a hardware decoder plays it in software.
+- **Five members go beyond what those documents promise**, and are in the set because
+  phones decode them in practice. Three by the owner's choice, 2026-12-16: H.264's High
+  profile, which nearly every MP4 uses; FLAC beyond stereo at 48 kHz; and AV1 on Android
+  12 and 13, where a phone without a hardware decoder plays it in software. Two found
+  by the pivot's review the same day: an AVIF with full chroma, which Android's "AVIF
+  (baseline profile)" does not cover and which every thumbnail both apps show already
+  is ([Derivatives](#derivatives)); and a WAV of more than 16 bits, which Android's
+  page does not list and Media3 reads with its own WAV reader (from Media3's
+  documents; not tried on a phone).
 - **The set bounds no resolution, frame rate, level or bit rate.** A file in the set
   that a device still cannot decode (a damaged file, a 4K video on a weak phone, a
   desktop runtime without its codecs extension) is a failure the viewer reports as one
@@ -467,6 +472,7 @@ picture or a sound:
 | Any other still picture: HEIC and HEIF, AVIF of more than 8 bits, a lossy JPEG XL, JPEG 2000 | AVIF: 8 bits, full chroma, at a quality `convert-pictures` measures |
 | An animation outside the set: APNG, animated AVIF, animated JPEG XL, animated HEIF | Animated WebP, lossless when the source is, with its transparency |
 | A video with a stream or a container outside the set | MP4. A picture stream outside the set becomes AV1 (Main profile, 4:2:0) by SVT-AV1, at 10 bits when the source has more than 8 and at 8 otherwise; a sound stream outside it becomes Opus. A stream already in the set is copied, so a file whose streams are all in it (H.264 in MOV, AVI or MPEG-TS) is only repackaged |
+| Sound whose codec is in the set, in a container that is not: AAC as ADTS, Opus in WebM or Matroska, FLAC in Ogg | Repackaged without encoding again, into the container the set names for that codec |
 | Sound stored without loss: ALAC, WavPack, APE, TAK, AIFF | FLAC |
 | Any other sound: WMA, AC-3, DTS and the like | Opus in Ogg, at about 160 kbit/s for stereo and more for more channels |
 
@@ -477,8 +483,13 @@ AVIF for all and PNG for all; AV1 over VP9 (larger files, a far slower encoder, 
 encoder); FLAC and Opus over FLAC for everything and over AAC.
 
 - A JPEG XL is lossless when its header says its pixels are not XYB-encoded, which is
-  what `jxlinfo` reports as "(possibly) lossless"; `ffprobe` does not say. Where the
-  server cannot tell whether a picture was stored without loss, it becomes PNG.
+  what `jxlinfo` reports as "(possibly) lossless", and it does not hold a recompressed
+  JPEG. A JPEG XL made from a JPEG is not XYB-encoded either, yet its picture was
+  stored with loss, so it becomes AVIF and not a PNG several times its size; such a
+  file has a `jbrd` box, or a frame coded with VarDCT (from the format's description;
+  no file was tried). `ffprobe` says none of this: how the server reads it is
+  `convert-pictures`'s to settle. Where the server cannot tell whether a picture was
+  stored without loss, it becomes PNG.
 - Pictures are decoded as a thumbnail's source is ([Derivatives](#derivatives)) and
   encoded in-process by `image` (its PNG encoder; ravif for AVIF), so they need no
   encoder of ffmpeg's. Animations, video and sound are converted by the `ffmpeg`
@@ -486,10 +497,14 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
   ([dependencies.md](dependencies.md#server)).
 - What is convertible therefore depends on the installed ffmpeg, its encoders as well
   as its decoders. A conversion whose encoder is missing fails for good, saying so.
-- A conversion keeps the picture's size, frame rate and orientation. What it keeps of a
-  video's further sound and subtitle streams, and SVT-AV1's preset and quality, are
-  settled by `convert-video-and-sound`, which measures the cost on the owner's desktop
-  as [the thumbnails' was](#measured-thumbnail-cost).
+- A conversion keeps the picture's size, frame rate and orientation. What else it
+  keeps is settled by the slice that builds it, and written here: a picture's colour
+  profile, and the transfer of a picture or video of high dynamic range; embedded
+  metadata (a sound's tags, and its cover art, which its thumbnail is made from); a
+  video's further sound and subtitle streams. The fields the probe reads are read from
+  the file as it was added, before it is converted. `convert-video-and-sound` also
+  sets SVT-AV1's preset and quality, measuring the cost on the owner's desktop as
+  [the thumbnails' was](#measured-thumbnail-cost).
 - **Refused**, as neither: a file with no picture and no sound (a zip, a text file); a
   file ffmpeg cannot decode; SVG, which has no one size to convert to; PDF, comic
   archives and e-books, for now.
@@ -498,25 +513,45 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
 
 - The commit makes the item [processing](#items) and enqueues `probe`, as now. The probe
   reads every version and, in the write that ends it, enqueues what its findings call
-  for: a `convert` job for each version outside the set, or `thumbnails` at once when
-  every version is in it. The write that ends an item's last `convert` enqueues
-  `thumbnails`. So thumbnails are made of the file that has become the first page's
-  default version, and the item is [ready](#jobs) when the last of its jobs has ended.
-- **`convert`**: one job per version to convert, one running at a time (owner's choice,
-  2026-12-16: a video encode uses every core). It writes the conversion through a
-  `BlobWriter`, then in one write adds it as a version of the page, makes it the
-  default, and marks the file that was added as the page's original. It reports
-  progress, which the upload list shows; a stop or a crash starts it over.
-- **Refusing.** When the probe finds a file that is neither in the set nor convertible,
-  or a conversion fails for good, the item is deleted in the write that ends the job
-  (it is processing, so it is in no list), with its other jobs' work, and its blobs are
-  left for `reconcile`. The devices of the user who added it are told on the
-  [event stream](#events), with the item and the reason: not media Hoard takes, or
-  could not be converted. The core's upload list shows that file as failed with the
-  reason ([core.md](core.md)). Files added as the pages of one item are refused
-  together. A commit that matched a file the library already holds made no item and is
-  not affected. Left to `format-set`: how a device that missed the notice learns the
-  reason (with issue #198).
+  for: a `convert` job for each page whose default version is outside the set, or
+  `thumbnails` at once when none is. The write that ends an item's last `convert`
+  enqueues `thumbnails`. So thumbnails are made of the file that has become the first
+  page's default version, and the item is [ready](#jobs) when the last of its jobs has
+  ended. An [original](data-model.md#items-and-their-files) is outside the set by
+  definition and is never converted: a page that arrives with its original and its
+  conversion, as an [import](#export)'s does, has nothing to convert.
+- **`convert`**: one job per page to convert, one running at a time, since a video
+  encode uses every core. It writes the conversion through a `BlobWriter`, then in one
+  write adds it as a version of the page, makes it the default, and marks the file
+  that was added as the page's original. It reports progress as any job does, and the
+  upload list shows it (owner's choice, 2026-12-16); a stop or a crash starts it over.
+  **Open**, for `convert-video-and-sound` and `vm-formats`: how that progress reaches
+  a row of the upload list, since a `job` event names its job and kind and no item
+  ([Events](#events)); and whether a conversion can be cancelled from the list.
+- **Refusing.** An item is refused when its probe finds a file that is neither in the
+  set nor convertible, when a conversion fails for good, and when its `probe` or a
+  `convert` ends in any way but success: failed for good (a missing `ffprobe`, a last
+  attempt), or failed by the runner itself, at recovery after its attempts or as a kind
+  it does not know. So no item is ready whose default versions were not judged and
+  found in the set. Only `thumbnails` may fail and leave its item to become ready
+  ([decision 0071](../decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md)
+  says what this replaces of decision 0057). A long encode cut off by a crash five
+  times is refused with the rest, and its file is added again.
+  - The item is deleted in the write that ends the job (it is processing, so it is in
+    no list), as [`purge`](#jobs) deletes one: its rows, its other jobs' work, and the
+    `blobs` rows nothing else names, whose files and thumbnails are then removed as
+    purge removes them. The [ready sweep](#jobs) refuses, where it would have made it
+    ready, an item whose `probe` or `convert` the runner ended itself.
+  - The devices of the user who added it are told on the [event stream](#events), with
+    the item and the reason: not media Hoard takes, or the library could not read or
+    convert it. So is every other stream that would have been told of the item
+    becoming ready: an upload that matched the item while it was processing waits for
+    it ([Ingest](#ingest)), another user's included, and fails with it. The core's
+    upload list shows that file as failed with the reason ([core.md](core.md)).
+  - Files added as the pages of one item are refused together. A commit that matched a
+    ready item made no item and is not affected.
+  - Left to `refused-files`: the event's shape, and how a device that missed the
+    notice, the sweep's refusals among them, learns the reason (with issue #198).
 - **The API.** A version says whether it is an original; a page's versions are listed
   default first, the original last. `Kind` has four values. A conversion and an
   original are addressed, checked and cached as any version's file is
@@ -536,7 +571,8 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
 Until `formats-server`'s slices land, the code on `main` takes any file: the commit's
 guess of a kind falls back to a fifth kind for a file that is no media, the probe leaves
 such a file as it was committed, `probe` and `thumbnails` are enqueued side by side by
-the commit, nothing is converted or refused, and a version has no original. Each
+the commit, a `probe` that fails ends as one that succeeded, nothing is converted or
+refused, and a version has no original. Each
 [slice](../ROADMAP.md#server-and-core) removes its part of this paragraph.
 
 ## Derivatives
@@ -1888,7 +1924,8 @@ directory, optionally archived:
 
 Any Hoard server can import an export. A person can also read it without Hoard. An
 export writes every item, processing or ready; an import makes each item it makes
-[processing](#items) and enqueues its `probe` and `thumbnails`, so it appears as its
+[processing](#items) and enqueues its `probe`, as a commit does
+([From a file to a ready item](#from-a-file-to-a-ready-item)), so it appears as its
 jobs end.
 Export and import are the supported way to back up and to move a library.
 
@@ -1904,8 +1941,8 @@ Built in M3. A separate tool pulls a library from a running wtag server through 
 - Files are imported as wtag stored them; wtag kept no file as it was added. A file
   outside the [set](#formats) is converted as an added one is, and one Hoard does not
   take is left out and reported.
-- Each item is made [processing](#items) with its `probe` and `thumbnails` jobs, as a
-  commit's is, and appears as they end.
+- Each item is made [processing](#items) with its `probe` job, as a commit's is, and
+  appears as its jobs end.
 
 ## Building on the server
 

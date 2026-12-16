@@ -689,8 +689,9 @@ Selection is not here in M2. It is added in M3, with the
   ready; already in the library, with the existing item's id, or none when the user
   cannot see that item, once that item is ready; failed, with the reason and whether
   trying again can help. A file the library refused (not media Hoard takes, or one it
-  could not convert) is failed with that reason, and trying again cannot help. While a
-  file is converted, being processed carries the conversion's progress.
+  could not read or convert) is failed with that reason, and trying again cannot help.
+  While a file is converted, being processed says so and carries the conversion's
+  progress.
 - For the whole: how many of how many, overall progress (of bytes only), whether every
   byte is sent while files are still being processed, the time left when it can be
   estimated, whether anything failed, and whether anything is waiting or uploading (the

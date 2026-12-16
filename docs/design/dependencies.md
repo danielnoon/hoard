@@ -201,7 +201,7 @@ the hygiene pass checks against upstream:
 | interprocess 2.4.11 for the local socket | Unix sockets and Windows named pipes behind one API, but Windows is not a target and would be untested; the local socket sits behind a seam instead (2026-12-08, issue #33) |
 | lexopt, hand-written arguments for the server | A second parser in the repository, help text by hand (2026-12-08) |
 | log with env_logger | No spans (2026-12-08) |
-| image's `avif-native` (dav1d), libheif-rs 3.0.0, jxl-oxide 0.12.6 | For decoding AVIF, HEIC and JPEG XL originals. ffmpeg, needed anyway for poster frames, decodes them with no C library linked into the server and no LGPL feature (2026-12-09, decision 0046) |
+| image's `avif-native` (dav1d), libheif-rs 3.0.0, jxl-oxide 0.12.6 | For decoding AVIF, HEIC and JPEG XL files. ffmpeg, needed anyway for poster frames, decodes them with no C library linked into the server and no LGPL feature (2026-12-09, decision 0046) |
 | image's own resize (`imageops::resize`) | Several times slower than fast_image_resize on large photos (2026-12-09) |
 | nom-exif 3.8.0; lofty 0.26.0 | For embedded metadata. ffprobe already reads video and audio tags; nom-exif brings nom, chrono and regex and declares its licence by file; lofty reads audio only and was four days old (2026-12-09) |
 | chrono-tz 0.10.4; a UTC offset in the commit | For a photo's zone. chrono-tz would bring chrono too; an offset taken at upload is an hour off for photos from the other side of a daylight-saving change (2026-12-09) |

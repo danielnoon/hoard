@@ -17,8 +17,9 @@ file is the platform under them.
   from 12.
 - The app shows the [set](server.md#formats) with the platform's own decoders and
   bundles none: every item's file is in a format Android's documents promise from
-  Android 12, or one of the three the set takes beyond them (H.264's High profile, FLAC
-  beyond stereo at 48 kHz, AV1 on Android 12 and 13). What a phone has no decoder for
+  Android 12, or one of the five the set takes beyond them (H.264's High profile, FLAC
+  beyond stereo at 48 kHz, AV1 on Android 12 and 13, an AVIF with full chroma, a WAV
+  of more than 16 bits: [server.md](server.md#the-set)). What a phone has no decoder for
   never reaches it, because the library converts it
   ([decision 0071](../decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md)).
   Read on 2026-12-16: HEIC and 10-bit AVIF are "device optional", and the platform has

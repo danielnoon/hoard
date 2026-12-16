@@ -922,7 +922,7 @@ media would be; the header, previous and next stay.
 
 | State | Icon | Title | Body | Button |
 |---|---|---|---|---|
-| A file this computer cannot decode (2) | The kind's icon | Can't Play This Video; Can't Show This Image; Can't Play This Sound | It uses AV1, which this computer has no decoder for; "This computer has no decoder for its format" when the codec has no name | Open in Another App… |
+| A file this computer cannot decode (2) | The kind's icon | Can't Play This Video; Can't Show This Image; Can't Play This Sound | It uses HEVC, which this computer has no decoder for; "This computer has no decoder for its format" when the codec has no name | Open in Another App… |
 | Failed to load (3) | `dialog-warning-symbolic` | Couldn't Load This Item | The reason in a sentence | Try Again |
 | Deleted elsewhere while open ([viewer-more](mockups/gnome/viewer-more.png) (2)) | `user-trash-symbolic` | This Item Is Gone | It was deleted from the library | Next Item, or Back to the Grid when there is none |
 
@@ -1099,10 +1099,10 @@ picture is named.
 |---|---|---|
 | Waiting | Waiting | `window-close-symbolic`, tooltip "Cancel" (6) |
 | Uploading | 86 of 131 MB | An `AdwSpinner`; the same Cancel |
-| Being processed: from its commit until its item is ready, a file a processing item already holds included | Processing | An `AdwSpinner` |
+| Being processed: from its commit until its item is ready, a file a processing item already holds included | Processing; while the library converts the file, Converting with its progress ("Converting, 40 %"), built by `gnome-formats` | An `AdwSpinner` |
 | Added | Added | `object-select-symbolic`; a click on the row shows the item, unless the item was purged before it was ready, when the row does nothing |
 | Already in the library (3), once that item is ready | Already in the library | Show |
-| Failed (4) | Couldn't be added: the reason. For a file the library refused: "Couldn't be added: Hoard takes pictures, video and sound" or "Couldn't be added: it couldn't be converted" | Try Again, when trying again can help; never for a refused file |
+| Failed (4) | Couldn't be added: the reason. For a file the library refused: "Couldn't be added: Hoard takes pictures, video and sound" or "Couldn't be added: the library couldn't read or convert it" | Try Again, when trying again can help; never for a refused file |
 
 - Cancel All stops everything unfinished at once, without asking. What was already
   added stays. A cancelled file leaves the list.
@@ -1318,7 +1318,7 @@ From the system's theme, adwaita-icon-theme 51: `open-menu`, `list-add`,
 `video-x-generic`, `audio-x-generic`, `image-missing`, `media-playback-start`,
 `media-playback-pause`, `media-playlist-repeat`, `audio-volume-high`, `-medium`, `-low`
 and `-muted`, `media-view-subtitles`, `view-fullscreen`, `view-restore`, `zoom-in`,
-`zoom-out`, `edit-copy`, `text-x-generic`, `dialog-warning`, `emblem-system`, `phone`; each with
+`zoom-out`, `edit-copy`, `dialog-warning`, `emblem-system`, `phone`; each with
 `-symbolic`.
 
 Bundled with the app, from GNOME's Icon Development Kit (CC0-1.0), because the theme

@@ -307,7 +307,9 @@ in the dev container, CI's image and the GNOME SDK.
 - An animated image shows its first frame until `gnome-animations` plays it
   ([roadmap](../ROADMAP.md#gnome), issue #227): the set's GIF and animated WebP are
   meant to play on every client. The glycin crate itself would do it, at about 60 to
-  100 crates and two system libraries; that slice's plan puts the choice to the owner.
+  100 crates and two system libraries; GStreamer, which the app already has, is the
+  other candidate, and whether it plays an animated WebP was not checked. That slice's
+  plan puts the choice to the owner.
 
 ## Video and audio
 

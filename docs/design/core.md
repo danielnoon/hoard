@@ -486,7 +486,8 @@ before any request) and `HoardCore`:
   [original](data-model.md#items-and-their-files) when it has one, for Open Original in
   Another App; the original's type name and size in `Details`' `files`; the names of the
   convertible formats (JPEG XL, HEIC, TIFF, ...) in the type-name table; and a `kind` of
-  four values. `ViewerStatus` is
+  the four kinds, with `Other` kept only as what a kind this build does not know
+  becomes (below). `ViewerStatus` is
   `Loading`, `Ready`, `Failed { reason, can_retry }` (the grid's `GridFailure`) or
   `Gone` (a 404, or the item in the Trash where the grid is not the Trash). `details`
   are `Details { title, description, tags, collections, fields, files }` read with the
@@ -591,12 +592,15 @@ before any request) and `HoardCore`:
   an `Unreadable` file that failed while sending can be retried; a path that could not
   be read at all, and the refusals, cannot. To come with `vm-formats`: `NotMedia` and
   `NotConvertible`, for a file the library refused after its commit because it is not
-  media Hoard takes or could not be converted
+  media Hoard takes or because the library could not read or convert it
   ([server.md](server.md#from-a-file-to-a-ready-item)); the queue learns of it from the
-  event stream, as it learns that an item is ready, and neither can be retried. A
-  `Processing` row then carries the progress of its item's conversion. **Open**, for
-  that slice: what a folder's walk does with files whose names say they are not media
-  (proposed: they are passed over, and the list says how many). A commit refused with a 5xx is treated as
+  event stream, as it learns that an item is ready, and neither can be retried. A row
+  waiting on a processing item another upload made fails the same way when that item is
+  refused. A `Processing` row then says that its item's file is being converted, with
+  the conversion's progress. **Open**, for that slice: how that progress reaches the
+  row, with the server's side of it; and what a folder's walk does with files whose
+  names say they are not media (proposed: they are passed over, and the list says how
+  many). A commit refused with a 5xx is treated as
   one whose answer was lost: `NoAnswer`, since the server may have failed after it made
   the item and a proxy's 502 or 504 may follow a commit that was made. `retry(row)` puts
   a failed row that can be tried again at the end of the queue: it resumes its upload if

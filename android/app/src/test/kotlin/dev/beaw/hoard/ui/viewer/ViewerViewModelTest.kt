@@ -17,10 +17,12 @@ import dev.beaw.hoard.ui.grid.GridHolder
 import dev.beaw.hoard.ui.grid.GridsViewModel
 import dev.beaw.hoard.ui.library.token
 import java.nio.file.Files
+import java.util.concurrent.Executor
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -100,9 +102,10 @@ class ViewerViewModelTest {
         into: ViewModelStore = store,
         players: PlayerUsers = PlayerUsers.None,
         libraryNames: Flow<String> = emptyFlow(),
+        work: CoroutineScope = scope,
     ): ViewerViewModel {
         val key = Viewer("lib", GridRef.OfPlace(token(Place.All)), position)
-        val factory = viewModelFactory { initializer { ViewerViewModel(grids, key, saved, opener, details, scope, players, libraryNames) } }
+        val factory = viewModelFactory { initializer { ViewerViewModel(grids, key, saved, opener, details, work, players, libraryNames) } }
         return ViewModelProvider.create(into, factory)[ViewerViewModel::class]
     }
 
@@ -186,6 +189,37 @@ class ViewerViewModelTest {
         waitFor { under.detailsOpen }
         top.openDetails(false)
         waitFor { !under.detailsOpen }
+    }
+
+    /** Runs what is dispatched to it only when [drain] is called, on the caller's thread. */
+    private class HeldExecutor : Executor {
+        private val queue = ArrayDeque<Runnable>()
+
+        override fun execute(command: Runnable) {
+            synchronized(queue) { queue.addLast(command) }
+        }
+
+        fun drain() {
+            while (true) (synchronized(queue) { queue.removeFirstOrNull() } ?: return).run()
+        }
+    }
+
+    @Test
+    fun a_viewer_under_another_follows_a_change_made_before_its_own_work_has_run() {
+        library(4)
+        val details = MemoryDetailsOpenStore()
+        val held = HeldExecutor()
+        val heldScope = CoroutineScope(SupervisorJob() + held.asCoroutineDispatcher())
+        try {
+            val under = model(1, SavedStateHandle(), details, work = heldScope)
+            val top = model(2, SavedStateHandle(), details, into = another())
+            // The one on top changes the store before anything the one under launched has run.
+            top.openDetails(true)
+            held.drain()
+            assertTrue(under.detailsOpen)
+        } finally {
+            heldScope.cancel()
+        }
     }
 
     /** Counts what viewers ask of the player's connection. */

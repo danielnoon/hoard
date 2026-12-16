@@ -12,6 +12,7 @@ import dev.beaw.hoard.ui.Viewer
 import dev.beaw.hoard.ui.grid.GridHolder
 import dev.beaw.hoard.ui.library.placeOfToken
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 
 /**
  * What the viewer asks of the grids' registry (`GridsViewModel`): the grid it is over, kept
@@ -161,11 +163,15 @@ class ViewerViewModel(
     var detailsOpen by mutableStateOf(saved.get<Boolean>(DETAILS_OPEN) ?: detailsStore.open.value)
         private set
 
-    // A viewer under another (a place's items opened over this one) follows what the one on top sets.
-    private val followsStore = detailsStore.open.drop(1).onEach {
-        detailsOpen = it
-        saved[DETAILS_OPEN] = it
-    }.launchIn(work)
+    // A viewer under another (a place's items opened over this one) follows what the one on top
+    // sets. It subscribes before the constructor returns, so the value it drops is the store's
+    // at its making, never a change the one on top made before this viewer's work ran.
+    private val followsStore = work.launch(start = CoroutineStart.UNDISPATCHED) {
+        detailsStore.open.drop(1).collect {
+            detailsOpen = it
+            saved[DETAILS_OPEN] = it
+        }
+    }
 
     fun openDetails(open: Boolean) {
         detailsOpen = open

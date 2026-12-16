@@ -3,7 +3,7 @@
 //!
 //! Until the file is decoded it draws the grid's thumbnail, fitted and not zoomable.
 //! Once it has the picture it draws that at [`Zoom`]'s scale and offset, which a
-//! pinch, Ctrl and the wheel, a double-click and a drag change.
+//! pinch, Ctrl and the wheel and a drag change.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -236,6 +236,11 @@ impl Picture {
         self.with_zoom(|zoom, _| zoom.fit());
     }
 
+    /// Shows the picture's pixels one for one about the pointer.
+    pub fn full_size(&self) {
+        self.with_zoom(|zoom, pointer| zoom.set_full_size(pointer));
+    }
+
     /// Where `controller`'s current event was, in this widget's coordinates.
     fn event_position(&self, controller: &impl IsA<gtk::EventController>) -> Option<(f64, f64)> {
         let (x, y) = controller.current_event()?.position()?;
@@ -362,20 +367,6 @@ impl Picture {
             }
         });
         self.add_controller(drag);
-
-        // A double-click switches between fit and full size.
-        let click = gtk::GestureClick::new();
-        click.connect_pressed({
-            let picture = self.downgrade();
-            move |_, presses, x, y| {
-                if presses == 2
-                    && let Some(picture) = picture.upgrade()
-                {
-                    picture.with_zoom(|zoom, _| zoom.toggle_fit_full((x, y)));
-                }
-            }
-        });
-        self.add_controller(click);
     }
 }
 

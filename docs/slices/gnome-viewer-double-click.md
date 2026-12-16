@@ -83,8 +83,9 @@ The owner's, 2026-12-15, while trying #251:
 
 ## State
 
-Approved by the owner, 2026-12-15.
+Approved by the owner, 2026-12-15. Built: plan steps 1 to 5; zoom tests, clippy and
+`cargo xtask strings` run locally.
 
 ## Next step
 
-The implementer starts at Plan step 1.
+The orchestrator checks and reviews the diff.

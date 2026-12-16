@@ -715,8 +715,8 @@ impl ViewerPage {
         });
         self.toolbar.add_controller(click);
 
-        // A click on a video plays or pauses it; a double-click, whose two clicks leave
-        // playback as it was, is fullscreen.
+        // A click on a video plays or pauses it; a double-click on any item, whose two
+        // clicks leave playback as it was, is fullscreen.
         let play_click = gtk::GestureClick::new();
         play_click.connect_pressed({
             let weak = weak.clone();
@@ -1150,6 +1150,11 @@ impl ViewerPage {
             gdk::Key::_0 | gdk::Key::KP_0 if ctrl && !alt => {
                 if self.zoom_buttons() {
                     self.picture.fit();
+                }
+            }
+            gdk::Key::_1 | gdk::Key::KP_1 if ctrl && !alt => {
+                if self.zoom_buttons() {
+                    self.picture.full_size();
                 }
             }
             _ => return glib::Propagation::Proceed,
@@ -1595,13 +1600,13 @@ impl ViewerPage {
     }
 
     /// A press on the media: on a video, play or pause; the second press of a
-    /// double-click also fullscreen.
+    /// double-click, on whatever is shown, also fullscreen.
     fn media_pressed(self: &Rc<Self>, presses: i32) {
         if self.video_shown() {
             self.toggle_play();
-            if presses == 2 {
-                self.toggle_fullscreen();
-            }
+        }
+        if presses == 2 {
+            self.toggle_fullscreen();
         }
     }
 

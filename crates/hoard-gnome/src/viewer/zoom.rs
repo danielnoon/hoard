@@ -161,16 +161,6 @@ impl Zoom {
         self.set_scale_from(full, about, full.min(self.fit_scale()));
     }
 
-    /// A double-click: from fit to full size about the pointer, from anything else to
-    /// fit.
-    pub fn toggle_fit_full(&mut self, about: (f64, f64)) {
-        if self.fits() {
-            self.set_full_size(about);
-        } else {
-            self.fit();
-        }
-    }
-
     /// Moves the picture by `(dx, dy)`, kept inside its edges.
     pub fn pan_by(&mut self, dx: f64, dy: f64) {
         if self.fits() {
@@ -270,9 +260,9 @@ mod tests {
     }
 
     #[test]
-    fn a_double_click_on_a_small_picture_goes_down_to_full_size_and_back_to_fit() {
+    fn a_small_picture_goes_down_to_full_size_and_back_to_fit() {
         let mut zoom = Zoom::new((100, 50), (800.0, 600.0), 1.0);
-        zoom.toggle_fit_full((400.0, 300.0));
+        zoom.set_full_size((400.0, 300.0));
         assert_eq!(zoom.percent(), 100);
         assert!(!zoom.fits());
         // Smaller than the room, so centred and not panned.
@@ -281,7 +271,7 @@ mod tests {
         zoom.pan_by(50.0, 50.0);
         let ((x2, _), _) = zoom.placed();
         assert!(close(x, x2));
-        zoom.toggle_fit_full((400.0, 300.0));
+        zoom.fit();
         assert!(zoom.fits());
         assert_eq!(zoom.percent(), 800);
     }
@@ -359,12 +349,12 @@ mod tests {
     }
 
     #[test]
-    fn a_double_click_switches_between_fit_and_full_size() {
+    fn a_picture_switches_between_fit_and_full_size() {
         let mut zoom = big();
-        zoom.toggle_fit_full((400.0, 300.0));
+        zoom.set_full_size((400.0, 300.0));
         assert_eq!(zoom.percent(), 100);
         assert!(!zoom.fits());
-        zoom.toggle_fit_full((400.0, 300.0));
+        zoom.fit();
         assert!(zoom.fits());
     }
 
@@ -521,12 +511,12 @@ mod tests {
     }
 
     #[test]
-    fn a_double_click_from_a_level_that_is_neither_fit_nor_full_fits() {
+    fn fit_from_a_level_that_is_neither_fit_nor_full_fits() {
         let mut zoom = big();
         zoom.zoom_in(None);
         zoom.zoom_in(None);
         assert_ne!(zoom.percent(), 100);
-        zoom.toggle_fit_full((10.0, 10.0));
+        zoom.fit();
         assert!(zoom.fits());
     }
 

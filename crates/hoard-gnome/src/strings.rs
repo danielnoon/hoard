@@ -1814,6 +1814,11 @@ pub fn viewer_best_fit() -> &'static str {
     "Best Fit"
 }
 
+/// GNOME Keyboard Shortcuts dialog, what Ctrl+1 does in the viewer: show a picture at 100 %, its pixels one for one
+pub fn shortcut_full_size() -> &'static str {
+    "Full Size"
+}
+
 /// GNOME viewer, the zoom box's second button: the zoom level in percent of the picture's own pixels
 pub fn viewer_zoom_percent(percent: u64) -> String {
     format!("{percent}%")

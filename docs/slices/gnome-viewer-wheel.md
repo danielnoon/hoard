@@ -147,8 +147,16 @@ All the owner's, 2026-12-15, in #250 and in this slice's planning:
 
 ## State
 
-Approved by the owner, 2026-12-15.
+Approved by the owner, 2026-12-15. Plan steps 1 to 7 built and committed: `viewer::wheel`
+(tests pass), the picture's and the viewer's scroll controllers, the setting, the
+application's shared cell, Preferences' Viewer group, the strings. Clippy clean,
+`cargo xtask strings` unchanged. The design files already matched the code. The Weston
+run was not done: it needs `hoard-server` and `hoard-dev` built and a library filled,
+beyond the one-crate build rule on this host, and there is no tool here to inject real
+scroll events.
 
 ## Next step
 
-The implementer starts at Plan step 1, test-first.
+Drive the acceptance check under Weston (default mode steps, Ctrl zooms, zoomed-in pans,
+Zoom mode zooms at the pointer, a video does nothing, and a sound page's scrolled window
+lets the wheel through), or the owner tries the build.

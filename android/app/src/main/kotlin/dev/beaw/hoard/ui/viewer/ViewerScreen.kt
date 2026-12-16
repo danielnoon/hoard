@@ -128,7 +128,6 @@ import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.media3.common.C
@@ -290,14 +289,21 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
     }
 
     // Playing (docs/design/android.md, "The viewer"): the viewer shown claims the app's one player
-    // and sets it to the item it shows; out of sight for good, or leaving, it lets go and what it
-    // played stops. A turn of the activity keeps the claim, so the item plays on at its place.
+    // and sets it to the item it shows. Covered by a page (a tag's or collection's place opened
+    // from the details) it stays on the back stack: what it plays pauses and it keeps the claim,
+    // so coming back finds the item paused at its place. Gone for good, or leaving, it lets go and
+    // what it played stops. A turn of the activity changes nothing, and out of sight (Home, the
+    // screen off) what plays plays on, with Android's media controls (PlaybackService).
     val app = context.applicationContext as HoardApplication
     val connection = app.playback
     val activity = context.activity()
     DisposableEffect(model) {
         connection.claim(model)
-        onDispose { if (activity?.isChangingConfigurations != true) connection.unclaim(model) }
+        onDispose {
+            if (activity?.isChangingConfigurations != true) {
+                if (exits.onStack(exitKey)) connection.cover(model) else connection.unclaim(model)
+            }
+        }
     }
     LaunchedEffect(leaving) { if (leaving) connection.unclaim(model) }
     val player = connection.player?.takeIf { connection.claimedBy(model) && !leaving }
@@ -306,12 +312,13 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
     val plays = page is ViewerPage.Video || page is ViewerPage.Sound || page is ViewerPage.SoundOfVideo
     val isVideo = page is ViewerPage.Video
     val request = view?.let(::playRequest)
+    // What the media controls show of it: the title, the library's name, the picture.
+    val library by model.library.collectAsState()
+    val nowPlaying = view?.let { nowPlayingOf(it, library) }
     val repeat by app.repeat.on.collectAsState()
     // Nothing starts out of sight: an item set while the activity is stopped (the controller came
     // late) starts once it is seen.
     val started = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.STARTED)
-    // The item last set, so Try again keeps the speed and the tracks chosen for it (keepsChoices).
-    var lastItemId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(player, request?.id, started) {
         val p = player ?: return@LaunchedEffect
         when {
@@ -322,10 +329,25 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
             p.currentMediaItem?.mediaId != request.id && started -> {
                 // What the player may fetch, and with which headers, before the item that fetches it.
                 app.playbackFiles.set(request)
-                p.playAnew(request, keepsChoices(lastItemId, request))
-                lastItemId = request.itemId
+                // The same request set by this viewer before: it came back to an item another viewer
+                // replaced meanwhile, which waits paused at its start; anything else plays.
+                val last = model.lastSet
+                p.playAnew(request, nowPlaying, keepsChoices(last?.itemId, request), play = last?.id != request.id)
+                model.lastSet = request
             }
         }
+    }
+    // The media controls' picture, fetched by the app and handed to the session as bytes once the
+    // item is set, in place, only while the item is still the player's (rule 3 of mediaItemOf).
+    val artwork = nowPlaying?.artwork
+    val itemSet = request != null && playerState?.mediaId == request.id
+    LaunchedEffect(player, request?.id, itemSet, artwork) {
+        val p = player ?: return@LaunchedEffect
+        val r = request ?: return@LaunchedEffect
+        val source = artwork ?: return@LaunchedEffect
+        if (!itemSet || p.currentMediaItem?.mediaMetadata?.artworkData != null) return@LaunchedEffect
+        val bytes = artworkBytes(context, source) ?: return@LaunchedEffect
+        if (p.currentMediaItem?.mediaId == r.id) p.replaceMediaItem(p.currentMediaItemIndex, withArtwork(mediaItemOf(r, nowPlaying), bytes))
     }
     LaunchedEffect(player, repeat) { player?.repeatMode = if (repeat) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF }
     // What the player reports for the item is its page's concern (failureOf).
@@ -340,11 +362,6 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
         val settled = s.playbackState == Player.STATE_READY || s.playbackState == Player.STATE_ENDED
         failureOf(video, s.error?.let { playErrorOf(it.errorCode, it.message, main) }, s.tracks, settled)
             ?.let { model.playFailed(r.itemId, it) }
-    }
-    // Out of sight, what plays pauses, and does not start again by itself (android-background-playback
-    // keeps it playing).
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        if (activity?.isChangingConfigurations != true) player?.pause()
     }
     val waiting = request != null &&
         (playerState == null || playerState.mediaId != request.id || playerState.playbackState == Player.STATE_BUFFERING)
@@ -614,6 +631,11 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
+    // Open in another app pauses what is playing; coming back does not start it again by itself.
+    val openElsewhere = {
+        player?.pause()
+        model.openInAnotherApp()
+    }
     // Open in another app: the dialog while fetching, then Android's chooser.
     LaunchedEffect(model) {
         for (outcome in model.openElsewhere.outcomes) {
@@ -731,7 +753,7 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
                             onZoomed = { zoomed = it },
                             onFailed = model::imageFailed,
                             onRetry = model::retry,
-                            onOpenElsewhere = model::openInAnotherApp,
+                            onOpenElsewhere = openElsewhere,
                             onNext = next,
                             onClose = close,
                             player = player,
@@ -768,7 +790,7 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
                         detailsOpen = detailsOpen,
                         insets = barInsets,
                         onDetails = toggleDetails,
-                        onOpenElsewhere = model::openInAnotherApp,
+                        onOpenElsewhere = openElsewhere,
                         playback = playback,
                         choices = choices,
                     )

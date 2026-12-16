@@ -22,6 +22,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -96,9 +99,10 @@ class ViewerViewModelTest {
         details: DetailsOpenStore = MemoryDetailsOpenStore(),
         into: ViewModelStore = store,
         players: PlayerUsers = PlayerUsers.None,
+        libraryNames: Flow<String> = emptyFlow(),
     ): ViewerViewModel {
         val key = Viewer("lib", GridRef.OfPlace(token(Place.All)), position)
-        val factory = viewModelFactory { initializer { ViewerViewModel(grids, key, saved, opener, details, scope, players) } }
+        val factory = viewModelFactory { initializer { ViewerViewModel(grids, key, saved, opener, details, scope, players, libraryNames) } }
         return ViewModelProvider.create(into, factory)[ViewerViewModel::class]
     }
 
@@ -187,14 +191,14 @@ class ViewerViewModelTest {
     /** Counts what viewers ask of the player's connection. */
     private class CountingUsers : PlayerUsers {
         var acquired = 0
-        var released = 0
+        val released = mutableListOf<Any>()
 
         override fun acquire() {
             acquired++
         }
 
-        override fun release() {
-            released++
+        override fun release(by: Any) {
+            released.add(by)
         }
     }
 
@@ -207,10 +211,21 @@ class ViewerViewModelTest {
         model.go(2)
         model.ready(2)
         assertEquals(1, users.acquired)
-        assertEquals(0, users.released)
+        assertEquals(emptyList<Any>(), users.released)
         store.clear()
         assertEquals(1, users.acquired)
-        assertEquals(1, users.released)
+        // Released as the viewer it is, so what it held stops.
+        assertEquals(listOf<Any>(model), users.released)
+    }
+
+    @Test
+    fun the_viewer_follows_its_librarys_name_for_the_media_controls() {
+        library(4)
+        val names = MutableStateFlow("")
+        val model = model(1, libraryNames = names)
+        assertEquals("", model.library.value)
+        names.value = "Home"
+        waitFor { model.library.value == "Home" }
     }
 
     /** Waits for [condition], which another thread brings about; the bound only stops a hang. */

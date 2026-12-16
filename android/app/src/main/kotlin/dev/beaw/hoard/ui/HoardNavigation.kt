@@ -91,6 +91,7 @@ import dev.beaw.hoard.ui.viewer.TileSpots
 import dev.beaw.hoard.ui.viewer.ViewerExits
 import dev.beaw.hoard.ui.viewer.ViewerScreen
 import dev.beaw.hoard.ui.viewer.ViewerViewModel
+import dev.beaw.hoard.ui.viewer.libraryNames
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.lifecycle.createSavedStateHandle
 import androidx.navigation3.scene.SinglePaneSceneStrategy
@@ -329,7 +330,10 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
                 entry<Viewer>(clazzContentKey = ::overlayContentKey, metadata = mapOf(OVERLAY_ENTRY to true)) { key ->
                     val model = viewModel {
                         val app = context.applicationContext as HoardApplication
-                        ViewerViewModel(grids, key, createSavedStateHandle(), opener, app.detailsOpen, players = app.playback)
+                        ViewerViewModel(
+                            grids, key, createSavedStateHandle(), opener, app.detailsOpen,
+                            players = app.playback, libraryNames = core.libraryNames(key.library),
+                        )
                     }
                     ViewerScreen(
                         model,

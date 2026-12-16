@@ -1,14 +1,27 @@
 // Playing a video or a sound in the viewer: what plays, what a failure means, the controls'
-// rules and the menu's model, with no Android or Media3 types so host tests run them (Media3's
-// error codes and MIME types are constants, copied in at compile time)
-// (docs/design/android-screens.md, "Video", "Sound", "The menu" and "The viewer's states").
+// rules, who reaches the player's session and what the media controls show, and the menu's
+// model, with no Android or Media3 types so host tests run them (Media3's error codes, MIME types
+// and player commands are constants, copied in at compile time)
+// (docs/design/android-screens.md, "Video", "Sound", "The menu", "The viewer's states" and
+// "Playing with Hoard out of sight").
 package dev.beaw.hoard.ui.viewer
 
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import dev.beaw.hoard.core.HoardCore
+import dev.beaw.hoard.core.ItemKind
+import dev.beaw.hoard.core.LibrariesState
+import dev.beaw.hoard.core.ShellState
+import dev.beaw.hoard.flows.libraries
+import dev.beaw.hoard.flows.states
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** How far a double tap or the round buttons go back or forward, in milliseconds. */
 const val SEEK_STEP_MS = 10_000L
@@ -96,13 +109,97 @@ fun filesOf(request: PlayRequest): Map<String, Map<String, String>> =
     (listOf(request.url to request.headers) + request.subtitles.map { it.url to it.headers })
         .associate { (url, headers) -> url to headers.groupBy({ it.first }, { it.second }).mapValues { it.value.joinToString(", ") } }
 
+/** What a controller of the player's session may do ([controllerAccess]). */
+enum class ControllerAccess {
+    /** The app's own Media3 controllers: the viewer's, and the media notification's. */
+    App,
+
+    /** A controller through the platform session (Bluetooth, a car, the lock screen, an app with the token): [PLATFORM_COMMANDS]. */
+    PlayPauseSeek,
+
+    Refused,
+}
+
 /**
- * Whether the player's session admits a controller: only the app's own (its package, under its
- * user id). Another app reaches nothing; the media controls of android-background-playback are
- * admitted there.
+ * Who reaches the player's session, which is exported (docs/design/android-screens.md, "Playing
+ * with Hoard out of sight"): a Media3 controller only from the app's package under its user id; a
+ * controller through the platform session ([platform], Media3's controller version 0), whatever
+ * its package, may play, pause and seek; anything else is refused.
  */
-fun admitsController(packageName: String, uid: Int, ownPackage: String, ownUid: Int): Boolean =
-    packageName == ownPackage && uid == ownUid
+fun controllerAccess(packageName: String, uid: Int, platform: Boolean, ownPackage: String, ownUid: Int): ControllerAccess = when {
+    platform -> ControllerAccess.PlayPauseSeek
+    packageName == ownPackage && uid == ownUid -> ControllerAccess.App
+    else -> ControllerAccess.Refused
+}
+
+/**
+ * The player commands of a controller through the platform session, and of the media
+ * notification's controller, from which the platform session's actions are made: play and pause,
+ * ten seconds back and forward, the seek bar, the current item's title and metadata, and stop.
+ * Nothing that sets, adds or replaces an item (so no controller can point the player at a URL),
+ * no queue (`COMMAND_GET_TIMELINE`, so the platform session publishes none), no next or previous.
+ */
+val PLATFORM_COMMANDS: Set<Int> = setOf(
+    Player.COMMAND_PLAY_PAUSE,
+    Player.COMMAND_SEEK_BACK,
+    Player.COMMAND_SEEK_FORWARD,
+    Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+    Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
+    Player.COMMAND_GET_METADATA,
+    Player.COMMAND_STOP,
+)
+
+/** Where the media controls' picture is fetched from, by the app, with the core's [headers] for it. */
+data class ArtworkSource(val url: String, val headers: List<Pair<String, String>>)
+
+/**
+ * What the media controls show of the item playing, and all the platform session publishes of it:
+ * its [title], the [library]'s name beneath, whether it is a [video] or a sound, and the picture
+ * the app fetches for it ([artwork]), handed over as bytes.
+ */
+data class NowPlaying(val title: String, val library: String, val video: Boolean, val artwork: ArtworkSource?)
+
+/**
+ * What the media controls show for [view] in [library]: for a page that plays, its title, and a
+ * sound's cover attachment or else the item's 512-pixel thumbnail; null for a page that does not.
+ */
+fun nowPlayingOf(view: ViewerView, library: String): NowPlaying? {
+    val page = view.page
+    if (page !is ViewerPage.Video && page !is ViewerPage.Sound && page !is ViewerPage.SoundOfVideo) return null
+    val item = view.state.item ?: return null
+    val request = (page as? ViewerPage.Sound)?.cover?.request ?: item.thumbnail?.large
+    val artwork = request?.let { r -> ArtworkSource(r.url, r.headers.map { it.name to it.value }) }
+    return NowPlaying(view.title, library, item.kind == ItemKind.VIDEO, artwork)
+}
+
+/**
+ * The name of [library] beneath the title in the media controls, as the library's frame shows it:
+ * the server's once read (the shell's, while it shows that library), else the entry's; empty for a
+ * library no longer paired.
+ */
+fun libraryName(libraries: LibrariesState, shell: ShellState, library: String): String {
+    val entry = libraries.libraries.firstOrNull { it.id == library } ?: return ""
+    return shell.name.takeIf { shell.library == library }.orEmpty().ifEmpty { entry.name }
+}
+
+/** [library]'s name ([libraryName]) as it changes, the current one first. */
+fun HoardCore.libraryNames(library: String): Flow<String> =
+    combine(shell().states(), libraries()) { s, l -> libraryName(l, s, library) }.distinctUntilChanged()
+
+/** The longest side of the media controls' picture, whatever the session allows. */
+const val ARTWORK_MAX_PX = 512
+
+/**
+ * The size of a [width] × [height] picture for the media controls: its long side fitted to the
+ * session's [limit] and at most [ARTWORK_MAX_PX], never enlarged, never a side under one pixel.
+ */
+fun artworkScale(width: Int, height: Int, limit: Int): Pair<Int, Int> {
+    val target = minOf(limit, ARTWORK_MAX_PX)
+    val long = maxOf(width, height)
+    if (long <= target) return width to height
+    val scale = target.toDouble() / long
+    return (width * scale).roundToInt().coerceAtLeast(1) to (height * scale).roundToInt().coerceAtLeast(1)
+}
 
 /**
  * Whether the choices made for the item playing (speed, tracks) stay for [next]: on Try again of

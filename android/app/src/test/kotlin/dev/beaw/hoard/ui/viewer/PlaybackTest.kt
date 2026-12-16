@@ -10,6 +10,13 @@ import dev.beaw.hoard.core.ViewerItem
 import dev.beaw.hoard.core.ViewerState
 import dev.beaw.hoard.core.ViewerStatus
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import dev.beaw.hoard.core.Thumbnails
+import dev.beaw.hoard.core.Abilities
+import dev.beaw.hoard.core.LibrariesState
+import dev.beaw.hoard.core.LibraryEntry
+import dev.beaw.hoard.core.ShellConnection
+import dev.beaw.hoard.core.ShellState
 import dev.beaw.hoard.ui.grid.GridReason
 import java.util.Locale
 import org.junit.Assert.assertEquals
@@ -89,13 +96,124 @@ class PlaybackTest {
         assertEquals(mapOf("Accept" to "a, b", "Authorization" to "Bearer t"), filesOf(play)["http://x/f"])
     }
 
+    // --- Who reaches the session ---
+
     @Test
-    fun the_session_admits_the_apps_own_controllers_only() {
-        assertTrue(admitsController("dev.beaw.Hoard", 10243, ownPackage = "dev.beaw.Hoard", ownUid = 10243))
-        assertFalse(admitsController("com.example.other", 10300, ownPackage = "dev.beaw.Hoard", ownUid = 10243))
+    fun the_apps_own_media3_controllers_get_everything_and_another_apps_nothing() {
+        val own = "dev.beaw.Hoard"
+        assertEquals(ControllerAccess.App, controllerAccess(own, 10243, platform = false, ownPackage = own, ownUid = 10243))
+        assertEquals(ControllerAccess.Refused, controllerAccess("com.example.other", 10300, platform = false, ownPackage = own, ownUid = 10243))
         // A name alone, under another app's user id, is not the app.
-        assertFalse(admitsController("dev.beaw.Hoard", 10300, ownPackage = "dev.beaw.Hoard", ownUid = 10243))
-        assertFalse(admitsController("com.android.systemui", 10243, ownPackage = "dev.beaw.Hoard", ownUid = 10243))
+        assertEquals(ControllerAccess.Refused, controllerAccess(own, 10300, platform = false, ownPackage = own, ownUid = 10243))
+        assertEquals(ControllerAccess.Refused, controllerAccess("com.android.systemui", 10243, platform = false, ownPackage = own, ownUid = 10243))
+    }
+
+    @Test
+    fun a_controller_through_the_platform_session_may_play_pause_and_seek_only() {
+        val own = "dev.beaw.Hoard"
+        assertEquals(ControllerAccess.PlayPauseSeek, controllerAccess("com.android.bluetooth", 1002, platform = true, ownPackage = own, ownUid = 10243))
+        // Even the app's own package, through the platform session, gets no more.
+        assertEquals(ControllerAccess.PlayPauseSeek, controllerAccess(own, 10243, platform = true, ownPackage = own, ownUid = 10243))
+        assertEquals(
+            setOf(
+                Player.COMMAND_PLAY_PAUSE,
+                Player.COMMAND_SEEK_BACK,
+                Player.COMMAND_SEEK_FORWARD,
+                Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+                Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
+                Player.COMMAND_GET_METADATA,
+                Player.COMMAND_STOP,
+            ),
+            PLATFORM_COMMANDS,
+        )
+        // Nothing that sets an item (and so a URL), publishes the queue, moves along it or changes a setting.
+        val never = setOf(
+            Player.COMMAND_SET_MEDIA_ITEM,
+            Player.COMMAND_CHANGE_MEDIA_ITEMS,
+            Player.COMMAND_GET_TIMELINE,
+            Player.COMMAND_SEEK_TO_NEXT,
+            Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+            Player.COMMAND_SEEK_TO_PREVIOUS,
+            Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+            Player.COMMAND_SEEK_TO_MEDIA_ITEM,
+            Player.COMMAND_SEEK_TO_DEFAULT_POSITION,
+            Player.COMMAND_PREPARE,
+            Player.COMMAND_SET_SPEED_AND_PITCH,
+            Player.COMMAND_SET_SHUFFLE_MODE,
+            Player.COMMAND_SET_REPEAT_MODE,
+            Player.COMMAND_SET_PLAYLIST_METADATA,
+            Player.COMMAND_SET_TRACK_SELECTION_PARAMETERS,
+            Player.COMMAND_SET_VOLUME,
+            Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS,
+            Player.COMMAND_SET_VIDEO_SURFACE,
+            Player.COMMAND_SET_AUDIO_ATTRIBUTES,
+            Player.COMMAND_GET_TRACKS,
+            Player.COMMAND_GET_AUDIO_ATTRIBUTES,
+            Player.COMMAND_RELEASE,
+        )
+        assertEquals(emptySet<Int>(), PLATFORM_COMMANDS intersect never)
+    }
+
+    // --- What the media controls show ---
+
+    private val coverRequest = HttpRequest(HttpMethod.GET, "http://x/c", listOf(HttpHeader("Authorization", "Bearer c")), ByteArray(0))
+    private val thumbnailRequest = HttpRequest(HttpMethod.GET, "http://x/t512", listOf(HttpHeader("Authorization", "Bearer n")), ByteArray(0))
+    private val thumbnails = Thumbnails(request("http://x/t256"), thumbnailRequest)
+
+    @Test
+    fun the_controls_show_the_title_and_the_librarys_name() {
+        val np = nowPlayingOf(view(item()), "Home")!!
+        assertEquals("Clip", np.title)
+        assertEquals("Home", np.library)
+        assertTrue(np.video)
+        assertFalse(nowPlayingOf(view(item(ItemKind.AUDIO, file = file("MP3", "audio/mpeg"))), "Home")!!.video)
+        // A page that does not play shows nothing.
+        assertNull(nowPlayingOf(view(item(ItemKind.IMAGE, file = file("PNG", "image/png"))), "Home"))
+        assertNull(nowPlayingOf(view(item(file = null)), "Home"))
+    }
+
+    @Test
+    fun a_sounds_cover_comes_before_the_thumbnail_each_with_its_own_headers() {
+        val cover = ViewerAttachment(coverRequest, "cover.jpg", "image/jpeg")
+        val sound = item(ItemKind.AUDIO, file = file("MP3", "audio/mpeg"), cover = cover).copy(thumbnail = thumbnails)
+        assertEquals(ArtworkSource("http://x/c", listOf("Authorization" to "Bearer c")), nowPlayingOf(view(sound), "Home")!!.artwork)
+        val noCover = sound.copy(cover = null)
+        assertEquals(ArtworkSource("http://x/t512", listOf("Authorization" to "Bearer n")), nowPlayingOf(view(noCover), "Home")!!.artwork)
+        val video = item().copy(thumbnail = thumbnails)
+        assertEquals(ArtworkSource("http://x/t512", listOf("Authorization" to "Bearer n")), nowPlayingOf(view(video), "Home")!!.artwork)
+        assertNull(nowPlayingOf(view(item()), "Home")!!.artwork)
+    }
+
+    private fun shell(library: String?, name: String) = ShellState(
+        library = library, name = name, userName = "ann", serverVersion = null, role = null,
+        abilities = Abilities(add = false, makeCollection = false, seeTrash = false, administer = false),
+        inboxCount = null, collections = null, connection = ShellConnection.Connecting,
+    )
+
+    private val entry = LibraryEntry(
+        id = "a", name = "Kept name", address = "http://a:4673", userName = "ann",
+        deviceName = "Phone", bundled = false, role = null,
+    )
+
+    @Test
+    fun the_librarys_name_is_the_servers_and_the_entrys_until_it_is_read() {
+        val libraries = LibrariesState(listOf(entry), "a")
+        assertEquals("Server's name", libraryName(libraries, shell("a", "Server's name"), "a"))
+        assertEquals("Kept name", libraryName(libraries, shell("a", ""), "a"))
+        // The shell's name is another library's: the entry's is the viewer's library's.
+        assertEquals("Kept name", libraryName(libraries, shell("b", "Other"), "a"))
+        assertEquals("", libraryName(LibrariesState(emptyList(), null), shell(null, ""), "a"))
+    }
+
+    @Test
+    fun artwork_fits_the_sessions_limit_and_never_more_than_512_and_is_never_enlarged() {
+        assertEquals(512 to 288, artworkScale(1920, 1080, limit = 1024))
+        assertEquals(320 to 180, artworkScale(1920, 1080, limit = 320))
+        assertEquals(256 to 512, artworkScale(1000, 2000, limit = 600))
+        assertEquals(300 to 200, artworkScale(300, 200, limit = 1024))
+        assertEquals(512 to 512, artworkScale(4000, 4000, limit = 512))
+        // Never a side of nothing.
+        assertEquals(512 to 1, artworkScale(10_000, 1, limit = 1024))
     }
 
     @Test

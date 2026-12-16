@@ -772,9 +772,9 @@
     <string name="viewer_pause">Pause</string>
     <!-- Android viewer, the content description of the round play button once a video or a sound has played to its end -->
     <string name="viewer_play_again">Play again</string>
-    <!-- Android viewer, the content description of the round button before the play button: goes back ten seconds -->
+    <!-- Android viewer, the content description of the round button before the play button, and the name of the same button in Android's media controls (notification and lock screen): goes back ten seconds -->
     <string name="viewer_back_10">Back 10 seconds</string>
-    <!-- Android viewer, the content description of the round button after the play button: goes forward ten seconds -->
+    <!-- Android viewer, the content description of the round button after the play button, and the name of the same button in Android's media controls (notification and lock screen): goes forward ten seconds -->
     <string name="viewer_forward_10">Forward 10 seconds</string>
     <!-- Android viewer, the number shown briefly on the side of a video that was double tapped: the seconds it went back or forward -->
     <string name="viewer_seek_seconds">10</string>

@@ -1904,12 +1904,12 @@ pub fn viewer_play_again() -> &'static str {
     "Play Again"
 }
 
-/// Android viewer, the content description of the round button before the play button: goes back ten seconds
+/// Android viewer, the content description of the round button before the play button, and the name of the same button in Android's media controls (notification and lock screen): goes back ten seconds
 pub fn viewer_back_10() -> &'static str {
     "Back 10 Seconds"
 }
 
-/// Android viewer, the content description of the round button after the play button: goes forward ten seconds
+/// Android viewer, the content description of the round button after the play button, and the name of the same button in Android's media controls (notification and lock screen): goes forward ten seconds
 pub fn viewer_forward_10() -> &'static str {
     "Forward 10 Seconds"
 }

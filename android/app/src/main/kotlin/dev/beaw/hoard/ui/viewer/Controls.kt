@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
@@ -183,10 +184,15 @@ fun Player.togglePlay() {
 }
 
 /**
- * The media item for [request]. It carries no headers: those stay in the app's process
- * ([PlaybackFiles]), set before the item.
+ * The media item for [request], as the session hands it out (docs/design/android-screens.md,
+ * "Playing with Hoard out of sight"). Its file's and subtitles' URLs are in the item's local
+ * configuration only, which no other process sees; the core's headers are not in it at all
+ * ([PlaybackFiles], set before the item). Rule 1: no request metadata, no metadata extras, no
+ * artwork URI. Rule 2: of [nowPlaying], only the title, the library's name (as the artist) and
+ * the media type, and the media id is the request's (an item's id and attempt, no address).
+ * Rule 3: the picture comes later, as bytes the app fetched ([withArtwork]).
  */
-fun mediaItemOf(request: PlayRequest): MediaItem = MediaItem.Builder()
+fun mediaItemOf(request: PlayRequest, nowPlaying: NowPlaying?): MediaItem = MediaItem.Builder()
     .setMediaId(request.id)
     .setUri(request.url)
     .setMimeType(request.mimeType)
@@ -198,13 +204,40 @@ fun mediaItemOf(request: PlayRequest): MediaItem = MediaItem.Builder()
                 .build()
         },
     )
+    .setMediaMetadata(
+        MediaMetadata.Builder()
+            .setTitle(nowPlaying?.title)
+            .setArtist(nowPlaying?.library?.takeIf { it.isNotEmpty() })
+            .setMediaType(
+                when (nowPlaying?.video) {
+                    true -> MediaMetadata.MEDIA_TYPE_VIDEO
+                    false -> MediaMetadata.MEDIA_TYPE_MUSIC
+                    null -> null
+                },
+            )
+            .build(),
+    )
     .build()
 
 /**
- * Sets the player to [request] from its start; another item at normal speed and with its own
- * tracks, the same one tried again with the choices made for it ([keepChoices]).
+ * [item] with the media controls' picture: [bytes] the app fetched and compressed, as the front
+ * cover, and nothing else changed, so the player updates it in place (rule 3 of [mediaItemOf]).
  */
-fun Player.playAnew(request: PlayRequest, keepChoices: Boolean) {
+fun withArtwork(item: MediaItem, bytes: ByteArray): MediaItem = item.buildUpon()
+    .setMediaMetadata(
+        item.mediaMetadata.buildUpon()
+            .setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+            .build(),
+    )
+    .build()
+
+/**
+ * Sets the player to [request] from its start, with what the media controls show of it
+ * ([nowPlaying]); another item at normal speed and with its own tracks, the same one tried again
+ * with the choices made for it ([keepChoices]). It plays when [play], else waits paused at its
+ * start (a viewer coming back to an item another viewer replaced meanwhile).
+ */
+fun Player.playAnew(request: PlayRequest, nowPlaying: NowPlaying?, keepChoices: Boolean, play: Boolean) {
     if (!keepChoices) {
         trackSelectionParameters = trackSelectionParameters.buildUpon()
             .clearOverrides()
@@ -212,9 +245,9 @@ fun Player.playAnew(request: PlayRequest, keepChoices: Boolean) {
             .build()
         setPlaybackSpeed(1f)
     }
-    setMediaItem(mediaItemOf(request))
+    setMediaItem(mediaItemOf(request, nowPlaying))
     prepare()
-    play()
+    if (play) play() else pause()
 }
 
 /** The file's tracks as the rules read them. */

@@ -261,6 +261,12 @@ Follow the patterns there: pure rules with no Android types in `Playback.kt` and
 
 Approved by the owner, 2026-12-15.
 
+2026-12-15, implementer: steps 1 to 7 built and committed; the viewer's JVM tests pass
+(`./gradlew :app:testHttpTestingUnitTest --tests 'dev.beaw.hoard.ui.viewer.*'`: the unit
+tests run on the `httpTesting` build type, `testBuildType`, so `testDebugUnitTest` does not
+exist). The artwork is in `Artwork.kt` (`artworkBytes`, `BytesOnlyBitmapLoader`); what the
+viewer set last is the view model's `lastSet`, so a returning viewer knows its own request.
+
 ## Next step
 
-An Opus implementer starts at step 1.
+Step 8 (docs), then step 9 (emulator run).

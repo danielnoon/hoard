@@ -14,10 +14,12 @@ class PlayerClaimsTest {
     private val asked = mutableListOf<Int>()
     private var disconnects = 0
     private val stopped = mutableListOf<Player>()
+    private val paused = mutableListOf<Player>()
     private val claims = PlayerClaims<Player>(
         connect = { asked.add(it) },
         disconnect = { disconnects++ },
         stop = { stopped.add(it) },
+        pause = { paused.add(it) },
     )
     private val viewer = Any()
     private val other = Any()
@@ -30,10 +32,10 @@ class PlayerClaimsTest {
         val p = Player("a")
         assertTrue(claims.connected(asked.last(), p))
         assertSame(p, claims.player)
-        claims.release()
+        claims.release(viewer)
         assertSame(p, claims.player)
         assertEquals(0, disconnects)
-        claims.release()
+        claims.release(other)
         assertNull(claims.player)
         assertEquals(1, disconnects)
     }
@@ -42,7 +44,7 @@ class PlayerClaimsTest {
     fun a_connection_that_comes_after_it_was_let_go_of_is_not_taken() {
         claims.acquire()
         val first = asked.last()
-        claims.release()
+        claims.release(viewer)
         assertFalse(claims.connected(first, Player("late")))
         assertNull(claims.player)
         // Asked again, an answer to the earlier asking is not this one's.
@@ -97,9 +99,81 @@ class PlayerClaimsTest {
         assertEquals(listOf(p), stopped)
         // Without a viewer on the back stack there is no claim to keep, nor anything to ask for.
         claims.claim(viewer)
-        claims.release()
+        claims.release(other)
         assertFalse(claims.claimedBy(viewer))
         claims.claim(viewer)
         assertEquals(1, asked.size)
+    }
+
+    private fun connectedAndClaimed(): Player {
+        claims.acquire()
+        val p = Player("a")
+        claims.connected(asked.last(), p)
+        claims.claim(viewer)
+        return p
+    }
+
+    @Test
+    fun a_viewer_covered_by_a_page_pauses_what_it_plays_and_keeps_the_claim() {
+        val p = connectedAndClaimed()
+        claims.cover(viewer)
+        assertEquals(listOf(p), paused)
+        assertEquals(emptyList<Player>(), stopped)
+        assertTrue(claims.claimedBy(viewer))
+        assertSame(p, claims.player)
+        // Coming back, it claims again and nothing is paused or stopped by it.
+        claims.claim(viewer)
+        assertTrue(claims.claimedBy(viewer))
+        assertEquals(listOf(p), paused)
+        assertEquals(emptyList<Player>(), stopped)
+        // A viewer that does not hold the claim pauses nothing when covered.
+        claims.cover(other)
+        assertEquals(listOf(p), paused)
+    }
+
+    @Test
+    fun another_viewer_may_claim_while_one_is_covered_and_the_first_claims_again_on_its_return() {
+        val p = connectedAndClaimed()
+        claims.cover(viewer)
+        claims.acquire()
+        claims.claim(other)
+        assertTrue(claims.claimedBy(other))
+        // The other goes for good: what it played stops.
+        claims.unclaim(other)
+        claims.release(other)
+        assertEquals(listOf(p), stopped)
+        // The covered one is back and holds the player again.
+        claims.claim(viewer)
+        assertTrue(claims.claimedBy(viewer))
+        assertSame(p, claims.player)
+    }
+
+    @Test
+    fun a_covered_viewer_that_goes_for_good_stops_what_it_played() {
+        val p = connectedAndClaimed()
+        claims.cover(viewer)
+        claims.unclaim(viewer)
+        assertFalse(claims.claimedBy(viewer))
+        assertEquals(listOf(p), stopped)
+    }
+
+    @Test
+    fun a_covered_viewer_popped_without_coming_back_stops_what_it_played_as_it_is_released() {
+        val p = connectedAndClaimed()
+        claims.acquire()
+        claims.cover(viewer)
+        // Another viewer still on the back stack keeps the connection; the covered one's release stops its item.
+        claims.release(viewer)
+        assertEquals(listOf(p), stopped)
+        assertFalse(claims.claimedBy(viewer))
+        assertSame(p, claims.player)
+        assertEquals(0, disconnects)
+        // A viewer released while another holds the claim stops nothing.
+        val third = Any()
+        claims.claim(other)
+        claims.acquire()
+        claims.release(third)
+        assertEquals(listOf(p), stopped)
+        assertTrue(claims.claimedBy(other))
     }
 }

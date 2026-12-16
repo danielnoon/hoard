@@ -1784,12 +1784,12 @@ text = "Play again"
 label = true
 
 [viewer_back_10]
-note = "Android viewer, the content description of the round button before the play button: goes back ten seconds"
+note = "Android viewer, the content description of the round button before the play button, and the name of the same button in Android's media controls (notification and lock screen): goes back ten seconds"
 text = "Back 10 seconds"
 label = true
 
 [viewer_forward_10]
-note = "Android viewer, the content description of the round button after the play button: goes forward ten seconds"
+note = "Android viewer, the content description of the round button after the play button, and the name of the same button in Android's media controls (notification and lock screen): goes forward ten seconds"
 text = "Forward 10 seconds"
 label = true
 

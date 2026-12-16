@@ -13,7 +13,12 @@ import dev.beaw.hoard.ui.grid.GridHolder
 import dev.beaw.hoard.ui.library.placeOfToken
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 
@@ -42,7 +47,9 @@ interface ViewerGrids {
  * opens there), whether the bars and the details are hidden or open, and Open in another app. When the grids are made
  * anew ([ViewerGrids.generation]) it moves to the new grid at the item it is on. [scope] is the
  * one its work runs in; the view model's own when none is given. While it is on the back stack
- * it keeps the player's connection open ([players]).
+ * it keeps the player's connection open ([players]) and follows its library's name ([library],
+ * from [libraryNames]) for the media controls; cleared, it lets go of it, and what it played
+ * stops (a viewer covered by a page and popped without coming back).
  */
 class ViewerViewModel(
     private val grids: ViewerGrids,
@@ -52,8 +59,16 @@ class ViewerViewModel(
     private val detailsStore: DetailsOpenStore,
     scope: CoroutineScope? = null,
     private val players: PlayerUsers = PlayerUsers.None,
+    libraryNames: Flow<String> = emptyFlow(),
 ) : ViewModel() {
     private val work: CoroutineScope = scope ?: viewModelScope
+
+    private val libraryNow = MutableStateFlow("")
+
+    /** The name of the library the viewer is in, beneath the title in the media controls; empty until known. */
+    val library: StateFlow<String> = libraryNow.asStateFlow()
+
+    private val followsLibrary = libraryNames.onEach { libraryNow.value = it }.launchIn(work)
 
     init {
         players.acquire()
@@ -204,6 +219,12 @@ class ViewerViewModel(
         saved[TURNED_FOR] = turnedFor
     }
 
+    /**
+     * What this viewer set the player to last: so Try again keeps the choices made for the item,
+     * and a viewer coming back to an item another viewer replaced meanwhile sets it anew paused.
+     */
+    var lastSet: PlayRequest? = null
+
     /** Open in another app: its dialog, its progress and its outcomes. */
     val openElsewhere = OpenInAnotherApp(opener, work)
 
@@ -220,9 +241,10 @@ class ViewerViewModel(
     override fun onCleared() {
         cleared = true
         followsStore.cancel()
+        followsLibrary.cancel()
         openElsewhere.cancel()
         closeOver()
-        players.release()
+        players.release(this)
     }
 
     private companion object {

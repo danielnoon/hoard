@@ -778,8 +778,9 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 | Do this | With |
 |---|---|
 | Play or pause | A click on a video. A double-click is fullscreen; its two clicks pause and play again, which leaves playback as it was |
+| Fullscreen | A double-click on the media, whether a picture, a video or a sound ([decision 0067](../decisions/0067-a-double-click-in-the-viewer-is-fullscreen.md)) |
 | Previous, next | The scroll wheel over the media, while Preferences' Scroll Wheel is Previous and Next: down is next, up is previous |
-| Zoom a picture | The wheel with Ctrl, or a pinch, at the pointer; the wheel alone while Scroll Wheel is Zoom; a double-click between fit and full size. Zoomed in, a drag, a touch drag or a two-finger scroll pans, and the back gesture is withheld until the picture fits again |
+| Zoom a picture | The wheel with Ctrl, or a pinch, at the pointer; the wheel alone while Scroll Wheel is Zoom; Ctrl+1 shows it at 100 % about the pointer. Zoomed in, a drag, a touch drag or a two-finger scroll pans, and the back gesture is withheld until the picture fits again |
 | Back to the grid | The mouse's back button, and a sideways swipe on a touchpad or touch screen (the navigation view's own back gesture), as well as Escape, Alt+Left and the header's button |
 | Copy | Ctrl+C |
 
@@ -958,23 +959,22 @@ none follows when that position is past the end, and Back to the Grid shows then
 While the viewer is open the library's actions are off (Alt+Up, Alt+Right, Ctrl+F,
 Shift+Ctrl+F, F5 and Ctrl+R, F9, the view options and the tile size), so that the grid
 under it never changes place, size, order or search; Alt+Left goes back to the grid;
-F10, Ctrl+?, Ctrl+comma, Ctrl+W and Ctrl+Q keep working; Ctrl+Plus, Ctrl+Minus and
-Ctrl+0 are the picture's zoom. They come back when the viewer is popped.
+F10, Ctrl+?, Ctrl+comma, Ctrl+W and Ctrl+Q keep working; Ctrl+Plus, Ctrl+Minus, Ctrl+0
+and Ctrl+1 are the picture's zoom. They come back when the viewer is popped.
 
 A picture's zoom is in the surface's own scale, fractional ones included, so that 100 %
 is one picture pixel per device pixel and the 2,000 % limit follows; Ctrl with a wheel,
 or the wheel alone while Scroll Wheel is Zoom, zooms a step per notch about the
 scroll's position, a touchpad's smooth scroll a tenth of that per unit of its own, a
-pinch about its centre, and a drag with two fingers is the pinch's, not a pan. The window is left fullscreen when the viewer goes only if
-the viewer made it so.
+pinch about its centre, and a drag with two fingers is the pinch's, not a pan. The
+window is left fullscreen when the viewer goes only if the viewer made it so.
 
 Best Fit fills the room with the whole picture, a small one enlarged (owner,
 2026-12-13): a 120 × 80 picture in a large window is shown at several hundred percent.
-Zoom Out stops at fit, and if fit is above 2,000 % that limit is the fit. A
-double-click switches between fit and 100 % in either direction, 100 % being below fit
-for a picture that fills the room at more than its own pixels; a picture shown below
-fit is centred and does not pan. The grid's thumbnail is enlarged to the room until the
-file arrives.
+Zoom Out stops at fit, and if fit is above 2,000 % that limit is the fit. Ctrl+1
+shows 100 % about the pointer, which is below fit for a picture that fills the room at
+more than its own pixels; a picture shown below fit is centred and does not pan. The
+grid's thumbnail is enlarged to the room until the file arrives.
 
 ## Adding
 

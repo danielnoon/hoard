@@ -58,7 +58,7 @@ its own session; how many run at once is the owner's call.
 | `gnome-background-and-sharing` | `gnome-background`, `gnome-share-dialog`, `gnome-share-dialog-fit` | `gnome-app` |
 | `gnome-library` | `gnome-grid`, `gnome-places`, `gnome-view-options`, `gnome-search` | `gnome-app`, `items-ready` |
 | `gnome-viewer` | `gnome-viewer`, `gnome-details`, `gnome-playback`, `gnome-item-actions` | `gnome-library` |
-| `gnome-viewer-wheel` | `gnome-viewer-wheel` | `gnome-viewer` |
+| `gnome-viewer-wheel` | `gnome-viewer-wheel`, `gnome-viewer-double-click` | `gnome-viewer` |
 | `gnome-suggestions` | `gnome-search-suggestions` | `gnome-library` |
 | `gnome-adding` | `gnome-add`, `gnome-add-progress`, `gnome-add-with-options`, `gnome-new-collection` | `gnome-viewer`, `gnome-background-and-sharing`, `items-ready` |
 | `items-ready` | `items-ready`, `upload-waits-ready` | nothing |
@@ -202,6 +202,11 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   wheel goes to the previous or next item, or zooms a picture, as Preferences' new
   [Scroll Wheel](design/gnome-screens.md#preferences) row chooses; a touchpad steps only
   after a deliberate distance (owner, 2026-12-15). Takes issue #250.
+- [ ] `gnome-viewer-double-click` (medium; after `gnome-viewer-wheel`): a double-click
+  on the viewer's media goes fullscreen on a picture, a video and a sound alike, in
+  place of the picture's fit and 100 % toggle, and Ctrl+1 shows a picture at 100 %
+  ([decision 0067](decisions/0067-a-double-click-in-the-viewer-is-fullscreen.md); owner,
+  2026-12-15).
 - [ ] `gnome-add` (medium; after `gnome-places`): files and folders are
   [added](design/gnome-screens.md#adding) from the add button and its menu, by a drop on
   the window and by pasting, start uploading at once, and join the regular collection

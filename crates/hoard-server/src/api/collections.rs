@@ -75,14 +75,16 @@ pub async fn make(
     Body(new): Body<NewCollection>,
 ) -> Result<(StatusCode, Json<Collection>), ApiFailure> {
     let actor = Actor::from(&principal);
+    let device = Some(principal.device.id);
     let collection = state
-        .database
-        .write(move |tx| {
-            let id = collections::create(tx, &new, now())?;
-            collections::find(tx, id, actor)?.ok_or(Error::NotFound)
-        })
-        .await
-        .map_err(|error: Error| ApiFailure::from(error))?;
+        .write_and_publish(
+            move |tx| {
+                let id = collections::create(tx, &new, now())?;
+                collections::find(tx, id, actor)?.ok_or(Error::NotFound)
+            },
+            move |events, _| events.collections_changed(device),
+        )
+        .await?;
     Ok((StatusCode::CREATED, Json(collection)))
 }
 
@@ -138,14 +140,16 @@ pub async fn change(
     Body(change): Body<CollectionChange>,
 ) -> Result<Json<Collection>, ApiFailure> {
     let actor = Actor::from(&principal);
+    let device = Some(principal.device.id);
     let collection = state
-        .database
-        .write(move |tx| {
-            collections::change(tx, id, &change)?;
-            collections::find(tx, id, actor)?.ok_or(Error::NotFound)
-        })
-        .await
-        .map_err(|error: Error| ApiFailure::from(error))?;
+        .write_and_publish(
+            move |tx| {
+                collections::change(tx, id, &change)?;
+                collections::find(tx, id, actor)?.ok_or(Error::NotFound)
+            },
+            move |events, _| events.collections_changed(device),
+        )
+        .await?;
     Ok(Json(collection))
 }
 
@@ -165,12 +169,15 @@ pub async fn change(
 )]
 pub async fn remove(
     State(state): State<AppState>,
-    _principal: Principal,
+    principal: Principal,
     Params(id): Params<CollectionId>,
 ) -> Result<StatusCode, ApiFailure> {
+    let device = Some(principal.device.id);
     state
-        .database
-        .write(move |tx| collections::delete(tx, id))
+        .write_and_publish(
+            move |tx| collections::delete(tx, id),
+            move |events, _| events.collections_changed(device),
+        )
         .await
         .map_err(|error: Error| ApiFailure::from(error))?;
     Ok(StatusCode::NO_CONTENT)

@@ -373,8 +373,15 @@ async fn follow_events(
     while let Some(update) = updates.next().await {
         match update {
             Update::Event(ServerEvent::ItemsChanged { items, .. }) => inner.items_changed(&items),
-            // Events were missed: the item may have changed.
-            Update::Event(ServerEvent::Reset) => inner.update(|data| data.reread = true),
+            // Events were missed, or what the item shows of tags, collections, fields and
+            // the user's account changed: the item may have changed.
+            Update::Event(
+                ServerEvent::Reset
+                | ServerEvent::TagsChanged { .. }
+                | ServerEvent::CollectionsChanged { .. }
+                | ServerEvent::FieldsChanged { .. }
+                | ServerEvent::MeChanged { .. },
+            ) => inner.update(|data| data.reread = true),
             _ => {}
         }
     }

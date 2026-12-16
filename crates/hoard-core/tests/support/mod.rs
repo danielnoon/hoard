@@ -138,8 +138,14 @@ impl Harness {
     }
 
     /// Adds an item as [`Harness::add_item`] does, and announces it on the event stream
-    /// as the server will when an upload makes one: the harness writes the database
-    /// directly, which announces nothing.
+    /// as the server does when a commit makes one, naming no device: the harness writes
+    /// the database directly, which announces nothing.
+    ///
+    /// Kept for the grid's tests of an item another device added. An item committed
+    /// through [`Harness::commit_item`] comes over the local socket, as the desktop's own
+    /// device, whose notices a grid of the bundled library takes as its own: it reloads
+    /// at once rather than show `may_have_changed`. Committing as another device would
+    /// take that device paired over TCP, which a local-only harness has no listener for.
     pub async fn add_item_announced(&self) -> ItemId {
         let id = self.add_item().await;
         self.state
@@ -151,6 +157,27 @@ impl Harness {
                 hidden: false,
             });
         id
+    }
+
+    /// Adds an item as a device does: an upload of bytes no other item holds, then a commit
+    /// through the owner's client. The server announces it on the event stream, naming
+    /// the local device, once its jobs leave it ready.
+    pub async fn commit_item(&self) -> ItemId {
+        static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = MADE.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let bytes = format!("item {n} of process {}", std::process::id());
+        // "a.bin".
+        let upload = self.add_upload(bytes.as_bytes(), "filename YS5iaW4=").await;
+        let committed = self
+            .owner()
+            .commit(hoard_api::CommitRequest {
+                uploads: vec![upload],
+                ..hoard_api::CommitRequest::default()
+            })
+            .await
+            .expect("the upload is committed");
+        assert_eq!(committed.outcome, hoard_api::CommitOutcome::Added);
+        committed.item.expect("an item was made")
     }
 
     /// The server's notices from now on, to wait for an item committed through the API
@@ -250,6 +277,9 @@ pub struct Counting {
     pub requests: Arc<std::sync::Mutex<Vec<String>>>,
     /// The same requests, each with its query string.
     pub urls: Arc<std::sync::Mutex<Vec<String>>>,
+    /// How many of the next streams opened are answered 401 in place of the server's
+    /// answer, as for a revoked device; each is logged in `events` as `refused`.
+    pub refuse: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl Counting {
@@ -262,6 +292,7 @@ impl Counting {
             open: Arc::default(),
             requests: Arc::default(),
             urls: Arc::default(),
+            refuse: Arc::default(),
         }
     }
 }
@@ -303,9 +334,41 @@ impl HttpClient for Counting {
         timeouts: hoard_core::http::StreamTimeouts,
     ) -> Result<hoard_core::http::OpenResponse, hoard_core::http::HttpError> {
         let opened = self.inner.open(request, timeouts).await?;
+        use std::sync::atomic::Ordering::SeqCst;
+        // The tests that refuse open one stream at a time.
+        let refused = self.refuse.load(SeqCst) > 0;
+        if refused {
+            self.refuse.fetch_sub(1, SeqCst);
+        }
+        if refused {
+            opened.body.release();
+            self.events.lock().unwrap().push("refused".into());
+            return Ok(hoard_core::http::OpenResponse {
+                head: hoard_core::http::HttpResponseHead {
+                    status: 401,
+                    headers: vec![hoard_core::http::HttpHeader::new(
+                        "content-type",
+                        "application/json",
+                    )],
+                },
+                body: Arc::new(Emptied),
+            });
+        }
         self.events.lock().unwrap().push("open".into());
         Ok(counted_into(opened, &self.open, &self.events))
     }
+}
+
+/// A body with nothing in it.
+struct Emptied;
+
+#[async_trait::async_trait]
+impl hoard_core::http::ResponseBody for Emptied {
+    async fn next_chunk(&self) -> Result<Option<Vec<u8>>, hoard_core::http::HttpError> {
+        Ok(None)
+    }
+
+    fn release(&self) {}
 }
 
 /// `opened`, counted in `open` until its body is released.

@@ -741,6 +741,19 @@ pub fn change_item(
     actor: Actor,
     may_create: bool,
 ) -> Result<bool, Error> {
+    Ok(change_item_noting(tx, item, change, actor, may_create)?.0)
+}
+
+/// As [`change_item`], and also answers whether it made a tag: the tag tree changed,
+/// which the event streams are told whether or not the item's tags did.
+pub fn change_item_noting(
+    tx: &Transaction<'_>,
+    item: ItemId,
+    change: &ItemTagsChange,
+    actor: Actor,
+    may_create: bool,
+) -> Result<(bool, bool), Error> {
+    let mut made = false;
     let now = crate::accounts::now();
     if items::state(tx, item, actor)?.is_none() {
         return Err(Error::NoSuchItem);
@@ -757,7 +770,10 @@ pub fn change_item(
                 let name = valid_name(name)?;
                 match resolve(tx, &name)? {
                     Some(id) => id,
-                    None if may_create => create(tx, &name, None, now)?,
+                    None if may_create => {
+                        made = true;
+                        create(tx, &name, None, now)?
+                    }
                     None => {
                         return Err(Error::Forbidden(
                             "making a tag needs the capability to create tags",
@@ -792,7 +808,7 @@ pub fn change_item(
             params![key, now, actor.user],
         )?;
     }
-    Ok(changed)
+    Ok((changed, made))
 }
 
 #[cfg(test)]

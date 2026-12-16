@@ -138,8 +138,40 @@ impl Events {
         self.publish(ServerEvent::CodeUsed { code, used_by }, false, Some(maker));
     }
 
-    /// Forwards job events until the sender closes. Job events this falls behind on are
-    /// dropped and logged.
+    /// Publishes that the tag tree changed, for every stream. Called after the write
+    /// that made it has committed.
+    pub fn tags_changed(&self, device: Option<i64>) {
+        self.publish(ServerEvent::TagsChanged { device }, false, None);
+    }
+
+    /// Publishes that a collection itself changed, for every stream. Called after the
+    /// write that made it has committed.
+    pub fn collections_changed(&self, device: Option<i64>) {
+        self.publish(ServerEvent::CollectionsChanged { device }, false, None);
+    }
+
+    /// Publishes that a field definition changed, for every stream. Called after the
+    /// write that made it has committed.
+    pub fn fields_changed(&self, device: Option<i64>) {
+        self.publish(ServerEvent::FieldsChanged { device }, false, None);
+    }
+
+    /// Publishes that a user's own account changed, for the streams of that user only.
+    /// Called after the write that made it has committed.
+    pub fn me_changed(&self, user: i64, device: Option<i64>) {
+        self.publish(ServerEvent::MeChanged { device }, false, Some(user));
+    }
+
+    /// Publishes that the network listener was opened or closed, for every stream: it
+    /// says only that the switch changed, which anyone may ask. Called once the listener
+    /// has opened or closed.
+    pub fn sharing_changed(&self, device: Option<i64>) {
+        self.publish(ServerEvent::SharingChanged { device }, false, None);
+    }
+
+    /// Forwards job events until the sender closes. When this falls behind, the job
+    /// events it missed are dropped and logged, and every stream is sent a reset in
+    /// their place.
     pub fn forward_jobs(&self, mut jobs: broadcast::Receiver<jobs::Event>) -> JoinHandle<()> {
         let events = self.clone();
         tokio::spawn(async move {
@@ -155,7 +187,8 @@ impl Events {
                         None,
                     ),
                     Err(RecvError::Lagged(missed)) => {
-                        tracing::warn!("{missed} job events were not passed on to event streams")
+                        tracing::warn!("{missed} job events were not passed on to event streams");
+                        events.publish(ServerEvent::Reset, false, None);
                     }
                     Err(RecvError::Closed) => break,
                 }
@@ -175,7 +208,9 @@ impl Events {
 
     /// A stream that saw `last` last: what it should get first, then live events. With
     /// no `last` it starts with live events; with one from another instance, older than
-    /// the ring holds, or that does not parse, it starts with [`ServerEvent::Reset`].
+    /// the ring holds, or that does not parse, it starts with [`ServerEvent::Reset`]. The
+    /// subscription also holds the latest event's ID as it subscribed
+    /// ([`Subscription::latest_id`]).
     pub fn subscribe(&self, last: Option<&str>) -> Subscription {
         let ring = self.ring();
         // Under the lock that publishing holds, so the replay ends where live events
@@ -190,9 +225,11 @@ impl Events {
                 VecDeque::from([self.reset(ring.latest)])
             }
         };
+        let latest = self.id(ring.latest);
         drop(ring);
         Subscription {
             events: self.clone(),
+            latest,
             pending,
             receiver,
             skip_through,
@@ -307,6 +344,8 @@ impl Default for Events {
 /// One stream's view of the hub.
 pub struct Subscription {
     events: Events,
+    /// The latest event's ID when it subscribed: `<instance>-0` before the first.
+    latest: String,
     /// Sent before anything live: a replay, or a reset.
     pending: VecDeque<Published>,
     receiver: broadcast::Receiver<Published>,
@@ -326,6 +365,12 @@ impl fmt::Debug for Subscription {
 }
 
 impl Subscription {
+    /// The ID of the latest event published before this subscribed, `<instance>-0` when
+    /// there was none: a stream resumed from it misses nothing this one gets.
+    pub fn latest_id(&self) -> &str {
+        &self.latest
+    }
+
     /// What the stream is to do next; `None` once the hub is stopped.
     ///
     /// Stopping comes first, then a change to accounts, so that it applies to the events
@@ -518,6 +563,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_change_notices_go_to_every_stream_and_the_account_one_to_its_user() {
+        let events = Events::new();
+        let mut live = events.subscribe(None);
+        events.tags_changed(Some(1));
+        events.collections_changed(None);
+        events.fields_changed(Some(2));
+        events.me_changed(7, Some(3));
+        events.sharing_changed(Some(4));
+        for (event, for_user) in [
+            (ServerEvent::TagsChanged { device: Some(1) }, None),
+            (ServerEvent::CollectionsChanged { device: None }, None),
+            (ServerEvent::FieldsChanged { device: Some(2) }, None),
+            (ServerEvent::MeChanged { device: Some(3) }, Some(7)),
+            (ServerEvent::SharingChanged { device: Some(4) }, None),
+        ] {
+            let Some(Next::Event(published)) = live.next().await else {
+                panic!("no event");
+            };
+            assert_eq!(published.event, event);
+            assert_eq!(published.for_user, for_user);
+            assert!(!published.hidden);
+        }
+        let mut resumed = events.subscribe(Some(&format!("{}-3", events.inner.instance)));
+        let Some(Next::Event(replayed)) = resumed.next().await else {
+            panic!("no event");
+        };
+        assert_eq!(replayed.for_user, Some(7));
+    }
+
+    #[tokio::test]
     async fn a_stream_without_a_last_event_starts_with_live_events() {
         let events = Events::new();
         events.items_changed(change(1));
@@ -694,6 +769,60 @@ mod tests {
             .await
             .expect("the forwarder ends with its sender")
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_job_event_the_forwarder_misses_brings_a_reset() {
+        let events = Events::new();
+        let instance = events.inner.instance.clone();
+        let mut live = events.subscribe(None);
+        let (sender, receiver) = broadcast::channel(2);
+        let started = |id| jobs::Event {
+            id,
+            kind: "probe",
+            happened: jobs::Happened::Started { attempt: 1 },
+        };
+        // Four sent before the forwarder reads any, into room for two: it misses two.
+        for id in 1..=4 {
+            sender.send(started(id)).unwrap();
+        }
+        let _forwarder = events.forward_jobs(receiver);
+        assert_eq!(reset_of(live.next().await), format!("{instance}-1"));
+        for job in [3, 4] {
+            let Some(Next::Event(published)) = live.next().await else {
+                panic!("no event");
+            };
+            assert_eq!(
+                published.event,
+                ServerEvent::Job {
+                    job,
+                    kind: "probe".into(),
+                    happened: JobHappened::Started { attempt: 1 },
+                }
+            );
+        }
+        nothing_before_the_sentinel(&events, &mut live).await;
+    }
+
+    #[tokio::test]
+    async fn a_subscription_knows_the_latest_id_and_resuming_from_it_misses_nothing() {
+        let events = Events::new();
+        let instance = events.inner.instance.clone();
+        let empty = events.subscribe(None);
+        assert_eq!(empty.latest_id(), format!("{instance}-0"));
+        // Sequence 0 on an empty ring is served, with no reset.
+        let mut from_zero = events.subscribe(Some(empty.latest_id()));
+        events.items_changed(change(1));
+        let (one, item) = item_of(from_zero.next().await);
+        assert_eq!(one, format!("{instance}-1"));
+        assert_eq!(item, change(1).items[0]);
+
+        let opened = events.subscribe(None);
+        assert_eq!(opened.latest_id(), one);
+        events.items_changed(change(2));
+        let mut resumed = events.subscribe(Some(opened.latest_id()));
+        assert_eq!(item_of(resumed.next().await).1, change(2).items[0]);
+        nothing_before_the_sentinel(&events, &mut resumed).await;
     }
 
     #[test]

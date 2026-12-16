@@ -698,7 +698,7 @@
           "events"
         ],
         "summary": "The library's events as they happen: each a server-sent event whose `id` is\n`<instance>-<sequence>` and whose `data` is one `ServerEvent` as JSON. A comment line\ncomes every 15 seconds when nothing else does.",
-        "description": "A client that reconnects sends the last ID it saw as `Last-Event-ID`, and gets what\nit missed, then live events. When that cannot be served (the server restarted, or the\nID is too old) the first event is a `reset`: fetch again what is shown. A notice about\nitems sensitive before and after the change goes only to those who see sensitive\nitems, and a notice that a code was used only to the user who made it. The stream\nends when the device is revoked, its user removed, or the server stops.",
+        "description": "A stream opened without `Last-Event-ID` begins with an event that has an `id` and no\n`data`: the latest event's ID, from which a reconnect misses nothing. A client that\nreconnects sends the last ID it saw as `Last-Event-ID`, and gets what it missed, then\nlive events. When that cannot be served (the server restarted, or the ID is too old)\nthe first event is a `reset`: fetch again what is shown. A `reset` may also come\nmid-stream, when the stream or the server fell behind. A notice about items sensitive\nbefore and after the change goes only to those who see sensitive items, and a notice\nthat a code was used, or that the user's account changed, only to that user. The\nstream ends when the device is revoked, its user removed, the listener it came through\ncloses, or the server stops.",
         "operationId": "events",
         "parameters": [
           {
@@ -1995,7 +1995,7 @@
         "tags": [
           "server"
         ],
-        "summary": "Opens or closes the network listener. Asking for the state it is in changes nothing.\nClosing it answers over a connection to it too; the connections it had finish, and\nnew ones are refused.",
+        "summary": "Opens or closes the network listener. Asking for the state it is in changes nothing.\nClosing it answers over a connection to it too; the event streams it carried end at\nonce, its other connections finish, and new ones are refused. A change is announced to\nevery event stream as `sharing_changed`, once the listener has opened or closed.",
         "operationId": "change_sharing",
         "requestBody": {
           "content": {
@@ -2019,7 +2019,7 @@
             }
           },
           "default": {
-            "description": "The request failed; `port_in_use` when another program has the port",
+            "description": "The request failed; `port_in_use` when another program has the port, `stopping` when the server is stopping",
             "content": {
               "application/json": {
                 "schema": {
@@ -3698,7 +3698,8 @@
           "unsupported_media_type",
           "unsupported_version",
           "invalid_query",
-          "range_not_satisfiable"
+          "range_not_satisfiable",
+          "stopping"
         ]
       },
       "Field": {
@@ -4734,6 +4735,121 @@
                 "type": "string",
                 "enum": [
                   "items_changed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The tag tree changed: a tag was made, renamed, moved or deleted. What shows tags\nshould be fetched again.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "device": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The device that made the change, or null for the server's own work."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "tags_changed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A collection itself was made, changed or deleted (not the items in it). What\nshows collections should be fetched again.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "device": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The device that made the change, or null for the server's own work."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "collections_changed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A field definition was made, changed or deleted. What shows fields, their sort\nkeys or a query over them should be fetched again.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "device": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The device that made the change, or null for the server's own work."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "fields_changed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The user's own account changed: their role, name, sensitive access, or a device's\n`shows_sensitive`. Sent only to the event streams of that user.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "device": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The device that made the change, or null for the server's own work."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "me_changed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The network listener was opened or closed (`PUT /api/sharing`). What shows it\nshould read `GET /api/sharing` again.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "device": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The device that made the change, or null for the server's own work."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "sharing_changed"
                 ]
               }
             }

@@ -72,6 +72,7 @@ impl ApiFailure {
             ErrorCode::UnsupportedMediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
             ErrorCode::UnsupportedVersion => StatusCode::PRECONDITION_FAILED,
             ErrorCode::RangeNotSatisfiable => StatusCode::RANGE_NOT_SATISFIABLE,
+            ErrorCode::Stopping => StatusCode::SERVICE_UNAVAILABLE,
             ErrorCode::Internal | ErrorCode::Unknown => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -86,16 +87,21 @@ impl From<crate::db::Error> for ApiFailure {
     }
 }
 
-/// A port in use is the request's to know about; any other refusal is the server's, and
-/// goes to the log.
+/// A port in use is the request's to know about, and a server stopping is no failure:
+/// it is logged as information. Any other refusal is the server's, and goes to the log.
 impl From<crate::network::OpenError> for ApiFailure {
     fn from(error: crate::network::OpenError) -> Self {
+        use crate::network::OpenError;
         match error {
-            crate::network::OpenError::PortInUse(port) => ApiFailure::new(
+            OpenError::PortInUse(port) => ApiFailure::new(
                 ErrorCode::PortInUse,
                 format!("port {port} is in use by another program"),
             ),
-            crate::network::OpenError::Io(error) => {
+            OpenError::Stopping => {
+                tracing::info!("the network listener was not opened: the server is stopping");
+                ApiFailure::new(ErrorCode::Stopping, "the server is stopping")
+            }
+            error @ OpenError::Io { .. } => {
                 tracing::error!("could not open the network listener: {error}");
                 ApiFailure::new(ErrorCode::Internal, "the server failed; its log says why")
             }
@@ -177,6 +183,7 @@ mod tests {
                 ErrorCode::RangeNotSatisfiable,
                 StatusCode::RANGE_NOT_SATISFIABLE,
             ),
+            (ErrorCode::Stopping, StatusCode::SERVICE_UNAVAILABLE),
         ] {
             assert_eq!(ApiFailure::new(code, "").into_response().status(), status);
         }
@@ -236,6 +243,45 @@ mod tests {
             log.contains("malformed"),
             "the cause is not in the log: {log:?}"
         );
+    }
+
+    /// What `failure` logs, and the response it becomes.
+    async fn logged(failure: impl FnOnce() -> ApiFailure) -> (String, Response) {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer({
+                let log = log.clone();
+                move || Log(log.clone())
+            })
+            .with_ansi(false)
+            .finish();
+        let failure = tracing::subscriber::with_default(subscriber, failure);
+        let log = String::from_utf8(log.lock().unwrap().clone()).unwrap();
+        (log, failure.into_response())
+    }
+
+    #[tokio::test]
+    async fn opening_while_stopping_is_unavailable_and_logged_as_information() {
+        let (log, response) = logged(|| crate::network::OpenError::Stopping.into()).await;
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(body(response).await["code"], "stopping");
+        assert!(log.contains("INFO"), "{log:?}");
+        assert!(!log.contains("ERROR"), "{log:?}");
+    }
+
+    #[tokio::test]
+    async fn any_other_refusal_to_open_is_internal_and_logged_as_an_error() {
+        let (log, response) = logged(|| {
+            crate::network::OpenError::Io {
+                port: 4673,
+                error: std::io::Error::from(std::io::ErrorKind::PermissionDenied),
+            }
+            .into()
+        })
+        .await;
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(body(response).await["code"], "internal");
+        assert!(log.contains("ERROR") && log.contains("4673"), "{log:?}");
     }
 
     /// A writer for the log that a test reads back.

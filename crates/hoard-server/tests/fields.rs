@@ -821,3 +821,74 @@ async fn a_choice_field_keeps_a_choice_and_a_number_stays_within_what_a_decimal_
         "invalid_request",
     );
 }
+
+#[tokio::test]
+async fn a_field_write_is_told_to_every_stream_with_its_device_and_a_refused_one_is_not() {
+    let server = TestServer::start().await;
+    let admin = server.pair("Admin", Role::Admin).await;
+    let admin_device = server.device(&admin);
+    let mut owner = server.events(None).await;
+    let mut other = server.device(&admin).events(None).await;
+    let told = json!({"type": "fields_changed", "device": admin.device.id});
+
+    let reply = admin_device
+        .send(
+            Method::POST,
+            "/api/fields",
+            Some(json!({"key": "mood", "name": "Mood", "type": "text"})),
+        )
+        .await;
+    assert_eq!(reply.status, 201, "{reply:?}");
+    let id = reply.json()["id"].as_i64().unwrap();
+    for stream in [&mut owner, &mut other] {
+        assert_eq!(stream.data().await, told);
+    }
+    let reply = admin_device
+        .send(
+            Method::PATCH,
+            &field_path(id),
+            Some(json!({"name": "Score"})),
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    for stream in [&mut owner, &mut other] {
+        assert_eq!(stream.data().await, told);
+    }
+    let reply = admin_device
+        .send(Method::DELETE, &field_path(id), None)
+        .await;
+    assert_eq!(reply.status, 204, "{reply:?}");
+    for stream in [&mut owner, &mut other] {
+        assert_eq!(stream.data().await, told);
+    }
+
+    let kept = define(&server, "kept", "text", &[]).await;
+    assert_eq!(owner.data().await["type"], "fields_changed");
+    other.data().await;
+    let taken = server
+        .send(
+            Method::POST,
+            "/api/fields",
+            json!({"key": "kept", "name": "Again", "type": "text"}),
+        )
+        .await;
+    assert_eq!(taken.status, 409, "{taken:?}");
+    let missing = server
+        .send(Method::PATCH, &field_path(kept + 100), json!({"name": "x"}))
+        .await;
+    assert_error(&missing, 404, "not_found");
+    let invalid = server
+        .send(
+            Method::POST,
+            "/api/fields",
+            json!({"key": "k", "name": "N"}),
+        )
+        .await;
+    assert_error(&invalid, 400, "invalid_request");
+    let gone = server
+        .send(Method::DELETE, &field_path(kept + 100), json!(null))
+        .await;
+    assert_error(&gone, 404, "not_found");
+    owner.quiet(&server).await;
+    other.quiet(&server).await;
+}

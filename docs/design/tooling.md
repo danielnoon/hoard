@@ -23,8 +23,13 @@ The host is Bazzite, an immutable system; nothing is installed on it. Build tool
 inside the container the development sessions run in (Ubuntu 26.10 as of 2026-12-06),
 with rustup in the home directory. The GNOME app compiles against the container's GTK and
 libadwaita development packages (`sudo apt-get install -y --no-install-recommends
-libgtk-4-dev libadwaita-1-dev` in a new one). Toolchains live in `~/.rustup` and cargo tools in
-`~/.cargo/bin`.
+libgtk-4-dev libadwaita-1-dev` in a new one), and its playback against GStreamer's
+(`libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev`,
+which CI's `check` job installs too). Running it under cargo also needs the plugins the
+GNOME runtime has: `gstreamer1.0-gtk4` for the video sink, `gstreamer1.0-plugins-good`,
+`gstreamer1.0-plugins-bad` and `gstreamer1.0-libav` for the demuxers and decoders
+(`gstreamer1.0-tools` adds `gst-inspect-1.0` and `gst-launch-1.0`, to look). Toolchains
+live in `~/.rustup` and cargo tools in `~/.cargo/bin`.
 
 The Rust toolchain is pinned to an exact version in `rust-toolchain.toml`; rustup
 installs it on first use, locally and in CI. It is bumped in its own change, so a new

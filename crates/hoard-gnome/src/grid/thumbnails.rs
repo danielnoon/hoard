@@ -12,6 +12,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
+use std::future::Future;
 use std::hash::Hash;
 use std::path::Path;
 use std::rc::Rc;
@@ -20,8 +21,10 @@ use std::sync::Arc;
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use hoard_core::api::REQUEST_TIMEOUT;
-use hoard_core::http::{HttpClient, HttpRequest, ReqwestHttpClient};
-use hoard_core::runtime::Core;
+use hoard_core::http::{HttpClient, HttpError, HttpRequest, HttpResponse, ReqwestHttpClient};
+use hoard_core::runtime::{Core, TaskFailed};
+
+use crate::viewer::source::Source;
 
 /// The most requests fetched or decoded at once.
 pub const IN_FLIGHT: usize = 6;
@@ -303,8 +306,9 @@ struct State {
 
 /// The loader the window owns, shared by its grids.
 pub struct Thumbnails {
-    core: Core,
-    http: Arc<ReqwestHttpClient>,
+    /// Shared with the player's source element, which reads files on it.
+    core: Arc<Core>,
+    http: Arc<dyn HttpClient>,
     state: RefCell<State>,
     next_token: Cell<Token>,
 }
@@ -312,9 +316,14 @@ pub struct Thumbnails {
 impl Thumbnails {
     /// A loader fetching over the library's `socket`.
     pub fn new(socket: &Path) -> std::io::Result<Rc<Thumbnails>> {
+        Thumbnails::over(Arc::new(ReqwestHttpClient::unix_socket(socket)))
+    }
+
+    /// A loader fetching with `http`; the tests give it the in-memory client.
+    pub fn over(http: Arc<dyn HttpClient>) -> std::io::Result<Rc<Thumbnails>> {
         Ok(Rc::new(Thumbnails {
-            core: Core::new()?,
-            http: Arc::new(ReqwestHttpClient::unix_socket(socket)),
+            core: Arc::new(Core::new()?),
+            http,
             state: RefCell::new(State {
                 queue: Queue::new(IN_FLIGHT),
                 cache: Cache::new(CACHE_BYTES),
@@ -333,6 +342,46 @@ impl Thumbnails {
             return Some(Shown::Texture(texture.clone()));
         }
         state.failures.get(&request.url).map(Shown::Missing)
+    }
+
+    /// What the player's source element needs to read `request`'s file of `size`
+    /// bytes: this loader's client and runtime.
+    pub fn source(&self, request: HttpRequest, size: u64) -> Source {
+        Source {
+            request,
+            size,
+            http: self.http.clone(),
+            core: self.core.clone(),
+        }
+    }
+
+    /// Sends `request` on the loader's runtime, over the library's socket, with the
+    /// core's timeout, at once; dropping the future cancels it. The viewer fetches its
+    /// file this way (`viewer/file.rs`).
+    pub fn fetch(
+        &self,
+        request: HttpRequest,
+    ) -> impl Future<Output = Result<Result<HttpResponse, HttpError>, TaskFailed>> + Send + 'static
+    {
+        let http = self.http.clone();
+        self.core
+            .run(async move { http.send(request, REQUEST_TIMEOUT).await })
+    }
+
+    /// Streams `request`'s file to `dest` on the loader's runtime, over the library's
+    /// socket (`originals.rs`); dropping the future cancels it and removes the partial
+    /// file.
+    pub fn download(
+        &self,
+        request: HttpRequest,
+        dest: std::path::PathBuf,
+        expected: Option<u64>,
+    ) -> impl Future<Output = Result<Result<(), crate::originals::FetchError>, TaskFailed>>
+    + Send
+    + 'static {
+        let http = self.http.clone();
+        self.core
+            .run(crate::originals::download(http, request, dest, expected))
     }
 
     /// The present generation of failures.

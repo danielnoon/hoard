@@ -19,7 +19,8 @@ The manifest is `flatpak/dev.beaw.Hoard.yml`, app id `dev.beaw.Hoard`, on the GN
 platform and SDK, with the pinned Rust in a build-only module and the crates from a sources
 file generated before the build. It installs `hoard-gnome` and `hoard-server` to
 `/app/bin`, a desktop file and a placeholder icon (issue #46). It grants network access
-(the server's listener), IPC, Wayland with an X11 fallback, and DRI; nothing else yet. The
+(the server's listener), IPC, Wayland with an X11 fallback, DRI, and the PulseAudio
+socket for playback's sound (PipeWire serves it on GNOME); nothing else yet. The
 bundled library is in the app's own data directory, which needs no filesystem
 permission ([below](#the-bundled-servers-lifetime)). Not yet in it: AppStream metainfo
 (issue #126) and an aarch64 build (issue #127).
@@ -252,6 +253,8 @@ library (`kept.json`, [core.md](core.md)) is the core's, not here.
 | `background` | `run-in-background` | Run in Background, on in a new install |
 | `background` | `start-at-login` | Start at Login, off in a new install. Turned off when it is switched on and the portal does not grant autostart, and when Run in Background is turned off; a later refusal leaves it as stored |
 | `view` | `tile-size` | The tile size of every grid: `small`, `medium`, `large` or `extra-large`; a missing or unknown value is `medium`. Written at each change, read at start |
+| `viewer` | `details` | Whether the viewer's details are open, as the pane or the sheet: off in a new install; written at each change (the header's button, F9, the sheet dragged down, Escape, Alt+Enter on a tile), read when the app starts |
+| `playback` | `repeat` | The playback menu's Repeat: off in a new install; written at each change, read when the app starts |
 | `sharing` | `on` | Whether Share on the Network was left on: the app opens the listener when the library is ready. Off in a new install; set to the result of each flip of the switch, so a port in use stores off; a failed reopen at start leaves it as stored |
 
 Each group is read on its own: a missing or unparsable key gives its default whatever
@@ -268,16 +271,88 @@ in the dev container, CI's image and the GNOME SDK.
 
 ## Images
 
-- Full-size and animated images are decoded by glycin, the sandboxed loader GNOME's own
-  image viewer uses.
-- Thumbnails in the grid come from the server already sized and take a cheaper direct
-  path into textures.
+- Full-size pictures in the viewer and thumbnails in the grid are both decoded with
+  `gdk::Texture::from_bytes`, off the main thread (owner's choice, 2026-12-13, with
+  `gnome-viewer`). Inside the GNOME 51 Flatpak, GTK decodes PNG, JPEG and TIFF itself
+  and hands the other formats to gdk-pixbuf, which decodes through glycin's sandboxed
+  loaders: AVIF, WebP and HEIC show. Measured on 2026-12-10 for a 256 × 192 AVIF in
+  the installed app: 167 ms for the first, which spawns the loader, 2.6 ms for each
+  after it. Under cargo in the dev container, only the formats the container's
+  gdk-pixbuf has loaders for show.
+- The viewer fetches the file with the loader's own HTTP client and runtime
+  (`Thumbnails::fetch`: over the library's socket, the core's 30 s timeout, cancelled by
+  dropping the task), and decodes it on `gio::spawn_blocking` (`viewer/file.rs`). An
+  answer for an item no longer shown is dropped by a counter.
+- Copy and Open in Another App need the original as a file: `originals.rs` streams it
+  to `<user cache dir>/hoard/originals/<item id>/<file name>` with `HttpClient::open` on
+  the same client and runtime (`Thumbnails::download`), through a `.part-<n>` name of its own, renamed
+  when complete and the size the file has, once per item a session; the directory is removed when the app quits and
+  when it starts. In the Flatpak that is the app's own cache, which needs no permission.
+  The clipboard takes a `GdkTexture` (decoded off the main thread) and a `GdkFileList`,
+  and Open in Another App is `gtk::FileLauncher` with `always-ask`, which is the OpenURI
+  portal's app chooser ([gnome-screens.md](gnome-screens.md#the-tiles-menu)).
+- An animated image shows its first frame. Playing it needs the glycin crate itself,
+  which costs about 60 to 100 crates and two system libraries (issue #227).
 
 ## Video and audio
 
-GStreamer with the GTK4 paintable sink. The device token is sent as a request header on
-the HTTP source. Player controls are built in the app. Codecs come from the GNOME
-runtime and its automatically installed codecs extension.
+GStreamer's GstPlay, through the gstreamer-play crate, with the runtime's
+`gtk4paintablesink` as the video sink. The media come from a source element of the
+app's own, registered in the process for `hoard://` addresses. It reads the file through
+the core's HTTP client (the thumbnails' client, over the library's socket for the
+bundled library and over TCP for a paired one), with Range requests that carry the
+device token when there is one
+([decision 0065](../decisions/0065-gnome-playback-reads-through-the-apps-own-source.md)).
+Player controls are built in the app. Codecs come from the GNOME runtime and its
+automatically installed codecs extension. Under cargo, the dev container needs
+GStreamer's development packages and `gstreamer1.0-gtk4` for the sink.
+
+Built (`crates/hoard-gnome/src/viewer/`, with `gnome-playback`, 2026-12-15):
+
+- **The source** (`source.rs`): `HoardSrc`, a `BaseSrc` and the `hoard` URI handler,
+  registered as `hoardsrc` at rank primary in `main`, after `gst::init`. A `hoard://N`
+  address is a key into a registry of what to read (the request, the size, the
+  thumbnails' `HttpClient` and the core's runtime, from `Thumbnails::source`); the
+  player's `Registered` removes it when dropped. `fill` runs on GStreamer's streaming
+  thread and waits on a condition variable fed by a task on the core's runtime, which
+  holds the shared state weakly (the state holds the task), and the element's dispose
+  drops a response left open. One response (`Range: bytes=N-`) serves the reads, read
+  at most one chunk past what was asked for: a read of bytes already arrived, or up to
+  256 KiB ahead of them, is served from it, reading forward and discarding the skipped
+  bytes; a read behind it or further ahead drops it and opens one there. `unlock` and
+  `stop` end a wait; a status other than 206 (or 200 from offset 0), a 206 whose
+  `Content-Range` starts elsewhere than asked, a body that ends short or a failed read
+  is a `ResourceError::Read` with the reason, its details named `hoard-read-failed`. A
+  response that has served reads and then fails is opened again once at the same
+  offset, since a server may drop one left idle while paused; one that fails before
+  serving anything is not.
+- **The player** (`player.rs`): GstPlay with `gtk4paintablesink` made by name, its
+  `paintable` in a `GtkPicture`. The adapter's signals cross to the page over a
+  channel. GstPlay gives every error its own domain, so a read failure is told apart
+  by the details GstPlay passes on, and a missing decoder by the `missing-plugin`
+  element message on the pipeline's bus (playbin3 only warns, and plays any stream it
+  can). Tracks are chosen by stream id (`set_audio_track_id`, GStreamer 1.26), since
+  GstPlay's indices count all the file's streams. Subtitles start off. The first
+  frame is the paintable's first `invalidate-contents`. Dropping the player sets the
+  pipeline to `Null` and drops GstPlay on a `gio::spawn_blocking` thread, not the main
+  one: the sink's state change from Null to Ready, which GstPlay's thread may be in,
+  waits for the main thread (`invoke_on_main_thread` in gst-plugins-rs's
+  `video/gtk4`), and setting the state or GstPlay's dispose, which joins its thread,
+  would wait for that in turn; its changes towards Null do not wait (read from its
+  source, 2026-12-15). Stepping through items as fast as the keys come neither hangs
+  nor leaves a GstPlay thread behind (seen under Weston, 2026-12-15). The codec a
+  Can't Play page names comes from the stream's caps through a table
+  (`playback::codec_name`: `video/x-av1` is AV1, `audio/mpeg` version 1 is MP3, …);
+  GStreamer's descriptions are translated and are not used. A video file whose streams
+  turn out to hold no video is shown with the sound's page.
+- **Stopping:** moving to another item drops the player before the next starts;
+  leaving the viewer drops the page and its player; `Window::hide`, which closing the
+  window reaches whether or not the app stays in the background, stops it. A window
+  shown again plays the item from the start; a player starts only while the window is
+  visible.
+- **Without a sound device:** a debug build plays to the sink that `HOARD_AUDIO_SINK`
+  describes (`fakesink sync=true` under headless Weston). GstPlay does not read
+  `GST_AUDIO_SINK`.
 
 ## Grid
 
@@ -323,7 +398,8 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
   no fillers. A click of the primary or the middle button (the tile's
   `GtkGestureClick`, on release, one press) and the view's `activate`
   (Enter) both call `GridPage::open`, which opens a folder through the window and
-  ignores an item (`gnome-viewer`); a page ignores both for `gtk-double-click-time`
+  an item as the viewer (`GridModel::open`, handed to the window by `PageEvents::open_item`,
+  which pushes `viewer::ViewerPage`); a page ignores both for `gtk-double-click-time`
   after it was made, so a double-click on a folder goes one level deeper, not two.
 - **No blank frame between grids.** A page made to replace another is given that page's
   width (`GridPage::new`'s `width`, from `GridPage::width`) and lays itself out from it
@@ -568,6 +644,18 @@ path, provisional until the grid's state gives them, and its `Top`), `top_of`, `
   entry is Back (gnome-screens.md, History). `win.go-back`, `win.go-forward` and `win.go-up` are enabled only when they
   can act. The mouse's buttons 8 and 9 are a capture-phase `GtkGestureClick` on the
   library page's split view.
+- **The visit that returns to the item.** A tag or collection chip in the viewer's
+  details (`Content::follow_from_viewer`) takes the viewer's tile, pops the viewer
+  without revealing a tile, and goes to the chip's place as a visit whose leaving entry
+  has `Visit::viewing: Some((tile, id))`. Coming back to such a visit (`come_back`, by
+  Back; the entry for Forward is made without one) shows the grid as it was left, its
+  first shown tile the item's, and then opens the viewer on the kept model, through the
+  path a tile's opening takes; the details are as the setting has them. The grid may
+  have changed meanwhile, so the viewer opens at the tile if it still holds the item, else
+  at the nearest tile within 100 that does, else on the item by itself, with no previous
+  or next (`navigation::reopen_at`, tested). Going back from that viewer pops it to the grid, and
+  forward history is left as it was. A plain visit has `viewing: None`. The pure part
+  tested is that `History` gives back what a visit kept.
 - **Up** goes to a nested collection's or tag's parent, and from a top-level tag to
   Tags. A top-level collection, All, the Inbox and Tags have none, and the action is
   unavailable there (owner, 2026-12-11).

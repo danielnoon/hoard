@@ -342,13 +342,19 @@ fn opens(button: u32) -> bool {
     matches!(button, 1 | 2)
 }
 
+/// Asks for a tile's menu: the tile, its core position, and where the pointer is in the
+/// tile's own coordinates (none when the keyboard asked).
+pub type MenuRequest = Rc<dyn Fn(&gtk::Widget, u64, Option<(f64, f64)>)>;
+
 /// The factory of a grid's tiles. `side` is a tile's side as the grid lays it out, which
 /// chooses the thumbnail's size; `open` is called with the core's position of a tile
-/// that is clicked, once on its release.
+/// that is clicked, once on its release; `menu` with that of a tile whose menu is asked
+/// for with the secondary button or a long press.
 pub fn factory(
     loader: Rc<Thumbnails>,
     side: Rc<Cell<i32>>,
     open: Rc<dyn Fn(u64)>,
+    menu: MenuRequest,
 ) -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
     factory.connect_setup(move |_, item| {
@@ -369,6 +375,34 @@ pub fn factory(
             }
         });
         tile.add_controller(click);
+        // The tile's menu: the secondary button on press, as menus open, and a long
+        // press on a touch screen.
+        let secondary = gtk::GestureClick::builder().button(3).build();
+        secondary.connect_pressed({
+            let (tile, menu) = (tile.downgrade(), menu.clone());
+            move |gesture, _, x, y| {
+                if let Some(tile) = tile.upgrade()
+                    && let Some(position) = tile.core_position()
+                {
+                    gesture.set_state(gtk::EventSequenceState::Claimed);
+                    menu(tile.upcast_ref(), position, Some((x, y)));
+                }
+            }
+        });
+        tile.add_controller(secondary);
+        let long = gtk::GestureLongPress::builder().touch_only(true).build();
+        long.connect_pressed({
+            let (tile, menu) = (tile.downgrade(), menu.clone());
+            move |gesture, x, y| {
+                if let Some(tile) = tile.upgrade()
+                    && let Some(position) = tile.core_position()
+                {
+                    gesture.set_state(gtk::EventSequenceState::Claimed);
+                    menu(tile.upcast_ref(), position, Some((x, y)));
+                }
+            }
+        });
+        tile.add_controller(long);
         item.set_child(Some(&tile));
     });
     factory.connect_bind({
@@ -398,20 +432,27 @@ pub fn factory(
     factory
 }
 
-/// The core's position of the tile `widget` is, or is inside, or holds as its child:
+/// The tile `widget` is, or is inside, or holds as its child, with its core's position:
 /// the tile the keyboard's focus is on.
-pub fn position_of(widget: &gtk::Widget) -> Option<u64> {
+pub fn tile_of(widget: &gtk::Widget) -> Option<(gtk::Widget, u64)> {
     let mut at = Some(widget.clone());
     while let Some(widget) = at {
         if let Some(tile) = widget.downcast_ref::<TileWidget>() {
-            return tile.core_position();
+            return tile.core_position().map(|at| (widget.clone(), at));
         }
         if let Some(tile) = widget.first_child().and_downcast::<TileWidget>() {
-            return tile.core_position();
+            return tile
+                .core_position()
+                .map(|at| (tile.upcast::<gtk::Widget>(), at));
         }
         at = widget.parent();
     }
     None
+}
+
+/// The core's position of the tile the keyboard's focus is `widget`'s.
+pub fn position_of(widget: &gtk::Widget) -> Option<u64> {
+    tile_of(widget).map(|(_, position)| position)
 }
 
 #[cfg(test)]

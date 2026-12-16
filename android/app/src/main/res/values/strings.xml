@@ -89,7 +89,7 @@
     </plurals>
     <!-- Not shown yet. Warning when the server's disk is nearly full -->
     <string name="server_disk_full">The server\'s disk is %1$d%% full</string>
-    <!-- Android, the content description and tooltip of a top bar's back arrow -->
+    <!-- Android, the content description and tooltip of a top bar's back arrow; GNOME viewer, the tooltip of the header's back button -->
     <string name="back">Back</string>
     <!-- Android Pair with a link, the field's label -->
     <string name="pairing_link_label">Pairing link</string>
@@ -288,7 +288,7 @@
     <string name="forget_title">Forget %1$s?</string>
     <!-- Android dialog body under Forget <library>? -->
     <string name="forget_body">This device will no longer be paired with it. Nothing in the library is deleted. To come back you need a new code.</string>
-    <!-- Android dialog's text button that gives up what the dialog asks -->
+    <!-- Android dialog's text button that gives up what the dialog asks; GNOME toast's button that stops fetching an item's original -->
     <string name="cancel">Cancel</string>
     <!-- Android Forget dialog's confirming button, in the error colour -->
     <string name="forget">Forget</string>
@@ -408,7 +408,7 @@
     <string name="status_stopped">Stopped</string>
     <!-- GNOME Preferences, the row that says where the library is kept -->
     <string name="library_location">Location</string>
-    <!-- GNOME Preferences, the tooltip of the button that copies the library's location -->
+    <!-- GNOME Preferences, the tooltip of the button that copies the library's location; GNOME tile's menu and viewer's item menu, the item that puts the item on the clipboard -->
     <string name="copy">Copy</string>
     <!-- GNOME Preferences, the toast after the library's location is copied -->
     <string name="location_copied">Location copied to clipboard</string>
@@ -640,6 +640,12 @@
     <string name="shortcuts_search">Search</string>
     <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+F does: search the place shown -->
     <string name="shortcut_search_here">Search here</string>
+    <!-- GNOME Keyboard Shortcuts dialog, the line under Search here: typing a letter in the grid searches too -->
+    <string name="shortcut_search_typing">Or just start typing</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what the arrow keys do in the grid: move the focus from tile to tile -->
+    <string name="shortcut_move_focus">Move focus</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Page Up and Page Down do in the grid: move the focus by a screen of tiles -->
+    <string name="shortcut_move_focus_screen">Move focus by a screen</string>
     <!-- GNOME Keyboard Shortcuts dialog, what Shift+Ctrl+F does: search the whole library -->
     <string name="shortcut_search_everywhere">Search everywhere</string>
     <!-- GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals -->
@@ -702,4 +708,168 @@
     <string name="mistake_too_long">The search is too long</string>
     <!-- GNOME the row above a search's grid, in place of the count: the reason for a mistake of kind Other, with no full stop -->
     <string name="mistake_other">Something in the search is wrong</string>
+    <!-- GNOME viewer, the second line of the header under the title: where the item is among the grid's items, counted from 1, digits ungrouped -->
+    <string name="viewer_position">%1$d of %2$d</string>
+    <!-- GNOME viewer, the header's title for an image with no title and no file name -->
+    <string name="viewer_kind_image">Image</string>
+    <!-- GNOME viewer, the header's title for a video with no title and no file name -->
+    <string name="viewer_kind_video">Video</string>
+    <!-- GNOME viewer, the header's title for a sound with no title and no file name -->
+    <string name="viewer_kind_sound">Sound</string>
+    <!-- GNOME viewer, the header's title for a file of another kind with no title and no file name; also the name of its type when none is known, on its page -->
+    <string name="viewer_kind_file">File</string>
+    <!-- GNOME viewer, the tooltip of the round button at the middle of the start edge -->
+    <string name="viewer_previous">Previous</string>
+    <!-- GNOME viewer, the tooltip of the round button at the middle of the end edge -->
+    <string name="viewer_next">Next</string>
+    <!-- GNOME viewer, the tooltip of the zoom box's first button -->
+    <string name="viewer_zoom_out">Zoom out</string>
+    <!-- GNOME viewer, the tooltip of the zoom box's third button -->
+    <string name="viewer_zoom_in">Zoom in</string>
+    <!-- GNOME viewer, the tooltip of the zoom box's second button, which shows the zoom level and fits the picture to the window again -->
+    <string name="viewer_best_fit">Best fit</string>
+    <!-- GNOME viewer, the zoom box's second button: the zoom level in percent of the picture's own pixels -->
+    <string name="viewer_zoom_percent">%1$d%%</string>
+    <!-- GNOME viewer, the tooltip of the zoom box's last button while the window is not fullscreen -->
+    <string name="viewer_fullscreen">Fullscreen</string>
+    <!-- GNOME viewer, the tooltip of the zoom box's last button while the window is fullscreen -->
+    <string name="viewer_leave_fullscreen">Leave fullscreen</string>
+    <!-- GNOME viewer, a status page's title when the picture's bytes would not decode -->
+    <string name="viewer_cant_show_image">Can\'t show this image</string>
+    <!-- GNOME viewer, under "Can't Show This Image" -->
+    <string name="viewer_cant_show_image_body">This computer cannot decode its format</string>
+    <!-- GNOME viewer, a status page's title when the item could not be read or its file not be fetched; its body is one of the reasons below -->
+    <string name="viewer_could_not_load">Couldn\'t load this item</string>
+    <!-- Why an item could not be read: the user's role may not see it. One sentence, no full stop -->
+    <string name="viewer_not_allowed">This library does not let you see this item</string>
+    <!-- Why an item could not be read, for any reason without a sentence of its own. One sentence, no full stop -->
+    <string name="viewer_failed">The library could not show this item</string>
+    <!-- Why an item's file could not be fetched. One sentence, no full stop -->
+    <string name="viewer_file_failed">The file could not be loaded</string>
+    <!-- GNOME viewer, a status page's title when the item was deleted while it was open -->
+    <string name="viewer_gone">This item is gone</string>
+    <!-- GNOME viewer, under "This Item Is Gone" -->
+    <string name="viewer_gone_body">It was deleted from the library</string>
+    <!-- GNOME viewer, the button under "This Item Is Gone" when the grid has another item after it -->
+    <string name="viewer_next_item">Next item</string>
+    <!-- GNOME viewer, the button under "This Item Is Gone" when the grid has no other item after it -->
+    <string name="viewer_back_to_grid">Back to the grid</string>
+    <!-- GNOME viewer, under the file name on the page of a file of no first-class kind: the name of its type, such as ZIP, then its size, such as 4.2 MB -->
+    <string name="viewer_file_kind_and_size">%1$s, %2$s</string>
+    <!-- GNOME viewer, the tooltip of the control bar's first button while a video or a sound is paused -->
+    <string name="viewer_play">Play</string>
+    <!-- GNOME viewer, the tooltip of the control bar's first button while a video or a sound plays -->
+    <string name="viewer_pause">Pause</string>
+    <!-- GNOME viewer, the tooltip of the control bar's volume button; also the heading of the volume's section of the playback menu in a narrow window -->
+    <string name="viewer_volume">Volume</string>
+    <!-- GNOME viewer, the tooltip of the mute toggle in the volume's popover -->
+    <string name="viewer_mute">Mute</string>
+    <!-- GNOME viewer, the tooltip of the control bar's subtitles button; also the heading of the subtitles' section of the playback menu in a narrow window -->
+    <string name="viewer_subtitles">Subtitles</string>
+    <!-- GNOME viewer, the subtitles menu's first item, which shows none -->
+    <string name="viewer_subtitles_off">Off</string>
+    <!-- GNOME viewer, an item of the subtitles or audio track menu for a track with no language or name: its number, counted from 1 -->
+    <string name="viewer_track">Track %1$d</string>
+    <!-- GNOME viewer, the tooltip of the control bar's button that opens the playback menu -->
+    <string name="viewer_playback_options">Playback options</string>
+    <!-- GNOME viewer, the heading of the playback menu's speeds -->
+    <string name="viewer_speed">Speed</string>
+    <!-- GNOME viewer, the playback menu's item for the speed at which the video or sound was made -->
+    <string name="viewer_speed_normal">Normal</string>
+    <!-- GNOME viewer, the playback menu's item for another speed: how many times faster, such as 1.5 or 0.75 -->
+    <string name="viewer_speed_value">%1$s×</string>
+    <!-- GNOME viewer, the heading of the playback menu's audio tracks, shown when the file has more than one -->
+    <string name="viewer_audio_track">Audio track</string>
+    <!-- GNOME viewer, the playback menu's check item that plays a video or a sound again from its start when it ends -->
+    <string name="viewer_repeat">Repeat</string>
+    <!-- GNOME viewer, a status page's title when this computer has no decoder for the video's format -->
+    <string name="viewer_cant_play_video">Can\'t play this video</string>
+    <!-- GNOME viewer, a status page's title when this computer has no decoder for the sound's format -->
+    <string name="viewer_cant_play_sound">Can\'t play this sound</string>
+    <!-- GNOME viewer, under "Can't Play This Video" or "Can't Play This Sound": the codec the file uses, such as AV1, named by GStreamer -->
+    <string name="viewer_cant_play_codec">It uses %1$s, which this computer has no decoder for</string>
+    <!-- GNOME viewer, under "Can't Play This Video" or "Can't Play This Sound" when the codec cannot be named -->
+    <string name="viewer_cant_play_body">This computer has no decoder for its format</string>
+    <!-- Why a video or a sound could not be played, for any failure but its file not being loaded. One sentence, no full stop -->
+    <string name="viewer_playback_failed">The file could not be played</string>
+    <!-- GNOME viewer, the title of the details pane's header, and the tooltip of the header's button that opens and closes it; GNOME tile's menu, the item that opens the item in the viewer with the details shown -->
+    <string name="details">Details</string>
+    <!-- GNOME viewer's details, the heading over the item's fields -->
+    <string name="details_fields">Fields</string>
+    <!-- GNOME viewer's details, the heading over the file's kind, size and length -->
+    <string name="details_file">File</string>
+    <!-- GNOME viewer's details, the name of the field for when the item's content was made -->
+    <string name="details_created">Created</string>
+    <!-- GNOME viewer's details, the name of the field for when and by whom the item was added -->
+    <string name="details_added">Added</string>
+    <!-- GNOME viewer's details, the name of the field for when and by whom the item was last changed -->
+    <string name="details_changed">Changed</string>
+    <!-- GNOME viewer's details, the File section's row for how many versions the item's pages have -->
+    <string name="details_versions">Versions</string>
+    <!-- GNOME viewer's details, the File section's row for how many files go with the item as a whole -->
+    <string name="details_attachments">Attachments</string>
+    <!-- GNOME viewer's details, in the pane when the item could not be read, over Try Again -->
+    <string name="details_could_not_load">Couldn\'t load the details</string>
+    <!-- GNOME viewer's details, the value of a yes-or-no field that is yes -->
+    <string name="details_yes">Yes</string>
+    <!-- GNOME viewer's details, the value of a yes-or-no field that is no -->
+    <string name="details_no">No</string>
+    <!-- GNOME viewer's details, the spoken label of a rating drawn as five stars, such as 4 of 5 -->
+    <string name="details_rating_label">%1$d of 5</string>
+    <!-- GNOME viewer's details, two parts of one value: the kind and the type of a file (Image, PNG), the dimensions and the size (2480 × 3508, 2.4 MB), a date and who did it -->
+    <string name="details_pair">%1$s, %2$s</string>
+    <!-- GNOME viewer's details, a picture's width and height in pixels -->
+    <string name="details_dimensions">%1$d × %2$d</string>
+    <!-- GNOME grid, the first item of a tile's menu: open the item or the folder -->
+    <string name="open">Open</string>
+    <!-- GNOME tile's menu and viewer's item menu, and the button on the viewer's pages for a file this computer cannot show or play: hand the original to the system's app chooser -->
+    <string name="open_in_another_app">Open in another app</string>
+    <!-- GNOME viewer, the tooltip of the header's menu button -->
+    <string name="item_menu">Item menu</string>
+    <!-- GNOME toast, shown while the original of an item is fetched for Copy or Open in Another App, when that takes more than a second; the file's name between quotation marks -->
+    <string name="getting_file">Getting “%1$s”…</string>
+    <!-- GNOME toast after an item was put on the clipboard -->
+    <string name="copied_to_clipboard">Copied to clipboard</string>
+    <!-- GNOME toast when the original of an item could not be fetched for Copy or Open in Another App -->
+    <string name="could_not_get_file">Couldn\'t get the file</string>
+    <!-- GNOME Keyboard Shortcuts dialog, the title of the section of keys that work in the viewer -->
+    <string name="shortcuts_viewer">Viewer</string>
+    <!-- GNOME Keyboard Shortcuts dialog, the title of the section of keys of a video and a sound in the viewer -->
+    <string name="shortcuts_media">Video and sound</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Page Up and Left do in the viewer: go to the previous item -->
+    <string name="shortcut_previous">Previous item</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Page Down and Right do in the viewer: go to the next item -->
+    <string name="shortcut_next">Next item</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Home does in the grid and in the viewer: go to the first item -->
+    <string name="shortcut_first">First item</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what End does in the grid and in the viewer: go to the last item -->
+    <string name="shortcut_last">Last item</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+Plus does in the viewer: zoom a picture in -->
+    <string name="shortcut_zoom_in">Zoom in</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+Minus does in the viewer: zoom a picture out -->
+    <string name="shortcut_zoom_out">Zoom out</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+0 does in the viewer: fit the picture to the window -->
+    <string name="shortcut_best_fit">Best fit</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what F11 does in the viewer: fullscreen on and off -->
+    <string name="shortcut_fullscreen">Fullscreen</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what F9 does in the viewer: show or hide the details -->
+    <string name="shortcut_details">Details</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+C does on a tile and in the viewer: put the item on the clipboard -->
+    <string name="shortcut_copy">Copy</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Alt+Enter does on a tile: open the item in the viewer with the details shown -->
+    <string name="shortcut_open_with_details">Open with details</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Shift+F10 and the Menu key do on a tile: open its menu -->
+    <string name="shortcut_tile_menu">Tile menu</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Space does in the viewer on a video or a sound -->
+    <string name="shortcut_play_pause">Play or pause</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Left does in the viewer on a video or a sound: seek ten seconds back -->
+    <string name="shortcut_seek_back">Seek back</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Right does in the viewer on a video or a sound: seek ten seconds forward -->
+    <string name="shortcut_seek_forward">Seek forward</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Up does in the viewer on a video or a sound -->
+    <string name="shortcut_volume_up">Volume up</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Down does in the viewer on a video or a sound -->
+    <string name="shortcut_volume_down">Volume down</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what M does in the viewer on a video or a sound -->
+    <string name="shortcut_mute">Mute</string>
 </resources>

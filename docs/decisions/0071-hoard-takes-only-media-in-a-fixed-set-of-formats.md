@@ -44,7 +44,8 @@ Owner's choices, 2026-12-16:
   Hoard shows, and "Open Original in Another App" the original, where there is one.
 - **A job converts at ingest**, and the item stays processing until it ends
   ([decision 0057](0057-an-item-appears-once-its-thumbnails-are-made.md)). A file that
-  cannot be converted is refused.
+  cannot be converted is refused, and so is one whose `probe` or conversion fails for
+  any other reason, over keeping it processing and trying again at each start.
 - **No upgrade path.** Nothing is released: a library made before this is made again by
   adding its files.
 - **Built in M2**, as the tracks `formats-server` and `formats-clients`. Playing

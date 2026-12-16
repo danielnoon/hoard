@@ -534,7 +534,9 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
   attempt), or failed by the runner itself, at recovery after its attempts or as a kind
   it does not know. So no item is ready whose default versions were not judged and
   found in the set. Only `thumbnails` may fail and leave its item to become ready
-  ([decision 0071](../decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md)
+  (owner's choice, 2026-12-16, over keeping such an item processing and trying again
+  at each start;
+  [decision 0071](../decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md)
   says what this replaces of decision 0057). A long encode cut off by a crash five
   times is refused with the rest, and its file is added again.
   - The item is deleted in the write that ends the job (it is processing, so it is in

@@ -236,9 +236,8 @@ A `GtkGridView` in a `GtkScrolledWindow`, built as [gnome.md](gnome.md#grid) say
 - **A tile whose thumbnail is loading** is the empty well. Every item a grid shows has
   its thumbnail made, or has none ([server.md](server.md#media)), so a thumbnail the
   library does not have (a 404) is never asked for again: the tile shows its kind's
-  icon in the well (`image-x-generic-symbolic`, `video-x-generic-symbolic`,
-  `audio-x-generic-symbolic`, and `text-x-generic-symbolic` for an item of kind Other,
-  which is no picture: `layout::kind_icon`), or `image-missing-symbolic` when the
+  icon in the well (`image-x-generic-symbolic`, `video-x-generic-symbolic` or
+  `audio-x-generic-symbolic`: `layout::kind_icon`), or `image-missing-symbolic` when the
   thumbnail could not be loaded (any other failure, asked for again at a reload).
 
 ### The row above the grid
@@ -318,10 +317,11 @@ A `GtkPopoverMenu` at the pointer, or at the tile when opened from the keyboard
 | Open | The same as a click |
 | Details (Alt+Enter) | Opens the item in the viewer with the details shown |
 | Copy (Ctrl+C) | Puts the item on the clipboard: an image as a picture and as a file, anything else as a file |
-| Open in Another App… | Hands the original to the system's app chooser |
+| Open in Another App… | Hands the file Hoard shows to the system's app chooser |
+| Open Original in Another App… | Only for an item whose file the library converted ([server.md](server.md#formats)): hands the original, as it was added, to the app chooser. Built by `gnome-formats` |
 
-- Both need the original file, which is fetched first into the app's cache and removed
-  when Hoard quits. A fetch that takes more than a second shows a toast that stays,
+- All three need a file, which is fetched first into the app's cache and removed
+  when Hoard quits. Copy copies what Hoard shows, never the original. A fetch that takes more than a second shows a toast that stays,
   "Getting “hands-ref-07.png”…" with "Cancel". Then Copy says "Copied to clipboard" in
   a toast; a fetch that failed says "Couldn't get the file".
 - A folder tile's menu has Open alone. M3 adds its actions to both.
@@ -339,7 +339,7 @@ and for a folder, with the screenshots; a right-click and a long press were not 
 (there is no input injection), and neither were Shift+F10, the Menu key and Ctrl+C on a
 tile.
 
-- **The original** is fetched to `<user cache dir>/hoard/originals/<item id>/<file
+- **The file** is fetched to `<user cache dir>/hoard/originals/<item id>/<file
   name>` (`originals.rs`): the file name is the viewer file's, made safe for a path (the
   part after the last separator; a name over 240 bytes is shortened in its stem and keeps
   its extension; with no usable name, the item's id plus the extension of the media type
@@ -361,7 +361,7 @@ tile.
   under Weston: the clipboard's formats for a PNG are the texture's (`image/png` and
   the others GDK writes), `text/uri-list` and the file-transfer portal's
   (`application/vnd.portal.filetransfer`, `application/vnd.portal.files`); for a
-  broken PNG and a ZIP the file list's alone. Whether another app inside the Flatpak
+  broken PNG the file list's alone. Whether another app inside the Flatpak
   receives the file through that portal was not seen: it takes the installed Flatpak
   and a second app.
 - **Open in Another App…** is a `gtk::FileLauncher` with `always-ask`. Seen under Weston
@@ -758,8 +758,9 @@ language as GStreamer reports it, or "Track 2" when it has none.
   ([gnome.md](gnome.md#settings)); subtitles start Off on each item, as their menu
   says, until a track is chosen. Seen under Weston (2026-12-15): speed, both audio
   tracks and a subtitle track switched, and Repeat on and off.
-- **Item menu** (4): Copy (Ctrl+C), Open in Another App…, Fullscreen (F11), which reads
-  Leave Fullscreen while fullscreen. Copy and Open in Another App… are the
+- **Item menu** (4): Copy (Ctrl+C), Open in Another App…, Open Original in Another App…
+  for an item that has an original, Fullscreen (F11), which reads
+  Leave Fullscreen while fullscreen. Copy and the two Open entries are the
   [tile's](#the-tiles-menu). Built: a `GtkMenuButton` in the header, packed after the
   details button's place so it sits between it and the window controls, with the
   actions of the group `viewer` on the page; Copy and Open in Another App… are off
@@ -859,7 +860,7 @@ Its header reads "Details". Under it, scrolling as one:
 | Tags | An `AdwWrapBox` of chips: `tag-symbolic` and the name. A tooltip gives the tag's whole path |
 | Collections | The same, with the collection's icon and its path as "Reference › Anatomy" |
 | Fields | An `AdwPreferencesGroup` of `AdwActionRow`s in the `property` style, one per field that has a value, the built-in ones included (Rating, Source, Created, Added as "2 Dec 2026, Daniel"); the value can be selected and copied. A web address is a link |
-| File | The same: Kind ("Image, PNG"), Size ("2480 × 3508, 2.4 MB"), Length for a video or sound. An item of several files adds a row for each kind it has: Pages, Versions, Attachments, with how many |
+| File | The same: Kind ("Image, PNG"), Size ("2480 × 3508, 2.4 MB"), Length for a video or sound. An item whose file the library converted adds Original, with the format and size of the file as it was added ("JPEG XL, 3.1 MB"; built by `gnome-formats`). An item of several files adds a row for each kind it has: Pages, Versions, Attachments, with how many; an original is not counted among the versions |
 
 - A chip is a flat button with a pill-shaped background (the class `hoard-chip`): it goes
   to that tag or collection as a place. A tag's chip reads its name; a collection's reads
@@ -921,16 +922,20 @@ media would be; the header, previous and next stay.
 
 | State | Icon | Title | Body | Button |
 |---|---|---|---|---|
-| A format this computer cannot decode (2) | The kind's icon | Can't Play This Video; Can't Show This Image; Can't Play This Sound | It uses AV1, which this computer has no decoder for; "This computer has no decoder for its format" when the codec has no name | Open in Another App… |
-| A file of no first-class kind ([viewer-more](mockups/gnome/viewer-more.png) (1)) | The system's icon for its type | The file's name | Its kind and size | Open in Another App… |
+| A file this computer cannot decode (2) | The kind's icon | Can't Play This Video; Can't Show This Image; Can't Play This Sound | It uses AV1, which this computer has no decoder for; "This computer has no decoder for its format" when the codec has no name | Open in Another App… |
 | Failed to load (3) | `dialog-warning-symbolic` | Couldn't Load This Item | The reason in a sentence | Try Again |
 | Deleted elsewhere while open ([viewer-more](mockups/gnome/viewer-more.png) (2)) | `user-trash-symbolic` | This Item Is Gone | It was deleted from the library | Next Item, or Back to the Grid when there is none |
+
+Every item's file is in the [set](server.md#formats), which the GNOME runtime decodes,
+so the first row is a failure and not an expected state: a damaged file, or a runtime
+whose codecs extension is missing ([gnome.md](gnome.md#packaging)). There is no page for
+a file that is not media: the library takes none
+([decision 0071](../decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md)).
 
 The media is a `GtkStack` that holds the keyboard's focus itself (so that every key
 works whichever child is shown): the picture widget, the kind's icon for a video or a
 sound with no thumbnail, and the status page. Seen under Weston: Can't Show This Image
-(a file the server calls an image whose bytes do not decode), a file of no first-class
-kind (the type's symbolic icon from the media type, the file name, "ZIP, 2.1 kB"), and
+(a file the server calls an image whose bytes do not decode) and
 This Item Is Gone with Back to the Grid (an item trashed with `hoard-dev` while open).
 Couldn't Load This Item, the spinner after a second, and This Item Is Gone with Next
 Item are covered by the unit tests of `shown.rs` and not seen.
@@ -949,8 +954,8 @@ reading the file failed, "The file could not be played" otherwise. Seen under We
 This Sound for Opus (both with their decoders turned off by `GST_PLUGIN_FEATURE_RANK`),
 and Couldn't Load This Item with the server stopped through a seek, then Try Again
 playing. Open in Another App… is the button of Can't Show This Image, Can't Play This
-Video and Can't Play This Sound and the other-kind page, and does what the menu's does;
-seen under Weston on Can't Show This Image and the other-kind page (Can't Play's is the
+Video and Can't Play This Sound, and does what the menu's does;
+seen under Weston on Can't Show This Image (Can't Play's is the
 same code and was not driven again).
 
 Next Item goes to the item that followed the gone one. The core keeps the gone item at
@@ -997,7 +1002,7 @@ An `AdwSplitButton` ([add-menu](mockups/gnome/add-menu.png)).
 
 | Part | Does |
 |---|---|
-| The plus (1), Ctrl+O | Add Files: the system's file chooser (`GtkFileDialog`, several files, titled "Add Files", accept button "Add"), with no filter, opening at the folder last added from |
+| The plus (1), Ctrl+O | Add Files: the system's file chooser (`GtkFileDialog`, several files, titled "Add Files", accept button "Add"), offering pictures, video and sound by default with All Files as its other filter (the library judges each file: [interaction.md](interaction.md#adding-files)), opening at the folder last added from |
 | The arrow (2) | A menu: Add Files… (Ctrl+O); Add Folder… (3); Add With Options… (Shift+Ctrl+O) (4); under a separator, New Collection… (Shift+Ctrl+N) (5). M3 adds Add From an Address… above the separator |
 | Add Folder… | The system's chooser for folders, several at once, titled "Add Folder". One chooser cannot offer files and folders together, which is why this is its own item |
 
@@ -1097,7 +1102,7 @@ picture is named.
 | Being processed: from its commit until its item is ready, a file a processing item already holds included | Processing | An `AdwSpinner` |
 | Added | Added | `object-select-symbolic`; a click on the row shows the item, unless the item was purged before it was ready, when the row does nothing |
 | Already in the library (3), once that item is ready | Already in the library | Show |
-| Failed (4) | Couldn't be added: the reason | Try Again, when trying again can help |
+| Failed (4) | Couldn't be added: the reason. For a file the library refused: "Couldn't be added: Hoard takes pictures, video and sound" or "Couldn't be added: it couldn't be converted" | Try Again, when trying again can help; never for a refused file |
 
 - Cancel All stops everything unfinished at once, without asking. What was already
   added stays. A cancelled file leaves the list.
@@ -1352,7 +1357,8 @@ Beyond [interaction.md](interaction.md#what-each-screen-needs-from-the-core):
 | `vm-upload-queue` | Takes files and folders gathered in any mix. Keeps nothing on disk: no upload is resumed after the app was quit. Says how many files a batch has before they are read, where it can, for "Adding 7 of 12", and an estimate of the time left once it has one |
 | `vm-upload-queue`, `ingest-commit`, `tags` | An add can name a tag that does not exist yet, which is made when the add is committed |
 | `vm-sharing`, `sharing`, `pairing` | When the listener cannot be opened, the reason in a form the app can put into words. For an add-a-device code: when it runs out, and the name of the device that used it |
-| `vm-item` | Whether an item is an animated image, for its badge; for a file the viewer cannot show, its type's name |
+| `vm-item` | Whether an item is an animated image, for its badge; a file's type's name |
+| `vm-formats` | For an item whose file the library converted, its original: where to fetch it, its name, its type's name and its size. For a file the library refused, which of the two reasons |
 | The GNOME app | The server's last lines of output and both versions, for Copy Details |
 
 ## Left to the slices that build it

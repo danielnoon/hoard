@@ -4,28 +4,44 @@ Words in bold are defined in the [glossary](overview.md#glossary).
 
 ## Items and their files
 
-An **item** is the unit of organization. Its content is an ordered list of **pages**.
-Each page has one or more **versions**, exactly one of which is the default. An item also
-has zero or more **attachments**.
+An **item** is the unit of organization, and it is media: a picture, an animation, a
+video or a sound. Its content is an ordered list of **pages**. Each page has one or more
+**versions**, exactly one of which is the default; one of the others may be the page's
+**original**. An item also has zero or more **attachments**.
 
 ```
 Item
 ├── pages (ordered)
 │   └── Page
-│       └── versions (one default)
+│       └── versions (one default; at most one original)
 │           └── Version ──▶ Blob
 └── attachments
     └── Attachment (subtitles | cover | lyrics | notes | other) ──▶ Blob
 ```
 
 - A typical item has one page with one version.
+- **Every page's default version is a file in the [set](server.md#formats)**, the
+  formats the server and every client show, so an item that is in a grid shows on every
+  device (owner's choice, 2026-12-16,
+  [decision 0071](../decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md)).
+- A file added in a format outside the set that the server can convert becomes two
+  versions of its page: the **conversion**, which is the default, and the file as it was
+  added, which is the page's **original**. An original is never the default, is not
+  offered where versions are switched, and is never what the viewer shows; the item's
+  menu hands it to another app, the details name its format and size, and an export
+  writes it. A page whose file was added in the set has no original: its file is simply
+  its version.
+- A file that is not media, or that the server cannot convert, is refused as an item.
+  It can still be an **attachment**: an attachment is any file, and Hoard never shows
+  one as media.
 - An item with several pages opens in a paged viewer. Pages are not items: they carry no
   tags or fields and never appear in search on their own. To organize things separately,
   keep them as separate items in an ordered collection.
 - An alternate version is another rendition of the same page: a higher resolution, an
   edit, another format. Rotate and crop create one and make it the default.
 - The item's **kind** comes from the default version of its first page. A version's kind
-  is one of image, animation, video, audio or other.
+  is one of image, animation, video or audio; an original has the kind of its
+  conversion.
 - Items have a server-assigned, time-ordered ID: a version-7 UUID, whose first 48
   bits are the millisecond the item was made (or a little later under a burst) and the rest
   random; one server process
@@ -41,13 +57,18 @@ The structure drawn above, pages holding versions, is the one the owner confirme
 
 - Several files added at once become separate items unless the user chooses to add them
   as one item.
+- A file is judged by what it holds, not by its name: the server reads it and finds its
+  format in the set, convertible, or neither ([server.md](server.md#formats)). A file
+  that is neither is refused, and whoever added it is told why. Files added as the pages
+  of one item are refused together when one of them is.
 - Existing items can be combined into one paged item, files can be attached to an item,
   and pages, versions or attachments can be split back out into their own items.
 
 ### Duplicates
 
 A **blob** is identified by the hash of its exact bytes. When an uploaded file's bytes
-already back a page or version of an existing item, no new item is made: the tags and
+already back a version of an existing item's page, an original included (so a file the
+server converted is found again when it is added again), no new item is made: the tags and
 collections chosen for the upload are added to the existing item, and the uploader is
 shown that item, even while it is still [processing](#state).
 
@@ -176,7 +197,8 @@ is not empty, does not start with `-`, and holds no whitespace, `(`, `)`, `"` or
 value), source URL, rating (1 to 5), content date (extracted from the file or set by
 hand), added date, added by, changed date, changed by, kind, media type, size, width,
 height, duration, page count. Media type, width, height and duration belong to each
-version, and an item's are those of the default version of its first page; size is
+version, and an item's are those of the default version of its first page, which for a
+converted file is the conversion and not the original; size is
 the blob's; page count is counted. Every field a person or the file supplies may be
 empty, and none is needed to add an item: not every library looks the same.
 
@@ -263,9 +285,12 @@ changes by hand ([decision
 - Every way of making a new item (adding a file, an import) makes it processing.
   Adding a file an item already holds, or adding to an existing item, changes no item's
   state.
-- It becomes ready when the server has read its file's metadata and made its
-  thumbnails, or found it cannot (a file with no picture, or a failure after its
-  retries), so nothing about it changes on its own after it appears. Becoming ready is
+- It becomes ready when the server has read its file's metadata, converted the file if
+  its format is outside the set, and made its thumbnails or found it cannot (a sound
+  with no cover, or a failure after its retries), so nothing about it changes on its own
+  after it appears. A new item whose file turns out not to be media, or cannot be
+  converted, never becomes ready: it is refused and removed
+  ([server.md](server.md#formats)). Becoming ready is
   not an edit: the changed date and changed by stay.
 - A processing item is in no place, search or count, and is no tag suggestion's count.
   It can still be read by its ID, with its files and thumbnails, so whoever added it can

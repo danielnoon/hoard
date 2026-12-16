@@ -202,7 +202,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   wheel goes to the previous or next item, or zooms a picture, as Preferences' new
   [Scroll Wheel](design/gnome-screens.md#preferences) row chooses; a touchpad steps only
   after a deliberate distance (owner, 2026-12-15). Takes issue #250.
-- [ ] `gnome-viewer-double-click` (medium; after `gnome-viewer-wheel`): a double-click
+- [x] `gnome-viewer-double-click` (medium; after `gnome-viewer-wheel`): a double-click
   on the viewer's media goes fullscreen on a picture, a video and a sound alike, in
   place of the picture's fit and 100 % toggle, and Ctrl+1 shows a picture at 100 %
   ([decision 0067](decisions/0067-a-double-click-in-the-viewer-is-fullscreen.md); owner,

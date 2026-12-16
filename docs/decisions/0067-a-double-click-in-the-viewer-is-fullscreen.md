@@ -20,7 +20,8 @@ pointer, so that the pixels one for one stay one key away, and Ctrl+0 still fits
 
 ## Consequences
 
-- One gesture means one thing across the viewer, as in Showtime; Loupe, which zooms on a
-  double-click, differs.
+- One gesture means one thing across the viewer, as in Showtime and Loupe, whose
+  double-click is fullscreen ([gnome-screens.md](../design/gnome-screens.md), what was
+  read of them on 2026-12-08).
 - 100 % moves from the pointer to the keyboard: a person who only uses the mouse
   reaches it only approximately, with the wheel or the zoom buttons.

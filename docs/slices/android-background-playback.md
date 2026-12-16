@@ -312,6 +312,15 @@ fails, as android-playback found):
   and no service.
 - Screenshots: `android-viewer-shots/background-*.png` in the side-session notes.
 
+2026-12-15, orchestrator (finish-slice): step 1, the checks are shown by the emulator record
+above and its screenshots (seen: shade and lock screen with title, library's name, picture,
+ten seconds back and forward, seek bar, no previous or next); not rerun, to spare the
+machine. Not verified: a call resuming, unplugging headphones, a player taking focus for
+good, anything on a real phone. Step 3, scope: every changed file is the plan's. Step 4,
+documents: android.md and android-screens.md match the code; decision 0066 records the
+constraint the design rests on (what the framework session publishes). Step 2: CI running on
+de440de. Step 5: Fable review running.
+
 ## Next step
 
-The orchestrator checks and reviews the slice (finish-slice).
+Sort the Fable review's findings (finish-slice step 5).

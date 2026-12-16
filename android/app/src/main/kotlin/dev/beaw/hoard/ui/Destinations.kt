@@ -84,3 +84,48 @@ data class PlaceKey(val library: String, val place: String) : NavKey
  */
 @Serializable
 data class SearchKey(val library: String, val id: Long) : NavKey
+
+/** Which grid a viewer is over, enough to make it again after process death. */
+@Serializable
+sealed interface GridRef {
+    /** A place's own grid: [place] is `token(Place)` (`ui/library/TabStacks.kt`). */
+    @Serializable
+    data class OfPlace(val place: String) : GridRef
+
+    /** The grid of the place page [id] over a viewer ([PlaceOver.overId]): that page's own, whose order and scroll are its. */
+    @Serializable
+    data class OfOver(val id: String, val place: String) : GridRef
+
+    /** The grid of a search shown over a place, as `ShownSearch` holds it. */
+    @Serializable
+    data class OfSearch(val id: Long, val place: String, val text: String, val everywhere: Boolean) : GridRef
+}
+
+/**
+ * The viewer, over [grid] of [library], opened at [position] among the grid's items. Drawn
+ * over `Library`, which stays under it (`ui/viewer/ViewerScene.kt`); the item it moves to is
+ * kept in its entry's saved state, so a restore opens at the item last shown. [depth] is the
+ * stack's size when it was pushed: two viewers of the same item are two keys, so each has its
+ * own state and exit ([viewerOver]).
+ */
+@Serializable
+data class Viewer(val library: String, val grid: GridRef, val position: Long, val depth: Int = 0) : NavKey
+
+/**
+ * A tag's or a collection's place as a page over the viewer it was followed from, or over
+ * another such place: [place] is `token(Place)` (`ui/library/TabStacks.kt`). A page of its own
+ * with the usual page move (`ui/library/PlaceOver.kt`); the viewer under it stays on the stack.
+ */
+@Serializable
+data class PlaceOver(val library: String, val place: String, val depth: Int = 0) : NavKey
+
+/** What names a place page's own grid among the pages on the stack: its depth and place. */
+val PlaceOver.overId: String get() = "$depth:$place"
+
+/** The viewer to push over [stack]: its [Viewer.depth] makes it unlike any other on the stack. */
+fun viewerOver(stack: List<NavKey>, library: String, grid: GridRef, position: Long): Viewer =
+    Viewer(library, grid, position, stack.size)
+
+/** The place page to push over [stack], unlike any other on it ([PlaceOver.depth]). */
+fun placeOver(stack: List<NavKey>, library: String, place: String): PlaceOver =
+    PlaceOver(library, place, stack.size)

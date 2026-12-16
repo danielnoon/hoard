@@ -179,7 +179,7 @@ pub fn file_rows(files: &DetailsFiles) -> Vec<(String, String)> {
         strings::sort_size().to_owned(),
         match (files.width, files.height) {
             (Some(width), Some(height)) => strings::details_pair(
-                &strings::details_dimensions(u64::from(width), u64::from(height)),
+                &strings::details_dimensions(&width.to_string(), &height.to_string()),
                 &size,
             ),
             _ => size,

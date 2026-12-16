@@ -29,6 +29,9 @@ class CannedHttp : HttpClient {
     /** Nothing answers: every request fails to connect. */
     @Volatile var down = false
 
+    /** Paths that fail to connect, whatever [down] says. */
+    val unreachable: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
     /**
      * A path whose request waits: it completes [reached] when it arrives and answers once
      * [release] is completed, so a test can act while the request is in flight.
@@ -63,7 +66,7 @@ class CannedHttp : HttpClient {
             reached.complete(Unit)
             release.await()
         }
-        if (down) throw HttpException.Connect("refused")
+        if (down || path in unreachable) throw HttpException.Connect("refused")
         refusals[path]?.let { (status, code) ->
             return reply(status, """{"code":"$code","message":"canned"}""")
         }

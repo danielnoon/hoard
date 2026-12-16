@@ -742,7 +742,8 @@ video or a sound:
   the play state and the position, and never a file's address, the library's address or
   the device's token; the cover is fetched by the app, never by a link handed to the
   system. A controller coming through it may play, pause and seek, and nothing else; only
-  the app itself gets more from the session (owner, 2026-12-15).
+  the app itself gets more from the session (owner, 2026-12-15;
+  [decision 0066](../decisions/0066-android-media-session-publishes-only-what-anyone-may-read.md)).
 - The player lives in a `MediaSessionService` declared for media playback, which is
   what Android 17 requires of sound in the background; it asks for no notification
   permission, since a media session's controls are exempt.

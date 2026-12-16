@@ -476,7 +476,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   there, so nothing else makes the player fetch. The session is exported, and Media3's
   platform session inside it, which the notification, the lock screen, Bluetooth and a car
   use, publishes the current item's media id and metadata to any app with its token, so the
-  item says only what may be published (`mediaItemOf`): the file's and the subtitles' URLs
+  item says only what may be published (`mediaItemOf`; [decision 0066](../decisions/0066-android-media-session-publishes-only-what-anyone-may-read.md)): the file's and the subtitles' URLs
   in its local configuration, which no other process sees; a `MediaMetadata` with the title,
   the library's name as the artist and the media type, and no extras; no request metadata and
   no artwork URI; the media id is the item's id and attempt. The picture is fetched by the

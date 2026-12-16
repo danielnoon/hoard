@@ -1028,9 +1028,12 @@ sees. A slice that finds the design cannot be built as written stops and says so
   controls read the player through one `Player.Listener` of the app's (`PlayerState`)
   rather than Media3's state holders: one listener gives the play button, the seek row,
   the ring, the menu's tracks and the failure from the same events. Text subtitles are
-  drawn by the app from the player's cues as plain text at the bottom (a styled or bitmap
-  subtitle shows as its text, or not at all). Dragging the `Slider` seeks as it moves; a
-  drag that starts on it is the slider's alone.
+  drawn by the app from the player's cues as plain text at the bottom (a styled subtitle shows
+  as its text); a bitmap one (PGS, VobSub, DVB) is not offered in the menu. Media3 parses a
+  file's subtitles as it reads it, and the track then reports Media3's own cues type, with the
+  subtitle's type in `codecs`. Dragging the `Slider` moves the time with the thumb and seeks
+  where it is let go, one network seek rather than one for each move; a drag that starts on
+  it is the slider's alone.
 - **A decoder failure's format name** (`android-playback`, emulator, API 37, 2026-12-16).
   What Media3 1.11.1 reports depends on whether a decoder is listed: for a format the
   device lists no decoder for (MPEG-2 and AC-3 on the emulator) it raises no error; the

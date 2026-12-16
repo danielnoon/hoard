@@ -459,42 +459,66 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `MediaSessionService` declared for media playback (`foregroundServiceType="mediaPlayback"`,
   `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, the session service's intent
   filter), over the app's one `OkHttpClient` (`OkHttpDataSource` under a
-  `ResolvingDataSource`). The core's headers for a file ride in the media item's request
-  metadata extras (`PlaybackService.headersExtras`); the session's `onAddMediaItems` keeps
-  them for the file's URL and its subtitles' (a controller in the same process sends the
-  item's local configuration), and every request for those URLs sends them. In this slice
-  the player takes no audio focus, does not pause on unplugged headphones, holds no wake
-  lock, and the service posts no notification (`onUpdateNotificationAsync` does nothing).
-  `PlaybackConnection` (held by `HoardApplication`) builds the `MediaController` when the
-  first `ViewerViewModel` `acquire`s it (`PlayerUsers`) and releases it when the last is
-  cleared, so the service stops with the last viewer on the back stack. The composed viewer
-  `claim`s the player and draws it only while it holds the claim; leaving the viewer
-  unclaims it, which stops the player and clears its item, except across a turn
-  (`isChangingConfigurations`), so the item plays on at its place. `ON_STOP` pauses (not
-  during a turn) and nothing resumes by itself. `Playback.kt` (no Android types,
+  `ResolvingDataSource`). The session is exported, so its `onConnect` admits only the app's
+  own controllers (`admitsController`: its package under its uid) and rejects the rest; a
+  media button does nothing in this slice (`onMediaButtonEvent`). The core's headers never
+  enter a media item, which a session hands to its controllers: the viewer sets the item's
+  files in `HoardApplication.playbackFiles` (`PlaybackFiles`, each URL with its own headers,
+  the file's and each subtitle attachment's) just before the item, and the data source sends
+  those headers and refuses any URL not set there, so nothing else makes the player fetch. In
+  this slice the player takes no audio focus, does not pause on unplugged headphones, holds no
+  wake lock, and the service posts no notification (`onUpdateNotificationAsync` does nothing).
+  `PlaybackConnection` (held by `HoardApplication`) follows `PlayerClaims` (no Android types,
+  `PlayerClaimsTest`): it builds the `MediaController` when the first `ViewerViewModel`
+  `acquire`s it (`PlayerUsers`) and releases it when the last is cleared, so the service stops
+  with the last viewer on the back stack; a connection that failed or was lost
+  (`onDisconnected`) is asked for again on the next acquire or claim, and one that arrives
+  after it was let go of is released. The composed viewer `claim`s the player and draws it
+  only while it holds the claim; leaving the viewer unclaims it, which stops the player and
+  clears its item, except across a turn (`isChangingConfigurations`), so the item plays on at
+  its place. An item is set only while the activity is at least started, so a controller that
+  connects while it is stopped starts nothing until it is seen. `ON_STOP` pauses (not during a
+  turn) and nothing resumes by itself. Coming back to a viewer that left composition (from a
+  place opened over it, or after Android destroyed the activity out of sight) sets its item
+  anew: it starts again from the beginning and plays; `android-background-playback` changes
+  that. `Playback.kt` (no Android types,
   `PlaybackTest`) holds the rules: `playRequest` (for a `Video`, `Sound` or `SoundOfVideo`
-  page only: the file's URL, headers, MIME type and the subtitle attachments, its id the
-  item's id with the view's attempt, so Try again sets it anew), `failureOf` (a decoder
-  error, or a picture or sound track Media3 marks unsupported with no error, is `CannotPlay`
+  page only: the file's URL, headers, MIME type and the subtitle attachments with their own
+  headers and a type Media3 reads, from the file's name when the library's is not one
+  (`subtitleType`); its id the item's id with the view's attempt, so Try again sets it anew,
+  keeping the speed and tracks chosen for the item, `keepsChoices`), `failureOf` (read once
+  the item set is ready or ended, since the controller reports the new item before its
+  tracks; a decoder error, or a picture or sound track Media3 marks unsupported with no
+  error, is `CannotPlay`
   with the format named from the track's MIME type by `formatName`; a video whose picture
   is unsupported but whose sound is not is `NoPicture`; a container Media3 cannot read is
   `CannotPlay` with no name; anything else is `Stream`, Couldn't load with Try again),
-  `decoderMimeOf` (the MIME type from a decoder error's message, since a
-  `MediaController` passes the error's message and code but not its `rendererFormat`),
+  `playErrorOf` (Media3's error code to a decoder error, a file not read or the stream's) and
+  `decoderMimeOf` (the MIME type from a decoder error's message, since a `MediaController`
+  passes the error's message and code but not its `rendererFormat`; a label may hold commas),
   `controlsShown`, `ringShown`, `timeText`, `doubleTapSeek`, `turnOffered`,
   `turnedOrientation` and the menu model `playbackMenu` (Subtitles with any text track,
   Speed, Audio track with more than one, Repeat; a track by its language's display name,
-  else its label, else "Track n"; tracks the device cannot play are not offered).
+  else its label, else "Track n"; tracks the device cannot play are not offered, nor
+  subtitles the viewer does not draw as text, `DRAWN_SUBTITLES`: PGS, VobSub and DVB are
+  pictures; a track's type is read from `codecs` when Media3 has parsed it into its own cues).
   `ViewerLogic` gains the pages `Video`, `Sound(cover)`, `SoundOfVideo` and
-  `CannotPlay(video, format)` and `playFailed`. `Controls.kt` draws them: `PlayerState`, the
+  `CannotPlay(video, format)` and `playFailed`; a stream failure is forgotten once another
+  item shows (`keptPlayFailure`), so coming back tries it again. `Controls.kt` draws them: `PlayerState`, the
   player's own `Player.Listener`, refreshed on its events and every 250 ms while playing;
   `VideoPage`, Media3's `ContentFrame` on a texture view (so the picture follows the grow,
   shrink and swipe down's transforms), fitted, with the tile's thumbnail as its shutter,
   `keepScreenOn` while playing, the double tap's ten seconds and the text subtitles as
   plain text at the bottom; `SoundPage`, the cover from Coil or the tinted square;
   `PlaybackControls` and the menu's `PlaybackMenuItems` with their submenus inside the one
-  `DropdownMenu`. A slider drag seeks as it moves, and the viewer's swipe down, the pager and
-  the auto-hide leave it alone while held. Speed is set on the player for the item; Repeat
+  `DropdownMenu`. While the slider is dragged the time follows the thumb, and the player seeks
+  once, where it is let go; the viewer's swipe down, the pager and the auto-hide leave it alone
+  while held. A video's controls hide by themselves three seconds after the last touch or
+  pointer move (`controlsShown`); that hiding is the screen's, not the view model's
+  `barsHidden`, so the next item starts with the bars as a tap last left them, and a pause
+  (Space, a click) or the end shows them again. A still pointer does not hide a video's or a
+  sound's (`idleHidesBars`). Space plays or pauses in the key events' second pass, after a
+  focused control, and not again for a key held. Speed is set on the player for the item; Repeat
   is `RepeatStore` (`PreferencesRepeatStore` in the `view` file, key `repeat`). Turn sets
   `requestedOrientation` to `SENSOR_LANDSCAPE` or `SENSOR_PORTRAIT` while held
   (`ViewerViewModel.turned` and `turnedFor`, in its `SavedStateHandle` so the turn it makes

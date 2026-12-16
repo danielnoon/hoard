@@ -1706,6 +1706,98 @@ note = "Android viewer, the content description and tooltip of the round button 
 text = "Next"
 label = true
 
+# Playing a video or a sound (Android; docs/design/android-screens.md, Video, Sound and The menu).
+
+[viewer_play]
+note = "Android viewer, the content description of the round button in the middle of a video or above a sound's seek row while it is paused"
+text = "Play"
+label = true
+
+[viewer_pause]
+note = "Android viewer, the content description of the round play button while a video or a sound plays"
+text = "Pause"
+label = true
+
+[viewer_play_again]
+note = "Android viewer, the content description of the round play button once a video or a sound has played to its end"
+text = "Play again"
+label = true
+
+[viewer_back_10]
+note = "Android viewer, the content description of the round button before the play button: goes back ten seconds"
+text = "Back 10 seconds"
+label = true
+
+[viewer_forward_10]
+note = "Android viewer, the content description of the round button after the play button: goes forward ten seconds"
+text = "Forward 10 seconds"
+label = true
+
+[viewer_seek_seconds]
+note = "Android viewer, the number shown briefly on the side of a video that was double tapped: the seconds it went back or forward"
+text = "10"
+
+[viewer_turn]
+note = "Android viewer, the content description and tooltip of the button at the end of a video's seek row, which turns the screen the other way up without turning the phone"
+text = "Turn"
+label = true
+
+[viewer_subtitles]
+note = "Android viewer's title bar menu, the item that lists a video's subtitle tracks; also the first row of that list, which goes back"
+text = "Subtitles"
+label = true
+
+[viewer_subtitles_off]
+note = "Android viewer's title bar menu, the first choice of Subtitles, which shows none; also what Subtitles shows while none is on"
+text = "Off"
+label = true
+
+[viewer_track]
+note = "Android viewer's title bar menu, a choice of Subtitles or Audio track for a track with no language or name: its number, counted from 1"
+args = { number = "number" }
+text = "Track {number}"
+label = true
+
+[viewer_speed]
+note = "Android viewer's title bar menu, the item that lists the speeds; also the first row of that list, which goes back"
+text = "Speed"
+label = true
+
+[viewer_speed_normal]
+note = "Android viewer's title bar menu, the choice of Speed at which the video or sound was made; also what Speed shows at that speed"
+text = "Normal"
+label = true
+
+[viewer_speed_value]
+note = "Android viewer's title bar menu, a choice of Speed other than Normal: how many times faster, such as 1.5 or 0.75; also what Speed shows at it"
+args = { speed = "text" }
+text = "{speed}×"
+label = true
+
+[viewer_audio_track]
+note = "Android viewer's title bar menu, the item that lists the file's audio tracks, shown when it has more than one; also the first row of that list, which goes back"
+text = "Audio track"
+label = true
+
+[viewer_repeat]
+note = "Android viewer's title bar menu, the item with a tick when on, that plays a video or a sound again from its start when it ends"
+text = "Repeat"
+label = true
+
+[viewer_cant_play_video]
+note = "Android viewer, a state page's title for a video this device has no decoder for; its body is viewer_no_decoder_named or viewer_no_decoder"
+text = "Can’t play this video"
+label = true
+
+[viewer_cant_play_sound]
+note = "Android viewer, a state page's title for a sound this device has no decoder for; its body is viewer_no_decoder_named or viewer_no_decoder"
+text = "Can’t play this sound"
+label = true
+
+[viewer_no_picture]
+note = "Android viewer, under the title of a video that plays as a sound because this device cannot decode its picture"
+text = "This device can’t show the picture"
+
 # The viewer's details (Android; docs/design/android-screens.md, Details).
 
 [details]

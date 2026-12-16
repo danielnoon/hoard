@@ -95,6 +95,12 @@ dependencies {
     // The viewer: zoom, pan and tiled loading over Coil (the swipe down to close is Hoard's own).
     // Telephoto declares Coil 3.2.0; Gradle raises it to the 3.7.0 above.
     implementation("me.saket.telephoto:zoomable-image-coil3:0.19.0")
+    // Playback: ExoPlayer over the app's one OkHttpClient, held by a media session service and
+    // reached through a MediaController; PlayerSurface draws a video under the app's own controls.
+    implementation("androidx.media3:media3-exoplayer:1.11.1")
+    implementation("androidx.media3:media3-session:1.11.1")
+    implementation("androidx.media3:media3-datasource-okhttp:1.11.1")
+    implementation("androidx.media3:media3-ui-compose:1.11.1")
     // The open-source licences screen. The plugin lists the Gradle dependencies at build
     // time; the Rust crates come from aboutlibraries/, written by `cargo xtask licences`.
     implementation("com.mikepenz:aboutlibraries-core:15.3.0")

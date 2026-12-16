@@ -1824,6 +1824,96 @@ pub fn viewer_next() -> &'static str {
     "Next"
 }
 
+/// Android viewer, the content description of the round button in the middle of a video or above a sound's seek row while it is paused
+pub fn viewer_play() -> &'static str {
+    "Play"
+}
+
+/// Android viewer, the content description of the round play button while a video or a sound plays
+pub fn viewer_pause() -> &'static str {
+    "Pause"
+}
+
+/// Android viewer, the content description of the round play button once a video or a sound has played to its end
+pub fn viewer_play_again() -> &'static str {
+    "Play Again"
+}
+
+/// Android viewer, the content description of the round button before the play button: goes back ten seconds
+pub fn viewer_back_10() -> &'static str {
+    "Back 10 Seconds"
+}
+
+/// Android viewer, the content description of the round button after the play button: goes forward ten seconds
+pub fn viewer_forward_10() -> &'static str {
+    "Forward 10 Seconds"
+}
+
+/// Android viewer, the number shown briefly on the side of a video that was double tapped: the seconds it went back or forward
+pub fn viewer_seek_seconds() -> &'static str {
+    "10"
+}
+
+/// Android viewer, the content description and tooltip of the button at the end of a video's seek row, which turns the screen the other way up without turning the phone
+pub fn viewer_turn() -> &'static str {
+    "Turn"
+}
+
+/// Android viewer's title bar menu, the item that lists a video's subtitle tracks; also the first row of that list, which goes back
+pub fn viewer_subtitles() -> &'static str {
+    "Subtitles"
+}
+
+/// Android viewer's title bar menu, the first choice of Subtitles, which shows none; also what Subtitles shows while none is on
+pub fn viewer_subtitles_off() -> &'static str {
+    "Off"
+}
+
+/// Android viewer's title bar menu, a choice of Subtitles or Audio track for a track with no language or name: its number, counted from 1
+pub fn viewer_track(number: u64) -> String {
+    format!("Track {number}")
+}
+
+/// Android viewer's title bar menu, the item that lists the speeds; also the first row of that list, which goes back
+pub fn viewer_speed() -> &'static str {
+    "Speed"
+}
+
+/// Android viewer's title bar menu, the choice of Speed at which the video or sound was made; also what Speed shows at that speed
+pub fn viewer_speed_normal() -> &'static str {
+    "Normal"
+}
+
+/// Android viewer's title bar menu, a choice of Speed other than Normal: how many times faster, such as 1.5 or 0.75; also what Speed shows at it
+pub fn viewer_speed_value(speed: &str) -> String {
+    format!("{speed}×")
+}
+
+/// Android viewer's title bar menu, the item that lists the file's audio tracks, shown when it has more than one; also the first row of that list, which goes back
+pub fn viewer_audio_track() -> &'static str {
+    "Audio Track"
+}
+
+/// Android viewer's title bar menu, the item with a tick when on, that plays a video or a sound again from its start when it ends
+pub fn viewer_repeat() -> &'static str {
+    "Repeat"
+}
+
+/// Android viewer, a state page's title for a video this device has no decoder for; its body is viewer_no_decoder_named or viewer_no_decoder
+pub fn viewer_cant_play_video() -> &'static str {
+    "Can’t Play This Video"
+}
+
+/// Android viewer, a state page's title for a sound this device has no decoder for; its body is viewer_no_decoder_named or viewer_no_decoder
+pub fn viewer_cant_play_sound() -> &'static str {
+    "Can’t Play This Sound"
+}
+
+/// Android viewer, under the title of a video that plays as a sound because this device cannot decode its picture
+pub fn viewer_no_picture() -> &'static str {
+    "This device can’t show the picture"
+}
+
 /// Android viewer's title bar, the content description and tooltip of the button that opens and closes the details
 pub fn details() -> &'static str {
     "Details"

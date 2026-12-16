@@ -41,7 +41,8 @@ interface ViewerGrids {
  * it is on the back stack ([ViewerGrids.attach]), the item it is on (in [saved], so a restore
  * opens there), whether the bars and the details are hidden or open, and Open in another app. When the grids are made
  * anew ([ViewerGrids.generation]) it moves to the new grid at the item it is on. [scope] is the
- * one its work runs in; the view model's own when none is given.
+ * one its work runs in; the view model's own when none is given. While it is on the back stack
+ * it keeps the player's connection open ([players]).
  */
 class ViewerViewModel(
     private val grids: ViewerGrids,
@@ -50,8 +51,13 @@ class ViewerViewModel(
     opener: OpenElsewhere,
     private val detailsStore: DetailsOpenStore,
     scope: CoroutineScope? = null,
+    private val players: PlayerUsers = PlayerUsers.None,
 ) : ViewModel() {
     private val work: CoroutineScope = scope ?: viewModelScope
+
+    init {
+        players.acquire()
+    }
 
     /** Where the viewer opened, or the item it was last on before a restore. */
     val startPosition: Long = saved.get<Long>(POSITION) ?: key.position
@@ -176,6 +182,28 @@ class ViewerViewModel(
         logic?.imageFailed(itemId, failed)
     }
 
+    fun playFailed(itemId: String, failed: PlayFailure) {
+        logic?.playFailed(itemId, failed)
+    }
+
+    /**
+     * Where Turn holds the screen, or null when the phone's own turning applies: held across a
+     * turn of the activity, for the item [turnedFor] only.
+     */
+    var turned by mutableStateOf(saved.get<String>(TURNED)?.let(Orientation::valueOf))
+        private set
+
+    /** The item Turn was pressed on. */
+    var turnedFor by mutableStateOf(saved.get<String>(TURNED_FOR))
+        private set
+
+    fun turn(to: Orientation?, itemId: String?) {
+        turned = to
+        turnedFor = itemId.takeIf { to != null }
+        saved[TURNED] = to?.name
+        saved[TURNED_FOR] = turnedFor
+    }
+
     /** Open in another app: its dialog, its progress and its outcomes. */
     val openElsewhere = OpenInAnotherApp(opener, work)
 
@@ -194,6 +222,7 @@ class ViewerViewModel(
         followsStore.cancel()
         openElsewhere.cancel()
         closeOver()
+        players.release()
     }
 
     private companion object {
@@ -201,5 +230,7 @@ class ViewerViewModel(
         const val BARS_HIDDEN = "bars-hidden"
         const val GROWN = "grown"
         const val DETAILS_OPEN = "details-open"
+        const val TURNED = "turned"
+        const val TURNED_FOR = "turned-for"
     }
 }

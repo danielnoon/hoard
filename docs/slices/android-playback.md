@@ -191,6 +191,13 @@ Approved by the owner, 2026-12-15.
 
 Planned 2026-12-15. Implementer (Opus) dispatched.
 
+- 2026-12-15/16: the first implementer was cut off by a usage limit mid-way (no commit). Its work is
+  kept in the commit "Playback: work in progress" (not pushed): `Playback.kt`, `PlaybackService.kt`,
+  `PlaybackConnection.kt`, `RepeatStore.kt`, a start of `Controls.kt`, icons, strings, `PlaybackTest`,
+  `RepeatStoreTest`, and changes to the viewer's logic, view model, navigation and application. Not
+  known to compile or pass.
+
 ## Next step
 
-The implementer builds the plan from step 1.
+An implementer reads the work-in-progress commit against this plan, makes it compile and its tests
+pass, and builds the rest from where it stopped (the Compose side, `Controls.kt`, onward).

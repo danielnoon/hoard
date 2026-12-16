@@ -36,8 +36,8 @@ class DetailsOpenStoreTest {
     }
 }
 
-/** A `SharedPreferences` in memory, of booleans only. */
-private class FakePreferences : SharedPreferences {
+/** A `SharedPreferences` in memory, of booleans only; the repeat store's test uses it too. */
+internal class FakePreferences : SharedPreferences {
     val values = HashMap<String, Boolean>()
 
     override fun getBoolean(key: String, defValue: Boolean): Boolean = values[key] ?: defValue

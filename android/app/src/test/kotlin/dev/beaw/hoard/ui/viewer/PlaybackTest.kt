@@ -1,0 +1,307 @@
+package dev.beaw.hoard.ui.viewer
+
+import dev.beaw.hoard.core.HttpHeader
+import dev.beaw.hoard.core.HttpMethod
+import dev.beaw.hoard.core.HttpRequest
+import dev.beaw.hoard.core.ItemKind
+import dev.beaw.hoard.core.ViewerAttachment
+import dev.beaw.hoard.core.ViewerFile
+import dev.beaw.hoard.core.ViewerItem
+import dev.beaw.hoard.core.ViewerState
+import dev.beaw.hoard.core.ViewerStatus
+import dev.beaw.hoard.ui.grid.GridReason
+import java.util.Locale
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Playing a video or a sound in the viewer (docs/design/android-screens.md, "Video", "Sound",
+ * "The menu" and "The viewer's states"): what plays, the pages a failure makes, and the
+ * controls' rules, on states and given times only.
+ */
+class PlaybackTest {
+    private fun request(url: String) =
+        HttpRequest(HttpMethod.GET, url, listOf(HttpHeader("Authorization", "Bearer t")), ByteArray(0))
+
+    // One request, since a request's body is an array and compares by identity.
+    private val fileRequest = request("http://x/f")
+
+    private fun file(type: String? = "MP4", media: String? = "video/mp4") =
+        ViewerFile(fileRequest, "a.mp4", media, type, 10uL, 1920u, 1080u, 65_000uL)
+
+    private val subtitle = ViewerAttachment(request("http://x/s"), "French.srt", null)
+
+    private fun item(
+        kind: ItemKind = ItemKind.VIDEO,
+        id: String = "a",
+        file: ViewerFile? = file(),
+        subtitles: List<ViewerAttachment> = emptyList(),
+        cover: ViewerAttachment? = null,
+    ) = ViewerItem(id, kind, "Clip", null, file, subtitles, cover)
+
+    private fun state(item: ViewerItem?, status: ViewerStatus = ViewerStatus.Ready) =
+        ViewerState(0uL, 3uL, 0uL, false, true, item, status, null)
+
+    private fun view(item: ViewerItem?, attempt: Int = 0, failed: PlayFailure? = null): ViewerView {
+        val s = state(item)
+        return ViewerView(s, viewerPage(s, null, failed), viewerTitle(item), attempt)
+    }
+
+    // --- What plays ---
+
+    @Test
+    fun a_video_plays_its_file_with_the_cores_headers_and_its_subtitle_attachments() {
+        val play = playRequest(view(item(subtitles = listOf(subtitle))))!!
+        assertEquals("a", play.itemId)
+        assertEquals("http://x/f", play.url)
+        assertEquals(listOf("Authorization" to "Bearer t"), play.headers)
+        assertEquals("video/mp4", play.mimeType)
+        // An attachment's type is told from its name when the library sent none.
+        assertEquals(listOf(SubtitleSource("http://x/s", "application/x-subrip", "French.srt")), play.subtitles)
+    }
+
+    @Test
+    fun a_sound_plays_and_so_does_a_video_whose_picture_cannot_be_shown() {
+        assertEquals("a", playRequest(view(item(ItemKind.AUDIO, file = file("MP3", "audio/mpeg"))))?.itemId)
+        assertEquals("a", playRequest(view(item(), failed = PlayFailure.NoPicture))?.itemId)
+    }
+
+    @Test
+    fun a_picture_another_file_a_state_page_and_a_file_not_yet_known_play_nothing() {
+        assertNull(playRequest(view(item(ItemKind.IMAGE))))
+        assertNull(playRequest(view(item(ItemKind.OTHER))))
+        assertNull(playRequest(view(item(file = null))))
+        assertNull(playRequest(view(null)))
+        assertNull(playRequest(view(item(), failed = PlayFailure.CannotPlay("AV1"))))
+        assertNull(playRequest(view(item(), failed = PlayFailure.Stream)))
+        val gone = state(item(), ViewerStatus.Gone)
+        assertNull(playRequest(ViewerView(gone, viewerPage(gone, null, null), "Clip", 0)))
+    }
+
+    @Test
+    fun another_item_or_try_again_is_another_request_and_the_same_item_is_the_same() {
+        val first = playRequest(view(item()))!!
+        assertEquals(first.id, playRequest(view(item()))!!.id)
+        // A video that turns out to play as a sound goes on playing what it was.
+        assertEquals(first.id, playRequest(view(item(), failed = PlayFailure.NoPicture))!!.id)
+        assertFalse(first.id == playRequest(view(item(id = "b")))!!.id)
+        assertFalse(first.id == playRequest(view(item(), attempt = 1))!!.id)
+    }
+
+    @Test
+    fun a_subtitle_attachments_type_is_the_librarys_else_told_from_its_name() {
+        assertEquals("text/vtt", subtitleType("text/vtt", "a.srt"))
+        assertEquals("application/x-subrip", subtitleType(null, "a.SRT"))
+        assertEquals("text/vtt", subtitleType(null, "a.vtt"))
+        assertEquals("text/x-ssa", subtitleType(null, "a.ass"))
+        assertNull(subtitleType(null, "a"))
+        assertNull(subtitleType(null, null))
+    }
+
+    // --- The pages ---
+
+    @Test
+    fun a_video_or_a_sound_has_its_page_and_a_failure_changes_it() {
+        val f = file()
+        assertEquals(ViewerPage.Video(f), view(item()).page)
+        assertEquals(ViewerPage.Sound(f, subtitle), view(item(ItemKind.AUDIO, cover = subtitle)).page)
+        assertEquals(ViewerPage.SoundOfVideo(f), view(item(), failed = PlayFailure.NoPicture).page)
+        assertEquals(ViewerPage.CannotPlay(video = true, format = "AV1"), view(item(), failed = PlayFailure.CannotPlay("AV1")).page)
+        assertEquals(ViewerPage.CannotPlay(video = false, format = null), view(item(ItemKind.AUDIO), failed = PlayFailure.CannotPlay(null)).page)
+        assertEquals(ViewerPage.Failed(GridReason.NoAnswer, true), view(item(), failed = PlayFailure.Stream).page)
+        // A sound has no picture to lose.
+        assertEquals(ViewerPage.Sound(f, null), view(item(ItemKind.AUDIO), failed = PlayFailure.NoPicture).page)
+    }
+
+    // --- Failures ---
+
+    private fun track(type: TrackType, mime: String?, supported: Boolean = true, group: Int = 0) =
+        TrackInfo(type, group, 0, mime, supported, selected = supported)
+
+    private val h264 = track(TrackType.Video, "video/avc", group = 0)
+    private val av1Unsupported = track(TrackType.Video, "video/av01", supported = false, group = 0)
+    private val aac = track(TrackType.Audio, "audio/mp4a-latm", group = 1)
+    private val ac3Unsupported = track(TrackType.Audio, "audio/ac3", supported = false, group = 1)
+
+    @Test
+    fun a_file_whose_tracks_all_play_is_no_failure() {
+        assertNull(failureOf(video = true, error = null, tracks = listOf(h264, aac)))
+        assertNull(failureOf(video = false, error = null, tracks = listOf(aac)))
+        // Tracks not known yet say nothing.
+        assertNull(failureOf(video = true, error = null, tracks = emptyList()))
+    }
+
+    @Test
+    fun a_video_whose_picture_has_no_decoder_but_whose_sound_has_plays_as_a_sound() {
+        assertEquals(PlayFailure.NoPicture, failureOf(video = true, error = null, tracks = listOf(av1Unsupported, aac)))
+    }
+
+    @Test
+    fun a_file_with_nothing_this_device_decodes_names_the_format_it_cannot_play() {
+        assertEquals(PlayFailure.CannotPlay("AV1"), failureOf(video = true, error = null, tracks = listOf(av1Unsupported)))
+        assertEquals(PlayFailure.CannotPlay("AV1"), failureOf(video = true, error = null, tracks = listOf(av1Unsupported, ac3Unsupported)))
+        assertEquals(PlayFailure.CannotPlay("AC-3"), failureOf(video = false, error = null, tracks = listOf(ac3Unsupported)))
+        assertEquals(
+            PlayFailure.CannotPlay(null),
+            failureOf(video = false, error = null, tracks = listOf(track(TrackType.Audio, "audio/x-new", supported = false))),
+        )
+    }
+
+    @Test
+    fun a_video_that_plays_without_its_sound_is_still_a_video() {
+        assertNull(failureOf(video = true, error = null, tracks = listOf(h264, ac3Unsupported)))
+    }
+
+    @Test
+    fun a_decoder_that_fails_is_cant_play_and_any_other_error_is_try_again() {
+        assertEquals(PlayFailure.CannotPlay("HEVC"), failureOf(video = true, error = PlayError.Decoder("video/hevc"), tracks = listOf(h264)))
+        assertEquals(PlayFailure.CannotPlay(null), failureOf(video = true, error = PlayError.Decoder(null), tracks = emptyList()))
+        assertEquals(PlayFailure.CannotPlay(null), failureOf(video = true, error = PlayError.Unsupported, tracks = emptyList()))
+        assertEquals(PlayFailure.Stream, failureOf(video = true, error = PlayError.Stream, tracks = listOf(h264, aac)))
+    }
+
+    @Test
+    fun a_failed_decoders_format_is_read_from_media3s_message() {
+        val message = "MediaCodecVideoRenderer error, index=0, format=Format(1, null, video/x-matroska, video/hevc, hvc1.1.6.L93.B0, -1, en, [1920, 1080, 25.0, null], [-1, -1]), format_supported=YES"
+        assertEquals("video/hevc", decoderMimeOf(message))
+        assertEquals("audio/ac3", decoderMimeOf("MediaCodecAudioRenderer error, index=1, format=Format(2, null, null, audio/ac3, null, -1, und, [-1, -1, -1.0, null], [6, 48000]), format_supported=NO_UNSUPPORTED_TYPE"))
+        assertNull(decoderMimeOf("Source error"))
+        assertNull(decoderMimeOf(null))
+    }
+
+    @Test
+    fun a_format_is_named_from_its_type_when_it_is_known() {
+        assertEquals("AV1", formatName("video/av01"))
+        assertEquals("HEVC", formatName("video/hevc"))
+        assertEquals("VP9", formatName("video/x-vnd.on2.vp9"))
+        assertEquals("Opus", formatName("audio/opus"))
+        assertEquals("FLAC", formatName("audio/flac"))
+        assertEquals("AC-3", formatName("audio/ac3"))
+        assertEquals("E-AC-3", formatName("audio/eac3"))
+        assertEquals("DTS", formatName("audio/vnd.dts"))
+        assertEquals("MPEG-2", formatName("video/mpeg2"))
+        assertNull(formatName("video/x-unknown"))
+        assertNull(formatName(null))
+    }
+
+    // --- The controls ---
+
+    @Test
+    fun the_controls_hide_three_seconds_after_a_touch_while_playing_only() {
+        assertTrue(controlsShown(playing = true, menuOpen = false, seeking = false, sinceTouchMs = 2_999))
+        assertFalse(controlsShown(playing = true, menuOpen = false, seeking = false, sinceTouchMs = 3_000))
+        // Paused, a menu open, the slider held: they stay.
+        assertTrue(controlsShown(playing = false, menuOpen = false, seeking = false, sinceTouchMs = 60_000))
+        assertTrue(controlsShown(playing = true, menuOpen = true, seeking = false, sinceTouchMs = 60_000))
+        assertTrue(controlsShown(playing = true, menuOpen = false, seeking = true, sinceTouchMs = 60_000))
+    }
+
+    @Test
+    fun the_ring_shows_after_more_than_a_second_of_waiting_for_the_stream() {
+        assertFalse(ringShown(waitingSinceMs = null, nowMs = 10_000))
+        assertFalse(ringShown(waitingSinceMs = 5_000, nowMs = 6_000))
+        assertTrue(ringShown(waitingSinceMs = 5_000, nowMs = 6_001))
+    }
+
+    @Test
+    fun the_time_is_minutes_and_seconds_and_hours_when_there_are_any() {
+        assertEquals("0:00", timeText(0))
+        assertEquals("0:00", timeText(-5))
+        assertEquals("0:09", timeText(9_999))
+        assertEquals("1:05", timeText(65_000))
+        assertEquals("59:59", timeText(3_599_000))
+        assertEquals("1:02:03", timeText(3_723_000))
+        assertEquals("12:00:00", timeText(43_200_000))
+    }
+
+    @Test
+    fun a_double_tap_on_the_start_half_goes_back_and_on_the_end_half_forward() {
+        assertEquals(-SEEK_STEP_MS, doubleTapSeek(x = 100f, width = 1000f, rtl = false))
+        assertEquals(SEEK_STEP_MS, doubleTapSeek(x = 600f, width = 1000f, rtl = false))
+        // Right to left, the start is on the right.
+        assertEquals(SEEK_STEP_MS, doubleTapSeek(x = 100f, width = 1000f, rtl = true))
+        assertEquals(-SEEK_STEP_MS, doubleTapSeek(x = 600f, width = 1000f, rtl = true))
+    }
+
+    @Test
+    fun turn_is_offered_on_a_video_where_android_turns_the_screen_for_the_app() {
+        assertTrue(turnOffered(video = true, inMultiWindow = false, smallestWidthDp = 411))
+        assertFalse(turnOffered(video = false, inMultiWindow = false, smallestWidthDp = 411))
+        assertFalse(turnOffered(video = true, inMultiWindow = true, smallestWidthDp = 411))
+        assertFalse(turnOffered(video = true, inMultiWindow = false, smallestWidthDp = 600))
+        assertTrue(turnOffered(video = true, inMultiWindow = false, smallestWidthDp = 599))
+    }
+
+    @Test
+    fun turn_puts_an_upright_screen_on_its_side_and_one_on_its_side_upright() {
+        assertEquals(Orientation.Side, turnedOrientation(Orientation.Upright))
+        assertEquals(Orientation.Upright, turnedOrientation(Orientation.Side))
+    }
+
+    // --- The menu ---
+
+    private fun text(group: Int, language: String? = null, label: String? = null, selected: Boolean = false) =
+        TrackInfo(TrackType.Text, group, 0, "text/x-ssa", true, selected, language, label)
+
+    private fun audio(group: Int, language: String? = null, label: String? = null, selected: Boolean = false) =
+        TrackInfo(TrackType.Audio, group, 0, "audio/mp4a-latm", true, selected, language, label)
+
+    private val video = TrackInfo(TrackType.Video, 0, 0, "video/avc", true, true)
+
+    @Test
+    fun a_file_with_no_subtitles_and_one_audio_track_has_speed_and_repeat_only() {
+        val menu = playbackMenu(listOf(video, audio(1, "en", selected = true)), speed = 1f, repeat = false, Locale.UK)
+        assertNull(menu.subtitles)
+        assertNull(menu.audio)
+        assertEquals(ChoiceLabel.Normal, menu.speed.current?.label)
+        assertFalse(menu.repeat)
+    }
+
+    @Test
+    fun the_speeds_are_listed_with_the_one_in_force_ticked() {
+        val menu = playbackMenu(emptyList(), speed = 1.5f, repeat = true, Locale.UK)
+        assertEquals(listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f), menu.speed.choices.map { it.value })
+        assertEquals(
+            listOf(ChoiceLabel.Speed("0.5"), ChoiceLabel.Speed("0.75"), ChoiceLabel.Normal, ChoiceLabel.Speed("1.25"), ChoiceLabel.Speed("1.5"), ChoiceLabel.Speed("2")),
+            menu.speed.choices.map { it.label },
+        )
+        assertEquals(1.5f, menu.speed.current?.value)
+        assertTrue(menu.repeat)
+        // The locale's decimal separator.
+        assertEquals(ChoiceLabel.Speed("0,5"), playbackMenu(emptyList(), 1f, false, Locale.GERMANY).speed.choices.first().label)
+    }
+
+    @Test
+    fun subtitles_list_off_then_each_track_by_its_language_or_name_with_the_one_in_force_ticked() {
+        val tracks = listOf(video, audio(1, "en", selected = true), text(2, "fr"), text(3, label = "Signs"), text(4))
+        val subtitles = playbackMenu(tracks, 1f, false, Locale.UK).subtitles!!
+        assertEquals(
+            listOf(ChoiceLabel.Off, ChoiceLabel.Text("French"), ChoiceLabel.Text("Signs"), ChoiceLabel.Track(3)),
+            subtitles.choices.map { it.label },
+        )
+        assertEquals(listOf(null, TrackRef(2, 0), TrackRef(3, 0), TrackRef(4, 0)), subtitles.choices.map { it.value })
+        // None selected: Off is in force.
+        assertEquals(ChoiceLabel.Off, subtitles.current?.label)
+        val on = playbackMenu(tracks.map { if (it.group == 3) it.copy(selected = true) else it }, 1f, false, Locale.UK).subtitles!!
+        assertEquals(ChoiceLabel.Text("Signs"), on.current?.label)
+    }
+
+    @Test
+    fun audio_track_is_offered_with_more_than_one_by_language_or_name() {
+        val tracks = listOf(video, audio(1, "en", selected = true), audio(2, "ja"), audio(3, "und", "Commentary"))
+        val audio = playbackMenu(tracks, 1f, false, Locale.UK).audio!!
+        assertEquals(listOf(ChoiceLabel.Text("English"), ChoiceLabel.Text("Japanese"), ChoiceLabel.Text("Commentary")), audio.choices.map { it.label })
+        assertEquals(TrackRef(1, 0), audio.current?.value)
+        // Named in the locale's language.
+        assertEquals(ChoiceLabel.Text("Englisch"), playbackMenu(tracks, 1f, false, Locale.GERMANY).audio!!.choices.first().label)
+    }
+
+    @Test
+    fun a_track_this_device_cannot_play_is_not_offered() {
+        val tracks = listOf(video, audio(1, "en", selected = true), audio(2, "ja").copy(supported = false))
+        assertNull(playbackMenu(tracks, 1f, false, Locale.UK).audio)
+    }
+}

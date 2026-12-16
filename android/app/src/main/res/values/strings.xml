@@ -740,6 +740,42 @@
     <string name="viewer_previous">Previous</string>
     <!-- Android viewer, the content description and tooltip of the round button at the end edge shown with a mouse -->
     <string name="viewer_next">Next</string>
+    <!-- Android viewer, the content description of the round button in the middle of a video or above a sound's seek row while it is paused -->
+    <string name="viewer_play">Play</string>
+    <!-- Android viewer, the content description of the round play button while a video or a sound plays -->
+    <string name="viewer_pause">Pause</string>
+    <!-- Android viewer, the content description of the round play button once a video or a sound has played to its end -->
+    <string name="viewer_play_again">Play again</string>
+    <!-- Android viewer, the content description of the round button before the play button: goes back ten seconds -->
+    <string name="viewer_back_10">Back 10 seconds</string>
+    <!-- Android viewer, the content description of the round button after the play button: goes forward ten seconds -->
+    <string name="viewer_forward_10">Forward 10 seconds</string>
+    <!-- Android viewer, the number shown briefly on the side of a video that was double tapped: the seconds it went back or forward -->
+    <string name="viewer_seek_seconds">10</string>
+    <!-- Android viewer, the content description and tooltip of the button at the end of a video's seek row, which turns the screen the other way up without turning the phone -->
+    <string name="viewer_turn">Turn</string>
+    <!-- Android viewer's title bar menu, the item that lists a video's subtitle tracks; also the first row of that list, which goes back -->
+    <string name="viewer_subtitles">Subtitles</string>
+    <!-- Android viewer's title bar menu, the first choice of Subtitles, which shows none; also what Subtitles shows while none is on -->
+    <string name="viewer_subtitles_off">Off</string>
+    <!-- Android viewer's title bar menu, a choice of Subtitles or Audio track for a track with no language or name: its number, counted from 1 -->
+    <string name="viewer_track">Track %1$d</string>
+    <!-- Android viewer's title bar menu, the item that lists the speeds; also the first row of that list, which goes back -->
+    <string name="viewer_speed">Speed</string>
+    <!-- Android viewer's title bar menu, the choice of Speed at which the video or sound was made; also what Speed shows at that speed -->
+    <string name="viewer_speed_normal">Normal</string>
+    <!-- Android viewer's title bar menu, a choice of Speed other than Normal: how many times faster, such as 1.5 or 0.75; also what Speed shows at it -->
+    <string name="viewer_speed_value">%1$s×</string>
+    <!-- Android viewer's title bar menu, the item that lists the file's audio tracks, shown when it has more than one; also the first row of that list, which goes back -->
+    <string name="viewer_audio_track">Audio track</string>
+    <!-- Android viewer's title bar menu, the item with a tick when on, that plays a video or a sound again from its start when it ends -->
+    <string name="viewer_repeat">Repeat</string>
+    <!-- Android viewer, a state page's title for a video this device has no decoder for; its body is viewer_no_decoder_named or viewer_no_decoder -->
+    <string name="viewer_cant_play_video">Can’t play this video</string>
+    <!-- Android viewer, a state page's title for a sound this device has no decoder for; its body is viewer_no_decoder_named or viewer_no_decoder -->
+    <string name="viewer_cant_play_sound">Can’t play this sound</string>
+    <!-- Android viewer, under the title of a video that plays as a sound because this device cannot decode its picture -->
+    <string name="viewer_no_picture">This device can’t show the picture</string>
     <!-- Android viewer's title bar, the content description and tooltip of the button that opens and closes the details -->
     <string name="details">Details</string>
     <!-- Android viewer's details, the heading over the tags' chips -->

@@ -101,9 +101,10 @@ class ViewerLogicTest {
     }
 
     @Test
-    fun a_video_or_a_sound_is_its_placeholder_and_another_file_its_name_kind_and_size() {
-        assertEquals(ViewerPage.Placeholder, viewerPage(state(item = item(ItemKind.VIDEO)), null))
-        assertEquals(ViewerPage.Placeholder, viewerPage(state(item = item(ItemKind.AUDIO, file = null), status = ViewerStatus.Loading), null))
+    fun a_video_or_a_sound_plays_once_its_file_is_known_and_another_file_is_its_name_kind_and_size() {
+        assertEquals(ViewerPage.Video(file()), viewerPage(state(item = item(ItemKind.VIDEO)), null))
+        assertEquals(ViewerPage.Sound(file(), null), viewerPage(state(item = item(ItemKind.AUDIO)), null))
+        assertEquals(ViewerPage.Waiting, viewerPage(state(item = item(ItemKind.AUDIO, file = null), status = ViewerStatus.Loading), null))
         assertEquals(
             ViewerPage.OtherKind("a.pdf", "PDF", 2048),
             viewerPage(state(item = item(ItemKind.OTHER, file = file("a.pdf", "PDF", 2048uL))), null),

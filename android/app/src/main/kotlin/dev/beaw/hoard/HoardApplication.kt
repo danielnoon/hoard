@@ -15,7 +15,10 @@ import dev.beaw.hoard.ui.grid.PreferencesTileSizeStore
 import dev.beaw.hoard.ui.grid.TileSizeStore
 import dev.beaw.hoard.ui.viewer.DetailsOpenStore
 import dev.beaw.hoard.ui.viewer.OpenElsewhere
+import dev.beaw.hoard.ui.viewer.PlaybackConnection
 import dev.beaw.hoard.ui.viewer.PreferencesDetailsOpenStore
+import dev.beaw.hoard.ui.viewer.PreferencesRepeatStore
+import dev.beaw.hoard.ui.viewer.RepeatStore
 import java.io.File
 import okhttp3.OkHttpClient
 
@@ -51,6 +54,14 @@ class HoardApplication : Application(), SingletonImageLoader.Factory {
     val detailsOpen: DetailsOpenStore by lazy {
         PreferencesDetailsOpenStore(getSharedPreferences(PreferencesDetailsOpenStore.FILE, MODE_PRIVATE))
     }
+
+    /** Whether a video or a sound starts again at its end, kept in the same preferences. */
+    val repeat: RepeatStore by lazy {
+        PreferencesRepeatStore(getSharedPreferences(PreferencesRepeatStore.FILE, MODE_PRIVATE))
+    }
+
+    /** The viewer's connection to the playback service's player, open while a viewer is on the back stack. */
+    val playback: PlaybackConnection by lazy { PlaybackConnection(this) }
 
     /**
      * The image loader, over the app's one [okHttp] (so the request's own headers are the

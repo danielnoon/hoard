@@ -328,7 +328,8 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
                 // Over the library, which stays drawn under it (ui/viewer/ViewerScene.kt).
                 entry<Viewer>(clazzContentKey = ::overlayContentKey, metadata = mapOf(OVERLAY_ENTRY to true)) { key ->
                     val model = viewModel {
-                        ViewerViewModel(grids, key, createSavedStateHandle(), opener, (context.applicationContext as HoardApplication).detailsOpen)
+                        val app = context.applicationContext as HoardApplication
+                        ViewerViewModel(grids, key, createSavedStateHandle(), opener, app.detailsOpen, players = app.playback)
                     }
                     ViewerScreen(
                         model,

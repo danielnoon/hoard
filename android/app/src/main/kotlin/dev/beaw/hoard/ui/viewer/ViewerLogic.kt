@@ -5,6 +5,7 @@ package dev.beaw.hoard.ui.viewer
 
 import dev.beaw.hoard.core.ItemKind
 import dev.beaw.hoard.core.ItemViewer
+import dev.beaw.hoard.core.ViewerAttachment
 import dev.beaw.hoard.core.ViewerFile
 import dev.beaw.hoard.core.ViewerItem
 import dev.beaw.hoard.core.ViewerState
@@ -66,8 +67,17 @@ sealed interface ViewerPage {
     /** A picture, drawn from [file]; [animated] for an animated image, which loops. */
     data class Picture(val file: ViewerFile, val animated: Boolean) : ViewerPage
 
-    /** A video or a sound: its thumbnail enlarged, or the sound's square, until playback is built. */
-    data object Placeholder : ViewerPage
+    /** A video, played from [file]. */
+    data class Video(val file: ViewerFile) : ViewerPage
+
+    /** A sound, played from [file], with its [cover] attachment or the kind's square. */
+    data class Sound(val file: ViewerFile, val cover: ViewerAttachment?) : ViewerPage
+
+    /** A video whose picture this device cannot decode, played as a sound. */
+    data class SoundOfVideo(val file: ViewerFile) : ViewerPage
+
+    /** A [video] or a sound this device cannot decode; [format] is its format's name when known. */
+    data class CannotPlay(val video: Boolean, val format: String?) : ViewerPage
 
     /** A picture Android cannot decode; [typeName] is its format's name when known. */
     data class CannotDecode(val typeName: String?) : ViewerPage
@@ -99,9 +109,9 @@ fun positionLine(state: ViewerState, number: (Long) -> String, line: (String, St
 /**
  * The page for [state]. [imageFailed] is what Coil reported for the current item's file: a
  * decode failure is the page that names the format, a fetch failure the failed page with
- * Try again.
+ * Try again. [playFailed] is what the player reported for a video or a sound ([failureOf]).
  */
-fun viewerPage(state: ViewerState, imageFailed: ImageFailure?): ViewerPage {
+fun viewerPage(state: ViewerState, imageFailed: ImageFailure?, playFailed: PlayFailure? = null): ViewerPage {
     when (val status = state.status) {
         is ViewerStatus.Gone -> return ViewerPage.Gone(state.hasNext)
         is ViewerStatus.Failed -> return ViewerPage.Failed(reasonOf(status.reason), status.canRetry)
@@ -109,7 +119,16 @@ fun viewerPage(state: ViewerState, imageFailed: ImageFailure?): ViewerPage {
     }
     val item = state.item ?: return ViewerPage.Waiting
     return when (item.kind) {
-        ItemKind.VIDEO, ItemKind.AUDIO -> ViewerPage.Placeholder
+        ItemKind.VIDEO, ItemKind.AUDIO -> {
+            val file = item.file ?: return ViewerPage.Waiting
+            val video = item.kind == ItemKind.VIDEO
+            when (playFailed) {
+                is PlayFailure.CannotPlay -> ViewerPage.CannotPlay(video, playFailed.format)
+                PlayFailure.Stream -> ViewerPage.Failed(GridReason.NoAnswer, true)
+                PlayFailure.NoPicture -> if (video) ViewerPage.SoundOfVideo(file) else ViewerPage.Sound(file, item.cover)
+                null -> if (video) ViewerPage.Video(file) else ViewerPage.Sound(file, item.cover)
+            }
+        }
         ItemKind.OTHER -> item.file?.let { ViewerPage.OtherKind(it.fileName, it.typeName, it.size.toLong()) }
             ?: ViewerPage.Waiting
         ItemKind.IMAGE, ItemKind.ANIMATION -> {
@@ -181,6 +200,9 @@ class ViewerLogic private constructor(private val viewer: ItemViewer) {
 
     /** The current item's id, with what Coil reported for its file. */
     private val failure = MutableStateFlow<Pair<String, ImageFailure>?>(null)
+
+    /** The current item's id, with what the player reported for its file. */
+    private val playFailure = MutableStateFlow<Pair<String, PlayFailure>?>(null)
     private val attempts = MutableStateFlow(0)
 
     /** The core's state now; null once closed. */
@@ -188,9 +210,10 @@ class ViewerLogic private constructor(private val viewer: ItemViewer) {
 
     /** What to draw, from now on; it ends when the viewer is closed. */
     fun views(): Flow<ViewerView> = merge<Any>(
-        combine(viewer.states().catch { if (!closed) throw it }, failure, attempts) { state, failed, attempt ->
+        combine(viewer.states().catch { if (!closed) throw it }, failure, playFailure, attempts) { state, failed, played, attempt ->
             val mine = failed?.takeIf { it.first == state.item?.id }?.second
-            ViewerView(state, viewerPage(state, mine), viewerTitle(state.item), attempt)
+            val playMine = played?.takeIf { it.first == state.item?.id }?.second
+            ViewerView(state, viewerPage(state, mine, playMine), viewerTitle(state.item), attempt)
         },
         flow {
             closedSignal.await()
@@ -227,10 +250,16 @@ class ViewerLogic private constructor(private val viewer: ItemViewer) {
         failure.value = itemId to failed
     }
 
-    /** Try again: the core reads what failed again, and the picture is asked for again. */
+    /** The player could not play the file of the item [itemId] as it is ([failureOf]). */
+    fun playFailed(itemId: String, failed: PlayFailure) {
+        playFailure.value = itemId to failed
+    }
+
+    /** Try again: the core reads what failed again, and the picture or the stream is asked for again. */
     fun retry() {
         if (closed) return
         failure.value = null
+        playFailure.value = null
         attempts.value++
         viewer.retry()
     }

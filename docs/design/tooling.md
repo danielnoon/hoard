@@ -161,9 +161,9 @@ How the app is compiled in each place (owner's choices, 2026-12-09,
   container's GTK and libadwaita development packages. Ubuntu 26.10 carries GTK 4.24.1
   and libadwaita 1.10.0, the GNOME 51 runtime's versions.
 - **CI's check job** runs in an `ubuntu:26.10` container, pinned by digest and pulled
-  through `mirror.gcr.io` ([CI](#ci)), with the same packages, because GitHub's newest runner (Ubuntu 26.04) has only GTK 4.22 and
-  libadwaita 1.9. When 26.10's support ends (July 2027) the image moves to the next
-  release.
+  through `mirror.gcr.io` ([CI](#ci)), with the same packages, because GitHub's newest
+  runner (Ubuntu 26.04) has only GTK 4.22 and libadwaita 1.9. When 26.10's support ends
+  (July 2027) the image moves to the next release.
 - **The Flatpak build** does not use the SDK's Rust extension (1.98.0 for GNOME 51 on
   2026-12-09, behind the pin). A build-only module installs the pinned toolchain's
   `rustc`, `cargo` and `rust-std` from static.rust-lang.org, checked by sha256. The check
@@ -361,7 +361,7 @@ cancels the run still in progress for it; a run on `main` is never cancelled.
 | Job | Runs | Does |
 |---|---|---|
 | `changes` | Always | Feeds the changed paths to `.github/scripts/changed-areas.sh`, which decides which optional jobs are needed, and decides whether the run is given `--for-main` |
-| `check` | Always | `cargo xtask check --for-main --skip deny --skip android` (without `--for-main` on a draft pull request), with the build cached, in an `ubuntu:26.10` container pinned by digest with the GTK and libadwaita development packages ([Flatpak](#flatpak)) |
+| `check` | Always | `cargo xtask check --for-main --skip deny --skip android` (without `--for-main` on a draft pull request), with the build cached, in an `ubuntu:26.10` container pinned by digest and pulled through `mirror.gcr.io`, with the GTK and libadwaita development packages ([Flatpak](#flatpak)) |
 | `deny` | Always | The `deny` step's command, run by cargo-deny's release binary at the version `CARGO_DENY_VERSION` names, against the same `deny.toml` |
 | `android` | When `changes` says so | `cargo xtask android`: builds the debug APK, checks it for 16 KB page size, and runs the HTTP contract suite on the JVM |
 | `flatpak-sources` | When `changes` says `gnome` | `cargo xtask flatpak-sources`, uploaded as a run artifact |

@@ -147,16 +147,39 @@ All the owner's, 2026-12-15, in #250 and in this slice's planning:
 
 ## State
 
-Approved by the owner, 2026-12-15. Plan steps 1 to 7 built and committed: `viewer::wheel`
-(tests pass), the picture's and the viewer's scroll controllers, the setting, the
-application's shared cell, Preferences' Viewer group, the strings. Clippy clean,
-`cargo xtask strings` unchanged. The design files already matched the code. The Weston
-run was not done: it needs `hoard-server` and `hoard-dev` built and a library filled,
-beyond the one-crate build rule on this host, and there is no tool here to inject real
-scroll events.
+Approved by the owner, 2026-12-15. Plan steps 1 to 7 built and committed (e604658).
+finish-slice, by the orchestrator:
+
+- Step 1: the wheel tests (12) and settings tests (17) pass on the orchestrator's run;
+  clippy and strings per the implementer. The Weston check of real wheel events was not
+  done: there is no way to inject scroll events into headless Weston here. It goes to
+  "Not verified", for the owner's build. A Preferences screenshot under headless Weston
+  shows the Viewer group with Scroll Wheel set to Previous and Next Item.
+- Step 3: every changed file is accounted for by the plan.
+- Step 4: the design files match; decision 0066 records the default (6007221).
+- Step 5: an Opus review found no defects. Its four hardening findings in this slice's
+  own files are being fixed (Next step). They are not reviewed again: "Not verified".
+- Step 2: CI on 6fbe29b is running; it runs again after the fixes.
 
 ## Next step
 
-Drive the acceptance check under Weston (default mode steps, Ctrl zooms, zoomed-in pans,
-Zoom mode zooms at the pointer, a video does nothing, and a sound page's scrolled window
-lets the wheel through), or the owner tries the build.
+The implementer fixes these four review findings, test-first where there is logic, then
+runs the wheel tests, clippy and fmt for `hoard-gnome`:
+
+1. `viewer/wheel.rs`, `Stepper::scroll`: a wheel's fractions are summed as f64, so ten
+   events of 0.1 add up to 0.9999999999999999 and do not step. Count a wheel in 120ths
+   of a notch (`(dy * 120.0).round()` as an integer count; the threshold is 120), or
+   compare with a small epsilon. Add a test: ten 0.1 events make one item, and so do
+   fifteen of 1/15.
+2. `viewer/mod.rs`: a partial count stays across item changes made another way (keys,
+   buttons), so a later small scroll steps. Count from nothing (`Stepper::end`) whenever
+   a new item is shown (`new_item`).
+3. `viewer/mod.rs`, the stack's controller: a mostly sideways two-finger scroll with
+   some vertical part is stopped, and can step. Make it `BOTH_AXES`, and return
+   `Proceed` without counting when `|dx| > |dy|`, so that sideways scrolling never
+   steps (gnome-screens.md: "Sideways scrolling does not step").
+4. `viewer/wheel.rs` and `viewer/picture.rs`: in Zoom mode a tilt wheel (dy 0) on a
+   zoomed-in picture now goes to `Zoom` (a no-op that stops the event); before this
+   slice it panned sideways. Give `wheel_action` a `vertical: bool` (`dy != 0.0`) and
+   send only a vertical plain wheel to `Zoom` in Zoom mode; otherwise the table is
+   unchanged. Add the rows to `each_row_of_the_table`.
